@@ -20,6 +20,7 @@
 	import { untrack } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
 	import { createBobbinClient } from "$lib/api/client";
@@ -132,6 +133,30 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
+	const mockLabelColors = [
+		{ name: "enhancement", color: "#06b6d4" },
+		{ name: "bugfix", color: "#ef4444" },
+		{ name: "svelte", color: "#f97316" },
+		{ name: "js", color: "#eab308" },
+		{ name: "fe", color: "#2563eb" },
+		{ name: "api", color: "#a21caf" },
+		{ name: "pipelines", color: "#22d3ee" },
+		{ name: "workflows", color: "#6b7280" }
+	];
+
+	const allMockLabels = $derived(
+		mockLabelColors.map((label) => ({
+			...label,
+			href: `${issuesBase}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
+		}))
+	);
+
+	let mockLabelNames = $state(mockLabelColors.map((label) => label.name));
+
+	const mockLabels = $derived(
+		allMockLabels.filter((label) => mockLabelNames.includes(label.name))
+	);
+
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = await auth.agentFor(issue.authorDid as Did);
 		const record: IssueRecord = {
@@ -166,63 +191,63 @@
 	>
 </svelte:head>
 
-<div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
-	<div class="lg:col-span-8">
-		<TabPanel>
-			<Ticket
-				ticket={{
-					uri: issue.uri,
-					cid: issue.cid ?? "",
-					rkey: issue.rkey,
-					title: issue.title,
-					body: issue.body,
-					bodyHtml: issue.bodyHtml,
-					state: issue.state,
-					author: { did: issue.authorDid, handle: issue.authorHandle },
-					createdAt: issue.createdAt,
-					targetBranch: undefined
-				}}
-				markup={props.markup}
-				reactions={issue.reactions}
-				reactionsAlwaysShow
-				onedit={updateIssue}
-				ondelete={removeIssue}
-			>
-				{#snippet extraActions()}
-					{#if auth.currentDid}
-						<Button
-							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-							disabled={subLoading || subToggling}
-							onclick={toggleSubscription}
-						>
-							{#if subToggling}
-								{subscribed ? "Unsubscribing..." : "Subscribing..."}
-							{:else}
-								{subscribed ? "Unsubscribe" : "Subscribe"}
-							{/if}
-						</Button>
-						{#if subError}
-							<span
-								role="status"
-								class="typography-paragraph-small text-foreground-danger"
-								>{subError}</span
-							>
-						{/if}
-					{/if}
-				{/snippet}
-			</Ticket>
-		</TabPanel>
-
-		<CommentSection
-			bind:threads={comments}
-			subjectUri={issue.uri}
-			subjectCid={issue.cid}
+<div>
+	<TabPanel class="space-y-5">
+		<Ticket
+			ticket={{
+				uri: issue.uri,
+				cid: issue.cid ?? "",
+				rkey: issue.rkey,
+				title: issue.title,
+				body: issue.body,
+				bodyHtml: issue.bodyHtml,
+				state: issue.state,
+				author: { did: issue.authorDid, handle: issue.authorHandle },
+				createdAt: issue.createdAt,
+				targetBranch: undefined
+			}}
 			markup={props.markup}
-			class="mt-4"
+			reactions={issue.reactions}
+			reactionsAlwaysShow
+			onedit={updateIssue}
+			ondelete={removeIssue}
+		>
+			{#snippet extraActions()}
+				{#if auth.currentDid}
+					<Button
+						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+						disabled={subLoading || subToggling}
+						onclick={toggleSubscription}
+					>
+						{#if subToggling}
+							{subscribed ? "Unsubscribing..." : "Subscribing..."}
+						{:else}
+							{subscribed ? "Unsubscribe" : "Subscribe"}
+						{/if}
+					</Button>
+					{#if subError}
+						<span
+							role="status"
+							class="typography-paragraph-small text-foreground-danger"
+							>{subError}</span
+						>
+					{/if}
+				{/if}
+			{/snippet}
+		</Ticket>
+		<LabelPanel
+			labels={mockLabels}
+			allLabels={allMockLabels}
+			canEdit
+			onLabelsChange={(names) => (mockLabelNames = names)}
 		/>
-	</div>
+	</TabPanel>
 
-	<div class="lg:col-span-2">
-		<LabelPanel direction="vertical" />
-	</div>
+	<CommentSection
+		bind:threads={comments}
+		subjectUri={issue.uri}
+		subjectCid={issue.cid}
+		markup={props.markup}
+		class="mt-4"
+	/>
 </div>
