@@ -524,6 +524,7 @@ services:
   #     TANGLED_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
   #     TANGLED_SSH_ENABLED: "true"
   #     TANGLED_SSH_LISTEN_ADDR: "0.0.0.0:3333"
+  #     TANGLED_SITES_DOMAIN: sites.tngl.boltless.dev
   #   ports:
   #     - "3000:3000"
   #     - "3333:3333"
@@ -782,7 +783,7 @@ services:
       # appview's TANGLED_APPVIEW_HOST so the service-auth aud lines up
       TANGLED_API_URL: http://127.0.0.1:3000
       # suffix shown in the sites claim UI; must match the appview's TANGLED_SITES_DOMAIN
-      SITES_DOMAIN: tngl.io
+      SITES_DOMAIN: sites.tngl.boltless.dev
       TANGLED_SITES_URL: https://sites.tngl.boltless.dev
       DELIBERI_URL: https://deliberi.tngl.boltless.dev
       PRIMARY_KNOT: knot2.tngl.boltless.dev

@@ -174,7 +174,7 @@ delegates.tngl.boltless.dev {
     import cors tranquil-gate:3100
 }
 
-sites.tngl.boltless.dev {
+*.sites.tngl.boltless.dev, sites.tngl.boltless.dev {
     tls internal
     reverse_proxy sites:8787
 }
