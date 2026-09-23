@@ -455,6 +455,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_mirror(mirror)
     .with_mirror_v2(mirror_v2)
     .with_proxies(trusted_proxies)
+    .with_cors(cfg.server.cors_origins.clone())
     .with_service_did(cfg.service_auth.did.clone())
     .with_settlements(settlements)
     .with_invites(invites)

@@ -10,7 +10,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_xrpc::{AppState, router};
+use bobbin_xrpc::{AppState, Cors, router};
 use http::{Request, StatusCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -157,4 +157,177 @@ async fn promotion_flips_ready_field() {
     let (_, after) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
     assert_eq!(after["ready"], json!(true));
     assert_eq!(after["lastCursor"], json!(9));
+}
+
+const WEB_ORIGIN: &str = "https://next.tangled.org";
+const COVERAGE_PATH: &str = "/xrpc/sh.tangled.bobbin.getCoverage";
+
+fn cors_state(state: AppState) -> AppState {
+    state.with_cors(Cors::Origins(vec![WEB_ORIGIN.parse().unwrap()]))
+}
+
+fn preflight(origin: &str) -> Request<Body> {
+    Request::builder()
+        .method("OPTIONS")
+        .uri(COVERAGE_PATH)
+        .header("origin", origin)
+        .header("access-control-request-method", "POST")
+        .header(
+            "access-control-request-headers",
+            "authorization,content-type,atproto-proxy,atproto-accept-labelers",
+        )
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn allowed_origin_preflight_lists_methods_and_headers() {
+    let h = Harness::new().await;
+    let response = router(cors_state(h.state))
+        .oneshot(preflight(WEB_ORIGIN))
+        .await
+        .unwrap();
+    let headers = response.headers();
+    assert_eq!(
+        headers.get("access-control-allow-origin").unwrap(),
+        WEB_ORIGIN
+    );
+    assert_eq!(response.status(), StatusCode::OK);
+    let methods = headers
+        .get("access-control-allow-methods")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    for method in ["GET", "POST", "OPTIONS"] {
+        assert!(
+            methods.split(',').any(|entry| entry.trim() == method),
+            "{methods}"
+        );
+    }
+    let allowed = headers
+        .get("access-control-allow-headers")
+        .unwrap()
+        .to_str()
+        .unwrap();
+    for header in [
+        "authorization",
+        "content-type",
+        "atproto-proxy",
+        "atproto-accept-labelers",
+    ] {
+        assert!(
+            allowed.split(',').any(|entry| entry.trim() == header),
+            "{allowed}"
+        );
+    }
+    assert_eq!(headers.get("access-control-max-age").unwrap(), "86400");
+}
+
+#[tokio::test]
+async fn disallowed_origin_has_no_acao() {
+    let h = Harness::new().await;
+    let response = router(cors_state(h.state))
+        .oneshot(preflight("https://other.tangled.org"))
+        .await
+        .unwrap();
+    assert!(
+        response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn unset_origins_keep_responses_without_cors_headers() {
+    let h = Harness::new().await;
+    let app = router(h.state);
+    let preflight = app.clone().oneshot(preflight(WEB_ORIGIN)).await.unwrap();
+    let get = app
+        .oneshot(
+            Request::builder()
+                .uri(COVERAGE_PATH)
+                .header("origin", WEB_ORIGIN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    for response in [preflight, get] {
+        assert!(
+            !response
+                .headers()
+                .keys()
+                .any(|name| name.as_str().starts_with("access-control-"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn allowed_origin_get_has_acao() {
+    let h = Harness::new().await;
+    let response = router(cors_state(h.state))
+        .oneshot(
+            Request::builder()
+                .uri(COVERAGE_PATH)
+                .header("origin", WEB_ORIGIN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get("access-control-allow-origin")
+            .unwrap(),
+        WEB_ORIGIN
+    );
+}
+
+#[tokio::test]
+async fn any_origin_allows_preflight_and_get() {
+    let h = Harness::new().await;
+    let app = router(h.state.with_cors(Cors::Any));
+    let preflight = app
+        .clone()
+        .oneshot(preflight("https://elsewhere.example"))
+        .await
+        .unwrap();
+    assert_eq!(preflight.status(), StatusCode::OK);
+    assert_eq!(
+        preflight
+            .headers()
+            .get("access-control-allow-origin")
+            .unwrap(),
+        "*"
+    );
+    assert!(
+        preflight
+            .headers()
+            .get("access-control-allow-methods")
+            .is_some()
+    );
+    assert!(
+        preflight
+            .headers()
+            .get("access-control-allow-headers")
+            .is_some()
+    );
+    let get = app
+        .oneshot(
+            Request::builder()
+                .uri(COVERAGE_PATH)
+                .header("origin", "https://another.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get.status(), StatusCode::OK);
+    assert_eq!(
+        get.headers().get("access-control-allow-origin").unwrap(),
+        "*"
+    );
 }

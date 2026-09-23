@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Context, anyhow};
+use bobbin_xrpc::Cors;
 use confique::Config;
 use jacquard_common::types::did::Did;
 use trusted_proxies::{ProxyNetError, TrustedProxies};
@@ -17,6 +18,7 @@ const KNOWN_KEYS: &[&str] = &[
     "server.shutdown_grace_secs",
     "server.debug_bind",
     "server.trusted_proxies",
+    "server.cors_origins",
     "hydrant.url",
     "hydrant.start_cursor",
     "ingest.parallelism",
@@ -46,6 +48,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_SHUTDOWN_GRACE_SECS",
     "BOBBIN_DEBUG_BIND",
     "BOBBIN_TRUSTED_PROXIES",
+    "BOBBIN_CORS_ORIGINS",
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
     "BOBBIN_INGEST_PARALLELISM",
@@ -153,6 +156,11 @@ pub struct ServerConfig {
         default = []
     )]
     pub trusted_proxies: Vec<String>,
+
+    /// Exact browser origins allowed to call XRPC, or `*` for every origin.
+    /// Empty disables CORS. When using as an env var, comma-separated.
+    #[config(env = "BOBBIN_CORS_ORIGINS", parse_env = Cors::parse_env, default = [])]
+    pub cors_origins: Cors,
 }
 
 impl ServerConfig {
@@ -490,6 +498,14 @@ mod tests {
         let path = dir.join("config.toml");
         std::fs::write(&path, body).unwrap();
         path
+    }
+
+    #[test]
+    fn cors_wildcard_cannot_mix_with_exact_origins() {
+        assert!(matches!(Cors::parse_env(""), Ok(Cors::Off)));
+        assert!(matches!(Cors::parse_env("*"), Ok(Cors::Any)));
+        assert!(Cors::parse_env("*,https://x").is_err());
+        assert!(Cors::parse_env("https://x,*").is_err());
     }
 
     #[test]

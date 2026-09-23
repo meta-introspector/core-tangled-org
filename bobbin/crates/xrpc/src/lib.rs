@@ -11,7 +11,7 @@ use axum::{
     body::{Body, Bytes},
     extract::{FromRequestParts, Query, RawQuery, State, rejection::QueryRejection},
     http::{
-        HeaderMap, HeaderName, StatusCode,
+        HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
         header::{
             ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
             CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
@@ -96,7 +96,7 @@ use jacquard_common::types::string::{AtUri, Cid};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic};
 use jacquard_identity::JacquardResolver;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::convert::Infallible;
 use std::time::Duration;
 use thiserror::Error;
@@ -104,6 +104,7 @@ use tokio::time::Instant;
 use url::form_urlencoded;
 
 use tower_http::classify::ServerErrorsFailureClass;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
@@ -145,6 +146,67 @@ const MAX_OUTSTANDING_OFFERS: usize = 128;
 
 pub type Directory = JacquardResolver<ReqwestHttp>;
 
+#[derive(Clone, Debug, Default)]
+pub enum Cors {
+    #[default]
+    Off,
+    Any,
+    Origins(Vec<HeaderValue>),
+}
+
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct CorsOriginError(String);
+
+impl Cors {
+    pub fn parse_env(raw: &str) -> Result<Self, CorsOriginError> {
+        Self::from_origins(
+            raw.split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty()),
+        )
+    }
+
+    fn from_origins<'a>(
+        origins: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self, CorsOriginError> {
+        let origins: Vec<&str> = origins.into_iter().collect();
+        match origins.as_slice() {
+            [] => Ok(Self::Off),
+            ["*"] => Ok(Self::Any),
+            _ if origins.contains(&"*") => Err(CorsOriginError(
+                "CORS wildcard `*` cannot be combined with exact origins".into(),
+            )),
+            _ => origins
+                .into_iter()
+                .map(|origin| {
+                    let url = url::Url::parse(origin).map_err(|e| {
+                        CorsOriginError(format!("invalid CORS origin `{origin}`: {e}"))
+                    })?;
+                    if !matches!(url.scheme(), "http" | "https")
+                        || url.origin().ascii_serialization() != origin
+                    {
+                        return Err(CorsOriginError(format!(
+                            "CORS origin must be an exact http(s) origin: `{origin}`"
+                        )));
+                    }
+                    origin
+                        .parse()
+                        .map_err(|e| CorsOriginError(format!("invalid CORS header: {e}")))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Self::Origins),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Cors {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let origins = Vec::<String>::deserialize(deserializer)?;
+        Self::from_origins(origins.iter().map(String::as_str)).map_err(serde::de::Error::custom)
+    }
+}
+
 pub fn default_directory() -> Directory {
     JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
 }
@@ -177,6 +239,7 @@ pub struct AppState {
     pub invites: Arc<InviteIndex>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
+    cors: Cors,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
@@ -226,6 +289,7 @@ impl AppState {
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
             stream_health: None,
+            cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
                 directory,
@@ -296,6 +360,11 @@ impl AppState {
         self
     }
 
+    pub fn with_cors(mut self, cors: Cors) -> Self {
+        self.cors = cors;
+        self
+    }
+
     pub fn with_service_did(mut self, did: Did) -> Self {
         self.service_auth_config = ServiceAuthConfig::new(did, self.directory.clone());
         self
@@ -337,7 +406,34 @@ impl service_auth::ServiceAuth for AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let cors = match &state.cors {
+        Cors::Off => None,
+        Cors::Any => Some(AllowOrigin::any()),
+        Cors::Origins(origins) => Some(AllowOrigin::list(origins.clone())),
+    }
+    .map(|origins| {
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+            .allow_headers([
+                AUTHORIZATION,
+                CONTENT_TYPE,
+                HeaderName::from_static("atproto-proxy"),
+                HeaderName::from_static("atproto-accept-labelers"),
+                HeaderName::from_static("range"),
+                HeaderName::from_static("if-range"),
+                HeaderName::from_static("if-none-match"),
+                HeaderName::from_static("if-modified-since"),
+            ])
+            .expose_headers([
+                CONTENT_TYPE,
+                HeaderName::from_static("ratelimit-limit"),
+                HeaderName::from_static("ratelimit-remaining"),
+                HeaderName::from_static("ratelimit-reset"),
+            ])
+            .max_age(Duration::from_secs(86400))
+    });
+    let router = Router::new()
         .route("/xrpc/sh.tangled.repo.getRepo", get(get_repo))
         .route("/xrpc/sh.tangled.repo.getRepos", get(get_repos))
         .route(
@@ -606,8 +702,12 @@ pub fn router(state: AppState) -> Router {
                 .on_request(())
                 .on_response(LatencyFreeTrace)
                 .on_failure(LatencyFreeTrace),
-        )
-        .with_state(state)
+        );
+    let router = match cors {
+        Some(cors) => router.layer(cors),
+        None => router,
+    };
+    router.with_state(state)
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -41,6 +41,15 @@
 # Default value: []
 #trusted_proxies = []
 
+# Exact browser origins allowed to call XRPC, or `*` for every origin.
+# Empty disables CORS. When using as an env var, comma-separated.
+# `*` cannot be combined with exact origins.
+#
+# Can also be specified via environment variable `BOBBIN_CORS_ORIGINS`.
+#
+# Default value: []
+#cors_origins = []
+
 [hydrant]
 # Base URL of the hydrant instance - the cursor-replayable /stream lives
 # under this. Use `ws://` or `wss://` - `http://` and `https://`
