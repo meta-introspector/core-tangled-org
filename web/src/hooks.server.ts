@@ -1,4 +1,14 @@
 import type { Handle } from "@sveltejs/kit";
+import { getConfig } from "$lib/server/config";
+
+// node's fetch hands back the body decoded but keeps these, which would make the
+// browser decode it again
+const passThrough = (res: Response) => {
+	const headers = new Headers(res.headers);
+	headers.delete("content-encoding");
+	headers.delete("content-length");
+	return new Response(res.body, { status: res.status, headers });
+};
 
 export const handle: Handle = async ({ event, resolve }) => {
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
@@ -19,9 +29,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 			upstream.hostname = "sitemap.internal";
 			return sitemap.fetch(new Request(upstream, event.request));
 		}
-		console.warn(
-			"[hooks.server] SITEMAP service binding not configured; sitemap request unhandled"
-		);
+		const { sitemapUrl } = getConfig();
+		if (sitemapUrl) {
+			return passThrough(
+				await fetch(`${sitemapUrl}${event.url.pathname}${event.url.search}`)
+			);
+		}
+		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
 
 	return resolve(event, {

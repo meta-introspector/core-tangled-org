@@ -31,6 +31,8 @@ export type WebConfig = {
 	/** the email-did worker and the token it wants, both server-only */
 	emailDidUrl: string;
 	emailDidToken: string;
+	/** where /sitemap.xml comes from when there is no SITEMAP worker binding */
+	sitemapUrl: string;
 	moderationServiceDid: string;
 	primaryKnotHostname: string;
 	primarySpindleHostname: string;
@@ -75,6 +77,7 @@ type WebConfigEnv = {
 	AVATAR_SHARED_SECRET?: string;
 	EMAIL_DID_URL?: string;
 	EMAIL_DID_TOKEN?: string;
+	SITEMAP_URL?: string;
 	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
 	PRIMARY_KNOT?: string;
@@ -100,6 +103,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
 	emailDidUrl: cleanUrl(values.EMAIL_DID_URL, ""),
 	emailDidToken: values.EMAIL_DID_TOKEN?.trim() ?? "",
+	sitemapUrl: cleanUrl(values.SITEMAP_URL, ""),
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
