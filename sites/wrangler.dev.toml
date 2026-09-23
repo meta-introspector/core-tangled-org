@@ -17,7 +17,7 @@ database_id = "a7f9d983-1435-4826-93f2-e8b00cbe31ba"
 migrations_dir = "migrations"
 
 [vars]
-SITES_ALLOWED_TLDS = "tngl.io,tngl.sh"
+SITES_ALLOWED_TLDS = "sites.tngl.boltless.dev"
 SITES_AUDIENCE_DID = "did:web:sites.tngl.boltless.dev"
 SITES_SD_DID = "did:key:zDnaeg9UkMwsCRgMWXhSc6cn2VUfBLoypo3sRx4GovnUUA6e8"
 SITES_PLC_URL = "http://plc:8080"

@@ -1,0 +1,21 @@
+# opt-in local r2 bridge. start with --profile sites-worker and a random token.
+services:
+  sitesd:
+    environment:
+      SITESD_R2_BRIDGE_URL: http://sites:8787/__tangled_r2/tangled-sites
+      SITESD_R2_BRIDGE_TOKEN: ${SITES_LOCAL_R2_TOKEN:?set a random local R2 bridge token}
+    depends_on:
+      sites:
+        condition: service_healthy
+
+  sites:
+    environment:
+      SITES_LOCAL_R2_TOKEN: ${SITES_LOCAL_R2_TOKEN:?set a random local R2 bridge token}
+    ports: !override
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/').then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 30s

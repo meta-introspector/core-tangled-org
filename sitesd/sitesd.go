@@ -84,6 +84,8 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 				AccessKeyID:     os.Getenv("CLOUDFLARE_R2_ACCESS_KEY_ID"),
 				SecretAccessKey: os.Getenv("CLOUDFLARE_R2_SECRET_ACCESS_KEY"),
 				Bucket:          os.Getenv("CLOUDFLARE_R2_BUCKET"),
+				BridgeURL:       os.Getenv("SITESD_R2_BRIDGE_URL"),
+				BridgeToken:     os.Getenv("SITESD_R2_BRIDGE_TOKEN"),
 			},
 		},
 	}

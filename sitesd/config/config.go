@@ -21,6 +21,8 @@ type KVConfig struct {
 }
 
 type R2Config struct {
+	BridgeURL       string
+	BridgeToken     string
 	AccessKeyID     string
 	SecretAccessKey string
 	Bucket          string

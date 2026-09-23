@@ -28,6 +28,8 @@ RUN npm install -g wrangler@4
 WORKDIR /sites
 COPY --from=build /out/build ./build
 COPY sites/wrangler.dev.toml ./wrangler.dev.toml
+COPY localinfra/sites-r2-bridge ./r2-bridge
 COPY sites/migrations ./migrations
 EXPOSE 8787
-CMD ["sh", "-c", "update-ca-certificates && wrangler d1 migrations apply tangled-sites --local --config /sites/wrangler.dev.toml && exec wrangler dev --local --config /sites/wrangler.dev.toml --port 8787 --ip 0.0.0.0"]
+# the bridge goes first so it owns the port; both share one local state dir
+CMD ["sh", "-c", "update-ca-certificates && wrangler d1 migrations apply tangled-sites --local --config /sites/wrangler.dev.toml --persist-to /sites/.wrangler/state && exec wrangler dev --local --config /sites/r2-bridge/wrangler.toml --config /sites/wrangler.dev.toml --persist-to /sites/.wrangler/state --port 8787 --ip 0.0.0.0 --var \"SITES_LOCAL_R2_TOKEN:$SITES_LOCAL_R2_TOKEN\""]

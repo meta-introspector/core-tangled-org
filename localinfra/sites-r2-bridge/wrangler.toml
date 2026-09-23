@@ -1,0 +1,11 @@
+# sitesd writes over S3, which miniflare's R2 doesn't speak, so locally it
+# syncs through here. runs in the same wrangler dev as the sites worker to
+# share its bucket, and hands it every other request
+name = "sites-r2-bridge"
+main = "index.js"
+compatibility_date = "2026-02-27"
+services = [{ binding = "SITES", service = "sites" }]
+
+[[r2_buckets]]
+binding = "SITES_BUCKET"
+bucket_name = "tangled-sites"
