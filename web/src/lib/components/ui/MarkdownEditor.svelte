@@ -19,7 +19,6 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Kbd from "$lib/components/ui/Kbd.svelte";
 	import MarkdownTypeahead from "$lib/components/ui/MarkdownTypeahead.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -133,8 +132,10 @@
 		if (autofocus) textareaEl?.focus();
 	});
 
+	const hasContent = $derived(value.trim() !== "");
+
 	const rendered = $derived(
-		preview && value.trim()
+		preview && hasContent
 			? renderMarkup(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
 			: null
 	);
@@ -199,12 +200,21 @@
 		});
 	});
 
-	const alignPreview: Attachment<HTMLElement> = () => {
-		untrack(() => {
-			if (!pane) return;
-			scrollPreviewToLine(pane, value, entryLine);
-			alignedScroll = pane.scrollTop;
-		});
+	const alignPreview: Attachment<HTMLElement> = (node) => {
+		let frame = 0;
+		const align = () => {
+			if (!node.isConnected || !pane) {
+				frame = requestAnimationFrame(align);
+				return;
+			}
+			untrack(() => {
+				if (!pane) return;
+				scrollPreviewToLine(pane, value, entryLine);
+				alignedScroll = pane.scrollTop;
+			});
+		};
+		align();
+		return () => cancelAnimationFrame(frame);
 	};
 
 	const handlePreviewScroll = () => {
@@ -297,11 +307,15 @@
 				<Eye class="size-3.5 shrink-0" aria-hidden="true" />
 				Preview
 			</label>
-			<Toggle id={previewId} bind:checked={preview} {disabled} />
+			<Toggle
+				id={previewId}
+				bind:checked={preview}
+				disabled={disabled || (!preview && !hasContent)}
+			/>
 		</div>
 	</div>
 
-	<div class="relative flex flex-col">
+	<div class="relative flex flex-col [&:has([data-preview-ready])_textarea]:invisible">
 		<Textarea
 			id={textareaId}
 			{name}
@@ -320,9 +334,7 @@
 			onclick={() => typeahead?.refresh()}
 			onscroll={() => typeahead?.refresh()}
 			onblur={() => typeahead?.close()}
-			class={preview
-				? "invisible rounded-none border-0 bg-transparent focus-within:ring-0"
-				: "rounded-none border-0 bg-transparent focus-within:ring-0"}
+			class="rounded-none border-0 bg-transparent focus-within:ring-0"
 		/>
 		{#if preview}
 			<div
@@ -331,37 +343,24 @@
 				class="absolute inset-0 flex flex-col overflow-y-auto"
 			>
 				<Pending>
-					{#snippet skeleton()}
-						<div
-							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
-						>
-							Rendering…
-						</div>
-					{/snippet}
 					{#snippet failed()}
 						<div
 							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
+							data-preview-ready
 						>
 							Could not render preview.
 						</div>
 					{/snippet}
 					{@const html = await rendered}
-					{#if html}
-						<div
-							class="markup px-2.5 py-xs"
-							use:enhanceCodeblocks={html}
-							{@attach alignPreview}
-						>
-							<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-							{@html html}
-						</div>
-					{:else}
-						<EmptyState
-							size="inline"
-							message="Nothing to preview."
-							class="flex-1 justify-center italic"
-						/>
-					{/if}
+					<div
+						class="markup px-2.5 py-xs"
+						data-preview-ready
+						use:enhanceCodeblocks={html}
+						{@attach alignPreview}
+					>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+						{@html html}
+					</div>
 				</Pending>
 			</div>
 		{/if}
