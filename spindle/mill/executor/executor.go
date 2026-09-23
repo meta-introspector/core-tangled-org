@@ -97,6 +97,7 @@ type reservation struct {
 	wf         *models.Workflow
 	pipeline   *models.Pipeline
 	vault      *memVault
+	mask       *models.SecretMask
 
 	committed                  bool
 	cancelled                  bool
@@ -640,6 +641,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		committedSecrets = nil
 	}
 	res.vault = newMemVault(committedSecrets)
+	res.mask = newSecretMask(committedSecrets)
 
 	parentCtx := e.lifecycleCtx
 	if parentCtx == nil {

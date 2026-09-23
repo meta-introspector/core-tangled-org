@@ -45,6 +45,11 @@
             "schedule"
           ]
         },
+        "actor": {
+          "type": "string",
+          "format": "did",
+          "description": "DID of the account that caused this run: the pushing account, the pull request author, the manual triggerer, or the repo owner for scheduled runs."
+        },
         "repo": {
           "type": "ref",
           "ref": "#triggerRepo"

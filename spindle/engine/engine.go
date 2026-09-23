@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -530,6 +531,28 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					remoteExecutionStarted = true
 				}
 
+				// the run's ID token is a credential for this workflow alone: it is
+				// minted now, with the workflow holding its slot, and handed to the
+				// steps and the log mask exactly like a vault secret
+				stepSecrets := allSecrets
+				if pipeline.MintIDToken != nil && isTrustedRepo {
+					token, mintErr := pipeline.MintIDToken(workflowTimeout)
+					if mintErr != nil {
+						wl.ErrorContext(wfCtx, "failed to mint an id token", "wid", wid, "err", mintErr)
+						setTerminalError("minting id token", mintErr)
+						return
+					}
+					if token != "" {
+						stepSecrets = slices.Concat(allSecrets, []secrets.UnlockedSecret{{
+							Key:   models.IDTokenEnvVar,
+							Value: token,
+						}})
+						if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok {
+							fileLogger.AddSecretValues(token)
+						}
+					}
+				}
+
 				if !remoteStatus {
 					err = db.StatusRunning(wid, n)
 					if err != nil {
@@ -644,7 +667,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						stepSpan.SetAttributes(attrs...)
 					}
 
-					err = eng.RunStep(stepCtx, wid, &w, stepIdx, allSecrets, wfLogger)
+					err = eng.RunStep(stepCtx, wid, &w, stepIdx, stepSecrets, wfLogger)
 
 					if wfLogger != nil {
 						wfLogger.

@@ -46,6 +46,7 @@ import (
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/oidc"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
@@ -106,6 +107,7 @@ type Spindle struct {
 	qm         *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill              *mill.Mill
+	oidc              *oidc.Issuer
 	exec              executorClient
 	listCollaborators func(ctx context.Context, knot string, repoDid syntax.DID) ([]syntax.DID, error)
 	listRefRecords    func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error)
@@ -161,6 +163,20 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		logger.Info("cache storage enabled", "backend", cfg.Cache.Backend, "storeID", cfg.Cache.StoreID)
 	}
 
+	var issuer *oidc.Issuer
+	if cfg.Role != config.RoleExecutor && cfg.OIDC.KeyPath != "" {
+		issuer, err = oidc.New(oidc.Options{
+			Issuer:   cfg.OIDC.Issuer,
+			Audience: cfg.OIDC.Audience,
+			KeyPath:  cfg.OIDC.KeyPath,
+			KeyID:    cfg.OIDC.KeyID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to setup OIDC issuer: %w", err)
+		}
+		logger.Info("minting CI ID tokens", "issuer", cfg.OIDC.Issuer, "kid", issuer.KeyID())
+	}
+
 	spindle := &Spindle{
 		db:         d,
 		l:          logger,
@@ -175,6 +191,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		rootCancel: cancelLifecycle,
 		jobWake:    make(chan struct{}, 1),
 		qm:         qm,
+		oidc:       issuer,
 	}
 	metrics.AttachDB(ctx, d)
 	diskFallback := ""
@@ -784,6 +801,11 @@ func (s *Spindle) Router() http.Handler {
 		mux.Mount("/xrpc", s.XrpcRouter())
 	}
 
+	if s.oidc != nil {
+		mux.Get(oidc.ConfigurationPath, s.oidc.ServeConfiguration)
+		mux.Get(oidc.JWKSPath, s.oidc.ServeJWKS)
+	}
+
 	if s.cfg.Tracing.Endpoint == "" {
 		return mux
 	}
@@ -951,7 +973,7 @@ func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*t
 
 // TriggerManual dispatches a pipeline at sha, authorized against and recorded
 // under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -968,7 +990,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, re
 		return "", fmt.Errorf("building trigger repo: %w", err)
 	}
 
-	trigger := tangled.Pipeline_TriggerMetadata{Repo: triggerRepo}
+	trigger := tangled.Pipeline_TriggerMetadata{Repo: triggerRepo, Actor: (*string)(&actor)}
 	if pull.IsPullRequest {
 		var pullAt *string
 		if pull.Pull != "" {
@@ -1344,7 +1366,42 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
 		TriggerMetadata: job.Tpl.TriggerMetadata,
+		MintIDToken:     s.idTokenMinter(job, trustedSource),
 	}, pipelineId)
+}
+
+// idTokenMinter returns the function a workflow calls to mint the ID token its
+// steps present to workload identity federation, or nil when the run gets none.
+// A run only gets one when its code came from its own repository: a fork, a
+// manual trigger naming somebody else's source, or a record too thin to
+// identify the run gets no credential rather than one the server cannot stand
+// behind. An identity the issuer will not sign withholds the token; only a
+// signing failure fails the workflow.
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration) (string, error) {
+	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
+		return nil
+	}
+
+	identity := models.RunIdentityFor(job.Tpl.TriggerMetadata, job.RepoDid)
+	if identity.SHA == "" {
+		s.l.Warn("id tokens are off for a run with no recorded commit", "job_id", job.Id)
+		return nil
+	}
+
+	run := oidc.Run{
+		Repository: identity.Repository,
+		Ref:        identity.Ref,
+		SHA:        identity.SHA,
+		Actor:      identity.Actor,
+	}
+	return func(workflowTimeBudget time.Duration) (string, error) {
+		token, err := s.oidc.Mint(run, workflowTimeBudget)
+		if errors.Is(err, oidc.ErrUnrecordableRun) {
+			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
+			return "", nil
+		}
+		return token, err
+	}
 }
 
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {

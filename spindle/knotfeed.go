@@ -160,6 +160,7 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 		}
 	}
 
+	editor := record.Editor.String()
 	trigger := tangled.Pipeline_TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &tangled.Pipeline_PushTriggerData{
@@ -167,7 +168,8 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 			OldSha: oldSha.String(),
 			NewSha: record.Sha.String(),
 		},
-		Repo: triggerRepo,
+		Repo:  triggerRepo,
+		Actor: &editor,
 	}
 
 	pipelineId, err := s.runPipeline(ctx, repoDid, trigger, changedFiles, repoCloneUri, repoPath, record.Sha.String(), nil, triggerRepo)

@@ -710,9 +710,11 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 		RepoDid:       &repoDid,
 		DefaultBranch: scheduledRepo.Branch,
 	}
+	owner := repo.Owner.String()
 	trigger := tangled.Pipeline_TriggerMetadata{
-		Kind: string(workflow.TriggerKindSchedule),
-		Repo: triggerRepo,
+		Kind:  string(workflow.TriggerKindSchedule),
+		Repo:  triggerRepo,
+		Actor: &owner,
 		Schedule: &tangled.Pipeline_ScheduleTriggerData{
 			Ref:         ref,
 			ScheduledAt: scheduledAt.UTC().Truncate(time.Minute).Format(time.RFC3339),

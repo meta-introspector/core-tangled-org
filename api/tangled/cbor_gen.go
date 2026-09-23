@@ -10427,7 +10427,11 @@ func (t *Pipeline_TriggerMetadata) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 7
+	fieldCount := 8
+
+	if t.Actor == nil {
+		fieldCount--
+	}
 
 	if t.Manual == nil {
 		fieldCount--
@@ -10509,6 +10513,38 @@ func (t *Pipeline_TriggerMetadata) MarshalCBOR(w io.Writer) error {
 
 	if err := t.Repo.MarshalCBOR(cw); err != nil {
 		return err
+	}
+
+	// t.Actor (string) (string)
+	if t.Actor != nil {
+
+		if len("actor") > 1000000 {
+			return xerrors.Errorf("Value in field \"actor\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("actor"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("actor")); err != nil {
+			return err
+		}
+
+		if t.Actor == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Actor) > 1000000 {
+				return xerrors.Errorf("Value in field t.Actor was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Actor))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Actor)); err != nil {
+				return err
+			}
+		}
 	}
 
 	// t.Manual (tangled.Pipeline_ManualTriggerData) (struct)
@@ -10693,6 +10729,27 @@ func (t *Pipeline_TriggerMetadata) UnmarshalCBOR(r io.Reader) (err error) {
 					}
 				}
 
+			}
+			// t.Actor (string) (string)
+		case "actor":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Actor = (*string)(&sval)
+				}
 			}
 			// t.Manual (tangled.Pipeline_ManualTriggerData) (struct)
 		case "manual":

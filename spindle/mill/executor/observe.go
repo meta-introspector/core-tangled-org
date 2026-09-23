@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -183,15 +182,10 @@ func (e *Executor) reservationFor(pipelineID, workflow string) *reservation {
 }
 
 func (e *Executor) maskSecrets(res *reservation, text string) string {
-	if res == nil || res.vault == nil {
+	if res == nil || res.mask == nil {
 		return text
 	}
-	for _, s := range res.vault.secrets {
-		if s.Value != "" {
-			text = strings.ReplaceAll(text, s.Value, "***")
-		}
-	}
-	return text
+	return res.mask.Mask(text)
 }
 
 func (e *Executor) SendLiveLog(leaseID string, raw []byte) error {
@@ -246,6 +240,16 @@ func (e *Executor) startTail(res *reservation) {
 
 type memVault struct {
 	secrets []secrets.UnlockedSecret
+}
+
+// the live stream must hide exactly what the persisted log hides, so it goes
+// through the same masker: encoded and line-split variants included
+func newSecretMask(pb []*millv1.Secret) *models.SecretMask {
+	values := make([]string, 0, len(pb))
+	for _, s := range pb {
+		values = append(values, s.Value)
+	}
+	return models.NewSecretMask(values)
 }
 
 func newMemVault(pb []*millv1.Secret) *memVault {

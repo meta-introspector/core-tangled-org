@@ -25,10 +25,11 @@ func (l NullLogger) ControlWriter(idx int, step Step, stepStatus StepStatus) io.
 }
 
 type FileWorkflowLogger struct {
-	file        *os.File
-	encoder     *json.Encoder
-	mask        *SecretMask
-	dataWriters []*dataWriter
+	file         *os.File
+	encoder      *json.Encoder
+	mask         *SecretMask
+	secretValues []string
+	dataWriters  []*dataWriter
 }
 
 func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string) (WorkflowLogger, error) {
@@ -38,10 +39,19 @@ func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string
 		return nil, fmt.Errorf("creating log file: %w", err)
 	}
 	return &FileWorkflowLogger{
-		file:    file,
-		encoder: json.NewEncoder(file),
-		mask:    NewSecretMask(secretValues),
+		file:         file,
+		encoder:      json.NewEncoder(file),
+		mask:         NewSecretMask(secretValues),
+		secretValues: append([]string(nil), secretValues...),
 	}, nil
+}
+
+// AddSecretValues registers values that only became known after the log was
+// opened, e.g. a credential minted once the workflow held its slot. Call it
+// before the first write so nothing reaches the file unmasked.
+func (l *FileWorkflowLogger) AddSecretValues(values ...string) {
+	l.secretValues = append(l.secretValues, values...)
+	l.mask = NewSecretMask(l.secretValues)
 }
 
 func LogFilePath(baseDir string, workflowID WorkflowId) string {

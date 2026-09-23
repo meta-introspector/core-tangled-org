@@ -321,3 +321,76 @@ func TestPipelineEnvVars_Schedule(t *testing.T) {
 		}
 	}
 }
+
+func TestRunIdentityRepositoryIsTheRunRepo(t *testing.T) {
+	// a manual trigger may name any source repo; the claim still describes the
+	// repository the run was recorded under
+	tr := &tangled.Pipeline_TriggerMetadata{
+		Kind: string(workflow.TriggerKindManual),
+		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: sp("did:plc:source")},
+		Manual: &tangled.Pipeline_ManualTriggerData{
+			Sha: "1111111111111111111111111111111111111111",
+		},
+	}
+
+	id := RunIdentityFor(tr, "did:plc:target")
+	if id.Repository != "did:plc:target" {
+		t.Fatalf("repository = %q, want the run's own repository", id.Repository)
+	}
+	if id.SHA != tr.Manual.Sha {
+		t.Fatalf("sha = %q, want the commit the run targets", id.SHA)
+	}
+	if id.Ref != "" {
+		t.Fatalf("ref = %q, want none for a manual trigger", id.Ref)
+	}
+}
+
+func TestRunIdentitySignsOnlyServerResolvedRefs(t *testing.T) {
+	sha := "2222222222222222222222222222222222222222"
+	cases := []struct {
+		name string
+		tr   *tangled.Pipeline_TriggerMetadata
+		want string
+	}{
+		{
+			name: "push keeps the ref the knot reported",
+			tr: &tangled.Pipeline_TriggerMetadata{
+				Kind: string(workflow.TriggerKindPush),
+				Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
+			},
+			want: "refs/heads/main",
+		},
+		{
+			name: "schedule keeps the default branch spindle resolved",
+			tr: &tangled.Pipeline_TriggerMetadata{
+				Kind:     string(workflow.TriggerKindSchedule),
+				Schedule: &tangled.Pipeline_ScheduleTriggerData{Ref: "refs/heads/main", Sha: sha},
+			},
+			want: "refs/heads/main",
+		},
+		{
+			name: "manual ref never reaches a claim",
+			tr: &tangled.Pipeline_TriggerMetadata{
+				Kind:   string(workflow.TriggerKindManual),
+				Manual: &tangled.Pipeline_ManualTriggerData{Ref: sp("refs/heads/main"), Sha: sha},
+			},
+			want: "",
+		},
+		{
+			name: "pull request branch never reaches a claim",
+			tr: &tangled.Pipeline_TriggerMetadata{
+				Kind:        string(workflow.TriggerKindPullRequest),
+				PullRequest: &tangled.Pipeline_PullRequestTriggerData{SourceBranch: "main", TargetBranch: "main", SourceSha: sha},
+			},
+			want: "",
+		},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := RunIdentityFor(tt.tr, "did:plc:repo").Ref; got != tt.want {
+				t.Fatalf("ref = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

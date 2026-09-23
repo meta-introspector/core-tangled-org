@@ -673,7 +673,8 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 
 	compiler := workflow.Compiler{
 		Trigger: tangled.Pipeline_TriggerMetadata{
-			Kind: string(workflow.TriggerKindPullRequest),
+			Kind:  string(workflow.TriggerKindPullRequest),
+			Actor: &eventDid,
 			PullRequest: &tangled.Pipeline_PullRequestTriggerData{
 				Action:       &action,
 				SourceBranch: record.Source.Branch,

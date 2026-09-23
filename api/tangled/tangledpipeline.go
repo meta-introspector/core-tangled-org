@@ -77,6 +77,8 @@ type Pipeline_ScheduleTriggerData struct {
 
 // Pipeline_TriggerMetadata is a "triggerMetadata" in the sh.tangled.pipeline schema.
 type Pipeline_TriggerMetadata struct {
+	// actor: DID of the account that caused this run: the pushing account, the pull request author, the manual triggerer, or the repo owner for scheduled runs.
+	Actor       *string                          `json:"actor,omitempty" cborgen:"actor,omitempty"`
 	Kind        string                           `json:"kind" cborgen:"kind"`
 	Manual      *Pipeline_ManualTriggerData      `json:"manual,omitempty" cborgen:"manual,omitempty"`
 	PullRequest *Pipeline_PullRequestTriggerData `json:"pullRequest,omitempty" cborgen:"pullRequest,omitempty"`

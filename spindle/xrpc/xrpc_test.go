@@ -30,11 +30,13 @@ import (
 
 type mockTrigger struct {
 	triggered           bool
+	actor               syntax.DID
 	workflowDefinitions []*models.WorkflowDefinition
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
 	m.triggered = true
+	m.actor = actor
 	return "at://did:web:knot.test/sh.tangled.pipeline/testrkey", nil
 }
 
@@ -140,6 +142,9 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	}
 	if !trigger.triggered {
 		t.Fatal("expected pipeline trigger to be called")
+	}
+	if trigger.actor != pusherDid {
+		t.Errorf("trigger actor = %q, want %q", trigger.actor, pusherDid)
 	}
 	var out tangled.CiTriggerPipeline_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {

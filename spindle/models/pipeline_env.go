@@ -8,6 +8,59 @@ import (
 	"tangled.org/core/workflow"
 )
 
+// IDTokenEnvVar is the variable a run's ID token reaches its steps as. It is
+// delivered like a secret, never through the CI env the workflow can name.
+const IDTokenEnvVar = "TANGLED_ID_TOKEN"
+
+// RunIdentity is the run-scoped identity the spindle vouches for in a minted ID
+// token. Ref stays empty unless the server resolved it: a manual or pull request
+// ref is the caller's own claim, so it is never signed.
+type RunIdentity struct {
+	Repository string
+	Ref        string
+	SHA        string
+	Actor      string
+}
+
+// RunIdentityFor projects the run record into ID token claims. repository is the
+// run's own repository, never the source a fork or a manual trigger names.
+func RunIdentityFor(tr *tangled.Pipeline_TriggerMetadata, repository string) RunIdentity {
+	identity := RunIdentity{Repository: repository}
+	if tr == nil {
+		return identity
+	}
+	if tr.Actor != nil {
+		identity.Actor = *tr.Actor
+	}
+
+	switch workflow.TriggerKind(tr.Kind) {
+	case workflow.TriggerKindPush:
+		// the knot recorded this ref and the commit it moved to
+		if tr.Push != nil {
+			identity.Ref = tr.Push.Ref
+			identity.SHA = tr.Push.NewSha
+		}
+
+	case workflow.TriggerKindSchedule:
+		// spindle resolved the default branch from the knot
+		if tr.Schedule != nil {
+			identity.Ref = tr.Schedule.Ref
+			identity.SHA = tr.Schedule.Sha
+		}
+
+	case workflow.TriggerKindPullRequest:
+		if tr.PullRequest != nil {
+			identity.SHA = tr.PullRequest.SourceSha
+		}
+
+	case workflow.TriggerKindManual:
+		if tr.Manual != nil {
+			identity.SHA = tr.Manual.Sha
+		}
+	}
+	return identity
+}
+
 // PipelineEnvVars builds the standard CI environment variables for a pipeline
 func PipelineEnvVars(tr *tangled.Pipeline_TriggerMetadata, pipelineId PipelineId) map[string]string {
 	return PipelineEnvVarsForSource(tr, pipelineId, nil)

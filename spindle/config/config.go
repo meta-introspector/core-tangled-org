@@ -79,6 +79,14 @@ type LegacyS3 struct {
 	LogBucket string `env:"LOG_BUCKET"`
 }
 
+// the trust anchor for ID tokens minted for CI runs
+type OIDC struct {
+	Issuer   string `env:"ISSUER"`   // the iss claim, e.g. https://tokens.spindle.tangled.sh
+	Audience string `env:"AUDIENCE"` // the single aud claim
+	KeyPath  string `env:"KEY_PATH"` // PEM holding an EC P-256 private key
+	KeyID    string `env:"KEY_ID"`   // defaults to the RFC 7638 thumbprint of the key
+}
+
 type Cache struct {
 	Backend            string        `env:"BACKEND"` // "disk" or "s3"
 	DiskDir            string        `env:"DISK_DIR"`
@@ -221,6 +229,7 @@ type Config struct {
 	Quota            Quota            `env:",prefix=SPINDLE_QUOTA_"`
 	ArtifactStores   ArtifactStores   `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
 	LegacyS3         LegacyS3         `env:",prefix=SPINDLE_S3_"`
+	OIDC             OIDC             `env:",prefix=SPINDLE_OIDC_"`
 	Mill             Mill             `env:",prefix=SPINDLE_MILL_"`
 	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
 	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
@@ -249,6 +258,11 @@ func (c *Config) validate() error {
 	}
 	if c.Mill.DrainTimeout <= 0 {
 		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
+	}
+	if c.OIDC.Issuer != "" || c.OIDC.Audience != "" || c.OIDC.KeyPath != "" || c.OIDC.KeyID != "" {
+		if c.OIDC.Issuer == "" || c.OIDC.Audience == "" || c.OIDC.KeyPath == "" {
+			return fmt.Errorf("SPINDLE_OIDC_ISSUER, SPINDLE_OIDC_AUDIENCE, and SPINDLE_OIDC_KEY_PATH must be set together")
+		}
 	}
 	if c.Schedule.MinimumInterval < time.Minute || c.Schedule.MinimumInterval%time.Minute != 0 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_MINIMUM_INTERVAL must be a positive whole number of minutes")
