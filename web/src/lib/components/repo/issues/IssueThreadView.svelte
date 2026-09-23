@@ -40,6 +40,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import { setMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
 	import { renderMarkup } from "$lib/markup";
 	import type { MarkupContext } from "$lib/markup/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -64,6 +65,19 @@
 		issue = props.issue;
 		comments = props.comments;
 	});
+
+	const participants = $derived.by(() => {
+		const people: MentionPerson[] = [{ did: issue.authorDid, handle: issue.authorHandle }];
+		for (const thread of comments) {
+			for (const comment of [thread.self, ...thread.replies]) {
+				if (people.some((person) => person.did === comment.authorDid)) continue;
+				people.push({ did: comment.authorDid, handle: comment.authorHandle });
+			}
+		}
+		return people;
+	});
+
+	setMentionPeople(() => participants);
 
 	const entityUri = $derived(`at://${issue.authorDid}/sh.tangled.repo.issue/${issue.rkey}`);
 

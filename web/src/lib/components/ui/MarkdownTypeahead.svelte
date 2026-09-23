@@ -4,14 +4,19 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "$lib/api/client";
+	import { listCollaborators } from "$lib/api/collaborators";
+	import { getAuth } from "$lib/auth.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import { TICKET_STATE_ICONS } from "$lib/components/repo/tickets/TicketStatePill.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import { tagInput } from "$lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "$lib/components/ui/markdownFormat";
+	import { getMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
 	import {
 		filterTickets,
 		loadTickets,
+		RECOMMENDATION_LIMIT,
+		recommendUsers,
 		suggestUsers,
 		type Suggestion,
 		type TicketSuggestion
@@ -32,6 +37,8 @@
 	const bobbin = $derived(bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined);
 	const repo = $derived(page.data.repo as Promise<RepoInfo> | RepoInfo | undefined);
 	const slots = tagInput({ size: "regular" });
+	const auth = getAuth();
+	const mentionPeople = getMentionPeople();
 
 	let trigger = $state<Trigger | null>(null);
 	let items = $state<Suggestion[]>([]);
@@ -43,6 +50,7 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let request: AbortController | undefined;
 	let tickets: Promise<TicketSuggestion[]> | undefined;
+	let collaborators: Promise<MentionPerson[]> | undefined;
 
 	const open = $derived(
 		trigger !== null && (items.length > 0 || status !== "ready" || trigger.query !== "")
@@ -72,6 +80,25 @@
 		return tickets;
 	};
 
+	const collaboratorList = () => {
+		collaborators ??= Promise.resolve(repo).then((info) =>
+			info && bobbin ? listCollaborators(bobbin, info) : []
+		);
+		collaborators.catch(() => {
+			collaborators = undefined;
+		});
+		return collaborators;
+	};
+
+	const recommendations = async () => {
+		const known = mentionPeople?.() ?? [];
+		const exclude = auth?.currentDid ?? undefined;
+		const participants = recommendUsers(known, exclude);
+		if (participants.length >= RECOMMENDATION_LIMIT) return participants;
+		const members = await collaboratorList().catch(() => []);
+		return recommendUsers([...known, ...members], exclude);
+	};
+
 	const settle = async (controller: AbortController, pending: Promise<Suggestion[]>) => {
 		try {
 			const result = await pending;
@@ -98,7 +125,12 @@
 			);
 			return;
 		}
-		if (next.query === "" || !bobbin) {
+		if (next.query === "") {
+			status = "loading";
+			void settle(controller, recommendations());
+			return;
+		}
+		if (!bobbin) {
 			items = [];
 			status = "ready";
 			return;
