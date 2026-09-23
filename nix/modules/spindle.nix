@@ -478,6 +478,28 @@ in
             without making them world readable in the nix store.
           '';
         };
+
+        oidc = {
+          issuer = mkOption {
+            type = types.str;
+            default = "";
+            example = "https://tokens.spindle.tangled.sh";
+            description = "OIDC issuer origin; the iss claim of CI ID tokens minted for workflows that declare an audience. empty disables minting";
+          };
+
+          keyPath = mkOption {
+            type = types.str;
+            default = "";
+            example = "/var/lib/secrets/spindle-oidc.pem";
+            description = "PEM file holding the EC P-256 signing key. required when issuer is set";
+          };
+
+          keyId = mkOption {
+            type = types.str;
+            default = "";
+            description = "kid of minted tokens. defaults to the RFC 7638 thumbprint of the key";
+          };
+        };
       };
 
       localServiceType = name:
@@ -780,6 +802,12 @@ in
           "SPINDLE_MILL_JUMP_HOST_KEY_PATH=${optionalString (cfg.mill.jumpHostKeyPath != null) (toString cfg.mill.jumpHostKeyPath)}"
           "SPINDLE_MILL_DEBUG_EXECUTOR_PORT=${toString cfg.mill.debugExecutorPort}"
           "SPINDLE_MILL_MAX_JUMP_CONNECTIONS=${toString cfg.mill.maxJumpConnections}"
+        ]
+        # only the mill mints tokens; the key must not reach executor environments
+        ++ optionals (cfg.role == "mill") [
+          "SPINDLE_OIDC_ISSUER=${cfg.oidc.issuer}"
+          "SPINDLE_OIDC_KEY_PATH=${cfg.oidc.keyPath}"
+          "SPINDLE_OIDC_KEY_ID=${cfg.oidc.keyId}"
         ]
         ++ optionals isDedicatedExecutor (connectionEnvironment cfg.executor);
 
