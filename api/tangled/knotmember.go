@@ -15,7 +15,7 @@ const (
 func init() {
 	util.RegisterType("sh.tangled.knot.member", &KnotMember{})
 } //
-// DEPRECATED: use sh.tangled.knot.memberInvite plus sh.tangled.knot.memberAcceptance instead. Existing records keep their meaning and this NSID is never reused, so indexers shouldn't migrate what they have already stored.
+// DEPRECATED: knot member list is not published any more.
 //
 // RECORDTYPE: KnotMember
 type KnotMember struct {

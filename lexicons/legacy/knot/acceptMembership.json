@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Accept this knot's membership offer. The knot refuses the call unless the acceptance record is already in the actor's own repository.",
+      "description": "DEPRECATED: legacy consent flow for the old knotserver; knot2 grants membership on addMember alone. Accept this knot's membership offer. The knot refuses the call unless the acceptance record is already in the actor's own repository.",
       "input": {
         "encoding": "application/json",
         "schema": {

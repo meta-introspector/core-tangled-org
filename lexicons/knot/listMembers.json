@@ -31,7 +31,7 @@
             "type": "string",
             "knownValues": ["asc", "desc"],
             "default": "desc",
-            "description": "Sort direction by effectiveSince."
+            "description": "Sort direction by createdAt."
           }
         }
       },
@@ -56,7 +56,7 @@
     },
     "listItem": {
       "type": "object",
-      "required": ["subject", "addedBy", "createdAt", "effectiveSince"],
+      "required": ["subject", "addedBy", "createdAt"],
       "properties": {
         "subject": {
           "type": "string",
@@ -71,17 +71,7 @@
         "createdAt": {
           "type": "string",
           "format": "datetime",
-          "description": "When the knot offered membership"
-        },
-        "verifiedAt": {
-          "type": "string",
-          "format": "datetime",
-          "description": "When the knot resolved the member's own acceptance record. Absent on a grant that predates the consent model."
-        },
-        "effectiveSince": {
-          "type": "string",
-          "format": "datetime",
-          "description": "When the membership took effect. This listing sorts and pages on it."
+          "description": "When the member was added. This listing sorts and pages on it."
         },
         "uri": {
           "type": "string",

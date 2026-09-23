@@ -36,8 +36,12 @@ export * as OrgTangledTempRepoDisableSite from "./types/org/tangled/temp/repo/di
 export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/getSiteConfig.js";
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";
 export * as OrgTangledTempSearchSearchCode from "./types/org/tangled/temp/search/searchCode.js";
+export * as OrgTangledTempServerAddMember from "./types/org/tangled/temp/server/addMember.js";
+export * as OrgTangledTempServerBanUser from "./types/org/tangled/temp/server/banUser.js";
 export * as OrgTangledTempServerCreateInviteCode from "./types/org/tangled/temp/server/createInviteCode.js";
 export * as OrgTangledTempServerRedeemInviteCode from "./types/org/tangled/temp/server/redeemInviteCode.js";
+export * as OrgTangledTempServerRemoveMember from "./types/org/tangled/temp/server/removeMember.js";
+export * as OrgTangledTempServerUnbanUser from "./types/org/tangled/temp/server/unbanUser.js";
 export * as OrgTangledTempSiteClaimDomain from "./types/org/tangled/temp/site/claimDomain.js";
 export * as OrgTangledTempSiteGetDomainClaim from "./types/org/tangled/temp/site/getDomainClaim.js";
 export * as OrgTangledTempSiteReleaseDomain from "./types/org/tangled/temp/site/releaseDomain.js";
@@ -139,7 +143,6 @@ export * as ShTangledGraphListVouchesBy from "./types/sh/tangled/graph/listVouch
 export * as ShTangledGraphVouch from "./types/sh/tangled/graph/vouch.js";
 export * as ShTangledIdentityResolveCommitters from "./types/sh/tangled/identity/resolveCommitters.js";
 export * as ShTangledKnot from "./types/sh/tangled/knot.js";
-export * as ShTangledKnotAcceptMembership from "./types/sh/tangled/knot/acceptMembership.js";
 export * as ShTangledKnotAddMember from "./types/sh/tangled/knot/addMember.js";
 export * as ShTangledKnotBan from "./types/sh/tangled/knot/ban.js";
 export * as ShTangledKnotCountKnots from "./types/sh/tangled/knot/countKnots.js";
@@ -147,13 +150,8 @@ export * as ShTangledKnotCountMembers from "./types/sh/tangled/knot/countMembers
 export * as ShTangledKnotCountMembersBy from "./types/sh/tangled/knot/countMembersBy.js";
 export * as ShTangledKnotListKeys from "./types/sh/tangled/knot/listKeys.js";
 export * as ShTangledKnotListKnots from "./types/sh/tangled/knot/listKnots.js";
-export * as ShTangledKnotListMemberInvites from "./types/sh/tangled/knot/listMemberInvites.js";
-export * as ShTangledKnotListMemberInvitesBy from "./types/sh/tangled/knot/listMemberInvitesBy.js";
 export * as ShTangledKnotListMembers from "./types/sh/tangled/knot/listMembers.js";
-export * as ShTangledKnotListMembersBy from "./types/sh/tangled/knot/listMembersBy.js";
 export * as ShTangledKnotMember from "./types/sh/tangled/knot/member.js";
-export * as ShTangledKnotMemberAcceptance from "./types/sh/tangled/knot/memberAcceptance.js";
-export * as ShTangledKnotMemberInvite from "./types/sh/tangled/knot/memberInvite.js";
 export * as ShTangledKnotRemoveMember from "./types/sh/tangled/knot/removeMember.js";
 export * as ShTangledKnotUnban from "./types/sh/tangled/knot/unban.js";
 export * as ShTangledKnotVersion from "./types/sh/tangled/knot/version.js";

@@ -6,7 +6,7 @@
   "defs": {
     "main": {
       "type": "record",
-      "description": "Offer of membership on this knot, w/ invitee-DID as rkey",
+      "description": "DEPRECATED: legacy consent flow for the old knotserver; knot2 grants membership on addMember alone. Offer of membership on this knot, w/ invitee-DID as rkey",
       "key": "any",
       "record": {
         "type": "object",

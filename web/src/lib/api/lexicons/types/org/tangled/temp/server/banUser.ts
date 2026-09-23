@@ -3,16 +3,16 @@ import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
 const _mainSchema = /*#__PURE__*/ v.procedure(
-  "sh.tangled.knot.acceptMembership",
+  "org.tangled.temp.server.banUser",
   {
     params: null,
     input: {
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * AT-URI of the sh.tangled.knot.memberAcceptance record, w/ knot-DID as rkey
+         * DID of the account to ban
          */
-        acceptance: /*#__PURE__*/ v.resourceUriString(),
+        subject: /*#__PURE__*/ v.didString(),
       }),
     },
     output: null,
@@ -30,6 +30,6 @@ export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCProcedures {
-    "sh.tangled.knot.acceptMembership": mainSchema;
+    "org.tangled.temp.server.banUser": mainSchema;
   }
 }

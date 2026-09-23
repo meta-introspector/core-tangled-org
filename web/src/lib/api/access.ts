@@ -26,7 +26,6 @@ export interface RepoIdentity {
 
 const COLLABORATOR_PAGES = 5;
 
-// pending invites grant nothing, the knot requires an acceptance record
 export const resolveRepoAccess = async (
 	ctx: BobbinContext,
 	repo: RepoIdentity,
