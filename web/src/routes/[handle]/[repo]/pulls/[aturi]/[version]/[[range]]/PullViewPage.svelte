@@ -55,6 +55,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
+	import { setMentionPeople } from "$lib/components/ui/mentionPeople";
 	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
@@ -250,6 +251,8 @@
 		}
 		return people;
 	});
+
+	setMentionPeople(() => participants);
 
 	let mockAssigneeDid = $state<string | undefined>();
 

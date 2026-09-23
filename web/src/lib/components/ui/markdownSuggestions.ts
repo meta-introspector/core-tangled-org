@@ -1,9 +1,11 @@
 import type { BobbinContext } from "$lib/api/client";
+import { INVALID_HANDLE } from "$lib/api/identity";
 import { listIssues } from "$lib/api/issue";
 import { listPulls } from "$lib/api/records";
 import { searchActorsTypeahead } from "$lib/api/search";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { TicketState } from "$lib/components/repo/tickets/TicketStatePill.svelte";
+import type { MentionPerson } from "$lib/components/ui/mentionPeople";
 
 export interface UserSuggestion {
 	kind: "user";
@@ -32,6 +34,7 @@ export interface TicketRepo {
 }
 
 const SUGGESTION_LIMIT = 8;
+export const RECOMMENDATION_LIMIT = 5;
 const TICKET_FETCH_LIMIT = 100;
 
 export const suggestUsers = async (
@@ -45,13 +48,30 @@ export const suggestUsers = async (
 		{ q: query, limit: SUGGESTION_LIMIT },
 		{ signal }
 	);
-	return actors.map((actor) => ({
-		kind: "user",
-		key: actor.did,
-		did: actor.did,
-		handle: actor.handle,
-		insert: `@${actor.handle} `
-	}));
+	return actors.map((actor) => userSuggestion(actor.did, actor.handle));
+};
+
+const userSuggestion = (did: string, handle: string): UserSuggestion => ({
+	kind: "user",
+	key: did,
+	did,
+	handle,
+	insert: `@${handle} `
+});
+
+export const recommendUsers = (
+	people: MentionPerson[],
+	exclude: string | undefined
+): UserSuggestion[] => {
+	const seen = new Set(exclude ? [exclude] : []);
+	const picked: UserSuggestion[] = [];
+	for (const { did, handle } of people) {
+		if (!handle || handle === INVALID_HANDLE || seen.has(did)) continue;
+		seen.add(did);
+		picked.push(userSuggestion(did, handle));
+		if (picked.length === RECOMMENDATION_LIMIT) break;
+	}
+	return picked;
 };
 
 const ticket = (
