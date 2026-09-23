@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "svfe-dev",
+	"name": "svfe-preview",
 	"main": ".svelte-kit/cloudflare/_worker.js",
 	"workers_dev": false,
 	"compatibility_date": "2026-07-30",
@@ -24,12 +24,6 @@
 		{
 			"binding": "SITEMAP",
 			"service": "sitemap-dev"
-		}
-	],
-	"routes": [
-		{
-			"pattern": "next.tangled.org",
-			"custom_domain": true
 		}
 	],
 	"vars": {
