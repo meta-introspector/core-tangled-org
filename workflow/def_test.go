@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,47 @@ when:
 	assert.ElementsMatch(t, []string{"push", "pull_request"}, wf.When[0].Event)
 
 	assert.False(t, wf.CloneOpts.Skip, "Skip should default to false")
+}
+
+func TestAudienceIsValidatedAtParseTime(t *testing.T) {
+	tests := []struct {
+		name     string
+		audience string
+		ok       bool
+	}{
+		{"gcp provider resource", "//iam.googleapis.com/projects/tangled/locations/global/workloadIdentityPools/ci/providers/spindle", true},
+		{"https audience", "https://vault.example.com", true},
+		{"sigstore", "sigstore", true},
+		{"empty is unset", "", true},
+		{"space inside", "https://vault .example.com", false},
+		{"a newline", "https://vault.example.com\n", false},
+		{"nbsp", "https://vault\u00a0.example.com", false},
+		{"zero width space", "sig\u200bstore", false},
+		{"rtl override", "sig\u202estore", false},
+		{"line separator", "https://vault\u2028.example.com", false},
+		{"c1 nel", "sig\u0085store", false},
+		{"non-ascii letters", "sigst\u00f6re", false},
+		{"invalid utf-8", "sigst\xff\xfdo", false},
+		{"over 150 characters", strings.Repeat("a", 151), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			yamlData := "engine: nixery\naudience: " + strconv.Quote(tt.audience)
+			wf, err := FromFile("test.yml", []byte(yamlData))
+			if tt.ok {
+				assert.NoError(t, err)
+				assert.Equal(t, tt.audience, wf.Audience)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestAudienceMustBeAScalar(t *testing.T) {
+	yamlData := "engine: nixery\naudience: [a, b]"
+	_, err := FromFile("test.yml", []byte(yamlData))
+	assert.Error(t, err, "a list audience must not parse")
 }
 
 func TestUnmarshalWorkflowWithRunsOnLabels(t *testing.T) {

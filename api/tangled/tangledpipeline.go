@@ -101,9 +101,11 @@ type Pipeline_TriggerRepo struct {
 
 // Pipeline_Workflow is a "workflow" in the sh.tangled.pipeline schema.
 type Pipeline_Workflow struct {
-	Clone  *Pipeline_CloneOpts `json:"clone" cborgen:"clone"`
-	Engine string              `json:"engine" cborgen:"engine"`
-	Name   string              `json:"name" cborgen:"name"`
-	Raw    string              `json:"raw" cborgen:"raw"`
-	RunsOn []string            `json:"runsOn,omitempty" cborgen:"runsOn,omitempty"`
+	// audience: OIDC audience (aud claim) of the ID token minted for this workflow. omit to run without a token.
+	Audience *string             `json:"audience,omitempty" cborgen:"audience,omitempty"`
+	Clone    *Pipeline_CloneOpts `json:"clone" cborgen:"clone"`
+	Engine   string              `json:"engine" cborgen:"engine"`
+	Name     string              `json:"name" cborgen:"name"`
+	Raw      string              `json:"raw" cborgen:"raw"`
+	RunsOn   []string            `json:"runsOn,omitempty" cborgen:"runsOn,omitempty"`
 }

@@ -50,10 +50,9 @@ const (
 )
 
 type Options struct {
-	Issuer   string // the iss claim; the endpoints are served from this origin
-	Audience string // the single aud claim
-	KeyPath  string // PEM file holding an EC P-256 private key
-	KeyID    string // defaults to the RFC 7638 thumbprint of the key
+	Issuer  string // the iss claim; the endpoints are served from this origin
+	KeyPath string // PEM file holding an EC P-256 private key
+	KeyID   string // defaults to the RFC 7638 thumbprint of the key
 }
 
 // ErrUnrecordableRun marks an identity the server cannot stand behind, as
@@ -94,7 +93,6 @@ func (run Run) validate() error {
 
 type Issuer struct {
 	issuer   string
-	audience string
 	keyID    string
 	key      *ecdsa.PrivateKey
 	jwks     []byte
@@ -124,7 +122,7 @@ func New(opts Options) (*Issuer, error) {
 	}
 	public.KeyID = keyID
 
-	i := &Issuer{issuer: issuer, audience: opts.Audience, keyID: keyID, key: key}
+	i := &Issuer{issuer: issuer, keyID: keyID, key: key}
 	// a list, so a key rotation can publish a second key alongside this one
 	i.jwks, err = json.Marshal(keySet{Keys: []jsonWebKey{public}})
 	if err != nil {
@@ -144,12 +142,21 @@ func New(opts Options) (*Issuer, error) {
 // KeyID is the kid a minted token carries.
 func (i *Issuer) KeyID() string { return i.keyID }
 
-// Mint returns one ES256 ID token for a run start. Its lifetime covers the
-// bounded workflow time budget, with a 15-minute floor. It refuses to sign a
-// run identity the server could not have recorded.
-func (i *Issuer) Mint(run Run, workflowTimeBudget time.Duration) (string, error) {
+// Mint returns one ES256 ID token for run, addressed to the given audience.
+// its lifetime covers workflowTimeBudget with a 15-minute floor, and it
+// refuses to sign a run identity the server could not have recorded.
+func (i *Issuer) Mint(run Run, workflowTimeBudget time.Duration, audience string) (string, error) {
 	if err := run.validate(); err != nil {
 		return "", err
+	}
+	if audience == "" {
+		return "", errors.New("minting an id token without an audience")
+	}
+	for _, r := range audience {
+		if r < 0x21 || r > 0x7e {
+			// signed verbatim, defense in depth even if callers validate
+			return "", fmt.Errorf("id token audience %q is not printable ASCII", audience)
+		}
 	}
 
 	nonce := make([]byte, 16)
@@ -161,7 +168,7 @@ func (i *Issuer) Mint(run Run, workflowTimeBudget time.Duration) (string, error)
 	issuedAt := now.Unix()
 	payload, err := json.Marshal(claims{
 		Issuer:     i.issuer,
-		Audience:   i.audience,
+		Audience:   audience,
 		Subject:    run.Repository + ":" + run.Ref,
 		IssuedAt:   issuedAt,
 		NotBefore:  issuedAt,

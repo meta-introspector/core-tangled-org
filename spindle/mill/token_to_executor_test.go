@@ -134,11 +134,13 @@ func TestExecutorHostedStepsCarryTheRunIDToken(t *testing.T) {
 	be := NewEngine("dummy", mill)
 	pipelineId := models.PipelineId("3mrkp6iz6os2o")
 	wid := models.WorkflowId{PipelineId: pipelineId, Name: "build"}
-	twf := tangled.Pipeline_Workflow{Name: "build", Raw: "steps:\n  - name: run\n    command: true\n"}
+	audience := "//iam.googleapis.com/projects/tangled/locations/global/workloadIdentityPools/ci/providers/spindle"
+	twf := tangled.Pipeline_Workflow{Name: "build", Audience: &audience, Raw: "steps:\n  - name: run\n    command: true\n"}
 	wf, err := be.InitWorkflow(twf, testPipeline())
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
+	wf.Audience = audience
 	if err := bdb.StatusPending(wid, &bn); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +153,7 @@ func TestExecutorHostedStepsCarryTheRunIDToken(t *testing.T) {
 		&models.Pipeline{
 			RepoDid:       "did:plc:testrepo",
 			TrustedSource: true,
-			MintIDToken:   func(time.Duration) (string, error) { return executorRunToken, nil },
+			MintIDToken:   func(time.Duration, string) (string, error) { return executorRunToken, nil },
 			Workflows:     map[models.Engine][]models.Workflow{be: {*wf}},
 		},
 		pipelineId,

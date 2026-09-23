@@ -1,6 +1,7 @@
 package spindle
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -25,6 +26,8 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/oidc"
+	"tangled.org/core/notifier"
+	"tangled.org/core/spindle/secrets"
 )
 
 const (
@@ -50,7 +53,7 @@ func oidcTestIssuer(t *testing.T) *oidc.Issuer {
 	if err := os.WriteFile(path, block, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	issuer, err := oidc.New(oidc.Options{Issuer: oidcTestIssuerURL, Audience: oidcTestAudience, KeyPath: path})
+	issuer, err := oidc.New(oidc.Options{Issuer: oidcTestIssuerURL, KeyPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,12 +248,81 @@ func TestIDTokenMinterWithholdsAnUnsignableRun(t *testing.T) {
 	if minter == nil {
 		t.Fatal("a trusted in-repo run with an unsignable ref should still try to mint")
 	}
-	token, err := minter(10 * time.Minute)
+	token, err := minter(10*time.Minute, oidcTestAudience)
 	if err != nil {
 		t.Fatalf("err = %v, want the run to proceed without a token", err)
 	}
 	if token != "" {
 		t.Fatalf("token = %q, want none for a ref the issuer will not sign", token)
+	}
+}
+
+type recordingStep struct{}
+
+func (recordingStep) Name() string    { return "record" }
+func (recordingStep) Command() string { return "true" }
+func (recordingStep) Kind() models.StepKind {
+	return models.StepKindUser
+}
+
+type recordingEngine struct {
+	seen map[string]string
+}
+
+func (e *recordingEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipeline) (*models.Workflow, error) {
+	return &models.Workflow{Name: twf.Name, Steps: []models.Step{recordingStep{}}}, nil
+}
+
+func (e *recordingEngine) SetupWorkflow(context.Context, models.WorkflowId, *models.Workflow, models.WorkflowLogger) error {
+	return nil
+}
+
+func (e *recordingEngine) WorkflowTimeout() time.Duration { return time.Minute }
+
+func (e *recordingEngine) DestroyWorkflow(context.Context, models.WorkflowId) error { return nil }
+
+func (e *recordingEngine) RunStep(_ context.Context, wid models.WorkflowId, w *models.Workflow, _ int, _ []secrets.UnlockedSecret, _ models.WorkflowLogger) error {
+	if e.seen == nil {
+		e.seen = map[string]string{}
+	}
+	e.seen[wid.Name] = w.Audience
+	return nil
+}
+
+func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
+	dbDir := t.TempDir()
+	ctx := context.Background()
+	d, err := db.Make(ctx, filepath.Join(dbDir, "spindle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	logDir := t.TempDir()
+	cfg := &config.Config{}
+	cfg.Server.LogDir = logDir
+
+	rec := &recordingEngine{}
+	s := &Spindle{
+		l:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		metrics: observability.NewMetrics(),
+		db:      d,
+		n:       &notifier.Notifier{},
+		cfg:     cfg,
+		engs:    map[string]models.Engine{"record": rec},
+	}
+
+	sourceDid := "did:plc:elsewhere"
+	audience := oidcTestAudience
+	job := oidcTestPushJob("")
+	job.SourceRepo = &tangled.Pipeline_TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
+	job.Tpl.Workflows[0].Engine = "record"
+	job.Tpl.Workflows[0].Audience = &audience
+
+	s.runJob(ctx, job)
+
+	if got := rec.seen["test"]; got != audience {
+		t.Fatalf("engine saw audience %q, want the workflow record's %q", got, audience)
 	}
 }
 
@@ -262,7 +334,7 @@ func mintFrom(t *testing.T, s *Spindle, job *db.JobRow, trusted bool) (string, e
 	if minter == nil {
 		return "", nil
 	}
-	return minter(10 * time.Minute)
+	return minter(10*time.Minute, oidcTestAudience)
 }
 
 func TestRouterServesTheIssuerSurface(t *testing.T) {

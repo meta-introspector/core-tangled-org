@@ -166,10 +166,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	var issuer *oidc.Issuer
 	if cfg.Role != config.RoleExecutor && cfg.OIDC.KeyPath != "" {
 		issuer, err = oidc.New(oidc.Options{
-			Issuer:   cfg.OIDC.Issuer,
-			Audience: cfg.OIDC.Audience,
-			KeyPath:  cfg.OIDC.KeyPath,
-			KeyID:    cfg.OIDC.KeyID,
+			Issuer:  cfg.OIDC.Issuer,
+			KeyPath: cfg.OIDC.KeyPath,
+			KeyID:   cfg.OIDC.KeyID,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("failed to setup OIDC issuer: %w", err)
@@ -1355,6 +1354,9 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 
 		ewf.Engine = w.Engine
 		ewf.RepoDID = job.RepoDid
+		if w.Audience != nil {
+			ewf.Audience = *w.Audience
+		}
 		if !trustedSource {
 			ewf.Caches = nil
 		}
@@ -1370,15 +1372,9 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}, pipelineId)
 }
 
-// idTokenMinter returns the function a workflow calls to mint the ID token its
-// steps present to workload identity federation, or nil when the run gets none.
-// A run only gets one when its code came from its own repository: a fork, a
-// manual trigger naming somebody else's source, or a record too thin to
-// identify the run gets no credential rather than one the server cannot stand
-// behind. An identity the issuer will not sign withholds the token; only a
-// signing failure fails the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration) (string, error) {
-	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
+// only trusted source runs receive a token. unrecordable identities withhold
+// it; signing failures fail the workflow.
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string) (string, error) {	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
 
@@ -1394,8 +1390,8 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 		SHA:        identity.SHA,
 		Actor:      identity.Actor,
 	}
-	return func(workflowTimeBudget time.Duration) (string, error) {
-		token, err := s.oidc.Mint(run, workflowTimeBudget)
+	return func(workflowTimeBudget time.Duration, audience string) (string, error) {
+		token, err := s.oidc.Mint(run, workflowTimeBudget, audience)
 		if errors.Is(err, oidc.ErrUnrecordableRun) {
 			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
 			return "", nil

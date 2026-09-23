@@ -242,6 +242,11 @@
         },
         "raw": {
           "type": "string"
+        },
+        "audience": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "OIDC audience (aud claim) of the ID token minted for this workflow. omit to run without a token."
         }
       }
     },

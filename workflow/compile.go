@@ -145,6 +145,9 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *tangled.Pipeline_Workflow
 		Raw:    w.Raw,
 		RunsOn: w.RunsOn,
 	}
+	if w.Audience != "" {
+		cw.Audience = &w.Audience
+	}
 
 	return cw
 }

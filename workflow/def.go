@@ -37,6 +37,7 @@ type (
 		RunsOn    []string     `yaml:"runs_on"`
 		When      []Constraint `yaml:"when"`
 		CloneOpts CloneOpts    `yaml:"clone"`
+		Audience  string       `yaml:"audience"`
 		Raw       string       `yaml:"-"`
 	}
 
@@ -414,10 +415,32 @@ func FromFile(name string, contents []byte) (Workflow, error) {
 	if err := wf.validateSchedules(); err != nil {
 		return wf, err
 	}
+	if err := wf.validateAudience(); err != nil {
+		return wf, err
+	}
 
 	wf.Raw = string(contents)
 
 	return wf, nil
+}
+
+const MaxAudienceLength = 150
+
+// validateAudience accepts printable ASCII only. the audience is signed
+// verbatim, so bidi or unicode-space tricks must not reach the claim.
+func (w Workflow) validateAudience() error {
+	if w.Audience == "" {
+		return nil
+	}
+	if len(w.Audience) > MaxAudienceLength {
+		return fmt.Errorf("audience: longer than %d characters", MaxAudienceLength)
+	}
+	for _, r := range w.Audience {
+		if r < 0x21 || r > 0x7e {
+			return fmt.Errorf("audience: only printable ASCII is allowed")
+		}
+	}
+	return nil
 }
 
 func (w Workflow) validateSchedules() error {

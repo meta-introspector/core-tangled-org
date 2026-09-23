@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -172,6 +173,14 @@ func secretValue(all []secrets.UnlockedSecret, key string) string {
 // startEchoPipeline runs StartWorkflows to completion. It reports errors instead
 // of failing a test so it can be driven from another goroutine.
 func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...string) (logPath string, cleanup func(), err error) {
+	records := make([]tangled.Pipeline_Workflow, len(names))
+	for i, name := range names {
+		records[i] = tangled.Pipeline_Workflow{Name: name}
+	}
+	return startEchoPipelineRecords(eng, pipeline, records...)
+}
+
+func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, records ...tangled.Pipeline_Workflow) (logPath string, cleanup func(), err error) {
 	ctx := observability.WithMetrics(context.Background(), observability.NewMetrics())
 
 	logDir, err := os.MkdirTemp("", "spindle-logs")
@@ -208,13 +217,16 @@ func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...stri
 	n := notifier.New()
 	pipelineId := models.PipelineId("3mrkp6iz6os2o")
 	workflows := map[models.Engine][]models.Workflow{}
-	for _, name := range names {
-		wf, err := eng.InitWorkflow(tangled.Pipeline_Workflow{Name: name}, tangled.Pipeline{})
+	for _, record := range records {
+		wf, err := eng.InitWorkflow(record, tangled.Pipeline{})
 		if err != nil {
 			cleanup()
 			return "", func() {}, err
 		}
-		if err := d.StatusPending(models.WorkflowId{PipelineId: pipelineId, Name: name}, &n); err != nil {
+		if record.Audience != nil {
+			wf.Audience = *record.Audience
+		}
+		if err := d.StatusPending(models.WorkflowId{PipelineId: pipelineId, Name: record.Name}, &n); err != nil {
 			cleanup()
 			return "", func() {}, err
 		}
@@ -232,7 +244,7 @@ func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...stri
 		cleanup()
 		return "", func() {}, err
 	}
-	return models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineId, Name: names[0]}), cleanup, nil
+	return models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineId, Name: records[0].Name}), cleanup, nil
 }
 
 func runEchoPipeline(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, names ...string) string {
@@ -246,13 +258,28 @@ func runEchoPipeline(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, n
 	return logPath
 }
 
+func runEchoPipelineRecords(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, records ...tangled.Pipeline_Workflow) string {
+	t.Helper()
+	logPath, cleanup, err := startEchoPipelineRecords(eng, pipeline, records...)
+	if err != nil {
+		cleanup()
+		t.Fatal(err)
+	}
+	t.Cleanup(cleanup)
+	return logPath
+}
+
+func audienceRecord(name, audience string) tangled.Pipeline_Workflow {
+	return tangled.Pipeline_Workflow{Name: name, Audience: &audience}
+}
+
 func TestWorkflowLogMasksTheRunIDToken(t *testing.T) {
 	eng := newEchoEngine()
-	logPath := runEchoPipeline(t, eng, &models.Pipeline{
+	logPath := runEchoPipelineRecords(t, eng, &models.Pipeline{
 		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
-		MintIDToken:   func(time.Duration) (string, error) { return testRunToken, nil },
-	}, "build")
+		MintIDToken:   func(time.Duration, string) (string, error) { return testRunToken, nil },
+	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != testRunToken {
 		t.Fatalf("%s handed to the step = %q, want the run's id token", models.IDTokenEnvVar, value)
@@ -272,11 +299,11 @@ func TestWorkflowLogMasksTheRunIDToken(t *testing.T) {
 
 func TestForkRunsGetNoIDTokenEvenWhenOneWasMinted(t *testing.T) {
 	eng := newEchoEngine()
-	logPath := runEchoPipeline(t, eng, &models.Pipeline{
+	logPath := runEchoPipelineRecords(t, eng, &models.Pipeline{
 		RepoDid:       "did:plc:boltless",
 		TrustedSource: false,
-		MintIDToken:   func(time.Duration) (string, error) { return testRunToken, nil },
-	}, "build")
+		MintIDToken:   func(time.Duration, string) (string, error) { return testRunToken, nil },
+	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != "" {
 		t.Fatalf("%s handed to a fork run = %q, want none", models.IDTokenEnvVar, value)
@@ -298,11 +325,10 @@ func TestWorkflowProceedsWhenTheIssuerWithholdsTheToken(t *testing.T) {
 	eng := newEchoEngine()
 	// what an identity the issuer refuses to sign looks like by the time a
 	// workflow runs: a minter that yields no token and no error
-	runEchoPipeline(t, eng, &models.Pipeline{
-		RepoDid:       "did:plc:boltless",
+	runEchoPipelineRecords(t, eng, &models.Pipeline{		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
-		MintIDToken:   func(time.Duration) (string, error) { return "", nil },
-	}, "build")
+		MintIDToken:   func(time.Duration, string) (string, error) { return "", nil },
+	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != "" {
 		t.Fatalf("%s = %q, want none", models.IDTokenEnvVar, value)
@@ -319,10 +345,12 @@ func TestIDTokenIsMintedPerWorkflowOnceItHoldsItsSlot(t *testing.T) {
 
 	var mu sync.Mutex
 	var budgets []time.Duration
-	minter := func(budget time.Duration) (string, error) {
+	var audiences []string
+	minter := func(budget time.Duration, audience string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		budgets = append(budgets, budget)
+		audiences = append(audiences, audience)
 		return fmt.Sprintf("%s.%d", testRunToken, len(budgets)), nil
 	}
 
@@ -332,11 +360,11 @@ func TestIDTokenIsMintedPerWorkflowOnceItHoldsItsSlot(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		_, cleanup, err := startEchoPipeline(eng, &models.Pipeline{
+		_, cleanup, err := startEchoPipelineRecords(eng, &models.Pipeline{
 			RepoDid:       "did:plc:boltless",
 			TrustedSource: true,
 			MintIDToken:   minter,
-		}, "first", "second")
+		}, audienceRecord("first", "aud-first"), audienceRecord("second", "aud-second"))
 		done <- result{cleanup: cleanup, err: err}
 	}()
 
@@ -395,5 +423,27 @@ func TestIDTokenIsMintedPerWorkflowOnceItHoldsItsSlot(t *testing.T) {
 	}
 	if tokens["first"] == tokens["second"] {
 		t.Fatalf("both workflows carry %q, want a fresh token per workflow", tokens["first"])
+	}
+	if !slices.Contains(audiences, "aud-first") || !slices.Contains(audiences, "aud-second") {
+		t.Fatalf("minted for audiences %v, want each workflow's own", audiences)
+	}
+}
+
+func TestWorkflowsWithoutAnAudienceGetNoIDToken(t *testing.T) {
+	eng := newEchoEngine()
+	runEchoPipeline(t, eng, &models.Pipeline{
+		RepoDid:       "did:plc:boltless",
+		TrustedSource: true,
+		MintIDToken: func(time.Duration, string) (string, error) {
+			t.Error("the minter ran for a workflow that declared no audience")
+			return testRunToken, nil
+		},
+	}, "build")
+
+	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != "" {
+		t.Fatalf("%s = %q, want none: the audience declaration is the trigger", models.IDTokenEnvVar, value)
+	}
+	if value := secretValue(eng.runSecrets("build"), "VAULT_SECRET"); value != "vault-value" {
+		t.Fatalf("VAULT_SECRET = %q, want the run to keep its other credentials", value)
 	}
 }

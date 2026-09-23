@@ -20,7 +20,10 @@ import (
 	"time"
 )
 
-const testIssuer = "https://tokens.spindle.tangled.sh"
+const (
+	testIssuer  = "https://tokens.spindle.tangled.sh"
+	testAudience = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/tangled/providers/spindle"
+)
 
 func testKeyPath(t *testing.T, key *ecdsa.PrivateKey, pkcs8 bool) string {
 	t.Helper()
@@ -54,10 +57,9 @@ func newTestIssuer(t *testing.T, keyID string) (*Issuer, *ecdsa.PrivateKey) {
 		t.Fatal(err)
 	}
 	issuer, err := New(Options{
-		Issuer:   testIssuer,
-		Audience: "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/tangled/providers/spindle",
-		KeyPath:  testKeyPath(t, key, false),
-		KeyID:    keyID,
+		Issuer:  testIssuer,
+		KeyPath: testKeyPath(t, key, false),
+		KeyID:   keyID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,13 +82,13 @@ func TestNewRejectsBadConfiguration(t *testing.T) {
 		name string
 		opts Options
 	}{
-		{"relative issuer", Options{Issuer: "tokens.spindle.tangled.sh", Audience: "aud", KeyPath: p256}},
-		{"non-http issuer", Options{Issuer: "ftp://tokens.spindle.tangled.sh", Audience: "aud", KeyPath: p256}},
-		{"plain http issuer", Options{Issuer: "http://tokens.spindle.tangled.sh", Audience: "aud", KeyPath: p256}},
-		{"issuer with a path", Options{Issuer: "https://tokens.spindle.tangled.sh/issuer", Audience: "aud", KeyPath: p256}},
-		{"issuer with a query", Options{Issuer: "https://tokens.spindle.tangled.sh?x=1", Audience: "aud", KeyPath: p256}},
-		{"missing key file", Options{Issuer: testIssuer, Audience: "aud", KeyPath: filepath.Join(t.TempDir(), "absent.pem")}},
-		{"wrong curve", Options{Issuer: testIssuer, Audience: "aud", KeyPath: testKeyPath(t, secp256k1, false)}},
+		{"relative issuer", Options{Issuer: "tokens.spindle.tangled.sh", KeyPath: p256}},
+		{"non-http issuer", Options{Issuer: "ftp://tokens.spindle.tangled.sh", KeyPath: p256}},
+		{"plain http issuer", Options{Issuer: "http://tokens.spindle.tangled.sh", KeyPath: p256}},
+		{"issuer with a path", Options{Issuer: "https://tokens.spindle.tangled.sh/issuer", KeyPath: p256}},
+		{"issuer with a query", Options{Issuer: "https://tokens.spindle.tangled.sh?x=1", KeyPath: p256}},
+		{"missing key file", Options{Issuer: testIssuer, KeyPath: filepath.Join(t.TempDir(), "absent.pem")}},
+		{"wrong curve", Options{Issuer: testIssuer, KeyPath: testKeyPath(t, secp256k1, false)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,7 +109,7 @@ func TestJWT(t *testing.T) {
 		Ref:        "refs/heads/main",
 		SHA:        "1111111111111111111111111111111111111111",
 		Actor:      "did:plc:pusher",
-	}, 10*time.Minute)
+	}, 10*time.Minute, testAudience)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,7 @@ func TestJWT(t *testing.T) {
 	decode(t, parts[1], &got)
 	want := claims{
 		Issuer:     testIssuer,
-		Audience:   "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/tangled/providers/spindle",
+		Audience:   testAudience,
 		Subject:    "did:plc:boltless:refs/heads/main",
 		Repository: "did:plc:boltless",
 		Ref:        "refs/heads/main",
@@ -201,7 +203,7 @@ func TestMintLifetimeFollowsTheWorkflowTimeBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			token, err := issuer.Mint(run, budget)
+			token, err := issuer.Mint(run, budget, testAudience)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -237,7 +239,7 @@ func TestMintRefusesAnUnrecordableRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := issuer.Mint(tt.run, 10*time.Minute)
+			_, err := issuer.Mint(tt.run, 10*time.Minute, testAudience)
 			if err == nil {
 				t.Fatal("Mint signed a run the server could not have recorded")
 			}
@@ -252,7 +254,7 @@ func TestMintRefusesAnUnrecordableRun(t *testing.T) {
 		Repository: good.Repository,
 		SHA:        good.SHA,
 		Actor:      good.Actor,
-	}, 10*time.Minute)
+	}, 10*time.Minute, testAudience)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +262,30 @@ func TestMintRefusesAnUnrecordableRun(t *testing.T) {
 	decode(t, strings.Split(token, ".")[1], &got)
 	if got.Ref != "" || got.Subject != "did:plc:boltless:" {
 		t.Fatalf("ref = %q subject = %q, want an empty ref claim", got.Ref, got.Subject)
+	}
+}
+
+func TestMintWithoutAudience(t *testing.T) {
+	issuer, _ := newTestIssuer(t, "")
+	if _, err := issuer.Mint(Run{
+		Repository: "did:plc:boltless",
+		Ref:        "refs/heads/main",
+		SHA:        "1111111111111111111111111111111111111111",
+	}, 10*time.Minute, ""); err == nil {
+		t.Fatal("Mint signed a token with an empty audience")
+	}
+}
+
+func TestMintRejectsAnAudienceThatWouldNotRoundTrip(t *testing.T) {
+	issuer, _ := newTestIssuer(t, "")
+	for _, audience := range []string{"sig\u202estore", "vault\u00a0.example", "sigst\xff\xfdo", "space inside", "line\nbreak"} {
+		if _, err := issuer.Mint(Run{
+			Repository: "did:plc:boltless",
+			Ref:        "refs/heads/main",
+			SHA:        "1111111111111111111111111111111111111111",
+		}, 10*time.Minute, audience); err == nil {
+			t.Fatalf("Mint signed an audience %q that differs from what was declared", audience)
+		}
 	}
 }
 
@@ -273,7 +299,7 @@ func TestMintNonceIsUniquePerRun(t *testing.T) {
 
 	seen := map[string]bool{}
 	for range 3 {
-		token, err := issuer.Mint(run, 10*time.Minute)
+		token, err := issuer.Mint(run, 10*time.Minute, testAudience)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +317,7 @@ func TestMintedKeyIDOverridesTheThumbprint(t *testing.T) {
 	token, err := issuer.Mint(Run{
 		Repository: "did:plc:boltless",
 		SHA:        "1111111111111111111111111111111111111111",
-	}, 10*time.Minute)
+	}, 10*time.Minute, testAudience)
 	if err != nil {
 		t.Fatal(err)
 	}

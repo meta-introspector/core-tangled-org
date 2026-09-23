@@ -43,16 +43,16 @@ func TestLoadRequiresTheOIDCFieldsTogether(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
 
-	t.Setenv("SPINDLE_OIDC_ISSUER", "https://tokens.spindle.tangled.sh")
-	t.Setenv("SPINDLE_OIDC_KEY_PATH", "/keys/oidc.pem")
+	t.Setenv("SPINDLE_OIDC_KEY_PATH", "")
+	t.Setenv("SPINDLE_OIDC_KEY_ID", "spindle-oidc")
 	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted an issuer without an audience")
+		t.Fatal("Load accepted a key id without a key path")
 	}
 
+	t.Setenv("SPINDLE_OIDC_KEY_PATH", "/keys/oidc.pem")
 	t.Setenv("SPINDLE_OIDC_ISSUER", "")
-	t.Setenv("SPINDLE_OIDC_AUDIENCE", "tangled-ci")
 	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted an audience without an issuer")
+		t.Fatal("Load accepted a key path without an issuer")
 	}
 
 	t.Setenv("SPINDLE_OIDC_ISSUER", "https://tokens.spindle.tangled.sh")
@@ -60,8 +60,8 @@ func TestLoadRequiresTheOIDCFieldsTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.OIDC.KeyPath != "/keys/oidc.pem" || cfg.OIDC.KeyID != "" {
-		t.Fatalf("oidc config = %+v, want the configured key path and no key id", cfg.OIDC)
+	if cfg.OIDC.KeyPath != "/keys/oidc.pem" || cfg.OIDC.KeyID != "spindle-oidc" {
+		t.Fatalf("oidc config = %+v, want the configured key path and key id", cfg.OIDC)
 	}
 }
 

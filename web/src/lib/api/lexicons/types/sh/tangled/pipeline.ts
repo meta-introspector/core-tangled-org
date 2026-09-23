@@ -125,6 +125,10 @@ const _triggerMetadataSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.pipeline#triggerMetadata"),
   ),
+  /**
+   * DID of the account that caused this run: the pushing account, the pull request author, the manual triggerer, or the repo owner for scheduled runs.
+   */
+  actor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
   kind: /*#__PURE__*/ v.literalEnum([
     "manual",
     "pull_request",
@@ -167,6 +171,15 @@ const _triggerRepoSchema = /*#__PURE__*/ v.object({
 const _workflowSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.pipeline#workflow"),
+  ),
+  /**
+   * OIDC audience (aud claim) of the ID token minted for this workflow. omit to run without a token.
+   * @maxLength 150
+   */
+  audience: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+      /*#__PURE__*/ v.stringLength(0, 150),
+    ]),
   ),
   get clone() {
     return cloneOptsSchema;

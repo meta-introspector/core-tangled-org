@@ -64,6 +64,49 @@ func TestCompileWorkflow_RunsOnLabelsPersistWithoutFanout(t *testing.T) {
 	assert.Equal(t, []any{"linux/arm64", "kvm"}, persisted["runsOn"])
 }
 
+func TestCompileWorkflow_AudienceReachesTheCompiledRecord(t *testing.T) {
+	wf := Workflow{
+		Name:     ".tangled/workflows/deploy.yml",
+		Engine:   "nixery",
+		When:     when,
+		Audience: "//iam.googleapis.com/projects/tangled/locations/global/workloadIdentityPools/ci/providers/spindle",
+	}
+
+	c := Compiler{Trigger: trigger}
+	cp := c.Compile([]Workflow{wf})
+
+	assert.Len(t, cp.Workflows, 1)
+	assert.Equal(t, wf.Audience, *cp.Workflows[0].Audience)
+
+	raw, err := json.Marshal(cp.Workflows[0])
+	assert.NoError(t, err)
+
+	var persisted map[string]any
+	assert.NoError(t, json.Unmarshal(raw, &persisted))
+	assert.Equal(t, wf.Audience, persisted["audience"])
+}
+
+func TestCompileWorkflow_WithoutAudienceOmitsTheField(t *testing.T) {
+	wf := Workflow{
+		Name:   ".tangled/workflows/build.yml",
+		Engine: "nixery",
+		When:   when,
+	}
+
+	c := Compiler{Trigger: trigger}
+	cp := c.Compile([]Workflow{wf})
+
+	assert.Len(t, cp.Workflows, 1)
+	assert.Nil(t, cp.Workflows[0].Audience)
+
+	raw, err := json.Marshal(cp.Workflows[0])
+	assert.NoError(t, err)
+
+	var persisted map[string]any
+	assert.NoError(t, json.Unmarshal(raw, &persisted))
+	assert.NotContains(t, persisted, "audience")
+}
+
 func TestCompileWorkflow_LegacyWorkflowOmitsRunsOn(t *testing.T) {
 	wf := Workflow{
 		Name:   ".tangled/workflows/legacy.yml",

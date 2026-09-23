@@ -15,13 +15,8 @@ type Pipeline struct {
 	TrustedSource bool
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *tangled.Pipeline_TriggerMetadata
-	// MintIDToken mints the run's ID token for the workflow's bounded time budget
-	// at the moment it is about to run its steps, so time waiting for capacity is
-	// not spent from the token lifetime. Nil, or an empty token, means no credential.
-	// A returned error fails that workflow; a run the issuer will not sign
-	// returns no token instead.
-	MintIDToken func(workflowTimeBudget time.Duration) (string, error)
-}
+	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
+	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)}
 
 func TrustedPipelineSource(metadata *tangled.Pipeline_TriggerMetadata, target string) bool {
 	targetDid, err := syntax.ParseDID(target)
@@ -68,4 +63,5 @@ type Workflow struct {
 	CacheBindings  []CacheBinding
 	CacheNamespace string
 	Engine         string
+	Audience string
 }
