@@ -18,7 +18,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata from "$lib/oauth-client-metadata";
+import oauthMetadata, { loopbackClientId } from "$lib/oauth-client-metadata";
 import {
 	type AuthAccount,
 	clearActive,
@@ -38,7 +38,6 @@ import { isDeadSessionError } from "$lib/auth/session";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
-const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
 const HANDLE_RESOLVER_URL =
@@ -125,6 +124,8 @@ type MiniDoc = {
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
+const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
+const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, OAUTH_SCOPE);
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
 const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
@@ -133,7 +134,6 @@ const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
 const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
 	? DEV_REDIRECT_URI
 	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
-const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
 
 const configure = () => {
 	if (!browser || configured) return;

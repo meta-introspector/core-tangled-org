@@ -104,3 +104,22 @@ export default {
 	dpop_bound_access_tokens: true,
 	scope: scopes.join(" ")
 };
+
+const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
+
+export const loopbackScope = (() => {
+	const lxm: string[] = [];
+	const rest: string[] = [];
+	for (const scope of scopes) {
+		const match = rpcAnyAudience.exec(scope);
+		if (match) lxm.push(match[1]);
+		else rest.push(scope);
+	}
+	return [...rest, `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
+})();
+
+const queryValue = (value: string) =>
+	value.replace(/[%&=+# ]/g, (char) => (char === " " ? "+" : encodeURIComponent(char)));
+
+export const loopbackClientId = (redirectUri: string, scope: string) =>
+	`http://localhost?redirect_uri=${queryValue(redirectUri)}&scope=${queryValue(scope)}`;

@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
-import oauthMetadata from "./src/lib/oauth-client-metadata";
+import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
@@ -26,7 +26,10 @@ const allowedHosts = [
 		.filter(Boolean) ?? [])
 ];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
-const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope)}`;
+const devScope =
+	process.env.VITE_OAUTH_SCOPE ??
+	(process.env.VITE_OAUTH_CLIENT_ID ? oauthMetadata.scope : loopbackScope);
+const devClientId = loopbackClientId(devRedirectUri, devScope);
 export default defineConfig({
 	plugins: [
 		{
@@ -44,7 +47,7 @@ export default defineConfig({
 								(serve ? devRedirectUri : oauthMetadata.redirect_uris[0])
 						),
 						"import.meta.env.VITE_OAUTH_SCOPE": JSON.stringify(
-							process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope
+							serve ? devScope : (process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope)
 						)
 					}
 				};
