@@ -191,6 +191,7 @@ export const getOrCreateDelegatedSession = async (
 	delegatedDid: Did
 ): Promise<OAuthUserAgent> => {
 	const controllerDid = controllerAgent.sub as Did;
+	if (delegatedDid === controllerDid) return controllerAgent;
 	const stored = await storedDelegatedSession(controllerDid, delegatedDid);
 	const agent = stored
 		? new OAuthUserAgent(stored)

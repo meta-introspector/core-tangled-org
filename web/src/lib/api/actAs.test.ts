@@ -164,6 +164,15 @@ describe("createDelegatedSession", () => {
 describe("getOrCreateDelegatedSession", () => {
 	const controllerAgent = controllerAgentOn("https://pds.example");
 
+	it("keeps the personal session when the owner is the controller", async () => {
+		const agent = await getOrCreateDelegatedSession(controllerAgent, controllerDid);
+
+		expect(agent).toBe(controllerAgent);
+		expect(getSession).not.toHaveBeenCalled();
+		expect(deleteStoredSession).not.toHaveBeenCalled();
+		expect(createAuthorizationUrl).not.toHaveBeenCalled();
+	});
+
 	it("reuses a stored session minted by this controller", async () => {
 		const stored = orgSession(controllerDid);
 		vi.mocked(getSession).mockResolvedValue(stored);
