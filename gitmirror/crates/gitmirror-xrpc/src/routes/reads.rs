@@ -16,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 use tracing::warn;
 
 use crate::routes::git::GixSignature;
-use crate::{AppState, error::XrpcError, last_commit, sniff};
+use crate::{AppState, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const MUTABLE: &str = "private, no-store";
@@ -136,7 +136,7 @@ async fn last_commits(
 
     let deadline = Instant::now() + last_commit::BUDGET;
     let path = tree_path.clone();
-    let (walked, hydrated) = tokio::task::spawn_blocking(move || {
+    let (walked, hydrated) = crate::metrics::blocking(BlockingKind::Git, move || {
         let walked = last_commit::walk(&repo, head, &path, &missing, deadline);
         let mut found = cached;
         found.extend(walked.iter().map(|(name, oid)| (name.clone(), *oid)));
@@ -157,7 +157,7 @@ pub(crate) async fn get_branch(
     let repo = open(&state, &args.repo)?;
     let name = args.name.to_string();
 
-    tokio::task::spawn_blocking(move || {
+    crate::metrics::blocking(BlockingKind::Git, move || {
         let missing = || XrpcError::BranchNotFound { name: name.clone() };
         let mut reference = repo
             .find_reference(format!("refs/heads/{name}").as_str())
@@ -200,7 +200,7 @@ pub(crate) async fn get_merge_base(
     let cache = cache_control(&[args.base.as_ref(), args.head.as_ref()]);
     let (base_spec, head_spec) = (args.base.to_string(), args.head.to_string());
 
-    let commit = tokio::task::spawn_blocking(move || {
+    let commit = crate::metrics::blocking(BlockingKind::Git, move || {
         let base = resolve_commit(&repo, &base_spec)?;
         let head = resolve_commit(&repo, &head_spec)?;
         match repo.merge_base(head, base) {
@@ -304,7 +304,7 @@ pub(crate) async fn get_entry(
         ));
     }
 
-    let (repo, head, mut output) = tokio::task::spawn_blocking(move || {
+    let (repo, head, mut output) = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let (kind, oid) = {
             let entry = repo
@@ -368,7 +368,7 @@ pub(crate) async fn get_tree(
     let tree_path = args.path.as_deref().unwrap_or("").trim_matches('/').to_owned();
 
     let path = tree_path.clone();
-    let (repo, head, mut entries) = tokio::task::spawn_blocking(move || {
+    let (repo, head, mut entries) = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entries = {
         let root = repo
@@ -472,7 +472,7 @@ pub(crate) async fn get_blob(
     }
 
     let lookup = path.clone();
-    let contents = tokio::task::spawn_blocking(move || {
+    let contents = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entry = repo
             .find_commit(head)

@@ -24,6 +24,7 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
+disallowed_methods = "deny"
 todo = "warn"
 print_stdout = "deny"
 print_stderr = "warn"
