@@ -34,7 +34,7 @@
 
 	const row = tv({
 		slots: {
-			base: "flex min-h-8 w-full justify-between",
+			base: "flex min-h-2xl w-full justify-between",
 			actions: "flex items-center gap-xs"
 		},
 		variants: {
