@@ -40,9 +40,23 @@ RUN sed -i \
 # change reuses the cooked dependency layer
 FROM source AS planner
 RUN cargo chef prepare --recipe-path recipe.json
+# one "name url rev" line per git source, so fetching them caches on the pins alone
+RUN awk -F'"' '/^name = /{n=$2} /^source = "git\+/{split($2, s, /[?#]/); sub(/^git\+/, "", s[1]); sub(/^rev=/, "", s[2]); print n, s[1], s[2]}' Cargo.lock \
+      | sort -u -k2,3 | sort -u -k2,2 > git-deps.txt
+
+# the git dependencies come from a knot that is sometimes slow, so they get a
+# layer that only a pin change invalidates
+FROM chef AS git-deps
+COPY --from=planner /src/git-deps.txt ./
+RUN mkdir -p /tmp/git-deps/src && touch /tmp/git-deps/src/lib.rs \
+    && { printf '[package]\nname = "git-deps"\nversion = "0.0.0"\nedition = "2021"\n\n[dependencies]\n'; \
+         awk '{ printf "%s = { git = \"%s\", rev = \"%s\" }\n", $1, $2, $3 }' git-deps.txt; } > /tmp/git-deps/Cargo.toml \
+    && cargo fetch --manifest-path /tmp/git-deps/Cargo.toml \
+    && rm -rf /tmp/git-deps
 
 FROM chef AS builder
 ARG BOBBIN_PROFILE=release
+COPY --from=git-deps /usr/local/cargo/git /usr/local/cargo/git
 COPY --from=planner /src/recipe.json recipe.json
 COPY rust-toolchain.toml ./
 RUN cargo chef cook --profile ${BOBBIN_PROFILE} --recipe-path recipe.json --bin bobbin --package bobbin

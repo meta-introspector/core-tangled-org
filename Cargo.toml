@@ -248,3 +248,41 @@ inherits = "release"
 debug = 1
 strip = false
 lto = "thin"
+
+# dev deploys: quicker to build, not tuned like release
+[profile.dev-deploy]
+inherits = "release"
+opt-level = 1
+lto = "thin"
+codegen-units = 16
+
+# search is the hot path, so tantivy keeps real optimisation
+[profile.dev-deploy.package.ownedbytes]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-bitpacker]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-columnar]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-common]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-fst]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-query-grammar]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-sstable]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-stacker]
+opt-level = 2
+
+[profile.dev-deploy.package.tantivy-tokenizer-api]
+opt-level = 2

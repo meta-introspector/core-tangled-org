@@ -63,6 +63,7 @@ steps:
       tag="dev-${TANGLED_COMMIT_SHA:0:8}"
       docker-buildx build \
         --file=bobbin/containerfiles/bobbin.Containerfile \
+        --build-arg BOBBIN_PROFILE=dev-deploy \
         --tag="$REGISTRY/bobbin-next:$tag" \
         --tag="$REGISTRY/bobbin-next:dev" \
         --provenance=false \
