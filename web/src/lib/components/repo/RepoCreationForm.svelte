@@ -119,7 +119,7 @@
 	});
 	const agentForOwner = async (ownerDid: Did, options?: { relogin?: boolean }) => {
 		if (!user) throw new Error("Sign in to continue.");
-		if (auth.accounts.some((account) => account.did === ownerDid))
+		if (ownerDid === user.did || auth.hasAccount(ownerDid))
 			return auth.agentFor(ownerDid, options);
 		return getOrCreateDelegatedSession(await auth.agentFor(user.did, options), ownerDid);
 	};

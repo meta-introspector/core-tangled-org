@@ -290,6 +290,7 @@ export const createAuth = (
 			profile: handle ? { did, handle } : null
 		};
 		persistActive(did, handle ?? did);
+		syncAccounts();
 		void hydrateProfile(did, nextAgent);
 	};
 
