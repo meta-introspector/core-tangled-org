@@ -253,7 +253,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 	}
 	var wg sync.WaitGroup
 	for eng, wfs := range pipeline.Workflows {
-		workflowTimeout := eng.WorkflowTimeout()
+		workflowTimeout := models.WorkflowTimeBudget(eng.WorkflowTimeout())
 		cacheRunner, cachesSupported := eng.(CacheRunner)
 		l.Info("using workflow timeout", "timeout", workflowTimeout)
 

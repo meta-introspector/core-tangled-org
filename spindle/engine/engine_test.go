@@ -418,6 +418,31 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 	}
 }
 
+func TestStartWorkflowsCapsTheWorkflowTimeBudget(t *testing.T) {
+	deadline := make(chan time.Time, 1)
+	eng := &mockEngine{
+		timeout: 24 * time.Hour,
+		setupFunc: func(ctx context.Context, _ models.WorkflowId) error {
+			got, ok := ctx.Deadline()
+			if !ok {
+				return errors.New("workflow context has no deadline")
+			}
+			deadline <- got
+			return nil
+		},
+	}
+	pipeline := &models.Pipeline{Workflows: map[models.Engine][]models.Workflow{
+		eng: {{Name: "bounded", Steps: []models.Step{mockStep{name: "step"}}}},
+	}}
+
+	StartWorkflows(slog.Default(), nil, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, newTestDB(t), nil, nil, nil, context.Background(), pipeline, "bounded")
+
+	remaining := time.Until(<-deadline)
+	if remaining > models.MaxWorkflowTimeBudget || remaining < models.MaxWorkflowTimeBudget-time.Minute {
+		t.Fatalf("workflow time budget = %s, want %s", remaining, models.MaxWorkflowTimeBudget)
+	}
+}
+
 func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	t.Parallel()
 
