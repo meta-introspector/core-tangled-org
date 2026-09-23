@@ -6,9 +6,9 @@
 			waitingWrap: "inline-flex",
 			waiting: "pl-2.5",
 			waitingSymbol: "animate-spin-step",
-			trigger: "flex items-center gap-xs",
+			trigger: "flex items-center",
 			item: "[&>span]:w-full",
-			row: "flex w-full items-center justify-between gap-xs",
+			row: "flex w-full items-center justify-between gap-3xs",
 			name: "flex min-w-0 items-center gap-1.5",
 			label: "truncate",
 			outcome: "shrink-0 text-foreground-muted",
@@ -16,7 +16,7 @@
 		},
 		variants: {
 			variant: {
-				count: {},
+				count: { trigger: "gap-xs" },
 				symbol: { trigger: "gap-1.5" }
 			}
 		},
