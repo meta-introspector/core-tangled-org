@@ -32,11 +32,22 @@ export default defineConfig({
 		{
 			name: "oauth-env",
 			config(_config, { command }) {
-				process.env.VITE_OAUTH_CLIENT_ID ??=
-					command === "serve" ? devClientId : oauthMetadata.client_id;
-				process.env.VITE_OAUTH_REDIRECT_URI ??=
-					command === "serve" ? devRedirectUri : oauthMetadata.redirect_uris[0];
-				process.env.VITE_OAUTH_SCOPE ??= oauthMetadata.scope;
+				const serve = command === "serve";
+				return {
+					define: {
+						"import.meta.env.VITE_OAUTH_CLIENT_ID": JSON.stringify(
+							process.env.VITE_OAUTH_CLIENT_ID ??
+								(serve ? devClientId : oauthMetadata.client_id)
+						),
+						"import.meta.env.VITE_OAUTH_REDIRECT_URI": JSON.stringify(
+							process.env.VITE_OAUTH_REDIRECT_URI ??
+								(serve ? devRedirectUri : oauthMetadata.redirect_uris[0])
+						),
+						"import.meta.env.VITE_OAUTH_SCOPE": JSON.stringify(
+							process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope
+						)
+					}
+				};
 			}
 		},
 		tailwindcss(),
