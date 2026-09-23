@@ -6,7 +6,7 @@ StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
-ExecStart=/usr/local/bin/knot-server /var/lib/knot/config.toml
+ExecStart=/usr/local/bin/knot-server --config /var/lib/knot/config.toml
 User=git
 Group=git
 StateDirectory=knot

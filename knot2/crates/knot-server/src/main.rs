@@ -1,3 +1,4 @@
+mod admin;
 mod allocator;
 
 #[global_allocator]
@@ -10,7 +11,7 @@ pub static malloc_conf: &[u8] =
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +22,7 @@ use axum::Json;
 use axum::response::Html;
 use axum::routing::get;
 use base64::Engine;
+use clap::{Parser, Subcommand};
 use knot_atproto::Atproto;
 use knot_config::HomepageSource;
 use knot_index::Index;
@@ -76,48 +78,12 @@ fn init_tracing() {
         .init();
 }
 
-const VALIDATE_CONFIG_ONLY: &str = "--config-only";
-
-enum ValidateScope {
-    ConfigOnly,
-    Environment,
-}
-
-impl ValidateScope {
-    fn verify(self, config: &knot_config::Validated) -> anyhow::Result<()> {
-        match self {
-            Self::ConfigOnly => Ok(()),
-            Self::Environment => config
-                .verify_environment()
-                .context("verify runtime environment"),
-        }
+fn validate(config: &knot_config::Validated, config_only: bool) -> anyhow::Result<()> {
+    if !config_only {
+        config
+            .verify_environment()
+            .context("verify runtime environment")?;
     }
-}
-
-fn validate(args: impl Iterator<Item = String>) -> anyhow::Result<()> {
-    let (flags, paths): (Vec<String>, Vec<String>) = args.partition(|arg| arg.starts_with("--"));
-    flags
-        .iter()
-        .find(|flag| flag.as_str() != VALIDATE_CONFIG_ONLY)
-        .map_or(Ok(()), |unknown| {
-            Err(anyhow::anyhow!(
-                "unrecognized flag {unknown}, expected {VALIDATE_CONFIG_ONLY}"
-            ))
-        })?;
-    let scope = match flags.is_empty() {
-        true => ValidateScope::Environment,
-        false => ValidateScope::ConfigOnly,
-    };
-    let path = match paths.as_slice() {
-        [] => None,
-        [path] => Some(Path::new(path)),
-        extra => anyhow::bail!(
-            "expected at most one configuration path, got {}",
-            extra.len()
-        ),
-    };
-    let config = knot_config::load(path).context("load configuration")?;
-    scope.verify(&config)?;
     println!("configuration is valid");
     Ok(())
 }
@@ -133,15 +99,43 @@ fn keyfill_pace(config: &knot_config::KeyfillConfig) -> knot_keyfill::Pace {
     }
 }
 
-fn subcommand(name: &str) -> Option<anyhow::Result<()>> {
-    match name {
-        "config-template" => {
-            print!("{}", knot_config::template());
-            Some(Ok(()))
-        }
-        "validate" => Some(validate(std::env::args().skip(2))),
-        _ => None,
-    }
+#[derive(Parser)]
+#[command(name = "knot")]
+struct Cli {
+    /// Path to a TOML config file. Environment variables override file values
+    /// for any `KNOT_*` setting; `/etc/knot/config.toml` is consulted as a
+    /// final fallback so distro packaging can drop a default in place.
+    #[arg(short, long, global = true, value_name = "FILE", env = "KNOT_CONFIG")]
+    config: Option<PathBuf>,
+
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+// Commands that run without a configuration.
+#[derive(Subcommand)]
+enum Command {
+    /// Print a fully-commented TOML template to stdout. Use this to seed
+    /// `config.toml` for a fresh deploy.
+    ConfigTemplate,
+    #[command(flatten)]
+    Configured(ConfiguredCommand),
+}
+
+#[derive(Subcommand)]
+enum ConfiguredCommand {
+    /// Load and validate the configuration without starting the server.
+    Validate {
+        /// Skip runtime environment checks (paths, permissions) and only
+        /// validate the configuration itself.
+        #[arg(long)]
+        config_only: bool,
+    },
+    /// Administer a running knot.
+    Admin {
+        #[command(subcommand)]
+        command: admin::AdminCommand,
+    },
 }
 
 #[tokio::main]
@@ -150,12 +144,35 @@ async fn main() -> anyhow::Result<()> {
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
         .context("disable core dumps and ptrace attachment")?;
 
-    if let Some(result) = std::env::args().nth(1).as_deref().and_then(subcommand) {
-        return result;
+    let cli = Cli::parse();
+
+    let command = match cli.command {
+        Some(Command::ConfigTemplate) => {
+            print!("{}", knot_config::template());
+            return Ok(());
+        }
+        Some(Command::Configured(command)) => Some(command),
+        None => None,
+    };
+
+    let config = knot_config::load(cli.config.as_deref()).context("load configuration")?;
+
+    match command {
+        None => serve(config).await,
+        Some(ConfiguredCommand::Validate { config_only }) => validate(&config, config_only),
+        Some(ConfiguredCommand::Admin { command }) => admin::run(&config, command).await,
     }
+}
 
+async fn serve(config: knot_config::Validated) -> anyhow::Result<()> {
+    config
+        .verify_environment()
+        .context("verify runtime environment")?;
     init_tracing();
+    run(config).await
+}
 
+async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     tracing::info!("!");
     tracing::info!("!");
     tracing::info!("!");
@@ -167,12 +184,6 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("!");
     tracing::info!("!");
     tracing::info!("!");
-
-    let config_path = std::env::args().nth(1).map(PathBuf::from);
-    let config = knot_config::load(config_path.as_deref()).context("load configuration")?;
-    config
-        .verify_environment()
-        .context("verify runtime environment")?;
 
     let resources = knot_resource::init(knot_resource::Ceilings {
         max_threads: match config.resources.max_threads {

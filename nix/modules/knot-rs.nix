@@ -67,7 +67,7 @@
       pkgs.runCommandLocal "knot-config.toml" {
         nativeBuildInputs = [cfg.package];
       } ''
-        knot-server validate --config-only ${rendered}
+        knot-server validate --config-only --config ${rendered}
         ln -s ${rendered} $out
       ''
     else rendered;
@@ -422,7 +422,7 @@ in {
         UMask = "0077";
         WorkingDirectory = cfg.stateDir;
         EnvironmentFile = cfg.environmentFile;
-        ExecStart = "${lib.getExe cfg.package} /etc/knot/config.toml";
+        ExecStart = "${lib.getExe cfg.package} --config /etc/knot/config.toml";
         Restart = "on-failure";
         RestartSec = 5;
         TimeoutStopSec = 120;
