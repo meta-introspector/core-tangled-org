@@ -34,19 +34,24 @@
 	import { getOrCreateDelegatedSession } from "$lib/api/actAs";
 	import { createBobbinClient } from "$lib/api/client";
 	import { listDelegatedAccounts } from "$lib/api/delegation";
-	import { getPreferences, type Preferences } from "$lib/api/preferences";
-	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
+	import {
+		editSavedServices,
+		getPreferences,
+		type Preferences,
+		type ServiceKind
+	} from "$lib/api/preferences";
 	import { getAuth, type AuthAccount } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
+	import ServicePicker, {
+		OTHER_SERVICE,
+		chosenHost
+	} from "$lib/components/repo/ServicePicker.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
 	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import FormStepDisclosure from "$lib/components/ui/FormStepDisclosure.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 
 	interface Props {
@@ -126,8 +131,14 @@
 	const NOTHING_SAVED: Preferences = { knots: [], spindles: [] };
 
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
-	let selectedKnot = $state("");
-	let selectedSpindle = $state("");
+	let knotChoice = $state("");
+	let knotAddress = $state("");
+	let rememberKnot = $state(false);
+	let spindleChoice = $state("");
+	let spindleAddress = $state("");
+	let rememberSpindle = $state(false);
+	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
+	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
 	$effect(() => {
 		const did = owner?.did;
 		let current = true;
@@ -142,8 +153,13 @@
 		void loading.then((saved) => {
 			if (!current) return;
 			const knots = makeKnotList(saved.knots);
-			if (!knots.includes(selectedKnot)) selectedKnot = knots[0] ?? "";
-			if (!makeSpindleList(saved.spindles).includes(selectedSpindle)) selectedSpindle = "";
+			if (knotChoice !== OTHER_SERVICE && !knots.includes(knotChoice))
+				knotChoice = knots[0] ?? "";
+			if (
+				spindleChoice !== OTHER_SERVICE &&
+				!makeSpindleList(saved.spindles).includes(spindleChoice)
+			)
+				spindleChoice = "";
 		});
 		return () => {
 			current = false;
@@ -158,6 +174,14 @@
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const remember = (kind: ServiceKind, host: string) =>
+			editSavedServices(ctx, kind, (hosts) =>
+				hosts.includes(host) ? hosts : [...hosts, host]
+			);
+		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", selectedKnot);
+		if (spindleChoice === OTHER_SERVICE && rememberSpindle && selectedSpindle)
+			await remember("spindles", selectedSpindle);
 		const repo = await submit(
 			{
 				name,
@@ -282,24 +306,14 @@
 				<div class="mb-2xs typography-paragraph-small font-bold text-foreground-default">
 					Select a knot
 				</div>
-				<div class="space-y-xs">
-					{#await preferences}
-						<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
-					{:then saved}
-						{#each makeKnotList(saved.knots) as knot (knot)}
-							<div>
-								<Radio value={knot} bind:group={selectedKnot} name="knot">
-									{knot}
-								</Radio>
-							</div>
-						{:else}
-							<EmptyState
-								size="inline"
-								message="No knots are available for repository creation."
-							/>
-						{/each}
-					{/await}
-				</div>
+				<ServicePicker
+					kind="knot"
+					hosts={preferences.then((saved) => makeKnotList(saved.knots))}
+					official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+					bind:choice={knotChoice}
+					bind:address={knotAddress}
+					bind:remember={rememberKnot}
+				/>
 				<p class="mt-xs typography-paragraph-small text-foreground-muted">
 					A knot hosts repository data and handles Git operations. You can also
 					<a href={resolve("/settings/knots")} class="underline">register your own knot</a
@@ -313,22 +327,15 @@
 		<div class="mb-2xs typography-paragraph-small font-bold text-foreground-default">
 			Select a spindle
 		</div>
-		<div class="space-y-xs">
-			<div>
-				<Radio value="" bind:group={selectedSpindle} name="spindle">No spindle</Radio>
-			</div>
-			{#await preferences}
-				<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
-			{:then saved}
-				{#each makeSpindleList(saved.spindles) as spindle (spindle)}
-					<div>
-						<Radio value={spindle} bind:group={selectedSpindle} name="spindle">
-							{spindle}
-						</Radio>
-					</div>
-				{/each}
-			{/await}
-		</div>
+		<ServicePicker
+			kind="spindle"
+			hosts={preferences.then((saved) => makeSpindleList(saved.spindles))}
+			official={page.data.publicConfig?.primarySpindleHostname ?? ""}
+			none="No spindle"
+			bind:choice={spindleChoice}
+			bind:address={spindleAddress}
+			bind:remember={rememberSpindle}
+		/>
 		<p class="mt-xs typography-paragraph-small text-foreground-muted">
 			A spindle runs your CI workflows. You can also
 			<a href={resolve("/settings/spindles")} class="underline">register your own spindle</a>.
