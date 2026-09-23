@@ -42,6 +42,8 @@
 		reactions?: ReactionGroup[];
 		reactionsAlwaysShow?: boolean;
 		targetBranchHref?: ResolvedPathname;
+		branches?: string[];
+		defaultBranch?: string;
 		assignee?: Person;
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
@@ -59,6 +61,8 @@
 		reactions = [],
 		reactionsAlwaysShow = false,
 		targetBranchHref,
+		branches,
+		defaultBranch,
 		assignee,
 		assigneeOptions,
 		canEditAssignee = false,
@@ -170,6 +174,8 @@
 			title={ticket.title}
 			body={ticket.body}
 			targetBranch={ticket.targetBranch}
+			{branches}
+			{defaultBranch}
 			{assignee}
 			{assigneeOptions}
 			{canEditAssignee}

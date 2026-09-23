@@ -5,10 +5,12 @@
 	import X from "$icon/x";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import AssigneeField from "$lib/components/repo/tickets/AssigneeField.svelte";
+	import TargetBranchField from "$lib/components/repo/tickets/TargetBranchField.svelte";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
@@ -20,6 +22,8 @@
 		body?: string;
 		bodyPlaceholder?: string;
 		targetBranch?: string;
+		branches?: string[];
+		defaultBranch?: string;
 		assignee?: Person;
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
@@ -40,6 +44,8 @@
 		body: initialBody = "",
 		bodyPlaceholder = "Describe your ticket. Markdown is supported.",
 		targetBranch: initialTargetBranch,
+		branches = [],
+		defaultBranch,
 		assignee: initialAssignee,
 		assigneeOptions = [],
 		canEditAssignee = false,
@@ -58,39 +64,42 @@
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
-		await onsubmit({ title, body, assignee });
+		await onsubmit({ title, body, targetBranch, assignee });
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
 
 <form onsubmit={save.run} class="flex flex-col gap-md">
-	<div class="flex flex-col gap-1.5">
-		<label>
-			<span class="typograph-paragraph-small text-foreground-default">Title</span>
-			<Input
-				id="ticket-title"
-				name="title"
-				required
-				bind:value={title}
-				disabled={save.loading}
-			/>
-		</label>
-	</div>
+	<Field label="Title" for="ticket-title">
+		{#snippet children({ id })}
+			<Input {id} name="title" required bind:value={title} disabled={save.loading} />
+		{/snippet}
+	</Field>
 
-	{#if canEditAssignee}
-		<div class="flex flex-col gap-1.5">
-			<span class="typography-paragraph-small text-foreground-default">Assignee</span>
-			<AssigneeField
-				id="ticket-assignee"
-				bind:value={assignee}
-				people={assigneeOptions}
-				disabled={save.loading}
-			/>
+	{#if canEditAssignee || targetBranch}
+		<div class="flex flex-col gap-md sm:flex-row">
+			{#if canEditAssignee}
+				<Field label="Assignee" for="ticket-assignee" class="min-w-0 flex-1">
+					{#snippet children({ id })}
+						<AssigneeField
+							{id}
+							bind:value={assignee}
+							people={assigneeOptions}
+							disabled={save.loading}
+						/>
+					{/snippet}
+				</Field>
+			{/if}
+			{#if targetBranch}
+				<TargetBranchField
+					bind:value={targetBranch}
+					{branches}
+					{defaultBranch}
+					disabled={save.loading}
+					class="min-w-0 flex-1"
+				/>
+			{/if}
 		</div>
-	{/if}
-
-	{#if targetBranch}
-		<div class="p-xs debug-border">todo: target branch selector</div>
 	{/if}
 
 	<div class="flex flex-col gap-1.5">

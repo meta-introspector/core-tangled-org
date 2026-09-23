@@ -32,6 +32,7 @@
 		resubmitPull
 	} from "$lib/api/pull";
 	import { gitTarget } from "$lib/api/gitclient";
+	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { getRepoByRepoDid } from "$lib/api/records";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
@@ -256,6 +257,12 @@
 
 	let mockAssignee = $state<Person | undefined>();
 
+	const targetBranches = createLoad(async () => {
+		if (!browser || auth.currentDid !== data.pull.author.did) return [];
+		return repoBranches(gitTarget(data.publicConfig, data.repo, globalThis.fetch));
+	});
+	let mockTargetBranch = $state<string | undefined>();
+
 	const targetBranchLives = createLoad(async () => {
 		if (!browser || !data.repo.repoDid) return false;
 		const bobbin = createBobbinClient({
@@ -468,7 +475,15 @@
 		}
 	};
 
-	const updatePull = async ({ title, body }: { title: string; body: string }) => {
+	const updatePull = async ({
+		title,
+		body,
+		targetBranch
+	}: {
+		title: string;
+		body: string;
+		targetBranch?: string;
+	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
 		const saved = await editPull(agent, pull.rkey, { title, body });
@@ -482,6 +497,7 @@
 			body,
 			bodyHtml: body ? await renderMarkup(body, data.markup).catch(() => null) : null
 		};
+		mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
 	};
 
 	const removePull = async () => {
@@ -684,9 +700,11 @@
 		<!-- PR Body -->
 		<Card class="space-y-lg">
 			<Ticket
-				ticket={pull}
+				ticket={{ ...pull, targetBranch: mockTargetBranch ?? pull.targetBranch }}
 				markup={data.markup}
-				{targetBranchHref}
+				targetBranchHref={mockTargetBranch ? undefined : targetBranchHref}
+				branches={targetBranches.data?.map((branch) => branch.name)}
+				defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
 				assignee={mockAssignee ?? pull.author}
 				assigneeOptions={participants}
 				canEditAssignee={canPush}

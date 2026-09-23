@@ -2,6 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
+	import { branchOptions } from "$lib/components/repo/branchOptions";
 	import Select from "$lib/components/ui/Select.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 
@@ -32,11 +33,7 @@
 	});
 
 	const options = $derived<SelectOption[]>([
-		...branches.map((branch) => ({
-			value: branch,
-			hint: branch === resolvedDefaultBranch ? "default" : undefined,
-			group: "Branches"
-		})),
+		...branchOptions(branches, resolvedDefaultBranch, "Branches"),
 		...(tags.length > 0
 			? tags.map((tag) => ({ value: tag, group: "Tags" }))
 			: [{ value: "No tags found", disabled: true, group: "Tags" }])

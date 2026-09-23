@@ -38,6 +38,20 @@
 	}}
 />
 
+<Story
+	name="Edit Pull Request"
+	args={{
+		mode: "edit",
+		title: "spindle: enable cross-project caching for CI workflows",
+		body: "Shares the nix store between workflow runs.",
+		targetBranch: "master",
+		branches: ["master", "dev", "release/1.x"],
+		defaultBranch: "master",
+		canEditAssignee: true,
+		assignee: { did: "did:plc:wshs7t2adsemcrrd4snkeqli", handle: "anirudh.fi" }
+	}}
+/>
+
 <!-- fills the form and submits with ctrl+enter against a fake `onsubmit` that rejects, showing the error alert -->
 <Story
 	name="Failed submission"

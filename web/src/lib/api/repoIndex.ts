@@ -5,6 +5,7 @@ import { resolveMiniDoc } from "$lib/api/identity";
 import {
 	branches as gitBranches,
 	gitTarget,
+	type GitTarget,
 	languages as gitLanguages,
 	log as gitLog,
 	tags as gitTags,
@@ -86,6 +87,9 @@ export const toLanguageSlices = (languages: { name: string; size: number }[]): L
 
 	return slices.sort((a, b) => b.share - a.share);
 };
+
+export const repoBranches = async (git: GitTarget) =>
+	sortBranches(((await gitBranches(git, REF_LIMIT)).branches ?? []).map(toBranchSummary));
 
 const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
 	branches: branches.map((branch) => branch.name),
@@ -178,13 +182,11 @@ export const loadRepoIndex = (
 		const results = await parallel({
 			tree: attempt(gitTree(git, { ref: targetRef })),
 			log: attempt(gitLog(git, { ref: targetRef, limit: COMMIT_LIMIT })),
-			branches: attempt(gitBranches(git, REF_LIMIT)),
+			branches: attempt(repoBranches(git)),
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
 
-		const branches = sortBranches(
-			(results.branches.value?.branches ?? []).map(toBranchSummary)
-		);
+		const branches = results.branches.value ?? [];
 		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
 		const commits = await withAuthorHandles(
 			(results.log.value?.commits ?? []).map(toCommitSummary),
