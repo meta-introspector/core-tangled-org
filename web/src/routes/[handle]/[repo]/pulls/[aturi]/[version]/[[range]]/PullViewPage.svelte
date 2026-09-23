@@ -84,6 +84,7 @@
 	}
 
 	let { data: dataProp }: Props = $props();
+	setMentionPeople(() => participants);
 	const data = $derived(await dataProp);
 
 	const auth = getAuth();
@@ -251,8 +252,6 @@
 		}
 		return people;
 	});
-
-	setMentionPeople(() => participants);
 
 	let mockAssigneeDid = $state<string | undefined>();
 
