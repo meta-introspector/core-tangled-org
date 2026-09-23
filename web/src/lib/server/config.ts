@@ -28,6 +28,9 @@ export type WebConfig = {
 	/** the secrets camo and avatar sign with, so neither leaves the server */
 	camoSecret: string;
 	avatarSecret: string;
+	/** the email-did worker and the token it wants, both server-only */
+	emailDidUrl: string;
+	emailDidToken: string;
 	moderationServiceDid: string;
 	primaryKnotHostname: string;
 	primarySpindleHostname: string;
@@ -70,6 +73,8 @@ type WebConfigEnv = {
 	CAMO_SHARED_SECRET?: string;
 	AVATAR_URL?: string;
 	AVATAR_SHARED_SECRET?: string;
+	EMAIL_DID_URL?: string;
+	EMAIL_DID_TOKEN?: string;
 	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
 	PRIMARY_KNOT?: string;
@@ -93,6 +98,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	ogreUrl: cleanUrl(values.OGRE_URL, "https://ogre.tangled.network"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
+	emailDidUrl: cleanUrl(values.EMAIL_DID_URL, ""),
+	emailDidToken: values.EMAIL_DID_TOKEN?.trim() ?? "",
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",

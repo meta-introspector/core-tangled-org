@@ -17,9 +17,7 @@ const config = {
 		adapter: useCloudflareAdapter
 			? cloudflareAdapter({
 					config: wranglerConfig,
-					// dev-only: serve the worker bindings from the local .wrangler/state
-					// store. `wrangler kv key put --local --binding EMAIL_DID` seeds what
-					// platform.env.EMAIL_DID answers; remoteBindings would need tokens.
+					// dev-only: serve the worker bindings locally; remoteBindings would need tokens
 					platformProxy: { configPath: wranglerConfig, persist: true, remoteBindings: false }
 				})
 			: adapter(),

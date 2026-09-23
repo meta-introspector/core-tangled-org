@@ -2,38 +2,27 @@ import { json } from "@sveltejs/kit";
 import { isDid } from "@atcute/lexicons/syntax";
 import type { RequestHandler } from "./$types";
 import { CURRENT_DID_KEY } from "$lib/auth/accounts";
+import { getConfig } from "$lib/server/config";
 
-// the verified email → did mapping lives in KV, populated once at cutover by
-// cmd/email-did-migrate. plain git emails resolve to the signup did.
-// best-effort: a missing binding (adapter-node, docker-compose), a missing
-// key, or a kv error answers null and the frontend keeps the mailto link.
-const MAX_LOOKUPS = 250;
-
-export const GET: RequestHandler = async (event) => {
-	const did = event.cookies.get(CURRENT_DID_KEY);
+// the email-did worker holds the mapping; this keeps its token server-side. best-effort:
+// unconfigured or failing, it answers {} and the frontend keeps the mailto link
+export const GET: RequestHandler = async ({ cookies, url, fetch }) => {
+	const did = cookies.get(CURRENT_DID_KEY);
 	if (!did || !isDid(did)) {
 		return json({ error: "unauthorized" }, { status: 401 });
 	}
 
-	const kv = event.platform?.env?.EMAIL_DID;
-	if (!kv) return json({});
+	const { emailDidUrl, emailDidToken } = getConfig();
+	const emails = url.searchParams.getAll("emails").filter(Boolean);
+	if (!emailDidUrl || !emailDidToken || emails.length === 0) return json({});
 
-	// repeated params rather than a csv: query decoding happens before any
-	// split could, and emails may legally contain commas
-	const emails = event.url.searchParams.getAll("emails").filter(Boolean).slice(0, MAX_LOOKUPS);
-	if (emails.length === 0) return json({});
-
-	// lookups are case-insensitive, so read each distinct lowercased address
-	// once even when the caller mixes cases; every original-case key keeps its
-	// own response entry
-	const distinctEmails = [...new Set(emails.map((email) => email.toLowerCase()))];
-	const byLower = new Map(
-		await Promise.all(
-			distinctEmails.map(async (key) => [key, await kv.get(key).catch(() => null)] as const)
-		)
-	);
-
-	const result: Record<string, string | null> = {};
-	for (const email of emails) result[email] = byLower.get(email.toLowerCase()) ?? null;
-	return json(result);
+	const query = new URLSearchParams(emails.map((email) => ["emails", email]));
+	try {
+		const res = await fetch(`${emailDidUrl}/?${query}`, {
+			headers: { authorization: `Bearer ${emailDidToken}` }
+		});
+		return json(res.ok ? await res.json() : {});
+	} catch {
+		return json({});
+	}
 };

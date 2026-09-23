@@ -19,7 +19,7 @@ import (
 )
 
 // email-did-migrate bulk-loads the appview's verified emails into the
-// EMAIL_DID KV namespace that the web worker reads. one-time, at cutover:
+// EMAIL_DID KV namespace that the email-did worker reads. one-time, at cutover:
 //
 //	email-did-migrate <appview.db> <cf-api-token> <cf-account-id> <kv-namespace-id>
 //
