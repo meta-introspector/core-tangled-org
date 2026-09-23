@@ -31,6 +31,11 @@ COPY --from=builder /usr/local/bin/knot-server /usr/local/bin/knot-server
 COPY <<'EOF' /usr/local/bin/knot-entrypoint.sh
 #!/bin/sh
 set -eu
+# trust caddy's `tls internal` root system-wide, so `knot-server admin` verifies it.
+if [ -f /etc/ssl/certs/tngl.crt ]; then
+  cp /etc/ssl/certs/tngl.crt /usr/local/share/ca-certificates/tngl.crt
+  update-ca-certificates >/dev/null
+fi
 [ -z "${KNOT_ADMINS:-}" ] && [ -r /shared/owner-did ] && \
     export KNOT_ADMINS="$(cat /shared/owner-did)"
 : "${KNOT_ADMINS:?set via env or /shared/owner-did}"
