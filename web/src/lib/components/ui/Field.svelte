@@ -27,8 +27,9 @@
 
 	interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "class" | "children"> {
 		label?: string;
-		subtitle?: string;
+		subtitle?: string | Snippet;
 		for?: string;
+		group?: boolean;
 		required?: boolean;
 		labelCase?: FieldVariants["labelCase"];
 		class?: string;
@@ -39,6 +40,7 @@
 		label,
 		subtitle,
 		for: forId,
+		group = false,
 		required = false,
 		labelCase,
 		class: className,
@@ -48,20 +50,32 @@
 
 	const generatedId = $props.id();
 	const id = $derived(forId ?? generatedId);
+	const labelId = $derived(`${id}-label`);
 	const slot = $derived(field({ labelCase }));
 </script>
 
-<div class={slot.root({ class: className })} {...rest}>
-	{#if label}
-		<label for={id} class={slot.label()}>
-			{label}
-			{#if required}
-				<span class="text-foreground-danger">*</span>
-			{/if}
-		</label>
+{#snippet labelText()}
+	{label}
+	{#if required}
+		<span class="text-foreground-danger">*</span>
+	{/if}
+{/snippet}
+
+<div
+	class={slot.root({ class: className })}
+	role={group ? "group" : undefined}
+	aria-labelledby={group && label ? labelId : undefined}
+	{...rest}
+>
+	{#if label && group}
+		<span id={labelId} class={slot.label()}>{@render labelText()}</span>
+	{:else if label}
+		<label for={id} class={slot.label()}>{@render labelText()}</label>
 	{/if}
 	{@render children({ id })}
-	{#if subtitle}
+	{#if typeof subtitle === "function"}
+		<p class={slot.subtitle()}>{@render subtitle()}</p>
+	{:else if subtitle}
 		<p class={slot.subtitle()}>{subtitle}</p>
 	{/if}
 </div>
