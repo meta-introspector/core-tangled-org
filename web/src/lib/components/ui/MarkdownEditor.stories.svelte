@@ -54,8 +54,12 @@
 		const height = field.offsetHeight;
 		const toggle = canvas.getByRole("switch", { name: "Preview" });
 		await userEvent.click(toggle);
-		await expect(textarea).not.toBeVisible();
 		const pane = field.nextElementSibling as HTMLElement;
+		await expect(textarea.checkVisibility() || pane.querySelector(".markup") !== null).toBe(
+			true
+		);
+		await expect(pane).not.toHaveTextContent(/rendering/i);
+		await waitFor(() => expect(textarea).not.toBeVisible());
 		await expect(pane.offsetHeight).toBe(height);
 		await expect(field.parentElement!.offsetHeight).toBe(height);
 		await waitFor(() => expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight));
