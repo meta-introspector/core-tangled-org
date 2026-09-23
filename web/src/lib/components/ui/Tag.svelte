@@ -18,8 +18,8 @@
 				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
-				mini: "px-2xs py-xs typography-paragraph-mini font-medium",
-				small: "px-2xs py-xs typography-paragraph-small font-medium",
+				mini: "px-2xs py-xs typography-paragraph-mini",
+				small: "px-2xs py-xs typography-paragraph-small",
 				regular: "px-xs py-sm typography-paragraph-regular",
 				large: "gap-xs px-xs py-sm typography-paragraph-large"
 			}
