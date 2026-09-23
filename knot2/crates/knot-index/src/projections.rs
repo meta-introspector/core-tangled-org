@@ -6,14 +6,13 @@ use std::sync::{Arc, Mutex};
 
 use knot_cob::{Change, ChangeId, ChangePayload, Checkpoint, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, EntryState, Grant, GrantChange, Offer,
-    Policy, Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roll,
+    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, Policy, Registration,
+    Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roll,
 };
 use knot_types::{
     AccountDid, ClonePath, ContributionPolicy, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds,
 };
 
-use crate::consent::Consent;
 use crate::coverage::{Coverage, CoverageCell, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, NameKey, OwnerKey, RepoKey, RkeyKey};
@@ -23,50 +22,29 @@ use crate::{
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Provenance {
-    offer: Offer,
     added_by: AccountKey,
     created_at: UnixSeconds,
-    verified_at: Option<UnixSeconds>,
 }
 
 impl Provenance {
-    fn admitted(interner: &Interner, offer: Offer, grant: &Grant) -> Self {
+    fn admitted(interner: &Interner, grant: &Grant) -> Self {
         Self {
-            offer,
             added_by: interner.intern_account(&grant.added_by),
             created_at: grant.created_at,
-            verified_at: None,
         }
     }
 
     fn seeded(interner: &Interner, entry: &Entry) -> Self {
         Self {
-            offer: entry.offer,
             added_by: interner.intern_account(&entry.added_by),
             created_at: entry.created_at,
-            verified_at: entry.verified_at,
         }
-    }
-
-    fn verified(mut self, verified_at: UnixSeconds) -> Self {
-        self.verified_at.get_or_insert(verified_at);
-        self
-    }
-
-    pub(crate) fn state(self) -> EntryState {
-        EntryState::of(self.offer, self.created_at, self.verified_at)
-    }
-
-    pub(crate) fn consent(self) -> Consent {
-        Consent::of(self.offer, self.created_at, self.verified_at)
     }
 
     fn entry(self, interner: &Interner) -> Entry {
         Entry {
-            offer: self.offer,
             added_by: interner.resolve_account(self.added_by),
             created_at: self.created_at,
-            verified_at: self.verified_at,
         }
     }
 }
@@ -136,32 +114,20 @@ where
         self.coverage.set(Coverage::Ready);
     }
 
-    pub(crate) fn slot<T>(
-        &self,
-        interner: &Interner,
-        did: &AccountDid,
-        read: impl Fn(Provenance) -> T,
-    ) -> Resolved<Option<T>> {
+    pub(crate) fn holds(&self, interner: &Interner, did: &AccountDid) -> Resolved<bool> {
         match self.coverage.get() {
             Coverage::Warming => Resolved::Warming,
             Coverage::Ready => Resolved::Ready(
                 interner
                     .account(did)
-                    .and_then(|key| self.membership.read_sync(&key, |_, slot| read(*slot))),
+                    .is_some_and(|key| self.membership.contains_sync(&key)),
             ),
         }
     }
 
-    pub(crate) fn conditional(&self, subject: AccountKey) -> bool {
-        self.membership
-            .read_sync(&subject, |_, slot| slot.consent().is_conditional())
-            .unwrap_or(false)
-    }
-
-    fn rows_where<T>(
+    fn rows<T>(
         &self,
         interner: &Interner,
-        keep: impl Fn(EntryState) -> bool,
         row: impl Fn(AccountDid, Provenance) -> T,
     ) -> Resolved<Vec<T>> {
         match self.coverage.get() {
@@ -169,10 +135,8 @@ where
             Coverage::Ready => {
                 let mut out = BTreeMap::new();
                 self.membership.iter_sync(|&subject, slot| {
-                    if keep(slot.state()) {
-                        let did = interner.resolve_account(subject);
-                        out.insert(did.clone(), row(did, *slot));
-                    }
+                    let did = interner.resolve_account(subject);
+                    out.insert(did.clone(), row(did, *slot));
                     true
                 });
                 Resolved::Ready(out.into_values().collect())
@@ -180,20 +144,12 @@ where
         }
     }
 
-    pub(crate) fn entries_where(
-        &self,
-        interner: &Interner,
-        keep: impl Fn(EntryState) -> bool,
-    ) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.rows_where(interner, keep, |did, slot| (did, slot.entry(interner)))
+    pub(crate) fn entries(&self, interner: &Interner) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.rows(interner, |did, slot| (did, slot.entry(interner)))
     }
 
-    pub(crate) fn subjects_where(
-        &self,
-        interner: &Interner,
-        keep: impl Fn(EntryState) -> bool,
-    ) -> Resolved<Vec<AccountDid>> {
-        self.rows_where(interner, keep, |did, _| did)
+    pub(crate) fn subjects(&self, interner: &Interner) -> Resolved<Vec<AccountDid>> {
+        self.rows(interner, |did, _| did)
     }
 
     pub(crate) fn refresh(
@@ -251,12 +207,10 @@ where
                 let net = ops
                     .iter()
                     .fold(current, |slot, change| match change.effect() {
-                        Effect::Admit(offer, grant) => {
-                            slot.or_else(|| Some(Provenance::admitted(interner, offer, grant)))
+                        Effect::Admit(grant) => {
+                            slot.or_else(|| Some(Provenance::admitted(interner, grant)))
                         }
-                        Effect::Accept(accept) => {
-                            slot.map(|slot| slot.verified(accept.verified_at))
-                        }
+                        Effect::Noop(_) => slot,
                         Effect::Revoke(_) => None,
                     });
                 match net {
@@ -297,14 +251,6 @@ impl CollaboratorsProjection {
         }
     }
 
-    pub(crate) fn any_invited(&self) -> bool {
-        !self.rolls.iter_sync(|_, roll| {
-            roll.entries
-                .values()
-                .all(|slot| !matches!(slot.state(), EntryState::Invited))
-        })
-    }
-
     fn repo_lock(&self, repo: RepoKey) -> &Mutex<()> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         repo.hash(&mut hasher);
@@ -321,42 +267,29 @@ impl CollaboratorsProjection {
             .is_some_and(|repo| self.rolls.contains_sync(&repo))
     }
 
-    pub(crate) fn slot<T>(
+    pub(crate) fn holds(
         &self,
         interner: &Interner,
         repo: &RepoDid,
         did: &AccountDid,
-        read: impl Fn(Provenance) -> T,
-    ) -> Resolved<Option<T>> {
+    ) -> Resolved<bool> {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
         match self.rolls.read_sync(&repo, |_, roll| {
             interner
                 .account(did)
-                .and_then(|account| roll.entries.get(&account))
-                .map(|slot| read(*slot))
+                .is_some_and(|account| roll.entries.contains_key(&account))
         }) {
             Some(value) => Resolved::Ready(value),
             None => Resolved::Warming,
         }
     }
 
-    pub(crate) fn conditional(&self, repo: RepoKey, subject: AccountKey) -> bool {
-        self.rolls
-            .read_sync(&repo, |_, roll| {
-                roll.entries
-                    .get(&subject)
-                    .is_some_and(|slot| slot.consent().is_conditional())
-            })
-            .unwrap_or(false)
-    }
-
-    fn rows_where<T>(
+    fn rows<T>(
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(EntryState) -> bool,
         row: impl Fn(AccountDid, Provenance) -> T,
     ) -> Resolved<Vec<T>> {
         let Some(repo) = interner.repo(repo) else {
@@ -365,7 +298,6 @@ impl CollaboratorsProjection {
         match self.rolls.read_sync(&repo, |_, roll| {
             roll.entries
                 .iter()
-                .filter(|(_, slot)| keep(slot.state()))
                 .map(|(&subject, slot)| {
                     let did = interner.resolve_account(subject);
                     (did.clone(), row(did, *slot))
@@ -379,24 +311,20 @@ impl CollaboratorsProjection {
         }
     }
 
-    pub(crate) fn entries_where(
+    pub(crate) fn entries(
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.rows_where(interner, repo, keep, |did, slot| {
-            (did, slot.entry(interner))
-        })
+        self.rows(interner, repo, |did, slot| (did, slot.entry(interner)))
     }
 
-    pub(crate) fn subjects_where(
+    pub(crate) fn subjects(
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<AccountDid>> {
-        self.rows_where(interner, repo, keep, |did, _| did)
+        self.rows(interner, repo, |did, _| did)
     }
 
     pub(crate) fn mark_repo_empty(&self, repo: RepoKey) {
@@ -499,19 +427,12 @@ fn apply(
     change: CollaboratorsChange,
 ) -> BTreeMap<AccountKey, Provenance> {
     match change.effect() {
-        Effect::Admit(offer, grant) => {
+        Effect::Admit(grant) => {
             entries
                 .entry(interner.intern_account(&grant.subject))
-                .or_insert_with(|| Provenance::admitted(interner, offer, grant));
+                .or_insert_with(|| Provenance::admitted(interner, grant));
         }
-        Effect::Accept(accept) => {
-            if let Some(slot) = interner
-                .account(&accept.subject)
-                .and_then(|key| entries.get_mut(&key))
-            {
-                *slot = slot.verified(accept.verified_at);
-            }
-        }
+        Effect::Noop(_) => {}
         Effect::Revoke(subject) => {
             if let Some(key) = interner.account(subject) {
                 entries.remove(&key);

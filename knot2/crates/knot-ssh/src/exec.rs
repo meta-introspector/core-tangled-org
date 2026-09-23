@@ -809,10 +809,7 @@ async fn authorize_push<H: HttpTransport, C: Clock>(
 ) -> PushAuth {
     match resolve_pusher(state, credential, repo, peer).await {
         PusherLookup::Matched(did) => {
-            let pds = knot_consent::Pds::reading(&state.atproto, &state.knot_did);
-            let consents = state.index.consents();
-            let now = state.atproto.now().seconds();
-            let consent = consents.of_collaboration(&pds, repo, &did, now).await;
+            let consent = state.index.collaboration_consent(repo, &did);
             let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
             match can_push(&acl, &consent).is_allowed() {
                 true => PushAuth::Allowed(did),
@@ -899,9 +896,8 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
         let _ = tokio::task::spawn_blocking(move || index.ensure_collaborators(&target)).await;
     }
     let collaborators = state.index.effective_collaborators(repo).ready_or_default();
-    let invited = state.index.invited_collaborators(repo).ready_or_default();
-    let grantable: Vec<AccountDid> = owner.into_iter().chain(collaborators).collect();
-    let candidates: Vec<AccountDid> = grantable.iter().cloned().chain(invited).collect();
+    let candidates: Vec<AccountDid> = owner.into_iter().chain(collaborators).collect();
+    let grantable = candidates.clone();
     let now = state.atproto.now().seconds();
     if let Some(publisher) = state.index.keys().publisher_among(&candidates, key, now) {
         return PusherLookup::Matched(publisher);

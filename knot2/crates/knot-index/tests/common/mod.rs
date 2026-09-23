@@ -222,20 +222,6 @@ impl World {
             .object
     }
 
-    pub fn invite_collaborator(&self, repo: &RepoDid, subject: &str) -> CobId {
-        let git = self.layout.create(repo).unwrap();
-        let store = CobStore::new(&git);
-        store
-            .create(
-                &CobHome::from(repo),
-                &CollaboratorsChange::Invite(knot_cobs::Invite(grant(subject, "nel", 1))),
-                &self.signer,
-                at(1),
-            )
-            .unwrap()
-            .object
-    }
-
     pub fn remove_collaborator(&self, repo: &RepoDid, object: CobId, subject: &str, seconds: i64) {
         let git = self.layout.open(repo).unwrap();
         let store = CobStore::new(&git);

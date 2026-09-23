@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use knot_index::{CollaborationConsent, Index, MemberConsent, Resolved};
+use knot_index::{CollaborationConsent, Index, MemberStatus, Resolved};
 use knot_types::{
     AccountDid, AdmissionPolicy, Blocked, ContributionPermission, ContributionPolicy, Membership,
     OwnerDid, RepoDid, RepoPolicy, RepoRole,
@@ -44,11 +44,11 @@ pub fn needs_membership(acl: &impl Acl, who: &AccountDid) -> bool {
     !acl.is_admin(who) && closed_to_outsiders(acl)
 }
 
-pub fn can_create_repo(acl: &impl Acl, consent: &MemberConsent<'_>) -> Decision {
-    let who = consent.subject();
+pub fn can_create_repo(acl: &impl Acl, membership: &MemberStatus<'_>) -> Decision {
+    let who = membership.subject();
     Decision::allow_if(
         acl.is_admin(who)
-            || (not_blocked(acl, who) && (!closed_to_outsiders(acl) || consent.granted())),
+            || (not_blocked(acl, who) && (!closed_to_outsiders(acl) || membership.granted())),
     )
 }
 
@@ -73,14 +73,14 @@ pub fn can_delete_repo(acl: &impl Acl, who: &AccountDid, repo: &RepoDid) -> Deci
 
 pub struct RepoAccess<'a> {
     collaboration: &'a CollaborationConsent<'a>,
-    membership: &'a MemberConsent<'a>,
+    membership: &'a MemberStatus<'a>,
     policy: &'a RepoPolicy,
 }
 
 impl<'a> RepoAccess<'a> {
     pub fn of(
         collaboration: &'a CollaborationConsent<'a>,
-        membership: &'a MemberConsent<'a>,
+        membership: &'a MemberStatus<'a>,
         policy: &'a RepoPolicy,
     ) -> Option<Self> {
         let one_subject = collaboration.subject() == membership.subject();
@@ -194,12 +194,12 @@ mod tests {
         RepoDid::new(format!("did:plc:{suffix}")).unwrap()
     }
 
-    fn joined(who: &AccountDid) -> MemberConsent<'_> {
-        MemberConsent::assumed((), who, true)
+    fn joined(who: &AccountDid) -> MemberStatus<'_> {
+        MemberStatus::assumed((), who, true)
     }
 
-    fn outside(who: &AccountDid) -> MemberConsent<'_> {
-        MemberConsent::assumed((), who, false)
+    fn outside(who: &AccountDid) -> MemberStatus<'_> {
+        MemberStatus::assumed((), who, false)
     }
 
     fn collaborating<'a>(repo: &'a RepoDid, who: &'a AccountDid) -> CollaborationConsent<'a> {
@@ -268,7 +268,7 @@ mod tests {
 
     fn access_of<'a>(
         collaboration: &'a CollaborationConsent<'a>,
-        membership: &'a MemberConsent<'a>,
+        membership: &'a MemberStatus<'a>,
         policy: &'a RepoPolicy,
     ) -> RepoAccess<'a> {
         RepoAccess::of(collaboration, membership, policy)
@@ -390,7 +390,7 @@ mod tests {
             .iter()
             .for_each(|(label, acl, collaborates, member, expected)| {
                 let collaboration = CollaborationConsent::assumed(&target, &who, *collaborates);
-                let membership = MemberConsent::assumed((), &who, *member);
+                let membership = MemberStatus::assumed((), &who, *member);
                 let access = access_of(&collaboration, &membership, &anyone);
                 assert_eq!(repo_role(acl, &access), *expected, "{label}");
             });
@@ -702,20 +702,6 @@ mod tests {
         use knot_types::{KnotId, RepoName, RepoRkey, UnixSeconds};
         use std::path::PathBuf;
 
-        use knot_index::{Acceptance, Acceptances, Read};
-
-        struct NoPds;
-
-        impl Acceptances for NoPds {
-            fn read<'a>(
-                &'a self,
-                _scope: Acceptance<'a>,
-                subject: &'a AccountDid,
-            ) -> std::pin::Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
-                panic!("the acl read {subject}'s repository for a grant the knot signed itself")
-            }
-        }
-
         fn knot_home() -> CobHome {
             CobHome::from(&KnotId::new("did:web:knot.nel.pet").unwrap())
         }
@@ -764,11 +750,7 @@ mod tests {
         }
 
         async fn creates(index: &Index, acl: &KnotAcl<'_>, who: &AccountDid) -> Decision {
-            let consent = index
-                .consents()
-                .of_membership(&NoPds, who, UnixSeconds::new(2))
-                .await;
-            can_create_repo(acl, &consent)
+            can_create_repo(acl, &index.member_status(who))
         }
 
         async fn pushes(
@@ -777,11 +759,7 @@ mod tests {
             repo: &RepoDid,
             who: &AccountDid,
         ) -> Decision {
-            let consent = index
-                .consents()
-                .of_collaboration(&NoPds, repo, who, UnixSeconds::new(2))
-                .await;
-            can_push(acl, &consent)
+            can_push(acl, &index.collaboration_consent(repo, who))
         }
 
         #[tokio::test]

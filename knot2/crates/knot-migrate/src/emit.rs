@@ -164,7 +164,7 @@ where
         signer,
         |grant| make(to_grant(grant)),
         |grant| grant.created_at,
-        |roll, grant| roll.state(&grant.subject).is_some(),
+        |roll, grant| roll.contains(&grant.subject),
         |_| Ok(()),
     )
 }

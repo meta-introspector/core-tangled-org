@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Accept, CollaboratorsChange, CollaboratorsCob, Invite, MembersChange, Offer};
+use knot_cobs::{Accept, CollaboratorsChange, CollaboratorsCob, Invite, MembersChange};
 use knot_git::Repo;
-use knot_index::{Coverage, Entry, EntryState, IndexCoverage, IndexError, OfferedKey, Resolved};
+use knot_index::{Coverage, Entry, IndexCoverage, IndexError, OfferedKey, Resolved};
 use knot_types::AccountDid;
 
 mod common;
@@ -100,10 +100,8 @@ fn every_accessor_fails_closed_while_warming() {
 
 fn asserted(added_by: &str, seconds: i64) -> Entry {
     Entry {
-        offer: Offer::Granted,
         added_by: acc(added_by),
         created_at: at(seconds),
-        verified_at: None,
     }
 }
 
@@ -198,7 +196,7 @@ fn collaborator_entries_match_the_canonical_roll() {
 }
 
 #[test]
-fn invited_subject_is_on_the_roll_and_gains_access_when_the_accept_arrives() {
+fn a_legacy_invite_admits_and_its_acceptance_changes_nothing() {
     let world = World::new();
     let members = world.seed_members();
     let repo = repo_did("squid");
@@ -239,20 +237,16 @@ fn invited_subject_is_on_the_roll_and_gains_access_when_the_accept_arrives() {
         )
     };
 
-    assert_eq!(
-        index.member_state(&acc("teq")),
-        Resolved::Ready(Some(EntryState::Invited)),
-        "invite appears on roll as EntryState::Invited"
+    let admitted = (
+        Resolved::Ready(true),
+        Resolved::Ready(true),
+        Resolved::Ready(vec![acc("nel"), acc("olaren"), acc("teq")]),
+        Resolved::Ready(vec![acc("lyna"), acc("teq")]),
     );
     assert_eq!(
         acl(),
-        (
-            Resolved::Ready(false),
-            Resolved::Ready(false),
-            Resolved::Ready(vec![acc("nel"), acc("olaren")]),
-            Resolved::Ready(vec![acc("lyna")]),
-        ),
-        "can_push and the listings read these, so teq mustn't appear until the accept"
+        admitted,
+        "an invite replayed out of a live chain is a membership, the roll is the truth"
     );
 
     on_knot(MembersChange::Accept(accepted.clone()), 6);
@@ -261,13 +255,8 @@ fn invited_subject_is_on_the_roll_and_gains_access_when_the_accept_arrives() {
     index.refresh_collaborators(&repo).unwrap();
     assert_eq!(
         acl(),
-        (
-            Resolved::Ready(true),
-            Resolved::Ready(true),
-            Resolved::Ready(vec![acc("nel"), acc("olaren"), acc("teq")]),
-            Resolved::Ready(vec![acc("lyna"), acc("teq")]),
-        ),
-        "the Accept at 6 makes teq a member and a pusher on both folds"
+        admitted,
+        "an acceptance left over from the consent model folds to nothing"
     );
 }
 

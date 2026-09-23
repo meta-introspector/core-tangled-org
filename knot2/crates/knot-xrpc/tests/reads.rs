@@ -8,7 +8,7 @@ use http::{HeaderMap, StatusCode, header};
 use tokio_tungstenite::tungstenite;
 
 use knot_capability::Capability;
-use knot_index::{EntryState, Resolved};
+use knot_index::Resolved;
 use knot_types::{AccountDid, Oid, RepoDid};
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
@@ -1288,8 +1288,6 @@ async fn every_projection_read_fails_closed_while_warming() {
             "/xrpc/sh.tangled.repo.listCollaborators?subject=did:plc:squid".to_string(),
             None,
         ),
-        (KNOT_OFFERS.to_string(), None),
-        (REPO_OFFERS.to_string(), None),
     ];
     let w = &world;
     stream::iter(cases.iter())
@@ -1836,171 +1834,67 @@ async fn list_members_pages_in_the_wire_shape() {
     assert_eq!(ascending["items"][0]["subject"], "did:plc:limpet");
 }
 
-const KNOT_OFFERS: &str = "/xrpc/sh.tangled.knot.listMemberInvites?subject=did:web:knot.nel.pet";
-const REPO_OFFERS: &str = "/xrpc/sh.tangled.repo.listCollaboratorInvites?subject=did:plc:squid";
-
 #[tokio::test]
-async fn a_members_page_orders_on_when_each_member_started_granting() {
+async fn a_members_page_orders_on_when_each_member_was_added() {
     let world = World::new();
     world.add_member("did:plc:cowrie", OWNER, 500);
     world.add_member("did:plc:limpet", OWNER, 1_000);
-    world.invite_member("did:plc:whelk", 1_000);
-    world.invite_member("did:plc:barnacle", 2_000);
-    world.accept_membership("did:plc:limpet", 9_000);
-    world.accept_membership("did:plc:whelk", 9_000);
+    world.add_member("did:plc:whelk", OWNER, 2_000);
 
     let page = get_json(
         &world,
         "/xrpc/sh.tangled.knot.listMembers?subject=did:web:knot.nel.pet&order=asc",
     )
     .await;
-    let items = page["items"].as_array().unwrap();
-    let stamps = |row: usize| {
-        (
-            items[row]["createdAt"].as_str(),
-            items[row]["verifiedAt"].as_str(),
-        )
-    };
     assert_eq!(
         column(&page, "subject"),
         ["did:plc:cowrie", "did:plc:limpet", "did:plc:whelk"],
-        "listMembers must leave barnacle's invite out; whelk was offered before limpet and \
-            started granting after it, so ordering on the offer would shift the offsets under \
-                anybody mid-walk"
-    );
-    assert!(
-        items[0]["verifiedAt"].is_null(),
-        "a grandfathered row never had an Accept to timestamp"
+        "the roll is the truth, so every entry lists, ordered on when it was added"
     );
     assert_eq!(
-        stamps(1),
-        stamps(2),
-        "a grant and an invite both accepted late have the same two timestamps, so neither can \
-            be the sort key"
-    );
-    assert_eq!(
-        column(&page, "effectiveSince"),
+        column(&page, "createdAt"),
         [
             "1970-01-01T00:08:20Z",
             "1970-01-01T00:16:40Z",
-            "1970-01-01T02:30:00Z"
+            "1970-01-01T00:33:20Z"
         ],
-        "effectiveSince is the grant time for cowrie and limpet, and the acceptance time for \
-            whelk, so a late acceptance never moves a grandfathered row"
+        "createdAt is the add time, and nothing later moves a row a reader is walking"
     );
-
-    let offers = get_json(&world, KNOT_OFFERS).await;
-    let offer = &offers["items"][0];
-    assert_eq!(
-        column(&offers, "subject"),
-        ["did:plc:barnacle"],
-        "whelk answered and the granted rows were never offered anything, so barnacle alone is \
-            outstanding, and the acl read above stays the effective set that knotacl takes a \
-                membership from"
-    );
-    assert_eq!(offer["addedBy"], OWNER);
-    assert_eq!(offer["createdAt"], "1970-01-01T00:33:20Z");
+    assert_eq!(page["items"][0]["addedBy"], OWNER);
     assert!(
-        offer.get("effectiveSince").is_none() && offer.get("verifiedAt").is_none(),
-        "effectiveSince and verifiedAt arrive with the acceptance, and barnacle hasn't accepted"
-    );
-    assert!(
-        offers.get("cursor").is_none(),
-        "one offer fits inside the default limit, so the page ends with no cursor"
+        page.get("cursor").is_none(),
+        "three rows fit inside the default limit, so the page ends with no cursor"
     );
 }
 
 #[tokio::test]
-async fn either_roll_pages_its_outstanding_offers_and_drops_a_withdrawn_or_banned_one() {
+async fn a_banned_member_keeps_its_entry_on_the_members_roll() {
     let world = World::new();
-    let squid = RepoDid::new("did:plc:squid").unwrap();
-    world.layout.create(&squid).unwrap();
-    world.register(&squid, "squid");
-    let (other, _other) = seeded(&world, "limpet");
-    world.add_member("did:plc:mussel", OWNER, 500);
-    world.add_collaborator(&squid, "did:plc:mussel", OWNER, 500);
-    world.invite_collaborator(&other, "did:plc:oyster", 2_000);
-    ["did:plc:whelk", "did:plc:barnacle", "did:plc:cowrie"]
-        .into_iter()
-        .zip([1_000, 2_000, 3_000])
-        .for_each(|(subject, at)| {
-            world.invite_member(subject, at);
-            world.invite_collaborator(&squid, subject, at);
-        });
-
-    let w = &world;
-    stream::iter([KNOT_OFFERS, REPO_OFFERS])
-        .for_each(|base| async move {
-            let page = get_json(w, &format!("{base}&limit=2")).await;
-            assert_eq!(
-                column(&page, "subject"),
-                ["did:plc:cowrie", "did:plc:barnacle"],
-                "the newest offer is served first without an order parameter, a granting row is \
-                    not an offer, and an offer belongs to the roll that made it, at {base}"
-            );
-            let cursor = page["cursor"].as_str().unwrap();
-            let next = get_json(w, &format!("{base}&limit=2&cursor={cursor}")).await;
-            assert_eq!(
-                column(&next, "subject"),
-                ["did:plc:whelk"],
-                "the cursor picks up at whelk with no row repeated, at {base}"
-            );
-            assert!(
-                next.get("cursor").is_none(),
-                "whelk was the last of three, so a client stops walking here, at {base}"
-            );
-            let ascending = get_json(w, &format!("{base}&order=asc&limit=1")).await;
-            assert_eq!(
-                column(&ascending, "subject"),
-                ["did:plc:whelk"],
-                "order=asc serves the oldest offer first, at {base}"
-            );
-        })
-        .await;
-    let unhosted = get_json(&world, &REPO_OFFERS.replace("squid", "unhosted")).await;
-    assert!(
-        unhosted["items"].as_array().unwrap().is_empty(),
-        "a client asking after an unhosted repository gets an empty page, not a 404"
-    );
-
-    world.remove_member("did:plc:barnacle", 4_000);
-    assert_eq!(
-        column(&get_json(&world, KNOT_OFFERS).await, "subject"),
-        ["did:plc:cowrie", "did:plc:whelk"],
-        "a removal clears barnacle's outstanding offer from the listing"
-    );
+    world.add_member("did:plc:whelk", OWNER, 1_000);
     world.ban("did:plc:whelk", 4_000);
-    assert_eq!(
-        column(&get_json(&world, KNOT_OFFERS).await, "subject"),
-        ["did:plc:cowrie"],
-        "the blocklist filters whelk out of the listing, since a banned account can't accept"
-    );
     assert_eq!(
         world
             .state
             .index
-            .member_state(&AccountDid::new("did:plc:whelk").unwrap()),
-        Resolved::Ready(Some(EntryState::Invited)),
-        "Blocklist runs its own roll, and whelk's entry on members roll \
-            survives both changes"
+            .effective_member(&AccountDid::new("did:plc:whelk").unwrap()),
+        Resolved::Ready(true),
+        "the blocklist runs its own roll, and whelk's entry on the members roll survives a ban"
     );
 }
 
 #[tokio::test]
 async fn the_member_listings_reject_a_subject_that_names_another_knot() {
     let world = World::new();
-    let w = &world;
-    stream::iter(["listMemberInvites", "listMembers"])
-        .for_each(|method| async move {
-            let path = format!("/xrpc/sh.tangled.knot.{method}?subject=did:web:oyster.cafe");
-            let (status, error) = get_error(w, &path).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "path {path}");
-            assert_eq!(
-                error, "InvalidSubject",
-                "Subject must name this knot, whatever roll method reads, at {path}"
-            );
-        })
-        .await;
+    let (status, error) = get_error(
+        &world,
+        "/xrpc/sh.tangled.knot.listMembers?subject=did:web:oyster.cafe",
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        error, "InvalidSubject",
+        "subject must name this knot, whatever roll the method reads"
+    );
 }
 
 #[tokio::test]

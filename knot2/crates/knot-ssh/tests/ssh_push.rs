@@ -171,7 +171,6 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
 struct Accounts {
     identities: Arc<Mutex<HashMap<String, Vec<String>>>>,
     unreachable: Arc<Mutex<HashSet<String>>>,
-    acceptances: Arc<Mutex<HashSet<String>>>,
     listings: Arc<AtomicUsize>,
 }
 
@@ -185,14 +184,6 @@ impl Accounts {
 
     fn unreachable(self, dids: HashSet<String>) -> Self {
         *self.unreachable.lock().unwrap() = dids;
-        self
-    }
-
-    fn accepting(self, subject: &str, rkey: &str) -> Self {
-        self.acceptances
-            .lock()
-            .unwrap()
-            .insert(format!("{subject}/{rkey}"));
         self
     }
 
@@ -238,14 +229,6 @@ fn multi_http(accounts: Accounts) -> impl knot_runtime::HttpTransport {
                 .find(|(key, _)| key == "repo")
                 .map(|(_, value)| value.into_owned())
                 .unwrap_or_default();
-            if request.url.path().ends_with("com.atproto.repo.getRecord") {
-                let found = request.url.query_pairs().find(|(key, _)| key == "rkey");
-                let rkey = found.map(|(_, rkey)| rkey.into_owned()).unwrap_or_default();
-                let record = format!("{repo}/{rkey}");
-                let seen = accounts.acceptances.lock().unwrap().contains(&record);
-                let body = seen.then(|| ok_body(b"{}".to_vec()));
-                return Ok(body.unwrap_or_else(not_found));
-            }
             accounts.listings.fetch_add(1, Ordering::SeqCst);
             if accounts.unreachable.lock().unwrap().contains(&repo) {
                 return Ok(server_error());
@@ -1657,14 +1640,8 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     );
 }
 
-const INVITE_COLLAB: &str = "did:plc:olaren";
-const INVITE_BYSTANDER: &str = "did:plc:bailey";
-
-enum Invited {
-    Unanswered,
-    Answered,
-    AnsweredPdsDown,
-}
+const NEW_COLLAB: &str = "did:plc:olaren";
+const COLLAB_BYSTANDER: &str = "did:plc:bailey";
 
 struct Invitation {
     scratch: TempDir,
@@ -1686,7 +1663,7 @@ impl Invitation {
     }
 }
 
-async fn an_invited_collaborator(state: Invited) -> Invitation {
+async fn a_new_collaborator(pds_down: bool) -> Invitation {
     let scratch = tempfile::tempdir().unwrap();
     let dir = scratch.path();
     let (_owner_key, owner_line) = keygen(dir, "owner");
@@ -1695,11 +1672,11 @@ async fn an_invited_collaborator(state: Invited) -> Invitation {
     let (layout, repo, index) = registered_index(&scratch, knot_index::KeyBudget::DEFAULT);
     let head = Oid::from_hex(&seed_work(&dir.join("work"))).unwrap();
     let now = UnixSeconds::new(1);
-    let invited = CollaboratorsChange::Invite(knot_cobs::Invite(Grant {
-        subject: AccountDid::new(INVITE_COLLAB).unwrap(),
+    let invited = CollaboratorsChange::Add(Grant {
+        subject: AccountDid::new(NEW_COLLAB).unwrap(),
         added_by: AccountDid::new(OWNER_DID).unwrap(),
         created_at: now,
-    }));
+    });
     let signer = K256Signer::generate(&SeededEntropy::new(2));
     CobStore::new(&layout.open(&repo).unwrap())
         .create(&CobHome::from(&repo), &invited, &signer, now)
@@ -1711,7 +1688,7 @@ async fn an_invited_collaborator(state: Invited) -> Invitation {
         vec![knot_types::OfferedKey::from_bytes(key.to_bytes().unwrap())]
     };
     let owner = AccountDid::new(OWNER_DID).unwrap();
-    let bystander = AccountDid::new(INVITE_BYSTANDER).unwrap();
+    let bystander = AccountDid::new(COLLAB_BYSTANDER).unwrap();
     let keys = index.keys();
     keys.record(&owner, held(&owner_line), forever());
     keys.record(&bystander, held(&bystander_line), forever());
@@ -1719,13 +1696,11 @@ async fn an_invited_collaborator(state: Invited) -> Invitation {
 
     let records = Accounts::publishing(HashMap::from([
         (OWNER_DID.to_string(), vec![owner_line]),
-        (INVITE_COLLAB.to_string(), vec![collab_line]),
+        (NEW_COLLAB.to_string(), vec![collab_line]),
     ]));
-    let down = HashSet::from([INVITE_COLLAB.to_string()]);
-    let accounts = match state {
-        Invited::Unanswered => records,
-        Invited::Answered => records.accepting(INVITE_COLLAB, REPO_DID),
-        Invited::AnsweredPdsDown => records.accepting(INVITE_COLLAB, REPO_DID).unreachable(down),
+    let accounts = match pds_down {
+        false => records,
+        true => records.unreachable(HashSet::from([NEW_COLLAB.to_string()])),
     };
     let port = launch(dir, layout.clone(), Arc::clone(&index), accounts.clone()).await;
     Invitation {
@@ -1740,51 +1715,32 @@ async fn an_invited_collaborator(state: Invited) -> Invitation {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_invited_collaborator_without_an_acceptance_is_refused_after_key_identification() {
-    let invitation = an_invited_collaborator(Invited::Unanswered).await;
-    let (ok, out) = invitation.push(&invitation.collab_key).await;
-    assert!(
-        !ok,
-        "git reported success, so the acl let this push through with no acceptance:\n{out}"
-    );
-    assert!(
-        out.contains("you aren't authorized to push to this repository"),
-        "the connection has to reach the acl for the acceptance to be resolved at all, so the \
-         refusal must be authorization rather than key identification:\n{out}"
-    );
-    assert!(
-        invitation.tip().is_none(),
-        "main moved on a repo the pusher never signed for"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_invited_collaborator_pushes_once_the_knot_reads_their_acceptance() {
-    let invitation = an_invited_collaborator(Invited::Answered).await;
+async fn a_new_collaborator_pushes_once_the_knot_reads_their_keys() {
+    let invitation = a_new_collaborator(false).await;
     let (ok, out) = invitation.push(&invitation.collab_key).await;
     assert!(
         ok,
-        "the acceptance is in the pusher's own repository and the push is what makes the knot \
-         look, so no second call from the client is needed:\n{out}"
+        "the roll seats this account and the push is what makes the knot read their keys, so \
+         no second call from the client is needed:\n{out}"
     );
     assert_eq!(invitation.tip(), Some(invitation.head));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn wide_door_admits_whichever_key_invitee_offers_first() {
-    let invitation = an_invited_collaborator(Invited::Answered).await;
+async fn wide_door_admits_whichever_key_a_new_collaborator_offers_first() {
+    let invitation = a_new_collaborator(false).await;
     let (decoy, _line) = keygen(invitation.scratch.path(), "decoy");
     let offered = format!("{decoy} -i {}", invitation.collab_key);
     let (ok, out) = invitation.push(&offered).await;
     assert!(
         !ok,
         "the ssh username is git and the repository arrives in the exec command, so at key \
-         identification the knot can't know which invite to weigh a key against:\n{out}"
+         identification the knot can't know which roll to weigh a key against:\n{out}"
     );
     assert!(
         out.contains("IdentitiesOnly"),
-        "accepting the offer ends the client's key search, so the refusal has to tell an \
-         invitee holding two keys how to offer the one they signed the acceptance under:\n{out}"
+        "accepting the offer ends the client's key search, so the refusal has to tell a \
+         collaborator holding two keys how to offer their registered one:\n{out}"
     );
     assert!(
         invitation.tip().is_none(),
@@ -1793,8 +1749,8 @@ async fn wide_door_admits_whichever_key_invitee_offers_first() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn invitees_first_push_survives_a_strangers_failed_one() {
-    let invitation = an_invited_collaborator(Invited::AnsweredPdsDown).await;
+async fn a_new_collaborators_first_push_survives_a_strangers_failed_one() {
+    let invitation = a_new_collaborator(true).await;
     let (ok, out) = invitation.push(&invitation.bystander_key).await;
     assert!(
         !ok,
@@ -1802,14 +1758,14 @@ async fn invitees_first_push_survives_a_strangers_failed_one() {
     );
     assert!(
         out.contains("couldn't read the account records"),
-        "key is on file: session doesn't cost a miss reservation, and fan-out runs, which is what spends invitee's pacer while their pds is down:\n{out}"
+        "key is on file: session doesn't cost a miss reservation, and fan-out runs, which is what spends the collaborator's pacer while their pds is down:\n{out}"
     );
 
-    invitation.accounts.restore(INVITE_COLLAB);
+    invitation.accounts.restore(NEW_COLLAB);
     let (ok, out) = invitation.push(&invitation.collab_key).await;
     assert!(
         ok,
-        "an invitee with no keys on file is read on every attempt, so a pacer somebody else \
+        "a collaborator with no keys on file is read on every attempt, so a pacer somebody else \
          spent can't turn their first push into an unregistered key:\n{out}"
     );
     assert_eq!(invitation.tip(), Some(invitation.head));

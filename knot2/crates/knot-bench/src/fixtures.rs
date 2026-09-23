@@ -704,7 +704,7 @@ impl BuiltMembersWriter {
                 &self.signer,
                 UnixSeconds::new(GENESIS_SECONDS),
                 |roll| {
-                    Ok(if roll.state(&grant(0).subject).is_some() {
+                    Ok(if roll.contains(&grant(0).subject) {
                         None
                     } else {
                         Some(MembersChange::Add(grant(0)))

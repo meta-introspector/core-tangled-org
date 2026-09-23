@@ -25,7 +25,7 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, BranchName, DidRkey, Email, KnotHostname, KnotId,
+    AccountDid, AdmissionPolicy, AuthorName, BranchName, Email, KnotHostname, KnotId,
     KnotServiceUrl, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
@@ -93,72 +93,13 @@ impl Faults {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum AcceptanceKind {
-    Membership,
-    Collaboration,
-}
-
-impl AcceptanceKind {
-    pub(crate) fn collection(self) -> &'static str {
-        match self {
-            AcceptanceKind::Membership => knot_consent::OF_MEMBERSHIP,
-            AcceptanceKind::Collaboration => knot_consent::OF_COLLABORATION,
-        }
-    }
-
-    pub(crate) fn accept_method(self) -> &'static str {
-        match self {
-            AcceptanceKind::Membership => "sh.tangled.knot.acceptMembership",
-            AcceptanceKind::Collaboration => "sh.tangled.repo.acceptCollaboration",
-        }
-    }
-
-    fn named_by(collection: &str) -> Option<Self> {
-        match collection {
-            knot_consent::OF_MEMBERSHIP => Some(AcceptanceKind::Membership),
-            knot_consent::OF_COLLABORATION => Some(AcceptanceKind::Collaboration),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct AcceptanceRecord {
-    pub(crate) author: AccountDid,
-    pub(crate) kind: AcceptanceKind,
-    pub(crate) rkey: DidRkey,
-}
-
-#[derive(Default)]
-pub(crate) struct Published(Mutex<HashSet<AcceptanceRecord>>);
-
-impl Published {
-    pub(crate) fn write(&self, record: AcceptanceRecord) {
-        self.0
-            .lock()
-            .expect("published records lock")
-            .insert(record);
-    }
-
-    fn holds(&self, record: &AcceptanceRecord) -> bool {
-        self.0
-            .lock()
-            .expect("published records lock")
-            .contains(record)
-    }
-}
-
 pub(crate) struct Harness {
     _dir: Option<TempDir>,
     pub clock: Arc<ManualClock>,
     pub faults: Arc<Faults>,
-    pub published: Arc<Published>,
     pub layout: Layout,
     pub index: Arc<Index>,
     pub knot_aud: KnotId,
-    pub knot_rkey: DidRkey,
-    pub plc_signer: K256Signer,
     router: Router,
     pub admin: Actor,
     pub strangers: Vec<Actor>,
@@ -214,19 +155,15 @@ impl Harness {
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
         let pubkeys = pubkey_map(&admin, &strangers);
         let faults = Arc::new(Faults::default());
-        let published = Arc::new(Published::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
-        let plc_signer = plc_signer();
         let responder = build_responder(
             Arc::clone(&faults),
-            Arc::clone(&published),
             pubkeys,
             HashMap::new(),
             plc.clone(),
-            plc_signer.public_key(),
+            plc_signer().public_key(),
         );
         let knot_aud = knot.clone();
-        let knot_rkey = DidRkey::new(knot.as_str()).expect("knot did is a record key");
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
         let router = assemble_router(StateParts {
             layout: layout.clone(),
@@ -251,12 +188,9 @@ impl Harness {
             _dir: Some(dir),
             clock,
             faults,
-            published,
             layout,
             index,
             knot_aud,
-            knot_rkey,
-            plc_signer,
             router,
             admin,
             strangers,
@@ -360,19 +294,15 @@ impl Harness {
 
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
         let faults = Arc::new(Faults::default());
-        let published = Arc::new(Published::default());
-        let plc_signer = plc_signer();
         let responder = build_responder(
             Arc::clone(&faults),
-            Arc::clone(&published),
             pubkey_map(&admin, &strangers),
             did_overrides,
             plc.clone(),
-            plc_signer.public_key(),
+            plc_signer().public_key(),
         );
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
         let knot_aud = knot.clone();
-        let knot_rkey = DidRkey::new(knot.as_str()).expect("knot did is a record key");
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
         let router = assemble_router(StateParts {
             layout: layout.clone(),
@@ -396,12 +326,9 @@ impl Harness {
             _dir: Some(scratch),
             clock,
             faults,
-            published,
             layout,
             index,
             knot_aud,
-            knot_rkey,
-            plc_signer,
             router,
             admin,
             strangers,
@@ -496,7 +423,6 @@ pub(crate) fn plc_signer() -> K256Signer {
 
 fn build_responder(
     faults: Arc<Faults>,
-    published: Arc<Published>,
     pubkeys: HashMap<KnotHostname, PublicKeyBytes>,
     did_overrides: HashMap<AccountDid, PublicKeyBytes>,
     plc: Url,
@@ -518,14 +444,6 @@ fn build_responder(
         }
         if request.method == http::Method::POST {
             return Ok(ok_body(Bytes::new()));
-        }
-        if request.url.path().ends_with("com.atproto.repo.getRecord") {
-            let written =
-                named_acceptance(&request.url).is_some_and(|record| published.holds(&record));
-            return Ok(match written {
-                true => ok_body(Bytes::new()),
-                false => not_found(),
-            });
         }
         let is_plc = request.url.host() == plc.host();
         let requested_did = if is_plc {
@@ -550,19 +468,6 @@ fn build_responder(
             Some(sec1) => Ok(ok_body(did_doc(&requested_did, sec1))),
             None => Ok(not_found()),
         }
-    })
-}
-
-fn query_value(url: &Url, key: &str) -> Option<String> {
-    url.query_pairs()
-        .find_map(|(param, value)| (param == key).then(|| value.into_owned()))
-}
-
-fn named_acceptance(url: &Url) -> Option<AcceptanceRecord> {
-    Some(AcceptanceRecord {
-        author: AccountDid::new(query_value(url, "repo")?).ok()?,
-        kind: AcceptanceKind::named_by(&query_value(url, "collection")?)?,
-        rkey: DidRkey::new(query_value(url, "rkey")?).ok()?,
     })
 }
 

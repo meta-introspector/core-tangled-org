@@ -7,7 +7,7 @@ use http::StatusCode;
 use http::request::Parts;
 use serde::{Deserialize, Serialize};
 
-use knot_index::{EffectiveSince, Entry, EntryState, Resolved};
+use knot_index::{Entry, Resolved};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, KnotId, RepoDid, UnixSeconds};
 
@@ -18,9 +18,6 @@ use crate::query::{Limit, Offset, Order, Total, ValidatedQuery, next_cursor};
 
 pub(crate) const LIST_MEMBERS_ROUTE: &str = "/xrpc/sh.tangled.knot.listMembers";
 pub(crate) const LIST_COLLABORATORS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCollaborators";
-pub(crate) const LIST_MEMBER_INVITES_ROUTE: &str = "/xrpc/sh.tangled.knot.listMemberInvites";
-pub(crate) const LIST_COLLABORATOR_INVITES_ROUTE: &str =
-    "/xrpc/sh.tangled.repo.listCollaboratorInvites";
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 1000;
@@ -104,10 +101,6 @@ struct ItemWire {
     added_by: AccountDid,
     #[serde(rename = "createdAt")]
     created_at: String,
-    #[serde(rename = "verifiedAt", skip_serializing_if = "Option::is_none")]
-    verified_at: Option<String>,
-    #[serde(rename = "effectiveSince", skip_serializing_if = "Option::is_none")]
-    effective_since: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -117,19 +110,10 @@ struct PageWire {
     cursor: Option<crate::query::Cursor>,
 }
 
-fn invited(state: EntryState) -> bool {
-    matches!(state, EntryState::Invited)
-}
-
 fn page(entries: Vec<(AccountDid, Entry)>, window: Window) -> Response {
     let mut rows: Vec<(UnixSeconds, AccountDid, Entry)> = entries
         .into_iter()
-        .map(|(subject, entry)| {
-            let at = entry
-                .effective_since()
-                .map_or(entry.created_at, EffectiveSince::seconds);
-            (at, subject, entry)
-        })
+        .map(|(subject, entry)| (entry.created_at, subject, entry))
         .collect();
     rows.sort_by(|(left, earlier, _), (right, later, _)| {
         match window.descending {
@@ -143,15 +127,10 @@ fn page(entries: Vec<(AccountDid, Entry)>, window: Window) -> Response {
         .into_iter()
         .skip(window.offset.get())
         .take(window.limit.get())
-        .map(|(_, subject, entry)| {
-            let since = entry.effective_since();
-            ItemWire {
-                subject,
-                added_by: entry.added_by,
-                created_at: rfc3339(entry.created_at.get(), 0),
-                verified_at: entry.verified_at.map(|at| rfc3339(at.get(), 0)),
-                effective_since: since.map(|since| rfc3339(since.seconds().get(), 0)),
-            }
+        .map(|(_, subject, entry)| ItemWire {
+            subject,
+            added_by: entry.added_by,
+            created_at: rfc3339(entry.created_at.get(), 0),
         })
         .collect();
     let cursor = next_cursor(window.offset, window.limit, Total::new(total));
@@ -172,32 +151,9 @@ pub(crate) async fn list_members<H: HttpTransport, C: Clock>(
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    match state.index.member_entries_where(EntryState::is_effective) {
+    match state.index.member_entries() {
         Resolved::Warming => Err(members_warming()),
         Resolved::Ready(entries) => Ok(page(entries, window)),
-    }
-}
-
-pub(crate) async fn list_member_invites<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    _subject: MemberSubject,
-    ValidatedQuery(paging): ValidatedQuery<Paging>,
-) -> Result<Response, XrpcError> {
-    let window = paging.window();
-    match state.index.member_entries_where(invited) {
-        Resolved::Warming => Err(members_warming()),
-        Resolved::Ready(entries) => entries
-            .into_iter()
-            .map(|(subject, entry)| match state.index.is_blocked(&subject) {
-                Resolved::Warming => Err(XrpcError::warming(
-                    "blocklist projection is still warming, retry shortly",
-                )),
-                Resolved::Ready(true) => Ok(None),
-                Resolved::Ready(false) => Ok(Some((subject, entry))),
-            })
-            .filter_map(Result::transpose)
-            .collect::<Result<Vec<_>, _>>()
-            .map(|open| page(open, window)),
     }
 }
 
@@ -205,7 +161,6 @@ async fn collaborator_page<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
     window: Window,
-    keep: fn(EntryState) -> bool,
 ) -> Result<Response, XrpcError> {
     match state.index.owner_of(repo) {
         Resolved::Warming => return Err(crate::reads::warming()),
@@ -218,7 +173,7 @@ async fn collaborator_page<H: HttpTransport, C: Clock>(
         index
             .ensure_collaborators(&target)
             .map_err(|_| collaborators_warming())?;
-        match index.collaborator_entries_where(&target, keep) {
+        match index.collaborator_entries(&target) {
             Resolved::Warming => Err(collaborators_warming()),
             Resolved::Ready(entries) => Ok(entries),
         }
@@ -233,14 +188,5 @@ pub(crate) async fn list_collaborators<H: HttpTransport, C: Clock>(
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    collaborator_page(&state, &repo, window, EntryState::is_effective).await
-}
-
-pub(crate) async fn list_collaborator_invites<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    CollaboratorRepo(repo): CollaboratorRepo,
-    ValidatedQuery(paging): ValidatedQuery<Paging>,
-) -> Result<Response, XrpcError> {
-    let window = paging.window();
-    collaborator_page(&state, &repo, window, invited).await
+    collaborator_page(&state, &repo, window).await
 }

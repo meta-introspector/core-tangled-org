@@ -103,7 +103,6 @@ async fn commit_blocklist<H: HttpTransport, C: Clock>(
         roll_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
-            None,
             Authorized::by_decree(change),
             &signer,
             now,

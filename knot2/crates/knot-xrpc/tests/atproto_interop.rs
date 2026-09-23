@@ -1,9 +1,11 @@
 mod common;
 
-use common::{OWNER, World, commit_file, empty_repo, http_push, serve_pushes, sh_git};
+use common::{
+    FIXTURE_COLLECTION as COLLECTION, OWNER, World, commit_file, empty_repo, http_push,
+    serve_pushes, sh_git,
+};
 
 const KNOT_DID: &str = "did:web:knot.nel.pet";
-const COLLECTION: &str = "sh.tangled.knot.memberInvite";
 const RKEY: &str = "did:plc:limpet";
 
 async fn go_test(run: &str, env: &[(&str, String)]) {
@@ -29,8 +31,8 @@ async fn go_test(run: &str, env: &[(&str, String)]) {
 #[tokio::test]
 async fn indigo_client_reads_and_verifies_whole_knot() {
     let world = World::new();
-    world.invite_member(RKEY, 1_000);
-    world.invite_member("did:plc:whelk", 1_100);
+    world.publish_meta(&[RKEY], 1_000);
+    world.publish_meta(&[RKEY, "did:plc:whelk"], 1_100);
 
     let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
     let doc = knot_atproto::knot_did_document(

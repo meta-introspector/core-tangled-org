@@ -66,7 +66,7 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, DidRkey, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey,
+    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey,
     RepoDid, RepoRkey, Rkey, UnixSeconds,
 };
 use pubkeys::Cursor;
@@ -567,16 +567,6 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
         self.record_present(owner, &repo_collection(), rkey.as_str())
-            .await
-    }
-
-    pub async fn subject_record_present(
-        &self,
-        owner: &AccountDid,
-        collection: &Nsid,
-        subject: &DidRkey,
-    ) -> Result<RecordPresence, AtprotoError> {
-        self.record_present(owner, collection, subject.as_str())
             .await
     }
 
@@ -1432,9 +1422,8 @@ mod tests {
         );
     }
 
-    fn asking() -> (AccountDid, Nsid, DidRkey) {
-        let nsid = Nsid::new_static("sh.tangled.knot.memberAcceptance").unwrap();
-        (did(SQUID), nsid, DidRkey::new(KNOT).unwrap())
+    fn asking() -> (AccountDid, RepoRkey) {
+        (did(SQUID), RepoRkey::new("anemone").unwrap())
     }
 
     #[derive(Clone, Copy)]
@@ -1471,15 +1460,15 @@ mod tests {
     #[tokio::test]
     async fn an_absence_is_re_read_against_the_pds_the_account_moved_to() {
         let (atproto, lookups) = serving(Hosting::Moved);
-        let (owner, nsid, rkey) = asking();
-        let sealed = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        let (owner, rkey) = asking();
+        let sealed = atproto.repo_record_present(&owner, &rkey).await;
         assert_eq!(
             (sealed.unwrap(), lookups.load(Ordering::SeqCst)),
             (RecordPresence::Absent, 1),
             "nothing can have moved between the document this call read and the record it asked \
              for, so a document this call resolved needs no second look"
         );
-        let moved = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        let moved = atproto.repo_record_present(&owner, &rkey).await;
         assert_eq!(
             (moved.unwrap(), lookups.load(Ordering::SeqCst)),
             (RecordPresence::Present, 2),
@@ -1491,9 +1480,9 @@ mod tests {
     #[tokio::test]
     async fn directory_400_fails_read_and_leaves_document_intact() {
         let (atproto, lookups) = serving(Hosting::Blind);
-        let (owner, nsid, rkey) = asking();
+        let (owner, rkey) = asking();
         atproto.resolve_identity(&owner).await.unwrap();
-        let unproven = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        let unproven = atproto.repo_record_present(&owner, &rkey).await;
         let intact = atproto.resolve_identity(&owner).await.unwrap();
         assert!(
             unproven.is_err(),

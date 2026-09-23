@@ -4,7 +4,7 @@ use knot_cobs::{
     Registration, RegistryChange, Removal, Rename, RepoRef, RepoRegistryCob,
 };
 use knot_git::Repo;
-use knot_index::{EntryState, Index, Resolved};
+use knot_index::{Index, Resolved};
 use knot_types::{AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use proptest::prelude::*;
 
@@ -123,15 +123,15 @@ proptest! {
 
         let canonical = store.get::<MembersCob>(object).unwrap();
         let roll = canonical.state();
-        let expected: Vec<Resolved<Option<EntryState>>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roll.state(&acc(subject))))
+        let expected: Vec<Resolved<bool>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roll.contains(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.member_state(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.effective_member(&acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.member_state(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.effective_member(&acc(s))).collect::<Vec<_>>(),
             expected
         );
     }
@@ -169,15 +169,15 @@ proptest! {
 
         let canonical = store.get::<CollaboratorsCob>(object).unwrap();
         let roll = canonical.state();
-        let expected: Vec<Resolved<Option<EntryState>>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roll.state(&acc(subject))))
+        let expected: Vec<Resolved<bool>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roll.contains(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.collaborator_state(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.effective_collaborator(&repo, &acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.collaborator_state(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.effective_collaborator(&repo, &acc(s))).collect::<Vec<_>>(),
             expected
         );
     }

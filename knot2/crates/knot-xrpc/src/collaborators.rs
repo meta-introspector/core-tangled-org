@@ -8,19 +8,17 @@ use serde::Deserialize;
 
 use knot_acl::{KnotAcl, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Invite, Removal};
+use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Removal};
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
 use crate::cob::{Authorized, roll_apply};
-use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_check};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
 pub(crate) const ADD_ROUTE: &str = "/xrpc/sh.tangled.repo.addCollaborator";
 pub(crate) const REMOVE_ROUTE: &str = "/xrpc/sh.tangled.repo.removeCollaborator";
-pub(crate) const ACCEPT_ROUTE: &str = "/xrpc/sh.tangled.repo.acceptCollaboration";
 
 #[derive(Deserialize)]
 struct CollaboratorInput {
@@ -71,11 +69,11 @@ pub(crate) async fn add_collaborator<H: HttpTransport, C: Clock>(
         &state,
         repo,
         owner,
-        Authorized::by_operator(CollaboratorsChange::Invite(Invite(Grant {
+        Authorized::by_decree(CollaboratorsChange::Add(Grant {
             subject,
             added_by: actor,
             created_at: now,
-        })))?,
+        })),
         now,
     )
     .await
@@ -88,12 +86,10 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
     change: Authorized<CollaboratorsChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
-    let did = repo.clone();
     let signer = state.secrets.signer(&state.knot_did)?;
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let firehose_state = Arc::clone(state);
     run_blocking(move || {
         let _guard = cob_locks.repo(&repo);
         owner_unmoved(&index, &repo, &owner)?;
@@ -101,24 +97,13 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             return Ok(());
         }
         let git = layout.open(&repo)?;
-        let store = CobStore::new(&git);
-
         roll_apply::<CollaboratorsCob>(
-            &store,
+            &CobStore::new(&git),
             &CobHome::from(&repo),
-            Some(crate::materialize::InviteCollection::Collaborator),
             change,
             &signer,
             now,
         )?;
-        crate::materialize::sync_and_publish::<CollaboratorsCob, H, C>(
-            &firehose_state,
-            &git,
-            &did,
-            crate::materialize::InviteCollection::Collaborator,
-            &signer,
-            now,
-        );
         index.refresh_collaborators(&repo)?;
         Ok(())
     })
@@ -154,48 +139,8 @@ pub(crate) async fn remove_collaborator<H: HttpTransport, C: Clock>(
         &state,
         repo,
         owner,
-        Authorized::by_operator(CollaboratorsChange::Remove(Removal { subject }))?,
+        Authorized::by_decree(CollaboratorsChange::Remove(Removal { subject })),
         state.now(),
-    )
-    .await
-}
-
-pub(crate) async fn accept_collaboration<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let AcceptanceInput { acceptance: uri } = decode(&body)?;
-    let reference = AcceptanceRef::parse(&uri, Acceptances::OfCollaboration)?;
-    let repo = RepoDid::from(reference.subject());
-
-    let actor = state
-        .authenticate_write_for_repo(&headers, &method, &repo)
-        .await?;
-    let acceptance = reference.written_by(&actor)?;
-    let owner = registered_owner(&state, &repo)?;
-
-    crate::project_collaborators(&state, &repo).await?;
-    let state_of_actor = state.index.collaborator_state(&repo, &actor);
-    if matches!(
-        consent_check(
-            state_of_actor,
-            "no collaboration offer for you on this repository"
-        )?,
-        Consent::Recorded
-    ) {
-        return Ok(ok_empty());
-    }
-    acceptance.require_published(&state).await?;
-
-    let verified_at = state.now();
-    commit_collaborators(
-        &state,
-        repo,
-        owner,
-        Authorized::accepted_by(CollaboratorsChange::Accept, &actor, verified_at),
-        verified_at,
     )
     .await
 }

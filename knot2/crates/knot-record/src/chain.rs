@@ -928,7 +928,6 @@ mod tests {
 
     use jacquard_repo::BlockStore;
     use knot_runtime::K256Signer;
-    use knot_types::AccountDid;
     use proptest::strategy::Strategy;
     use std::collections::BTreeSet;
 
@@ -945,19 +944,34 @@ mod tests {
         (dir, layout.create(&did).unwrap())
     }
 
+    const COLLECTION: &str = "sh.tangled.test.record";
+
+    fn collection() -> knot_types::RecordCollection {
+        knot_types::RecordCollection::new(COLLECTION).unwrap()
+    }
+
+    #[derive(serde::Serialize)]
+    struct Fixture {
+        #[serde(rename = "$type")]
+        record_type: &'static str,
+        #[serde(rename = "createdAt")]
+        created_at: i64,
+    }
+
+    fn body(at: i64) -> RecordBody {
+        crate::encoded(&Fixture {
+            record_type: COLLECTION,
+            created_at: at,
+        })
+        .unwrap()
+    }
+
     fn records(count: usize) -> BTreeMap<MstKey, RecordBody> {
         (0..count)
             .map(|n| {
-                let collection = crate::member_invite_collection();
-                let record = crate::InviteRecord::new(
-                    crate::InviteCollection::Member,
-                    UnixSeconds::new(n as i64),
-                    AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap(),
-                )
-                .unwrap();
                 (
-                    MstKey::new(format!("{}/did:plc:subject{n}", collection.as_str())).unwrap(),
-                    record.body().unwrap(),
+                    MstKey::new(format!("{COLLECTION}/record{n}")).unwrap(),
+                    body(n as i64),
                 )
             })
             .collect()
@@ -1004,7 +1018,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn five_hundred_roll_entries_chunk_into_limited_commits() {
+    async fn five_hundred_records_chunk_into_limited_commits() {
         let (_dir, repo) = repo();
         let chunks = enable(&repo, &records(500), &key()).await.unwrap();
         assert_eq!(
@@ -1097,7 +1111,7 @@ mod tests {
         let records: BTreeMap<MstKey, RecordBody> = (0..3)
             .map(|n| {
                 (
-                    MstKey::new(format!("sh.tangled.knot.memberInvite/did:plc:wide{n}")).unwrap(),
+                    MstKey::new(format!("{COLLECTION}/wide{n}")).unwrap(),
                     RecordBody::new(
                         serde_ipld_dagcbor::to_vec(&format!("{n}{}", "x".repeat(900_000))).unwrap(),
                     )
@@ -1139,22 +1153,15 @@ mod tests {
         enable(&repo, &records, &signer).await.unwrap();
         let enabled = tip(&repo).unwrap().unwrap();
 
-        records.remove("sh.tangled.knot.memberInvite/did:plc:subject0");
+        records.remove(format!("{COLLECTION}/record0").as_str());
         records.insert(
-            MstKey::new("sh.tangled.knot.memberInvite/did:plc:subject3".to_owned()).unwrap(),
-            crate::InviteRecord::new(
-                crate::InviteCollection::Member,
-                UnixSeconds::new(99),
-                AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap(),
-            )
-            .unwrap()
-            .body()
-            .unwrap(),
+            MstKey::new(format!("{COLLECTION}/record3")).unwrap(),
+            body(99),
         );
         let chunks = sync(
             &repo,
             &repo_did(),
-            std::slice::from_ref(&crate::member_invite_collection()),
+            std::slice::from_ref(&collection()),
             &in_tree(records.clone()),
             &signer,
             &mut Ticker::new(),
@@ -1171,8 +1178,8 @@ mod tests {
                 .map(|op| op.key().to_owned())
                 .collect::<BTreeSet<_>>(),
             BTreeSet::from([
-                "sh.tangled.knot.memberInvite/did:plc:subject0".to_owned(),
-                "sh.tangled.knot.memberInvite/did:plc:subject3".to_owned(),
+                format!("{COLLECTION}/record0"),
+                format!("{COLLECTION}/record3"),
             ]),
             "the append carries the delete beside the create"
         );
@@ -1204,7 +1211,7 @@ mod tests {
         let chunks = sync(
             &repo,
             &repo_did(),
-            std::slice::from_ref(&crate::member_invite_collection()),
+            std::slice::from_ref(&collection()),
             &in_tree(records),
             &signer,
             &mut Ticker::new(),
@@ -1258,7 +1265,7 @@ mod tests {
             sync(
                 &repo,
                 &repo_did(),
-                std::slice::from_ref(&crate::member_invite_collection()),
+                std::slice::from_ref(&collection()),
                 &in_tree(records(1)),
                 &key(),
                 &mut Ticker::new(),
@@ -1275,7 +1282,7 @@ mod tests {
             sync(
                 &repo,
                 &repo_did(),
-                std::slice::from_ref(&crate::member_invite_collection()),
+                std::slice::from_ref(&collection()),
                 &in_tree(records),
                 &signer,
                 &mut Ticker::new(),
@@ -1293,7 +1300,7 @@ mod tests {
         let (_dir, repo) = repo();
         let signer = key();
         let mut mixed = records(1);
-        let foreign = "other.collection/did:plc:subject9";
+        let foreign = "other.collection/record9";
         mixed.insert(
             MstKey::new(foreign.to_owned()).unwrap(),
             records(2).values().next().unwrap().clone(),
@@ -1303,7 +1310,7 @@ mod tests {
         let chunks = sync(
             &repo,
             &repo_did(),
-            std::slice::from_ref(&crate::member_invite_collection()),
+            std::slice::from_ref(&collection()),
             &in_tree(records(2)),
             &signer,
             &mut Ticker::new(),
@@ -1333,7 +1340,7 @@ mod tests {
             sync(
                 &repo,
                 &repo_did(),
-                std::slice::from_ref(&crate::member_invite_collection()),
+                std::slice::from_ref(&collection()),
                 &in_tree(outside),
                 &signer,
                 &mut Ticker::new(),
@@ -1351,21 +1358,14 @@ mod tests {
         let mut records = records(2);
         let mut chunks = enable(&repo, &records, &signer).await.unwrap();
         records.insert(
-            MstKey::new("sh.tangled.knot.memberInvite/did:plc:late".to_owned()).unwrap(),
-            crate::InviteRecord::new(
-                crate::InviteCollection::Member,
-                UnixSeconds::new(7),
-                AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap(),
-            )
-            .unwrap()
-            .body()
-            .unwrap(),
+            MstKey::new(format!("{COLLECTION}/late")).unwrap(),
+            body(7),
         );
         chunks.extend(
             sync(
                 &repo,
                 &repo_did(),
-                std::slice::from_ref(&crate::member_invite_collection()),
+                std::slice::from_ref(&collection()),
                 &in_tree(records.clone()),
                 &signer,
                 &mut Ticker::new(),
@@ -1435,7 +1435,7 @@ mod tests {
             sync(
                 &repo,
                 &repo_did(),
-                std::slice::from_ref(&crate::member_invite_collection()),
+                std::slice::from_ref(&collection()),
                 &in_tree(records(1)),
                 &key(),
                 &mut Ticker::new(),
@@ -1485,7 +1485,7 @@ mod tests {
         let appended = sync(
             &repo,
             &repo_did(),
-            std::slice::from_ref(&crate::member_invite_collection()),
+            std::slice::from_ref(&collection()),
             &in_tree(records(4)),
             &key(),
             &mut emit,

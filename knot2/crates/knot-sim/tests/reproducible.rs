@@ -11,13 +11,6 @@ fn status_of(step: &Step) -> Option<u16> {
     }
 }
 
-fn digest_of(step: &Step) -> Option<u64> {
-    match step.outcome {
-        Outcome::Answered { body, .. } => Some(body),
-        Outcome::Killed => None,
-    }
-}
-
 fn union_has(traces: &[Trace], predicate: impl Fn(&Step) -> bool) -> bool {
     traces
         .iter()
@@ -150,28 +143,8 @@ async fn the_injected_failures_are_correlated_with_their_observable_outcomes() {
         "resolved stranger with no fault must be denied 403 by access-control layer"
     );
 
-    let absent = knot_sim::error_digest(
-        "Forbidden",
-        "no acceptance record in your repository, so write it first",
-    );
-    let refused = traces
-        .iter()
-        .flat_map(|trace| trace.steps.iter())
-        .filter(|step| {
-            step.fault == "unpublished"
-                && status_of(step) == Some(403)
-                && digest_of(step) == Some(absent)
-        })
-        .count();
-    assert!(
-        refused > 0,
-        "no 403 matched this digest, so the fault never fired or the literal drifted"
-    );
-
     [
         "addMember",
-        "acceptMembership",
-        "acceptCollaboration",
         "addCollaborator",
         "createRepo",
         "maintain",
@@ -282,7 +255,6 @@ async fn the_final_projection_state_is_seed_stable() {
 }
 
 const OFFERS: [&str; 2] = ["addMember", "addCollaborator"];
-const ANSWERS: [&str; 2] = ["acceptMembership", "acceptCollaboration"];
 const ROSTER_READS: [&str; 2] = ["listMembers", "listCollaborators"];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -301,26 +273,16 @@ async fn roster_read_and_roster_write_land_in_separate_rounds() {
             rounds
         });
     let holds = |ops: &BTreeSet<&str>, names: &[&str]| names.iter().any(|name| ops.contains(name));
-    let writes = |ops: &BTreeSet<&str>| {
-        holds(ops, &OFFERS) || holds(ops, &ANSWERS) || ops.contains("removeMember")
-    };
+    let writes = |ops: &BTreeSet<&str>| holds(ops, &OFFERS) || ops.contains("removeMember");
 
     rounds.iter().for_each(|((seed, round), ops)| {
-        assert!(
-            !(holds(ops, &OFFERS) && holds(ops, &ANSWERS)),
-            "seed {seed} round {round}: an offer and its acceptance ran in one round"
-        );
         assert!(
             !(writes(ops) && holds(ops, &ROSTER_READS)),
             "seed {seed} round {round}: a roster listing ran beside a roster write"
         );
     });
 
-    [
-        OFFERS.as_slice(),
-        ANSWERS.as_slice(),
-        ROSTER_READS.as_slice(),
-    ]
+    [OFFERS.as_slice(), ROSTER_READS.as_slice()]
     .into_iter()
     .for_each(|names| {
         assert!(

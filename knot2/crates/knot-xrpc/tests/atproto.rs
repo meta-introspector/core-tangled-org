@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use cid::Cid;
-use common::{KNOT_HOST, OWNER, World, percent_encode, post_authed};
+use common::{FIXTURE_COLLECTION as COLLECTION, KNOT_HOST, OWNER, World, percent_encode, post_authed};
 use futures::StreamExt;
 use http::{HeaderValue, StatusCode, header};
 use jacquard_repo::Mst;
@@ -16,7 +16,6 @@ use knot_git::Repo;
 use tower::ServiceExt;
 
 const KNOT_DID: &str = "did:web:knot.nel.pet";
-const COLLECTION: &str = "sh.tangled.knot.memberInvite";
 const FIVE_SECONDS: Duration = Duration::from_secs(5);
 
 async fn get(world: &World, path_and_query: &str) -> (StatusCode, HeaderValue, Vec<u8>) {
@@ -58,10 +57,10 @@ async fn error_of(world: &World, path_and_query: &str) -> (StatusCode, serde_jso
     (status, serde_json::from_slice(&body).unwrap())
 }
 
-fn invited_world() -> World {
+fn published_world() -> World {
     let world = World::new();
-    world.invite_member("did:plc:limpet", 1_000);
-    world.invite_member("did:plc:whelk", 1_100);
+    world.publish_meta(&["did:plc:limpet"], 1_000);
+    world.publish_meta(&["did:plc:limpet", "did:plc:whelk"], 1_100);
     world
 }
 
@@ -141,8 +140,8 @@ async fn drain_binaries(ws: &mut Ws) -> Vec<Vec<u8>> {
 }
 
 #[tokio::test]
-async fn an_unmodified_cold_client_verifies_an_invite_off_the_proof_car() {
-    let world = invited_world();
+async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
+    let world = published_world();
     let key = format!("{COLLECTION}/did:plc:limpet");
     let (status, content_type, body) = get(
         &world,
@@ -178,7 +177,7 @@ async fn an_unmodified_cold_client_verifies_an_invite_off_the_proof_car() {
         .expect("the record is present");
     let record: serde_json::Value =
         serde_ipld_dagcbor::from_slice(blocks.get(&found).unwrap()).unwrap();
-    assert_eq!(record["createdAt"], "1970-01-01T00:16:40Z");
+    assert_eq!(record["createdAt"], "1970-01-01T00:18:20Z");
     assert_eq!(record["x-tngl-editor"], OWNER);
     assert_eq!(
         record["$type"], COLLECTION,
@@ -243,7 +242,7 @@ async fn an_unmodified_cold_client_verifies_an_invite_off_the_proof_car() {
 
 #[tokio::test]
 async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
-    let world = invited_world();
+    let world = published_world();
     let latest = get_json(
         &world,
         &format!("/xrpc/com.atproto.sync.getLatestCommit?did={KNOT_DID}"),
@@ -283,8 +282,8 @@ async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
 
 #[tokio::test]
 async fn a_removal_takes_the_record_off_the_surface() {
-    let world = invited_world();
-    world.remove_member("did:plc:limpet", 1_200);
+    let world = published_world();
+    world.publish_meta(&["did:plc:whelk"], 1_200);
     let listed = get_json(
         &world,
         &format!("/xrpc/com.atproto.repo.listRecords?repo={KNOT_DID}&collection={COLLECTION}"),
@@ -293,30 +292,32 @@ async fn a_removal_takes_the_record_off_the_surface() {
     assert_eq!(
         listed["records"][0]["uri"],
         format!("at://{KNOT_DID}/{COLLECTION}/did:plc:whelk"),
-        "the removed invite is the only row left"
+        "the record the sync left out is gone, and whelk is the only row left"
     );
 }
 
 #[tokio::test]
 async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
     let world = World::new();
-    let (repo, _name, _kept) = common::empty_repo(&world, "squid");
-    world.invite_collaborator(&repo, "did:plc:limpet", 1_000);
+    let (repo, bare, _kept) = common::empty_repo(&world, "squid");
+    world.publish(
+        &repo,
+        std::path::Path::new(&bare),
+        &["did:plc:limpet"],
+        1_000,
+    );
     let listed = get_json(
         &world,
         &format!(
-            "/xrpc/com.atproto.repo.listRecords?repo={}&collection=sh.tangled.repo.collaboratorInvite",
+            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={COLLECTION}",
             percent_encode(repo.as_str())
         ),
     )
     .await;
     assert_eq!(
         listed["records"][0]["uri"],
-        format!(
-            "at://{}/sh.tangled.repo.collaboratorInvite/did:plc:limpet",
-            repo.as_str()
-        ),
-        "a repo with a chain lists its own collaborator invites"
+        format!("at://{}/{COLLECTION}/did:plc:limpet", repo.as_str()),
+        "a repo with a chain lists its own records"
     );
     let repos = get_json(&world, "/xrpc/com.atproto.sync.listRepos").await;
     assert!(
@@ -359,7 +360,7 @@ async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
 
 #[tokio::test]
 async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
-    let world = invited_world();
+    let world = published_world();
     let addr = common::serve(&world).await;
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=0"
@@ -379,9 +380,14 @@ async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
     assert!(payload.seq > 0);
     let second = next_binary(&mut ws).await;
     let (header, _rest) = frame_header(&second);
-    assert_eq!(header["t"], "#commit", "both invites reach the stream");
+    assert_eq!(header["t"], "#commit", "both records reach the stream");
 
-    (0..10).for_each(|n| world.invite_member(&format!("did:plc:subject{n}"), 2_000 + n));
+    let mut rkeys = vec!["did:plc:limpet".to_owned(), "did:plc:whelk".to_owned()];
+    (0..10).for_each(|n| {
+        rkeys.push(format!("did:plc:subject{n}"));
+        let view: Vec<&str> = rkeys.iter().map(String::as_str).collect();
+        world.publish_meta(&view, 2_000 + n);
+    });
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=0"
     ))
@@ -497,7 +503,7 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
 }
 #[tokio::test]
 async fn a_non_integer_cursor_is_rejected_in_the_xrpc_error_shape() {
-    let addr = common::serve(&invited_world()).await;
+    let addr = common::serve(&published_world()).await;
     let error = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=soon"
     ))
@@ -516,7 +522,7 @@ async fn a_non_integer_cursor_is_rejected_in_the_xrpc_error_shape() {
 
 #[tokio::test]
 async fn a_future_cursor_answers_an_error_frame_and_a_try_again_close() {
-    let addr = common::serve(&invited_world()).await;
+    let addr = common::serve(&published_world()).await;
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=9000000000000000000"
     ))
@@ -553,7 +559,7 @@ async fn refusal(world: &World, query: String) {
 
 #[tokio::test]
 async fn malformed_collections_rkeys_and_cid_lists_answer_invalid_request() {
-    let world = invited_world();
+    let world = published_world();
     [
         format!(
             "/xrpc/com.atproto.sync.getRecord?did={KNOT_DID}&collection=not%20an%20nsid&rkey=did%3Aplc%3Alimpet"

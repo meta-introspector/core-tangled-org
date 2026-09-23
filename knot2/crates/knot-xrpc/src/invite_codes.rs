@@ -7,7 +7,7 @@ use axum::response::Response;
 use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 
-use knot_cobs::{Accept, EntryState, Grant, MembersChange};
+use knot_cobs::{Grant, MembersChange};
 use knot_index::Resolved;
 use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_types::{KnotHostname, UnixSeconds};
@@ -15,7 +15,7 @@ use knot_types::{KnotHostname, UnixSeconds};
 use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::members::commit_members;
-use crate::{XrpcState, decode, folded_member_state, ok_empty};
+use crate::{XrpcState, decode, folded_member, ok_empty};
 
 pub(crate) const REDEEM_ROUTE: &str = "/xrpc/org.tangled.temp.server.redeemInviteCode";
 
@@ -84,23 +84,20 @@ pub(crate) async fn redeem_invite_code<H: HttpTransport, C: Clock>(
         ));
     }
 
-    let change = match folded_member_state(&state, &actor).await? {
+    match folded_member(&state, &actor).await? {
         Resolved::Warming => {
             return Err(XrpcError::warming(
                 "member projection is still warming, please retry shortly",
             ));
         }
-        Resolved::Ready(Some(state)) if state.is_effective() => return Ok(ok_empty()),
-        Resolved::Ready(Some(EntryState::Invited)) => MembersChange::Accept(Accept {
-            subject: actor.clone(),
-            verified_at: now,
-        }),
-        Resolved::Ready(_) => MembersChange::Add(Grant {
-            subject: actor.clone(),
-            added_by: state.service_owner.clone(),
-            created_at: now,
-        }),
-    };
+        Resolved::Ready(true) => return Ok(ok_empty()),
+        Resolved::Ready(false) => {}
+    }
+    let change = MembersChange::Add(Grant {
+        subject: actor.clone(),
+        added_by: state.service_owner.clone(),
+        created_at: now,
+    });
 
     tracing::info!(route = REDEEM_ROUTE, %actor, "an invite code was redeemed");
     commit_members(&state, Authorized::by_decree(change), now).await

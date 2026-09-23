@@ -464,12 +464,8 @@ async fn permission<H: HttpTransport, C: Clock>(
     let policy = ready(state.index.contribution_policy(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
-    let pds = crate::pds(state);
-    let consents = state.index.consents();
-    let collaboration = consents
-        .of_collaboration(&pds, repo, actor, state.now())
-        .await;
-    let membership = consents.of_membership(&pds, actor, state.now()).await;
+    let collaboration = state.index.collaboration_consent(repo, actor);
+    let membership = state.index.member_status(actor);
     let access = RepoAccess::of(&collaboration, &membership, &policy)
         .ok_or_else(|| XrpcError::internal("Consents answered with mismatched subjects"))?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);

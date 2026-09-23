@@ -244,12 +244,11 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
-    let freshness = knot_index::Freshness::new(
-        knot_index::AcceptanceTtl::from_secs(config.acl.acceptance_ttl_secs),
-        knot_index::AcceptanceGrace::from_secs(config.acl.acceptance_grace_secs),
-    );
-    let fresh = Index::with_key_budget(meta_path.clone(), layout.clone(), budget);
-    let index = Arc::new(fresh.with_freshness(freshness));
+    let index = Arc::new(Index::with_key_budget(
+        meta_path.clone(),
+        layout.clone(),
+        budget,
+    ));
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
 

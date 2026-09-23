@@ -54,12 +54,12 @@ fn members_roundtrip_and_reload_is_identical() {
 
     let object = store.get::<MembersCob>(created.object).unwrap();
     let roll = object.state();
-    assert!(roll.state(&account("nel")).is_some());
+    assert!(roll.contains(&account("nel")));
     assert_eq!(
         roll.get(&account("olaren")).unwrap().added_by,
         account("nel")
     );
-    assert!(roll.state(&account("teq")).is_none());
+    assert!(!roll.contains(&account("teq")));
     assert_eq!(roll.len(), 2);
 
     let listed: Vec<&AccountDid> = roll.entries().map(|(subject, _)| subject).collect();

@@ -941,10 +941,10 @@ fn a_warming_member_roll_still_yields_the_accounts_that_may_push() {
 }
 
 #[test]
-fn the_sweep_retains_keys_a_push_recorded_for_an_invited_collaborator() {
+fn the_sweep_retains_keys_a_push_recorded_for_a_collaborator() {
     let world = World::new();
     let repo = repo_did("squid");
-    world.invite_collaborator(&repo, "lyna");
+    world.seed_collaborator(&repo, "lyna");
     world.seed_registry(&repo);
     let index = world.index();
     index.rebuild().unwrap();
@@ -954,18 +954,13 @@ fn the_sweep_retains_keys_a_push_recorded_for_an_invited_collaborator() {
         Resolved::Ready(Resolved::Ready(members)) => members.kept,
         _ => panic!("Registry or member roll is still warming"),
     };
-    assert!(
-        !kept().as_slice().contains(&acc("lyna")),
-        "the sweep is for accounts that may push, and lyna is only invited"
-    );
-
     index
         .keys()
         .record(&acc("lyna"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
     let vouching = kept();
     assert!(
         vouching.as_slice().contains(&acc("lyna")),
-        "keeping lyna here saves the next push a second read of the same keys"
+        "a collaborator may push, so the sweep keeps the keys a push already read"
     );
 
     index.keys().retain(&vouching);

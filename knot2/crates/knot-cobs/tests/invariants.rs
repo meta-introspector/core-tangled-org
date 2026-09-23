@@ -6,7 +6,7 @@ use common::{
 };
 use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    Accept, CollaboratorsChange, EntryState, ImportError, Invite, MembersChange, MembersCob,
+    Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob,
     RegistryChange, RegistryError, Removal, RepoRef, RepoRegistryCob, deregister_repo,
     register_repo, verify_cob_ref,
 };
@@ -44,7 +44,7 @@ fn accepted(subject: &str, seconds: i64) -> MembersChange {
 }
 
 #[test]
-fn only_invited_accounts_gain_an_entry_and_first_verification_wins() {
+fn an_acceptance_left_in_a_live_chain_folds_to_nothing() {
     let uninvited = build_members(
         3,
         &[
@@ -53,11 +53,11 @@ fn only_invited_accounts_gain_an_entry_and_first_verification_wins() {
         ],
     );
     assert!(
-        uninvited.state(&account("nel")).is_none(),
-        "nel has an entry from an acceptance the knot never offered"
+        !uninvited.contains(&account("nel")),
+        "nel has an entry from an acceptance, and the roll admits nobody it wasn't told to"
     );
 
-    let twice = build_members(
+    let admitted = build_members(
         4,
         &[
             (MembersChange::Add(grant("nel", "olaren", 1)), 1),
@@ -66,9 +66,10 @@ fn only_invited_accounts_gain_an_entry_and_first_verification_wins() {
         ],
     );
     assert_eq!(
-        twice.get(&account("nel")).unwrap().verified_at,
-        Some(at(2)),
-        "a refold keeps the first verification time, and a later acceptance can't move it"
+        admitted.get(&account("nel")),
+        build_members(4, &[(MembersChange::Add(grant("nel", "olaren", 1)), 1)])
+            .get(&account("nel")),
+        "replaying the consent era's acceptances has to leave the admission exactly as it was"
     );
 }
 
@@ -88,7 +89,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        readd.state(&account("nel")).is_some(),
+        readd.contains(&account("nel")),
         "linear re-add after a remove is a legitimate decision and takes effect"
     );
 
@@ -105,7 +106,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        stale_remove.state(&account("nel")).is_none(),
+        !stale_remove.contains(&account("nel")),
         "in a linear chain Remove is Add's child, so it applies last even with an older timestamp"
     );
 
@@ -395,7 +396,7 @@ fn add_member_handler_stores_a_grant() {
         .get::<MembersCob>(created.object)
         .unwrap()
         .into_state();
-    assert!(members.state(&account("olaren")).is_some());
+    assert!(members.contains(&account("olaren")));
 }
 
 #[test]
@@ -511,7 +512,7 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 96, ..ProptestConfig::default() })]
 
     #[test]
-    fn only_a_grant_grandfathers_and_only_an_acceptance_verifies(
+    fn a_subject_is_on_the_roll_only_because_an_admission_put_it_there(
         ops in prop::collection::vec((0u8..3, 0u8..3), 1..24)
     ) {
         let author = ActorId::from_secp256k1(&[0x02; 33]);
@@ -523,19 +524,13 @@ proptest! {
                 MembersCob::apply(state, change, &author)
             });
 
-        let unearned: Vec<(u8, Option<EntryState>)> = (0u8..3)
-            .map(|who| (who, folded.state(&account(&format!("s{who}")))))
-            .filter(|(who, state)| match state {
-                Some(EntryState::Accepted { .. }) => true,
-                Some(EntryState::Grandfathered { .. }) => {
-                    !ops.iter().any(|(op, subject)| *op == 2 && subject == who)
-                }
-                _ => false,
-            })
+        let unearned: Vec<u8> = (0u8..3)
+            .filter(|who| folded.contains(&account(&format!("s{who}"))))
+            .filter(|who| !ops.iter().any(|(op, subject)| *op != 1 && subject == who))
             .collect();
         prop_assert!(
             unearned.is_empty(),
-            "entry states the knot didn't earn: {unearned:?}"
+            "subjects on the roll that no admission ever named: {unearned:?}"
         );
     }
 }

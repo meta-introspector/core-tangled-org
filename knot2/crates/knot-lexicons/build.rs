@@ -8,7 +8,7 @@ use walkdir::WalkDir;
 const LEXICONS_SUBDIR: &str = "lexicons";
 const STAGED_SUBDIR: &str = "lexicons-staged";
 const GENERATED_SUBDIR: &str = "src/_lex";
-const TEMP_SEGMENT: &str = "temp";
+const SKIPPED_SEGMENTS: [&str; 2] = ["temp", "legacy"];
 
 fn main() -> Result<()> {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
@@ -59,10 +59,11 @@ fn stage_lexicons(src: &Path, dst: &Path) -> Result<()> {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
         })
         .filter(|entry| {
-            !entry
-                .path()
-                .components()
-                .any(|component| component.as_os_str() == TEMP_SEGMENT)
+            !entry.path().components().any(|component| {
+                SKIPPED_SEGMENTS
+                    .iter()
+                    .any(|skip| component.as_os_str() == *skip)
+            })
         })
         .try_for_each(|entry| -> Result<()> {
             let rel = entry.path().strip_prefix(src).context("strip src prefix")?;

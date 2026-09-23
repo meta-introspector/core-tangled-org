@@ -12,9 +12,9 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 use knot_runtime::{Entropy, K256Signer, SeededEntropy, Signer};
-use knot_types::{AccountDid, DidRkey, HttpStatus, KnotHostname, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, HttpStatus, KnotHostname, RepoDid, UnixSeconds};
 
-use crate::harness::{AcceptanceKind, AcceptanceRecord, Harness, SUBJECT_DIDS};
+use crate::harness::{Harness, SUBJECT_DIDS};
 use crate::trace::{OperationIndex, Outcome, Projection, RoundNumber, Step, Trace, fnv1a};
 
 const SKEW_BACKDATE_SECS: i64 = 600;
@@ -94,36 +94,6 @@ enum Mutation {
     Maintain { repo: RepoIndex },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Offered {
-    Membership(SubjectIndex),
-    Collaboration(RepoIndex, SubjectIndex),
-}
-
-#[derive(Clone, Copy)]
-struct Answer {
-    offer: Offered,
-    published: bool,
-    skew: bool,
-}
-
-impl Answer {
-    fn name(self) -> &'static str {
-        match self.offer {
-            Offered::Membership(_) => "acceptMembership",
-            Offered::Collaboration(_, _) => "acceptCollaboration",
-        }
-    }
-
-    fn fault(self) -> &'static str {
-        match (self.skew, self.published) {
-            (true, _) => "clock_skew",
-            (false, false) => "unpublished",
-            (false, true) => "none",
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Observation {
     op: ReadOp,
@@ -133,7 +103,6 @@ struct Observation {
 #[derive(Clone, Copy)]
 enum Planned {
     Mutate(Mutation),
-    Answer(Answer),
     Observe(Observation),
 }
 
@@ -151,7 +120,6 @@ impl Planned {
 
 enum Phase {
     Mutate(Vec<Mutation>),
-    Answer(Vec<Answer>),
     Observe(Vec<Observation>),
 }
 
@@ -159,7 +127,6 @@ impl Phase {
     fn ops(&self) -> Vec<Planned> {
         match self {
             Phase::Mutate(ops) => ops.iter().copied().map(Planned::Mutate).collect(),
-            Phase::Answer(ops) => ops.iter().copied().map(Planned::Answer).collect(),
             Phase::Observe(ops) => ops.iter().copied().map(Planned::Observe).collect(),
         }
     }
@@ -192,25 +159,14 @@ pub(crate) fn plan(seed: u64, rounds: u32, subjects: usize) -> Vec<Round> {
     let mut available: u32 = 1;
     let mut rkey: u32 = 0;
     let mut stranger: usize = 0;
-    let mut unanswered: BTreeSet<Offered> = BTreeSet::new();
     (0..rounds)
         .map(|round| {
-            let (phase, fresh_repos) = match round % 3 {
+            let (phase, fresh_repos) = match round % 2 {
                 0 => {
-                    let (ops, fresh_repos) = mutate_round(
-                        &rng,
-                        subjects,
-                        available,
-                        &mut rkey,
-                        &mut stranger,
-                        &mut unanswered,
-                    );
+                    let (ops, fresh_repos) =
+                        mutate_round(&rng, subjects, available, &mut rkey, &mut stranger);
                     (Phase::Mutate(ops), fresh_repos)
                 }
-                1 => (
-                    Phase::Answer(answer_round(&rng, subjects, &mut unanswered)),
-                    0,
-                ),
                 _ => (Phase::Observe(observe_round(&rng, available)), 0),
             };
             let advance = std::time::Duration::from_micros(rng.below(3_000_000));
@@ -225,8 +181,6 @@ struct Model {
     members: BTreeSet<AccountDid>,
     blocked: BTreeSet<AccountDid>,
     collaborators: BTreeMap<usize, BTreeSet<AccountDid>>,
-    offered: BTreeSet<Offered>,
-    written: BTreeSet<Offered>,
 }
 
 pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
@@ -239,10 +193,9 @@ pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
         match planned {
             Planned::Mutate(Mutation::Admin { op, skew: false }) => match op {
                 AdminOp::AddMember(subject) => {
-                    model.offered.insert(Offered::Membership(subject));
+                    model.members.insert(subject_did(subject));
                 }
                 AdminOp::RemoveMember(subject) => {
-                    model.offered.remove(&Offered::Membership(subject));
                     model.members.remove(&subject_did(subject));
                 }
                 AdminOp::Ban(subject) => {
@@ -252,34 +205,14 @@ pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
                     model.blocked.remove(&subject_did(subject));
                 }
                 AdminOp::AddCollaborator(repo, subject) => {
-                    model.offered.insert(Offered::Collaboration(repo, subject));
+                    model
+                        .collaborators
+                        .entry(repo.0)
+                        .or_default()
+                        .insert(subject_did(subject));
                 }
                 AdminOp::CreateRepo(_) => {}
             },
-            Planned::Answer(Answer {
-                offer,
-                published,
-                skew,
-            }) => {
-                if published {
-                    model.written.insert(offer);
-                }
-                let admitted =
-                    !skew && model.offered.contains(&offer) && model.written.contains(&offer);
-                match (admitted, offer) {
-                    (false, _) => {}
-                    (true, Offered::Membership(subject)) => {
-                        model.members.insert(subject_did(subject));
-                    }
-                    (true, Offered::Collaboration(repo, subject)) => {
-                        model
-                            .collaborators
-                            .entry(repo.0)
-                            .or_default()
-                            .insert(subject_did(subject));
-                    }
-                }
-            }
             Planned::Mutate(Mutation::Admin { skew: true, .. })
             | Planned::Mutate(Mutation::Probe { .. })
             | Planned::Mutate(Mutation::Maintain { .. })
@@ -309,7 +242,6 @@ fn mutate_round(
     available: u32,
     rkey: &mut u32,
     stranger: &mut usize,
-    unanswered: &mut BTreeSet<Offered>,
 ) -> (Vec<Mutation>, u32) {
     let mut ops: Vec<Mutation> = (0..subjects)
         .filter(|_| rng.chance(2, 3))
@@ -334,13 +266,9 @@ fn mutate_round(
             let repo = RepoIndex(repo as usize);
             let planned = if rng.chance(1, 2) {
                 let subject = SubjectIndex(rng.below(subjects as u64) as usize);
-                let skew = rng.chance(1, 6);
-                if !skew {
-                    unanswered.insert(Offered::Collaboration(repo, subject));
-                }
                 Mutation::Admin {
                     op: AdminOp::AddCollaborator(repo, subject),
-                    skew,
+                    skew: rng.chance(1, 6),
                 }
             } else {
                 Mutation::Maintain { repo }
@@ -372,29 +300,6 @@ fn mutate_round(
     });
 
     (ops, fresh_repos)
-}
-
-fn answer_round(rng: &Rng, subjects: usize, unanswered: &mut BTreeSet<Offered>) -> Vec<Answer> {
-    let answer = |offer| Answer {
-        offer,
-        published: rng.chance(3, 4),
-        skew: rng.chance(1, 6),
-    };
-    let mut ops: Vec<Answer> = (0..subjects)
-        .filter(|_| rng.chance(1, 2))
-        .map(|subject| answer(Offered::Membership(SubjectIndex(subject))))
-        .collect();
-
-    let answering: Vec<Offered> = unanswered
-        .iter()
-        .copied()
-        .filter(|_| rng.chance(2, 3))
-        .collect();
-    answering.iter().for_each(|offer| {
-        unanswered.remove(offer);
-    });
-    ops.extend(answering.into_iter().map(answer));
-    ops
 }
 
 fn observe_round(rng: &Rng, available: u32) -> Vec<Observation> {
@@ -657,33 +562,6 @@ async fn run_op(
                 created: None,
             }
         }
-        Planned::Answer(answer) => {
-            let record = acceptance_of(harness, repos, answer);
-            if answer.published {
-                harness.published.write(record.clone());
-            }
-            let request = answer_request(harness, &record, answer.skew, round, index);
-            let (status, body) = http_call(
-                harness.router(),
-                request.method,
-                &request.uri,
-                request.token.as_deref(),
-                request.body,
-            )
-            .await;
-            OpResult {
-                step: make(
-                    answer.name(),
-                    request.actor,
-                    answer.fault(),
-                    Outcome::Answered {
-                        status,
-                        body: body_digest(&body),
-                    },
-                ),
-                created: None,
-            }
-        }
     }
 }
 
@@ -829,58 +707,6 @@ fn probe_request(
         token: Some(token),
         body: encode_body(json!({ "subject": harness.subjects[0].as_str() })),
         actor: actor.host.to_string(),
-    }
-}
-
-fn acceptance_of(harness: &Harness, repos: &[RepoDid], answer: Answer) -> AcceptanceRecord {
-    let (subject, kind, rkey) = match answer.offer {
-        Offered::Membership(subject) => (
-            subject,
-            AcceptanceKind::Membership,
-            harness.knot_rkey.clone(),
-        ),
-        Offered::Collaboration(repo, subject) => (
-            subject,
-            AcceptanceKind::Collaboration,
-            DidRkey::new(repo_at(repos, repo).as_str()).expect("repo did is a record key"),
-        ),
-    };
-    AcceptanceRecord {
-        author: harness.subjects[subject.0].clone(),
-        kind,
-        rkey,
-    }
-}
-
-fn answer_request(
-    harness: &Harness,
-    record: &AcceptanceRecord,
-    skew: bool,
-    round: RoundNumber,
-    index: OperationIndex,
-) -> Request {
-    let (author, nsid) = (record.author.as_str(), record.kind.accept_method());
-    let token = mint(
-        &harness.plc_signer,
-        &record.author,
-        &record.rkey,
-        nsid,
-        jwt_window(harness, skew),
-        round,
-        index,
-    );
-    Request {
-        method: Method::POST,
-        uri: format!("/xrpc/{nsid}"),
-        token: Some(token),
-        body: encode_body(json!({
-            "acceptance": format!(
-                "at://{author}/{}/{}",
-                record.kind.collection(),
-                record.rkey.as_str()
-            )
-        })),
-        actor: author.to_string(),
     }
 }
 

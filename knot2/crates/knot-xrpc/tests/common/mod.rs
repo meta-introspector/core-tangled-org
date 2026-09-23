@@ -126,9 +126,8 @@ use tower::ServiceExt;
 use knot_atproto::Atproto;
 use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
 use knot_cobs::{
-    Accept, BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, Invite,
-    MembersChange, MembersCob, Registration, RegistryChange, Removal, RepoRegistryCob,
-    register_repo,
+    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
+    MembersCob, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
 };
 use knot_git::{Layout, Repo};
 use knot_index::Index;
@@ -146,6 +145,35 @@ use knot_xrpc::{
 };
 
 pub const KNOT_HOST: &str = "knot.nel.pet";
+pub const FIXTURE_COLLECTION: &str = "sh.tangled.test.record";
+
+pub fn fixture_collection() -> knot_types::RecordCollection {
+    knot_types::RecordCollection::new(FIXTURE_COLLECTION).unwrap()
+}
+
+#[derive(serde::Serialize)]
+struct FixtureRecord {
+    #[serde(rename = "$type")]
+    record_type: &'static str,
+    #[serde(rename = "createdAt")]
+    created_at: String,
+    #[serde(rename = "x-tngl-editor")]
+    editor: &'static str,
+}
+
+pub fn fixture_record(created_at: i64) -> knot_types::RecordBody {
+    knot_types::RecordBody::new(
+        serde_ipld_dagcbor::to_vec(&FixtureRecord {
+            record_type: FIXTURE_COLLECTION,
+            created_at: chrono::DateTime::from_timestamp(created_at, 0)
+                .unwrap()
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            editor: OWNER,
+        })
+        .unwrap(),
+    )
+    .unwrap()
+}
 pub const OWNER: &str = "did:web:olaren.dev";
 
 pub type Responder = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkError> + Send + Sync>;
@@ -408,20 +436,6 @@ impl World {
         self.member(MembersChange::Add(grant(subject, added_by, at)), at);
     }
 
-    pub fn invite_member(&self, subject: &str, at: i64) {
-        self.member(MembersChange::Invite(Invite(grant(subject, OWNER, at))), at);
-    }
-
-    pub fn accept_membership(&self, subject: &str, at: i64) {
-        self.member(
-            MembersChange::Accept(Accept {
-                subject: AccountDid::new(subject).unwrap(),
-                verified_at: UnixSeconds::new(at),
-            }),
-            at,
-        );
-    }
-
     pub fn remove_member(&self, subject: &str, at: i64) {
         let subject = AccountDid::new(subject).unwrap();
         self.member(MembersChange::Remove(Removal { subject }), at);
@@ -437,14 +451,8 @@ impl World {
         self.collaborator(repo, change, at);
     }
 
-    pub fn invite_collaborator(&self, repo: &RepoDid, subject: &str, at: i64) {
-        let change = CollaboratorsChange::Invite(Invite(grant(subject, OWNER, at)));
-        self.collaborator(repo, change, at);
-    }
-
     fn member(&self, change: MembersChange, at: i64) {
         self.on_meta::<MembersCob>(change, at);
-        self.upkeep_members();
         self.state.index.refresh_members().unwrap();
     }
 
@@ -455,67 +463,60 @@ impl World {
             change,
             at,
         );
-        let git = self.layout.open(repo).unwrap();
-        self.upkeep_chain::<CollaboratorsCob>(
-            &git,
-            repo,
-            knot_xrpc::materialize::InviteCollection::Collaborator,
-        );
         self.state.index.refresh_collaborators(repo).unwrap();
     }
 
-    fn upkeep_members(&self) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        self.upkeep_chain::<MembersCob>(
-            &meta,
-            &knot_types::RepoDid::new(self.state.knot_did.as_str()).unwrap(),
-            knot_xrpc::materialize::InviteCollection::Member,
-        );
+    pub fn publish_meta(&self, rkeys: &[&str], at: i64) {
+        let did = RepoDid::new(self.state.knot_did.as_str()).unwrap();
+        let path = self.state.meta_path.clone();
+        self.publish(&did, &path, rkeys, at);
     }
 
-    fn upkeep_chain<E>(
-        &self,
-        git: &Repo,
-        did: &RepoDid,
-        kind: knot_xrpc::materialize::InviteCollection,
-    ) where
-        E: knot_cob::Checkpoint + knot_cob::Evaluate<State = knot_cobs::Roll>,
-        E::Change: ChangePayload + knot_cobs::GrantChange + Clone,
-    {
-        let store = CobStore::new(git);
-        if let [object] = store.list::<E>().unwrap().as_slice() {
-            let path = git.path().to_path_buf();
-            std::thread::scope(|scope| {
-                scope
-                    .spawn(move || {
-                        let git = Repo::open(&path).unwrap();
-                        let store = CobStore::new(&git);
-                        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-                        let mut emit = knot_xrpc::FirehoseEmit::new(
-                            &self.state.firehose,
-                            did,
-                            UnixSeconds::new(1_000),
-                        );
-                        tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .unwrap()
-                            .block_on(knot_xrpc::materialize::upkeep::<E>(
-                                &store,
-                                *object,
+    pub fn publish(&self, did: &RepoDid, path: &Path, rkeys: &[&str], at: i64) {
+        let now = UnixSeconds::new(at);
+        let records: std::collections::BTreeMap<knot_types::MstKey, knot_types::RecordBody> = rkeys
+            .iter()
+            .map(|rkey| {
+                (
+                    knot_types::MstKey::new(format!("{FIXTURE_COLLECTION}/{rkey}")).unwrap(),
+                    fixture_record(at),
+                )
+            })
+            .collect();
+        let path = path.to_path_buf();
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    let git = Repo::open(&path).unwrap();
+                    let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+                    let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, now);
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    match knot_record::chain::tip(&git).unwrap() {
+                        None => runtime
+                            .block_on(knot_record::chain::materialize(
+                                &git, did, &records, &signer, &mut emit, now,
+                            ))
+                            .unwrap(),
+                        Some(_) => runtime
+                            .block_on(knot_record::chain::sync(
+                                &git,
                                 did,
-                                kind,
+                                std::slice::from_ref(&fixture_collection()),
+                                &knot_record::chain::in_tree(records),
                                 &signer,
                                 &mut emit,
-                                UnixSeconds::new(1_000),
+                                now,
                             ))
-                            .unwrap();
-                        emit.finish().unwrap();
-                    })
-                    .join()
-                    .unwrap();
-            });
-        }
+                            .unwrap(),
+                    };
+                    emit.finish().unwrap();
+                })
+                .join()
+                .unwrap();
+        });
     }
 
     fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64)

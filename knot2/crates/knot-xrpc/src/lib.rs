@@ -4,7 +4,6 @@ mod body;
 mod branches;
 mod cob;
 mod collaborators;
-mod consent;
 mod error;
 mod firehose;
 mod forks;
@@ -327,10 +326,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(members::ADD_ROUTE, post(members::add_member::<H, C>))
         .route(members::REMOVE_ROUTE, post(members::remove_member::<H, C>))
         .route(
-            members::ACCEPT_ROUTE,
-            post(members::accept_membership::<H, C>),
-        )
-        .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
         )
@@ -343,10 +338,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(
             collaborators::REMOVE_ROUTE,
             post(collaborators::remove_collaborator::<H, C>),
-        )
-        .route(
-            collaborators::ACCEPT_ROUTE,
-            post(collaborators::accept_collaboration::<H, C>),
         )
         .route(
             social::CREATE_RECORD_ROUTE,
@@ -406,14 +397,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(
             lists::LIST_COLLABORATORS_ROUTE,
             get(lists::list_collaborators::<H, C>),
-        )
-        .route(
-            lists::LIST_MEMBER_INVITES_ROUTE,
-            get(lists::list_member_invites::<H, C>),
-        )
-        .route(
-            lists::LIST_COLLABORATOR_INVITES_ROUTE,
-            get(lists::list_collaborator_invites::<H, C>),
         )
         .route(service::VERSION_ROUTE, get(service::version))
         .route(service::OWNER_ROUTE, get(service::owner::<H, C>))
@@ -639,13 +622,13 @@ pub(crate) async fn project_collaborators<H: HttpTransport, C: Clock>(
     run_blocking(move || index.ensure_collaborators(&target).map_err(XrpcError::from)).await
 }
 
-pub(crate) async fn folded_member_state<H: HttpTransport, C: Clock>(
+pub(crate) async fn folded_member<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-) -> Result<Resolved<Option<knot_index::EntryState>>, XrpcError> {
+) -> Result<Resolved<bool>, XrpcError> {
     let index = Arc::clone(&state.index);
     run_blocking(move || index.refresh_members().map_err(XrpcError::from)).await?;
-    Ok(state.index.member_state(actor))
+    Ok(state.index.effective_member(actor))
 }
 
 pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
@@ -655,11 +638,7 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     denied: &str,
 ) -> Result<(), XrpcError> {
     project_collaborators(state, repo).await?;
-    let consent = state
-        .index
-        .consents()
-        .of_collaboration(&pds(state), repo, actor, state.now())
-        .await;
+    let consent = state.index.collaboration_consent(repo, actor);
     let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
     if knot_acl::can_push(&acl, &consent).is_allowed() {
         Ok(())
@@ -675,26 +654,14 @@ pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
 ) -> Result<(), XrpcError> {
     let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
     let consent = match knot_acl::needs_membership(&acl, actor) {
-        true => {
-            state
-                .index
-                .consents()
-                .of_membership(&pds(state), actor, state.now())
-                .await
-        }
-        false => knot_index::MemberConsent::unread(actor),
+        true => state.index.member_status(actor),
+        false => knot_index::MemberStatus::unread(actor),
     };
     if knot_acl::can_create_repo(&acl, &consent).is_allowed() {
         Ok(())
     } else {
         Err(XrpcError::forbidden(denied))
     }
-}
-
-pub(crate) fn pds<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-) -> knot_consent::Pds<'_, H, C> {
-    knot_consent::Pds::reading(&state.atproto, &state.knot_did)
 }
 
 pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(

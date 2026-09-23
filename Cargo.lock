@@ -5153,21 +5153,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "knot-consent"
-version = "2.0.0"
-dependencies = [
- "bytes",
- "http",
- "knot-atproto",
- "knot-index",
- "knot-runtime",
- "knot-types",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "knot-edge"
 version = "2.0.0"
 dependencies = [
@@ -5606,7 +5591,6 @@ dependencies = [
  "knot-cob",
  "knot-cobs",
  "knot-config",
- "knot-consent",
  "knot-edge",
  "knot-events",
  "knot-fixtures",
@@ -5646,7 +5630,6 @@ dependencies = [
  "knot-atproto",
  "knot-cob",
  "knot-cobs",
- "knot-consent",
  "knot-events",
  "knot-fixtures",
  "knot-git",
@@ -5732,7 +5715,6 @@ dependencies = [
  "knot-cob",
  "knot-cobs",
  "knot-config",
- "knot-consent",
  "knot-events",
  "knot-fixtures",
  "knot-git",

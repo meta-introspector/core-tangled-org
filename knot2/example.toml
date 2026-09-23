@@ -110,14 +110,6 @@
 # Can also be specified via environment variable `KNOT_LEGACY_ADMIN_SECRET_ENV`.
 #legacy_admin_secret_env =
 
-# Can also be specified via environment variable `KNOT_ACL_ACCEPTANCE_TTL_SECS`.
-# Default value: 60
-#acceptance_ttl_secs = 60
-
-# Can also be specified via environment variable `KNOT_ACL_ACCEPTANCE_GRACE_SECS`.
-# Default value: 21600
-#acceptance_grace_secs = 21600
-
 [repo]
 # Can also be specified via environment variable `KNOT_SCAN_PATH`.
 # Required! This value must be specified.

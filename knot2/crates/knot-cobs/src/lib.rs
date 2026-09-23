@@ -17,10 +17,7 @@ pub use label::{
 
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use comment::{Comment, CommentChange, CommentCob};
-pub use grant::{
-    Accept, Effect, EffectiveSince, Entry, EntryState, Grant, GrantChange, Invite, Offer, Removal,
-    Roll,
-};
+pub use grant::{Accept, Effect, Entry, Grant, GrantChange, Invite, Removal, Roll};
 pub use import::{ImportError, verify_cob_ref};
 pub use issue::{
     Issue, IssueChange, IssueCob, IssueStateChange, IssueStateCob, Transition, social_collections,

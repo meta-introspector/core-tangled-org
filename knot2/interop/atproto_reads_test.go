@@ -18,7 +18,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"tangled.org/core/api/tangled"
 )
 
 func knotClient(t *testing.T) *indigoxrpc.Client {
@@ -100,19 +99,30 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 		return row.Did == did.String()
 	}))
 
-	records, err := comatproto.RepoListRecords(ctx, xc, collection.String(), "", 50, did.String(), false)
+	var records struct {
+		Records []struct {
+			Uri   string `json:"uri"`
+			Value struct {
+				CreatedAt string `json:"createdAt"`
+			} `json:"value"`
+		} `json:"records"`
+	}
+	err = xc.LexDo(ctx, indigoxrpc.Query, "", "com.atproto.repo.listRecords", map[string]any{
+		"repo":       did.String(),
+		"collection": collection.String(),
+		"limit":      50,
+	}, nil, &records)
 	require.NoError(t, err, "repo.listRecords answers an unmodified client")
+	require.NotEmpty(t, records.Records)
 	assert.Equal(t, "at://"+did.String()+"/"+collection.String()+"/"+rkey.String(), records.Records[0].Uri)
-	invite, ok := records.Records[0].Value.Val.(*tangled.KnotMemberInvite)
-	require.True(t, ok, "the value decodes as the generated lexicon type")
-	assert.Equal(t, "1970-01-01T00:16:40Z", invite.CreatedAt)
+	assert.Equal(t, "1970-01-01T00:18:20Z", records.Records[0].Value.CreatedAt)
 
 	raw, _, err := full.GetRecordBytes(ctx, collection, rkey)
 	require.NoError(t, err, "the stored record bytes come back out of the signed tree")
 	stored := stringFields{}
 	require.NoError(t, stored.UnmarshalCBOR(bytes.NewReader(raw)))
 	assert.Equal(t, "did:web:olaren.dev", stored["x-tngl-editor"], "the knot must serve the undeclared editor field")
-	assert.Equal(t, "1970-01-01T00:16:40Z", stored["createdAt"])
+	assert.Equal(t, "1970-01-01T00:18:20Z", stored["createdAt"])
 
 	describe, err := comatproto.RepoDescribeRepo(ctx, xc, did.String())
 	require.NoError(t, err, "repo.describeRepo answers an unmodified client")

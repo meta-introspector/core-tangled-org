@@ -117,7 +117,7 @@ async fn remove_member<H: HttpTransport, C: Clock>(
     tracing::info!(route = REMOVE_MEMBER_ROUTE, %subject, "removing a member");
     commit_members(
         &admin.state,
-        Authorized::by_operator(MembersChange::Remove(Removal { subject }))?,
+        Authorized::by_decree(MembersChange::Remove(Removal { subject })),
         admin.state.now(),
     )
     .await

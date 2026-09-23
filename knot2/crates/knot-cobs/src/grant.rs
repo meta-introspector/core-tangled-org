@@ -24,50 +24,10 @@ pub struct Accept {
     pub verified_at: UnixSeconds,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Offer {
-    #[default]
-    Granted,
-    Invited,
-}
-
-impl Offer {
-    fn is_granted(&self) -> bool {
-        matches!(self, Self::Granted)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
-    #[serde(default, skip_serializing_if = "Offer::is_granted")]
-    pub offer: Offer,
     pub added_by: AccountDid,
     pub created_at: UnixSeconds,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub verified_at: Option<UnixSeconds>,
-}
-
-impl Entry {
-    pub fn state(&self) -> EntryState {
-        EntryState::of(self.offer, self.created_at, self.verified_at)
-    }
-
-    pub fn effective_since(&self) -> Option<EffectiveSince> {
-        match (self.offer, self.verified_at) {
-            (Offer::Granted, _) => Some(EffectiveSince(self.created_at)),
-            (Offer::Invited, verified_at) => verified_at.map(EffectiveSince),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct EffectiveSince(UnixSeconds);
-
-impl EffectiveSince {
-    pub fn seconds(self) -> UnixSeconds {
-        self.0
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,41 +44,32 @@ impl Roll {
 
     pub fn apply_change(mut self, change: &impl GrantChange) -> Self {
         match change.effect() {
-            Effect::Admit(offer, grant) => {
+            Effect::Admit(grant) => {
                 self.entries
                     .entry(grant.subject.clone())
                     .or_insert_with(|| Entry {
-                        offer,
                         added_by: grant.added_by.clone(),
                         created_at: grant.created_at,
-                        verified_at: None,
                     });
-            }
-            Effect::Accept(accept) => {
-                if let Some(entry) = self.entries.get_mut(&accept.subject) {
-                    entry.verified_at.get_or_insert(accept.verified_at);
-                }
             }
             Effect::Revoke(subject) => {
                 self.entries.remove(subject);
             }
+            Effect::Noop(_) => {}
         }
         self
     }
 
     pub fn would_change(&self, change: &impl GrantChange) -> bool {
         match change.effect() {
-            Effect::Admit(_, grant) => !self.entries.contains_key(&grant.subject),
-            Effect::Accept(accept) => self
-                .entries
-                .get(&accept.subject)
-                .is_some_and(|entry| entry.verified_at.is_none()),
+            Effect::Admit(grant) => !self.entries.contains_key(&grant.subject),
             Effect::Revoke(subject) => self.entries.contains_key(subject),
+            Effect::Noop(_) => false,
         }
     }
 
-    pub fn state(&self, subject: &AccountDid) -> Option<EntryState> {
-        self.entries.get(subject).map(Entry::state)
+    pub fn contains(&self, subject: &AccountDid) -> bool {
+        self.entries.contains_key(subject)
     }
 
     pub fn get(&self, subject: &AccountDid) -> Option<&Entry> {
@@ -138,37 +89,11 @@ impl Roll {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryState {
-    Invited,
-    Accepted { verified_at: UnixSeconds },
-    Grandfathered { granted_at: UnixSeconds },
-}
-
-impl EntryState {
-    pub fn of(offer: Offer, created_at: UnixSeconds, verified_at: Option<UnixSeconds>) -> Self {
-        match (verified_at, offer) {
-            (Some(verified_at), _) => Self::Accepted { verified_at },
-            (None, Offer::Invited) => Self::Invited,
-            (None, Offer::Granted) => Self::Grandfathered {
-                granted_at: created_at,
-            },
-        }
-    }
-
-    pub fn is_effective(self) -> bool {
-        match self {
-            Self::Invited => false,
-            Self::Accepted { .. } | Self::Grandfathered { .. } => true,
-        }
-    }
-}
-
 #[derive(Debug)]
 pub enum Effect<'a> {
-    Admit(Offer, &'a Grant),
-    Accept(&'a Accept),
+    Admit(&'a Grant),
     Revoke(&'a AccountDid),
+    Noop(&'a AccountDid),
 }
 
 pub trait GrantChange {
@@ -176,9 +101,8 @@ pub trait GrantChange {
 
     fn subject(&self) -> &AccountDid {
         match self.effect() {
-            Effect::Admit(_, grant) => &grant.subject,
-            Effect::Accept(accept) => &accept.subject,
-            Effect::Revoke(subject) => subject,
+            Effect::Admit(grant) => &grant.subject,
+            Effect::Revoke(subject) | Effect::Noop(subject) => subject,
         }
     }
 }
@@ -195,9 +119,9 @@ macro_rules! grant_change {
 }
 
 grant_change! {
-    Grant(grant) => Effect::Admit(Offer::Granted, grant),
-    Invite(invite) => Effect::Admit(Offer::Invited, &invite.0),
-    Accept(accept) => Effect::Accept(accept),
+    Grant(grant) => Effect::Admit(grant),
+    Invite(invite) => Effect::Admit(&invite.0),
+    Accept(accept) => Effect::Noop(&accept.subject),
     Removal(removal) => Effect::Revoke(&removal.subject),
 }
 
@@ -293,7 +217,6 @@ pub(crate) use roll_cob;
 mod tests {
     use proptest::prelude::*;
 
-    use super::Offer::{Granted, Invited};
     use super::*;
     use crate::MembersChange;
 
@@ -326,25 +249,11 @@ mod tests {
         changes.iter().fold(Roll::empty(), Roll::apply_change)
     }
 
-    fn entry(offer: Offer, added_by: &str, at: i64, verified: Option<i64>) -> Option<Entry> {
+    fn entry(added_by: &str, at: i64) -> Option<Entry> {
         Some(Entry {
-            offer,
             added_by: did(added_by),
             created_at: UnixSeconds::new(at),
-            verified_at: verified.map(UnixSeconds::new),
         })
-    }
-
-    fn grandfathered(at: i64) -> EntryState {
-        EntryState::Grandfathered {
-            granted_at: UnixSeconds::new(at),
-        }
-    }
-
-    fn accepted(at: i64) -> EntryState {
-        EntryState::Accepted {
-            verified_at: UnixSeconds::new(at),
-        }
     }
 
     fn history() -> Roll {
@@ -384,70 +293,60 @@ mod tests {
     }
 
     #[test]
-    fn a_fold_keeps_the_first_offer_and_the_first_acceptance_until_a_removal_clears_them() {
+    fn a_fold_keeps_the_first_admission_until_a_removal_clears_it() {
         let roll = history();
         [
             ("nobody", None),
-            ("granted", entry(Granted, "olaren", 1, None)),
-            ("invited", entry(Invited, "olaren", 1, None)),
-            ("regranted", entry(Granted, "olaren", 1, None)),
-            ("reinvited", entry(Invited, "olaren", 1, None)),
-            ("granted_over_invite", entry(Invited, "olaren", 1, None)),
-            ("invited_over_grant", entry(Granted, "olaren", 1, None)),
+            ("granted", entry("olaren", 1)),
+            ("invited", entry("olaren", 1)),
+            ("regranted", entry("olaren", 1)),
+            ("reinvited", entry("olaren", 1)),
+            ("granted_over_invite", entry("olaren", 1)),
+            ("invited_over_grant", entry("olaren", 1)),
             ("unoffered", None),
-            ("accepted_early", entry(Invited, "olaren", 9, None)),
-            ("invite_then_accept", entry(Invited, "olaren", 1, Some(7))),
-            ("grant_then_accept", entry(Granted, "olaren", 1, Some(7))),
-            ("accepted_twice", entry(Invited, "olaren", 1, Some(7))),
+            ("accepted_early", entry("olaren", 9)),
+            ("invite_then_accept", entry("olaren", 1)),
+            ("grant_then_accept", entry("olaren", 1)),
+            ("accepted_twice", entry("olaren", 1)),
             ("removed", None),
-            ("reinvite_after_remove", entry(Invited, "teq", 11, None)),
-            ("readd_after_remove", entry(Granted, "olaren", 11, None)),
+            ("reinvite_after_remove", entry("teq", 11)),
+            ("readd_after_remove", entry("olaren", 11)),
         ]
         .into_iter()
         .for_each(|(subject, expected)| {
             assert_eq!(
                 roll.get(&did(subject)).cloned(),
                 expected,
-                "the first offer sets an entry's provenance, and only a removal clears it: \
+                "the first admission sets an entry's provenance, and only a removal clears it: \
                     {subject}"
             );
         });
+        assert!(
+            roll.entries().all(|(subject, _)| roll.contains(subject)),
+            "every entry the roll holds is a member, there is no pending state left to be in"
+        );
+        assert!(
+            !fold(vec![]).contains(&did("nel")),
+            "an empty change log admits nobody"
+        );
     }
 
     #[test]
-    fn an_entry_is_effective_exactly_when_it_has_a_since_key_to_page_on() {
-        let roll = history();
-        [
-            ("granted", grandfathered(1), Some(1)),
-            ("invited", EntryState::Invited, None),
-            ("grant_then_accept", accepted(7), Some(1)),
-            ("invite_then_accept", accepted(7), Some(7)),
-        ]
-        .into_iter()
-        .for_each(|(subject, state, since)| {
-            let entry = roll.get(&did(subject)).unwrap();
-            assert_eq!(
-                (
-                    entry.state(),
-                    entry.effective_since().map(EffectiveSince::seconds)
-                ),
-                (state, since.map(UnixSeconds::new)),
-                "effective_since comes from the offer, so accepting mustn't shift {subject} in \
-                    a page a reader is already walking"
-            );
-        });
-        roll.entries().for_each(|(subject, entry)| {
-            assert_eq!(
-                entry.effective_since().is_some(),
-                entry.state().is_effective(),
-                "a listing that pages on the since-key must serve exactly the rows the acl \
-                    grants on, so the two readings of {subject} have to agree"
-            );
-        });
+    fn a_legacy_invite_admits_and_its_acceptance_folds_to_nothing() {
+        let invited = Roll::empty().apply_change(&change(b'i', "nel", "olaren", 1));
         assert_eq!(
-            fold(vec![]).state(&did("nel")),
-            None,
-            "Entry for nel out of empty change log"
+            invited.get(&did("nel")).cloned(),
+            entry("olaren", 1),
+            "an invite replayed out of a live change log is a membership now, not an offer"
+        );
+        let accepted = invited
+            .clone()
+            .apply_change(&change(b'a', "nel", "olaren", 7));
+        assert_eq!(
+            (accepted, invited.would_change(&change(b'a', "nel", "olaren", 7))),
+            (invited.clone(), false),
+            "an acceptance left over from the consent model must fold to nothing, and never \
+                append a change of its own"
         );
     }
 
@@ -457,8 +356,16 @@ mod tests {
         created_at: UnixSeconds,
     }
 
+    #[derive(Serialize)]
+    struct EntryUnderConsent {
+        offer: &'static str,
+        added_by: AccountDid,
+        created_at: UnixSeconds,
+        verified_at: UnixSeconds,
+    }
+
     #[test]
-    fn a_checkpoint_keeps_the_old_entries_byte_stable_and_reads_them_as_grandfathered() {
+    fn a_checkpoint_stays_byte_stable_and_still_reads_the_consent_era_fields() {
         let before = serde_ipld_dagcbor::to_vec(&EntryBeforeConsent {
             added_by: did("olaren"),
             created_at: UnixSeconds::new(7),
@@ -466,21 +373,28 @@ mod tests {
         .unwrap();
         assert_eq!(
             before,
-            serde_ipld_dagcbor::to_vec(&entry(Granted, "olaren", 7, None).unwrap()).unwrap(),
+            serde_ipld_dagcbor::to_vec(&entry("olaren", 7).unwrap()).unwrap(),
             "a checkpoint written before the consent model must still match its own digest"
         );
-        let decoded: Entry = serde_ipld_dagcbor::from_slice(&before).unwrap();
+        let under_consent = serde_ipld_dagcbor::to_vec(&EntryUnderConsent {
+            offer: "invited",
+            added_by: did("olaren"),
+            created_at: UnixSeconds::new(7),
+            verified_at: UnixSeconds::new(9),
+        })
+        .unwrap();
         assert_eq!(
-            decoded.state(),
-            grandfathered(7),
-            "an entry from before invites existed must decode as grandfathered, not an acceptance"
+            serde_ipld_dagcbor::from_slice::<Entry>(&under_consent).unwrap(),
+            entry("olaren", 7).unwrap(),
+            "a checkpoint written under the consent model has to keep decoding, or a live knot \
+                loses its roll on upgrade"
         );
         let mixed = history();
         let reread: Roll =
             serde_ipld_dagcbor::from_slice(&serde_ipld_dagcbor::to_vec(&mixed).unwrap()).unwrap();
         assert_eq!(
             reread, mixed,
-            "the checkpoint is the roll's own encoding, outstanding invites have to come back out of one, or knot mistakes them for grants"
+            "the checkpoint is the roll's own encoding, so it has to come back out of one"
         );
     }
 

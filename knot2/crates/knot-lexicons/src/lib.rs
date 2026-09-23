@@ -49,18 +49,14 @@ macro_rules! deprecated_collection {
         const _: () = {
             let bindings = include_str!($bindings);
             assert!(
-                scan::count(
-                    bindings,
-                    concat!("/// DEPRECATED: use ", $nsid, "Invite"),
-                    0
-                ) > 0,
+                scan::count(bindings, "/// DEPRECATED: ", 0) > 0,
                 concat!(
                     $nsid,
                     " lost defs.main.description, so the Rust doc drops the notice"
                 )
             );
             assert!(
-                scan::in_record(bindings, concat!("DEPRECATED: use ", $nsid, "Invite")),
+                scan::in_record(bindings, "DEPRECATED: "),
                 concat!(
                     $nsid,
                     " lost record.description, so the Go doc drops the notice"
@@ -96,10 +92,8 @@ mod tests {
     };
 
     const WHEN: &str = "2026-06-11T00:00:00Z";
-    const NSIDS: [&str; 6] = [
+    const NSIDS: [&str; 4] = [
         <knot::member::Member as Collection>::NSID,
-        <knot::member_invite::MemberInvite as Collection>::NSID,
-        <knot::member_acceptance::MemberAcceptance as Collection>::NSID,
         <repo::collaborator::Collaborator as Collection>::NSID,
         <repo::collaborator_invite::CollaboratorInvite as Collection>::NSID,
         <repo::collaborator_acceptance::CollaboratorAcceptance as Collection>::NSID,

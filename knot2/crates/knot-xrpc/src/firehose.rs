@@ -1092,24 +1092,32 @@ mod tests {
         (dir, layout, did, repo, signer)
     }
 
-    fn invites(subjects: &[(&str, i64)]) -> BTreeMap<knot_types::MstKey, knot_types::RecordBody> {
-        subjects
-            .iter()
-            .map(|(subject, at)| {
+    const COLLECTION: &str = "sh.tangled.test.record";
+
+    fn collection() -> knot_types::RecordCollection {
+        knot_types::RecordCollection::new(COLLECTION).unwrap()
+    }
+
+    #[derive(serde::Serialize)]
+    struct Fixture {
+        #[serde(rename = "$type")]
+        record_type: &'static str,
+        #[serde(rename = "createdAt")]
+        created_at: i64,
+    }
+
+    fn records(count: usize) -> BTreeMap<knot_types::MstKey, knot_types::RecordBody> {
+        (0..count)
+            .map(|n| {
                 (
-                    knot_types::MstKey::new(format!(
-                        "{}/{}",
-                        knot_record::member_invite_collection().as_str(),
-                        subject
-                    ))
-                    .unwrap(),
-                    knot_record::InviteRecord::new(
-                        knot_record::InviteCollection::Member,
-                        UnixSeconds::new(*at),
-                        knot_types::AccountDid::new("did:plc:nel").unwrap(),
+                    knot_types::MstKey::new(format!("{COLLECTION}/record{n}")).unwrap(),
+                    knot_types::RecordBody::new(
+                        serde_ipld_dagcbor::to_vec(&Fixture {
+                            record_type: COLLECTION,
+                            created_at: n as i64,
+                        })
+                        .unwrap(),
                     )
-                    .unwrap()
-                    .body()
                     .unwrap(),
                 )
             })
@@ -1177,7 +1185,7 @@ mod tests {
         let chunks = futures::executor::block_on(chain::materialize(
             &repo,
             &did,
-            &invites(&[("did:plc:limpet", 1_000)]),
+            &records(1),
             &signer,
             &mut emit,
             UnixSeconds::new(1),
@@ -1212,7 +1220,7 @@ mod tests {
         assert_eq!(payload.ops[0].action, "create");
         assert_eq!(
             payload.ops[0].path,
-            "sh.tangled.knot.memberInvite/did:plc:limpet"
+            format!("{COLLECTION}/record0")
         );
         assert_eq!(payload.ops[0].cid, chunks[0].ops[0].cid());
         assert!(!payload.rebase && !payload.too_big);
@@ -1256,20 +1264,21 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_seq_climbs_back_above_the_chains_after_a_hard_kill() {
+    #[tokio::test]
+    async fn the_seq_climbs_back_above_the_chains_after_a_hard_kill() {
         let (_dir, layout, did, repo, signer) = rig();
         let first = log();
         {
             let mut emit = FirehoseEmit::new(&first, &did, UnixSeconds::new(1));
-            let chunks = futures::executor::block_on(chain::materialize(
+            let chunks = chain::materialize(
                 &repo,
                 &did,
-                &invites(&[("did:plc:limpet", 1_000)]),
+                &records(1),
                 &signer,
                 &mut emit,
                 UnixSeconds::new(1),
-            ))
+            )
+            .await
             .unwrap();
             emit.finish().unwrap();
             publish_account(&first, &did, false, Some("deleted"), UnixSeconds::new(1));
@@ -1300,18 +1309,16 @@ mod tests {
             "one past the high-water mark is the future"
         );
         let mut emit = FirehoseEmit::new(&stepped_back, &did, UnixSeconds::new(2));
-        futures::executor::block_on(chain::sync(
+        chain::sync(
             &repo,
             &did,
-            std::slice::from_ref(&knot_record::member_invite_collection()),
-            &chain::in_tree(invites(&[
-                ("did:plc:limpet", 1_000),
-                ("did:plc:whelk", 2_000),
-            ])),
+            std::slice::from_ref(&collection()),
+            &chain::in_tree(records(2)),
             &signer,
             &mut emit,
             UnixSeconds::new(2),
-        ))
+        )
+        .await
         .unwrap();
         emit.finish().unwrap();
         let replayed = stepped_back.replay(EventCursor::START, drain_bounds());
@@ -1339,7 +1346,7 @@ mod tests {
                     futures::executor::block_on(chain::materialize(
                         &repo,
                         did,
-                        &invites(&[("did:plc:limpet", 1_000)]),
+                        &records(1),
                         &signer,
                         &mut emit,
                         UnixSeconds::new(1),
@@ -1384,7 +1391,7 @@ mod tests {
             futures::executor::block_on(chain::materialize(
                 &Repo::open(&path).unwrap(),
                 &did(),
-                &invites(&[("did:plc:limpet", 1_000)]),
+                &records(1),
                 &signer,
                 &mut Ticker::new(),
                 UnixSeconds::new(1),
