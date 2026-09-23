@@ -15,9 +15,9 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-sm py-2xs">
+<div class="flex flex-col gap-md py-2xs">
 	{#each tags as tag, index (tag.name)}
-		<div>
+		<div class="flex flex-col gap-3xs">
 			<div class="flex items-center">
 				<a
 					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
