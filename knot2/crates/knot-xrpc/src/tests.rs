@@ -2209,11 +2209,11 @@ fn mint_invite(world: &World) -> String {
 async fn redeem(world: &World, actor: &Actor, code: &str) -> StatusCode {
     call(
         world,
-        crate::invite_links::redeem_invite_code,
+        crate::invite_codes::redeem_invite_code,
         actor,
         // derived, never spelled twice: these tests call the handler directly, so
         // a token minted for the wrong nsid would still agree with itself
-        crate::invite_links::REDEEM_ROUTE
+        crate::invite_codes::REDEEM_ROUTE
             .strip_prefix("/xrpc/")
             .expect("xrpc route paths are prefixed"),
         json!({ "code": code }),
@@ -4543,11 +4543,21 @@ mod legacy_admin_route {
     const SECRET: &str = "nekomilk2";
 
     async fn call(router: &axum::Router, user: &str, password: &str, subject: &str) -> StatusCode {
+        call_at(router, ADD_MEMBER_ROUTE, user, password, subject).await
+    }
+
+    async fn call_at(
+        router: &axum::Router,
+        route: &str,
+        user: &str,
+        password: &str,
+        subject: &str,
+    ) -> StatusCode {
         let encoded = base64::engine::general_purpose::STANDARD
             .encode(format!("{user}:{password}").as_bytes());
         let request = http::Request::builder()
             .method("POST")
-            .uri(ADD_MEMBER_ROUTE)
+            .uri(route)
             .header(AUTHORIZATION, format!("Basic {encoded}"))
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(axum::body::Body::from(
@@ -4636,6 +4646,71 @@ mod legacy_admin_route {
             call(&router, "admin", SECRET, &subject).await,
             StatusCode::OK,
             "the legacy route is idempotent, matching the Go knot"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_temp_server_routes_ban_unban_and_remove_with_the_configured_credentials() {
+        use crate::legacy_admin::{
+            BAN_USER_ROUTE, REMOVE_MEMBER_ROUTE, TEMP_ADD_MEMBER_ROUTE, UNBAN_USER_ROUTE,
+        };
+
+        let world = World::open();
+        let router = crate::legacy_admin::router(
+            Arc::clone(&world.state),
+            LegacyAdminSecret::new(SECRET).unwrap(),
+        );
+        let stranger = format!("did:web:{STRANGER_HOST}");
+        let blocked = || world.state.index.is_blocked(&account(STRANGER_HOST));
+
+        assert_eq!(
+            call_at(&router, BAN_USER_ROUTE, "admin", "nope", &stranger).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            blocked(),
+            Resolved::Ready(false),
+            "a refused call bans nobody"
+        );
+        assert_eq!(
+            call_at(&router, BAN_USER_ROUTE, "admin", SECRET, &stranger).await,
+            StatusCode::OK
+        );
+        assert_eq!(blocked(), Resolved::Ready(true));
+        assert_eq!(
+            call_at(&router, UNBAN_USER_ROUTE, "admin", SECRET, &stranger).await,
+            StatusCode::OK
+        );
+        assert_eq!(blocked(), Resolved::Ready(false));
+        assert_eq!(
+            call_at(
+                &router,
+                BAN_USER_ROUTE,
+                "admin",
+                SECRET,
+                &format!("did:web:{ADMIN_HOST}")
+            )
+            .await,
+            StatusCode::FORBIDDEN,
+            "the secret doesn't lift the admin carve-out"
+        );
+
+        let member = format!("did:web:{MEMBER_HOST}");
+        assert_eq!(
+            call_at(&router, TEMP_ADD_MEMBER_ROUTE, "admin", SECRET, &member).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            world.state.index.member_state(&account(MEMBER_HOST)),
+            Resolved::Ready(Some(EntryState::Invited))
+        );
+        assert_eq!(
+            call_at(&router, REMOVE_MEMBER_ROUTE, "admin", SECRET, &member).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            world.state.index.effective_member(&account(MEMBER_HOST)),
+            Resolved::Ready(false)
         );
     }
 
@@ -6489,10 +6564,7 @@ fn remote_triage(world: &World, rkey: &str) -> String {
             "valueType": {"type": "string", "format": "any"}
         }),
     );
-    format!(
-        "at://{}/{LABEL_DEF}/{rkey}",
-        world.stranger.did.as_str()
-    )
+    format!("at://{}/{LABEL_DEF}/{rkey}", world.stranger.did.as_str())
 }
 
 #[tokio::test]
@@ -6511,10 +6583,7 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         .await,
         StatusCode::FORBIDDEN,
     );
-    message_contains(
-        &refused,
-        &["label defs belong to the repository's owner"],
-    );
+    message_contains(&refused, &["label defs belong to the repository's owner"]);
 
     let refused_policy = failed(
         create_as(
@@ -6708,10 +6777,7 @@ async fn label_ops_require_triage_and_vet_their_operands() {
             None,
             op_body(
                 &issue,
-                json!([operand(
-                    &format!("at://{repo}/{LABEL_DEF}/absent"),
-                    "null"
-                )]),
+                json!([operand(&format!("at://{repo}/{LABEL_DEF}/absent"), "null")]),
                 json!([]),
             ),
         )
@@ -6886,10 +6952,7 @@ async fn remote_def_reads_through_getrecord_and_an_unreadable_def_rejects_the_op
         std::collections::BTreeMap::from([(remote.clone(), vec!["next-up".to_owned()])])
     );
 
-    let unreadable = format!(
-        "at://{}/{LABEL_DEF}/gone",
-        world.stranger.did.as_str()
-    );
+    let unreadable = format!("at://{}/{LABEL_DEF}/gone", world.stranger.did.as_str());
     let refused = failed(
         create_as(
             &world,
@@ -7005,14 +7068,8 @@ async fn remote_def_with_unknown_fields_still_validates() {
     let (world, repo) = issue_world().await;
     let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
 
-    let triage = format!(
-        "at://{}/{LABEL_DEF}/triage",
-        world.stranger.did.as_str()
-    );
-    let blocker = format!(
-        "at://{}/{LABEL_DEF}/blocker",
-        world.stranger.did.as_str()
-    );
+    let triage = format!("at://{}/{LABEL_DEF}/triage", world.stranger.did.as_str());
+    let blocker = format!("at://{}/{LABEL_DEF}/blocker", world.stranger.did.as_str());
     world.publish_remote_def(
         "triage",
         json!({
@@ -7110,10 +7167,7 @@ async fn null_def_with_a_declared_format_is_refused_locally_and_remotely() {
     );
     message_contains(&refused, &["format"]);
 
-    let remote = format!(
-        "at://{}/{LABEL_DEF}/bent",
-        world.stranger.did.as_str()
-    );
+    let remote = format!("at://{}/{LABEL_DEF}/bent", world.stranger.did.as_str());
     world.publish_remote_def(
         "bent",
         json!({

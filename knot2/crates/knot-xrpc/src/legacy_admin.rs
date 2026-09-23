@@ -11,16 +11,22 @@ use serde_json::json;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use knot_cobs::Grant;
+use knot_cobs::{Grant, MembersChange, Removal};
 use knot_runtime::{Clock, HttpTransport};
 
+use crate::blocklist::{ban_account, unban_account};
+use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::invite_codes::invite_url;
-use crate::members::{SubjectInput, offer_membership};
+use crate::members::{SubjectInput, commit_members, offer_membership};
 use crate::{XrpcState, basic_credentials, decode, enforce_pre_auth_limit};
 
 pub const ADD_MEMBER_ROUTE: &str = "/admin/addMember";
 pub const CREATE_INVITE_CODE_ROUTE: &str = "/xrpc/org.tangled.temp.server.createInviteCode";
+pub const TEMP_ADD_MEMBER_ROUTE: &str = "/xrpc/org.tangled.temp.server.addMember";
+pub const REMOVE_MEMBER_ROUTE: &str = "/xrpc/org.tangled.temp.server.removeMember";
+pub const BAN_USER_ROUTE: &str = "/xrpc/org.tangled.temp.server.banUser";
+pub const UNBAN_USER_ROUTE: &str = "/xrpc/org.tangled.temp.server.unbanUser";
 
 const BASIC_USER: &str = "admin";
 
@@ -68,6 +74,10 @@ pub fn router<H: HttpTransport, C: Clock>(
     let limiter = Arc::clone(&state);
     Router::new()
         .route(ADD_MEMBER_ROUTE, post(add_member::<H, C>))
+        .route(TEMP_ADD_MEMBER_ROUTE, post(add_member::<H, C>))
+        .route(REMOVE_MEMBER_ROUTE, post(remove_member::<H, C>))
+        .route(BAN_USER_ROUTE, post(ban_user::<H, C>))
+        .route(UNBAN_USER_ROUTE, post(unban_user::<H, C>))
         .route(CREATE_INVITE_CODE_ROUTE, post(create_invite_code::<H, C>))
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
@@ -95,6 +105,44 @@ async fn add_member<H: HttpTransport, C: Clock>(
         },
     )
     .await
+}
+
+async fn remove_member<H: HttpTransport, C: Clock>(
+    State(admin): State<Arc<LegacyAdmin<H, C>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    admin.secret.authorize(&headers)?;
+    let SubjectInput { subject } = decode(&body)?;
+    tracing::info!(route = REMOVE_MEMBER_ROUTE, %subject, "removing a member");
+    commit_members(
+        &admin.state,
+        Authorized::by_operator(MembersChange::Remove(Removal { subject }))?,
+        admin.state.now(),
+    )
+    .await
+}
+
+async fn ban_user<H: HttpTransport, C: Clock>(
+    State(admin): State<Arc<LegacyAdmin<H, C>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    admin.secret.authorize(&headers)?;
+    let SubjectInput { subject } = decode(&body)?;
+    tracing::info!(route = BAN_USER_ROUTE, %subject, "banning an account");
+    ban_account(&admin.state, subject, admin.state.service_owner.clone()).await
+}
+
+async fn unban_user<H: HttpTransport, C: Clock>(
+    State(admin): State<Arc<LegacyAdmin<H, C>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    admin.secret.authorize(&headers)?;
+    let SubjectInput { subject } = decode(&body)?;
+    tracing::info!(route = UNBAN_USER_ROUTE, %subject, "unbanning an account");
+    unban_account(&admin.state, subject).await
 }
 
 fn rfc3339(at: knot_types::UnixSeconds) -> Result<String, XrpcError> {
