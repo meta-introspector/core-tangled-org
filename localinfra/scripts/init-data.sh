@@ -73,7 +73,7 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
 # knot2
 (
   # idempotent: the knot no-ops a subject that is already a member or an admin
-  for did in "$BOB_DID" "$CHARLIE_DID" "$DAVID_DID"; do
+  for did in "$BOB_DID"; do
     token=$(service_token "$OWNER_JWT" sh.tangled.knot.addMember "$KNOT_DID")
     curl -fsS -o /dev/null -X POST \
       -H "Content-Type: application/json" \
@@ -81,38 +81,8 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
       -d "$(jq -nc --arg subject "$did" '{subject:$subject}')" \
       "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
     printf '[knot2] member %s\n' "$did" >&2
-
-    # addMember only *offers* membership. until the subject accepts, the knot still
-    # answers 403 "only knot admin or member may create repositories" for them. the
-    # acceptance record is rkey'd by the knot did and has to be published in the
-    # invitee's own repo before acceptMembership will look at it.
-    acceptance=at://$did/sh.tangled.knot.memberAcceptance/$KNOT_DID
-    put_record "$acceptance" \
-      "$(jq -nc --arg createdAt "$CREATED_AT" '{createdAt:$createdAt}')" >/dev/null
-    token=$(service_token "$(login "$did")" sh.tangled.knot.acceptMembership "$KNOT_DID")
-    curl -fsS -o /dev/null -X POST \
-      -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $token" \
-      -d "$(jq -nc --arg acceptance "$acceptance" '{acceptance:$acceptance}')" \
-      "${KNOT_URL}/xrpc/sh.tangled.knot.acceptMembership"
-    printf '[knot2] accepted %s\n' "$did" >&2
   done
 )
-
-# addMember only invites -- bob creates a repo below, which needs the knot to
-# see a completed membership: publish the acceptance record on his own repo,
-# then call acceptMembership so the knot picks it up.
-BOB_ACCEPTANCE=at://$BOB_DID/sh.tangled.knot.memberAcceptance/$KNOT_DID
-put_record "$BOB_ACCEPTANCE" "$(jq -nc --arg createdAt "$CREATED_AT" \
-  '{createdAt:$createdAt}')" >/dev/null
-
-accept_token=$(service_token "$BOB_JWT" sh.tangled.knot.acceptMembership "$KNOT_DID")
-curl -fsS -o /dev/null \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $accept_token" \
-  -d "$(jq -nc --arg acceptance "$BOB_ACCEPTANCE" '{acceptance:$acceptance}')" \
-  "${KNOT_URL}/xrpc/sh.tangled.knot.acceptMembership"
-printf '[knot2] bob accepted membership\n' >&2
 
 # --- repo fixtures ---
 
