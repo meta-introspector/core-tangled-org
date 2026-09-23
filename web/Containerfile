@@ -16,6 +16,9 @@ WORKDIR /app
 RUN corepack enable
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# vite.config.ts falls back to the prod oauth client when these are unset
+ARG VITE_OAUTH_CLIENT_ID
+ARG VITE_OAUTH_REDIRECT_URI
 RUN corepack pnpm run build
 
 FROM node:24-slim
