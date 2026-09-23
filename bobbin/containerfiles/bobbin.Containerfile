@@ -1,8 +1,14 @@
-FROM rust:1.96-slim-trixie AS builder
+FROM rust:1.96-slim-trixie AS chef
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates pkg-config perl make cmake clang mold \
+      ca-certificates pkg-config perl make cmake clang mold git \
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=mold"
+# cargo's own git fetch waits forever on a stalled knot; the cli gives up after
+# 30s under 1KiB/s and cargo retries it
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_NET_RETRY=5 \
+    GIT_HTTP_LOW_SPEED_LIMIT=1024 \
+    GIT_HTTP_LOW_SPEED_TIME=30
 RUN rustup toolchain install 1.96.0 \
       --profile minimal \
       --component rustfmt \
@@ -11,8 +17,10 @@ RUN rustup toolchain install 1.96.0 \
       --no-self-update
 ENV CC=clang
 ENV CXX=clang++
-ARG BOBBIN_PROFILE=release
+RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src
+
+FROM chef AS source
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY lexicons ./lexicons
 COPY crates ./crates
@@ -27,6 +35,18 @@ RUN sed -i \
       -e '/^gitmirror-[a-z0-9-]* = { path = "gitmirror\/crates\//d' \
       -e '/^gix-pack = { path = "knot2\/third_party\/gix-pack" }/d' \
       Cargo.toml
+
+# the recipe only changes with manifests and the lockfile, so a source-only
+# change reuses the cooked dependency layer
+FROM source AS planner
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
+ARG BOBBIN_PROFILE=release
+COPY --from=planner /src/recipe.json recipe.json
+COPY rust-toolchain.toml ./
+RUN cargo chef cook --profile ${BOBBIN_PROFILE} --recipe-path recipe.json --bin bobbin --package bobbin
+COPY --from=source /src .
 RUN cargo build --profile ${BOBBIN_PROFILE} --bin bobbin --package bobbin
 RUN if [ "${BOBBIN_PROFILE}" = "release" ]; then strip target/${BOBBIN_PROFILE}/bobbin; fi
 
