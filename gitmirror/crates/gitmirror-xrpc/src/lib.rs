@@ -32,6 +32,7 @@ pub struct AppState {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
     pub(crate) redis: Option<deadpool_redis::Pool>,
+    pub(crate) max_blob_bytes: u64,
 }
 
 impl AppState {
@@ -43,6 +44,7 @@ impl AppState {
         knot_policy: KnotPolicy,
         clock: Arc<dyn Clock>,
         redis: Option<deadpool_redis::Pool>,
+        max_blob_bytes: u64,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
         Self {
@@ -53,6 +55,7 @@ impl AppState {
             clock,
             stats: Arc::default(),
             redis,
+            max_blob_bytes,
         }
     }
 }

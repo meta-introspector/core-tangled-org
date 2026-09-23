@@ -284,7 +284,7 @@ fn caused_by<T: std::error::Error + 'static>(
             .is_some_and(|source| caused_by(source, predicate))
 }
 
-fn allocation_limited(error: &(dyn std::error::Error + 'static)) -> bool {
+pub(crate) fn allocation_limited(error: &(dyn std::error::Error + 'static)) -> bool {
     caused_by::<gix::odb::loose::find::Error>(error, |error| {
         matches!(error, gix::odb::loose::find::Error::OutOfMemory { .. })
     }) || caused_by::<gix::odb::pack::data::decode::Error>(error, |error| {

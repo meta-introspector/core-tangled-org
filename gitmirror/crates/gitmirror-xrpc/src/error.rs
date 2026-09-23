@@ -22,6 +22,7 @@ pub(crate) enum XrpcError {
     CompareError(String),
     FileNotFound { path: String },
     BlameTooLarge,
+    BlobTooLarge { limit: u64 },
     BlameTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
@@ -86,6 +87,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::NOT_FOUND,
                 "FileNotFound",
                 format!("file not found: {path}"),
+            ),
+            Self::BlobTooLarge { limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "BlobTooLarge",
+                format!("file is too large to serve, limit is {limit} bytes"),
             ),
             Self::BlameTooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,

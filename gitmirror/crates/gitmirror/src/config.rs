@@ -76,6 +76,11 @@ fn parse_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
 pub struct RepoConfig {
     #[config(env = "GITMIRROR_SCAN_PATH")]
     pub scan_path: PathBuf,
+
+    /// Largest blob getBlob will serve. gix cannot stream objects, so this bounds how much
+    /// a single request reads into memory.
+    #[config(env = "GITMIRROR_MAX_BLOB_BYTES", default = 26_214_400)]
+    pub max_blob_bytes: u64,
 }
 
 #[derive(Debug, Config)]

@@ -15,7 +15,7 @@ use lexicons::sh_tangled::git::temp;
 use sha2::{Digest as _, Sha256};
 use tracing::warn;
 
-use crate::routes::git::GixSignature;
+use crate::routes::git::{GixSignature, allocation_limited};
 use crate::{AppState, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
@@ -38,6 +38,17 @@ fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] 
 
 fn open(state: &AppState, repo: &Did) -> Result<gix::Repository, XrpcError> {
     state.layout.open(repo).map_err(|e| XrpcError::RepoNotFound {
+        detail: e.to_string(),
+    })
+}
+
+fn open_capped(state: &AppState, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
+    gix::open_opts(
+        state.layout.repo_path(repo),
+        gix::open::Options::default()
+            .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
+    )
+    .map_err(|e| XrpcError::RepoNotFound {
         detail: e.to_string(),
     })
 }
@@ -461,7 +472,8 @@ pub(crate) async fn get_blob(
     ExtractXrpc(args): ExtractXrpc<get_blob::GetBlobRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let limit = state.max_blob_bytes;
+    let repo = open_capped(&state, &args.repo, limit)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
     let path = args.path.to_string();
@@ -485,9 +497,20 @@ pub(crate) async fn get_blob(
             .ok_or_else(|| XrpcError::FileNotFound {
                 path: lookup.clone(),
             })?;
-        repo.find_object(entry.object_id())
+
+        let oid = entry.object_id();
+        if blob_size(&repo, oid)? > limit {
+            return Err(XrpcError::BlobTooLarge { limit });
+        }
+        repo.find_object(oid)
             .map(|object| object.data.clone())
-            .map_err(|e| XrpcError::Internal(e.to_string()))
+            .map_err(|error| {
+                if allocation_limited(&error) {
+                    XrpcError::BlobTooLarge { limit }
+                } else {
+                    XrpcError::Internal(error.to_string())
+                }
+            })
     })
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))??;
