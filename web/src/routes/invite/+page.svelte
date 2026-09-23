@@ -58,9 +58,9 @@
 
 <Meta noindex title="Join a knot" />
 
-<div class="my-16 flex w-full items-center justify-center">
+<div class="my-5xl flex w-full items-center justify-center">
 	<Card
-		class="flex max-w-md flex-col items-center gap-4 rounded-sm border border-border-default p-8"
+		class="flex max-w-compact flex-col items-center gap-md rounded-sm border border-border-default p-2xl"
 	>
 		{#if !usable}
 			<TriangleAlert class="size-8 text-foreground-danger" aria-hidden="true" />

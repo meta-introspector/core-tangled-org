@@ -70,11 +70,11 @@
 	{/snippet}
 </SettingsHeader>
 
-<div class="flex w-full flex-col gap-10">
+<div class="flex w-full flex-col gap-3xl">
 	<ErrorAlert label={error ?? save.error} />
 
 	<SettingsSection>
-		<div class="flex w-full flex-col items-center gap-2 pb-4">
+		<div class="flex w-full flex-col items-center gap-xs pb-md">
 			<Avatar {did} {handle} size="full" class="size-39.5" />
 			<Button icon={Pencil} href={resolve(avatarHref as "/")}>Change avatar</Button>
 		</div>
@@ -108,7 +108,7 @@
 			<Toggle bind:checked={form.bluesky} aria-label="Link to Bluesky account" />
 		</SettingsRow>
 		<SettingsRow title="Social links" align="start" stack>
-			<div class="flex w-full flex-col gap-2 sm:w-80">
+			<div class="flex w-full flex-col gap-xs sm:w-80">
 				{#each form.links.keys() as i (i)}
 					<Input
 						bind:value={form.links[i]}

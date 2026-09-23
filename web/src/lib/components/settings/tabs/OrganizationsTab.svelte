@@ -83,7 +83,7 @@
 	description="Organizations gather repositories and people under a shared handle. You can belong to as many as you like."
 />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet start()}
 			<Input

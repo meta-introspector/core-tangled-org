@@ -361,7 +361,9 @@
 		{/if}
 
 		<form onsubmit={save.run} class="flex flex-col pl-sm">
-			<section class="relative flex flex-col gap-sm border-l border-border-default pb-3xl pl-xl">
+			<section
+				class="relative flex flex-col gap-sm border-l border-border-default pb-3xl pl-xl"
+			>
 				<StepMarker class="absolute top-0 -left-3">1</StepMarker>
 				<h3 class="my-none typography-paragraph-large font-medium text-foreground-default">
 					Source
@@ -385,7 +387,7 @@
 					</div>
 
 					{#if view.source === "patch"}
-						<Field label="Merge into" class="max-w-xs">
+						<Field label="Merge into" class="max-w-80">
 							{#snippet children({ id })}
 								<Select
 									{id}

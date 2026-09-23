@@ -19,7 +19,7 @@
 </Story>
 
 <Story name="Sequence" asChild>
-	<form class="max-w-lg">
+	<form class="max-w-narrow">
 		<FormStep step={1} title="Details" description="Basic repository information.">
 			<Input placeholder="repository-name" />
 		</FormStep>

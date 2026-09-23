@@ -3,10 +3,11 @@
 
 	export const finishTile = tv({
 		slots: {
-			root: "flex flex-col gap-2 rounded-sm border border-border-default p-4",
-			heading: "flex items-center gap-2 typography-paragraph-regular text-foreground-default",
+			root: "flex flex-col gap-xs rounded-sm border border-border-default p-md",
+			heading:
+				"flex items-center gap-xs typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",
-			action: "ml-auto flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
+			action: "ml-auto flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
 		}
 	});
 
@@ -72,10 +73,10 @@
 	</span>
 {/snippet}
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-xl">
 	<StepHeader title="You are good to go!" subtitle="Here are a few things to do next:" />
 
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+	<div class="grid grid-cols-1 gap-sm sm:grid-cols-3">
 		<div class={slot.root()} in:fly={tileTransition(0)}>
 			{@render heading(BookPlus, "Create a repository")}
 			<p class={slot.body()}>Start something new under this organization.</p>

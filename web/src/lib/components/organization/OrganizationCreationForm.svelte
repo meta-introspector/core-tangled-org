@@ -101,7 +101,7 @@
 		<Tooltip content={SUFFIX_EXPLANATION} class="shrink-0">
 			<button
 				type="button"
-				class="flex items-center border-l border-border-default px-2 text-foreground-muted"
+				class="flex items-center border-l border-border-default px-xs text-foreground-muted"
 			>
 				<span class="truncate">{ORG_HANDLE_SUFFIX}</span>
 			</button>
@@ -127,17 +127,17 @@
 {#snippet feedback()}
 	{#if created}
 		<div
-			class="rounded-sm border border-border-default bg-background-warning-subtle px-3 py-2 typography-paragraph-small text-foreground-warning-strong"
+			class="rounded-sm border border-border-default bg-background-warning-subtle px-sm py-xs typography-paragraph-small text-foreground-warning-strong"
 			role="status"
 		>
-			<div class="flex items-start gap-2">
+			<div class="flex items-start gap-xs">
 				<TriangleAlert
-					class="mt-0.5 size-4 shrink-0 text-foreground-warning"
+					class="mt-3xs size-4 shrink-0 text-foreground-warning"
 					aria-hidden="true"
 				/>
 				<div class="min-w-0">
 					<p>Organization {created.handle} was created, but some setup did not finish:</p>
-					<ul class="mt-1 list-disc pl-5">
+					<ul class="mt-2xs list-disc pl-lg">
 						{#each created.warnings as warning, index (index)}
 							<li>{warning}</li>
 						{/each}
@@ -177,7 +177,7 @@
 	}}
 >
 	{#if layout === "row"}
-		<div class="flex w-full flex-col gap-4">
+		<div class="flex w-full flex-col gap-md">
 			<SettingsList padding="small">
 				<FormRow label="Organization name" for="organization-handle">
 					{@render field()}
@@ -202,7 +202,7 @@
 			</FormActions>
 		</div>
 	{:else}
-		<div class="flex w-full flex-col gap-2">
+		<div class="flex w-full flex-col gap-xs">
 			<Field
 				label="Organization name"
 				subtitle="Pick a name for your organization."
@@ -216,16 +216,16 @@
 				<Field
 					label="Owner"
 					subtitle="The account that will own this organization."
-					class="mt-2"
+					class="mt-xs"
 				>
 					{#snippet children()}
 						{@render owner()}
 					{/snippet}
 				</Field>
 			{/if}
-			<div class="mt-4 flex flex-col gap-4">
+			<div class="mt-md flex flex-col gap-md">
 				{@render feedback()}
-				<div class="flex justify-end gap-3">
+				<div class="flex justify-end gap-sm">
 					{#if created}
 						<Button type="button" onclick={proceed} disabled={action.loading}>
 							Continue to organization

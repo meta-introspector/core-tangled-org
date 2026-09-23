@@ -13,7 +13,7 @@
 
 <Story name="Default">
 	{#snippet template()}
-		<div class="mx-auto w-full max-w-2xl">
+		<div class="mx-auto w-full max-w-medium">
 			<Card><OrganizationMembersStep /></Card>
 		</div>
 	{/snippet}

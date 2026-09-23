@@ -29,7 +29,7 @@
 		</div>
 	</summary>
 	<div class={slot.root()}>
-		<div class={slot.body({ class: "pt-4" })}>
+		<div class={slot.body({ class: "pt-md" })}>
 			{@render children()}
 		</div>
 	</div>

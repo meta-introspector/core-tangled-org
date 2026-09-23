@@ -3,11 +3,11 @@
 
 	export const formStep = tv({
 		slots: {
-			root: "relative flex gap-4 pl-6",
+			root: "relative flex gap-md pl-xl",
 			marker: "absolute -left-3",
 			body: "flex-1",
 			title: "typography-paragraph-large font-medium text-foreground-default",
-			description: "mb-4 typography-paragraph-small text-foreground-muted"
+			description: "mb-md typography-paragraph-small text-foreground-muted"
 		},
 		variants: {
 			connected: {
@@ -15,7 +15,7 @@
 				false: { root: "" }
 			},
 			spacing: {
-				regular: { root: "pb-10" },
+				regular: { root: "pb-3xl" },
 				none: { root: "" }
 			},
 			markerAlign: {

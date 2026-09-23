@@ -12,12 +12,12 @@
 </script>
 
 {#snippet page(children: import("svelte").Snippet)}
-	<div class="mx-auto w-full max-w-2xl">
-		<div class="px-6 py-2">
+	<div class="mx-auto w-full max-w-medium">
+		<div class="px-xl py-xs">
 			<h1 class="typography-heading-4 font-bold text-foreground-default">
 				Create an organization
 			</h1>
-			<p class="mb-1 typography-paragraph-small text-foreground-subtle">
+			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
 				Organizations gather repositories and people under a shared handle.
 			</p>
 		</div>
@@ -28,7 +28,7 @@
 <Story name="Stacked">
 	{#snippet template(args)}
 		{#snippet form()}
-			<OrganizationCreationForm {...args} class="p-6" />
+			<OrganizationCreationForm {...args} class="p-xl" />
 		{/snippet}
 		{@render page(form)}
 	{/snippet}
@@ -37,7 +37,7 @@
 <Story name="One account" parameters={{ auth: { accounts: 1 } }}>
 	{#snippet template(args)}
 		{#snippet form()}
-			<OrganizationCreationForm {...args} class="p-6" />
+			<OrganizationCreationForm {...args} class="p-xl" />
 		{/snippet}
 		{@render page(form)}
 	{/snippet}
@@ -45,7 +45,7 @@
 
 <Story name="Row" args={{ layout: "row", cancelHref: "/settings/organizations" }}>
 	{#snippet template(args)}
-		<div class="mx-auto w-full max-w-2xl p-4">
+		<div class="mx-auto w-full max-w-medium p-md">
 			<OrganizationCreationForm {...args} />
 		</div>
 	{/snippet}

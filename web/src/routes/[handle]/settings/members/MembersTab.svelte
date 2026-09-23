@@ -95,7 +95,7 @@
 
 <SettingsHeader title="Members" description="People who can act on behalf of this organization." />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet start()}
 			<Input
@@ -127,7 +127,7 @@
 			{#each filtered as member (member.did)}
 				<SettingsRow>
 					{#snippet label()}
-						<span class="flex min-w-0 flex-col gap-1">
+						<span class="flex min-w-0 flex-col gap-2xs">
 							<User handle={nameOf(member)} did={member.did} size="regular" link />
 							<span class="typography-paragraph-regular text-foreground-muted">
 								{member.role === "owner" ? "Owner" : "Member"}

@@ -55,7 +55,7 @@
 {#if controls.loading}
 	<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 {:else if controls.error}
-	<div class={profile?.isOrganization ? "p-6" : ""}>
+	<div class={profile?.isOrganization ? "p-xl" : ""}>
 		<Error size="large" label={controls.error} />
 	</div>
 {:else if controls.data}
@@ -82,7 +82,7 @@
 		{/if}
 	</SettingsPanel>
 {:else}
-	<div class={profile?.isOrganization ? "p-6" : ""}>
+	<div class={profile?.isOrganization ? "p-xl" : ""}>
 		<Error size="large" label="You don't have the permissions to view this page" />
 	</div>
 {/if}

@@ -227,7 +227,9 @@
 							: "flex-1 md:rounded-l-none md:rounded-r"}
 					/>
 				</div>
-				{#if ownersLoading}<p class="mt-2xs typography-paragraph-small text-foreground-muted">
+				{#if ownersLoading}<p
+						class="mt-2xs typography-paragraph-small text-foreground-muted"
+					>
 						Loading organizations…
 					</p>{/if}
 				<ErrorAlert label={ownersError ?? undefined} class="mt-xs" />
@@ -251,7 +253,7 @@
 					maxlength={140}
 					bind:value={description}
 				/>
-				<p class="mt-1 typography-paragraph-small text-foreground-muted">
+				<p class="mt-2xs typography-paragraph-small text-foreground-muted">
 					{[...description].length}/140 characters
 				</p>
 			</div>
@@ -259,17 +261,17 @@
 	</FormStep>
 
 	<FormStep step={2} title="Configuration" description="Repository settings and hosting.">
-		<div class="space-y-4">
+		<div class="space-y-md">
 			{#if showDefaultBranch}
 				<div>
 					<label
 						for="default_branch"
-						class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+						class="mb-2xs block typography-paragraph-small font-bold text-foreground-default"
 					>
 						Default branch
 					</label>
 					<Input id="default_branch" name="branch" bind:value={defaultBranch} required />
-					<p class="mt-1 typography-paragraph-small text-foreground-muted">
+					<p class="mt-2xs typography-paragraph-small text-foreground-muted">
 						The primary branch where development happens. Common choices are "main" or
 						"master".
 					</p>
@@ -308,10 +310,10 @@
 	</FormStep>
 
 	<FormStepDisclosure title="Advanced">
-		<div class="mb-1 typography-paragraph-small font-bold text-foreground-default">
+		<div class="mb-2xs typography-paragraph-small font-bold text-foreground-default">
 			Select a spindle
 		</div>
-		<div class="space-y-2">
+		<div class="space-y-xs">
 			<div>
 				<Radio value="" bind:group={selectedSpindle} name="spindle">No spindle</Radio>
 			</div>
@@ -327,7 +329,7 @@
 				{/each}
 			{/await}
 		</div>
-		<p class="mt-2 typography-paragraph-small text-foreground-muted">
+		<p class="mt-xs typography-paragraph-small text-foreground-muted">
 			A spindle runs your CI workflows. You can also
 			<a href={resolve("/settings/spindles")} class="underline">register your own spindle</a>.
 		</p>
