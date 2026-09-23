@@ -248,13 +248,15 @@
 					{/if}
 				{/if}
 			{/snippet}
+			{#snippet labels()}
+				<LabelPanel
+					labels={mockLabels}
+					allLabels={allMockLabels}
+					canEdit
+					onLabelsChange={(names) => (mockLabelNames = names)}
+				/>
+			{/snippet}
 		</Ticket>
-		<LabelPanel
-			labels={mockLabels}
-			allLabels={allMockLabels}
-			canEdit
-			onLabelsChange={(names) => (mockLabelNames = names)}
-		/>
 	</Card>
 
 	<CommentSection

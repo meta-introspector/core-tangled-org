@@ -50,6 +50,7 @@
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
 		extraInfo?: Snippet;
+		labels?: Snippet;
 	}
 
 	let {
@@ -65,7 +66,8 @@
 		onedit,
 		ondelete,
 		extraActions,
-		extraInfo
+		extraInfo,
+		labels
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -89,83 +91,64 @@
 	};
 </script>
 
-{#if editing && onedit}
-	<TicketForm
-		{markup}
-		mode="edit"
-		title={ticket.title}
-		body={ticket.body}
-		targetBranch={ticket.targetBranch}
-		{assignee}
-		{assigneeOptions}
-		{canEditAssignee}
-		onsubmit={async ({ assignee: picked, ...input }) => {
-			await onedit(input);
-			if (picked?.did && picked.did !== assignee?.did) onAssigneeChange?.(picked);
-			editing = false;
-		}}
-		oncancel={() => (editing = false)}
-	/>
-{:else}
-	<div class="flex flex-col gap-xl">
-		<header class="flex flex-col gap-sm">
-			<div class="flex flex-wrap items-center gap-xs">
-				<h1 class="flex-1 typography-paragraph-large">
-					<span class="font-medium">{ticket.title}</span>
-					<span class="typography-monospace-large text-foreground-muted"
-						>#{ticket.rkey}</span
-					>
-				</h1>
-				<div class="ml-auto flex items-center gap-xs self-start">
-					{#if extraActions}
-						<div class="flex items-center gap-xs">
-							{@render extraActions()}
-						</div>
-					{/if}
-					<MoreMenu
-						label={isPull
-							? "More actions for this pull request"
-							: "More actions for this issue"}
-					>
-						{#if isAuthor && onedit}
-							<DropdownItem
-								icon={Pencil}
-								aria-label="Edit"
-								onclick={() => (editing = true)}
-							>
-								Edit
-							</DropdownItem>
-						{/if}
-						{#if isAuthor && ondelete}
-							<DropdownItem
-								icon={Trash2}
-								danger={true}
-								aria-label="Delete"
-								disabled={remove.loading}
-								onclick={() => (deleteConfirmOpen = true)}
-							>
-								Delete
-							</DropdownItem>
-						{/if}
-						{#if isAuthor && (onedit || ondelete)}
-							<Separator />
-						{/if}
+<div class="flex flex-col gap-xl">
+	<header class="flex flex-col gap-sm">
+		<div class="flex flex-wrap items-center gap-xs">
+			<h1 class="flex-1 typography-paragraph-large">
+				<span class="font-medium">{editing ? "Editing" : ticket.title}</span>
+				<span class="typography-monospace-large text-foreground-muted">#{ticket.rkey}</span>
+			</h1>
+			<div class="ml-auto flex items-center gap-xs self-start">
+				{#if extraActions}
+					<div class="flex items-center gap-xs">
+						{@render extraActions()}
+					</div>
+				{/if}
+				<MoreMenu
+					label={isPull
+						? "More actions for this pull request"
+						: "More actions for this issue"}
+				>
+					{#if isAuthor && onedit && !editing}
 						<DropdownItem
-							icon={Globe}
-							onclick={() => navigator.clipboard.writeText(ticket.uri)}
+							icon={Pencil}
+							aria-label="Edit"
+							onclick={() => (editing = true)}
 						>
-							Copy AT URI
+							Edit
 						</DropdownItem>
-						<ReportItems
-							subjectUri={ticket.uri}
-							subjectCid={ticket.cid}
-							subjectNoun={isPull ? "pull request" : "issue"}
-							authorDid={ticket.author.did}
-							authorHandle={ticket.author.handle ?? ticket.author.did}
-						/>
-					</MoreMenu>
-				</div>
+					{/if}
+					{#if isAuthor && ondelete}
+						<DropdownItem
+							icon={Trash2}
+							danger={true}
+							aria-label="Delete"
+							disabled={remove.loading}
+							onclick={() => (deleteConfirmOpen = true)}
+						>
+							Delete
+						</DropdownItem>
+					{/if}
+					{#if isAuthor && (onedit || ondelete)}
+						<Separator />
+					{/if}
+					<DropdownItem
+						icon={Globe}
+						onclick={() => navigator.clipboard.writeText(ticket.uri)}
+					>
+						Copy AT URI
+					</DropdownItem>
+					<ReportItems
+						subjectUri={ticket.uri}
+						subjectCid={ticket.cid}
+						subjectNoun={isPull ? "pull request" : "issue"}
+						authorDid={ticket.author.did}
+						authorHandle={ticket.author.handle ?? ticket.author.did}
+					/>
+				</MoreMenu>
 			</div>
+		</div>
+		{#if !editing}
 			<TicketInfoBar
 				{isPull}
 				state={ticket.state}
@@ -178,21 +161,39 @@
 				openedBy
 				{extraInfo}
 			/>
-		</header>
-		{#if ticket.body}
-			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 		{/if}
-		{#if showActionRow}
-			<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
-		{/if}
-		<ErrorAlert label={remove.error} />
-	</div>
-	<ConfirmModal
-		bind:open={deleteConfirmOpen}
-		title={isPull ? "Delete this pull request?" : "Delete this issue?"}
-		description="This cannot be undone."
-		confirmLabel="Delete"
-		loading={remove.loading}
-		onconfirm={confirmRemove}
-	/>
-{/if}
+	</header>
+	{#if editing && onedit}
+		<TicketForm
+			{markup}
+			mode="edit"
+			title={ticket.title}
+			body={ticket.body}
+			targetBranch={ticket.targetBranch}
+			{assignee}
+			{assigneeOptions}
+			{canEditAssignee}
+			onsubmit={async ({ assignee: picked, ...input }) => {
+				await onedit(input);
+				if (picked?.did && picked.did !== assignee?.did) onAssigneeChange?.(picked);
+				editing = false;
+			}}
+			oncancel={() => (editing = false)}
+		/>
+	{:else if ticket.body}
+		<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
+	{/if}
+	{@render labels?.()}
+	{#if !editing && showActionRow}
+		<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
+	{/if}
+	<ErrorAlert label={remove.error} />
+</div>
+<ConfirmModal
+	bind:open={deleteConfirmOpen}
+	title={isPull ? "Delete this pull request?" : "Delete this issue?"}
+	description="This cannot be undone."
+	confirmLabel="Delete"
+	loading={remove.loading}
+	onconfirm={confirmRemove}
+/>
