@@ -7,12 +7,13 @@ import {
 	sortBranchesByRecency,
 	sourceBranchChoices
 } from "$lib/api/pullCompose";
-import type { BranchEntry } from "$lib/api/repo";
+import type { BranchSummary } from "$lib/api/repo";
 
-const branch = (name: string, when?: string, isDefault = false): BranchEntry => ({
-	reference: { name, hash: `hash-${name}` },
-	commit: when ? { Committer: { Name: "n", Email: "e", When: when } } : undefined,
-	is_default: isDefault
+const branch = (name: string, when?: string, isDefault = false): BranchSummary => ({
+	name,
+	hash: `hash-${name}`,
+	when,
+	isDefault
 });
 
 // main is the default; feat is the newest of the rest
@@ -22,7 +23,7 @@ const branches = [
 	branch("feat", "2024-03-01T00:00:00Z")
 ];
 
-const names = (list: BranchEntry[]) => list.map((entry) => entry.reference.name);
+const names = (list: BranchSummary[]) => list.map((entry) => entry.name);
 
 describe("sortBranchesByRecency", () => {
 	it("puts the newest commit first", () => {

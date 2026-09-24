@@ -11,7 +11,7 @@
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { gitTarget } from "$lib/api/gitclient";
-	import { formatPatchUrl, getBranch, getMergeBase } from "$lib/api/knotmirror";
+	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { keepCommit, putPull } from "$lib/api/pull";
 	import { pingIndexNow } from "$lib/api/indexnow";
@@ -39,7 +39,7 @@
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import type { PullRecord } from "$lib/api/records";
-	import type { BranchEntry } from "$lib/api/repo";
+	import type { BranchSummary } from "$lib/api/repo";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
@@ -142,7 +142,7 @@
 		});
 	};
 
-	const defaultHint = (branch: BranchEntry) => (branch.is_default ? "default" : undefined);
+	const defaultHint = (branch: BranchSummary) => (branch.isDefault ? "default" : undefined);
 
 	const targetOptions = $derived(
 		view.branches.map((branch): SelectOption => {
@@ -161,10 +161,9 @@
 
 	const branchOptions = $derived(
 		view.sourceBranches.map((branch, index): SelectOption => {
-			const isTarget =
-				Boolean(view.targetBranch) && branch.reference.name === view.targetBranch;
+			const isTarget = Boolean(view.targetBranch) && branch.name === view.targetBranch;
 			return {
-				value: branch.reference.name,
+				value: branch.name,
 				// the list is recency sorted, so the head of it is the newest branch
 				hint: isTarget ? "target" : index === 0 ? "new" : defaultHint(branch),
 				disabled: isTarget
@@ -174,7 +173,7 @@
 
 	const forkBranchOptions = $derived(
 		view.forkBranches.map((branch, index): SelectOption => ({
-			value: branch.reference.name,
+			value: branch.name,
 			hint: index === 0 ? "new" : defaultHint(branch)
 		}))
 	);
@@ -251,13 +250,13 @@
 				base: view.targetBranch,
 				head: view.sourceBranch
 			}),
-			getBranch(bobbin, { repo: view.sourceRepoDid, name: view.sourceBranch })
+			getRef(bobbin, { repo: view.sourceRepoDid, ref: `refs/heads/${view.sourceBranch}` })
 		]);
 
 		// pin before the record lands, so gc can't drop the head in between
 		await keepCommit(agent, view.sourceKnot, {
 			repo: view.sourceRepoDid,
-			oid: head.hash,
+			oid: head.oid,
 			record: uri
 		});
 
@@ -272,7 +271,7 @@
 				branch: view.sourceBranch
 			} as PullRecord["source"],
 			rounds: [],
-			versions: [{ base: mergeBase.commit, head: head.hash, createdAt }],
+			versions: [{ base: mergeBase.commit, head: head.oid, createdAt }],
 			createdAt: createdAt as PullRecord["createdAt"]
 		};
 		const saved = await putPull(agent, rkey, record);

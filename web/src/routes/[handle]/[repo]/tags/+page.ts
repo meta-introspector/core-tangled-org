@@ -15,10 +15,10 @@ export const load: PageLoad = async (event) => {
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
 		return tags(git, REF_LIMIT, cursor);
 	});
-	const list = results.then((res) => (res.tags ?? []).map(toTagSummary));
+	const list = results.then((res) => res.tags.map(toTagSummary));
 	const pages = results.then((res) => {
-		const total = res.total ?? 0;
-		const len = res.tags?.length ?? 0;
+		const total = res.total;
+		const len = res.tags.length;
 		return total > 0
 			? pageCount(total, REF_LIMIT)
 			: discoveredPageCount(page, len === REF_LIMIT);

@@ -6,7 +6,6 @@
 
 	const annotated: TagSummary = {
 		name: "v1.2.0",
-		hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		commitHash: "0123456789abcdef0123456789abcdef01234567",
 		when: "2026-07-28T09:00:00Z",
 		taggerName: "dawn",
@@ -15,7 +14,6 @@
 
 	const lightweight: TagSummary = {
 		name: "nightly",
-		hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		commitHash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	};
 

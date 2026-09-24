@@ -13,10 +13,9 @@ import {
 } from "$lib/api/gitclient";
 import { orNull, parallel, stream } from "$lib/api/load";
 import {
-	sortBranches,
+	branchSummaries,
 	sortTreeEntries,
 	tagsByCommitHash,
-	toBranchSummary,
 	toCommitSummary,
 	toTagSummary,
 	toTreeCommitSummary,
@@ -109,12 +108,11 @@ export const toLanguageSlices = (languages: { name: string; size: number }[]): L
 };
 
 export const repoBranches = async (git: GitTarget) =>
-	sortBranches(((await gitBranches(git, REF_LIMIT)).branches ?? []).map(toBranchSummary));
+	branchSummaries(await gitBranches(git, REF_LIMIT));
 
 const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
 	branches: branches.map((branch) => branch.name),
-	tags: tags.map((tag) => tag.name),
-	capped: branches.length >= REF_LIMIT || tags.length >= REF_LIMIT
+	tags: tags.map((tag) => tag.name)
 });
 
 export const renderReadme = (
@@ -203,11 +201,11 @@ export const loadRepoIndex = (
 		const results = await parallel({
 			tree: attempt(gitTree(git, { ref: targetRef })),
 			log: attempt(gitLog(git, { ref: targetRef, limit: COMMIT_LIMIT })),
-			branches: attempt(repoBranches(git)),
+			branches: attempt(gitBranches(git, REF_LIMIT)),
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
 
-		const branches = results.branches.value ?? [];
+		const branches = results.branches.value ? branchSummaries(results.branches.value) : [];
 		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
 		const commits = await withAuthorHandles(
 			(results.log.value?.commits ?? []).map(toCommitSummary),
@@ -236,9 +234,9 @@ export const loadRepoIndex = (
 			tagsByCommit: tagsByCommitHash(commits, tags),
 			totalCommits: results.log.value?.total ?? commits.length,
 			branches: branches.slice(0, BRANCH_LIMIT),
-			totalBranches: branches.length,
+			totalBranches: results.branches.value?.total ?? branches.length,
 			tags: tags.slice(0, TAG_LIMIT),
-			totalTags: tags.length,
+			totalTags: results.tags.value?.total ?? tags.length,
 			// the switcher needs every ref, not just the visible slice
 			refs: refNames(branches, tags)
 		};

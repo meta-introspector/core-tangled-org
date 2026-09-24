@@ -72,9 +72,9 @@
 			}
 		],
 		totalBranches: 1,
-		tags: [{ name: "v1.0.0", hash: "abcdef0123456789", commitHash: "0123456789abcdef" }],
+		tags: [{ name: "v1.0.0", commitHash: "0123456789abcdef" }],
 		totalTags: 1,
-		refs: { branches: ["main"], tags: ["v1.0.0"], capped: false }
+		refs: { branches: ["main"], tags: ["v1.0.0"] }
 	};
 
 	const indexData = (
@@ -94,11 +94,6 @@
 	});
 
 	const data = indexData();
-	const cappedData = indexData({
-		totalBranches: 100,
-		totalTags: 100,
-		refs: { ...content.refs, capped: true }
-	});
 	// the tree column has to reach the bottom of the commit column, or the grid
 	// stretches it and the skeleton shows a hole under the last row
 	const skeletonFiles: IndexContent["files"] = [
@@ -156,7 +151,7 @@
 		totalBranches: skeletonBranches.length,
 		tags: skeletonTags,
 		totalTags: skeletonTags.length,
-		refs: { branches: ["main"], tags: [], capped: false }
+		refs: { branches: ["main"], tags: [] }
 	};
 	const skeletonData = indexData(skeletonContent, {
 		readmeHtml: Promise.resolve(skeletonReadme)
@@ -184,7 +179,7 @@
 			totalBranches: 0,
 			tags: [],
 			totalTags: 0,
-			refs: { branches: [], tags: [], capped: false }
+			refs: { branches: [], tags: [] }
 		},
 		{ languages: Promise.resolve([]), readmeHtml: Promise.resolve(null) }
 	);
@@ -205,7 +200,6 @@
 </script>
 
 <Story name="Populated repository" />
-<Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
 <Story name="Knot needs upgrade" args={{ data: indexData({ availability: "needs-upgrade" }) }} />
 <Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
 <Story

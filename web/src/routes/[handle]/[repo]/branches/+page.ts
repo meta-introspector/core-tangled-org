@@ -1,6 +1,6 @@
 import { branches, gitTarget } from "$lib/api/gitclient";
 import { REF_LIMIT } from "$lib/api/repoIndex";
-import { sortBranches, toBranchSummary } from "$lib/api/repo";
+import { branchSummaries } from "$lib/api/repo";
 import { settle, stream } from "$lib/api/load";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
@@ -15,10 +15,10 @@ export const load: PageLoad = async (event) => {
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
 		return branches(git, REF_LIMIT, cursor);
 	});
-	const list = results.then((res) => sortBranches((res.branches ?? []).map(toBranchSummary)));
+	const list = results.then((res) => branchSummaries(res));
 	const pages = results.then((res) => {
-		const total = res.total ?? 0;
-		const len = res.branches?.length ?? 0;
+		const total = res.total;
+		const len = res.branches.length;
 		return total > 0
 			? pageCount(total, REF_LIMIT)
 			: discoveredPageCount(page, len === REF_LIMIT);

@@ -42,21 +42,16 @@ describe("gitTarget", () => {
 });
 
 describe("resolveDefaultBranch", () => {
-	it("reads the is_default flag out of the mirror's branch list", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-			jsonResponse({
-				branches: [
-					{ reference: { name: "sv-fe", hash: "aaa" } },
-					{ reference: { name: "master", hash: "bbb" }, is_default: true }
-				]
-			})
-		);
+	it("reads defaultBranch out of the mirror's branch list", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ branches: [], total: 2, defaultBranch: "master" }));
 		const target = gitTarget(config, repo, fetchMock);
 
 		await expect(resolveDefaultBranch(target)).resolves.toBe("master");
 
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp.listBranches");
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.listBranches");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 	});
 
@@ -103,7 +98,7 @@ describe("endpoint routing", () => {
 		expect(url.searchParams.get("path")).toBe("src/lib");
 	});
 
-	it("sends branches and tags to the legacy list endpoints on the mirror", async () => {
+	it("sends branches and tags to the list endpoints on the mirror", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockImplementation(() => Promise.resolve(jsonResponse({ branches: [], tags: [] })));
@@ -112,17 +107,17 @@ describe("endpoint routing", () => {
 		await branches(target, 5);
 		await tags(target, 5);
 
-		expect(calledUrl(fetchMock).pathname).toBe("/xrpc/sh.tangled.git.temp.listBranches");
-		expect(calledUrl(fetchMock, 1).pathname).toBe("/xrpc/sh.tangled.git.temp.listTags");
+		expect(calledUrl(fetchMock).pathname).toBe("/xrpc/org.tangled.temp.git.listBranches");
+		expect(calledUrl(fetchMock, 1).pathname).toBe("/xrpc/org.tangled.temp.git.listTags");
 	});
 
-	it("routes single-tag reads to getTag on the mirror", async () => {
+	it("routes single-tag reads to getRef on the mirror", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
-			.mockImplementation(() => Promise.resolve(jsonResponse({ tag: undefined })));
+			.mockImplementation(() => Promise.resolve(jsonResponse({})));
 
 		await tag(mirrorTarget(fetchMock), "v1.0.0");
-		expect(calledUrl(fetchMock).pathname).toBe("/xrpc/sh.tangled.git.temp.getTag");
+		expect(calledUrl(fetchMock).pathname).toBe("/xrpc/org.tangled.temp.git.getRef");
 	});
 
 	it("builds the raw url against the mirror without a raw flag", () => {

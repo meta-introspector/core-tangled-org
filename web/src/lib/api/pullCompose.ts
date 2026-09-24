@@ -6,14 +6,7 @@ import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib
 import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { getMergeBase } from "$lib/api/knotmirror";
 import { listRepos } from "$lib/api/records";
-import {
-	repoNameOf,
-	sortBranches,
-	toBranchSummary,
-	type BranchEntry,
-	type BranchSummary,
-	type CommitSummary
-} from "$lib/api/repo";
+import { repoNameOf, branchSummaries, type BranchSummary, type CommitSummary } from "$lib/api/repo";
 
 export type PullSource = "patch" | "branch" | "fork";
 
@@ -24,13 +17,10 @@ export const parseSource = (raw: string | null | undefined): PullSource | null =
 	return value && SOURCES.includes(value) ? value : null;
 };
 
-const branchTime = (branch: BranchEntry): number => {
-	const when = branch.commit?.Committer?.When;
-	return when ? Date.parse(when) : NaN;
-};
+const branchTime = (branch: BranchSummary): number => (branch.when ? Date.parse(branch.when) : NaN);
 
 /** newest commit first; branches with no commit sort last, order otherwise kept */
-export const sortBranchesByRecency = (branches: readonly BranchEntry[]): BranchEntry[] =>
+export const sortBranchesByRecency = (branches: readonly BranchSummary[]): BranchSummary[] =>
 	branches
 		.map((branch, index) => ({ branch, index, time: branchTime(branch) }))
 		.sort((a, b) => {
@@ -43,27 +33,30 @@ export const sortBranchesByRecency = (branches: readonly BranchEntry[]): BranchE
 		.map((entry) => entry.branch);
 
 /** you can't open a PR from the default branch, so it never appears as a source */
-export const sourceBranchChoices = (branches: readonly BranchEntry[]): BranchEntry[] =>
-	sortBranchesByRecency(branches.filter((branch) => !branch.is_default));
+export const sourceBranchChoices = (branches: readonly BranchSummary[]): BranchSummary[] =>
+	sortBranchesByRecency(branches.filter((branch) => !branch.isDefault));
 
-const named = (branches: readonly BranchEntry[], name: string): boolean =>
-	branches.some((branch) => branch.reference.name === name);
+const named = (branches: readonly BranchSummary[], name: string): boolean =>
+	branches.some((branch) => branch.name === name);
 
-export const defaultTargetBranch = (branches: readonly BranchEntry[], current: string): string => {
+export const defaultTargetBranch = (
+	branches: readonly BranchSummary[],
+	current: string
+): string => {
 	if (current && named(branches, current)) return current;
-	return branches.find((branch) => branch.is_default)?.reference.name ?? "";
+	return branches.find((branch) => branch.isDefault)?.name ?? "";
 };
 
 export const defaultSourceBranch = (
 	source: PullSource,
 	current: string,
-	branchChoices: readonly BranchEntry[],
-	forkBranches: readonly BranchEntry[]
+	branchChoices: readonly BranchSummary[],
+	forkBranches: readonly BranchSummary[]
 ): string => {
 	if (source === "patch") return current;
 	const candidates = source === "fork" ? forkBranches : branchChoices;
 	if (current && named(candidates, current)) return current;
-	return candidates[0]?.reference.name ?? "";
+	return candidates[0]?.name ?? "";
 };
 
 export interface ComposeSelection {
@@ -83,7 +76,7 @@ export const composeQuery = (selection: ComposeSelection): string => {
 	return query.toString();
 };
 
-const BRANCH_LIMIT = 500;
+const BRANCH_LIMIT = 100;
 const COMMIT_LIMIT = 100;
 
 // one of the viewer's forks, as the fork picker needs it
@@ -102,8 +95,8 @@ export interface ComposeData {
 	// `owner/repo` of the source repo, for the browse-at-commit links
 	sourceRepoPath: string;
 	branches: BranchSummary[];
-	sourceBranches: BranchEntry[];
-	forkBranches: BranchEntry[];
+	sourceBranches: BranchSummary[];
+	forkBranches: BranchSummary[];
 	forks: ForkOption[];
 	source: PullSource;
 	sourceBranch: string;
@@ -135,8 +128,8 @@ export const loadCompose = async (args: {
 
 	const [branchList, forkList] = await Promise.all([
 		listBranches(gitTarget(config, repo, fetchFn), BRANCH_LIMIT)
-			.then((page) => page.branches ?? [])
-			.catch(() => [] as BranchEntry[]),
+			.then(branchSummaries)
+			.catch(() => [] as BranchSummary[]),
 		viewer
 			? listRepos(ctx, viewer.did, { limit: 100 })
 					.then((page) =>
@@ -164,14 +157,14 @@ export const loadCompose = async (args: {
 	const forkRepo = forkList.find((entry) => entry.repoDid === fork);
 
 	let prefillError = "";
-	let forkBranches: BranchEntry[] = [];
+	let forkBranches: BranchSummary[] = [];
 	if (source === "fork" && forkRepo) {
 		try {
 			const page = await listBranches(
 				gitTarget(config, { uri: forkRepo.uri, repoDid: forkRepo.repoDid }, fetchFn),
 				BRANCH_LIMIT
 			);
-			forkBranches = sortBranchesByRecency(page.branches ?? []);
+			forkBranches = sortBranchesByRecency(branchSummaries(page));
 		} catch (cause) {
 			prefillError = cause instanceof Error ? cause.message : String(cause);
 		}
@@ -221,7 +214,7 @@ export const loadCompose = async (args: {
 		sourceRepoPath: forkRepo
 			? `${forkRepo.owner}/${forkRepo.name}`
 			: `${repo.ownerHandle}/${repo.name}`,
-		branches: sortBranches(branchList.map(toBranchSummary)),
+		branches: branchList,
 		sourceBranches,
 		forkBranches,
 		forks: forkList,

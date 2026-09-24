@@ -54,7 +54,7 @@ export const load: PageLoad = async (event) => {
 		([commitList, tagRes, branchRes]) => {
 			const map = tagsByCommitHash(commitList, (tagRes.tags ?? []).map(toTagSummary));
 			const shown = new Set(commitList.map((commit) => commit.hash));
-			for (const branch of (branchRes.branches ?? []).map(toBranchSummary)) {
+			for (const branch of (branchRes.branches ?? []).map((b) => toBranchSummary(b))) {
 				if (shown.has(branch.hash)) (map[branch.hash] ??= []).push(branch.name);
 			}
 			return map;

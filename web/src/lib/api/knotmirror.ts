@@ -1,31 +1,26 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
-import type { RepoTagResponse } from "$lib/api/repo";
 import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
 import type * as GitDefs from "$lib/api/lexicons/types/sh/tangled/git/temp/defs";
-import type * as MirrorBranch from "$lib/api/lexicons/types/org/tangled/temp/git/getBranch";
+import type * as MirrorGetRef from "$lib/api/lexicons/types/org/tangled/temp/git/getRef";
 import type * as MirrorEntry from "$lib/api/lexicons/types/org/tangled/temp/git/getEntry";
+import type * as MirrorListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
+import type * as MirrorListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
 import type * as MirrorTree from "$lib/api/lexicons/types/org/tangled/temp/git/getTree";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
-import {
-	treeEntryKind,
-	type BranchesResponse,
-	type LogResponse,
-	type TagsResponse
-} from "$lib/api/repo";
+import { treeEntryKind, type LogResponse } from "$lib/api/repo";
 
 const TREE_NSID = "org.tangled.temp.git.getTree";
 const ENTRY_NSID = "org.tangled.temp.git.getEntry";
 const MERGE_BASE_NSID = "org.tangled.temp.git.getMergeBase";
-const GET_BRANCH_NSID = "org.tangled.temp.git.getBranch";
+const BRANCHES_NSID = "org.tangled.temp.git.listBranches";
+const TAGS_NSID = "org.tangled.temp.git.listTags";
+const GET_REF_NSID = "org.tangled.temp.git.getRef";
 
 const BLOB_NSID = "org.tangled.temp.git.getBlob";
 const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
 const LOG_NSID = "sh.tangled.git.temp.listCommits";
-const BRANCHES_NSID = "sh.tangled.git.temp.listBranches";
-const TAGS_NSID = "sh.tangled.git.temp.listTags";
 const LANGUAGES_NSID = "sh.tangled.git.temp.listLanguages";
-const GET_TAG_NSID = "sh.tangled.git.temp.getTag";
 
 const MAX_README_BYTES = 1 << 20;
 
@@ -190,19 +185,19 @@ export const branches = (
 	ctx: BobbinContext,
 	params: { repo: string; limit: number; cursor?: string },
 	init?: XrpcRequestInit
-) => jsonGet<BranchesResponse>(ctx, BRANCHES_NSID, params, init);
+) => jsonGet<MirrorListBranches.$output>(ctx, BRANCHES_NSID, params, init);
 
 export const tags = (
 	ctx: BobbinContext,
 	params: { repo: string; limit: number; cursor?: string },
 	init?: XrpcRequestInit
-) => jsonGet<TagsResponse>(ctx, TAGS_NSID, params, init);
+) => jsonGet<MirrorListTags.$output>(ctx, TAGS_NSID, params, init);
 
-export const getTag = (
+export const getRef = (
 	ctx: BobbinContext,
-	params: { repo: string; tag: string },
+	params: { repo: string; ref: string },
 	init?: XrpcRequestInit
-) => jsonGet<RepoTagResponse>(ctx, GET_TAG_NSID, params, init);
+) => jsonGet<MirrorGetRef.$output>(ctx, GET_REF_NSID, params, init);
 
 export const languages = (
 	ctx: BobbinContext,
@@ -215,9 +210,3 @@ export const getMergeBase = (
 	params: { repo: string; base: string; head: string },
 	init?: XrpcRequestInit
 ) => jsonGet<{ commit: string }>(bobbin, MERGE_BASE_NSID, params, init);
-
-export const getBranch = (
-	bobbin: BobbinContext,
-	params: { repo: string; name: string },
-	init?: XrpcRequestInit
-) => jsonGet<MirrorBranch.$output>(bobbin, GET_BRANCH_NSID, params, init);

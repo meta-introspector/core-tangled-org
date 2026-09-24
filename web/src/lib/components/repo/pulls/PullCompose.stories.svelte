@@ -17,11 +17,10 @@
 	} from "$fixtures/pull";
 
 	const branch = (name: string, isDefault = false) => ({
-		reference: { name, hash: "d34db33fd34db33fd34db33fd34db33fd34db33f" },
-		is_default: isDefault,
-		commit: {
-			Committer: { Name: "alice", Email: "alice@example.com", When: "2026-08-10T12:00:00Z" }
-		}
+		name,
+		hash: "d34db33fd34db33fd34db33fd34db33fd34db33f",
+		isDefault,
+		when: "2026-08-10T12:00:00Z"
 	});
 
 	const compose: ComposeData = {

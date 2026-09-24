@@ -12,9 +12,7 @@ import {
 	toTagSummary,
 	toTreeEntrySummary,
 	treeEntryKind,
-	type BranchEntry,
 	type LogCommit,
-	type TagEntry,
 	type TreeEntrySummary
 } from "$lib/api/repo";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
@@ -167,16 +165,15 @@ describe("importState", () => {
 });
 
 describe("toBranchSummary", () => {
-	it("reads the nested reference and the go-git commit fields", () => {
-		const branch: BranchEntry = {
-			reference: { name: "master", hash: "ff3a3678" },
-			commit: {
-				Committer: { Name: "Ada", Email: "a@b.c", When: "2026-07-02T10:00:00Z" },
-				Message: "the tip commit"
-			},
-			is_default: true
+	it("reads the tip commit and marks the default branch", () => {
+		const branch = {
+			name: "master",
+			oid: "ff3a3678",
+			message: "the tip commit",
+			author: { name: "Ada", email: "a@b.c", when: "2026-07-01T10:00:00Z" as const },
+			committer: { name: "Ada", email: "a@b.c", when: "2026-07-02T10:00:00Z" as const }
 		};
-		expect(toBranchSummary(branch)).toEqual({
+		expect(toBranchSummary(branch, "master")).toEqual({
 			name: "master",
 			hash: "ff3a3678",
 			when: "2026-07-02T10:00:00Z",
@@ -185,28 +182,35 @@ describe("toBranchSummary", () => {
 		});
 	});
 
-	it("treats a missing is_default as not default", () => {
-		expect(toBranchSummary({ reference: { name: "topic", hash: "abc" } }).isDefault).toBe(
-			false
-		);
+	it("treats a missing defaultBranch as not default", () => {
+		const branch = {
+			name: "topic",
+			oid: "abc",
+			message: "",
+			author: { name: "Ada", email: "a@b.c", when: "2026-07-02T10:00:00Z" as const },
+			committer: { name: "Ada", email: "a@b.c", when: "2026-07-02T10:00:00Z" as const }
+		};
+		expect(toBranchSummary(branch).isDefault).toBe(false);
 	});
 });
 
 describe("toTagSummary", () => {
-	// an annotated tag's own hash is the tag object, the commit is in Target
-	it("reads the inlined reference and follows an annotated tag to its commit", () => {
-		const tag: TagEntry = {
+	const author = { name: "Ada", email: "a@b.c", when: "2026-06-30T10:00:00Z" as const };
+
+	it("reads the tagger and message from the annotation", () => {
+		expect(
+			toTagSummary({
+				name: "v1.0.0",
+				oid: "4b4efe25",
+				message: "tip commit",
+				author,
+				annotation: {
+					message: "release",
+					tagger: { name: "Ada", email: "a@b.c", when: "2026-07-01T10:00:00Z" }
+				}
+			})
+		).toEqual({
 			name: "v1.0.0",
-			hash: "63fa1d4b",
-			message: "release",
-			tag: {
-				Tagger: { Name: "Ada", Email: "a@b.c", When: "2026-07-01T10:00:00Z" },
-				Target: [75, 78, 254, 37]
-			}
-		};
-		expect(toTagSummary(tag)).toEqual({
-			name: "v1.0.0",
-			hash: "63fa1d4b",
 			commitHash: "4b4efe25",
 			when: "2026-07-01T10:00:00Z",
 			message: "release",
@@ -215,7 +219,7 @@ describe("toTagSummary", () => {
 	});
 
 	it("a lightweight tag is its own commit", () => {
-		const summary = toTagSummary({ name: "v1.0.0", hash: "eebb477b" });
+		const summary = toTagSummary({ name: "v1.0.0", oid: "eebb477b", message: "", author });
 		expect(summary.commitHash).toBe("eebb477b");
 	});
 });

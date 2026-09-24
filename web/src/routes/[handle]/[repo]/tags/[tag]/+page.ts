@@ -2,6 +2,7 @@ import { error } from "@sveltejs/kit";
 import { gitTarget, tag, tags } from "$lib/api/gitclient";
 import { settle, stream } from "$lib/api/load";
 import { toTagSummary } from "$lib/api/repo";
+import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
@@ -11,12 +12,10 @@ export const load: PageLoad = async (event) => {
 	const name = event.params.tag;
 	const tagPromise = repoPromise.then(async (repo) => {
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
-		let entry = await tag(git, name)
-			.then((result) => result.tag)
-			.catch(() => undefined);
+		let entry: ListTags.TagInfo | undefined = await tag(git, name).catch(() => undefined);
 		if (!entry && name === "latest") {
 			entry = await tags(git, 1)
-				.then((results) => results.tags?.[0])
+				.then((results) => results.tags[0])
 				.catch(() => undefined);
 		}
 		if (!entry) error(404, `no tag named ${name}`);

@@ -6,7 +6,7 @@ import {
 	blobRawUrl as knotMirrorBlobRawUrl,
 	languages as knotMirrorLanguages,
 	log as knotMirrorLog,
-	getTag as knotMirrorGetTag,
+	getRef as knotMirrorGetRef,
 	tags as knotMirrorTags,
 	tree as knotMirrorTree
 } from "$lib/api/knotmirror";
@@ -43,19 +43,9 @@ export const resolveDefaultBranch = (
 	target: GitTarget,
 	init?: { signal?: AbortSignal }
 ): Promise<string | null> =>
-	(async () => {
-		for (let offset = 0; ; offset += 100) {
-			const response = await knotMirrorBranches(
-				target.ctx,
-				{ repo: target.repo, limit: 100, cursor: offset ? `${offset}` : undefined },
-				init
-			);
-			const list = response.branches ?? [];
-			const found = list.find((branch) => branch.is_default)?.reference.name;
-			if (found) return found;
-			if (list.length < 100) return null;
-		}
-	})().catch(() => null);
+	knotMirrorBranches(target.ctx, { repo: target.repo, limit: 1 }, init)
+		.then((response) => response.defaultBranch ?? null)
+		.catch(() => null);
 
 export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
 	knotMirrorTree(target.ctx, { repo: target.repo, ...params });
@@ -70,7 +60,7 @@ export const tags = (target: GitTarget, limit: number, cursor?: string) =>
 	knotMirrorTags(target.ctx, { repo: target.repo, limit, cursor });
 
 export const tag = (target: GitTarget, name: string) =>
-	knotMirrorGetTag(target.ctx, { repo: target.repo, tag: name });
+	knotMirrorGetRef(target.ctx, { repo: target.repo, ref: `refs/tags/${name}` });
 
 export const languages = (target: GitTarget, ref: string) =>
 	knotMirrorLanguages(target.ctx, { repo: target.repo, ref });

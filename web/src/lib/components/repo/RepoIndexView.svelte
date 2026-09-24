@@ -146,7 +146,6 @@
 								icon={GitBranch}
 								href={`${base}/branches`}
 								count={content.totalBranches}
-								approximate={content.refs.capped}
 							/>
 							<BranchList
 								ownerHandle={repo.ownerHandle}
@@ -164,7 +163,6 @@
 								icon={Tags}
 								href={`${base}/tags`}
 								count={content.totalTags}
-								approximate={content.refs.capped}
 							/>
 							<TagList
 								ownerHandle={repo.ownerHandle}

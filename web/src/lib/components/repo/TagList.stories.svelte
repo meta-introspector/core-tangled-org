@@ -7,14 +7,12 @@
 	const tags = [
 		{
 			name: "v1.0.0",
-			hash: "0123456789abcdef",
 			commitHash: "0123456789abcdef",
 			when: "2026-07-28T09:00:00Z",
 			message: "first stable release"
 		},
 		{
 			name: "v0.9.0",
-			hash: "abcdef0123456789",
 			commitHash: "abcdef0123456789",
 			when: "2026-07-20T09:00:00Z"
 		}
@@ -29,7 +27,6 @@
 		const annotated = index % 3 !== 2;
 		return {
 			name: `v1.${index}.0`,
-			hash,
 			commitHash: hash,
 			when: "2026-08-19T12:00:00Z",
 			...(annotated

@@ -13,6 +13,8 @@ import {
 import { httpStatusFor } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
+import type * as ListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
+import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
 // from core/types by hand. anything go-git touches keeps its go field names and
@@ -37,12 +39,6 @@ export const parseRawCommit = (spec: string): { ref: string; format: "patch" | "
 	return FULL_HASH_RE.test(ref) ? { ref, format } : null;
 };
 
-export interface GitCommit {
-	Author?: GitSignature;
-	Committer?: GitSignature;
-	Message?: string;
-}
-
 // `this` and `parent` are the hex hashes, `hash` is the byte array
 export interface LogCommit {
 	this?: string;
@@ -59,43 +55,6 @@ export interface LogResponse {
 	ref?: string;
 	total?: number;
 	page?: number;
-}
-
-export interface GitReference {
-	name: string;
-	hash: string;
-}
-
-export interface BranchEntry {
-	reference: GitReference;
-	commit?: GitCommit;
-	is_default?: boolean;
-}
-
-export interface BranchesResponse {
-	branches?: BranchEntry[];
-	total?: number;
-}
-
-export interface TagEntry {
-	name: string;
-	hash: string;
-	message?: string;
-	tag?: {
-		Tagger?: GitSignature;
-		Message?: string;
-		// the commit an annotated tag points at, bytes like every go-git hash
-		Target?: number[];
-	};
-}
-
-export interface TagsResponse {
-	tags?: TagEntry[];
-	total?: number;
-}
-
-export interface RepoTagResponse {
-	tag?: TagEntry;
 }
 
 // newer repos get tid rkeys and keep their display name in the record
@@ -320,12 +279,15 @@ export interface BranchSummary {
 	message?: string;
 }
 
-export const toBranchSummary = (branch: BranchEntry): BranchSummary => ({
-	name: branch.reference.name,
-	hash: branch.reference.hash,
-	when: branch.commit?.Committer?.When ?? branch.commit?.Author?.When,
-	isDefault: branch.is_default === true,
-	message: branch.commit?.Message
+export const toBranchSummary = (
+	branch: ListBranches.BranchInfo,
+	defaultBranch?: string
+): BranchSummary => ({
+	name: branch.name,
+	hash: branch.oid,
+	when: branch.committer.when,
+	isDefault: branch.name === defaultBranch,
+	message: branch.message
 });
 
 // canonical order for branch lists: default branch first, then newest commit first
@@ -344,10 +306,13 @@ export const sortBranches = <T extends { isDefault: boolean; when?: string }>(
 		})
 		.map(({ branch }) => branch);
 
+export const branchSummaries = (response: ListBranches.$output): BranchSummary[] =>
+	sortBranches(
+		response.branches.map((branch) => toBranchSummary(branch, response.defaultBranch))
+	);
+
 export interface TagSummary {
 	name: string;
-	hash: string;
-	// an annotated tag has its own hash, this is the commit it points at
 	commitHash: string;
 	when?: string;
 	message?: string;
@@ -355,20 +320,13 @@ export interface TagSummary {
 	taggerName?: string;
 }
 
-export const hexFromBytes = (bytes: number[]): string =>
-	bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
-
-export const toTagSummary = (tag: TagEntry): TagSummary => {
-	const target = tag.tag?.Target;
-	return {
-		name: tag.name,
-		hash: tag.hash,
-		commitHash: target?.length ? hexFromBytes(target) : tag.hash,
-		when: tag.tag?.Tagger?.When,
-		message: tag.message ?? tag.tag?.Message,
-		taggerName: tag.tag?.Tagger?.Name
-	};
-};
+export const toTagSummary = (tag: ListTags.TagInfo): TagSummary => ({
+	name: tag.name.replace(/^refs\/tags\//, ""),
+	commitHash: tag.oid,
+	when: tag.annotation?.tagger?.when,
+	message: tag.annotation?.message,
+	taggerName: tag.annotation?.tagger?.name
+});
 
 export type TreeEntryKind = "file" | "directory" | "symlink" | "submodule";
 

@@ -14,7 +14,7 @@
 	interface Props {
 		repo: RepoInfo;
 		ref: string;
-		refs: { branches: string[]; tags: string[]; capped: boolean };
+		refs: { branches: string[]; tags: string[] };
 		totalCommits: number;
 		totalBranches: number;
 		totalTags: number;
@@ -69,16 +69,8 @@
 				icon={GitBranch}
 				href={`${base}/branches`}
 				count={totalBranches}
-				approximate={refs.capped}
 			/>
-			<PanelHeader
-				compact
-				title="Tags"
-				icon={Tags}
-				href={`${base}/tags`}
-				count={totalTags}
-				approximate={refs.capped}
-			/>
+			<PanelHeader compact title="Tags" icon={Tags} href={`${base}/tags`} count={totalTags} />
 		</div>
 		<CloneDropdown {repo} {ref} {bobbinUrl} />
 	</div>

@@ -301,11 +301,11 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 						return notFound();
 				}
 
-			case "org.tangled.temp.git.getBranch":
+			case "org.tangled.temp.git.getRef":
 				return json({
-					reference: { name: param("name") },
-					hash:
-						param("name") === sourceBranch
+					name: param("ref"),
+					oid:
+						param("ref") === `refs/heads/${sourceBranch}`
 							? (options.sourceHead ?? pullHead)
 							: targetHead
 				});

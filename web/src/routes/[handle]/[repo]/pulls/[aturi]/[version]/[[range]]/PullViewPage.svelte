@@ -38,7 +38,7 @@
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
-	import { formatPatchUrl, getBranch, getMergeBase } from "$lib/api/knotmirror";
+	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "$lib/auth.svelte";
@@ -178,13 +178,13 @@
 			fetch: globalThis.fetch
 		});
 		// resolve target branch to raw commit ID
-		const target = await getBranch(bobbin, {
+		const target = await getRef(bobbin, {
 			repo: data.repo.repoDid,
-			name: pull.targetBranch
+			ref: `refs/heads/${pull.targetBranch}`
 		});
 		return await mergeCheck(bobbin, {
 			targetRepo: data.repo.repoDid as Did,
-			targetCommit: target.hash,
+			targetCommit: target.oid,
 			sourceRepo: data.sourceRepoDid as Did,
 			sourceCommit: head
 		});
@@ -247,7 +247,10 @@
 			fetch: globalThis.fetch
 		});
 		try {
-			await getBranch(bobbin, { repo: data.repo.repoDid, name: pull.targetBranch });
+			await getRef(bobbin, {
+				repo: data.repo.repoDid,
+				ref: `refs/heads/${pull.targetBranch}`
+			});
 			return true;
 		} catch {
 			return false;
@@ -506,12 +509,12 @@
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		const branch = await getBranch(bobbin, {
+		const branch = await getRef(bobbin, {
 			repo: data.repo.repoDid,
-			name: pull.targetBranch
+			ref: `refs/heads/${pull.targetBranch}`
 		});
 		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
-			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: branch.hash },
+			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: branch.oid },
 			source: { repo: data.sourceRepoDid, commit: head },
 			style: "rebase"
 		});
@@ -575,11 +578,11 @@
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		const branch = await getBranch(bobbin, {
+		const branch = await getRef(bobbin, {
 			repo: data.sourceRepoDid,
-			name: sourceBranch
+			ref: `refs/heads/${sourceBranch}`
 		}).catch(() => undefined);
-		return branch?.hash;
+		return branch?.oid;
 	});
 
 	const canResubmit = $derived(Boolean(sourceHead.data) && sourceHead.data !== head);
