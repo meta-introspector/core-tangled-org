@@ -3,6 +3,7 @@
 	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
 	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
 	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
+	import { groupTimeline } from "$lib/components/timeline/group";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {
@@ -14,12 +15,13 @@
 		emptyMessage?: string;
 		signedIn?: boolean;
 	} = $props();
+
+	const entries = $derived(groupTimeline(feed));
 </script>
 
-{#if feed.length > 0}
+{#if entries.length > 0}
 	<div class="flex flex-col gap-md">
-		{#each feed as item, i (item.event.uri)}
-			{@const event = item.event}
+		{#each entries as entry, i (entry.key)}
 			<div class="relative">
 				<!-- connector bridging the gap up to the previous card -->
 				{#if i !== 0}
@@ -28,12 +30,12 @@
 						aria-hidden="true"
 					></div>
 				{/if}
-				{#if event.$type === "sh.tangled.feed.getTimeline#repoEvent"}
-					<TimelineRepoEvent {event} eventAt={item.eventAt} {signedIn} />
-				{:else if event.$type === "sh.tangled.feed.getTimeline#starEvent"}
-					<TimelineStarEvent {event} eventAt={item.eventAt} {signedIn} />
-				{:else if event.$type === "sh.tangled.feed.getTimeline#followEvent"}
-					<TimelineFollowEvent {event} eventAt={item.eventAt} {signedIn} />
+				{#if entry.kind === "follow"}
+					<TimelineFollowEvent actor={entry.actor} items={entry.items} {signedIn} />
+				{:else if entry.kind === "star"}
+					<TimelineStarEvent actor={entry.actor} items={entry.items} {signedIn} />
+				{:else}
+					<TimelineRepoEvent actor={entry.actor} items={entry.items} {signedIn} />
 				{/if}
 			</div>
 		{/each}

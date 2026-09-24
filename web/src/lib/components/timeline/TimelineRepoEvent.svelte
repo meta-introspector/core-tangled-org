@@ -1,47 +1,49 @@
 <script lang="ts">
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {
-		event,
-		eventAt,
+		actor,
+		items,
 		signedIn = false
-	}: { event: RepoEvent; eventAt: string; signedIn?: boolean } = $props();
+	}: {
+		actor: ShTangledActorDefs.ProfileViewBasic;
+		items: TimelineEvent<RepoEvent>[];
+		signedIn?: boolean;
+	} = $props();
+
+	const forked = $derived(items[0].event.source !== undefined);
 </script>
 
-<TimelineCard>
-	{#snippet header()}
-		<ProfilePopover did={event.repo.owner.did}>
-			<User handle={event.repo.owner.handle} did={event.repo.owner.did} link />
-		</ProfilePopover>
+<TimelineGroup {actor} verb={forked ? "forked" : "created"} {items}>
+	{#snippet name(event)}
 		{#if event.source}
-			<span>forked</span>
 			<a href={repoHref(event.source)} class="text-foreground-default hover:underline"
 				>{event.source.owner.handle}/{event.source.slug}</a
 			>
-			<span>to</span>
-			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
-				>{event.repo.slug}</a
-			>
+			{#if items.length === 1}
+				<span>to</span>
+				<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
+					>{event.repo.slug}</a
+				>
+			{/if}
 		{:else}
-			<span>created</span>
 			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
 				>{event.repo.slug}</a
 			>
 		{/if}
-		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}
-
-	<RepoCard
-		repo={toRepoCard(event.repo)}
-		starButton={signedIn}
-		border={false}
-		background={false}
-		padding="none"
-	/>
-</TimelineCard>
+	{#snippet row(event)}
+		<RepoCard
+			repo={toRepoCard(event.repo)}
+			starButton={signedIn}
+			border={false}
+			background={false}
+			padding="none"
+		/>
+	{/snippet}
+</TimelineGroup>

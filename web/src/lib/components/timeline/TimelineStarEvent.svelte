@@ -1,36 +1,35 @@
 <script lang="ts">
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {
-		event,
-		eventAt,
+		actor,
+		items,
 		signedIn = false
-	}: { event: StarEvent; eventAt: string; signedIn?: boolean } = $props();
+	}: {
+		actor: ShTangledActorDefs.ProfileViewBasic;
+		items: TimelineEvent<StarEvent>[];
+		signedIn?: boolean;
+	} = $props();
 </script>
 
-<TimelineCard>
-	{#snippet header()}
-		<ProfilePopover did={event.actor.did}>
-			<User handle={event.actor.handle} did={event.actor.did} link />
-		</ProfilePopover>
-		<span>starred</span>
+<TimelineGroup {actor} verb="starred" {items}>
+	{#snippet name(event)}
 		<a href={repoHref(event.repo)} class="text-foreground-default"
 			>{event.repo.owner.handle}/{event.repo.slug}</a
 		>
-		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}
-
-	<RepoCard
-		repo={toRepoCard(event.repo)}
-		starButton={signedIn}
-		border={false}
-		background={false}
-		padding="none"
-	/>
-</TimelineCard>
+	{#snippet row(event)}
+		<RepoCard
+			repo={toRepoCard(event.repo)}
+			starButton={signedIn}
+			border={false}
+			background={false}
+			padding="none"
+		/>
+	{/snippet}
+</TimelineGroup>

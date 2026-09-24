@@ -2,7 +2,11 @@
 	import type { Snippet } from "svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 
-	let { header, children }: { header: Snippet; children: Snippet } = $props();
+	let {
+		header,
+		children,
+		padded = true
+	}: { header: Snippet; children: Snippet; padded?: boolean } = $props();
 </script>
 
 <Card border background padding="none">
@@ -11,7 +15,7 @@
 	>
 		{@render header()}
 	</div>
-	<div class="p-md pt-sm">
+	<div class={padded ? "p-md pt-sm" : undefined}>
 		{@render children()}
 	</div>
 </Card>

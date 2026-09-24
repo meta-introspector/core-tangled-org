@@ -1,40 +1,39 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, within } from "storybook/test";
 	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
+	const upstream = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
 
-	const repo = {
-		did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-		slug: "core",
-		owner,
+	const repo = (slug: string, repoOwner = owner) => ({
+		did: repoOwner.did,
+		slug,
+		owner: repoOwner,
 		createdAt: "2025-06-01T10:30:00Z",
 		description: "The knot server, appview, and everything that makes tangled tick.",
 		starCount: 42
-	};
+	});
 
-	const created = {
-		$type: "sh.tangled.feed.getTimeline#repoEvent",
-		cid: "bafyreib2",
-		uri: "at://did:plc:3p7ejjxnufohsygt5vbyxb2i/sh.tangled.repo/core",
-		repo
-	} as unknown as RepoEvent;
-
-	const forked = {
-		...created,
-		repo: { ...repo, slug: "core-fork" },
-		source: repo
-	} as unknown as RepoEvent;
+	const event = (slug: string, source?: string): TimelineEvent<RepoEvent> =>
+		({
+			event: {
+				$type: "sh.tangled.feed.getTimeline#repoEvent",
+				cid: "bafyreib2",
+				uri: `at://${owner.did}/sh.tangled.repo/${slug}`,
+				repo: repo(slug),
+				source: source ? repo(source, upstream) : undefined
+			},
+			eventAt: "2025-06-02T09:00:00Z"
+		}) as TimelineEvent<RepoEvent>;
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineRepoEvent",
 		component: TimelineRepoEvent,
 		tags: ["autodocs"],
-		args: {
-			event: created,
-			eventAt: "2025-06-02T09:00:00Z"
-		}
+		args: { actor: owner, items: [event("core")] }
 	});
 </script>
 
@@ -46,6 +45,26 @@
 
 <Story name="Forked" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<TimelineRepoEvent {...args} event={forked} />
+		<TimelineRepoEvent {...args} items={[event("core-fork", "core")]} />
 	{/snippet}
 </Story>
+
+<Story
+	name="Created many"
+	args={{ items: [event("core"), event("spindle"), event("bobbin")] }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("created")).toBeInTheDocument();
+		await expect(canvas.getByText("and 1 other")).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Forked many"
+	args={{ items: [event("core-fork", "core"), event("spindle-fork", "spindle")] }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("forked")).toBeInTheDocument();
+		await expect(canvas.queryByText("to")).toBeNull();
+	}}
+/>

@@ -1,35 +1,38 @@
 <script lang="ts">
 	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
 	import { toPerson } from "$lib/components/timeline/mappers";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {
-		event,
-		eventAt,
+		actor,
+		items,
 		signedIn = false
-	}: { event: FollowEvent; eventAt: string; signedIn?: boolean } = $props();
+	}: {
+		actor: ShTangledActorDefs.ProfileViewBasic;
+		items: TimelineEvent<FollowEvent>[];
+		signedIn?: boolean;
+	} = $props();
 </script>
 
-<TimelineCard>
-	{#snippet header()}
-		<ProfilePopover did={event.actor.did}>
-			<User handle={event.actor.handle} did={event.actor.did} link />
-		</ProfilePopover>
-		<span>followed</span>
-		<ProfilePopover did={event.subject.did}>
-			<User handle={event.subject.handle} did={event.subject.did} link />
-		</ProfilePopover>
-		<TimeAgo value={eventAt} class="text-foreground-subtle" />
+<TimelineGroup {actor} verb="followed" {items}>
+	{#snippet name(event)}
+		<User
+			handle={event.subject.handle}
+			did={event.subject.did}
+			showImage={items.length === 1}
+			link
+		/>
 	{/snippet}
-
-	<FollowCard
-		person={toPerson(event.subject)}
-		followButton={signedIn}
-		border={false}
-		background={false}
-	/>
-</TimelineCard>
+	{#snippet row(event)}
+		<FollowCard
+			person={toPerson(event.subject)}
+			followButton={signedIn}
+			border={false}
+			background={false}
+		/>
+	{/snippet}
+</TimelineGroup>

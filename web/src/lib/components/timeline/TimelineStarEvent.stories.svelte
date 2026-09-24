@@ -1,33 +1,44 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, within } from "storybook/test";
 	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
+	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
 
-	const event = {
-		$type: "sh.tangled.feed.getTimeline#starEvent",
-		cid: "bafyreib2",
-		uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/sh.tangled.feed.star/3l",
-		actor: { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" },
-		repo: {
-			did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-			slug: "core",
-			owner,
-			createdAt: "2025-06-01T10:30:00Z",
-			description: "The knot server, appview, and everything that makes tangled tick.",
-			starCount: 42
-		}
-	} as unknown as StarEvent;
+	const star = (slug: string, description: string, starCount: number): TimelineEvent<StarEvent> =>
+		({
+			event: {
+				$type: "sh.tangled.feed.getTimeline#starEvent",
+				cid: "bafyreib2",
+				uri: `at://${actor.did}/sh.tangled.feed.star/${slug}`,
+				actor,
+				repo: {
+					did: owner.did,
+					slug,
+					owner,
+					createdAt: "2025-06-01T10:30:00Z",
+					description,
+					starCount
+				}
+			},
+			eventAt: "2025-06-02T09:00:00Z"
+		}) as TimelineEvent<StarEvent>;
+
+	const items = [
+		star("core", "The knot server, appview, and everything that makes tangled tick.", 42),
+		star("spindle", "A tiny CI runner that speaks the pipeline lexicon.", 17),
+		star("lexicons", "The sh.tangled lexicon definitions.", 9),
+		star("bobbin", "The API server behind the web frontend.", 5)
+	];
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineStarEvent",
 		component: TimelineStarEvent,
 		tags: ["autodocs"],
-		args: {
-			event,
-			eventAt: "2025-06-02T09:00:00Z"
-		}
+		args: { actor, items: items.slice(0, 1) }
 	});
 </script>
 
@@ -36,3 +47,14 @@
 		<TimelineStarEvent {...args} />
 	{/snippet}
 </Story>
+
+<Story
+	name="Collapsed"
+	args={{ items }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("and 2 others")).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Show 1 more event" }));
+		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
+	}}
+/>
