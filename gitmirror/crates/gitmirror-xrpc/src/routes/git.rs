@@ -614,14 +614,17 @@ fn commit_log_walk<'repo>(
             }
         }
     } else {
+        let peel = |id| -> anyhow::Result<ObjectId> {
+            Ok(repo.find_object(id)?.peel_to_commit()?.id)
+        };
         for range in ranges {
             let revspec = repo.rev_parse(range.as_bstr())?;
             let spec = revspec.detach();
             match spec {
-                RevSpec::Include(id) => tips.push(id),
+                RevSpec::Include(id) => tips.push(peel(id)?),
                 RevSpec::Range { from, to } => {
-                    tips.push(to);
-                    hidden.push(from);
+                    tips.push(peel(to)?);
+                    hidden.push(peel(from)?);
                 }
                 _ => {
                     anyhow::bail!("The spec isn't currently supported: {spec:?}")
