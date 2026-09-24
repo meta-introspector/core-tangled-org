@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { ResourceUri } from "@atcute/lexicons";
+	import type { Did } from "@atcute/lexicons";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import { createBlame } from "$lib/components/repo/blame/request.svelte";
@@ -18,7 +18,7 @@
 		enabled: () => enabled,
 		source: () => ({
 			bobbinUrl: "https://bobbin.example",
-			repo: "at://did:plc:dawn/sh.tangled.repo/core" as ResourceUri
+			repoDid: "did:plc:dawnrepo" as Did
 		}),
 		ref: () => "main",
 		path: () => "README.md"

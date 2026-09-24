@@ -1,17 +1,15 @@
 import { isDid } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
-import type { LineStat, NiceCommit } from "$lib/api/diff";
+import type { LineStat } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
+import { ok } from "@atcute/client";
 import {
-	branches as knotBranches,
-	describeRepo as knotDescribeRepo,
-	log as knotLog,
-	tag as knotTag,
-	tags as knotTags
-} from "$lib/api/knot";
-import type * as DescribeRepo from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
+	mainSchema as describeRepoSchema,
+	type $output as DescribeRepoOutput,
+	type $params as DescribeRepoParams
+} from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
 import { httpStatusFor } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
@@ -293,31 +291,6 @@ export interface CommitDetail {
 	authorHandle?: string;
 }
 
-// the diff endpoint's commit carries both signatures, unlike the log's
-// summary shape
-export const toCommitDetail = (commit: NiceCommit): CommitDetail => {
-	const [subject, body] = splitMessage(commit.message ?? "");
-	const hash = commit.this ?? "";
-	const committerWhen = commit.committer?.When ?? "";
-	return {
-		hash,
-		shortHash: hash.slice(0, 8),
-		subject,
-		body,
-		authorName: commit.author?.Name ?? "",
-		authorEmail: commit.author?.Email ?? "",
-		authorDid: didFromSignature(commit.author?.Email ?? ""),
-		authorWhen: commit.author?.When ?? "",
-		committerName: commit.committer?.Name ?? "",
-		committerEmail: commit.committer?.Email ?? "",
-		committerWhen,
-		coAuthors: coAuthorsFrom(commit.message ?? "", committerWhen).map(({ Name, Email }) => ({
-			name: Name,
-			email: Email
-		}))
-	};
-};
-
 // the tree endpoint uses lexicon casing where the log ones pass through go field
 // names, so this cannot share `toCommitSummary`
 export const toTreeCommitSummary = (commit: {
@@ -450,35 +423,6 @@ export const sortTreeEntries = (entries: TreeEntrySummary[]): TreeEntrySummary[]
 		return a.name.localeCompare(b.name);
 	});
 
-// the log cursor is a numeric offset encoded as a string
-export const logFor = (
-	ctx: BobbinContext,
-	repo: string,
-	ref: string,
-	limit: number,
-	cursor?: string,
-	init?: XrpcRequestInit
-) => knotLog<LogResponse>(ctx, { repo, ref, limit, cursor }, init);
-
-export const branchesFor = (
-	ctx: BobbinContext,
-	repo: string,
-	limit: number,
-	cursor?: string,
-	init?: XrpcRequestInit
-) => knotBranches<BranchesResponse>(ctx, { repo, limit, cursor }, init);
-
-export const tagsFor = (
-	ctx: BobbinContext,
-	repo: string,
-	limit: number,
-	cursor?: string,
-	init?: XrpcRequestInit
-) => knotTags<TagsResponse>(ctx, { repo, limit, cursor }, init);
-
-export const tagFor = (ctx: BobbinContext, repo: string, tag: string, init?: XrpcRequestInit) =>
-	knotTag<RepoTagResponse>(ctx, { repo, tag }, init);
-
 type ImportContent = "fetching" | "partial" | "failed";
 
 export interface ImportState {
@@ -492,11 +436,12 @@ const describeRepo = (
 	ctx: BobbinContext,
 	repo: { uri: string; repoDid?: string },
 	init?: XrpcRequestInit
-): Promise<DescribeRepo.$output> =>
-	knotDescribeRepo(
-		ctx,
-		{ repo: repo.uri, repoDid: repo.repoDid ?? "" } as DescribeRepo.$params,
-		init
+): Promise<DescribeRepoOutput> =>
+	ok(
+		ctx.xrpc.call(describeRepoSchema, {
+			params: { repo: repo.uri, repoDid: repo.repoDid ?? "" } as DescribeRepoParams,
+			...init
+		})
 	);
 
 export const importState = async (

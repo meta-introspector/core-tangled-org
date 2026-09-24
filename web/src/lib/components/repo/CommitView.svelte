@@ -101,7 +101,7 @@
 			: undefined
 	);
 	const patchUrl = $derived(
-		repoDid && parent && mirror.deps.git.via === "mirror"
+		repoDid && parent
 			? formatPatchUrl(mirror.deps.git.ctx.serviceUrl, {
 					repo: repoDid,
 					from: parent,

@@ -217,7 +217,7 @@
 	});
 
 	const patchUrl = $derived(
-		hasChanges && diffDeps.git.via === "mirror" && diffSpec.version.base
+		hasChanges && diffSpec.version.base
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: view.sourceRepoDid,
 					from: diffSpec.version.base,

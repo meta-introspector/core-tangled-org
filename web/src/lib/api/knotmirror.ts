@@ -54,6 +54,12 @@ export const formatPatchUrl = (
 	params: { repo: string; from: string; to: string }
 ): string => buildUrl(serviceUrl, FORMAT_PATCH_NSID, params).toString();
 
+export const formatPatch = (
+	ctx: BobbinContext,
+	params: { repo: string; from: string; to: string },
+	init?: XrpcRequestInit
+) => rawGet(ctx, FORMAT_PATCH_NSID, params, init);
+
 type LastCommit = {
 	hash: string;
 	message: string;

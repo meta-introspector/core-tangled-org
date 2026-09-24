@@ -1,19 +1,19 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import type { NiceCommit } from "$lib/api/diff";
+	import { mirrorChangeId, toMirrorCommitDetail, type MirrorCommit } from "$lib/api/gitmirror";
 	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
-	import { toCommitDetail } from "$lib/api/repo";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 
-	const commit: NiceCommit = {
-		this: "0123456789abcdef0123456789abcdef01234567",
-		parent: "abcdef0123456789abcdef0123456789abcdef01",
-		author: { Name: "dawn", Email: "dawn@example.test", When: "2026-07-28T09:00:00Z" },
-		committer: { Name: "cheri", Email: "cheri@example.test", When: "2026-07-28T10:00:00Z" },
+	const commit: MirrorCommit = {
+		oid: "0123456789abcdef0123456789abcdef01234567",
+		parents: ["abcdef0123456789abcdef0123456789abcdef01"],
+		tree: "fedcba9876543210fedcba9876543210fedcba98",
+		author: { name: "dawn", email: "dawn@example.test", when: "2026-07-28T09:00:00Z" },
+		committer: { name: "cheri", email: "cheri@example.test", when: "2026-07-28T10:00:00Z" },
 		message:
 			"add a storybook fixture\n\nthis body is hidden until the disclosure button is pressed.\n\nCo-authored-by: riley <riley@example.test>",
-		change_id: "kqpuwoxzrnvs"
+		extraHeaders: [{ key: "change-id", value: "kqpuwoxzrnvs" }]
 	};
 
 	// both sides inline their text, so `fetchSides` never reaches for a blob and
@@ -123,9 +123,9 @@ export const palette: Palette = {
 			ownerHandle: "dawn",
 			repoName: "tangled",
 			ref: "0123456789abcdef0123456789abcdef01234567",
-			commit: toCommitDetail(commit),
-			parent: commit.parent ?? "",
-			changeId: commit.change_id ?? "",
+			commit: toMirrorCommitDetail(commit),
+			parent: commit.parents[0] ?? "",
+			changeId: mirrorChangeId(commit) ?? "",
 			mirror
 		}
 	});

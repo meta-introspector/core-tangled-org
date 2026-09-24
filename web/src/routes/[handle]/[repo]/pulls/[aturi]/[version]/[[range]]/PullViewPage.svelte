@@ -352,7 +352,7 @@
 
 	// Interdiff left trees exist only in mirror memory; format-patch requires a ref.
 	const patchUrl = $derived(
-		diffSpec.kind === "diff" && diffDeps.git.via === "mirror"
+		diffSpec.kind === "diff"
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: data.sourceRepoDid,
 					from: diffSpec.version.base,

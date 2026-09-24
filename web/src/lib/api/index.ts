@@ -3,7 +3,6 @@ export * from "$lib/api/client";
 export * from "$lib/api/pagination";
 export * from "$lib/api/count";
 export * from "$lib/api/records";
-export * as knot from "$lib/api/knot";
 export * from "$lib/api/search";
 export * from "$lib/api/coverage";
 export * from "$lib/api/identity";

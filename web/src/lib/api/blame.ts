@@ -1,13 +1,10 @@
-import type { ResourceUri } from "@atcute/lexicons";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
-import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { resolveEmailToDid } from "$lib/api/emailDid";
 import { getBlame } from "$lib/api/gitmirror";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { blame as knotBlame } from "$lib/api/knot";
 import { didFromSignature, splitMessage } from "$lib/api/repo";
 import type * as GetBlame from "$lib/api/lexicons/types/sh/tangled/git/temp2/getBlame";
-import type * as KnotBlame from "$lib/api/lexicons/types/sh/tangled/repo/blame";
 import type { Blame, BlameCommit } from "$lib/components/repo/blame/types";
 
 type RunTable = { start: number; count: number; commit: string };
@@ -41,17 +38,6 @@ const toAuthor = ({ name, email }: { name: string; email: string }) => ({
 	did: didFromSignature(email)
 });
 
-const fromKnot = (result: KnotBlame.$output): Blame =>
-	toBlame(
-		result.commits.map((commit) => ({
-			sha: commit.sha,
-			subject: commit.subject,
-			when: commit.authoredAt,
-			author: toAuthor(commit.author)
-		})),
-		result.runs
-	);
-
 const fromMirror = (result: GetBlame.$output): Blame =>
 	toBlame(
 		result.commits.map((commit) => ({
@@ -63,31 +49,13 @@ const fromMirror = (result: GetBlame.$output): Blame =>
 		result.runs
 	);
 
-// the mirror only speaks for what it has fetched: a repo it doesn't mirror is
-// RepoNotFound, a commit it hasn't caught up to is RefNotFound, and the knot can
-// still answer both
-const mirrorMiss = (cause: unknown): boolean =>
-	cause instanceof ClientResponseError &&
-	(cause.error === "RepoNotFound" || cause.error === "RefNotFound");
-
-// the mirror keys repos by bobbin's repo did, the knot by the record's at-uri, so
-// blame needs both names for the same repo
 export const blameFor = async (
 	ctx: BobbinContext,
-	repo: { repo: ResourceUri; repoDid?: Did },
+	repo: Did,
 	ref: string,
 	path: string,
 	init?: XrpcRequestInit
-): Promise<Blame> => {
-	if (repo.repoDid) {
-		try {
-			return fromMirror(await getBlame(ctx, { repo: repo.repoDid, ref, path }, init));
-		} catch (cause) {
-			if (!mirrorMiss(cause)) throw cause;
-		}
-	}
-	return fromKnot(await knotBlame(ctx, { repo: repo.repo, ref, path }, init));
-};
+): Promise<Blame> => fromMirror(await getBlame(ctx, { repo, ref, path }, init));
 
 const MAX_AUTHOR_HYDRATIONS = 250;
 const AUTHOR_HYDRATION_CONCURRENCY = 8;

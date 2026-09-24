@@ -46,7 +46,14 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 		const key = `${url.searchParams.get("ref")}:${url.searchParams.get("path")}`;
 		const content = contents[key];
 		if (content === undefined) return new Response("nope", { status: 404 });
-		return json({ path: url.searchParams.get("path"), content, encoding: "utf-8", size: 1 });
+		if (url.pathname.endsWith("getEntry")) {
+			return json({
+				name: url.searchParams.get("path"),
+				mode: "100644",
+				size: content.length
+			});
+		}
+		return new Response(content);
 	});
 
 	const deps = {
@@ -54,7 +61,7 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 	};
 	const git = gitTarget(
 		{ bobbinUrl: "https://bobbin.test" },
-		{ uri: "at://did:plc:alice/sh.tangled.repo/core" },
+		{ uri: "at://did:plc:alice/sh.tangled.repo/core", repoDid: "did:plc:repo" },
 		fetchMock
 	);
 	return { deps: { ...deps, git }, calls };
@@ -67,7 +74,7 @@ const interdiffSpec = {
 	version: { base: "v2base", head: "v2head" }
 } as const;
 
-const blobCalls = (calls: string[]) => calls.filter((path) => path.endsWith("repo.blob"));
+const blobCalls = (calls: string[]) => calls.filter((path) => path.endsWith("getBlob"));
 
 describe("loadDiff", () => {
 	it("describes every file without reading a single blob", async () => {

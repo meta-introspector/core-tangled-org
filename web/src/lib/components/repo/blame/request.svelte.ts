@@ -1,4 +1,3 @@
-import type { ResourceUri } from "@atcute/lexicons";
 import type { Did } from "@atcute/lexicons/syntax";
 import { blameFor, hydrateBlameAuthors } from "$lib/api/blame";
 import { createBobbinClient } from "$lib/api/client";
@@ -7,10 +6,7 @@ import type { Blame } from "$lib/components/repo/blame/types";
 
 export interface BlameSource {
 	bobbinUrl: string;
-	repo: ResourceUri;
-	// the mirror stores repos under bobbin's repo did, not the owner's; absent
-	// when bobbin never indexed the repo, and then only the knot can answer
-	repoDid?: Did;
+	repoDid: Did;
 }
 
 interface BlameOptions {
@@ -36,7 +32,7 @@ export const createBlame = (options: BlameOptions) => {
 			error = null;
 			return;
 		}
-		const key = JSON.stringify([source.bobbinUrl, source.repo, source.repoDid, ref, path]);
+		const key = JSON.stringify([source.bobbinUrl, source.repoDid, ref, path]);
 		if (loadedKey === key && runs !== undefined) return;
 		loadedKey = key;
 
@@ -47,7 +43,7 @@ export const createBlame = (options: BlameOptions) => {
 		loading = true;
 		error = null;
 
-		blameFor(ctx, source, ref, path, { signal })
+		blameFor(ctx, source.repoDid, ref, path, { signal })
 			.then((found) => {
 				if (signal.aborted) return;
 				runs = found;

@@ -28,18 +28,16 @@ describe("gitTarget", () => {
 		const target = gitTarget(config, repo, globalThis.fetch);
 		expect(target.ctx.serviceUrl).toBe("https://bobbin.example");
 		expect(target.repo).toBe("did:plc:reporepo");
-		expect(target.via).toBe("mirror");
 	});
 
-	it("falls back to bobbin when the repo DID is unknown", () => {
-		const target = gitTarget(config, { uri: repo.uri }, globalThis.fetch);
-		expect(target.ctx.serviceUrl).toBe("https://bobbin.example");
-		expect(target.repo).toBe(repo.uri);
-		expect(target.via).toBe("bobbin");
+	it("404s when the repo DID is unknown", () => {
+		expect(() => gitTarget(config, { uri: repo.uri }, globalThis.fetch)).toThrow(
+			expect.objectContaining({ status: 404 })
+		);
 	});
 
-	it("can require the mirror surface", () => {
-		expect(knotMirrorTarget(config, repo, globalThis.fetch).via).toBe("mirror");
+	it("keys the mirror target by repo DID", () => {
+		expect(knotMirrorTarget(config, repo, globalThis.fetch).repo).toBe("did:plc:reporepo");
 	});
 });
 
@@ -62,18 +60,6 @@ describe("resolveDefaultBranch", () => {
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 	});
 
-	it("asks the knot endpoint directly on the bobbin path", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ name: "main", hash: "ccc", when: "" }));
-		const target = gitTarget(config, { uri: repo.uri }, fetchMock);
-
-		await expect(resolveDefaultBranch(target)).resolves.toBe("main");
-
-		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.getDefaultBranch");
-	});
-
 	it("returns null instead of throwing when the backend is down", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
@@ -86,8 +72,6 @@ describe("resolveDefaultBranch", () => {
 
 describe("endpoint routing", () => {
 	const mirrorTarget = (fetchMock: typeof globalThis.fetch) => gitTarget(config, repo, fetchMock);
-	const bobbinTarget = (fetchMock: typeof globalThis.fetch) =>
-		gitTarget(config, { uri: repo.uri }, fetchMock);
 	const calledUrl = (fetchMock: ReturnType<typeof vi.fn<typeof globalThis.fetch>>, call = 0) =>
 		new URL(String(fetchMock.mock.calls[call][0]));
 
@@ -105,20 +89,6 @@ describe("endpoint routing", () => {
 		expect(url.searchParams.get("cursor")).toBe("abc");
 	});
 
-	it("sends log to bobbin's repo.log keyed by at-uri, cursor intact", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ commits: [] }));
-
-		await log(bobbinTarget(fetchMock), { ref: "main", limit: 10, cursor: "abc" });
-
-		const url = calledUrl(fetchMock);
-		expect(url.origin).toBe("https://bobbin.example");
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.log");
-		expect(url.searchParams.get("repo")).toBe(repo.uri);
-		expect(url.searchParams.get("cursor")).toBe("abc");
-	});
-
 	it("sends tree to bobbin's getTree with the path param", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
@@ -131,18 +101,6 @@ describe("endpoint routing", () => {
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getTree");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.get("path")).toBe("src/lib");
-	});
-
-	it("sends tree to bobbin's repo.tree", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ files: [] }));
-
-		await tree(bobbinTarget(fetchMock), { ref: "main" });
-
-		const url = calledUrl(fetchMock);
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.tree");
-		expect(url.searchParams.get("repo")).toBe(repo.uri);
 	});
 
 	it("sends branches and tags to the legacy list endpoints on the mirror", async () => {
@@ -158,16 +116,13 @@ describe("endpoint routing", () => {
 		expect(calledUrl(fetchMock, 1).pathname).toBe("/xrpc/sh.tangled.git.temp.listTags");
 	});
 
-	it("routes single-tag reads to getTag on the mirror and repo.tag on bobbin", async () => {
+	it("routes single-tag reads to getTag on the mirror", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockImplementation(() => Promise.resolve(jsonResponse({ tag: undefined })));
 
 		await tag(mirrorTarget(fetchMock), "v1.0.0");
 		expect(calledUrl(fetchMock).pathname).toBe("/xrpc/sh.tangled.git.temp.getTag");
-
-		await tag(bobbinTarget(fetchMock), "v1.0.0");
-		expect(calledUrl(fetchMock, 1).pathname).toBe("/xrpc/sh.tangled.repo.tag");
 	});
 
 	it("builds the raw url against the mirror without a raw flag", () => {
@@ -178,15 +133,5 @@ describe("endpoint routing", () => {
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.has("raw")).toBe(false);
-	});
-
-	it("builds the raw url against bobbin with raw=true", () => {
-		const url = new URL(
-			blobRawUrl(bobbinTarget(globalThis.fetch), { ref: "main", path: "README.md" })
-		);
-		expect(url.origin).toBe("https://bobbin.example");
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.blob");
-		expect(url.searchParams.get("repo")).toBe(repo.uri);
-		expect(url.searchParams.get("raw")).toBe("true");
 	});
 });

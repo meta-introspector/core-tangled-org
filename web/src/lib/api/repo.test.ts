@@ -2,14 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	coAuthorsFrom,
 	importState,
-	logFor,
 	repoNameOf,
 	resolveForkRepoLabels,
 	resolveRepoByName,
 	resolveRepoByRepoDid,
 	sortTreeEntries,
 	toBranchSummary,
-	toCommitDetail,
 	toCommitSummary,
 	toTagSummary,
 	toTreeEntrySummary,
@@ -20,7 +18,6 @@ import {
 	type TreeEntrySummary
 } from "$lib/api/repo";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
-import type { NiceCommit } from "$lib/api/diff";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 
 const jsonResponse = (body: unknown): Response =>
@@ -112,48 +109,6 @@ describe("toCommitSummary", () => {
 	});
 });
 
-describe("toCommitDetail", () => {
-	const commit: NiceCommit = {
-		this: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
-		author: { Name: "Ada", Email: "ada@example.com", When: "2026-07-01T10:00:00Z" },
-		committer: { Name: "Grace", Email: "grace@example.com", When: "2026-07-02T10:00:00Z" },
-		message:
-			"web: add commit page\n\nA longer body.\n\nCo-authored-by: Alan Turing <alan@example.com>\n"
-	};
-
-	it("carries both signatures and stamps co-authors with the committer's When", () => {
-		expect(toCommitDetail(commit)).toEqual({
-			hash: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
-			shortHash: "0c4d0e9b",
-			subject: "web: add commit page",
-			body: "A longer body.\n\nCo-authored-by: Alan Turing <alan@example.com>",
-			authorName: "Ada",
-			authorEmail: "ada@example.com",
-			authorWhen: "2026-07-01T10:00:00Z",
-			committerName: "Grace",
-			committerEmail: "grace@example.com",
-			committerWhen: "2026-07-02T10:00:00Z",
-			coAuthors: [{ name: "Alan Turing", email: "alan@example.com" }]
-		});
-	});
-
-	it("fills empty strings for a bare commit", () => {
-		expect(toCommitDetail({})).toEqual({
-			hash: "",
-			shortHash: "",
-			subject: "",
-			body: "",
-			authorName: "",
-			authorEmail: "",
-			authorWhen: "",
-			committerName: "",
-			committerEmail: "",
-			committerWhen: "",
-			coAuthors: []
-		});
-	});
-});
-
 describe("coAuthorsFrom", () => {
 	it("stamps every co-author with the passed When, like go's Commit.CoAuthors", () => {
 		const message =
@@ -173,24 +128,10 @@ describe("coAuthorsFrom", () => {
 	});
 });
 
-describe("logFor", () => {
-	it("passes the cursor through to the knot", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ commits: [], total: 42 }));
-		await logFor(makeCtx(fetchMock), "at://did:plc:o/sh.tangled.repo/abc", "master", 20, "40");
-		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.log");
-		expect(url.searchParams.get("ref")).toBe("master");
-		expect(url.searchParams.get("limit")).toBe("20");
-		expect(url.searchParams.get("cursor")).toBe("40");
-	});
-});
-
 describe("importState", () => {
 	const repo = { uri: "at://did:plc:o/sh.tangled.repo/abc", repoDid: "did:plc:repo" };
 	const describeResponse = (body: Record<string, string>) =>
-		jsonResponse({ ownerDid: "did:plc:o", rkey: "abc", ...body });
+		jsonResponse({ ownerDid: "did:plc:o", repoDid: repo.repoDid, rkey: "abc", ...body });
 
 	it("sends the at-uri for bobbin's proxy and repoDid for the knot", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(describeResponse({}));
