@@ -17,11 +17,16 @@ export * as OrgTangledTempFocusBeginSession from "./types/org/tangled/temp/focus
 export * as OrgTangledTempFocusEndSession from "./types/org/tangled/temp/focus/endSession.js";
 export * as OrgTangledTempFocusNextItem from "./types/org/tangled/temp/focus/nextItem.js";
 export * as OrgTangledTempGitDeleteBranch from "./types/org/tangled/temp/git/deleteBranch.js";
+export * as OrgTangledTempGitGetArchive from "./types/org/tangled/temp/git/getArchive.js";
 export * as OrgTangledTempGitGetBlob from "./types/org/tangled/temp/git/getBlob.js";
 export * as OrgTangledTempGitGetBranch from "./types/org/tangled/temp/git/getBranch.js";
 export * as OrgTangledTempGitGetEntry from "./types/org/tangled/temp/git/getEntry.js";
 export * as OrgTangledTempGitGetMergeBase from "./types/org/tangled/temp/git/getMergeBase.js";
+export * as OrgTangledTempGitGetRef from "./types/org/tangled/temp/git/getRef.js";
+export * as OrgTangledTempGitGetTag from "./types/org/tangled/temp/git/getTag.js";
 export * as OrgTangledTempGitGetTree from "./types/org/tangled/temp/git/getTree.js";
+export * as OrgTangledTempGitListBranches from "./types/org/tangled/temp/git/listBranches.js";
+export * as OrgTangledTempGitListTags from "./types/org/tangled/temp/git/listTags.js";
 export * as OrgTangledTempGitMergeCommit from "./types/org/tangled/temp/git/mergeCommit.js";
 export * as OrgTangledTempMigratorCreateTask from "./types/org/tangled/temp/migrator/createTask.js";
 export * as OrgTangledTempMigratorDefs from "./types/org/tangled/temp/migrator/defs.js";

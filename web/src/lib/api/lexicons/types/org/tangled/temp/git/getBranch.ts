@@ -32,6 +32,10 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getBranch", {
        * Branch name
        */
       name: /*#__PURE__*/ v.string(),
+      /**
+       * Number of commits reachable from this branch
+       */
+      totalCommits: /*#__PURE__*/ v.integer(),
     }),
   },
 });
