@@ -3,7 +3,7 @@ import { gitTarget, log } from "$lib/api/gitclient";
 import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
 import { settle, stream } from "$lib/api/load";
 import { withAuthorHandles } from "$lib/api/repoIndex";
-import { toCommitSummary } from "$lib/api/repo";
+import { toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
@@ -26,7 +26,7 @@ export const load: PageLoad = async (event) => {
 		const sampled = await log(git, { ref, limit: AUTHOR_SAMPLE })
 			.then((res) =>
 				withAuthorHandles(
-					(res.commits ?? []).map(toCommitSummary),
+					res.commits.map(toMirrorCommitSummary),
 					parent.publicConfig.bobbinUrl,
 					event.fetch
 				)

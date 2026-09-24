@@ -138,6 +138,7 @@ export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 		body,
 		authorName: commit.author.name,
 		authorEmail: commit.author.email,
+		authorDid: didFromSignature(commit.author.email),
 		when: commit.committer.when ?? commit.author.when,
 		// the pull page links a commit row as `firstParent..commit`
 		parent: commit.parents[0],

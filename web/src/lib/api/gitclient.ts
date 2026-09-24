@@ -5,11 +5,11 @@ import {
 	blob as knotMirrorBlob,
 	blobRawUrl as knotMirrorBlobRawUrl,
 	languages as knotMirrorLanguages,
-	log as knotMirrorLog,
 	getRef as knotMirrorGetRef,
 	tags as knotMirrorTags,
 	tree as knotMirrorTree
 } from "$lib/api/knotmirror";
+import { listCommits } from "$lib/api/gitmirror";
 import type { Did } from "@atcute/lexicons";
 
 export interface GitServiceConfig {
@@ -50,8 +50,16 @@ export const resolveDefaultBranch = (
 export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
 	knotMirrorTree(target.ctx, { repo: target.repo, ...params });
 
-export const log = (target: GitTarget, params: { ref: string; limit: number; cursor?: string }) =>
-	knotMirrorLog(target.ctx, { repo: target.repo, ...params });
+export const log = (target: GitTarget, params: { ref: string; limit: number; skip?: number }) =>
+	listCommits(target.ctx, {
+		repo: target.repo,
+		ranges: [params.ref],
+		limit: params.limit,
+		skip: params.skip
+	});
+
+export const branch = (target: GitTarget, name: string) =>
+	knotMirrorGetRef(target.ctx, { repo: target.repo, ref: name });
 
 export const branches = (target: GitTarget, limit: number, cursor?: string) =>
 	knotMirrorBranches(target.ctx, { repo: target.repo, limit, cursor });

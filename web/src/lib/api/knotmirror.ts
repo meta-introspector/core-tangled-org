@@ -8,7 +8,7 @@ import type * as MirrorListBranches from "$lib/api/lexicons/types/org/tangled/te
 import type * as MirrorListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
 import type * as MirrorTree from "$lib/api/lexicons/types/org/tangled/temp/git/getTree";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
-import { treeEntryKind, type LogResponse } from "$lib/api/repo";
+import { treeEntryKind } from "$lib/api/repo";
 
 const TREE_NSID = "org.tangled.temp.git.getTree";
 const ENTRY_NSID = "org.tangled.temp.git.getEntry";
@@ -19,7 +19,6 @@ const GET_REF_NSID = "org.tangled.temp.git.getRef";
 
 const BLOB_NSID = "org.tangled.temp.git.getBlob";
 const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
-const LOG_NSID = "sh.tangled.git.temp.listCommits";
 const LANGUAGES_NSID = "sh.tangled.git.temp.listLanguages";
 
 const MAX_README_BYTES = 1 << 20;
@@ -174,12 +173,6 @@ export const tree = async (
 		return result;
 	}
 };
-
-export const log = (
-	ctx: BobbinContext,
-	params: { repo: string; ref: string; limit: number; cursor?: string },
-	init?: XrpcRequestInit
-) => jsonGet<LogResponse>(ctx, LOG_NSID, params, init);
 
 export const branches = (
 	ctx: BobbinContext,

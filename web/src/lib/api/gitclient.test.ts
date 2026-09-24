@@ -70,18 +70,18 @@ describe("endpoint routing", () => {
 	const calledUrl = (fetchMock: ReturnType<typeof vi.fn<typeof globalThis.fetch>>, call = 0) =>
 		new URL(String(fetchMock.mock.calls[call][0]));
 
-	it("sends log to the mirror's listCommits keyed by DID, cursor intact", async () => {
+	it("sends log to the mirror's listCommits keyed by DID, skip intact", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(jsonResponse({ commits: [] }));
 
-		await log(mirrorTarget(fetchMock), { ref: "main", limit: 10, cursor: "abc" });
+		await log(mirrorTarget(fetchMock), { ref: "main", limit: 10, skip: 20 });
 
 		const url = calledUrl(fetchMock);
 		expect(url.origin).toBe("https://bobbin.example");
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp.listCommits");
+		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp2.listCommits");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
-		expect(url.searchParams.get("cursor")).toBe("abc");
+		expect(url.searchParams.get("skip")).toBe("20");
 	});
 
 	it("sends tree to bobbin's getTree with the path param", async () => {

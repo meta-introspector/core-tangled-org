@@ -1,6 +1,7 @@
-import { branches, gitTarget, log, tags } from "$lib/api/gitclient";
+import { branch, branches, gitTarget, log, tags } from "$lib/api/gitclient";
+import { toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
-import { tagsByCommitHash, toBranchSummary, toCommitSummary, toTagSummary } from "$lib/api/repo";
+import { tagsByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
 import { settle, stream } from "$lib/api/load";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
@@ -13,25 +14,26 @@ export const load: PageLoad = async (event) => {
 	const ref = event.params.ref;
 
 	const page = pageParam(event.url);
-	const offset = offsetFor(page, COMMIT_LIMIT);
-	const cursor = offset !== undefined ? String(offset) : undefined;
+	const skip = offsetFor(page, COMMIT_LIMIT);
 
 	const logPromise = repoPromise.then((repo) => {
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
-		return log(git, { ref, limit: COMMIT_LIMIT, cursor });
+		return log(git, { ref, limit: COMMIT_LIMIT, skip });
 	});
+	const totalPromise = repoPromise
+		.then((repo) => branch(gitTarget(parent.publicConfig, repo, event.fetch), ref))
+		.then((res) => res.totalCommits)
+		.catch(() => 0);
 
 	const commits = logPromise.then((res) =>
 		withAuthorHandles(
-			(res.commits ?? []).map(toCommitSummary),
+			res.commits.map(toMirrorCommitSummary),
 			parent.publicConfig.bobbinUrl,
 			event.fetch
 		)
 	);
-	const totalCommits = logPromise.then((res) => res.total ?? 0);
-	const pages = logPromise.then((res) => {
-		const total = res.total ?? 0;
-		const count = res.commits?.length ?? 0;
+	const pages = Promise.all([logPromise, totalPromise]).then(([res, total]) => {
+		const count = res.commits.length;
 		return total > 0
 			? pageCount(total, COMMIT_LIMIT)
 			: discoveredPageCount(page, count === COMMIT_LIMIT);
@@ -66,7 +68,7 @@ export const load: PageLoad = async (event) => {
 		page,
 		pageCount: stream(pages),
 		commits: stream(commits),
-		totalCommits: stream(totalCommits),
+		totalCommits: stream(totalPromise),
 		tagsByCommit: stream(tagsByCommit)
 	});
 };

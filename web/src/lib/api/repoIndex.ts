@@ -3,6 +3,7 @@ import { ClientResponseError, createBobbinClient } from "$lib/api/client";
 import { resolveEmailToDid } from "$lib/api/emailDid";
 import { resolveMiniDoc } from "$lib/api/identity";
 import {
+	branch as gitBranch,
 	branches as gitBranches,
 	gitTarget,
 	type GitTarget,
@@ -11,12 +12,12 @@ import {
 	tags as gitTags,
 	tree as gitTree
 } from "$lib/api/gitclient";
+import { toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { orNull, parallel, stream } from "$lib/api/load";
 import {
 	branchSummaries,
 	sortTreeEntries,
 	tagsByCommitHash,
-	toCommitSummary,
 	toTagSummary,
 	toTreeCommitSummary,
 	toTreeEntrySummary
@@ -201,6 +202,7 @@ export const loadRepoIndex = (
 		const results = await parallel({
 			tree: attempt(gitTree(git, { ref: targetRef })),
 			log: attempt(gitLog(git, { ref: targetRef, limit: COMMIT_LIMIT })),
+			branch: attempt(gitBranch(git, targetRef)),
 			branches: attempt(gitBranches(git, REF_LIMIT)),
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
@@ -208,7 +210,7 @@ export const loadRepoIndex = (
 		const branches = results.branches.value ? branchSummaries(results.branches.value) : [];
 		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
 		const commits = await withAuthorHandles(
-			(results.log.value?.commits ?? []).map(toCommitSummary),
+			(results.log.value?.commits ?? []).map(toMirrorCommitSummary),
 			parent.publicConfig.bobbinUrl,
 			event.fetch
 		);
@@ -232,7 +234,7 @@ export const loadRepoIndex = (
 			readme: readmeOf(results.tree.value),
 			commits,
 			tagsByCommit: tagsByCommitHash(commits, tags),
-			totalCommits: results.log.value?.total ?? commits.length,
+			totalCommits: results.branch.value?.totalCommits ?? commits.length,
 			branches: branches.slice(0, BRANCH_LIMIT),
 			totalBranches: results.branches.value?.total ?? branches.length,
 			tags: tags.slice(0, TAG_LIMIT),

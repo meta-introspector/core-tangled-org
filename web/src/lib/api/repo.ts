@@ -16,10 +16,6 @@ import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 import type * as ListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
 import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
 
-// log, branches and tags are `*/*` in the lexicons, so these shapes are copied
-// from core/types by hand. anything go-git touches keeps its go field names and
-// writes hashes as byte arrays, so the hex comes from a sibling field
-
 export interface GitSignature {
 	Name: string;
 	Email: string;
@@ -38,24 +34,6 @@ export const parseRawCommit = (spec: string): { ref: string; format: "patch" | "
 	const ref = spec.slice(0, dot);
 	return FULL_HASH_RE.test(ref) ? { ref, format } : null;
 };
-
-// `this` and `parent` are the hex hashes, `hash` is the byte array
-export interface LogCommit {
-	this?: string;
-	parent?: string;
-	author?: GitSignature;
-	committer?: GitSignature;
-	message?: string;
-	tree?: string;
-	change_id?: string;
-}
-
-export interface LogResponse {
-	commits?: LogCommit[];
-	ref?: string;
-	total?: number;
-	page?: number;
-}
 
 // newer repos get tid rkeys and keep their display name in the record
 export const repoNameOf = (view: RecordView<RepoRecord>): string =>
@@ -216,23 +194,6 @@ export const signOffsFrom = (body: string): SignOff[] => {
 export const hasBodyBeyondSignOffs = (body: string): boolean =>
 	body.split("\n").some((raw) => raw.trim() !== "" && !signOffLine.test(raw.trim()));
 
-export const toCommitSummary = (commit: LogCommit): CommitSummary => {
-	const [subject, body] = splitMessage(commit.message ?? "");
-	const hash = commit.this ?? "";
-	const authorEmail = commit.author?.Email ?? "";
-	return {
-		hash,
-		shortHash: hash.slice(0, 8),
-		subject,
-		body,
-		authorName: commit.author?.Name ?? "",
-		authorEmail,
-		authorDid: didFromSignature(authorEmail),
-		when: commit.committer?.When ?? commit.author?.When ?? "",
-		changeId: commit.change_id
-	};
-};
-
 export interface CommitDetail {
 	hash: string;
 	shortHash: string;
@@ -250,8 +211,6 @@ export interface CommitDetail {
 	authorHandle?: string;
 }
 
-// the tree endpoint uses lexicon casing where the log ones pass through go field
-// names, so this cannot share `toCommitSummary`
 export const toTreeCommitSummary = (commit: {
 	hash: string;
 	message?: string;

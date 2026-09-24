@@ -8,11 +8,9 @@ import {
 	resolveRepoByRepoDid,
 	sortTreeEntries,
 	toBranchSummary,
-	toCommitSummary,
 	toTagSummary,
 	toTreeEntrySummary,
 	treeEntryKind,
-	type LogCommit,
 	type TreeEntrySummary
 } from "$lib/api/repo";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
@@ -74,36 +72,6 @@ describe("sortTreeEntries", () => {
 			".gitignore",
 			"readme.md"
 		]);
-	});
-});
-
-describe("toCommitSummary", () => {
-	// `this` is where the hex hash lives, `hash` is a byte array on the wire
-	const commit: LogCommit = {
-		this: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
-		author: { Name: "Ada", Email: "ada@example.com", When: "2026-07-01T10:00:00Z" },
-		committer: { Name: "Ada", Email: "ada@example.com", When: "2026-07-02T10:00:00Z" },
-		message: "web: add repo index\n\nWith a longer body.\n",
-		change_id: "abc123"
-	};
-
-	it("splits the subject from the body and shortens the hash", () => {
-		const summary = toCommitSummary(commit);
-		expect(summary).toMatchObject({
-			hash: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
-			shortHash: "0c4d0e9b",
-			subject: "web: add repo index",
-			body: "With a longer body.",
-			authorName: "Ada",
-			when: "2026-07-02T10:00:00Z",
-			changeId: "abc123"
-		});
-	});
-
-	it("leaves the body empty for single-line messages", () => {
-		const summary = toCommitSummary({ ...commit, message: "one liner\n" });
-		expect(summary.body).toBe("");
-		expect(summary.subject).toBe("one liner");
 	});
 });
 
