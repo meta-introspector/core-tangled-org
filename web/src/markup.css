@@ -2,7 +2,7 @@
    set of tags and classes, so everything here is addressed by element */
 @layer components {
 	.markup {
-		@apply typography-paragraph-regular text-foreground-default;
+		@apply typography-paragraph-body text-foreground-default;
 	}
 
 	.markup > :first-child,
@@ -109,7 +109,7 @@
 	}
 
 	.markup code {
-		@apply rounded bg-background-inset px-2xs py-3xs typography-monospace-small font-mono;
+		@apply rounded bg-background-inset px-2xs py-3xs font-mono text-[0.875em];
 	}
 
 	.markup pre {
@@ -118,11 +118,11 @@
 
 	/* pre above already has the padding and background, inline code would double it */
 	.markup pre code {
-		@apply bg-transparent p-none typography-monospace-small font-mono;
+		@apply bg-transparent p-none font-mono text-[0.875em] leading-[calc(20/13)];
 	}
 
 	.markup kbd {
-		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs typography-monospace-small font-mono;
+		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs font-mono text-[0.875em];
 	}
 
 	.markup hr {

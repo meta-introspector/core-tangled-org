@@ -334,7 +334,7 @@
 			onclick={() => typeahead?.refresh()}
 			onscroll={() => typeahead?.refresh()}
 			onblur={() => typeahead?.close()}
-			class="rounded-none border-0 bg-transparent focus-within:ring-0"
+			class="rounded-none border-0 bg-transparent typography-paragraph-body focus-within:ring-0"
 		/>
 		{#if preview}
 			<div
