@@ -28,6 +28,13 @@ const config = {
 			$static: "static",
 			$storybook: ".storybook",
 			"$storybook/*": ".storybook/*"
+		},
+		paths: {
+			// GFE is evil and rewrites // to /
+			// so we do this to have /_app/ be at root always which means it doesnt break
+			// bcz // -> / removes a depth level which makes browser try to fetch app
+			// bundle that doesnt exist at that path
+			relative: false
 		}
 	}
 };
