@@ -724,7 +724,6 @@ services:
       TANGLED_API_URL: http://127.0.0.1:3000
       # suffix shown in the sites claim UI; must match the appview's TANGLED_SITES_DOMAIN
       SITES_DOMAIN: tngl.io
-      KNOTMIRROR_URL: https://mirror.tngl.boltless.dev
       DELIBERI_URL: https://deliberi.tngl.boltless.dev
       PRIMARY_KNOT: knot2.tngl.boltless.dev
       PRIMARY_SPINDLE: spindle.tngl.boltless.dev

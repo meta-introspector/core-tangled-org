@@ -53,8 +53,8 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 		ctx: createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock })
 	};
 	const git = gitTarget(
-		{ bobbinUrl: "https://bobbin.test", knotMirrorUrl: "" } as never,
-		{ uri: "at://did:plc:alice/sh.tangled.repo/core", repoDid: "did:plc:repo" },
+		{ bobbinUrl: "https://bobbin.test" },
+		{ uri: "at://did:plc:alice/sh.tangled.repo/core" },
 		fetchMock
 	);
 	return { deps: { ...deps, git }, calls };

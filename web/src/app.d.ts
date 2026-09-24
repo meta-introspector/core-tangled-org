@@ -12,7 +12,6 @@ declare global {
 			};
 			publicConfig?: {
 				bobbinUrl: string;
-				knotMirrorUrl: string;
 				apiUrl: string;
 				deliberiUrl: string;
 				delegationUrl: string;

@@ -54,11 +54,10 @@ export const load: PageLoad = async (event) => {
 			route.mode === "diff" &&
 			route.base &&
 			route.head &&
-			parent.publicConfig.knotMirrorUrl &&
 			versionPage.sourceRepoDid
 		) {
 			getPatchStream(
-				formatPatchUrl(parent.publicConfig.knotMirrorUrl, {
+				formatPatchUrl(parent.publicConfig.bobbinUrl, {
 					repo: versionPage.sourceRepoDid as Did,
 					from: route.base,
 					to: route.head

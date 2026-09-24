@@ -533,7 +533,7 @@
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
-		await mergeCommit(agent, data.publicConfig.knotMirrorUrl, data.repo.knot, {
+		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
 			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: branch.hash },
 			source: { repo: data.sourceRepoDid, commit: head },
 			style: "rebase"

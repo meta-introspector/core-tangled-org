@@ -15,7 +15,6 @@ const cleanUrl = (value: string | undefined, fallback: string) => {
 
 export type WebConfig = {
 	bobbinUrl: string;
-	knotMirrorUrl: string;
 	apiUrl: string;
 	deliberiUrl: string;
 	delegationUrl: string;
@@ -44,7 +43,6 @@ export type WebConfig = {
 export type PublicWebConfig = Pick<
 	WebConfig,
 	| "bobbinUrl"
-	| "knotMirrorUrl"
 	| "apiUrl"
 	| "deliberiUrl"
 	| "delegationUrl"
@@ -63,7 +61,6 @@ export type PublicWebConfig = Pick<
 
 type WebConfigEnv = {
 	BOBBIN_URL?: string;
-	KNOTMIRROR_URL?: string;
 	TANGLED_API_URL?: string;
 	API_URL?: string;
 	DELIBERI_URL?: string;
@@ -90,7 +87,6 @@ type WebConfigEnv = {
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	bobbinUrl: cleanUrl(values.BOBBIN_URL, "http://127.0.0.1:8090"),
-	knotMirrorUrl: cleanUrl(values.KNOTMIRROR_URL, ""),
 	apiUrl: cleanUrl(values.TANGLED_API_URL ?? values.API_URL, "http://127.0.0.1:8080"),
 	deliberiUrl: cleanUrl(values.DELIBERI_URL, "https://notifs-dev.tangled.network"),
 	delegationUrl: cleanUrl(values.DELEGATION_URL, ""),
@@ -119,7 +115,6 @@ export const getPublicConfig = (): PublicWebConfig => {
 	const config = getConfig();
 	return {
 		bobbinUrl: config.bobbinUrl,
-		knotMirrorUrl: config.knotMirrorUrl,
 		apiUrl: config.apiUrl,
 		deliberiUrl: config.deliberiUrl,
 		delegationUrl: config.delegationUrl,

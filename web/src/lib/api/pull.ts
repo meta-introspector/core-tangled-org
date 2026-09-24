@@ -142,7 +142,7 @@ export interface MergeCommitInput {
 
 const mirrorPush = async (
 	agent: OAuthUserAgent,
-	mirror: string,
+	bobbin: string,
 	knot: string,
 	nsid: string,
 	body: unknown,
@@ -153,7 +153,7 @@ const mirrorPush = async (
 		// git write operations expect `sh.tangled.repo.push` lxm token
 		lxm: REPO_PUSH_NSID
 	});
-	const response = await fetch(buildUrl(mirror, nsid), {
+	const response = await fetch(buildUrl(bobbin, nsid), {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
@@ -167,14 +167,14 @@ const mirrorPush = async (
 
 export const mergeCommit = (
 	agent: OAuthUserAgent,
-	mirror: string,
+	bobbin: string,
 	knot: string,
 	input: MergeCommitInput,
 	fetch: typeof globalThis.fetch = globalThis.fetch
 ): Promise<void> =>
 	mirrorPush(
 		agent,
-		mirror,
+		bobbin,
 		knot,
 		MERGE_COMMIT_NSID,
 		{

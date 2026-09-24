@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createBobbinClient } from "$lib/api/client";
 import * as knotmirror from "$lib/api/knotmirror";
 
 const jsonResponse = (body: unknown): Response =>
@@ -42,9 +43,8 @@ describe("knotmirror.tree", () => {
 			});
 		});
 
-		const bobbin = knotmirror.createKnotMirrorClient("https://bobbin.test", fetchMock);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
-		const tree = await knotmirror.tree(bobbin, ctx, {
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+		const tree = await knotmirror.tree(ctx, {
 			repo: "did:plc:repo",
 			ref: "main",
 			path: "docs"
@@ -60,7 +60,7 @@ describe("knotmirror.tree", () => {
 		expect(treeUrl.origin).toBe("https://bobbin.test");
 		expect(treeUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getTree");
 		const blobUrl = new URL(String(fetchMock.mock.calls[1][0]));
-		expect(blobUrl.origin).toBe("https://mirror.test");
+		expect(blobUrl.origin).toBe("https://bobbin.test");
 		expect(blobUrl.pathname).toBe("/xrpc/sh.tangled.git.temp.getBlob");
 		expect(blobUrl.searchParams.get("path")).toBe("docs/README.md");
 	});
@@ -73,7 +73,7 @@ describe("knotmirror.languages", () => {
 			.mockResolvedValue(
 				jsonResponse({ ref: "main", languages: [{ name: "TypeScript", size: 10 }] })
 			);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await knotmirror.languages(ctx, { repo: "did:plc:repo", ref: "main" });
 
@@ -104,11 +104,9 @@ describe("knotmirror.blob", () => {
 
 	it("creates the repo blob shape from getEntry plus raw content", async () => {
 		const fetchMock = blobFetch(new TextEncoder().encode("hello"));
-		const bobbin = knotmirror.createKnotMirrorClient("https://bobbin.test", fetchMock);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const output = await knotmirror.blob(
-			bobbin,
 			ctx,
 			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
 			1024
@@ -126,7 +124,7 @@ describe("knotmirror.blob", () => {
 		expect(entryUrl.origin).toBe("https://bobbin.test");
 		expect(entryUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getEntry");
 		const blobUrl = new URL(String(fetchMock.mock.calls[1][0]));
-		expect(blobUrl.origin).toBe("https://mirror.test");
+		expect(blobUrl.origin).toBe("https://bobbin.test");
 		expect(blobUrl.pathname).toBe("/xrpc/sh.tangled.git.temp.getBlob");
 	});
 
@@ -135,11 +133,9 @@ describe("knotmirror.blob", () => {
 			...entryBody,
 			size: 2048
 		});
-		const bobbin = knotmirror.createKnotMirrorClient("https://bobbin.test", fetchMock);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const output = await knotmirror.blob(
-			bobbin,
 			ctx,
 			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
 			1024
@@ -152,11 +148,9 @@ describe("knotmirror.blob", () => {
 
 	it("marks content with null bytes as binary", async () => {
 		const fetchMock = blobFetch(new Uint8Array([0x50, 0x4b, 0x00, 0x00]));
-		const bobbin = knotmirror.createKnotMirrorClient("https://bobbin.test", fetchMock);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const output = await knotmirror.blob(
-			bobbin,
 			ctx,
 			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
 			1024
@@ -168,11 +162,9 @@ describe("knotmirror.blob", () => {
 
 	it("treats a gitlink mode as a submodule", async () => {
 		const fetchMock = blobFetch(new Uint8Array(), { ...entryBody, mode: "0160000" });
-		const bobbin = knotmirror.createKnotMirrorClient("https://bobbin.test", fetchMock);
-		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const output = await knotmirror.blob(
-			bobbin,
 			ctx,
 			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
 			1024

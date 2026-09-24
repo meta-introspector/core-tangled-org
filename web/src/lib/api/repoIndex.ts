@@ -33,7 +33,7 @@ export const TAG_LIMIT = 5;
 export const REF_LIMIT = 100;
 
 export interface RepoParent {
-	publicConfig: { bobbinUrl: string; knotMirrorUrl: string; camoEnabled: boolean };
+	publicConfig: { bobbinUrl: string; camoEnabled: boolean };
 	repo: RepoInfo | Promise<RepoInfo>;
 }
 

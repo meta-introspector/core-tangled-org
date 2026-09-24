@@ -36,7 +36,6 @@
 		repoDid={repo.repoDid ?? ""}
 		{repo}
 		bobbinUrl={data.publicConfig.bobbinUrl}
-		knotMirrorUrl={data.publicConfig.knotMirrorUrl}
 		{compose}
 	/>
 </Pending>

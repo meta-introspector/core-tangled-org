@@ -8,7 +8,6 @@
 	import {
 		base,
 		bobbinUrl,
-		knotMirrorUrl,
 		mockPullFetch,
 		pullCommits,
 		sourceBranch,
@@ -82,7 +81,6 @@
 			repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
 			repo,
 			bobbinUrl,
-			knotMirrorUrl,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			compose
 		},
@@ -92,7 +90,7 @@
 	const pendingRouteData = {
 		repo,
 		compose: new Promise<ComposeData>(() => {}),
-		publicConfig: { bobbinUrl, knotMirrorUrl }
+		publicConfig: { bobbinUrl }
 	} as unknown as ComponentProps<typeof PullComposeRoute>["data"];
 </script>
 

@@ -58,8 +58,8 @@
 		authorHandle: author?.handle
 	} satisfies CommitDetail}
 	{@const patchPreload =
-		commitPage.diffSpec && commitPage.parent && data.publicConfig.knotMirrorUrl
-			? formatPatchUrl(data.publicConfig.knotMirrorUrl, {
+		commitPage.diffSpec && commitPage.parent
+			? formatPatchUrl(data.publicConfig.bobbinUrl, {
 					repo: commitPage.repoDid,
 					from: commitPage.parent,
 					to: data.ref

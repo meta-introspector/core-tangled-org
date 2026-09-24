@@ -3,7 +3,6 @@ import {
 	branches as knotMirrorBranches,
 	blob as knotMirrorBlob,
 	blobRawUrl as knotMirrorBlobRawUrl,
-	createKnotMirrorClient,
 	languages as knotMirrorLanguages,
 	log as knotMirrorLog,
 	getTag as knotMirrorGetTag,
@@ -22,12 +21,12 @@ import type { Did, ResourceUri } from "@atcute/lexicons";
 
 export interface GitServiceConfig {
 	bobbinUrl: string;
-	knotMirrorUrl: string;
 }
 
+// both paths talk to bobbin: "mirror" is the knot mirror's xrpc surface keyed by
+// repo DID, which bobbin proxies, "bobbin" is its own knot passthrough keyed by at-uri
 export interface GitTarget {
 	ctx: BobbinContext;
-	bobbin: BobbinContext;
 	repo: Did | ResourceUri;
 	via: "mirror" | "bobbin";
 }
@@ -36,27 +35,24 @@ export const knotMirrorTarget = (
 	config: GitServiceConfig,
 	repo: { repoDid: string },
 	fetch: typeof globalThis.fetch
-): GitTarget => {
-	if (!config.knotMirrorUrl) throw new Error("No knot mirror is configured");
-	return {
-		ctx: createKnotMirrorClient(config.knotMirrorUrl, fetch),
-		bobbin: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch }),
-		repo: repo.repoDid as Did,
-		via: "mirror"
-	};
-};
+): GitTarget => ({
+	ctx: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch }),
+	repo: repo.repoDid as Did,
+	via: "mirror"
+});
 
 export const gitTarget = (
 	config: GitServiceConfig,
 	repo: { uri: string; repoDid?: string },
 	fetch: typeof globalThis.fetch
-): GitTarget => {
-	if (config.knotMirrorUrl && repo.repoDid) {
-		return knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch);
-	}
-	const bobbin = createBobbinClient({ serviceUrl: config.bobbinUrl, fetch });
-	return { ctx: bobbin, bobbin, repo: repo.uri as ResourceUri, via: "bobbin" };
-};
+): GitTarget =>
+	repo.repoDid
+		? knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch)
+		: {
+				ctx: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch }),
+				repo: repo.uri as ResourceUri,
+				via: "bobbin"
+			};
 
 // the mirror has no getDefaultBranch, the default falls out of the branch
 // list's is_default flag instead
@@ -84,7 +80,7 @@ export const resolveDefaultBranch = (
 
 export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
 	target.via === "mirror"
-		? knotMirrorTree(target.bobbin, target.ctx, { repo: target.repo, ...params })
+		? knotMirrorTree(target.ctx, { repo: target.repo, ...params })
 		: knotTree(target.ctx, { repo: target.repo, ...params });
 
 export const log = (target: GitTarget, params: { ref: string; limit: number; cursor?: string }) =>
@@ -119,7 +115,7 @@ export const languages = (
 // past it
 export const blob = (target: GitTarget, params: { ref: string; path: string }, maxBytes: number) =>
 	target.via === "mirror"
-		? knotMirrorBlob(target.bobbin, target.ctx, { repo: target.repo, ...params }, maxBytes)
+		? knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes)
 		: knotBlob(target.ctx, { repo: target.repo as ResourceUri, ...params });
 
 export const blobRawUrl = (target: GitTarget, params: { ref: string; path: string }): string =>

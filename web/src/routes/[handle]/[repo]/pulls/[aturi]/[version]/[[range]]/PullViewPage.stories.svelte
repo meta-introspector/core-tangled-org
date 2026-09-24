@@ -5,7 +5,6 @@
 	import {
 		base,
 		bobbinUrl,
-		knotMirrorUrl,
 		mockPullFetch,
 		pullAuthor,
 		pullCollaborator,
@@ -109,7 +108,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		ci
 	}: Overrides = {}) => {
 		const loaded = {
-			publicConfig: { bobbinUrl, knotMirrorUrl },
+			publicConfig: { bobbinUrl },
 			counts: { stars: 128, issues: 12, pulls: 7, forks: 19 },
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			repo,

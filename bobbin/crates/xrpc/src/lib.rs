@@ -770,6 +770,14 @@ const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
     "org.tangled.temp.git.getEntry",
     "org.tangled.temp.git.getMergeBase",
     "org.tangled.temp.git.getTree",
+    // TODO: remove legacy endpoint support
+    "sh.tangled.git.temp.formatPatch",
+    "sh.tangled.git.temp.getBlob",
+    "sh.tangled.git.temp.getTag",
+    "sh.tangled.git.temp.listBranches",
+    "sh.tangled.git.temp.listCommits",
+    "sh.tangled.git.temp.listLanguages",
+    "sh.tangled.git.temp.listTags",
 ];
 
 const MIRROR_V2_WRITE_NSIDS: &[&str] = &[

@@ -1,13 +1,9 @@
-// the fixture pull request the pull page stories share: ten commits over three
-// versions, a two-file diff, and a fetch mock standing in for bobbin, the knot
-// mirror and gitmirror, so a story can reach a rendered diff instead of an error.
 import type { CommentView } from "$lib/components/comment/comments";
 import type { CommitSummary } from "$lib/api/repo";
 import type { MirrorFileDiff } from "$lib/api/gitmirror";
 import type { Revspec } from "$lib/api/pullRoute";
 
 export const bobbinUrl = "https://bobbin.example.test";
-export const knotMirrorUrl = "https://mirror.example.test";
 
 export const repoDid = "did:plc:core";
 export const sourceRepoDid = "did:plc:alice-core";

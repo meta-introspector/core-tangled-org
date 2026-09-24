@@ -32,7 +32,7 @@ export const load: PageLoad = async (event) => {
 	});
 
 	const commitPage = repoPromise.then(async (repo) => {
-		if (!repo.repoDid || !parent.publicConfig.knotMirrorUrl) {
+		if (!repo.repoDid) {
 			error(503, "Repository is not available from the mirror");
 		}
 		const repoDid = repo.repoDid as Did;
@@ -44,9 +44,9 @@ export const load: PageLoad = async (event) => {
 		// the patch describes the same commit as the diff below, so it downloads
 		// alongside it instead of after it. the component picks up whichever files
 		// have already parsed by the time it mounts
-		if (browser && parentRef && parent.publicConfig.knotMirrorUrl) {
+		if (browser && parentRef) {
 			getPatchStream(
-				formatPatchUrl(parent.publicConfig.knotMirrorUrl, {
+				formatPatchUrl(parent.publicConfig.bobbinUrl, {
 					repo: repoDid,
 					from: parentRef,
 					to: wire.oid

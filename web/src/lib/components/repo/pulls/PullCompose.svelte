@@ -67,13 +67,11 @@
 		repoDid: string;
 		repo: RepoInfo;
 		bobbinUrl: string;
-		knotMirrorUrl: string;
 		markup: MarkupContext;
 		compose: ComposeData;
 	}
 
-	let { ownerHandle, repoName, repoDid, repo, bobbinUrl, knotMirrorUrl, markup, compose }: Props =
-		$props();
+	let { ownerHandle, repoName, repoDid, repo, bobbinUrl, markup, compose }: Props = $props();
 
 	const auth = getAuth();
 	const accounts = $derived(auth?.accounts ?? []);
@@ -105,7 +103,7 @@
 		let live = true;
 		laneLoading = true;
 		void loadCompose({
-			config: { bobbinUrl, knotMirrorUrl },
+			config: { bobbinUrl },
 			repo,
 			viewer: { did: acting.did, handle: acting.handle },
 			params,
@@ -228,7 +226,7 @@
 	const diffDeps = $derived<RepoDiffDeps>({
 		ctx: createBobbinClient({ serviceUrl: bobbinUrl, fetch: globalThis.fetch }),
 		git: gitTarget(
-			{ bobbinUrl, knotMirrorUrl },
+			{ bobbinUrl },
 			{ uri: repo.uri, repoDid: view.sourceRepoDid },
 			globalThis.fetch
 		)

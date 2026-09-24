@@ -1,5 +1,4 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { createBobbinClient } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
 import type { RepoTagResponse } from "$lib/api/repo";
 import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
@@ -35,9 +34,6 @@ export interface KnotMirrorLanguagesResponse {
 	total?: number;
 	ref?: string;
 }
-
-export const createKnotMirrorClient = (serviceUrl: string, fetch: typeof globalThis.fetch) =>
-	createBobbinClient({ serviceUrl, fetch });
 
 export const entry = (
 	bobbin: BobbinContext,
@@ -98,13 +94,12 @@ const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).incl
 // temp.getBlob answers raw bytes only, metadata comes from getEntry and
 // the binary flag from a content sniff
 export const blob = async (
-	bobbin: BobbinContext,
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path: string },
 	maxBytes: number,
 	init?: XrpcRequestInit
 ): Promise<RepoBlob.$output> => {
-	const meta = await entry(bobbin, params, init);
+	const meta = await entry(ctx, params, init);
 	const lastCommit = normalizeCommit(meta.lastCommit);
 
 	// a gitlink is a submodule pointer, not a file
@@ -156,12 +151,11 @@ const pathInTree = (path: string | undefined, name: string): string =>
 	path ? `${path}/${name}` : name;
 
 export const tree = async (
-	bobbin: BobbinContext,
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path?: string },
 	init?: XrpcRequestInit
 ): Promise<Tree.$output> => {
-	const response = await jsonGet<MirrorTree.$output>(bobbin, TREE_NSID, params, init);
+	const response = await jsonGet<MirrorTree.$output>(ctx, TREE_NSID, params, init);
 	const result = normalizeTree(response, params.ref);
 	const readme = response.entries.find((entry) => isReadmeFile(entry.name, entry.mode));
 	if (!readme) return result;
