@@ -82,12 +82,7 @@ spindle.tngl.boltless.dev {
 # knotmirror
 mirror.tngl.boltless.dev {
     tls internal
-    import cors knotmirror:7000
-}
-
-gitmirror.tngl.boltless.dev {
-    tls internal
-    reverse_proxy gitmirror:9001
+    import cors gitmirror:9001
 }
 
 # zoekt (internal service)

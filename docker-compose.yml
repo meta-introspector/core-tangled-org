@@ -353,89 +353,107 @@ services:
         condition: service_started
     networks: [tngl, upstream-cache]
 
-  knotmirror-tap:
-    dns: [11.0.0.254]
-    image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8 # 0.1.10
-    restart: unless-stopped
-    environment:
-      TAP_BIND: ":2480"
-      TAP_PLC_URL: https://plc.tngl.boltless.dev
-      TAP_RELAY_URL: https://pds.tngl.boltless.dev # PDS can be used as basic relay without collectiondir.
-      TAP_DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/mirror_tap?sslmode=disable
-      TAP_COLLECTION_FILTERS: sh.tangled.repo
-      TAP_SIGNAL_COLLECTION: sh.tangled.repo
-      TAP_RESYNC_PARALLELISM: "10"
-      TAP_RETRY_TIMEOUT: 60s
-    volumes:
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
-    depends_on:
-      dns:
-        condition: service_started
-      postgres:
-        condition: service_started
-      pds:
-        condition: service_healthy
-    networks: [tngl]
+  # knotmirror-tap:
+  #   dns: [11.0.0.254]
+  #   image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8 # 0.1.10
+  #   restart: unless-stopped
+  #   environment:
+  #     TAP_BIND: ":2480"
+  #     TAP_PLC_URL: https://plc.tngl.boltless.dev
+  #     TAP_RELAY_URL: https://pds.tngl.boltless.dev # PDS can be used as basic relay without collectiondir.
+  #     TAP_DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/mirror_tap?sslmode=disable
+  #     TAP_COLLECTION_FILTERS: sh.tangled.repo
+  #     TAP_SIGNAL_COLLECTION: sh.tangled.repo
+  #     TAP_RESYNC_PARALLELISM: "10"
+  #     TAP_RETRY_TIMEOUT: 60s
+  #   volumes:
+  #     - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
+  #   depends_on:
+  #     dns:
+  #       condition: service_started
+  #     postgres:
+  #       condition: service_started
+  #     pds:
+  #       condition: service_healthy
+  #   networks: [tngl]
 
-  knotmirror:
-    dns: [11.0.0.254]
-    build:
-      context: .
-      dockerfile: localinfra/knotmirror.Dockerfile
-    restart: unless-stopped
-    environment:
-      MIRROR_LISTEN: 0.0.0.0:7000
-      MIRROR_ADMIN_LISTEN: 0.0.0.0:7200
-      MIRROR_HOSTNAME: mirror.tngl.boltless.dev
-      MIRROR_TAP_URL: http://knotmirror-tap:2480
-      MIRROR_DB_URL: postgres://tnglr:tnglr@postgres:5432/mirror?sslmode=disable
-      MIRROR_REDIS_ADDR: redis:6379
-      MIRROR_PLC_URL: https://plc.tngl.boltless.dev
-      MIRROR_GIT_BASEPATH: /data/repos
-      MIRROR_KNOT_USE_SSL: "true"
-      MIRROR_KNOT_SSRF: "false"
-      MIRROR_RESYNC_PARALLELISM: "4"
-      MIRROR_APPVIEW_URL: https://web.tngl.boltless.dev
-      MIRROR_SEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev/indexserver
-      MIRROR_V2_HOST: http://gitmirror:9001
-      MIRROR_DELIBERI_URL: http://deliberi:6565
-      MIRROR_DELIBERI_DID: did:web:deliberi.tngl.boltless.dev
-    env_file:
-      - ./localinfra/certs/service-auth.env
-    volumes:
-      - knotmirror-data:/data
-      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:7000/"]
-      interval: 2s
-      timeout: 2s
-      retries: 30
-      start_period: 5s
-    ports:
-      - "7201:7200"
-    depends_on:
-      dns:
-        condition: service_started
-      postgres:
-        condition: service_started
-      knotmirror-tap:
-        condition: service_started
-    networks: [tngl]
+  # knotmirror:
+  #   dns: [11.0.0.254]
+  #   build:
+  #     context: .
+  #     dockerfile: localinfra/knotmirror.Dockerfile
+  #   restart: unless-stopped
+  #   environment:
+  #     MIRROR_LISTEN: 0.0.0.0:7000
+  #     MIRROR_ADMIN_LISTEN: 0.0.0.0:7200
+  #     MIRROR_HOSTNAME: mirror.tngl.boltless.dev
+  #     MIRROR_TAP_URL: http://knotmirror-tap:2480
+  #     MIRROR_DB_URL: postgres://tnglr:tnglr@postgres:5432/mirror?sslmode=disable
+  #     MIRROR_REDIS_ADDR: redis:6379
+  #     MIRROR_PLC_URL: https://plc.tngl.boltless.dev
+  #     MIRROR_GIT_BASEPATH: /data/repos
+  #     MIRROR_KNOT_USE_SSL: "true"
+  #     MIRROR_KNOT_SSRF: "false"
+  #     MIRROR_RESYNC_PARALLELISM: "4"
+  #     MIRROR_APPVIEW_URL: https://web.tngl.boltless.dev
+  #     MIRROR_SEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev/indexserver
+  #     MIRROR_V2_HOST: http://gitmirror:9001
+  #     MIRROR_DELIBERI_URL: http://deliberi:6565
+  #     MIRROR_DELIBERI_DID: did:web:deliberi.tngl.boltless.dev
+  #   env_file:
+  #     - ./localinfra/certs/service-auth.env
+  #   volumes:
+  #     - knotmirror-data:/data
+  #     - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://localhost:7000/"]
+  #     interval: 2s
+  #     timeout: 2s
+  #     retries: 30
+  #     start_period: 5s
+  #   ports:
+  #     - "7201:7200"
+  #   depends_on:
+  #     dns:
+  #       condition: service_started
+  #     postgres:
+  #       condition: service_started
+  #     knotmirror-tap:
+  #       condition: service_started
+  #   networks: [tngl]
 
   gitmirror:
     dns: [11.0.0.254]
-    depends_on: [dns]
+    depends_on:
+      dns:
+        condition: service_started
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     build:
       context: .
       dockerfile: localinfra/gitmirror.Dockerfile
     restart: unless-stopped
     environment:
       RUST_LOG: gitmirror=debug
+      GITMIRROR_LOG: gitmirror_ingest=debug,gitmirror_sync=debug,hydrant=info
       GITMIRROR_BIND: 0.0.0.0:9001
       GITMIRROR_METRICS_BIND: 0.0.0.0:9091
       GITMIRROR_SCAN_PATH: /data/repos
-      GITMIRROR_PLC_URL: https://plc.tngl.boltless.dev
       GITMIRROR_SERVICE_DID: did:web:mirror.tngl.boltless.dev
+      GITMIRROR_PLC_URL: https://plc.tngl.boltless.dev
+      GITMIRROR_REDIS_URL: redis://redis:6379
+      GITMIRROR_KNOT_ALLOW_PRIVATE: "true"
+      GITMIRROR_KNOT_REQUIRE_HTTPS: "false"
+      GITMIRROR_DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/gitmirror
+      # Embedded hydrant config
+      HYDRANT_DATABASE_PATH: /data/gitmirror-hydrant.db
+      HYDRANT_RELAY_HOSTS: pds::wss://knot2.tngl.boltless.dev
+      HYDRANT_CRAWLER_URLS: list_repos::https://knot2.tngl.boltless.dev
+      HYDRANT_PLC_URL: https://plc.tngl.boltless.dev
+      HYDRANT_BACKFILL_STRATEGY: sparse-filter
+      HYDRANT_VERIFY_SIGNATURES: none
     volumes:
       - knotmirror-data:/data
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
@@ -637,7 +655,7 @@ services:
       BOBBIN_HYDRANT_URL: http://hydrant:3000
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_SERVICE_DID: did:web:bobbin.tngl.boltless.dev
-      BOBBIN_MIRROR_URL: http://knotmirror:7000
+      BOBBIN_MIRROR_URL: http://gitmirror:9001
       BOBBIN_POCKET_URL: http://pocket:3000
       BOBBIN_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
       BOBBIN_LOG: info
@@ -883,7 +901,6 @@ services:
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
           - mirror.tngl.boltless.dev
-          - gitmirror.tngl.boltless.dev
           - zoekt.tngl.boltless.dev
           - pdsls.tngl.boltless.dev
           - bobbin.tngl.boltless.dev
