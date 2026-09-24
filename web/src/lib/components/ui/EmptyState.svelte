@@ -19,7 +19,7 @@
 		messageDirection = "horizontal",
 		icon,
 		border = true,
-		background = false,
+		background = true,
 		size = "default",
 		class: className,
 		children
