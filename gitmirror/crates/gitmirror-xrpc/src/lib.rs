@@ -1,3 +1,4 @@
+mod archive;
 mod did_ext;
 mod diff;
 mod error;
@@ -33,6 +34,7 @@ pub struct AppState {
     pub(crate) stats: Arc<diff::StatCache>,
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
+    pub(crate) max_archive_bytes: u64,
 }
 
 impl AppState {
@@ -45,6 +47,7 @@ impl AppState {
         clock: Arc<dyn Clock>,
         redis: Option<deadpool_redis::Pool>,
         max_blob_bytes: u64,
+        max_archive_bytes: u64,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
         Self {
@@ -56,6 +59,7 @@ impl AppState {
             stats: Arc::default(),
             redis,
             max_blob_bytes,
+            max_archive_bytes,
         }
     }
 }
@@ -89,11 +93,14 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
         .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
+        .route("/xrpc/org.tangled.temp.git.getArchive", get(reads::get_archive))
         .route("/xrpc/org.tangled.temp.git.getBlob", get(reads::get_blob))
-        .route("/xrpc/org.tangled.temp.git.getBranch", get(reads::get_branch))
         .route("/xrpc/org.tangled.temp.git.getEntry", get(reads::get_entry))
         .route("/xrpc/org.tangled.temp.git.getMergeBase", get(reads::get_merge_base))
+        .route("/xrpc/org.tangled.temp.git.getRef", get(reads::get_ref))
         .route("/xrpc/org.tangled.temp.git.getTree", get(reads::get_tree))
+        .route("/xrpc/org.tangled.temp.git.listBranches", get(reads::list_branches))
+        .route("/xrpc/org.tangled.temp.git.listTags", get(reads::list_tags))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }

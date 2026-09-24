@@ -173,6 +173,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         .transpose()?;
 
     let max_blob_bytes = cfg.repo.max_blob_bytes;
+    let max_archive_bytes = cfg.repo.max_archive_bytes;
     let state = AppState::new(
         Arc::new(cfg.repo.scan_path),
         http,
@@ -184,6 +185,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         Arc::new(SystemClock::new()),
         redis,
         max_blob_bytes,
+        max_archive_bytes,
     );
     let app = router(state);
 

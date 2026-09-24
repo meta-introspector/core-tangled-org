@@ -2851,6 +2851,7 @@ dependencies = [
  "futures-lite",
  "gitmirror-git",
  "gix",
+ "gix-archive",
  "gix-pack",
  "gix-receive-pack",
  "gix-transport",

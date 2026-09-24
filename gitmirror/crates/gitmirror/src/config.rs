@@ -81,6 +81,9 @@ pub struct RepoConfig {
     /// a single request reads into memory.
     #[config(env = "GITMIRROR_MAX_BLOB_BYTES", default = 26_214_400)]
     pub max_blob_bytes: u64,
+
+    #[config(env = "GITMIRROR_MAX_ARCHIVE_BYTES", default = 1_073_741_824)]
+    pub max_archive_bytes: u64,
 }
 
 #[derive(Debug, Config)]

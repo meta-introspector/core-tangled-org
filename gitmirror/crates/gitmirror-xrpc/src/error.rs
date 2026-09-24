@@ -15,7 +15,6 @@ pub(crate) enum XrpcError {
     RepoNotFound { detail: String },
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
-    BranchNotFound { name: String },
     EntryNotFound { path: String },
     PathNotFound { path: String },
     NoMergeBase { base: String, head: String },
@@ -23,6 +22,7 @@ pub(crate) enum XrpcError {
     FileNotFound { path: String },
     BlameTooLarge,
     BlobTooLarge { limit: u64 },
+    ArchiveTooLarge { limit: u64 },
     BlameTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
@@ -54,11 +54,6 @@ impl IntoResponse for XrpcError {
                 StatusCode::NOT_FOUND,
                 "RevisionNotFound",
                 format!("commit not found: {rev}"),
-            ),
-            Self::BranchNotFound { name } => (
-                StatusCode::NOT_FOUND,
-                "BranchNotFound",
-                format!("branch not found: {name}"),
             ),
             Self::EntryNotFound { path } => (
                 StatusCode::NOT_FOUND,
@@ -92,6 +87,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "BlobTooLarge",
                 format!("file is too large to serve, limit is {limit} bytes"),
+            ),
+            Self::ArchiveTooLarge { limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "ArchiveTooLarge",
+                format!("archive is too large to serve, limit is {limit} bytes"),
             ),
             Self::BlameTooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,
