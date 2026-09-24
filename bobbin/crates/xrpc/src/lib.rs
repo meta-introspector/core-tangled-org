@@ -761,27 +761,29 @@ const KNOT_PROXIED_NSIDS: &[&str] = &[
 
 const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getBlame",
+    "sh.tangled.git.temp2.getBlob",
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
     "sh.tangled.git.temp2.listCommits",
     "sh.tangled.git.temp2.mergeCheck",
+    "org.tangled.temp.git.getArchive",
     "org.tangled.temp.git.getBlob",
     "org.tangled.temp.git.getBranch",
     "org.tangled.temp.git.getEntry",
     "org.tangled.temp.git.getMergeBase",
+    "org.tangled.temp.git.getRef",
+    "org.tangled.temp.git.getTag",
     "org.tangled.temp.git.getTree",
+    "org.tangled.temp.git.listBranches",
+    "org.tangled.temp.git.listTags",
     // TODO: remove legacy endpoint support
     "sh.tangled.git.temp.formatPatch",
-    "sh.tangled.git.temp.getBlob",
-    "sh.tangled.git.temp.getTag",
-    "sh.tangled.git.temp.listBranches",
-    "sh.tangled.git.temp.listCommits",
     "sh.tangled.git.temp.listLanguages",
-    "sh.tangled.git.temp.listTags",
 ];
 
 const MIRROR_V2_WRITE_NSIDS: &[&str] = &[
     "sh.tangled.git.mergeCommit",
+    "org.tangled.temp.git.mergeCommit",
     "org.tangled.temp.git.deleteBranch",
 ];
 

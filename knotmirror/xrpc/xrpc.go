@@ -113,17 +113,25 @@ func (x *Xrpc) Router() http.Handler {
 
 		r.Post("/"+tangled.SyncRequestCrawlNSID, x.RequestCrawl)
 
+		// query
 		r.Get("/sh.tangled.git.temp2.getBlame", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getBlob", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getDiff", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getInterdiff", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.listCommits", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.mergeCheck", x.proxyV2)
+		r.Get("/org.tangled.temp.git.getArchive", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getBlob", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getBranch", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getEntry", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getMergeBase", x.proxyV2)
+		r.Get("/org.tangled.temp.git.getRef", x.proxyV2)
+		r.Get("/org.tangled.temp.git.getTag", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getTree", x.proxyV2)
+		r.Get("/org.tangled.temp.git.listBranches", x.proxyV2)
+		r.Get("/org.tangled.temp.git.listTags", x.proxyV2)
+
+		// procedure
 		r.Post("/sh.tangled.git.mergeCommit", x.proxyV2)
 		r.Post("/org.tangled.temp.git.mergeCommit", x.proxyV2)
 		r.Post("/org.tangled.temp.git.deleteBranch", x.proxyV2)
