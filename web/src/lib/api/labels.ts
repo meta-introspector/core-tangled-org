@@ -1,7 +1,7 @@
 import type { Datetime, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
 import type * as ShTangledLabelDefinition from "$lib/api/lexicons/types/sh/tangled/label/definition";
 import { collect } from "$lib/api/pagination";
@@ -91,3 +91,19 @@ export const createRepoLabel = async (
 
 export const deleteLabelDefinition = (agent: OAuthUserAgent, uri: string): Promise<void> =>
 	deleteRecord(agent, LABEL_DEFINITION_COLLECTION, rkeyFromUri(uri));
+
+export const deleteRepoLabel = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string,
+	repo: RecordView<RepoRecord>,
+	uri: string
+): Promise<void> => {
+	const labels: readonly string[] = repo.value.labels ?? [];
+	if (labels.includes(uri)) {
+		await saveRepoRecord(agent, bobbinUrl, repo, {
+			labels: labels.filter((candidate) => candidate !== uri)
+		});
+	}
+	await deleteLabelDefinition(agent, uri);
+	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), uri as ResourceUri);
+};

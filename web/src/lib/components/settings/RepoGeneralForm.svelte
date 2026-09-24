@@ -3,12 +3,18 @@
 	import { resolve } from "$app/paths";
 	import { SvelteSet } from "svelte/reactivity";
 	import { createAction } from "$lib/action.svelte";
-	import { isBasicLabel, type LabelDefinition, type LabelView } from "$lib/api/labels";
+	import {
+		deleteRepoLabel,
+		isBasicLabel,
+		type LabelDefinition,
+		type LabelView
+	} from "$lib/api/labels";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
 	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import type { InputTag } from "$lib/components/ui/inputField";
@@ -119,6 +125,28 @@
 		}
 	});
 
+	let labelPendingDelete = $state<LabelView | null>(null);
+	let labelDeleteOpen = $state(false);
+	const confirmLabelDelete = (label: LabelView) => {
+		labelPendingDelete = label;
+		labelDeleteOpen = true;
+	};
+	const removeLabel = createAction(async (label: LabelView) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		try {
+			await deleteRepoLabel(agent, bobbinUrl, record, label.uri);
+			form.labels.delete(label.uri);
+		} finally {
+			await invalidateAll();
+		}
+	});
+	const removePendingLabel = async () => {
+		if (!labelPendingDelete) return;
+		await removeLabel.run(labelPendingDelete);
+		if (!removeLabel.error) labelDeleteOpen = false;
+	};
+
 	let confirmDelete = $state(false);
 	let confirmName = $state("");
 	const destroy = createAction(async () => {
@@ -187,7 +215,7 @@
 	</div>
 
 	{#if owner}
-		<SettingsSection title="Labels" framed={false} headingGap="4">
+		<SettingsSection id="labels" title="Labels" framed={false} headingGap="4">
 			<div class="flex w-full flex-col gap-md">
 				<SettingsBlock
 					title="Default labels"
@@ -253,6 +281,7 @@
 							>Add custom label</Button
 						>
 					{/snippet}
+					<ErrorAlert label={removeLabel.error} />
 					{#if labels.custom.length === 0}
 						<SettingsEmpty message="No custom labels added yet" />
 					{:else}
@@ -262,6 +291,15 @@
 									title={item.value.name}
 									description={labelMeta(item.value)}
 								>
+									<Button
+										variant="ghost"
+										size="small"
+										icon={Trash}
+										loading={removeLabel.loading &&
+											removeLabel.args?.[0].uri === item.uri}
+										onclick={() => confirmLabelDelete(item)}
+										aria-label="Delete {item.value.name}"
+									/>
 									<Toggle
 										checked={form.labels.has(item.uri)}
 										onchange={(event) =>
@@ -298,6 +336,17 @@
 <div class="flex w-full justify-end">
 	<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 </div>
+
+<ConfirmModal
+	bind:open={labelDeleteOpen}
+	title="Delete label?"
+	description={labelPendingDelete
+		? `Are you sure you want to delete the label ${labelPendingDelete.value.name}? It will be removed from every repository that uses it.`
+		: undefined}
+	confirmLabel="Delete"
+	loading={removeLabel.loading}
+	onconfirm={removePendingLabel}
+/>
 
 <Modal
 	bind:open={confirmDelete}
