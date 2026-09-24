@@ -119,9 +119,9 @@ export const loopbackScope = (() => {
 	for (const scope of scopes) {
 		const match = rpcAnyAudience.exec(scope);
 		if (match) lxm.push(match[1]);
-		else rest.push(scope);
+		else if (!scope.startsWith("repo:")) rest.push(scope);
 	}
-	return [...rest, `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
+	return [...rest, "repo:*", `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
 })();
 
 const queryValue = (value: string) =>
