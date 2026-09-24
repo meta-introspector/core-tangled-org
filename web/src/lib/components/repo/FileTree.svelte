@@ -4,7 +4,7 @@
 	export const fileRow = tv({
 		slots: {
 			root: "group my-3xs grid items-center gap-md rounded-sm px-1.5 py-0.75 transition-colors hover:bg-background-subtle",
-			link: "flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline",
+			link: "flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline hit-area-y-1",
 			icon: "text-foreground-placeholder transition-colors group-hover:text-foreground-default",
 			message: "hidden min-w-0 md:col-span-6 md:block",
 			time: "text-right text-foreground-subtle"
