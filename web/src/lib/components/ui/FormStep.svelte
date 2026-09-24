@@ -14,6 +14,12 @@
 				true: { root: "border-l border-border-default" },
 				false: { root: "" }
 			},
+			last: {
+				true: {
+					root: "[border-image:linear-gradient(var(--color-border-default),transparent)_1]"
+				},
+				false: { root: "" }
+			},
 			spacing: {
 				regular: { root: "pb-3xl" },
 				none: { root: "" }
@@ -25,6 +31,7 @@
 		},
 		defaultVariants: {
 			connected: true,
+			last: false,
 			spacing: "regular",
 			markerAlign: "top"
 		}
@@ -42,6 +49,7 @@
 		title: string;
 		description?: string;
 		connected?: FormStepVariants["connected"];
+		last?: FormStepVariants["last"];
 		spacing?: FormStepVariants["spacing"];
 		class?: string;
 		children: Snippet;
@@ -52,12 +60,13 @@
 		title,
 		description,
 		connected,
+		last,
 		spacing,
 		class: className,
 		children
 	}: Props = $props();
 
-	const slot = $derived(formStep({ connected, spacing }));
+	const slot = $derived(formStep({ connected, last, spacing }));
 </script>
 
 <div class={slot.root({ class: className })}>

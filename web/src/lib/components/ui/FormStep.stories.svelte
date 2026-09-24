@@ -26,7 +26,7 @@
 		<FormStep step={2} title="Configuration" description="Repository settings and hosting.">
 			<Input value="main" />
 		</FormStep>
-		<FormStepDisclosure title="Advanced">
+		<FormStepDisclosure title="Advanced" last>
 			<Radio value="" group="" name="spindle">No spindle</Radio>
 		</FormStepDisclosure>
 	</form>

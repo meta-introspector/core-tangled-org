@@ -9,18 +9,23 @@
 		title: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		connected?: FormStepVariants["connected"];
+		last?: FormStepVariants["last"];
 		class?: string;
 		children: Snippet;
 	}
 
-	let { title, icon = Plus, connected, class: className, children }: Props = $props();
+	let { title, icon = Plus, connected, last, class: className, children }: Props = $props();
 
-	const slot = $derived(formStep({ connected, spacing: "none", markerAlign: "middle" }));
+	const slot = $derived(formStep({ connected, last, spacing: "none", markerAlign: "middle" }));
 	const Icon = $derived(icon);
 </script>
 
-<details class={className}>
-	<summary class={slot.root({ class: "cursor-pointer list-none items-center" })}>
+<details class={["group/step", className]}>
+	<summary
+		class={slot.root({
+			class: "cursor-pointer list-none items-center group-open/step:[border-image:none]"
+		})}
+	>
 		<StepMarker class={slot.marker()}>
 			<Icon class="size-4" aria-hidden="true" />
 		</StepMarker>

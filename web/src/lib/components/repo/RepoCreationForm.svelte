@@ -308,7 +308,7 @@
 		</div>
 	</FormStep>
 
-	<FormStepDisclosure title="Advanced">
+	<FormStepDisclosure title="Advanced" last>
 		<Field label="Select a spindle" group>
 			<ServicePicker
 				kind="spindle"
@@ -336,6 +336,7 @@
 			icon={action.loading ? undefined : icon}
 			aria-busy={action.loading}
 			disabled={!user || !selectedKnot || action.loading}
+			insetShadow={true}
 		>
 			{#if action.loading}
 				<Spinner class={buttonIcon()} />
