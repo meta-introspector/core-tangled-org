@@ -23,7 +23,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["name", "hash", "message", "author"],
+          "required": ["name", "hash", "message", "author", "totalCommits"],
           "properties": {
             "name": {
               "type": "string",
@@ -40,6 +40,10 @@
             "author": {
               "type": "ref",
               "ref": "sh.tangled.git.defs#signature"
+            },
+            "totalCommits": {
+              "type": "integer",
+              "description": "Number of commits reachable from this branch"
             }
           }
         }
