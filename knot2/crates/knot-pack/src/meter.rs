@@ -181,6 +181,55 @@ pub(crate) fn inflate_into(
     Ok(decompress.total_in())
 }
 
+pub(crate) fn inflate_from(
+    read: &mut dyn io::BufRead,
+    expected: u64,
+    out: &mut dyn Write,
+) -> Result<u64, PackError> {
+    let mut decompress = Decompress::new(true);
+    let mut scratch = [0u8; 8192];
+    let mut produced = 0u64;
+    let mut status;
+    loop {
+        let in_before = decompress.total_in();
+        let out_before = decompress.total_out();
+        {
+            // fill_buf can hand back more than this entry, only eat what got inflated
+            let chunk = read
+                .fill_buf()
+                .map_err(|error| PackError::Pack(format!("inflate source: {error}")))?;
+            if chunk.is_empty() {
+                return Err(malformed("inflate stalled or pack truncated"));
+            }
+            status = decompress
+                .decompress(chunk, &mut scratch, FlushDecompress::None)
+                .map_err(|error| PackError::Pack(format!("inflate: {error}")))?;
+        }
+        read.consume((decompress.total_in() - in_before) as usize);
+        let written = (decompress.total_out() - out_before) as usize;
+        produced += written as u64;
+        if produced > expected {
+            return Err(malformed("object inflates beyond its declared size"));
+        }
+        out.write_all(&scratch[..written])
+            .map_err(|error| PackError::Pack(format!("inflate sink: {error}")))?;
+        match status {
+            // a checksum trails the deflate data. the reader has to be past it or
+            // the next entry starts in this one's tail
+            Status::StreamEnd => break,
+            Status::Ok | Status::BufError => {
+                if decompress.total_in() == in_before && decompress.total_out() == out_before {
+                    return Err(malformed("inflate stalled or pack truncated"));
+                }
+            }
+        }
+    }
+    if produced != expected {
+        return Err(malformed("object decompressed size mismatch"));
+    }
+    Ok(decompress.total_in())
+}
+
 struct HeaderPeek {
     bytes: [u8; 32],
     len: usize,

@@ -361,10 +361,8 @@ pub(crate) fn index_pack_bounded(
     let pack_dir = objects_dir.join("pack");
     std::fs::create_dir_all(&pack_dir)?;
 
-    inline_and_index(objects_dir, pack, &pack_dir, limits, kind, thin).or_else(|_| {
-        let bytes = std::fs::read(pack.path())?;
-        resolve::resolve(objects_dir, &bytes, limits, kind)
-    })
+    inline_and_index(objects_dir, pack, &pack_dir, limits, kind, thin)
+        .or_else(|_| resolve::resolve(objects_dir, pack, limits, kind))
 }
 
 fn inline_and_index(
