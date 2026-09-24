@@ -40,10 +40,11 @@
 	]);
 
 	const archiveUrl = (format: "tar.gz" | "zip") => {
-		const url = new URL("/xrpc/sh.tangled.repo.archive", `${bobbinUrl}/`);
-		url.searchParams.set("repo", repo.uri);
+		const url = new URL("/xrpc/org.tangled.temp.git.getArchive", `${bobbinUrl}/`);
+		url.searchParams.set("repo", repo.repoDid ?? "");
 		url.searchParams.set("ref", ref);
 		url.searchParams.set("format", format);
+		url.searchParams.set("prefix", `${repo.name}-${ref.replaceAll("/", "-")}`);
 		return url.toString();
 	};
 </script>

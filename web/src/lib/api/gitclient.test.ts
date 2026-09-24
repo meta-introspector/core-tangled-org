@@ -175,7 +175,7 @@ describe("endpoint routing", () => {
 			blobRawUrl(mirrorTarget(globalThis.fetch), { ref: "main", path: "README.md" })
 		);
 		expect(url.origin).toBe("https://bobbin.example");
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp.getBlob");
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.has("raw")).toBe(false);
 	});

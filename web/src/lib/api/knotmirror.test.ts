@@ -61,7 +61,7 @@ describe("knotmirror.tree", () => {
 		expect(treeUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getTree");
 		const blobUrl = new URL(String(fetchMock.mock.calls[1][0]));
 		expect(blobUrl.origin).toBe("https://bobbin.test");
-		expect(blobUrl.pathname).toBe("/xrpc/sh.tangled.git.temp.getBlob");
+		expect(blobUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 		expect(blobUrl.searchParams.get("path")).toBe("docs/README.md");
 	});
 });
@@ -125,7 +125,7 @@ describe("knotmirror.blob", () => {
 		expect(entryUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getEntry");
 		const blobUrl = new URL(String(fetchMock.mock.calls[1][0]));
 		expect(blobUrl.origin).toBe("https://bobbin.test");
-		expect(blobUrl.pathname).toBe("/xrpc/sh.tangled.git.temp.getBlob");
+		expect(blobUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 	});
 
 	it("skips the content fetch when the entry is over the inline cap", async () => {

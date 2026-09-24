@@ -19,7 +19,7 @@ const ENTRY_NSID = "org.tangled.temp.git.getEntry";
 const MERGE_BASE_NSID = "org.tangled.temp.git.getMergeBase";
 const GET_BRANCH_NSID = "org.tangled.temp.git.getBranch";
 
-const BLOB_NSID = "sh.tangled.git.temp.getBlob";
+const BLOB_NSID = "org.tangled.temp.git.getBlob";
 const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
 const LOG_NSID = "sh.tangled.git.temp.listCommits";
 const BRANCHES_NSID = "sh.tangled.git.temp.listBranches";

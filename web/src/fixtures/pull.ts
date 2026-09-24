@@ -368,7 +368,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 				});
 			}
 
-			case "sh.tangled.git.temp.getBlob": {
+			case "org.tangled.temp.git.getBlob": {
 				const file = files.find(
 					(entry) => entry.path === param("path") || entry.oldPath === param("path")
 				);
