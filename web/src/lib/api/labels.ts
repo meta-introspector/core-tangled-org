@@ -1,9 +1,12 @@
 import type { Datetime, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
 import type * as ShTangledLabelDefinition from "$lib/api/lexicons/types/sh/tangled/label/definition";
 import { collect } from "$lib/api/pagination";
+import type { RecordView, RepoRecord } from "$lib/api/records";
+import { saveRepoRecord } from "$lib/api/repoSettings";
 import { createRecord, deleteRecord, type WrittenRecord } from "$lib/api/write";
 import { rkeyFromUri } from "$lib/api/uri";
 
@@ -51,25 +54,40 @@ export interface CustomLabelInput {
 	keyValue: boolean;
 }
 
-export const createLabelDefinition = (
+export const createRepoLabel = async (
 	agent: OAuthUserAgent,
+	bobbinUrl: string,
+	repo: RecordView<RepoRecord>,
 	input: CustomLabelInput
-): Promise<WrittenRecord> =>
-	createRecord<LabelDefinition>(
+): Promise<LabelView> => {
+	const value: LabelDefinition = {
+		$type: "sh.tangled.label.definition",
+		name: input.name,
+		color: input.color,
+		scope: [...(input.issues ? [ISSUE_SCOPE] : []), ...(input.pulls ? [PULL_SCOPE] : [])],
+		valueType: input.keyValue
+			? { type: "string", format: "any" }
+			: { type: "null", format: "any" },
+		createdAt: new Date().toISOString() as Datetime
+	};
+	const written = await createRecord<LabelDefinition>(
 		agent,
 		LABEL_DEFINITION_COLLECTION,
-		{
-			$type: "sh.tangled.label.definition",
-			name: input.name,
-			color: input.color,
-			scope: [...(input.issues ? [ISSUE_SCOPE] : []), ...(input.pulls ? [PULL_SCOPE] : [])],
-			valueType: input.keyValue
-				? { type: "string", format: "any" }
-				: { type: "null", format: "any" },
-			createdAt: new Date().toISOString() as Datetime
-		},
+		value,
 		tidNow()
 	);
+	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), written);
+	try {
+		await saveRepoRecord(agent, bobbinUrl, repo, {
+			labels: [...(repo.value.labels ?? []), written.uri]
+		});
+	} catch (cause) {
+		// roll back the orphaned definition; an unsubscribed label is invisible
+		await deleteLabelDefinition(agent, written.uri).catch(() => {});
+		throw cause;
+	}
+	return { uri: written.uri, value };
+};
 
 export const deleteLabelDefinition = (agent: OAuthUserAgent, uri: string): Promise<void> =>
 	deleteRecord(agent, LABEL_DEFINITION_COLLECTION, rkeyFromUri(uri));
