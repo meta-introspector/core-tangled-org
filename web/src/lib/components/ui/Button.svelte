@@ -14,45 +14,45 @@
 			variant: {
 				default: [
 					"border border-border-default bg-background-default text-foreground-default",
-					"hover:bg-background-subtle",
+					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-border-focus",
 					"disabled:border-transparent disabled:bg-background-subtle disabled:text-foreground-subtle",
 					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: [
 					"border border-border-success bg-background-success-emphasis text-foreground-on-emphasis",
-					"hover:bg-background-success-emphasis-hover",
+					"hover:bg-background-success-emphasis-hover aria-expanded:bg-background-success-emphasis-hover",
 					"focus-visible:outline-background-success-emphasis",
 					"disabled:border-transparent disabled:bg-background-success-subtle disabled:text-foreground-success-disabled",
 					"aria-disabled:border-transparent aria-disabled:bg-background-success-subtle aria-disabled:text-foreground-success-disabled"
 				],
 				ghost: [
 					"border border-transparent bg-transparent",
-					"hover:bg-background-inset",
+					"hover:bg-background-inset aria-expanded:bg-background-inset",
 					"focus-visible:outline-border-focus",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
 				danger: [
 					"border border-border-default bg-background-default text-foreground-danger",
-					"hover:bg-background-subtle",
+					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-danger",
 					"disabled:border-border-subtle disabled:text-foreground-danger-disabled aria-disabled:text-foreground-danger-disabled"
 				],
 				success: [
 					"border border-border-default bg-background-default text-foreground-success",
-					"hover:bg-background-subtle",
+					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-success",
 					"disabled:border-border-subtle disabled:text-foreground-success-disabled aria-disabled:text-foreground-success-disabled"
 				],
 				warning: [
 					"border border-border-default bg-background-default text-foreground-warning",
-					"hover:bg-background-subtle",
+					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-warning",
 					"disabled:border-border-subtle disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
 				]
 			},
 			size: {
-				mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini min-w-xl",
+				mini: "min-h-6 min-w-xl gap-2xs px-2xs py-3xs typography-paragraph-mini",
 				small: "min-h-7 gap-2xs px-2 py-3xs typography-paragraph-small",
 				regular: "min-h-8 gap-1.5 px-sm py-3xs typography-paragraph-regular",
 				large: "min-h-9 gap-xs px-sm py-3xs typography-paragraph-large"
@@ -83,6 +83,7 @@
 					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)]",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
+					"aria-expanded:*:translate-y-0.5 aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)] dark:aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
 					"disabled:before:shadow-none disabled:active:*:translate-y-0"
 				]
 			},
@@ -92,6 +93,7 @@
 				class: [
 					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] dark:active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-light-50)]",
+					"aria-expanded:*:translate-y-0.5 aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] dark:aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-light-50)]",
 					"disabled:before:shadow-none disabled:active:*:translate-y-0"
 				]
 			}

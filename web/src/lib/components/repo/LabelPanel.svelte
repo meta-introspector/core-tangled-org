@@ -150,7 +150,6 @@
 					size="small"
 					icon={TagPlus}
 					aria-label="Edit labels"
-					class="aria-expanded:bg-background-inset"
 				/>
 			</div>
 		{/snippet}

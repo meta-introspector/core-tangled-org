@@ -22,10 +22,10 @@ export const selectField = tv({
 	variants: {
 		error: {
 			false: {
-				box: "border-border-default text-foreground-default focus-visible:border-border-strong focus-visible:ring-1 focus-visible:ring-border-strong"
+				box: "border-border-default text-foreground-default focus-visible:border-border-strong focus-visible:ring-1 focus-visible:ring-border-strong aria-expanded:border-border-strong aria-expanded:ring-1 aria-expanded:ring-border-strong"
 			},
 			true: {
-				box: "border-border-danger bg-background-danger-subtle text-foreground-danger focus-visible:border-border-focus-danger focus-visible:ring-1 focus-visible:ring-border-focus-danger",
+				box: "border-border-danger bg-background-danger-subtle text-foreground-danger focus-visible:border-border-focus-danger focus-visible:ring-1 focus-visible:ring-border-focus-danger aria-expanded:border-border-focus-danger aria-expanded:ring-1 aria-expanded:ring-border-focus-danger",
 				chevron: "text-foreground-danger"
 			}
 		},

@@ -9,7 +9,7 @@
 		slots: {
 			root: "relative inline-flex",
 			plainTrigger:
-				"min-h-0 gap-2xs border-0 bg-transparent p-none text-inherit hover:bg-transparent",
+				"min-h-0 gap-2xs border-0 bg-transparent p-none text-inherit hover:bg-transparent aria-expanded:bg-transparent",
 			menu: "dropdown-menu fixed inset-auto z-50 m-none h-fit max-h-[calc(100dvh-1rem)] w-56 max-w-[calc(100vw-1rem)] popover-transition touch-pan-y divide-y divide-border-default overflow-auto overscroll-contain rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular [-webkit-overflow-scrolling:touch]"
 		},
 		variants: {
