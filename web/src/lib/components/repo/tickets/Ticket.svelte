@@ -13,6 +13,7 @@
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
@@ -75,6 +76,7 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
 	const showActionRow = $derived(
@@ -142,6 +144,9 @@
 					>
 						Copy AT URI
 					</DropdownItem>
+					{#if reporting.canReport(ticket.author.did)}
+						<Separator />
+					{/if}
 					<ReportItems
 						subjectUri={ticket.uri}
 						subjectCid={ticket.cid}
