@@ -16,7 +16,6 @@ export * as OrgTangledTempActorDefs from "./types/org/tangled/temp/actor/defs.js
 export * as OrgTangledTempFocusBeginSession from "./types/org/tangled/temp/focus/beginSession.js";
 export * as OrgTangledTempFocusEndSession from "./types/org/tangled/temp/focus/endSession.js";
 export * as OrgTangledTempFocusNextItem from "./types/org/tangled/temp/focus/nextItem.js";
-+++++++ mskoqmlq 6031a4e1 "netutil, idresolver: absorb the safe connect proxy and guard did resolution, bump the indigo fork for its upstream ssrf fixes" (rebased revision)
 export * as OrgTangledTempGitDeleteBranch from "./types/org/tangled/temp/git/deleteBranch.js";
 export * as OrgTangledTempGitGetBlob from "./types/org/tangled/temp/git/getBlob.js";
 export * as OrgTangledTempGitGetBranch from "./types/org/tangled/temp/git/getBranch.js";
