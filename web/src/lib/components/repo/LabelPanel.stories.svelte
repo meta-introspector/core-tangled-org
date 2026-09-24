@@ -4,6 +4,8 @@
 	import type { ResolvedPathname } from "$app/types";
 	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
 
+	const keyed = (label: Omit<Label, "key">): Label => ({ ...label, key: label.name });
+
 	const labels: Label[] = [
 		{ name: "enhancement", color: "#a5d8ff" },
 		{ name: "bugfix", color: "#ffc9c9" },
@@ -13,7 +15,7 @@
 		{ name: "api", color: "#99e9f2" },
 		{ name: "pipelines", color: "#d0bfff" },
 		{ name: "workflows", color: "#eebefa" }
-	];
+	].map(keyed);
 
 	const withLink = (label: Label): Label => ({
 		...label,
@@ -32,7 +34,9 @@
 		{ name: "knots", color: "#a5d8ff" },
 		{ name: "spindle", color: "#fcc2d7" },
 		{ name: "appview", color: "#bac8ff" }
-	].map(withLink);
+	]
+		.map(keyed)
+		.map(withLink);
 
 	const { Story } = defineMeta({
 		title: "Repo/LabelPanel",
@@ -44,6 +48,8 @@
 <script lang="ts">
 	let pickedNames = $state(linked.map((label) => label.name));
 	let emptyPickedNames = $state<string[]>([]);
+	let creatableLabels = $state<Label[]>([...linked]);
+	let creatablePickedNames = $state<string[]>([]);
 </script>
 
 <Story name="Full">
@@ -101,6 +107,30 @@
 				labels={linked.filter((label) => emptyPickedNames.includes(label.name))}
 				allLabels={linked}
 				onLabelsChange={(names) => (emptyPickedNames = names)}
+			/>
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Creatable">
+	{#snippet template(args)}
+		<div class="w-150 bg-background-default p-md">
+			<LabelPanel
+				{...args}
+				canEdit
+				labels={creatableLabels.filter((label) =>
+					creatablePickedNames.includes(label.name)
+				)}
+				allLabels={creatableLabels}
+				onLabelsChange={(names) => (creatablePickedNames = names)}
+				onCreateLabel={(name) => {
+					creatableLabels = [
+						...creatableLabels,
+						withLink(keyed({ name, color: "#dee2e6" }))
+					];
+					creatablePickedNames = [...creatablePickedNames, name];
+				}}
+				settingsHref="/alice/repo/settings#labels"
 			/>
 		</div>
 	{/snippet}

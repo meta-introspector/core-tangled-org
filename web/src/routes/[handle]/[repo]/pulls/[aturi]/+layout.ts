@@ -4,6 +4,7 @@ import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
+import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getPullView, type PullState } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { settle, stream } from "$lib/api/load";
@@ -88,5 +89,13 @@ export const load: LayoutLoad = async (event) => {
 	// preserve SSR status handling while client navigation paints its skeleton
 	if (!browser) await pullPage;
 
-	return settle({ pullPage: stream(pullPage) });
+	const labels = Promise.resolve(parent.repo).then((repo) =>
+		loadSubjectLabels(
+			createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch }),
+			repo,
+			uri
+		).catch(() => NO_SUBJECT_LABELS)
+	);
+
+	return settle({ pullPage: stream(pullPage), labels: stream(labels) });
 };

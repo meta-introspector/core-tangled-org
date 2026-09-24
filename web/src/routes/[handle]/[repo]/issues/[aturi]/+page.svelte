@@ -66,6 +66,8 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const result = await data.page}
+	{@const labels = await data.labels}
+	{@const access = await data.viewerAccess}
 	{#if result.kind === "ok"}
 		<IssueThreadView
 			issue={result.issue}
@@ -73,6 +75,8 @@
 			markup={result.markup}
 			{repo}
 			bobbinUrl={data.publicConfig?.bobbinUrl}
+			{labels}
+			canPush={access.canPush}
 		/>
 	{:else if result.kind === "not-found"}
 		<EmptyState message="Issue not found." />

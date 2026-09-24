@@ -4,17 +4,18 @@
 
 	interface Props {
 		title?: string;
+		id?: string;
 		headingGap?: "3" | "4";
 		framed?: boolean;
 		children: Snippet;
 	}
 
-	let { title, headingGap = "3", framed = true, children }: Props = $props();
+	let { title, id, headingGap = "3", framed = true, children }: Props = $props();
 
 	const gapClass = $derived(headingGap === "4" ? "gap-md" : "gap-sm");
 </script>
 
-<section class="flex w-full flex-col {gapClass}">
+<section {id} class="flex w-full flex-col {gapClass}">
 	{#if title}
 		<h2 class="typography-heading-4 text-foreground-default">{title}</h2>
 	{/if}

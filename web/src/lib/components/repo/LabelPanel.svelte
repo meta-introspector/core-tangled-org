@@ -2,15 +2,26 @@
 	import type { ResolvedPathname } from "$app/types";
 
 	export interface Label {
+		key: string;
 		name: string;
 		color: string;
 		href?: ResolvedPathname;
 	}
 
 	const COLLAPSED_LABEL_COUNT = 10;
+	const CREATE_PREFIX = "\0create:";
+	const EDIT_VALUE = "\0edit";
+
+	const labelColorFor = (name: string): string => {
+		let hash = 0x811c9dc5;
+		for (const char of name) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193);
+		return `#${((hash >>> 0) & 0xffffff).toString(16).padStart(6, "0")}`;
+	};
 </script>
 
 <script lang="ts">
+	import { goto } from "$app/navigation";
+	import { resolve } from "$app/paths";
 	import Pencil from "$icon/pencil";
 	import TagPlus from "$icon/tag-plus";
 	import Plus from "$icon/plus";
@@ -25,7 +36,9 @@
 		labels?: Label[];
 		canEdit?: boolean;
 		allLabels?: Label[];
-		onLabelsChange?: (names: string[]) => void;
+		onLabelsChange?: (keys: string[]) => void;
+		onCreateLabel?: (name: string, color: string) => void;
+		settingsHref?: string;
 	}
 
 	let {
@@ -33,12 +46,14 @@
 		labels = [],
 		canEdit = false,
 		allLabels = [],
-		onLabelsChange
+		onLabelsChange,
+		onCreateLabel,
+		settingsHref
 	}: Props = $props();
 
 	let expanded = $state(false);
 
-	const pickedLabels = $derived(labels.map((label) => label.name));
+	const pickedLabels = $derived(labels.map((label) => label.key));
 
 	const hiddenCount = $derived(Math.max(0, labels.length - COLLAPSED_LABEL_COUNT));
 
@@ -46,11 +61,38 @@
 		expanded || hiddenCount === 0 ? labels : labels.slice(0, COLLAPSED_LABEL_COUNT)
 	);
 
-	const labelOptions = $derived<SelectOption[]>(
-		allLabels.map((label) => ({ value: label.name, label: label.name }))
+	let search = $state("");
+
+	const query = $derived(search.toLowerCase());
+
+	const matchingLabels = $derived(
+		allLabels.filter((label) => label.name.toLowerCase().includes(query))
 	);
 
-	const labelColors = $derived(new Map(allLabels.map((label) => [label.name, label.color])));
+	const canCreate = $derived(
+		!!onCreateLabel &&
+			search !== "" &&
+			!allLabels.some((label) => label.name.toLowerCase() === query)
+	);
+
+	const createColor = $derived(labelColorFor(search));
+
+	const labelOptions = $derived<SelectOption[]>([
+		...matchingLabels.map((label) => ({ value: label.key, label: label.name })),
+		...(canCreate ? [{ value: `${CREATE_PREFIX}${search}`, label: search, icon: Plus }] : []),
+		...(settingsHref
+			? [
+					{
+						value: EDIT_VALUE,
+						label: "Edit labels",
+						icon: Pencil,
+						separator: !canCreate && matchingLabels.length > 0
+					}
+				]
+			: [])
+	]);
+
+	const labelColors = $derived(new Map(allLabels.map((label) => [label.key, label.color])));
 
 	const vertical = $derived(direction === "vertical");
 
@@ -76,12 +118,22 @@
 		align="right"
 		options={labelOptions}
 		values={pickedLabels}
-		onToggle={(name) =>
+		onSearch={(value) => (search = value)}
+		onToggle={(key) => {
+			if (key === EDIT_VALUE) {
+				if (settingsHref) void goto(resolve(settingsHref as "/"));
+				return;
+			}
+			if (key.startsWith(CREATE_PREFIX)) {
+				onCreateLabel?.(key.slice(CREATE_PREFIX.length), createColor);
+				return;
+			}
 			onLabelsChange?.(
-				pickedLabels.includes(name)
-					? pickedLabels.filter((picked) => picked !== name)
-					: [...pickedLabels, name]
-			)}
+				pickedLabels.includes(key)
+					? pickedLabels.filter((picked) => picked !== key)
+					: [...pickedLabels, key]
+			);
+		}}
 		label="Labels"
 		placeholder="Select labels"
 		searchPlaceholder="Filter labels…"
@@ -103,8 +155,16 @@
 			</div>
 		{/snippet}
 		{#snippet option(choice)}
-			<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
-			<span class="min-w-0 flex-1 truncate">{choice.label ?? choice.value}</span>
+			{#if choice.value.startsWith(CREATE_PREFIX)}
+				<span class="shrink-0">Create</span>
+				<ColorBall color={createColor} size="small" />
+				<span class="min-w-0 flex-1 truncate">"{choice.label}"</span>
+			{:else if choice.value === EDIT_VALUE}
+				<span class="min-w-0 flex-1 truncate">{choice.label}</span>
+			{:else}
+				<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
+				<span class="min-w-0 flex-1 truncate">{choice.label ?? choice.value}</span>
+			{/if}
 		{/snippet}
 	</Combobox>
 {/snippet}
@@ -124,7 +184,7 @@
 				vertical ? "flex-col items-start" : "flex-wrap items-center"
 			]}
 		>
-			{#each shownLabels as label (label.name)}
+			{#each shownLabels as label (label.key)}
 				<li class={["flex", vertical && "max-w-full"]}>
 					{#if label.href}
 						<Link

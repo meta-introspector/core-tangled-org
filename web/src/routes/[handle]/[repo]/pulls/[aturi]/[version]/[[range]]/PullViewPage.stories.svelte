@@ -22,6 +22,7 @@
 	} from "$fixtures/pull";
 	import PullViewRoute from "./+page.svelte";
 	import { accessFor } from "$lib/api/access";
+	import { NO_SUBJECT_LABELS } from "$lib/api/labels";
 	import type { PullState } from "$lib/api/records";
 	import type { PullView } from "$lib/api/pullRoute";
 	import type { CommentView } from "$lib/components/comment/comments";
@@ -111,6 +112,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			publicConfig: { bobbinUrl },
 			counts: { stars: 128, issues: 12, pulls: 7, forks: 19 },
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
+			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			repo,
 			uri: pullUri,
 			sourceRepoDid,

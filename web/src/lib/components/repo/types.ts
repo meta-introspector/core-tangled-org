@@ -14,6 +14,7 @@ export interface RepoInfo {
 	description?: string;
 	website?: string;
 	topics?: string[];
+	labels?: string[];
 	createdAt?: string;
 	source?: RepoSource;
 	// plain clone url; repo.source is reserved for at-uri fork attribution

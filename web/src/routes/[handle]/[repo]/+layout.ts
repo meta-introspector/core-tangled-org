@@ -98,6 +98,7 @@ export const load: LayoutLoad = async (event) => {
 			topics: record.topics,
 			importSource:
 				record.source && !isResourceUri(record.source) ? record.source : undefined,
+			labels: record.labels,
 			defaultBranch: stream(
 				resolveDefaultBranch(git)
 					.then((branch) => branch ?? FALLBACK_BRANCH)

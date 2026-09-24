@@ -20,7 +20,6 @@
 	import { untrack } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import type { ResolvedPathname } from "$app/types";
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
 	import { createBobbinClient } from "$lib/api/client";
@@ -35,7 +34,8 @@
 	import { getNotifications } from "$lib/notifications.svelte";
 	import CommentSection from "$lib/components/comment/CommentSection.svelte";
 	import type { CommentThread } from "$lib/components/comment/comments";
-	import LabelPanel from "$lib/components/repo/LabelPanel.svelte";
+	import { NO_SUBJECT_LABELS, type SubjectLabels } from "$lib/api/labels";
+	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -52,6 +52,8 @@
 		markup: MarkupContext;
 		repo: RepoInfo;
 		bobbinUrl?: string;
+		labels?: SubjectLabels;
+		canPush?: boolean;
 	}
 
 	let props: Props = $props();
@@ -147,30 +149,6 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const mockLabelColors = [
-		{ name: "enhancement", color: "#06b6d4" },
-		{ name: "bugfix", color: "#ef4444" },
-		{ name: "svelte", color: "#f97316" },
-		{ name: "js", color: "#eab308" },
-		{ name: "fe", color: "#2563eb" },
-		{ name: "api", color: "#a21caf" },
-		{ name: "pipelines", color: "#22d3ee" },
-		{ name: "workflows", color: "#6b7280" }
-	];
-
-	const allMockLabels = $derived(
-		mockLabelColors.map((label) => ({
-			...label,
-			href: `${issuesBase}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
-		}))
-	);
-
-	let mockLabelNames = $state(mockLabelColors.map((label) => label.name));
-
-	const mockLabels = $derived(
-		allMockLabels.filter((label) => mockLabelNames.includes(label.name))
-	);
-
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = await auth.agentFor(issue.authorDid as Did);
 		const record: IssueRecord = {
@@ -249,11 +227,13 @@
 				{/if}
 			{/snippet}
 			{#snippet labels()}
-				<LabelPanel
-					labels={mockLabels}
-					allLabels={allMockLabels}
-					canEdit
-					onLabelsChange={(names) => (mockLabelNames = names)}
+				<SubjectLabelPanel
+					subject={issue.uri}
+					repoUri={props.repo.uri}
+					labels={props.labels ?? NO_SUBJECT_LABELS}
+					listHref={issuesBase}
+					settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
+					canEdit={props.canPush}
 				/>
 			{/snippet}
 		</Ticket>

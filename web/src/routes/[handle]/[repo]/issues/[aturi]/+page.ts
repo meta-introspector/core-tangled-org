@@ -6,6 +6,7 @@ import { ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, miniDocOf, target } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { listIssueStates, type IssueRecord } from "$lib/api/issue";
+import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
 import type { RecordView } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
@@ -186,5 +187,9 @@ export const load: PageLoad = async (event) => {
 		initialResult = resolved;
 	}
 
-	return settle({ page: stream(page), initialResult });
+	const labels = Promise.resolve(parent.repo).then((repo) =>
+		loadSubjectLabels(ctx, repo, uri).catch(() => NO_SUBJECT_LABELS)
+	);
+
+	return settle({ page: stream(page), initialResult, labels: stream(labels) });
 };

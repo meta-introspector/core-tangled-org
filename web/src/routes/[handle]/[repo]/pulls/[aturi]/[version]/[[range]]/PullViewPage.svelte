@@ -67,7 +67,7 @@
 	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import LabelPanel from "$lib/components/repo/LabelPanel.svelte";
+	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
@@ -99,6 +99,7 @@
 	const isForkBased = $derived(data.sourceRepoDid !== data.repo.repoDid);
 
 	const canPush = $derived((await data.viewerAccess).canPush);
+	const labels = $derived(await data.labels);
 
 	const pullState = $derived(pull.state);
 	const head = $derived(pull.versions.at(-1)?.head);
@@ -221,30 +222,6 @@
 
 	let comments = $derived(data.comments);
 	let commits = $derived(data.commits);
-
-	const mockLabelColors = [
-		{ name: "enhancement", color: "#06b6d4" },
-		{ name: "bugfix", color: "#ef4444" },
-		{ name: "svelte", color: "#f97316" },
-		{ name: "js", color: "#eab308" },
-		{ name: "fe", color: "#2563eb" },
-		{ name: "api", color: "#a21caf" },
-		{ name: "pipelines", color: "#22d3ee" },
-		{ name: "workflows", color: "#6b7280" }
-	];
-
-	const allMockLabels = $derived(
-		mockLabelColors.map((label) => ({
-			...label,
-			href: `${pullsBase}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
-		}))
-	);
-
-	let mockLabelNames = $state(mockLabelColors.map((label) => label.name));
-
-	const mockLabels = $derived(
-		allMockLabels.filter((label) => mockLabelNames.includes(label.name))
-	);
 
 	const participants = $derived.by(() => {
 		const people: { did: string; handle?: string }[] = [pull.author];
@@ -740,11 +717,13 @@
 					{/if}
 				{/snippet}
 			</Ticket>
-			<LabelPanel
-				labels={mockLabels}
-				allLabels={allMockLabels}
-				canEdit
-				onLabelsChange={(names) => (mockLabelNames = names)}
+			<SubjectLabelPanel
+				subject={data.uri}
+				repoUri={data.repo.uri}
+				{labels}
+				listHref={pullsBase}
+				settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
+				canEdit={canPush}
 			/>
 		</Card>
 		{#if pull.versions.length}
