@@ -108,9 +108,9 @@
 						onclick={() => (color = swatch)}
 						aria-label="Use colour {swatch}"
 						aria-pressed={color === swatch}
-						class="size-5 cursor-pointer rounded-full transition-shadow {color ===
+						class="size-sm cursor-pointer rounded-full transition-shadow {color ===
 						swatch
-							? 'ring-2 ring-foreground-default ring-offset-2 ring-offset-background-default'
+							? 'ring-1 ring-foreground-default ring-offset-2 ring-offset-background-default'
 							: ''}"
 						style="background-color: {swatch}"
 					></button>
