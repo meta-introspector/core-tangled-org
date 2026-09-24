@@ -1,3 +1,5 @@
+import type { Component } from "svelte";
+import type { SvelteHTMLElements } from "svelte/elements";
 import { tv, type VariantProps } from "tailwind-variants";
 
 export interface SelectOption {
@@ -6,6 +8,8 @@ export interface SelectOption {
 	hint?: string;
 	group?: string;
 	disabled?: boolean;
+	separator?: boolean;
+	icon?: Component<SvelteHTMLElements["svg"]>;
 }
 
 export type SelectAlign = "left" | "right";
