@@ -111,7 +111,7 @@
 				{bobbinUrl}
 			/>
 			<div class="grid grid-cols-1 gap-xs md:grid-cols-2">
-				<div class="min-w-0 pr-xs md:border-r md:border-border-default">
+				<div class="min-w-0 pr-md md:border-r md:border-border-default">
 					<FileTree
 						ownerHandle={repo.ownerHandle}
 						repoName={repo.name}
