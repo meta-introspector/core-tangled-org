@@ -43,6 +43,7 @@
 
 <script lang="ts">
 	let pickedNames = $state(linked.map((label) => label.name));
+	let emptyPickedNames = $state<string[]>([]);
 </script>
 
 <Story name="Full">
@@ -91,10 +92,47 @@
 	{/snippet}
 </Story>
 
+<Story name="Empty editable">
+	{#snippet template(args)}
+		<div class="w-150 bg-background-default p-md">
+			<LabelPanel
+				{...args}
+				canEdit
+				labels={linked.filter((label) => emptyPickedNames.includes(label.name))}
+				allLabels={linked}
+				onLabelsChange={(names) => (emptyPickedNames = names)}
+			/>
+		</div>
+	{/snippet}
+</Story>
+
 <Story name="Vertical">
 	{#snippet template(args)}
 		<div class="w-64 bg-background-default p-md">
 			<LabelPanel {...args} direction="vertical" labels={linked} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Vertical empty">
+	{#snippet template(args)}
+		<div class="w-64 bg-background-default p-md">
+			<LabelPanel {...args} direction="vertical" />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Vertical editable">
+	{#snippet template(args)}
+		<div class="w-64 bg-background-default p-md">
+			<LabelPanel
+				{...args}
+				direction="vertical"
+				canEdit
+				labels={linked.filter((label) => pickedNames.includes(label.name))}
+				allLabels={linked}
+				onLabelsChange={(names) => (pickedNames = names)}
+			/>
 		</div>
 	{/snippet}
 </Story>

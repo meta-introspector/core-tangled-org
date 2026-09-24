@@ -52,6 +52,8 @@
 
 	const labelColors = $derived(new Map(allLabels.map((label) => [label.name, label.color])));
 
+	const vertical = $derived(direction === "vertical");
+
 	const baseId = $props.id();
 	const labelsHeadingId = `${baseId}-labels`;
 </script>
@@ -64,96 +66,102 @@
 
 {#snippet labelBall(label: Label)}
 	<ColorBall color={label.color} size="small" />
-	<span class="typography-paragraph-regular">{label.name}</span>
+	<span class="truncate typography-paragraph-regular">{label.name}</span>
 {/snippet}
 
-{#if direction === "vertical"}
-	<aside class="flex flex-col gap-xl typography-paragraph-small text-foreground-subtle">
-		<div>TODO: label panel</div>
-	</aside>
-{:else}
-	<div class="flex w-full flex-col items-start gap-md">
-		<section class="flex w-full flex-col items-start gap-xs">
-			<div class="flex w-full items-center justify-between">
-				{@render sectionHeading(labelsHeadingId, "Labels")}
-			</div>
-			<ul
-				aria-labelledby={labelsHeadingId}
-				class="group flex w-full flex-wrap items-center gap-xs"
+{#snippet editLabels()}
+	<Combobox
+		multiple
+		freezePosition
+		align="right"
+		options={labelOptions}
+		values={pickedLabels}
+		onToggle={(name) =>
+			onLabelsChange?.(
+				pickedLabels.includes(name)
+					? pickedLabels.filter((picked) => picked !== name)
+					: [...pickedLabels, name]
+			)}
+		label="Labels"
+		placeholder="Select labels"
+		searchPlaceholder="Filter labels…"
+		emptyLabel="No labels"
+		class="w-auto"
+	>
+		{#snippet trigger({ props })}
+			<div
+				class="opacity-0 transition group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100"
 			>
-				{#each shownLabels as label (label.name)}
-					<li class="flex">
-						{#if label.href}
-							<Link
-								href={label.href}
-								variant="inherit"
-								class="flex items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px] hover:bg-background-subtle hover:no-underline"
-							>
-								{@render labelBall(label)}
-							</Link>
-						{:else}
-							<span
-								class="flex items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px]"
-							>
-								{@render labelBall(label)}
-							</span>
-						{/if}
-					</li>
-				{/each}
-				{#if hiddenCount > 0 && !expanded}
-					<li class="flex">
-						<Button
-							variant="ghost"
-							size="small"
-							onclick={() => (expanded = true)}
-							icon={TagPlus}
+				<Button
+					{...props}
+					variant="ghost"
+					size="small"
+					icon={TagPlus}
+					aria-label="Edit labels"
+					class="aria-expanded:bg-background-inset"
+				/>
+			</div>
+		{/snippet}
+		{#snippet option(choice)}
+			<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
+			<span class="min-w-0 flex-1 truncate">{choice.label ?? choice.value}</span>
+		{/snippet}
+	</Combobox>
+{/snippet}
+
+<div class="flex w-full flex-col items-start gap-md">
+	<section class="group flex w-full flex-col items-start gap-xs">
+		<div class="flex w-full items-center justify-between">
+			{@render sectionHeading(labelsHeadingId, "Labels")}
+			{#if canEdit && vertical}
+				{@render editLabels()}
+			{/if}
+		</div>
+		<ul
+			aria-labelledby={labelsHeadingId}
+			class={[
+				"flex w-full gap-xs",
+				vertical ? "flex-col items-start" : "flex-wrap items-center"
+			]}
+		>
+			{#each shownLabels as label (label.name)}
+				<li class={["flex", vertical && "max-w-full"]}>
+					{#if label.href}
+						<Link
+							href={label.href}
+							variant="inherit"
+							class="flex min-w-0 items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px] hover:bg-background-subtle hover:no-underline"
 						>
-							Display all {labels.length} labels
-						</Button>
-					</li>
-				{/if}
-				{#if canEdit}
-					<Combobox
-						multiple
-						freezePosition
-						align="right"
-						options={labelOptions}
-						values={pickedLabels}
-						onToggle={(name) =>
-							onLabelsChange?.(
-								pickedLabels.includes(name)
-									? pickedLabels.filter((picked) => picked !== name)
-									: [...pickedLabels, name]
-							)}
-						label="Labels"
-						placeholder="Select labels"
-						searchPlaceholder="Filter labels…"
-						emptyLabel="No labels"
-						class="w-auto"
+							{@render labelBall(label)}
+						</Link>
+					{:else}
+						<span
+							class="flex min-w-0 items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px]"
+						>
+							{@render labelBall(label)}
+						</span>
+					{/if}
+				</li>
+			{:else}
+				<li class="flex py-[3px] typography-paragraph-small text-foreground-muted">
+					No labels
+				</li>
+			{/each}
+			{#if hiddenCount > 0 && !expanded}
+				<li class="flex">
+					<Button
+						variant="ghost"
+						size="small"
+						onclick={() => (expanded = true)}
+						icon={TagPlus}
 					>
-						{#snippet trigger({ props })}
-							<div
-								class="opacity-0 transition group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100"
-							>
-								<Button
-									{...props}
-									variant="ghost"
-									size="small"
-									icon={TagPlus}
-									aria-label="Edit labels"
-									class="aria-expanded:bg-background-inset"
-								/>
-							</div>
-						{/snippet}
-						{#snippet option(choice)}
-							<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
-							<span class="min-w-0 flex-1 truncate"
-								>{choice.label ?? choice.value}</span
-							>
-						{/snippet}
-					</Combobox>
-				{/if}
-			</ul>
-		</section>
-	</div>
-{/if}
+						Display all {labels.length} labels
+					</Button>
+				</li>
+			{/if}
+			{#if canEdit && !vertical}
+				{@render editLabels()}
+			{/if}
+		</ul>
+	</section>
+</div>
