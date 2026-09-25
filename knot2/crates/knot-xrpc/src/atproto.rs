@@ -810,7 +810,7 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     let handle = if knot {
         state.knot_hostname.as_str().to_owned()
     } else {
-        String::new()
+        "handle.invalid".to_owned()
     };
     let did_doc = knot
         .then(|| {
