@@ -209,69 +209,84 @@
 	/* anchor positioning went Baseline in early 2026; without it the card falls back to
 	   the UA's centred position, the same trade-off Tooltip and Dropdown take. above and
 	   below the trigger the card aligns on its left edge; beside it, it centres. */
-	@supports (position-area: bottom) and (position-try: flip-block) {
+	@supports (top: anchor(bottom)) and (position-try: flip-block) {
 		.hovercard-card {
-			position-try: flip-block, flip-inline;
+			position-try:
+				flip-block,
+				flip-inline,
+				flip-block flip-inline;
 		}
 
 		.hovercard-card[data-align="top-left"] {
 			margin-block: 0.375rem;
-			position-area: block-start span-inline-end;
+			bottom: anchor(top);
+			left: anchor(left);
 		}
 
 		.hovercard-card[data-align="top-middle"] {
 			margin-block: 0.375rem;
-			position-area: block-start center;
+			bottom: anchor(top);
+			justify-self: anchor-center;
 		}
 
 		.hovercard-card[data-align="top-right"] {
 			margin-block: 0.375rem;
-			position-area: block-start span-inline-start;
+			bottom: anchor(top);
+			right: anchor(right);
 		}
 
 		.hovercard-card[data-align="bottom-left"] {
 			margin-block: 0.375rem;
-			position-area: block-end span-inline-end;
+			top: anchor(bottom);
+			left: anchor(left);
 		}
 
 		.hovercard-card[data-align="bottom-middle"] {
 			margin-block: 0.375rem;
-			position-area: block-end center;
+			top: anchor(bottom);
+			justify-self: anchor-center;
 		}
 
 		.hovercard-card[data-align="bottom-right"] {
 			margin-block: 0.375rem;
-			position-area: block-end span-inline-start;
+			top: anchor(bottom);
+			right: anchor(right);
 		}
 
 		.hovercard-card[data-align="left-top"] {
 			margin-inline: 0.375rem;
-			position-area: inline-start span-block-end;
+			right: anchor(left);
+			top: anchor(top);
 		}
 
 		.hovercard-card[data-align="left-middle"] {
 			margin-inline: 0.375rem;
-			position-area: inline-start center;
+			right: anchor(left);
+			align-self: anchor-center;
 		}
 
 		.hovercard-card[data-align="left-bottom"] {
 			margin-inline: 0.375rem;
-			position-area: inline-start span-block-start;
+			right: anchor(left);
+			bottom: anchor(bottom);
 		}
 
 		.hovercard-card[data-align="right-top"] {
 			margin-inline: 0.375rem;
-			position-area: inline-end span-block-end;
+			left: anchor(right);
+			top: anchor(top);
 		}
 
 		.hovercard-card[data-align="right-middle"] {
 			margin-inline: 0.375rem;
-			position-area: inline-end center;
+			left: anchor(right);
+			align-self: anchor-center;
 		}
 
 		.hovercard-card[data-align="right-bottom"] {
 			margin-inline: 0.375rem;
-			position-area: inline-end span-block-start;
+			left: anchor(right);
+			bottom: anchor(bottom);
 		}
 	}
 </style>
