@@ -20,10 +20,18 @@
 		onunreacted?: (kind: ReactionKind) => void;
 		dropdownAlign?: DropdownVariants["align"];
 		dropdownOrigin?: PopoverOrigin;
+		triggerClass?: string;
 	}
 
-	let { subjectUri, reacted, onreacted, onunreacted, dropdownAlign, dropdownOrigin }: Props =
-		$props();
+	let {
+		subjectUri,
+		reacted,
+		onreacted,
+		onunreacted,
+		dropdownAlign,
+		dropdownOrigin,
+		triggerClass
+	}: Props = $props();
 
 	const auth = getAuth();
 
@@ -79,6 +87,7 @@
 	menuClass="w-fit"
 	align={dropdownAlign}
 	origin={dropdownOrigin}
+	{triggerClass}
 >
 	{#snippet trigger()}
 		<SmilePlus class="size-3.5" />

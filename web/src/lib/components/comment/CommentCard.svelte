@@ -123,11 +123,13 @@
 			onunreacted={onUnreacted(comment.uri)}
 			dropdownOrigin="tr"
 			dropdownAlign="right"
+			triggerClass="hit-area-x-0.5 overflow-visible"
 		/>
 		{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
 			<MoreMenu
 				group="comment-actions"
 				size="small"
+				triggerClass="hit-area-x-0.5 overflow-visible"
 				label={`More actions for ${comment.authorHandle}'s ${noun}`}
 			>
 				{#if auth?.hasAccount(comment.authorDid)}
