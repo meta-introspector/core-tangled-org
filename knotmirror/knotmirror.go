@@ -2,6 +2,7 @@ package knotmirror
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	_ "net/http/pprof"
@@ -45,6 +46,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		return fmt.Errorf("initializing db: %w", err)
 	}
 
+	gitmirrorDb, err := sql.Open("pgx", cfg.GitmirrorDbUrl)
+	if err != nil {
+		return fmt.Errorf("opening gitmirror db: %w", err)
+	}
+
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
 
 	resolver, err := idresolver.RedisResolver("redis://"+cfg.RedisAddr, cfg.PlcUrl)
@@ -80,7 +86,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	knotstream := knotstream.NewKnotStream(logger, db, cfg)
 	crawler := NewCrawler(logger, db)
-	resyncer := NewResyncer(logger, db, gitm, indexScheduler, activityScheduler, cfg)
+	resyncer := NewResyncer(logger, db, gitmirrorDb, gitm, indexScheduler, activityScheduler, cfg)
 	xrpc := xrpc.New(logger, cfg, db, rdb, indexer, resolver, knotstream)
 	xrpc.SetServiceSigner(serviceSigner)
 	adminpage := NewAdminServer(logger, db, resyncer, xrpc, resolver)

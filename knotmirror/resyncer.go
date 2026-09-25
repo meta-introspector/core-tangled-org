@@ -3,20 +3,26 @@ package knotmirror
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math/rand"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
+	"github.com/go-git/go-git/v5/plumbing/protocol/packp/capability"
 	"tangled.org/core/knotmirror/config"
 	"tangled.org/core/knotmirror/db"
 	"tangled.org/core/knotmirror/knotstream"
@@ -28,6 +34,7 @@ import (
 type Resyncer struct {
 	logger          *slog.Logger
 	db              *sql.DB
+	gitmirrorDb     *sql.DB
 	gitm            GitMirrorManager
 	cfg             *config.Config
 	indexer         *knotstream.ParallelScheduler
@@ -51,6 +58,7 @@ type Resyncer struct {
 func NewResyncer(
 	l *slog.Logger,
 	db *sql.DB,
+	gitmirrorDb *sql.DB,
 	gitm GitMirrorManager,
 	indexer *knotstream.ParallelScheduler,
 	activityIndexer *repoindexer.CommitActivityScheduler,
@@ -59,6 +67,7 @@ func NewResyncer(
 	return &Resyncer{
 		logger:          log.SubLogger(l, "resyncer"),
 		db:              db,
+		gitmirrorDb:     gitmirrorDb,
 		gitm:            gitm,
 		cfg:             cfg,
 		indexer:         indexer,
@@ -242,7 +251,7 @@ func (r *Resyncer) doResync(ctx context.Context, repoDid syntax.DID) (bool, erro
 	// HACK: check knot reachability with short timeout before running actual fetch.
 	// This is crucial as git-cli doesn't support http connection timeout.
 	// `http.lowSpeedTime` is only applied _after_ the connection.
-	format, err := r.checkKnot(ctx, repo)
+	format, adv, err := r.handshakeKnot(ctx, repo)
 	if err != nil {
 		if isRateLimitError(err) {
 			r.knotBackoffMu.Lock()
@@ -254,45 +263,76 @@ func (r *Resyncer) doResync(ctx context.Context, repoDid syntax.DID) (bool, erro
 		return false, fmt.Errorf("knot unreachable: %w", err)
 	}
 
-	if format == models.ObjectFormatSHA256 {
-		return r.suspendUnsupported(ctx, repo)
+	// schedule the git sync in gitmirror
+	defaultBranch, refs, err := parseAdvertisement(adv)
+	if errors.Is(err, packp.ErrEmptyAdvRefs) {
+		// empty repo, nothing to mirror
+	} else if err != nil {
+		return false, fmt.Errorf("parsing upload-pack advertisement: %w", err)
+	} else {
+		sum := sha256.Sum256([]byte(defaultBranch + "\n" + string(refs)))
+		repo.RepoSha = hex.EncodeToString(sum[:])
+		if _, err := r.gitmirrorDb.ExecContext(ctx,
+			`insert into repos (did, refs_cid, default_branch, refs, deleted_at)
+			values ($1, $2, $3, $4, null)
+			on conflict (did) do update set
+				refs_cid       = excluded.refs_cid,
+				default_branch = excluded.default_branch,
+				refs           = excluded.refs,
+				deleted_at     = null,
+				state          = 'pending',
+				error_msg      = null,
+				retry_count    = 0,
+				retry_after_us = null,
+				updated_at     = now()
+			where (repos.refs_cid like 'knotmirror:%' and repos.refs_cid is distinct from excluded.refs_cid)
+				or repos.deleted_at is not null`,
+			repo.RepoDid.String(), "knotmirror:"+repo.RepoSha, defaultBranch, refs,
+		); err != nil {
+			return false, fmt.Errorf("scheduling gitmirror sync: %w", err)
+		}
 	}
 
-	timeout := r.repoFetchTimeout
-	if repo.RetryAfter == -1 {
-		timeout = r.manualResyncTimeout
-	}
-	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	if err := r.gitm.Sync(fetchCtx, repo); err != nil {
-		return false, err
-	}
-
-	// request index to zoekt server
-	// NOTE: indexing after full git resync is bad design. We are doing _after_ the sync because the firehose's git.ref ops don't carry the repository's full ref set.
-	// NOTE: and zoekt indexer should directly subscribe to the knot. remove this when we have knotrelay.
-	if r.cfg.Search.ZoektUrl != "" {
-		go func() {
-			idxCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			defaultBranch, err := r.gitm.DefaultBranch(idxCtx, repo)
-			if err != nil {
-				r.logger.Warn("resolving default branch for indexing failed", "did", repo.RepoDid, "error", err)
-				return
-			}
-			if err := r.requestIndex(idxCtx, repo.RepoDid, []branch{defaultBranch}); err != nil {
-				r.logger.Warn("requesting zoekt index failed", "did", repo.RepoDid, "err", err)
-			}
-		}()
-	}
-
-	// queue repo_stats_update job
-	r.indexer.AddTask(context.TODO(), &knotstream.Task{Key: repo.RepoDid.String()})
-
-	if err := r.activityIndexer.Enqueue(ctx, repo.RepoDid); err != nil {
-		return false, fmt.Errorf("queueing commit activity: %w", err)
-	}
+	_ = format
+	// if format == models.ObjectFormatSHA256 {
+	// 	return r.suspendUnsupported(ctx, repo)
+	// }
+	//
+	// timeout := r.repoFetchTimeout
+	// if repo.RetryAfter == -1 {
+	// 	timeout = r.manualResyncTimeout
+	// }
+	// fetchCtx, cancel := context.WithTimeout(ctx, timeout)
+	// defer cancel()
+	//
+	// if err := r.gitm.Sync(fetchCtx, repo); err != nil {
+	// 	return false, err
+	// }
+	//
+	// // request index to zoekt server
+	// // NOTE: indexing after full git resync is bad design. We are doing _after_ the sync because the firehose's git.ref ops don't carry the repository's full ref set.
+	// // NOTE: and zoekt indexer should directly subscribe to the knot. remove this when we have knotrelay.
+	// if r.cfg.Search.ZoektUrl != "" {
+	// 	go func() {
+	// 		idxCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// 		defer cancel()
+	// 		defaultBranch, err := r.gitm.DefaultBranch(idxCtx, repo)
+	// 		if err != nil {
+	// 			r.logger.Warn("resolving default branch for indexing failed", "did", repo.RepoDid, "error", err)
+	// 			return
+	// 		}
+	// 		if err := r.requestIndex(idxCtx, repo.RepoDid, []branch{defaultBranch}); err != nil {
+	// 			r.logger.Warn("requesting zoekt index failed", "did", repo.RepoDid, "err", err)
+	// 		}
+	// 	}()
+	// }
+	//
+	// // queue repo_stats_update job
+	// r.indexer.AddTask(context.TODO(), &knotstream.Task{Key: repo.RepoDid.String()})
+	//
+	// if err := r.activityIndexer.Enqueue(ctx, repo.RepoDid); err != nil {
+	// 	return false, fmt.Errorf("queueing commit activity: %w", err)
+	// }
 
 	// repo.GitRev = <processed git.refUpdate revision>
 	// repo.RepoSha = <sha256 sum of git refs>
@@ -322,10 +362,10 @@ func isRateLimitError(err error) bool {
 	return false
 }
 
-func (r *Resyncer) checkKnot(ctx context.Context, repo *models.Repo) (models.ObjectFormat, error) {
+func (r *Resyncer) handshakeKnot(ctx context.Context, repo *models.Repo) (models.ObjectFormat, []byte, error) {
 	repoUrl, err := makeRepoRemoteUrl(repo.KnotDomain, repo.RepoIdentifier(), r.cfg.KnotUseSSL)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	repoUrl += "/info/refs?service=git-upload-pack"
@@ -334,7 +374,7 @@ func (r *Resyncer) checkKnot(ctx context.Context, repo *models.Repo) (models.Obj
 
 	req, err := http.NewRequestWithContext(ctx, "GET", repoUrl, nil)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	req.Header.Set("User-Agent", "git/2.x")
 	req.Header.Set("Accept", "*/*")
@@ -343,31 +383,52 @@ func (r *Resyncer) checkKnot(ctx context.Context, repo *models.Repo) (models.Obj
 	if err != nil {
 		var uerr *url.Error
 		if errors.As(err, &uerr) {
-			return "", fmt.Errorf("request failed: %w", uerr.Unwrap())
+			return "", nil, fmt.Errorf("request failed: %w", uerr.Unwrap())
 		}
-		return "", fmt.Errorf("request failed: %w", err)
+		return "", nil, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", &knotStatusError{resp.StatusCode}
+		return "", nil, &knotStatusError{resp.StatusCode}
 	}
 
 	// check if target is git server
 	ct := resp.Header.Get("Content-Type")
 	if !strings.Contains(ct, "application/x-git-upload-pack-advertisement") {
-		return "", fmt.Errorf("unexpected content-type: %s", ct)
+		return "", nil, fmt.Errorf("unexpected content-type: %s", ct)
 	}
 
-	advertisement, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	advertisement, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
-		return "", fmt.Errorf("reading upload-pack advertisement: %w", err)
+		return "", nil, fmt.Errorf("reading upload-pack advertisement: %w", err)
 	}
 	if bytes.Contains(advertisement, []byte("object-format=sha256")) {
-		return models.ObjectFormatSHA256, nil
+		return models.ObjectFormatSHA256, advertisement, nil
 	}
 
-	return models.ObjectFormatSHA1, nil
+	return models.ObjectFormatSHA1, advertisement, nil
+}
+
+func parseAdvertisement(adv []byte) (string, []byte, error) {
+	ar := packp.NewAdvRefs()
+	if err := ar.Decode(bytes.NewReader(adv)); err != nil {
+		return "", nil, err
+	}
+
+	defaultBranch := "main"
+	for _, symref := range ar.Capabilities.Get(capability.SymRef) {
+		if target, ok := strings.CutPrefix(symref, "HEAD:refs/heads/"); ok {
+			defaultBranch = target
+		}
+	}
+
+	names := slices.Sorted(maps.Keys(ar.References))
+	var refs bytes.Buffer
+	for _, name := range names {
+		fmt.Fprintf(&refs, "%s %s\n", ar.References[name], name)
+	}
+	return defaultBranch, refs.Bytes(), nil
 }
 
 func (r *Resyncer) suspendUnsupported(ctx context.Context, repo *models.Repo) (bool, error) {

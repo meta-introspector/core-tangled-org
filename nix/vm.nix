@@ -190,7 +190,7 @@ in
         services.postgresql = {
           enable = true;
           package = pkgs.postgresql_14;
-          ensureDatabases = ["mirror" "tap"];
+          ensureDatabases = ["mirror" "tap" "gitmirror"];
           ensureUsers = [
             {name = "tnglr";}
           ];
@@ -207,6 +207,7 @@ in
           adminListenAddr = "0.0.0.0:7200";
           hostname = "localhost:7000";
           dbUrl = "postgresql://tnglr@127.0.0.1:5432/mirror";
+          v2.dbUrl = "postgresql://tnglr@127.0.0.1:5432/gitmirror";
           fullNetwork = false;
           tap.dbUrl = "postgresql://tnglr@127.0.0.1:5432/tap";
         };
@@ -238,6 +239,7 @@ in
           spindle = mkDataSyncScripts "/mnt/spindle-data" (dirOf config.services.tangled.spindle.server.dbPath);
           knotmirror.after = ["postgresql.target"];
           tap-knotmirror.after = ["postgresql.target"];
+          gitmirror.after = ["postgresql.target"];
         };
       })
     ];

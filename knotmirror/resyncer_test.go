@@ -2,6 +2,7 @@ package knotmirror
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -103,7 +104,7 @@ func TestCheckKnotObjectFormat(t *testing.T) {
 				KnotDomain: srv.URL,
 			}
 
-			format, err := r.checkKnot(context.Background(), repo)
+			format, _, err := r.handshakeKnot(context.Background(), repo)
 
 			if tt.wantErr {
 				if err == nil {
@@ -128,5 +129,30 @@ func TestCheckKnotObjectFormat(t *testing.T) {
 				t.Errorf("expected upstream request to /info/refs, got %q", gotPath)
 			}
 		})
+	}
+}
+
+func TestParseAdvertisement(t *testing.T) {
+	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
+	a := strings.Repeat("a", 40)
+	b := strings.Repeat("b", 40)
+	c := strings.Repeat("c", 40)
+	adv := pkt("# service=git-upload-pack\n") + "0000" +
+		pkt(a+" HEAD\x00symref=HEAD:refs/heads/trunk agent=git/2.x\n") +
+		pkt(b+" refs/tags/v1\n") +
+		pkt(c+" refs/tags/v1^{}\n") +
+		pkt(a+" refs/heads/trunk\n") +
+		"0000"
+
+	branch, refs, err := parseAdvertisement([]byte(adv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branch != "trunk" {
+		t.Errorf("branch = %q, want trunk", branch)
+	}
+	want := a + " refs/heads/trunk\n" + b + " refs/tags/v1\n"
+	if string(refs) != want {
+		t.Errorf("refs = %q, want %q", refs, want)
 	}
 }

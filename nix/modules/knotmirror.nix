@@ -31,6 +31,12 @@ in
           description = "Address to listen on";
         };
 
+        dbUrl = mkOption {
+          type = types.str;
+          example = "postgresql://...";
+          description = "gitmirror database URL. knotmirror schedules repo syncs by writing to it (required)";
+        };
+
         logging = {
           endpoint = mkOption {
             type = types.str;
@@ -199,7 +205,7 @@ in
 
       systemd.services.knotmirror = {
         description = "knotmirror service";
-        after = ["network.target" "tap-knotmirror.service"];
+        after = ["network.target" "tap-knotmirror.service" "gitmirror.service"];
         wantedBy = ["multi-user.target"];
         path = [
           pkgs.git
@@ -215,6 +221,7 @@ in
             "MIRROR_HOSTNAME=${cfg.hostname}"
             "MIRROR_TAP_URL=http://localhost:${toString cfg.tap.port}"
             "MIRROR_DB_URL=${cfg.dbUrl}"
+            "MIRROR_GITMIRROR_DB_URL=${cfg.v2.dbUrl}"
             "MIRROR_REDIS_ADDR=localhost:6377"
             "MIRROR_GIT_BASEPATH=/var/lib/knotmirror/repos"
             "MIRROR_KNOT_USE_SSL=${boolToString cfg.knotUseSSL}"
@@ -235,13 +242,14 @@ in
 
       systemd.services.gitmirror = {
         description = "gitmirror service";
-        after = ["network.target" "knotmirror.service"];
+        after = ["network.target"];
         wantedBy = ["multi-user.target"];
         serviceConfig = {
           LogsDirectory = "gitmirror";
           StateDirectory = "gitmirror";
           Environment = [
             "GITMIRROR_BIND=${cfg.v2.listenAddr}"
+            "GITMIRROR_DATABASE_URL=${cfg.v2.dbUrl}"
             "GITMIRROR_SCAN_PATH=/var/lib/knotmirror/repos"
             "GITMIRROR_PLC_URL=${cfg.atpPlcUrl}"
             "GITMIRROR_SERVICE_DID=did:web:${cfg.hostname}"
