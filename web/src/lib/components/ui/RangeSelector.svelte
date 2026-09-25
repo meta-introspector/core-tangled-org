@@ -33,6 +33,7 @@
 		 * nudging it with the arrow keys always moves one handle freely, whatever the mode.
 		 */
 		mode?: RangeMode;
+		whole?: boolean;
 		row: Snippet<[number, T, RowActions]>;
 	}
 
@@ -42,6 +43,7 @@
 		range = $bindable({ start: 0, end: Infinity }),
 		muteFullSelection = false,
 		mode = "resize",
+		whole: wholeProp,
 		row
 	}: Props = $props();
 
@@ -154,11 +156,13 @@
 	// just the span between the two handles -- at rest that's `selectedRange`
 	let displayRange = $derived({ start: Math.min(pos.a, pos.b), end: Math.max(pos.a, pos.b) });
 
-	let displayRows = $derived(previewRows ?? rowsOf(displayRange));
-
 	let whole = $derived(
-		selectedRange.start === listRange.start && selectedRange.end === listRange.end
+		(wholeProp ?? true) &&
+			selectedRange.start === listRange.start &&
+			selectedRange.end === listRange.end
 	);
+
+	let displayRows = $derived(previewRows ?? rowsOf(displayRange, previewed === null && whole));
 
 	let muted = $derived(muteFullSelection && whole);
 
@@ -206,10 +210,8 @@
 	// the bottom end names the row past the span when the list is half-open, so the rows a
 	// range actually covers stop short of it -- except at the foot of the list, where that row
 	// is the boundary the range runs to rather than a row it excludes
-	function rowsOf({ start, end }: Range): Range {
-		const last = items.length - 1;
-		const whole = start === 0 && end === last;
-		return { start, end: whole ? end : end - (minLength - 1) };
+	function rowsOf({ start, end }: Range, isWhole = false): Range {
+		return { start, end: isWhole ? end : end - (minLength - 1) };
 	}
 
 	// rows back to a range: the foot of the list is the boundary a range runs to, so a span
@@ -221,7 +223,7 @@
 	// pointing anywhere grows the span from the end of the selection furthest from it, and the
 	// row pointed at is part of the span rather than the edge past it
 	function rowSpanTo(at: number): Range | null {
-		const rows = rowsOf(selectedRange);
+		const rows = rowsOf(selectedRange, whole);
 		if (at === items.length - 1) return null;
 		const anchor = at < rows.start ? rows.end : rows.start;
 		return { start: Math.min(anchor, at), end: Math.max(anchor, at) };
@@ -395,10 +397,10 @@
 			{@render bandBox(displayRows, "bg-background-subtle rounded")}
 		{/if}
 		{#if !muted}
-			{@render bandBox(rowsOf(selectedRange), "bg-background-subtle rounded")}
+			{@render bandBox(rowsOf(selectedRange, whole), "bg-background-subtle rounded")}
 			<!-- the rows paint over the fill below them, so the outline rides above instead -->
 			{@render bandBox(
-				rowsOf(selectedRange),
+				rowsOf(selectedRange, whole),
 				"relative z-10 rounded border border-border-default dark:border-border-strong"
 			)}
 		{/if}

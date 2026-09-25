@@ -274,10 +274,12 @@
 
 	// hold the committed range until navigation lands
 	let stagedRange = $state<Range | null>(null);
+	let stagedWhole = $state<boolean | null>(null);
 	$effect(() => {
 		// `pendingRange` is written but never read here, so this can't retrigger itself
 		void data.view;
 		stagedRange = null;
+		stagedWhole = null;
 	});
 
 	const commitRange = $derived<Range>(
@@ -286,6 +288,8 @@
 				? { start: rowOf(view.head) ?? 0, end: rowOf(view.base) ?? commits.length }
 				: { start: 0, end: commits.length }) // interdiff doesn't use commitRange
 	);
+
+	const commitWhole = $derived(stagedWhole ?? page.params.range === undefined);
 
 	// rows are newest-first and `end` names the base marker, so in range is [start, end)
 	const inCommitRange = (commit: CommitSummary) => {
@@ -300,11 +304,11 @@
 		void goto(href(start === end ? `${start}` : `${start}..${end}`), inPage);
 	};
 
-	const confirmCommits = ({ start, end }: Range) => {
+	const confirmCommits = ({ start, end }: Range, whole: boolean) => {
 		stagedRange = { start, end };
+		stagedWhole = whole;
 		const head = commits[start]?.hash ?? commits[0]?.hash ?? "";
 		const base = commits[end]?.hash ?? "";
-		const whole = start === 0 && end >= commits.length;
 		void goto(href(view.version, whole ? undefined : `${short(base)}..${short(head)}`), inPage);
 	};
 
@@ -771,7 +775,12 @@
 								changeId: view.mode === "interdiff" ? view.changeId : "",
 								onselect: confirmChangeId
 							}
-						: { mode: "range", range: commitRange, oncommit: confirmCommits }}
+						: {
+								mode: "range",
+								range: commitRange,
+								whole: commitWhole,
+								oncommit: confirmCommits
+							}}
 				/>
 			</Card>
 		{:else}

@@ -2,7 +2,12 @@
 	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
 
 	export type PullCommitSelection =
-		| { mode: "range"; range: Range; oncommit: (range: Range) => void }
+		| {
+				mode: "range";
+				range: Range;
+				whole: boolean;
+				oncommit: (range: Range, whole: boolean) => void;
+		  }
 		| { mode: "change"; changeId: string; onselect: (changeId: string) => void };
 </script>
 
@@ -38,7 +43,8 @@
 	const items = $derived<(CommitSummary | "base")[]>([...commits, "base"]);
 
 	const resetRange = () => {
-		if (selection.mode === "range") selection.oncommit({ start: 0, end: items.length - 1 });
+		if (selection.mode === "range")
+			selection.oncommit({ start: 0, end: items.length - 1 }, true);
 	};
 
 	const listRange = $derived({ start: 0, end: commits.length - 1 });
@@ -95,7 +101,8 @@
 		minLength={2}
 		muteFullSelection
 		mode="select-top"
-		bind:range={() => commitRange, (next) => oncommit(next)}
+		whole={selection.whole}
+		bind:range={() => commitRange, (next) => oncommit(next, false)}
 	/>
 {:else}
 	{@const onselect = selection.onselect}

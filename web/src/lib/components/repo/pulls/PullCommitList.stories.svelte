@@ -63,6 +63,7 @@
 			selection: {
 				mode: "range",
 				range: { start: 0, end: commits.length },
+				whole: true,
 				oncommit: () => {}
 			}
 		}
@@ -75,6 +76,7 @@
 	// the story is the owner: it holds the picked range and only moves it when
 	// `oncommit` asks, same as the real page's confirmCommits
 	let picked = $state<Range>({ start: 0, end: commits.length });
+	let pickedWhole = $state(true);
 	let narrowed = $state("");
 </script>
 
@@ -93,7 +95,23 @@
 <Story
 	name="Narrowed to the latest commit"
 	args={{
-		selection: { mode: "range", range: { start: 0, end: 1 }, oncommit: () => {} }
+		selection: { mode: "range", range: { start: 0, end: 1 }, whole: false, oncommit: () => {} }
+	}}
+>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<Story
+	name="Every commit picked"
+	args={{
+		selection: {
+			mode: "range",
+			range: { start: 0, end: commits.length },
+			whole: false,
+			oncommit: () => {}
+		}
 	}}
 >
 	{#snippet template(args)}
@@ -267,7 +285,11 @@
 				selection={{
 					mode: "range",
 					range: picked,
-					oncommit: (next) => (picked = next)
+					whole: pickedWhole,
+					oncommit: (next, whole) => {
+						picked = next;
+						pickedWhole = whole;
+					}
 				}}
 			/>
 			<output class="typography-monospace-small">picked v{picked.start}..v{picked.end}</output

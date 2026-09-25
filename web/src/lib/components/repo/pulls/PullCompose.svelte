@@ -186,9 +186,11 @@
 	);
 
 	let stagedRange = $state<Range | null>(null);
+	let stagedWhole = $state(true);
 	$effect(() => {
 		void view;
 		stagedRange = null;
+		stagedWhole = true;
 	});
 	const commitRange = $derived<Range>(stagedRange ?? { start: 0, end: commits.length });
 
@@ -426,7 +428,11 @@
 					selection={{
 						mode: "range",
 						range: commitRange,
-						oncommit: (range) => (stagedRange = range)
+						whole: stagedWhole,
+						oncommit: (range, whole) => {
+							stagedRange = range;
+							stagedWhole = whole;
+						}
 					}}
 				/>
 			{/if}
