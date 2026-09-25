@@ -1,0 +1,35 @@
+<script lang="ts">
+	import RepoCard from "$lib/components/repo/RepoCard.svelte";
+	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import TimelineTargetHeader from "$lib/components/timeline/TimelineTargetHeader.svelte";
+	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
+	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+
+	let { items, signedIn = false }: { items: TimelineEvent<StarEvent>[]; signedIn?: boolean } =
+		$props();
+
+	const repo = $derived(items[0].event.repo);
+</script>
+
+<TimelineCard>
+	{#snippet header()}
+		<TimelineTargetHeader
+			actors={items.map((item) => item.event.actor)}
+			verb="starred"
+			eventAt={items[0].eventAt}
+		>
+			<a href={repoHref(repo)} class="text-foreground-default"
+				>{repo.owner.handle}/{repo.slug}</a
+			>
+		</TimelineTargetHeader>
+	{/snippet}
+
+	<RepoCard
+		repo={toRepoCard(repo)}
+		starButton={signedIn}
+		border={false}
+		background={false}
+		padding="none"
+	/>
+</TimelineCard>

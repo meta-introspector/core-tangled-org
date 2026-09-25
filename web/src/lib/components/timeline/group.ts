@@ -11,21 +11,35 @@ export interface TimelineEvent<E> {
 interface Group<K extends string, E> {
 	kind: K;
 	key: string;
-	actor: ShTangledActorDefs.ProfileViewBasic;
 	items: TimelineEvent<E>[];
 }
 
-export type TimelineEntry =
-	| Group<"follow", ShTangledFeedGetTimeline.FollowEvent>
-	| Group<"star", ShTangledFeedGetTimeline.StarEvent>
-	| Group<"create" | "fork", ShTangledFeedGetTimeline.RepoEvent>;
+interface ActorGroup<K extends string, E> extends Group<K, E> {
+	actor: ShTangledActorDefs.ProfileViewBasic;
+}
+
+type ActorEntry =
+	| ActorGroup<"follow", ShTangledFeedGetTimeline.FollowEvent>
+	| ActorGroup<"star", ShTangledFeedGetTimeline.StarEvent>
+	| ActorGroup<"create" | "fork", ShTangledFeedGetTimeline.RepoEvent>;
+
+type TargetEntry =
+	| Group<"followers", ShTangledFeedGetTimeline.FollowEvent>
+	| Group<"stargazers", ShTangledFeedGetTimeline.StarEvent>
+	| Group<"forkers", ShTangledFeedGetTimeline.RepoEvent>;
+
+export type TimelineEntry = ActorEntry | TargetEntry;
+
+const TARGET_THRESHOLD = 3;
+
+const TARGET_KIND = { follow: "followers", star: "stargazers", fork: "forkers" } as const;
 
 const GROUP_WINDOW_MS = 60 * 60 * 1000;
 
 const withinWindow = (a: string, b: string) =>
 	Math.abs(Date.parse(a) - Date.parse(b)) < GROUP_WINDOW_MS;
 
-const toEntry = ({ event, eventAt }: TimelineItem): TimelineEntry | undefined => {
+const toEntry = ({ event, eventAt }: TimelineItem): ActorEntry | undefined => {
 	switch (event.$type) {
 		case "sh.tangled.feed.getTimeline#followEvent":
 			return {
@@ -51,14 +65,59 @@ const toEntry = ({ event, eventAt }: TimelineItem): TimelineEntry | undefined =>
 	}
 };
 
+const targetOf = (entry: ActorEntry): string | undefined => {
+	switch (entry.kind) {
+		case "follow":
+			return `follow ${entry.items[0].event.subject.did}`;
+		case "star": {
+			const { owner, slug } = entry.items[0].event.repo;
+			return `star ${owner.did}/${slug}`;
+		}
+		case "fork": {
+			const { owner, slug } = entry.items[0].event.source!;
+			return `fork ${owner.did}/${slug}`;
+		}
+	}
+};
+
+const popularTargets = (entries: (ActorEntry | undefined)[]) => {
+	const actors = new Map<string, Set<string>>();
+	for (const entry of entries) {
+		const target = entry && targetOf(entry);
+		if (!target) continue;
+		actors.set(target, (actors.get(target) ?? new Set()).add(entry.actor.did));
+	}
+	return new Set(
+		[...actors].filter(([, dids]) => dids.size >= TARGET_THRESHOLD).map(([target]) => target)
+	);
+};
+
 export const groupTimeline = (feed: TimelineItem[]): TimelineEntry[] => {
+	const singles = feed.map(toEntry);
+	const popular = popularTargets(singles);
 	const entries: TimelineEntry[] = [];
-	const open = new Map<string, { entry: TimelineEntry; lastIndex: number }>();
+	const targets = new Map<string, TargetEntry>();
+	const open = new Map<string, { entry: ActorEntry; lastIndex: number }>();
 	let runActor: string | undefined;
 	let runStart = 0;
-	for (const [index, item] of feed.entries()) {
-		const next = toEntry(item);
+	for (const [index, next] of singles.entries()) {
 		if (!next) continue;
+		const target = targetOf(next);
+		if (target && popular.has(target) && next.kind !== "create") {
+			const group = targets.get(target);
+			if (group) {
+				(group.items as unknown[]).push(...next.items);
+			} else {
+				const entry = {
+					kind: TARGET_KIND[next.kind],
+					key: next.key,
+					items: next.items
+				} as TargetEntry;
+				targets.set(target, entry);
+				entries.push(entry);
+			}
+			continue;
+		}
 		if (next.actor.did !== runActor) {
 			runActor = next.actor.did;
 			runStart = index;
@@ -68,7 +127,7 @@ export const groupTimeline = (feed: TimelineItem[]): TimelineEntry[] => {
 		if (
 			group &&
 			(group.lastIndex >= runStart ||
-				withinWindow(group.entry.items.at(-1)!.eventAt, item.eventAt))
+				withinWindow(group.entry.items.at(-1)!.eventAt, next.items[0].eventAt))
 		) {
 			(group.entry.items as unknown[]).push(...next.items);
 			group.lastIndex = index;

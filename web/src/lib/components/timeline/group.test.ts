@@ -6,6 +6,8 @@ type TimelineItem = ShTangledFeedGetTimeline.$output["feed"][number];
 
 const alice = { did: "did:plc:alice", handle: "alice.test" };
 const bob = { did: "did:plc:bob", handle: "bob.test" };
+const carol = { did: "did:plc:carol", handle: "carol.test" };
+const dan = { did: "did:plc:dan", handle: "dan.test" };
 
 let rkey = 0;
 
@@ -55,16 +57,29 @@ const fork = (owner: typeof alice, slug: string, eventAt: string) =>
 	}) as unknown as TimelineItem;
 
 const label = (item: TimelineItem) => {
-	const event = item.event as { subject?: { handle: string }; repo?: { slug: string } };
-	return event.subject?.handle ?? event.repo!.slug;
+	const event = item.event as {
+		actor?: { handle: string };
+		subject?: { handle: string };
+		repo: { slug: string; owner: { handle: string } };
+	};
+	return event.subject?.handle ?? event.repo.slug;
+};
+
+const actorLabel = (item: TimelineItem) => {
+	const event = item.event as { actor?: { handle: string }; repo: { owner: { handle: string } } };
+	return event.actor?.handle ?? event.repo.owner.handle;
 };
 
 const shape = (feed: TimelineItem[]) =>
-	groupTimeline(feed).map((entry) => [
-		entry.kind,
-		entry.actor.handle,
-		...entry.items.map((i) => label(i as TimelineItem))
-	]);
+	groupTimeline(feed).map((entry) =>
+		"actor" in entry
+			? [entry.kind, entry.actor.handle, ...entry.items.map((i) => label(i as TimelineItem))]
+			: [
+					entry.kind,
+					label(entry.items[0] as TimelineItem),
+					...entry.items.map((i) => actorLabel(i as TimelineItem))
+				]
+	);
 
 describe("groupTimeline", () => {
 	it("merges consecutive follows by the same actor", () => {
@@ -185,5 +200,75 @@ describe("groupTimeline", () => {
 			follow(alice, "b", "2026-01-01T11:59:00Z")
 		];
 		expect(groupTimeline(feed).map((e) => e.key)).toEqual([feed[0].event.uri]);
+	});
+
+	it("groups three or more actors on the same repo into one stargazers card", () => {
+		expect(
+			shape([
+				star(alice, "core", "2026-01-01T12:00:00Z"),
+				create(dan, "x", "2026-01-01T11:00:00Z"),
+				star(bob, "core", "2026-01-01T10:00:00Z"),
+				star(carol, "core", "2026-01-01T09:00:00Z")
+			])
+		).toEqual([
+			["stargazers", "core", "alice.test", "bob.test", "carol.test"],
+			["create", "dan.test", "x"]
+		]);
+	});
+
+	it("leaves a repo starred by fewer than three actors to actor grouping", () => {
+		expect(
+			shape([
+				star(alice, "core", "2026-01-01T12:00:00Z"),
+				star(bob, "core", "2026-01-01T11:59:00Z")
+			])
+		).toEqual([
+			["star", "alice.test", "core"],
+			["star", "bob.test", "core"]
+		]);
+	});
+
+	it("counts distinct actors towards the threshold", () => {
+		expect(
+			shape([
+				star(alice, "core", "2026-01-01T12:00:00Z"),
+				star(alice, "core", "2026-01-01T11:59:00Z"),
+				star(bob, "core", "2026-01-01T11:58:00Z")
+			])
+		).toEqual([
+			["star", "alice.test", "core", "core"],
+			["star", "bob.test", "core"]
+		]);
+	});
+
+	it("takes a popular target out of an actor burst without breaking it", () => {
+		expect(
+			shape([
+				star(alice, "a", "2026-01-01T12:00:00Z"),
+				star(alice, "core", "2026-01-01T11:59:00Z"),
+				star(bob, "core", "2026-01-01T11:00:00Z"),
+				star(alice, "b", "2026-01-01T09:00:00Z"),
+				star(carol, "core", "2026-01-01T08:00:00Z")
+			])
+		).toEqual([
+			["star", "alice.test", "a", "b"],
+			["stargazers", "core", "alice.test", "bob.test", "carol.test"]
+		]);
+	});
+
+	it("groups popular follow and fork targets", () => {
+		expect(
+			shape([
+				follow(alice, "hub", "2026-01-01T12:00:00Z"),
+				fork(alice, "core", "2026-01-01T11:59:00Z"),
+				follow(bob, "hub", "2026-01-01T11:58:00Z"),
+				fork(bob, "core", "2026-01-01T11:57:00Z"),
+				follow(carol, "hub", "2026-01-01T11:56:00Z"),
+				fork(carol, "core", "2026-01-01T11:55:00Z")
+			])
+		).toEqual([
+			["followers", "hub", "alice.test", "bob.test", "carol.test"],
+			["forkers", "core", "alice.test", "bob.test", "carol.test"]
+		]);
 	});
 });

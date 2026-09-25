@@ -3,6 +3,9 @@
 	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
 	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
 	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
+	import TimelineFollowers from "$lib/components/timeline/TimelineFollowers.svelte";
+	import TimelineStargazers from "$lib/components/timeline/TimelineStargazers.svelte";
+	import TimelineForkers from "$lib/components/timeline/TimelineForkers.svelte";
 	import { groupTimeline } from "$lib/components/timeline/group";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -34,8 +37,14 @@
 					<TimelineFollowEvent actor={entry.actor} items={entry.items} {signedIn} />
 				{:else if entry.kind === "star"}
 					<TimelineStarEvent actor={entry.actor} items={entry.items} {signedIn} />
-				{:else}
+				{:else if entry.kind === "create" || entry.kind === "fork"}
 					<TimelineRepoEvent actor={entry.actor} items={entry.items} {signedIn} />
+				{:else if entry.kind === "followers"}
+					<TimelineFollowers items={entry.items} {signedIn} />
+				{:else if entry.kind === "stargazers"}
+					<TimelineStargazers items={entry.items} {signedIn} />
+				{:else}
+					<TimelineForkers items={entry.items} {signedIn} />
 				{/if}
 			</div>
 		{/each}
