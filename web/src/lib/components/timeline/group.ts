@@ -53,18 +53,28 @@ const toEntry = ({ event, eventAt }: TimelineItem): TimelineEntry | undefined =>
 
 export const groupTimeline = (feed: TimelineItem[]): TimelineEntry[] => {
 	const entries: TimelineEntry[] = [];
-	for (const item of feed) {
+	const open = new Map<string, { entry: TimelineEntry; lastIndex: number }>();
+	let runActor: string | undefined;
+	let runStart = 0;
+	for (const [index, item] of feed.entries()) {
 		const next = toEntry(item);
 		if (!next) continue;
-		const last = entries.at(-1);
+		if (next.actor.did !== runActor) {
+			runActor = next.actor.did;
+			runStart = index;
+		}
+		const groupKey = `${next.actor.did} ${next.kind}`;
+		const group = open.get(groupKey);
 		if (
-			last?.kind === next.kind &&
-			last.actor.did === next.actor.did &&
-			withinWindow(last.items.at(-1)!.eventAt, item.eventAt)
+			group &&
+			(group.lastIndex >= runStart ||
+				withinWindow(group.entry.items.at(-1)!.eventAt, item.eventAt))
 		) {
-			(last.items as unknown[]).push(...next.items);
+			(group.entry.items as unknown[]).push(...next.items);
+			group.lastIndex = index;
 		} else {
 			entries.push(next);
+			open.set(groupKey, { entry: next, lastIndex: index });
 		}
 	}
 	return entries;

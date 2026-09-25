@@ -18,14 +18,9 @@
 	} = $props();
 </script>
 
-<TimelineGroup {actor} verb="followed" {items}>
+<TimelineGroup {actor} verb="followed" plural="users" {items}>
 	{#snippet name(event)}
-		<User
-			handle={event.subject.handle}
-			did={event.subject.did}
-			showImage={items.length === 1}
-			link
-		/>
+		<User handle={event.subject.handle} did={event.subject.did} link />
 	{/snippet}
 	{#snippet row(event)}
 		<FollowCard

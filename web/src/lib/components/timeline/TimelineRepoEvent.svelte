@@ -19,18 +19,16 @@
 	const forked = $derived(items[0].event.source !== undefined);
 </script>
 
-<TimelineGroup {actor} verb={forked ? "forked" : "created"} {items}>
+<TimelineGroup {actor} verb={forked ? "forked" : "created"} plural="repositories" {items}>
 	{#snippet name(event)}
 		{#if event.source}
 			<a href={repoHref(event.source)} class="text-foreground-default hover:underline"
 				>{event.source.owner.handle}/{event.source.slug}</a
 			>
-			{#if items.length === 1}
-				<span>to</span>
-				<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
-					>{event.repo.slug}</a
-				>
-			{/if}
+			<span>to</span>
+			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
+				>{event.repo.slug}</a
+			>
 		{:else}
 			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
 				>{event.repo.slug}</a

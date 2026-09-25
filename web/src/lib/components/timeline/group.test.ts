@@ -106,15 +106,54 @@ describe("groupTimeline", () => {
 		]);
 	});
 
-	it("splits when an hour or more separates two events", () => {
+	it("merges an uninterrupted run by one actor regardless of time", () => {
 		expect(
 			shape([
 				star(alice, "a", "2026-01-01T12:00:00Z"),
-				star(alice, "b", "2026-01-01T11:00:00Z")
+				star(alice, "b", "2026-01-01T08:00:00Z")
+			])
+		).toEqual([["star", "alice.test", "a", "b"]]);
+	});
+
+	it("merges across another actor's event within an hour", () => {
+		expect(
+			shape([
+				star(alice, "a", "2026-01-01T12:00:00Z"),
+				star(bob, "b", "2026-01-01T11:50:00Z"),
+				star(alice, "c", "2026-01-01T11:30:00Z")
+			])
+		).toEqual([
+			["star", "alice.test", "a", "c"],
+			["star", "bob.test", "b"]
+		]);
+	});
+
+	it("splits across another actor's event after an hour or more", () => {
+		expect(
+			shape([
+				star(alice, "a", "2026-01-01T12:00:00Z"),
+				star(bob, "b", "2026-01-01T11:30:00Z"),
+				star(alice, "c", "2026-01-01T11:00:00Z")
 			])
 		).toEqual([
 			["star", "alice.test", "a"],
-			["star", "alice.test", "b"]
+			["star", "bob.test", "b"],
+			["star", "alice.test", "c"]
+		]);
+	});
+
+	it("merges across the same actor's events of another kind", () => {
+		expect(
+			shape([
+				follow(alice, "a", "2026-01-01T12:00:00Z"),
+				star(alice, "b", "2026-01-01T09:00:00Z"),
+				follow(alice, "c", "2026-01-01T08:00:00Z"),
+				star(alice, "d", "2026-01-01T07:00:00Z"),
+				star(alice, "e", "2026-01-01T06:00:00Z")
+			])
+		).toEqual([
+			["follow", "alice.test", "a", "c"],
+			["star", "alice.test", "b", "d", "e"]
 		]);
 	});
 
@@ -137,20 +176,6 @@ describe("groupTimeline", () => {
 		).toEqual([
 			["follow", "alice.test", "a"],
 			["follow", "bob.test", "b"]
-		]);
-	});
-
-	it("splits on an interleaved event of another kind", () => {
-		expect(
-			shape([
-				follow(alice, "a", "2026-01-01T12:00:00Z"),
-				star(alice, "b", "2026-01-01T11:59:00Z"),
-				follow(alice, "c", "2026-01-01T11:58:00Z")
-			])
-		).toEqual([
-			["follow", "alice.test", "a"],
-			["star", "alice.test", "b"],
-			["follow", "alice.test", "c"]
 		]);
 	});
 

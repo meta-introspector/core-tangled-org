@@ -17,7 +17,7 @@
 	} = $props();
 </script>
 
-<TimelineGroup {actor} verb="starred" {items}>
+<TimelineGroup {actor} verb="starred" plural="repositories" {items}>
 	{#snippet name(event)}
 		<a href={repoHref(event.repo)} class="text-foreground-default"
 			>{event.repo.owner.handle}/{event.repo.slug}</a

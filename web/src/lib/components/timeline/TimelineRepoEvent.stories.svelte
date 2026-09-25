@@ -55,7 +55,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("created")).toBeInTheDocument();
-		await expect(canvas.getByText("and 1 other")).toBeInTheDocument();
+		await expect(canvas.getByText("3 repositories")).toBeInTheDocument();
 	}}
 />
 
@@ -65,6 +65,6 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("forked")).toBeInTheDocument();
-		await expect(canvas.queryByText("to")).toBeNull();
+		await expect(canvas.getByText("2 repositories")).toBeInTheDocument();
 	}}
 />

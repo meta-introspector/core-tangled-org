@@ -57,7 +57,7 @@
 	args={{ items: items.slice(0, 2) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("and")).toBeInTheDocument();
+		await expect(canvas.getByText("2 users")).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}
 />
@@ -67,7 +67,7 @@
 	args={{ items: items.slice(0, 3) }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("and 1 other")).toBeInTheDocument();
+		await expect(canvas.getByText("3 users")).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}
 />
@@ -77,7 +77,7 @@
 	args={{ items }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("and 5 others")).toBeInTheDocument();
+		await expect(canvas.getByText("7 users")).toBeInTheDocument();
 		await expect(canvas.queryByText("roomy.space")).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Show 4 more events" }));
 		await expect(canvas.getByText("boltless.me")).toBeInTheDocument();
