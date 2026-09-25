@@ -25,13 +25,18 @@
 				inline: { label: "inline-flex", text: "whitespace-nowrap" },
 				block: { label: "flex w-full", text: "min-w-0 flex-1" }
 			},
+			size: {
+				small: { label: "min-h-7 typography-paragraph-small" },
+				regular: { label: "" }
+			},
 			disabled: {
 				true: { label: "cursor-not-allowed text-foreground-disabled" },
 				false: { label: "cursor-pointer" }
 			}
 		},
 		defaultVariants: {
-			layout: "inline"
+			layout: "inline",
+			size: "regular"
 		}
 	});
 
@@ -39,6 +44,7 @@
 		checked?: boolean;
 		disabled?: boolean;
 		layout?: "inline" | "block";
+		size?: "small" | "regular";
 		class?: string;
 		children?: Snippet;
 	}
@@ -47,12 +53,13 @@
 		checked = $bindable(false),
 		disabled = false,
 		layout = "inline",
+		size = "regular",
 		class: className,
 		children,
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(toggle({ layout, disabled }));
+	const classes = $derived(toggle({ layout, size, disabled }));
 </script>
 
 <label class={classes.label({ class: className })}>

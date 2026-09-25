@@ -9,12 +9,14 @@
 		argTypes: {
 			checked: { control: "boolean" },
 			disabled: { control: "boolean" },
-			layout: { control: "inline-radio", options: ["inline", "block"] }
+			layout: { control: "inline-radio", options: ["inline", "block"] },
+			size: { control: "inline-radio", options: ["small", "regular"] }
 		},
 		args: {
 			checked: false,
 			disabled: false,
-			layout: "inline"
+			layout: "inline",
+			size: "regular"
 		}
 	});
 </script>
@@ -39,5 +41,12 @@
 	<div class="flex w-64 flex-col gap-sm">
 		<Toggle layout="block">Label pushed to the far edge</Toggle>
 		<Toggle layout="block" checked>Another one, wrapping when the text runs long</Toggle>
+	</div>
+</Story>
+
+<Story name="Sizes">
+	<div class="flex flex-col gap-sm">
+		<Toggle size="small">Small</Toggle>
+		<Toggle size="regular">Regular</Toggle>
 	</div>
 </Story>

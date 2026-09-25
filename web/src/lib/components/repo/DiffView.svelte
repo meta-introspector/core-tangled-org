@@ -13,7 +13,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "$lib/components/repo/DiffFiles.svelte";
@@ -245,17 +245,13 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-xs">
-						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
-							title={allOpen ? "Collapse lines" : "Expand lines"}
-							onclick={() => setAllOpen(!allOpen)}
-							variant="ghost"
+						<Toggle
+							bind:checked={wrap}
 							size="small"
+							class="px-xs text-foreground-muted"
 						>
-							<span class="hidden @min-[42rem]/toolbar:inline"
-								>{allOpen ? "Collapse" : "Expand"}</span
-							>
-						</Button>
+							Wrap
+						</Toggle>
 						{#if downloadUrls}
 							<Dropdown
 								variant="button"
@@ -286,9 +282,17 @@
 								>
 							</Dropdown>
 						{/if}
-						<Checkbox bind:checked={wrap} class="px-xs text-foreground-muted">
-							Wrap
-						</Checkbox>
+						<Button
+							icon={allOpen ? FoldVertical : UnfoldVertical}
+							title={allOpen ? "Collapse lines" : "Expand lines"}
+							onclick={() => setAllOpen(!allOpen)}
+							variant="ghost"
+							size="small"
+						>
+							<span class="hidden @min-[42rem]/toolbar:inline"
+								>{allOpen ? "Collapse" : "Expand"}</span
+							>
+						</Button>
 						<ButtonGroup>
 							{#each ["unified", "split"] as const as style (style)}
 								<Button
