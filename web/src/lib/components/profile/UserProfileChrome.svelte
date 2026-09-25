@@ -6,6 +6,7 @@
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
 	import ProfileEditForm from "$lib/components/profile/ProfileEditForm.svelte";
+	import ProfileBio from "$lib/components/profile/ProfileBio.svelte";
 	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
 	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
@@ -117,9 +118,10 @@
 					</div>
 				{:else}
 					{#if shown?.description}
-						<p class="min-w-0 typography-paragraph-regular sm:-mt-px">
-							{shown.description}
-						</p>
+						<ProfileBio
+							text={shown.description}
+							class="min-w-0 typography-paragraph-regular sm:-mt-px"
+						/>
 					{/if}
 					{#if shown}
 						<ProfileSocialLinks

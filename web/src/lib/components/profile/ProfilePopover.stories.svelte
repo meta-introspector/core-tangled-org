@@ -51,7 +51,7 @@
 		component: ProfilePopover,
 		tags: ["autodocs"],
 		args: {
-			did: DID
+			identifier: DID
 		}
 	});
 </script>
@@ -60,8 +60,11 @@
 <Story name="Avatar trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
-				<Avatar did={args.did} handle={HANDLE} size="large" />
+			<ProfilePopover
+				identifier={args.identifier}
+				preview={{ card: fullCard, networkVouches }}
+			>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
 			</ProfilePopover>
 		</div>
 	{/snippet}
@@ -71,7 +74,10 @@
 <Story name="Name trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
+			<ProfilePopover
+				identifier={args.identifier}
+				preview={{ card: fullCard, networkVouches }}
+			>
 				<span class="font-bold hover:underline">{HANDLE}</span>
 			</ProfilePopover>
 		</div>
@@ -82,7 +88,7 @@
 <Story name="Minimal card" parameters={{ auth: true }}>
 	{#snippet template()}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={minimalCard.did} preview={{ card: minimalCard }}>
+			<ProfilePopover identifier={minimalCard.did} preview={{ card: minimalCard }}>
 				<Avatar did={minimalCard.did} handle={minimalCard.handle} size="large" />
 			</ProfilePopover>
 		</div>
@@ -93,8 +99,8 @@
 <Story name="Signed out" parameters={{ auth: false }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={args.did} preview={{ card: fullCard }}>
-				<Avatar did={args.did} handle={HANDLE} size="large" />
+			<ProfilePopover identifier={args.identifier} preview={{ card: fullCard }}>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
 			</ProfilePopover>
 		</div>
 	{/snippet}
@@ -104,8 +110,8 @@
 <Story name="Disabled" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={args.did} disabled preview={{ card: fullCard }}>
-				<Avatar did={args.did} handle={HANDLE} size="large" />
+			<ProfilePopover identifier={args.identifier} disabled preview={{ card: fullCard }}>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
 			</ProfilePopover>
 		</div>
 	{/snippet}
@@ -115,7 +121,10 @@
 <Story name="Large counts" parameters={{ auth: true }}>
 	{#snippet template()}
 		<div class="flex justify-center p-24">
-			<ProfilePopover did={popularCard.did} preview={{ card: popularCard, networkVouches }}>
+			<ProfilePopover
+				identifier={popularCard.did}
+				preview={{ card: popularCard, networkVouches }}
+			>
 				<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
 			</ProfilePopover>
 		</div>

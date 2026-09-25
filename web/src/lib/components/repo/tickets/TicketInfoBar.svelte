@@ -47,7 +47,7 @@
 
 {#snippet person(who: Person)}
 	{#if who.did}
-		<ProfilePopover did={who.did}>
+		<ProfilePopover identifier={who.did}>
 			<User handle={who.handle} did={who.did} link vouchBadge={who.did === authorDid} />
 		</ProfilePopover>
 	{:else}

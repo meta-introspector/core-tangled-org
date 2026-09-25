@@ -19,7 +19,7 @@
 	} = $props();
 </script>
 
-<ProfilePopover did={actor.did}>
+<ProfilePopover identifier={actor.did}>
 	<User handle={actor.handle} did={actor.did} link />
 </ProfilePopover>
 <span>{verb}</span>

@@ -39,7 +39,7 @@
 		<!-- the z-index lives on the flex child so earlier avatars stack on top -->
 		<div class="relative inline-block {Z[i]}">
 			{#if popover}
-				<ProfilePopover did={person.did}>
+				<ProfilePopover identifier={person.did}>
 					{@render avatarLink(person)}
 				</ProfilePopover>
 			{:else}

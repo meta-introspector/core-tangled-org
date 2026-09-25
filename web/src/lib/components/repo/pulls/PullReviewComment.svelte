@@ -45,7 +45,7 @@
 >
 	<header class="flex h-8 items-center justify-between">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
-		<ProfilePopover did={comment.authorDid}>
+		<ProfilePopover identifier={comment.authorDid}>
 			<User
 				did={comment.authorDid}
 				handle={comment.authorHandle}

@@ -102,7 +102,7 @@
 	>
 		{#if showAvatar}
 			{#if commit.authorHandle && commit.authorDid}
-				<ProfilePopover did={commit.authorDid}>
+				<ProfilePopover identifier={commit.authorDid}>
 					<Avatar
 						did={commit.authorDid}
 						handle={commit.authorHandle}

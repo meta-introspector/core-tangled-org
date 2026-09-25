@@ -8,6 +8,7 @@
 	import type { ProfileRecord } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
+	import ProfileBio from "$lib/components/profile/ProfileBio.svelte";
 	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
 	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
@@ -104,7 +105,10 @@
 					</h1>
 
 					{#if profile.description}
-						<p class="max-w-137 typography-paragraph-regular">{profile.description}</p>
+						<ProfileBio
+							text={profile.description}
+							class="max-w-137 typography-paragraph-regular"
+						/>
 					{/if}
 				</div>
 

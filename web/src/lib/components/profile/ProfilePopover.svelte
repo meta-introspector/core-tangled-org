@@ -16,7 +16,7 @@
 	import type { DirectVouch, ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
-		did: string;
+		identifier: string;
 		disabled?: boolean;
 		openDelay?: number;
 		class?: string;
@@ -25,7 +25,7 @@
 	}
 
 	let {
-		did,
+		identifier,
 		disabled = false,
 		openDelay = 200,
 		class: className,
@@ -67,7 +67,7 @@
 
 		try {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-			card = await fetchProfileCard(ctx, { identifier: did, viewerDid });
+			card = await fetchProfileCard(ctx, { identifier, viewerDid });
 			status = "loaded";
 		} catch {
 			status = "error";

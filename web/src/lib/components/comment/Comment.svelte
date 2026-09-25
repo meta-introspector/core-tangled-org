@@ -51,12 +51,12 @@
 		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default p-md pb-lg" : "pt-sm pr-md pb-md"}`}
 	>
 		<div class="self-center">
-			<ProfilePopover did={authorDid}>
+			<ProfilePopover identifier={authorDid}>
 				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
 		<div class="flex flex-wrap items-center gap-xs text-foreground-muted">
-			<ProfilePopover did={authorDid}>
+			<ProfilePopover identifier={authorDid}>
 				<User handle={authorHandle} did={authorDid} showImage={false} link />
 			</ProfilePopover>
 			<Separator variant="dot" />
