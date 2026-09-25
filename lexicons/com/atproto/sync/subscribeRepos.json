@@ -22,7 +22,8 @@
             "#sync",
             "#identity",
             "#account",
-            "#info"
+            "#info",
+            "org.tangled.git.pushEvent"
           ]
         }
       },
