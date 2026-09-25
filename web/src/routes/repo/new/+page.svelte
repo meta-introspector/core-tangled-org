@@ -19,19 +19,21 @@
 
 <Meta noindex title="New repository" />
 
-<div class="mx-auto w-full max-w-medium px-md py-4xl">
-	<div class="px-xl py-xs">
+<div class="mx-auto flex w-full max-w-medium flex-col gap-xl px-md py-4xl">
+	<div class="flex flex-col gap-sm px-xl py-xs">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">
 			Create a new repository
 		</h1>
-		<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
-			Repositories contain a project's files and version history. All repositories are
-			publicly accessible.
-		</p>
-		<p class="typography-paragraph-small text-foreground-subtle">
-			You can also
-			<a class="underline" href="/repo/migrate">migrate an existing repository</a> instead.
-		</p>
+		<span>
+			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
+				Repositories contain a project's files and version history. All repositories are
+				publicly accessible.
+			</p>
+			<p class="typography-paragraph-small text-foreground-subtle">
+				You can also
+				<a class="underline" href="/repo/migrate">migrate an existing repository</a> instead.
+			</p>
+		</span>
 	</div>
 
 	<Card padding="none">
