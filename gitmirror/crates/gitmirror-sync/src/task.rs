@@ -20,7 +20,7 @@ const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskDisposition {
-    Finished,
+    Finished { default_branch_commit: Option<ObjectId> },
     Deferred,
 }
 
@@ -85,13 +85,20 @@ pub async fn did_task(
     let head = FullName::try_from(format!("refs/heads/{}", repo.refs.default_branch))
         .map_err(|e| BackfillError::MalformedRefs(e.to_string()))?;
 
+    let default_branch_commit = refs
+        .iter()
+        .find(|(_, name)| *name == head)
+        .map(|(oid, _)| *oid);
+
     let url = format!("{knot}{}", repo.did.as_str());
     let path = layout.repo_path(&repo.did);
     tokio::task::spawn_blocking(move || fetch_into(&url, &path, &refs, head))
         .await
         .map_err(|_| BackfillError::Panicked)??;
 
-    Ok(TaskDisposition::Finished)
+    Ok(TaskDisposition::Finished {
+        default_branch_commit,
+    })
 }
 
 /// The repo's own knot, from its DID document. Re-resolved every task: a repo can migrate.

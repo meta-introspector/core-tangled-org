@@ -203,6 +203,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let cancel = CancellationToken::new();
+    let index_notify = Arc::new(tokio::sync::Notify::new());
+    let layout = Layout::new(cfg.repo.scan_path.clone());
 
     let worker = BackfillWorker::new(
         SyncRuntime {
@@ -211,11 +213,12 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             cancel: cancel.clone(),
             directory,
             http: http.clone(),
-            layout: Layout::new(cfg.repo.scan_path.clone()),
+            layout: layout.clone(),
             knot_policy: gitmirror_types::KnotPolicy {
                 allow_private: cfg.knot.allow_private,
                 require_https: cfg.knot.require_https,
             },
+            index_notify: index_notify.clone(),
         },
         gitmirror_sync::SyncConfig {
             concurrency: cfg.sync.concurrency,
@@ -226,6 +229,20 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let ingest_cfg = gitmirror_ingest::IngestConfig {
         hydrant_url: cfg.ingest.hydrant_url.clone(),
         checkpoint_interval: Duration::from_secs(cfg.ingest.checkpoint_interval_secs),
+    };
+    let index_cfg = gitmirror_index::IndexConfig {
+        concurrency: cfg.index.concurrency,
+        poll_interval: Duration::from_secs(cfg.index.poll_interval_secs),
+        langs_timeout: Duration::from_secs(cfg.index.langs_timeout_secs),
+        zoekt_url: cfg.index.zoekt_url.clone(),
+    };
+    let index_runtime = gitmirror_index::IndexRuntime {
+        db: db.clone(),
+        clock: clock.clone(),
+        cancel: cancel.clone(),
+        http: http.clone(),
+        layout,
+        notify: index_notify,
     };
     let ingest_runtime = IngestRuntime {
         db: db.clone(),
@@ -239,8 +256,10 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         ("ingest", res.map_err(anyhow::Error::from))
     });
     tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
-
-    // TODO: run indexer
+    tasks.spawn(async move {
+        let res = gitmirror_index::run(index_cfg, index_runtime).await;
+        ("index", res.map_err(anyhow::Error::from))
+    });
 
     let max_blob_bytes = cfg.repo.max_blob_bytes;
     let max_archive_bytes = cfg.repo.max_archive_bytes;

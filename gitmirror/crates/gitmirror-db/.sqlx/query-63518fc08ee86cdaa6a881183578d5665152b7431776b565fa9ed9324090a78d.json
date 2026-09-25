@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into repo_languages (did, language, size)\n             select $1, * from unnest($2::text[], $3::bigint[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63518fc08ee86cdaa6a881183578d5665152b7431776b565fa9ed9324090a78d"
+}

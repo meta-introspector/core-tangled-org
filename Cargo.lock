@@ -2869,6 +2869,7 @@ dependencies = [
  "futures",
  "gitmirror-db",
  "gitmirror-git",
+ "gitmirror-index",
  "gitmirror-ingest",
  "gitmirror-sync",
  "gitmirror-types",
@@ -2912,6 +2913,27 @@ dependencies = [
  "jacquard-common",
  "tempfile",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "gitmirror-index"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "gitmirror-db",
+ "gitmirror-git",
+ "gitmirror-types",
+ "jacquard-common",
+ "knot-git",
+ "knot-langs",
+ "knot-types",
+ "reqwest 0.13.5",
+ "scc",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -2965,6 +2987,7 @@ name = "gitmirror-types"
 version = "0.0.1"
 dependencies = [
  "bobbin-knot-proxy",
+ "bobbin-runtime",
  "jacquard-common",
 ]
 

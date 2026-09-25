@@ -8,7 +8,7 @@ use bobbin_runtime::Clock;
 use crate::admission::BackfillAdmission;
 use gitmirror_db::{Db, DbError};
 use gitmirror_git::layout::Layout;
-use gitmirror_types::KnotPolicy;
+use gitmirror_types::{KnotPolicy, backoff_us, now_us};
 use jacquard_common::types::did::Did;
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
@@ -31,9 +31,6 @@ pub enum SyncError {
 /// Rows pulled per queue scan. Not a config knob: it only bounds one pass's memory, and the
 /// semaphore is what actually limits work in flight.
 const BATCH_SIZE: i64 = 64;
-
-/// Ceiling on the exponential retry backoff.
-const MAX_BACKOFF_SECS: i64 = 60 * 60;
 
 /// How long a repo is parked when the knot was busy rather than broken. Short, because this is
 /// not a backoff: it only has to be long enough to get the row out of the scan window.
@@ -72,6 +69,7 @@ pub struct SyncRuntime {
     pub directory: Arc<Directory>,
     pub layout: Layout,
     pub knot_policy: KnotPolicy,
+    pub index_notify: Arc<Notify>,
 }
 
 // NOTE: see hydrant/src/backfill/worker.rs as reference
@@ -110,18 +108,6 @@ impl Drop for InFlightGuard {
         let _ = self.set.remove_sync(&self.did);
         gauge!("gitmirror_sync_in_flight").decrement(1);
     }
-}
-
-/// The clock reading `retry_after_us` is written from and compared against.
-fn now_us(clock: &dyn Clock) -> i64 {
-    i64::try_from(clock.now_unix_micros().raw()).unwrap_or(i64::MAX)
-}
-
-/// 2^n seconds in micros, capped.
-fn backoff_us(retry_count: i32) -> i64 {
-    let shift = retry_count.clamp(0, 62) as u32;
-    // cap before scaling; the shift alone would overflow the multiply
-    (1i64 << shift).min(MAX_BACKOFF_SECS) * 1_000_000
 }
 
 impl BackfillWorker {
@@ -170,6 +156,7 @@ impl BackfillWorker {
                 let knot_policy = self.rt.knot_policy;
                 let admission = self.admission.clone();
                 let drained = self.drained.clone();
+                let index_notify = self.rt.index_notify.clone();
 
                 let span = tracing::info_span!(
                     "backfill",
@@ -193,7 +180,7 @@ impl BackfillWorker {
 
                         let duration = started.elapsed().as_secs_f64();
                         let outcome = match &res {
-                            Ok(task::TaskDisposition::Finished) => "finished",
+                            Ok(task::TaskDisposition::Finished {..}) => "finished",
                             Ok(task::TaskDisposition::Deferred) => "deferred",
                             Err(_) => "failed",
                         };
@@ -208,8 +195,16 @@ impl BackfillWorker {
                         );
 
                         let write = match &res {
-                            Ok(task::TaskDisposition::Finished) => {
-                                db.mark_synced(&row.did, &row.refs_cid).await
+                            Ok(task::TaskDisposition::Finished {
+                                default_branch_commit,
+                            }) => {
+                                let commit = default_branch_commit.map(|oid| oid.to_string());
+                                let res =
+                                    db.mark_synced(&row.did, &row.refs_cid, commit.as_deref()).await;
+                                if res.is_ok() {
+                                    index_notify.notify_one();
+                                }
+                                res
                             }
                             Ok(task::TaskDisposition::Deferred) => {
                                 db.mark_deferred(

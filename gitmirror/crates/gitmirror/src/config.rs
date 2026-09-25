@@ -31,6 +31,8 @@ pub struct MirrorConfig {
     pub ingest: IngestConfig,
     #[config(nested)]
     pub sync: SyncConfig,
+    #[config(nested)]
+    pub index: IndexConfig,
 }
 
 #[derive(Debug, Config)]
@@ -180,6 +182,25 @@ pub struct SyncConfig {
     /// Also the resolution at which a repo's `retry_after` comes due.
     #[config(env = "GITMIRROR_SYNC_POLL_INTERVAL_SECS", default = 5)]
     pub poll_interval_secs: u64,
+}
+
+#[derive(Debug, Config)]
+pub struct IndexConfig {
+    /// How many repositories may be indexed at once.
+    #[config(env = "GITMIRROR_INDEX_CONCURRENCY", default = 4)]
+    pub concurrency: usize,
+
+    /// Seconds the index worker waits before rescanning the queue when it found nothing to do.
+    #[config(env = "GITMIRROR_INDEX_POLL_INTERVAL_SECS", default = 5)]
+    pub poll_interval_secs: u64,
+
+    /// Seconds a language analysis may run before it stops and keeps what it counted so far.
+    #[config(env = "GITMIRROR_INDEX_LANGS_TIMEOUT_SECS", default = 60)]
+    pub langs_timeout_secs: u64,
+
+    /// Base URL of the zoekt index server. Code search indexing is skipped when unset.
+    #[config(env = "GITMIRROR_ZOEKT_URL")]
+    pub zoekt_url: Option<String>,
 }
 
 pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {

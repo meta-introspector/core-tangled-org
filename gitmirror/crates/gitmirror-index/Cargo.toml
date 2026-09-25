@@ -1,0 +1,27 @@
+[package]
+name = "gitmirror-index"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
+gitmirror-git = { workspace = true }
+gitmirror-types = { workspace = true }
+knot-git = { workspace = true }
+knot-langs = { workspace = true }
+knot-types = { workspace = true }
+
+jacquard-common = { workspace = true }
+reqwest = { workspace = true }
+scc = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

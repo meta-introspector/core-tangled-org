@@ -68,6 +68,14 @@ pub struct RefsUpsert<'a> {
 }
 
 #[derive(Debug)]
+pub struct IndexRow {
+    pub did: Did,
+    pub default_branch: SmolStr,
+    pub default_branch_commit: Option<String>,
+    pub index_retry_count: i32,
+}
+
+#[derive(Debug)]
 pub struct RepoRow {
     pub did: Did,
     pub refs_cid: String,
@@ -216,14 +224,20 @@ impl Db {
         Ok(rows.into_iter().map(|r| (r.state, r.due, r.count)).collect())
     }
 
-    pub async fn mark_synced(&self, did: &Did, refs_cid: &str) -> Result<(), DbError> {
+    pub async fn mark_synced(
+        &self,
+        did: &Did,
+        refs_cid: &str,
+        default_branch_commit: Option<&str>,
+    ) -> Result<(), DbError> {
         let done = sqlx::query!(
             "update repos
              set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,
-                 updated_at = now()
+                 default_branch_commit = $3, updated_at = now()
              where did = $1 and refs_cid = $2 and deleted_at is null",
             did.as_str(),
             refs_cid,
+            default_branch_commit,
         )
         .execute(&self.0)
         .await?;
@@ -287,6 +301,108 @@ impl Db {
             warn!(%did, refs_cid, retry_after_us, error = %error, "sync failed, backing off");
         } else {
             debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale failure");
+        }
+        Ok(())
+    }
+
+    /// Repos whose default branch commit moved since the last index, longest-waiting first.
+    pub async fn pending_index(&self, now_us: i64, limit: i64) -> Result<Vec<IndexRow>, DbError> {
+        let rows = sqlx::query!(
+            "select did, default_branch, default_branch_commit, index_retry_count
+             from repos
+             where deleted_at is null
+               and state = 'active'
+               and default_branch_commit is distinct from indexed_commit
+               and (index_retry_after_us is null or index_retry_after_us <= $1)
+             order by index_retry_after_us nulls first, updated_at
+             limit $2",
+            now_us,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let did = Did::new_owned(&r.did)
+                    .inspect_err(|e| warn!(did = %r.did, error = %e, "unparseable did in repos"))
+                    .ok()?;
+                Some(IndexRow {
+                    did,
+                    default_branch: r.default_branch.into(),
+                    default_branch_commit: r.default_branch_commit,
+                    index_retry_count: r.index_retry_count,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn set_languages(
+        &self,
+        did: &Did,
+        commit: Option<&str>,
+        langs: &[(String, i64)],
+    ) -> Result<(), DbError> {
+        let mut tx = self.0.begin().await?;
+        let done = sqlx::query!(
+            "update repos
+             set indexed_commit = $2, index_error = null, index_retry_count = 0,
+                 index_retry_after_us = null
+             where did = $1 and default_branch_commit is not distinct from $2",
+            did.as_str(),
+            commit,
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            debug!(%did, ?commit, "default branch moved mid-index, dropped the stale languages");
+            return Ok(());
+        }
+        sqlx::query!("delete from repo_languages where did = $1", did.as_str())
+            .execute(&mut *tx)
+            .await?;
+        let (names, sizes): (Vec<&str>, Vec<i64>) =
+            langs.iter().map(|(n, s)| (n.as_str(), *s)).unzip();
+        sqlx::query!(
+            "insert into repo_languages (did, language, size)
+             select $1, * from unnest($2::text[], $3::bigint[])",
+            did.as_str(),
+            &names as &[&str],
+            &sizes,
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        debug!(%did, ?commit, langs = langs.len(), "indexed languages");
+        Ok(())
+    }
+
+    pub async fn mark_index_failed(
+        &self,
+        did: &Did,
+        commit: Option<&str>,
+        error: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        let error = if error.contains('\0') {
+            Cow::Owned(error.replace('\0', ""))
+        } else {
+            Cow::Borrowed(error)
+        };
+        let done = sqlx::query!(
+            "update repos
+             set index_error = $3, index_retry_count = index_retry_count + 1,
+                 index_retry_after_us = $4
+             where did = $1 and default_branch_commit is not distinct from $2",
+            did.as_str(),
+            commit,
+            &*error,
+            retry_after_us,
+        )
+        .execute(&self.0)
+        .await?;
+        if done.rows_affected() > 0 {
+            warn!(%did, ?commit, retry_after_us, error = %error, "index failed, backing off");
         }
         Ok(())
     }

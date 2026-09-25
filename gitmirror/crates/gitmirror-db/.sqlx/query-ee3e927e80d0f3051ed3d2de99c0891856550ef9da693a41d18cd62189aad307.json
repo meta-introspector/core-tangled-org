@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set indexed_commit = $2, index_error = null, index_retry_count = 0,\n                 index_retry_after_us = null\n             where did = $1 and default_branch_commit is not distinct from $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee3e927e80d0f3051ed3d2de99c0891856550ef9da693a41d18cd62189aad307"
+}

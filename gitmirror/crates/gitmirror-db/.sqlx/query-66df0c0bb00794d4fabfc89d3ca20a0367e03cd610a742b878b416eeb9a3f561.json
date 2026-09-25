@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did, default_branch, default_branch_commit, index_retry_count\n             from repos\n             where deleted_at is null\n               and state = 'active'\n               and default_branch_commit is distinct from indexed_commit\n               and (index_retry_after_us is null or index_retry_after_us <= $1)\n             order by index_retry_after_us nulls first, updated_at\n             limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "default_branch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "default_branch"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "default_branch_commit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "default_branch_commit"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "index_retry_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "index_retry_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "66df0c0bb00794d4fabfc89d3ca20a0367e03cd610a742b878b416eeb9a3f561"
+}
