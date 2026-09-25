@@ -323,16 +323,6 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "knot-consent" = rec {
-      packageId = "knot-consent";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "knot-consent";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "knot-edge" = rec {
       packageId = "knot-edge";
       build = internal.buildRustCrateWithFeatures {
@@ -4126,7 +4116,7 @@ rec {
             name = "tower-http";
             packageId = "tower-http 0.7.0";
             usesDefaultFeatures = false;
-            features = [ "trace" ];
+            features = [ "cors" "trace" ];
           }
           {
             name = "tracing";
@@ -10029,7 +10019,11 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" ];
+            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
+          }
+          {
+            name = "gix-archive";
+            packageId = "gix-archive";
           }
           {
             name = "gix-pack";
@@ -10105,6 +10099,10 @@ rec {
             packageId = "tangled-axum";
           }
           {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -10119,10 +10117,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
           {
             name = "tokio";
             packageId = "tokio";
@@ -18397,56 +18391,6 @@ rec {
         ];
 
       };
-      "knot-consent" = rec {
-        crateName = "knot-consent";
-        version = "2.0.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-consent; };
-        libName = "knot_consent";
-        dependencies = [
-          {
-            name = "knot-atproto";
-            packageId = "knot-atproto";
-          }
-          {
-            name = "knot-index";
-            packageId = "knot-index";
-          }
-          {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
-        ];
-
-      };
       "knot-edge" = rec {
         crateName = "knot-edge";
         version = "2.0.0";
@@ -19656,6 +19600,10 @@ rec {
             features = [ "derive" ];
           }
           {
+            name = "serde_bytes";
+            packageId = "serde_bytes";
+          }
+          {
             name = "serde_ipld_dagcbor";
             packageId = "serde_ipld_dagcbor";
           }
@@ -19899,6 +19847,11 @@ rec {
             packageId = "base64";
           }
           {
+            name = "clap";
+            packageId = "clap";
+            features = [ "derive" "env" ];
+          }
+          {
             name = "knot-atproto";
             packageId = "knot-atproto";
           }
@@ -19975,9 +19928,20 @@ rec {
             packageId = "knot-xrpc";
           }
           {
+            name = "reqwest";
+            packageId = "reqwest 0.13.1";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
             name = "rustix";
             packageId = "rustix";
             features = [ "process" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
           }
           {
             name = "tikv-jemalloc-ctl";
@@ -20090,10 +20054,6 @@ rec {
           {
             name = "knot-config";
             packageId = "knot-config";
-          }
-          {
-            name = "knot-consent";
-            packageId = "knot-consent";
           }
           {
             name = "knot-events";
@@ -20249,10 +20209,6 @@ rec {
           {
             name = "knot-cobs";
             packageId = "knot-cobs";
-          }
-          {
-            name = "knot-consent";
-            packageId = "knot-consent";
           }
           {
             name = "knot-git";
@@ -20576,10 +20532,6 @@ rec {
           {
             name = "knot-cobs";
             packageId = "knot-cobs";
-          }
-          {
-            name = "knot-consent";
-            packageId = "knot-consent";
           }
           {
             name = "knot-events";
