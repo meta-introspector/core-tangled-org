@@ -72,7 +72,7 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted pr-24 text-pretty">
 			{repo.description}
 		</p>
 	{/if}

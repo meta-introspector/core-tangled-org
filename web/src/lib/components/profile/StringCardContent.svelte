@@ -21,7 +21,7 @@
 		</div>
 
 		{#if entry.description}
-			<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+			<p class="line-clamp-2 typography-paragraph-small text-foreground-muted pr-24 text-pretty">
 				{entry.description}
 			</p>
 		{/if}
