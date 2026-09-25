@@ -31,18 +31,20 @@
 <Story name="Top level only" />
 <Story name="With replies" args={{ thread: sampleThread }} />
 
-<!-- logged in: clicking "Leave a reply" opens an inline reply box -->
+<!-- logged in: the reply field is always there; its button only appears once there is text -->
 <Story
 	name="Replying"
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Leave a reply..." }));
-		const textarea = await waitFor(() => canvas.getByPlaceholderText(/write a reply/i));
+		const textarea = canvas.getByPlaceholderText("Leave a reply...");
+		expect(canvas.queryByRole("button", { name: "Reply" })).toBeNull();
+		expect(canvas.queryByRole("switch")).toBeNull();
+		await userEvent.type(textarea, "first line{Shift>}{Enter}{/Shift}second line");
 		await expect(canvas.getByRole("button", { name: "Reply" })).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-		// the editor should be focused so the user can type immediately
-		await waitFor(() => expect(textarea).toHaveFocus());
+		expect(canvas.queryByRole("button", { name: "Cancel" })).toBeNull();
+		await userEvent.clear(textarea);
+		await waitFor(() => expect(canvas.queryByRole("button", { name: "Reply" })).toBeNull());
 	}}
 />
 
@@ -58,21 +60,6 @@
 		await expect(textarea).toHaveValue(sampleComments.mine.body);
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-	}}
-/>
-
-<Story
-	name="Replying with several accounts"
-	parameters={{ auth: { accounts: 2 } }}
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Leave a reply..." }));
-		await waitFor(() => canvas.getByPlaceholderText(/write a reply/i));
-		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
-		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /comment as bob/i })).toBeVisible()
-		);
 	}}
 />
 

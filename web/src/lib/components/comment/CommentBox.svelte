@@ -16,9 +16,7 @@
 		markup: MarkupContext;
 		// "thread" tucks the box into a comment card, matching its canvas background
 		variant?: "default" | "thread";
-		autofocus?: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
-		oncancel?: () => void;
 	}
 
 	let {
@@ -30,9 +28,7 @@
 		authorHandle,
 		markup,
 		variant = "default",
-		autofocus = false,
-		onsubmitted,
-		oncancel
+		onsubmitted
 	}: Props = $props();
 
 	const isThread = $derived(variant === "thread");
@@ -47,24 +43,25 @@
 		{authorDid}
 		{authorHandle}
 		{markup}
-		rows={isThread ? 4 : 6}
 		placeholder={isThread
-			? "Write a reply. Markdown is supported."
+			? "Leave a reply..."
 			: "Add to the discussion. Markdown is supported."}
 		submitLabel={isThread ? "Reply" : "Comment"}
 		submitIcon={isThread ? Reply : MessageSquarePlus}
-		{autofocus}
+		compact={isThread}
+		inset={!isThread}
 		{onsubmitted}
-		{oncancel}
 	/>
 {/snippet}
 
 {#if isThread}
-	<div class="bg-background-default/50 p-md">
+	<div
+		class="rounded-b-sm bg-background-default/50 py-2xs pr-2xs pl-xl transition-shadow focus-within:ring-2 focus-within:ring-border-strong"
+	>
 		{@render editor()}
 	</div>
 {:else}
-	<Card padding="small">
+	<Card padding="none" class="overflow-visible">
 		{@render editor()}
 	</Card>
 {/if}

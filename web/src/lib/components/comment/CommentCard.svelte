@@ -45,7 +45,6 @@
 	const currentUser = $derived(auth?.currentUser ?? null);
 	const reporting = createReporting();
 
-	let replying = $state(false);
 	let editingUri = $state<string | null>(null);
 
 	let reactionsByUri = $derived.by(() => {
@@ -115,7 +114,7 @@
 
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	<div
-		class="flex items-center gap-none opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+		class="flex items-center gap-3xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 	>
 		<ReactionPicker
 			subjectUri={comment.uri}
@@ -194,8 +193,8 @@
 	{@render commentActions(thread.self, "comment")}
 {/snippet}
 
-<Card padding="none" class="bg-background-subtle dark:bg-background-default">
-	<div class="group">
+<Card padding="none" class="overflow-visible bg-background-subtle dark:bg-background-default">
+	<div class="group overflow-clip rounded-t-sm">
 		<Comment
 			authorHandle={thread.self.authorHandle}
 			authorDid={thread.self.authorDid}
@@ -254,7 +253,7 @@
 
 	{#if thread.self.deleted && !thread.self.cid}
 		<!-- deleted parent with no recoverable strongRef; nothing to reply against -->
-	{:else if replying && currentUser}
+	{:else if currentUser}
 		<div class={thread.replies.length ? "border-t border-border-default" : ""}>
 			<CommentBox
 				variant="thread"
@@ -265,31 +264,16 @@
 				authorDid={currentUser.did}
 				authorHandle={currentUser.handle}
 				{markup}
-				autofocus
-				onsubmitted={(submitted) => {
-					replying = false;
-					onsubmitted?.(submitted);
-				}}
-				oncancel={() => (replying = false)}
+				{onsubmitted}
 			/>
 		</div>
 	{:else}
 		<div
-			class={`flex items-center gap-xs bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
+			class={`flex items-center gap-xs rounded-b-sm bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
 		>
-			{#if currentUser}
-				<button
-					type="button"
-					class="w-full cursor-text text-left text-foreground-muted focus:outline-none"
-					onclick={() => (replying = true)}
-				>
-					Leave a reply...
-				</button>
-			{:else}
-				<span class="text-foreground-muted">
-					<a href={resolve("/login")} class="underline">Login</a> to leave a reply
-				</span>
-			{/if}
+			<span class="text-foreground-muted">
+				<a href={resolve("/login")} class="underline">Login</a> to leave a reply
+			</span>
 		</div>
 	{/if}
 </Card>

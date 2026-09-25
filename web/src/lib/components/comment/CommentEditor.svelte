@@ -14,6 +14,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
@@ -40,6 +41,8 @@
 		submitLabel: string;
 		submitIcon: Component<SvelteHTMLElements["svg"]>;
 		autofocus?: boolean;
+		compact?: boolean;
+		inset?: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		oncancel?: () => void;
 	}
@@ -61,6 +64,8 @@
 		submitLabel,
 		submitIcon,
 		autofocus = false,
+		compact = false,
+		inset = false,
 		onsubmitted,
 		oncancel
 	}: Props = $props();
@@ -136,7 +141,19 @@
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
 </script>
 
-<form onsubmit={publish.run} class="flex flex-col gap-xs">
+{#snippet submit()}
+	<Button
+		type="submit"
+		variant="primary"
+		size={compact ? "small" : "regular"}
+		icon={publish.loading ? Spinner : submitIcon}
+		disabled={!canSubmit}
+	>
+		{submitLabel}
+	</Button>
+{/snippet}
+
+<form onsubmit={publish.run} class={["flex flex-col", !inset && "gap-xs"]}>
 	<MarkdownEditor
 		name="body"
 		{rows}
@@ -147,40 +164,44 @@
 		bind:value={body}
 		bind:preview
 		disabled={publish.loading}
+		{compact}
+		{inset}
+		trailing={compact && body.trim() !== "" ? submit : undefined}
 	/>
 
-	<ErrorAlert label={publish.error} />
+	{#if inset}
+		<Separator />
+	{/if}
 
-	<div class="flex w-full items-center">
-		{#if !rkey}
-			<AccountSelector
-				{accounts}
-				bind:value={() => acting.did, (did) => (picked = did)}
-				label="Comment as"
-				disabled={publish.loading}
-				group="comment-editor"
-			/>
+	<div class={["flex flex-col gap-xs", inset && "p-xs", compact && !publish.error && "hidden"]}>
+		<ErrorAlert label={publish.error} />
+
+		{#if !compact}
+			<div class="flex w-full items-center">
+				{#if !rkey}
+					<AccountSelector
+						{accounts}
+						bind:value={() => acting.did, (did) => (picked = did)}
+						label="Comment as"
+						disabled={publish.loading}
+						group="comment-editor"
+					/>
+				{/if}
+				<div class="ml-auto flex flex-row gap-xs">
+					{#if oncancel}
+						<Button
+							type="button"
+							variant="default"
+							icon={X}
+							disabled={publish.loading}
+							onclick={oncancel}
+						>
+							Cancel
+						</Button>
+					{/if}
+					{@render submit()}
+				</div>
+			</div>
 		{/if}
-		<div class="ml-auto flex flex-row gap-xs">
-			{#if oncancel}
-				<Button
-					type="button"
-					variant="default"
-					icon={X}
-					disabled={publish.loading}
-					onclick={oncancel}
-				>
-					Cancel
-				</Button>
-			{/if}
-			<Button
-				type="submit"
-				variant="primary"
-				icon={publish.loading ? Spinner : submitIcon}
-				disabled={!canSubmit}
-			>
-				{submitLabel}
-			</Button>
-		</div>
 	</div>
 </form>
