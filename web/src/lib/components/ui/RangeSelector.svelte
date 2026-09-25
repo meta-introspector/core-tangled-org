@@ -9,8 +9,6 @@
 
 	export type DotActions = {
 		onclick: () => void;
-		onpointerdown: () => void;
-		onpointerup: () => void;
 		onpointerenter: () => void;
 		onpointerleave: () => void;
 	};
@@ -47,22 +45,18 @@
 		row
 	}: Props = $props();
 
-	type HandleId = "a" | "b";
+	type Grip = "start" | "end" | "both" | "move";
 
-	let activeHandle: HandleId | null = $state(null);
-	// a press on a dot that has since travelled over other rows: the same span shift-click
-	// builds, followed live. no capture and no preventDefault, or the click never arrives
-	let pressing = false;
-	let pressedAt: number | null = null;
-	let dragMoved = false;
-	let justDragged = false;
+	type Drag = { grip: Grip; origin: Range; from: number; moved: boolean };
+
+	let drag: Drag | null = $state(null);
+	let dragRows: Range | null = $state(null);
 	let hovered: number | null = $state(null);
 	let hoveredRow: number | null = $state(null);
 	let shiftHeld = $state(false);
 	// a range the reader asked for outright -- by a dot, a drag or a shift-click. picking a
 	// single row is not one, so it stays in the resting palette
 	let explicit = $state(false);
-	let flipped = $state(false);
 
 	function clamp(i: number) {
 		return Math.max(0, Math.min(i, items.length - 1));
@@ -71,78 +65,20 @@
 	let listRange = $derived({ start: 0, end: items.length - 1 });
 	let selectedRange = $derived({ start: clamp(range.start), end: clamp(range.end) });
 
-	let resting = $derived(
-		flipped
-			? { a: selectedRange.end, b: selectedRange.start }
-			: { a: selectedRange.start, b: selectedRange.end }
-	);
-
-	let top: HandleId = $derived(flipped ? "b" : "a");
-	let interacting = $derived(activeHandle !== null || hovered !== null || shiftSpan !== null);
-
-	function sibling(handle: HandleId): HandleId {
-		return handle === "a" ? "b" : "a";
-	}
-
-	// handle positions for pointing at row `at` with `handle` moving, or null if illegal
-	function preview(at: number, handle: HandleId, m: RangeMode) {
-		const span = rangeFor(m, at, {
-			cur: selectedRange,
-			minLength,
-			count: items.length,
-			moving: handle === top ? "start" : "end"
-		});
-		if (!span) return null;
-
-		// only "resize" lets the moved handle cross the other and become the new top
-		const movedTop = m === "resize" ? (at <= span.start ? handle : sibling(handle)) : top;
-		return { [movedTop]: span.start, [sibling(movedTop)]: span.end } as Record<
-			HandleId,
-			number
-		>;
-	}
+	let interacting = $derived(drag !== null || hovered !== null || shiftSpan !== null);
 
 	// holding shift over a row shows the span that releasing there would commit
 	let shiftSpan = $derived(
-		shiftHeld && hoveredRow !== null && hovered === null && activeHandle === null
+		shiftHeld && hoveredRow !== null && hovered === null && drag === null
 			? spanFromAnchor(hoveredRow)
 			: null
 	);
 
-	let dotSpan = $derived(hovered === null ? null : spanTo(hovered));
-
 	// what the pointer is asking for, in rows. taking it straight from the pointer keeps the
 	// span off the round trip through a half-open range, which would drag in the row below
 	let previewRows = $derived(
-		activeHandle !== null
-			? null
-			: hovered !== null
-				? rowSpanTo(hovered)
-				: shiftSpan
-					? rowsOf(shiftSpan)
-					: null
+		dragRows ?? (hovered !== null ? rowSpanTo(hovered) : shiftSpan ? rowsOf(shiftSpan) : null)
 	);
-
-	let previewed = $derived(
-		hovered === null
-			? shiftSpan
-				? ({ [top]: shiftSpan.start, [sibling(top)]: shiftSpan.end } as Record<
-						HandleId,
-						number
-					>)
-				: null
-			: activeHandle
-				? // a drag moves the grabbed handle, whatever the mode
-					preview(hovered, activeHandle, "resize")
-				: dotSpan
-					? ({ [top]: dotSpan.start, [sibling(top)]: dotSpan.end } as Record<
-							HandleId,
-							number
-						>)
-					: null
-	);
-
-	let pos = $derived(previewed ?? resting);
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -153,26 +89,24 @@
 		return "middle";
 	}
 
-	// just the span between the two handles -- at rest that's `selectedRange`
-	let displayRange = $derived({ start: Math.min(pos.a, pos.b), end: Math.max(pos.a, pos.b) });
-
 	let whole = $derived(
 		(wholeProp ?? true) &&
 			selectedRange.start === listRange.start &&
 			selectedRange.end === listRange.end
 	);
 
-	let displayRows = $derived(previewRows ?? rowsOf(displayRange, previewed === null && whole));
+	let displayRows = $derived(previewRows ?? rowsOf(selectedRange, whole));
+
+	let gripRows = $derived(dragRows ?? rowsOf(selectedRange, whole));
+
+	let maxRow = $derived(items.length - minLength);
 
 	let muted = $derived(muteFullSelection && whole);
 
 	// the working copy keeps no memory of a range once the reader is back to the whole list
 	$effect(() => {
 		if (!whole) return;
-		untrack(() => {
-			flipped = false;
-			explicit = false;
-		});
+		untrack(() => (explicit = false));
 	});
 
 	let palette = $derived(
@@ -183,21 +117,72 @@
 
 	let list: HTMLDivElement;
 
-	function move(event: PointerEvent) {
-		if (!pressing) return;
-		const row = document
-			.elementFromPoint(event.clientX, event.clientY)
-			?.closest("[data-index]");
-		if (!row) return;
-		const next = Number((row as HTMLElement).dataset.index);
-		if (!rowSpanTo(next)) return;
-		if (next !== pressedAt) dragMoved = true;
-		hovered = next;
+	function rowAt(y: number) {
+		const rows = list.querySelectorAll<HTMLElement>(":scope > [data-index]");
+		for (const row of rows) {
+			if (y < row.getBoundingClientRect().bottom) return Number(row.dataset.index);
+		}
+		return items.length - 1;
 	}
 
-	function commit(next: Record<HandleId, number>) {
-		flipped = next.a > next.b;
-		range = { start: Math.min(next.a, next.b), end: Math.max(next.a, next.b) };
+	function restRows(): Range {
+		const { start, end } = rowsOf(selectedRange, whole);
+		return { start: Math.min(start, maxRow), end: Math.min(end, maxRow) };
+	}
+
+	function within(i: number, lo: number, hi: number) {
+		return Math.max(lo, Math.min(i, hi));
+	}
+
+	function resized(grip: "start" | "end", at: number, { start, end }: Range): Range {
+		return grip === "start"
+			? { start: within(at, 0, end), end }
+			: { start, end: within(at, start, maxRow) };
+	}
+
+	function pick(next: Range | null) {
+		if (!next) return;
+		explicit = true;
+		range = next;
+		hovered = null;
+	}
+
+	function grab(event: PointerEvent, grip: Grip) {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		list.setPointerCapture(event.pointerId);
+		hovered = null;
+		drag = { grip, origin: restRows(), from: rowAt(event.clientY), moved: false };
+	}
+
+	function move(event: PointerEvent) {
+		if (!drag) return;
+		const at = rowAt(event.clientY);
+		if (at === drag.from && !drag.moved) return;
+		drag.moved = true;
+		const { origin } = drag;
+		if (drag.grip === "both") drag.grip = at < drag.from ? "start" : "end";
+		if (drag.grip === "move") {
+			const length = origin.end - origin.start;
+			const start = within(origin.start + at - drag.from, 0, maxRow - length);
+			dragRows = { start, end: start + length };
+		} else {
+			dragRows = resized(drag.grip, at, origin);
+		}
+	}
+
+	function release() {
+		if (!drag) return;
+		const { moved, from } = drag;
+		const rows = dragRows;
+		drag = null;
+		dragRows = null;
+		pick(moved ? rows && rangeOf(rows) : spanTo(from));
+	}
+
+	function cancel() {
+		drag = null;
+		dragRows = null;
 	}
 
 	// shift-click grows the span from the row last picked outright, the way a list multi-select
@@ -251,9 +236,6 @@
 						});
 				if (!next) return;
 				explicit = event.shiftKey;
-				// the top handle holds the row just picked, so pointing at a dot next moves the
-				// bottom end and leaves that row where it is
-				flipped = false;
 				range = next;
 				hovered = null;
 			}
@@ -262,72 +244,30 @@
 
 	function dotActions(at: number): DotActions {
 		return {
-			onpointerdown: () => {
-				pressing = true;
-				pressedAt = at;
-				dragMoved = false;
-				// a drag ending on another dot fires no click on this one, so the guard the
-				// drag raised has to come down here rather than waiting for one
-				justDragged = false;
-			},
-			// a drag ends on whichever dot it travelled to, so that dot settles the span
-			onpointerup: () => {
-				if (!pressing) return;
-				const moved = dragMoved;
-				pressing = false;
-				pressedAt = null;
-				dragMoved = false;
-				if (!moved) return;
-				const next = spanTo(at);
-				if (!next) return;
-				justDragged = true;
-				explicit = true;
-				flipped = false;
-				range = next;
-				hovered = null;
-			},
-			onclick: () => {
-				if (justDragged) {
-					justDragged = false;
-					return;
-				}
-				const next = spanTo(at);
-				if (!next) return;
-				explicit = true;
-				flipped = false;
-				range = next;
-				hovered = null;
-			},
+			onclick: () => pick(spanTo(at)),
 			onpointerenter: () => {
-				if (activeHandle === null && spanTo(at)) hovered = at;
+				if (drag === null && spanTo(at)) hovered = at;
 			},
 			onpointerleave: () => {
-				if (activeHandle === null) hovered = null;
+				if (drag === null) hovered = null;
 			}
 		};
 	}
 
-	// a press let go anywhere that is not a dot just ends
-	function release() {
-		pressing = false;
-		pressedAt = null;
-		dragMoved = false;
-	}
-
-	function handleKeyDown(event: KeyboardEvent, handle: HandleId) {
+	function handleKeyDown(event: KeyboardEvent, grip: "start" | "end") {
 		const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
 		if (!delta) return;
-
-		const next = preview(pos[handle] + delta, handle, "resize");
-		if (!next) return;
-
 		event.preventDefault();
-		commit(next);
+		const rows = restRows();
+		pick(rangeOf(resized(grip, rows[grip] + delta, rows)));
 	}
 </script>
 
 <svelte:window
-	onkeydown={(e) => (shiftHeld = e.shiftKey)}
+	onkeydown={(e) => {
+		shiftHeld = e.shiftKey;
+		if (e.key === "Escape" && drag) cancel();
+	}}
 	onkeyup={(e) => (shiftHeld = e.shiftKey)}
 	onblur={() => (shiftHeld = false)}
 />
@@ -336,12 +276,13 @@
 	bind:this={list}
 	role="group"
 	aria-label="Range"
-	class:cursor-ns-resize={activeHandle !== null}
+	class:cursor-ns-resize={drag !== null}
 	class="grid grid-cols-1"
 	style={palette}
 	onpointermove={move}
 	onpointerup={release}
-	onpointercancel={release}
+	onpointercancel={cancel}
+	onlostpointercapture={cancel}
 >
 	{#each items as item, i (i)}
 		<RangeSelectorRow
@@ -377,17 +318,23 @@
 		{/if}
 	{/snippet}
 
-	{#snippet handle(id: HandleId, label: string)}
+	{#snippet handle(grip: "start" | "end", label: string)}
+		{@const single = gripRows.start === gripRows.end}
 		<div
-			class="pointer-events-none z-10 flex size-10 items-center justify-center"
-			style="grid-column: 1; grid-row: {pos[id] + 1}"
+			class="z-40 h-5 w-10 cursor-ns-resize touch-none self-start {grip === 'end'
+				? 'mt-5'
+				: ''}"
+			class:h-10={single && grip === "start"}
+			class:pointer-events-none={single && grip === "end"}
+			style="grid-column: 1; grid-row: {gripRows[grip] + 1}"
 			role="slider"
 			tabindex="0"
 			aria-label={label}
-			aria-valuenow={pos[id]}
-			aria-valuemin={0}
-			aria-valuemax={items.length - 1}
-			onkeydown={(e) => handleKeyDown(e, id)}
+			aria-valuenow={gripRows[grip]}
+			aria-valuemin={grip === "start" ? 0 : gripRows.start}
+			aria-valuemax={grip === "start" ? gripRows.end : maxRow}
+			onpointerdown={(e) => grab(e, single ? "both" : grip)}
+			onkeydown={(e) => handleKeyDown(e, grip)}
 			title="Drag or use arrow keys to adjust the range"
 		></div>
 	{/snippet}
@@ -405,7 +352,15 @@
 			)}
 		{/if}
 		{@render pill(displayRows)}
-		{@render handle("a", "Range boundary 1")}
-		{@render handle("b", "Range boundary 2")}
+		{#if gripRows.end > gripRows.start}
+			<div
+				class="z-30 my-5 w-10 cursor-ns-resize touch-none"
+				style="grid-column: 1; grid-row: {gripRows.start + 1} / {gripRows.end + 2}"
+				aria-hidden="true"
+				onpointerdown={(e) => grab(e, "move")}
+			></div>
+		{/if}
+		{@render handle("start", "Range start")}
+		{@render handle("end", "Range end")}
 	{/if}
 </div>
