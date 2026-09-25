@@ -21,12 +21,12 @@ import (
 
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
+	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/oidc"
-	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -184,10 +184,12 @@ func TestRunIDTokenClaimsTheRunRepoNotTheSourceRepo(t *testing.T) {
 	}
 }
 
-func TestRunIDTokenDropsAClientSuppliedRef(t *testing.T) {
+func TestRunIDTokenSignsTheManualRef(t *testing.T) {
 	s := oidcTestSpindle(oidcTestIssuer(t))
 	actor, ref := oidcTestActor, "refs/heads/main"
 	repoDid := oidcTestRepoDid
+	// the shape TriggerManual records once it verified the ref's history
+	// contains the sha: the ref is the server's observation, not a claim
 	job := &db.JobRow{
 		Id:         9,
 		PipelineId: models.PipelineId("3mrkp6iz6os2o"),
@@ -207,8 +209,11 @@ func TestRunIDTokenDropsAClientSuppliedRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	claims := decodeJWTClaims(t, token)
-	if claims["ref"] != "" {
-		t.Fatalf("ref claim = %v, want none: a manual ref is the caller's own claim", claims["ref"])
+	if claims["ref"] != "refs/heads/main" {
+		t.Fatalf("ref claim = %v, want the ref the trigger verified", claims["ref"])
+	}
+	if claims["sub"] != oidcTestRepoDid+":refs/heads/main" {
+		t.Fatalf("sub claim = %v, want the verified repo:ref subject", claims["sub"])
 	}
 	if claims["sha"] != oidcTestSha {
 		t.Fatalf("sha claim = %v, want the commit the run targets", claims["sha"])

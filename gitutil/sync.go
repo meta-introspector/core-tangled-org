@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -110,6 +111,36 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 		return fmt.Errorf("git checkout: %w", err)
 	}
 	return nil
+}
+
+const maxAncestryDepth = 100
+
+// reports whether ref's recent history includes sha
+// this doesnt use SparseSync bcz that is shallow and we need the partially-fully-graph
+func RefContainsCommit(ctx context.Context, cloneUri, ref, sha string) (bool, error) {
+	path, err := os.MkdirTemp("", "ref-ancestry-")
+	if err != nil {
+		return false, fmt.Errorf("making a scratch dir: %w", err)
+	}
+	defer os.RemoveAll(path)
+
+	if err := Run(ctx, "init", path); err != nil {
+		return false, fmt.Errorf("git init: %w", err)
+	}
+	if err := Run(ctx, "-C", path, "remote", "add", "origin", cloneUri); err != nil {
+		return false, fmt.Errorf("git remote add: %w", err)
+	}
+	if err := Run(ctx, "-C", path, "fetch", "--filter=tree:0", "--depth="+strconv.Itoa(maxAncestryDepth), "origin", ref); err != nil {
+		return false, fmt.Errorf("git fetch %s: %w", ref, err)
+	}
+
+	// this exits 0 when the ref's history contains it
+	// a sha outside the fetched window fails the command
+	out, err := Output(ctx, "-C", path, "merge-base", sha, "FETCH_HEAD")
+	if err != nil {
+		return false, nil
+	}
+	return strings.TrimSpace(string(out)) == sha, nil
 }
 
 func removeStaleLocks(path string) {

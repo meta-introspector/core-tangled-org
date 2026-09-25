@@ -369,10 +369,18 @@ func TestRunIdentitySignsOnlyServerResolvedRefs(t *testing.T) {
 			want: "refs/heads/main",
 		},
 		{
-			name: "manual ref never reaches a claim",
+			name: "manual ref the trigger verified reaches a claim",
 			tr: &tangled.Pipeline_TriggerMetadata{
 				Kind:   string(workflow.TriggerKindManual),
 				Manual: &tangled.Pipeline_ManualTriggerData{Ref: sp("refs/heads/main"), Sha: sha},
+			},
+			want: "refs/heads/main",
+		},
+		{
+			name: "manual run without a ref stays claimless",
+			tr: &tangled.Pipeline_TriggerMetadata{
+				Kind:   string(workflow.TriggerKindManual),
+				Manual: &tangled.Pipeline_ManualTriggerData{Sha: sha},
 			},
 			want: "",
 		},

@@ -3,6 +3,7 @@ package gitutil
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -16,7 +17,8 @@ import (
 
 const testSparseDir = "/.tangled/workflows"
 
-func TestSparseSync(t *testing.T) {
+func newGitRepo(t *testing.T) (string, func(args ...string) string) {
+	t.Helper()
 	// ignore the developer's git config
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
@@ -37,6 +39,12 @@ func TestSparseSync(t *testing.T) {
 	}
 
 	run("init", "-b", "main")
+	return src, run
+}
+
+func TestSparseSync(t *testing.T) {
+	src, run := newGitRepo(t)
+
 	if err := os.MkdirAll(filepath.Join(src, ".tangled", "workflows"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +63,57 @@ func TestSparseSync(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(path, ".tangled", "workflows", "ci.yml")); err != nil {
 			t.Fatalf("%s: sparse file missing from the checkout: %v", stage, err)
 		}
+	}
+}
+
+func TestRefContainsCommit(t *testing.T) {
+	src, run := newGitRepo(t)
+
+	if err := os.WriteFile(filepath.Join(src, "f"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "a")
+	olderThanWindow := run("rev-parse", "HEAD")
+
+	// fill main past the ancestry window RefContainsCommit fetches
+	for i := 0; i < maxAncestryDepth+5; i++ {
+		if err := os.WriteFile(filepath.Join(src, "f"), []byte(fmt.Sprintf("f%d", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "-m", fmt.Sprintf("fill %d", i))
+	}
+	tip := run("rev-parse", "HEAD")
+	ancestor := run("rev-parse", "HEAD~1")
+
+	// a commit that exists in the repository but not on main
+	run("checkout", "-b", "dev")
+	if err := os.WriteFile(filepath.Join(src, "f"), []byte("c"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "c")
+	offBranch := run("rev-parse", "HEAD")
+	run("checkout", "main")
+
+	for _, tt := range []struct {
+		name string
+		sha  string
+		want bool
+	}{
+		{"the ref tip", tip, true},
+		{"an ancestor of the tip", ancestor, true},
+		{"a commit older than the ancestry window", olderThanWindow, false},
+		{"a commit on another branch", offBranch, false},
+		{"a commit the repo never had", strings.Repeat("1", 40), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := RefContainsCommit(context.Background(), src, "refs/heads/main", tt.sha)
+			if got != tt.want {
+				t.Fatalf("RefContainsCommit() = %t, err = %v, want %t", got, err, tt.want)
+			}
+		})
 	}
 }
 

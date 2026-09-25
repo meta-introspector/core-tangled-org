@@ -64,8 +64,9 @@ var ErrUnrecordableRun = errors.New("run identity cannot be signed")
 // from the run's own record, never from the workflow definition it executes.
 type Run struct {
 	Repository string
-	// Ref is empty when the server did not resolve it: a manual or pull request
-	// ref never left the client, so it is not signed
+	// Ref is empty when the server did not resolve it: a pull request ref never
+	// left the client, so it is not signed. A manual ref is signed once the
+	// trigger saw the run's sha in the ref's history.
 	Ref   string
 	SHA   string
 	Actor string

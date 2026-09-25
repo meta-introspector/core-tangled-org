@@ -13,8 +13,9 @@ import (
 const IDTokenEnvVar = "TANGLED_ID_TOKEN"
 
 // RunIdentity is the run-scoped identity the spindle vouches for in a minted ID
-// token. Ref stays empty unless the server resolved it: a manual or pull request
-// ref is the caller's own claim, so it is never signed.
+// token. Ref stays empty unless the server resolved it: a pull request ref is
+// the caller's own claim, so it is never signed, and a manual ref is signed only
+// once the trigger verified the ref's history contains the run's sha.
 type RunIdentity struct {
 	Repository string
 	Ref        string
@@ -56,6 +57,10 @@ func RunIdentityFor(tr *tangled.Pipeline_TriggerMetadata, repository string) Run
 	case workflow.TriggerKindManual:
 		if tr.Manual != nil {
 			identity.SHA = tr.Manual.Sha
+			// the trigger verified this ref contains the sha
+			if tr.Manual.Ref != nil {
+				identity.Ref = *tr.Manual.Ref
+			}
 		}
 	}
 	return identity

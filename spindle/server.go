@@ -1034,6 +1034,19 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		trigger.SourceRepo = &sourceRepoStr
 	}
 
+	// a manual ref only becomes a signable claim once the server has seen the
+	// sha inside the ref's history. fork checkouts never mint a token, so their
+	// ref stays a display claim and is not checked
+	if trigger.Manual != nil && trigger.Manual.Ref != nil && trigger.SourceRepo == nil {
+		contains, err := gitutil.RefContainsCommit(ctx, repoCloneUri, *trigger.Manual.Ref, sha)
+		if err != nil {
+			return "", fmt.Errorf("checking ref %s: %w", *trigger.Manual.Ref, err)
+		}
+		if !contains {
+			return "", fmt.Errorf("ref %s does not contain commit %s", *trigger.Manual.Ref, sha)
+		}
+	}
+
 	pipelineId, err := s.runPipeline(ctx, repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, sourceInfo)
 	if err != nil {
 		return "", err
@@ -1374,7 +1387,8 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 
 // only trusted source runs receive a token. unrecordable identities withhold
 // it; signing failures fail the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string) (string, error) {	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string) (string, error) {
+	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
 
