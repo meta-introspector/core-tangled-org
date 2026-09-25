@@ -1,48 +1,54 @@
 <script lang="ts" generics="E extends { uri: string }">
 	import type { Snippet } from "svelte";
+	import type { Attachment } from "svelte/attachments";
 	import ArrowDown from "$icon/arrow-down";
-	import User from "$lib/components/ui/User.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 
 	const COLLAPSED_COUNT = 3;
 
 	let {
-		actor,
-		verb,
-		plural,
+		title,
 		items,
-		name,
-		row
+		singular,
+		plural,
+		row,
+		trailing
 	}: {
-		actor: ShTangledActorDefs.ProfileViewBasic;
-		verb: string;
-		plural: string;
+		title: Snippet;
 		items: TimelineEvent<E>[];
-		name: Snippet<[E]>;
+		singular: string;
+		plural: string;
 		row: Snippet<[E]>;
+		trailing?: Snippet;
 	} = $props();
 
 	let expanded = $state(false);
 
 	const visible = $derived(expanded ? items : items.slice(0, COLLAPSED_COUNT));
 	const hidden = $derived(items.length - visible.length);
+
+	const hideWhenWrapping: Attachment<HTMLElement> = (node) => {
+		const header = node.parentElement!;
+		const fit = () => {
+			node.style.display = "none";
+			const bare = header.offsetHeight;
+			node.style.display = "";
+			if (header.offsetHeight > bare) node.style.display = "none";
+		};
+		const observer = new ResizeObserver(fit);
+		observer.observe(header);
+		return () => observer.disconnect();
+	};
 </script>
 
 <TimelineCard padded={false}>
 	{#snippet header()}
-		<ProfilePopover did={actor.did}>
-			<User handle={actor.handle} did={actor.did} link />
-		</ProfilePopover>
-		<span>{verb}</span>
-		{#if items.length === 1}
-			{@render name(items[0].event)}
-		{:else}
-			<span>{items.length} {plural}</span>
+		{@render title()}
+		{#if trailing}
+			<span class="contents" {@attach hideWhenWrapping}>{@render trailing()}</span>
 		{/if}
 		<TimeAgo value={items[0].eventAt} class="text-foreground-subtle" />
 	{/snippet}
@@ -59,7 +65,7 @@
 			class="flex justify-center border-t border-border-default bg-background-subtle p-xs dark:bg-background-canvas"
 		>
 			<Button icon={ArrowDown} onclick={() => (expanded = true)}>
-				Show {hidden} more {hidden === 1 ? "event" : "events"}
+				Show {hidden} more {hidden === 1 ? singular : plural}
 			</Button>
 		</div>
 	{/if}

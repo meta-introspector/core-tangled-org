@@ -54,7 +54,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("4 repositories")).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Show 1 more event" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Show 1 more repository" }));
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}
 />

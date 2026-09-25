@@ -79,7 +79,7 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("7 users")).toBeInTheDocument();
 		await expect(canvas.queryByText("roomy.space")).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "Show 4 more events" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Show 4 more users" }));
 		await expect(canvas.getByText("boltless.me")).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}

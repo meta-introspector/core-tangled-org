@@ -1,6 +1,7 @@
 <script lang="ts">
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
+	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
@@ -16,24 +17,39 @@
 		signedIn?: boolean;
 	} = $props();
 
-	const forked = $derived(items[0].event.source !== undefined);
+	const first = $derived(items[0].event);
 </script>
 
-<TimelineGroup {actor} verb={forked ? "forked" : "created"} plural="repositories" {items}>
-	{#snippet name(event)}
-		{#if event.source}
-			<a href={repoHref(event.source)} class="text-foreground-default hover:underline"
-				>{event.source.owner.handle}/{event.source.slug}</a
-			>
-			<span>to</span>
-			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
-				>{event.repo.slug}</a
-			>
-		{:else}
-			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
-				>{event.repo.slug}</a
-			>
-		{/if}
+{#snippet forkTarget()}
+	<span>to</span>
+	<a href={repoHref(first.repo)} class="text-foreground-default hover:underline"
+		>{first.repo.slug}</a
+	>
+{/snippet}
+
+<TimelineGroup
+	{items}
+	singular="repository"
+	plural="repositories"
+	trailing={first.source && items.length === 1 ? forkTarget : undefined}
+>
+	{#snippet title()}
+		<TimelineActorHeader
+			{actor}
+			verb={first.source ? "forked" : "created"}
+			count={items.length}
+			plural="repositories"
+		>
+			{#if first.source}
+				<a href={repoHref(first.source)} class="text-foreground-default hover:underline"
+					>{first.source.owner.handle}/{first.source.slug}</a
+				>
+			{:else}
+				<a href={repoHref(first.repo)} class="text-foreground-default hover:underline"
+					>{first.repo.slug}</a
+				>
+			{/if}
+		</TimelineActorHeader>
 	{/snippet}
 	{#snippet row(event)}
 		<RepoCard

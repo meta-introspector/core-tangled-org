@@ -2,6 +2,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
 	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
+	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
 	import { toPerson } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
@@ -16,11 +17,15 @@
 		items: TimelineEvent<FollowEvent>[];
 		signedIn?: boolean;
 	} = $props();
+
+	const subject = $derived(items[0].event.subject);
 </script>
 
-<TimelineGroup {actor} verb="followed" plural="users" {items}>
-	{#snippet name(event)}
-		<User handle={event.subject.handle} did={event.subject.did} link />
+<TimelineGroup {items} singular="user" plural="users">
+	{#snippet title()}
+		<TimelineActorHeader {actor} verb="followed" count={items.length} plural="users">
+			<User handle={subject.handle} did={subject.did} link />
+		</TimelineActorHeader>
 	{/snippet}
 	{#snippet row(event)}
 		<FollowCard

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
+	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
@@ -15,13 +16,17 @@
 		items: TimelineEvent<StarEvent>[];
 		signedIn?: boolean;
 	} = $props();
+
+	const repo = $derived(items[0].event.repo);
 </script>
 
-<TimelineGroup {actor} verb="starred" plural="repositories" {items}>
-	{#snippet name(event)}
-		<a href={repoHref(event.repo)} class="text-foreground-default"
-			>{event.repo.owner.handle}/{event.repo.slug}</a
-		>
+<TimelineGroup {items} singular="repository" plural="repositories">
+	{#snippet title()}
+		<TimelineActorHeader {actor} verb="starred" count={items.length} plural="repositories">
+			<a href={repoHref(repo)} class="text-foreground-default"
+				>{repo.owner.handle}/{repo.slug}</a
+			>
+		</TimelineActorHeader>
 	{/snippet}
 	{#snippet row(event)}
 		<RepoCard
