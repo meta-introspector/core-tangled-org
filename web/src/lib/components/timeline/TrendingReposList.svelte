@@ -13,7 +13,7 @@
 		{#each repos as repo (repoKey(repo))}
 			<a
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-				class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-md px-xs py-sm no-underline hover:bg-background-subtle hover:no-underline"
+				class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-md pl-xs pr-lg py-sm no-underline hover:bg-background-subtle hover:no-underline"
 			>
 				<span
 					class="flex items-center justify-end gap-2xs self-start mt-3xs typography-paragraph-small text-foreground-muted tabular-nums"
