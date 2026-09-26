@@ -707,6 +707,30 @@ impl Repo {
         self.locked(|| self.set_head_locked(target))
     }
 
+    pub fn has_valid_head(&self) -> Result<bool, GitError> {
+        let Some(branch) = self.default_branch() else {
+            return Ok(false);
+        };
+        Ok(self.find_ref(&branch)?.is_some())
+    }
+
+    pub fn ensure_valid_head<'a>(&self, updates: &'a [RefUpdate]) -> Result<Option<&'a RefName>, GitError> {
+        if self.has_valid_head()? {
+            return Ok(None);
+        }
+
+        let Some(branch) = updates
+            .iter()
+            .map(RefUpdate::name)
+            .find(|name| name.as_str().starts_with("refs/heads/"))
+        else {
+            return Ok(None);
+        };
+
+        self.set_head(branch)?;
+        Ok(Some(branch))
+    }
+
     fn set_head_locked(&self, target: &RefName) -> Result<(), GitError> {
         let raw = target.as_str();
         let target_name = FullName::try_from(raw).map_err(|error| GitError::Reference {
@@ -1822,6 +1846,51 @@ mod tests {
             "a clone would follow HEAD to the chain, so default_branch must reject it"
         );
         assert!(repo.head().is_none());
+    }
+
+    #[test]
+    fn ensure_valid_head_points_to_first_pushed_branch() {
+        let (_dir, layout, did) = repo();
+        let repo = layout.create(&did).unwrap();
+
+        // newly created repo has "unborn" HEAD (pointing to refs/heads/main)
+        assert!(!repo.has_valid_head().unwrap());
+        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/main");
+
+        // pushing non-branch ref (e.g. tag or atproto) must not update HEAD
+        let non_branch = RefName::new("refs/tags/v1.0.0").unwrap();
+        let tag_updates = vec![RefUpdate::Create {
+            name: non_branch.clone(),
+            new: oid(A),
+        }];
+        assert_eq!(repo.ensure_valid_head(&tag_updates).unwrap(), None);
+        assert!(repo.head().is_none());
+
+        // pushing first branch is used as HEAD
+        let master = RefName::new("refs/heads/master").unwrap();
+        let master_updates = vec![RefUpdate::Create {
+            name: master.clone(),
+            new: oid(A),
+        }];
+        repo.update_refs(&master_updates).unwrap();
+
+        let adopted = repo.ensure_valid_head(&master_updates).unwrap();
+        assert_eq!(adopted, Some(&master));
+        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/master");
+        assert!(repo.has_valid_head().unwrap());
+        assert_eq!(repo.find_ref(&master).unwrap(), Some(oid(A)));
+
+        // a branch pushed while HEAD is already valid must not update
+        let dev = RefName::new("refs/heads/dev").unwrap();
+        let dev_updates = vec![RefUpdate::Create {
+            name: dev.clone(),
+            new: oid(B),
+        }];
+        repo.update_refs(&dev_updates).unwrap();
+        let adopted_again = repo.ensure_valid_head(&dev_updates).unwrap();
+        assert_eq!(adopted_again, None);
+        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/master");
+        assert!(repo.has_valid_head().unwrap());
     }
 
     #[test]

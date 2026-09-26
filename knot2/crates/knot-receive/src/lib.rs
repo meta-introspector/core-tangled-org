@@ -165,6 +165,13 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
             let catalog = Arc::clone(&catalog);
             let knot = hostname.clone();
             tokio::task::spawn_blocking(move || {
+                if let Err(error) = repo.ensure_valid_head(&applied) {
+                    tracing::warn!(
+                        repo = did.as_str(),
+                        %error,
+                        "failed to ensure valid HEAD",
+                    );
+                }
                 let actor = Actor {
                     committer: committer.clone(),
                     repo: did.clone(),
