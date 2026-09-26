@@ -53,7 +53,6 @@
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
 		extraInfo?: Snippet;
-		labels?: Snippet;
 	}
 
 	let {
@@ -71,8 +70,7 @@
 		onedit,
 		ondelete,
 		extraActions,
-		extraInfo,
-		labels
+		extraInfo
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -194,7 +192,6 @@
 	{:else if ticket.body}
 		<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 	{/if}
-	{@render labels?.()}
 	{#if !editing && showActionRow}
 		<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
 	{/if}

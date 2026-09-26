@@ -183,67 +183,70 @@
 	>
 </svelte:head>
 
-<div>
-	<Card class="space-y-lg">
-		<Ticket
-			ticket={{
-				uri: issue.uri,
-				cid: issue.cid ?? "",
-				rkey: issue.rkey,
-				title: issue.title,
-				body: issue.body,
-				bodyHtml: issue.bodyHtml,
-				state: issue.state,
-				author: { did: issue.authorDid, handle: issue.authorHandle },
-				createdAt: issue.createdAt,
-				targetBranch: undefined
-			}}
-			markup={props.markup}
-			reactions={issue.reactions}
-			reactionsAlwaysShow
-			onedit={updateIssue}
-			ondelete={removeIssue}
-		>
-			{#snippet extraActions()}
-				{#if auth.currentDid}
-					<Button
-						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-						disabled={subLoading || subToggling}
-						onclick={toggleSubscription}
-					>
-						{#if subToggling}
-							{subscribed ? "Unsubscribing..." : "Subscribing..."}
-						{:else}
-							{subscribed ? "Unsubscribe" : "Subscribe"}
-						{/if}
-					</Button>
-					{#if subError}
-						<span
-							role="status"
-							class="typography-paragraph-small text-foreground-danger"
-							>{subError}</span
+<div class="flex flex-col gap-md lg:flex-row lg:items-start">
+	<div class="min-w-0 flex-1">
+		<Card class="space-y-lg">
+			<Ticket
+				ticket={{
+					uri: issue.uri,
+					cid: issue.cid ?? "",
+					rkey: issue.rkey,
+					title: issue.title,
+					body: issue.body,
+					bodyHtml: issue.bodyHtml,
+					state: issue.state,
+					author: { did: issue.authorDid, handle: issue.authorHandle },
+					createdAt: issue.createdAt,
+					targetBranch: undefined
+				}}
+				markup={props.markup}
+				reactions={issue.reactions}
+				reactionsAlwaysShow
+				onedit={updateIssue}
+				ondelete={removeIssue}
+			>
+				{#snippet extraActions()}
+					{#if auth.currentDid}
+						<Button
+							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+							disabled={subLoading || subToggling}
+							onclick={toggleSubscription}
 						>
+							{#if subToggling}
+								{subscribed ? "Unsubscribing..." : "Subscribing..."}
+							{:else}
+								{subscribed ? "Unsubscribe" : "Subscribe"}
+							{/if}
+						</Button>
+						{#if subError}
+							<span
+								role="status"
+								class="typography-paragraph-small text-foreground-danger"
+								>{subError}</span
+							>
+						{/if}
 					{/if}
-				{/if}
-			{/snippet}
-			{#snippet labels()}
-				<SubjectLabelPanel
-					subject={issue.uri}
-					repoUri={props.repo.uri}
-					labels={props.labels ?? NO_SUBJECT_LABELS}
-					listHref={issuesBase}
-					settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
-					canEdit={props.canPush}
-				/>
-			{/snippet}
-		</Ticket>
-	</Card>
+				{/snippet}
+			</Ticket>
+		</Card>
 
-	<CommentSection
-		bind:threads={comments}
-		subjectUri={issue.uri}
-		subjectCid={issue.cid}
-		markup={props.markup}
-		class="mt-md"
-	/>
+		<CommentSection
+			bind:threads={comments}
+			subjectUri={issue.uri}
+			subjectCid={issue.cid}
+			markup={props.markup}
+			class="mt-md"
+		/>
+	</div>
+	<aside class="lg:w-48 lg:shrink-0 pt-xs">
+		<SubjectLabelPanel
+			direction="vertical"
+			subject={issue.uri}
+			repoUri={props.repo.uri}
+			labels={props.labels ?? NO_SUBJECT_LABELS}
+			listHref={issuesBase}
+			settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
+			canEdit={props.canPush}
+		/>
+	</aside>
 </div>
