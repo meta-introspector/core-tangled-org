@@ -331,3 +331,39 @@ async fn any_origin_allows_preflight_and_get() {
         "*"
     );
 }
+
+fn ready_request(path: &str) -> Request<Body> {
+    Request::builder()
+        .uri(path)
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn ready_returns_503_when_warming() {
+    let h = Harness::new().await;
+    for path in ["/_ready", "/xrpc/_ready"] {
+        let app = router(h.state.clone());
+        let (status, body) = json_response(app.oneshot(ready_request(path)).await.unwrap()).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["ready"], json!(false));
+        assert_eq!(body["eventsProcessed"], json!(0));
+    }
+}
+
+#[tokio::test]
+async fn ready_returns_200_when_promoted() {
+    let h = Harness::new().await;
+    h.coverage.update(|_| Coverage::Ready {
+        events_processed: 42,
+        last_cursor: HydrantCursor::new(100),
+    });
+    for path in ["/_ready", "/xrpc/_ready"] {
+        let app = router(h.state.clone());
+        let (status, body) = json_response(app.oneshot(ready_request(path)).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ready"], json!(true));
+        assert_eq!(body["eventsProcessed"], json!(42));
+        assert_eq!(body["lastCursor"], json!(100));
+    }
+}

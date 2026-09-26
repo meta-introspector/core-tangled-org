@@ -673,6 +673,7 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.actor.searchActorsTypeahead",
             get(search_actors_typeahead),
         )
+        .route("/_ready", get(get_ready))
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
         .route("/xrpc/sh.tangled.bobbin.awaitRecord", get(await_record))
         .route(
@@ -3818,6 +3819,19 @@ async fn resolve_mini_doc(
             IdentityResolveError::Decode(message) => XrpcError::InvalidRecord(message),
         })?;
     Ok(Json(doc).into_response())
+}
+
+async fn get_ready(State(state): State<AppState>) -> (StatusCode, Json<CoverageEnvelope>) {
+    let mut envelope = CoverageEnvelope::from(state.coverage.snapshot());
+    envelope.stream = state
+        .stream_health
+        .as_deref()
+        .map(|health| health.snapshot().into());
+    let status = envelope
+        .ready
+        .then_some(StatusCode::OK)
+        .unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+    (status, Json(envelope))
 }
 
 async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
