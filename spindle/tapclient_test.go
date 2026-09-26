@@ -83,9 +83,15 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	if jcerr != nil {
 		t.Fatalf("NewJetstreamClient: %v", jcerr)
 	}
+	tapServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(tapServer.Close)
+
 	s := &Spindle{
 		db:      d,
 		e:       e,
+		vault:   newTestVault(t),
 		l:       slog.Default(),
 		cfg:     cfg,
 		jc:      jc,
@@ -96,6 +102,7 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	tap := &Tap{
 		spindle: s,
 		logger:  slog.Default(),
+		tap:     tapc.NewClient(tapServer.URL, "admin"),
 	}
 
 	ownerDid := syntax.DID("did:plc:memberowner")
@@ -152,12 +159,13 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 		Action:     tapc.RecordCreateAction,
 		Record:     recMemberJson,
 	})
-	if err == nil {
-		t.Fatal("expected git clone error for valid member, but got nil")
+	if err != nil {
+		t.Fatalf("processRepo returned unexpected error for member: %v", err)
 	}
 
-	if !strings.Contains(err.Error(), "setting up sparse-clone git repo") {
-		t.Fatalf("expected sparse-clone error, got: %v", err)
+	_, err = d.GetRepoByOwnerRkey(ownerDid, "test-repo-rkey")
+	if err != nil {
+		t.Fatalf("repo for member was not registered in DB: %v", err)
 	}
 }
 

@@ -231,7 +231,9 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		repoCloneUri := t.spindle.newRepoCloneUrl(repo.Knot, repo.RepoDid)
 		repoPath := t.spindle.newRepoPath(repo.RepoDid)
 		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, "", sparseWorkflowDir); err != nil {
-			return fmt.Errorf("setting up sparse-clone git repo: %w", err)
+			// don't fail here. the repo might just genuinely be empty (in which case
+			// SparseSync would error out!)
+			l.Debug("failed to sparse-clone git repo, will retry on push", "err", err)
 		}
 
 		legacyName := ""
