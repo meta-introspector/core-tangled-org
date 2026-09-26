@@ -219,3 +219,23 @@
 #
 # Default value: "info"
 #filter = "info"
+
+[otlp]
+# base url of an otlp/http collector for logs.
+# unset disables opentelemetry export.
+#
+# Can also be specified via environment variable `BOBBIN_OTLP_ENDPOINT`.
+#endpoint =
+
+# basic auth credentials in `user:pass` format for the collector.
+# unset sends requests without authorization.
+#
+# Can also be specified via environment variable `BOBBIN_OTLP_AUTH`.
+#auth =
+
+# service name reported in otlp resource attributes.
+#
+# Can also be specified via environment variable `BOBBIN_OTLP_SERVICE_NAME`.
+#
+# Default value: "bobbin"
+#service_name = "bobbin"

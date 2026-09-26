@@ -10,6 +10,8 @@ use jacquard_common::types::did::Did;
 use trusted_proxies::{ProxyNetError, TrustedProxies};
 use url::Url;
 
+use crate::otlp::OtlpAuth;
+
 const SYSTEM_CONFIG_PATH: &str = "/etc/bobbin/config.toml";
 const ENV_PREFIX: &str = "BOBBIN_";
 
@@ -40,6 +42,9 @@ const KNOWN_KEYS: &[&str] = &[
     "pocket.url",
     "log.format",
     "log.filter",
+    "otlp.endpoint",
+    "otlp.auth",
+    "otlp.service_name",
 ];
 
 const KNOWN_ENVS: &[&str] = &[
@@ -70,6 +75,9 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_POCKET_URL",
     "BOBBIN_LOG_FORMAT",
     "BOBBIN_LOG",
+    "BOBBIN_OTLP_ENDPOINT",
+    "BOBBIN_OTLP_AUTH",
+    "BOBBIN_OTLP_SERVICE_NAME",
 ];
 
 #[derive(Debug, Config)]
@@ -115,6 +123,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub log: LogConfig,
+
+    #[config(nested)]
+    pub otlp: OtlpConfig,
 }
 
 #[derive(Debug, Config)]
@@ -342,6 +353,36 @@ pub struct LogConfig {
     /// every span - override with `BOBBIN_LOG=bobbin_xrpc=debug,info` etc.
     #[config(env = "BOBBIN_LOG", default = "info")]
     pub filter: String,
+}
+
+#[derive(Debug, Config)]
+pub struct OtlpConfig {
+    /// base url of an otlp/http collector for logs.
+    /// unset disables opentelemetry export.
+    #[config(env = "BOBBIN_OTLP_ENDPOINT")]
+    pub endpoint: Option<Url>,
+
+    /// basic auth credentials in `user:pass` format for the collector.
+    /// unset sends requests without authorization.
+    #[config(env = "BOBBIN_OTLP_AUTH")]
+    pub auth: Option<OtlpAuth>,
+
+    /// service name reported in otlp resource attributes.
+    #[config(
+        env = "BOBBIN_OTLP_SERVICE_NAME",
+        default = "bobbin",
+        validate = non_empty
+    )]
+    pub service_name: String,
+}
+
+#[allow(clippy::ptr_arg)]
+fn non_empty(s: &String) -> Result<(), &'static str> {
+    if s.is_empty() {
+        Err("must not be empty")
+    } else {
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

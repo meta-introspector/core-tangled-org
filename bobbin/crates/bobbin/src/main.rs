@@ -35,10 +35,11 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
 mod config;
 mod mem;
+mod otlp;
 
 use config::{BobbinConfig, LogFormat};
 
@@ -94,22 +95,34 @@ async fn main() -> ExitCode {
         }
     };
 
-    if matches!(cli.command, Some(Command::Validate)) {
-        if let Err(e) = init_tracing(&cfg, Arc::new(SystemClock::new())) {
+    let export = match init_tracing(&cfg, Arc::new(SystemClock::new())) {
+        Ok(export) => export,
+        Err(e) => {
             eprintln!("failed to install tracing subscriber: {e}");
             return ExitCode::FAILURE;
         }
-        println!("configuration is valid");
-        return ExitCode::SUCCESS;
+    };
+
+    let code = match cli.command {
+        Some(Command::Validate) => {
+            println!("configuration is valid");
+            ExitCode::SUCCESS
+        }
+        _ => match run(cfg).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                tracing::error!(error = ?e, "fatal");
+                ExitCode::FAILURE
+            }
+        },
+    };
+
+    // flush queued telemetry before process exit so trailing events aren't dropped
+    if let Some(export) = export {
+        export.flush();
     }
 
-    match run(cfg).await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            tracing::error!(error = ?e, "fatal");
-            ExitCode::FAILURE
-        }
-    }
+    code
 }
 
 struct ClockTimer(Arc<dyn Clock>);
@@ -120,37 +133,39 @@ impl tracing_subscriber::fmt::time::FormatTime for ClockTimer {
     }
 }
 
-fn init_tracing(cfg: &BobbinConfig, clock: Arc<dyn Clock>) -> Result<(), String> {
+fn init_tracing(
+    cfg: &BobbinConfig,
+    clock: Arc<dyn Clock>,
+) -> Result<Option<otlp::LogExport>, String> {
     let combined = format!("{},{}", LevelFilter::INFO, cfg.log.filter);
+    let filter = EnvFilter::try_new(&combined)
+        .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))?;
     let format: LogFormat = cfg.log.format.parse()?;
     let timer = ClockTimer(clock);
-    match format {
-        LogFormat::Text => {
-            let filter = EnvFilter::try_new(&combined)
-                .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))?;
-            tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_timer(timer)
-                .try_init()
-                .map_err(|e| e.to_string())
-        }
-        LogFormat::Json => {
-            let filter = EnvFilter::try_new(&combined)
-                .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))?;
-            tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .json()
-                .with_timer(timer)
-                .try_init()
-                .map_err(|e| e.to_string())
-        }
-    }
+    let (text, json) = match format {
+        LogFormat::Text => (
+            Some(tracing_subscriber::fmt::layer().with_timer(timer)),
+            None,
+        ),
+        LogFormat::Json => (
+            None,
+            Some(tracing_subscriber::fmt::layer().json().with_timer(timer)),
+        ),
+    };
+    let export = otlp::LogExport::from_config(&cfg.otlp)?;
+
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(text)
+        .with(json)
+        .with(export.as_ref().map(otlp::LogExport::layer))
+        .try_init()
+        .map_err(|e| e.to_string())?;
+    Ok(export)
 }
 
 async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-    init_tracing(&cfg, clock.clone())
-        .map_err(|e| anyhow!("failed to install tracing subscriber: {e}"))?;
 
     let (budget, budget_source) = mem::detect_budget();
     tracing::info!(

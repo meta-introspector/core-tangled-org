@@ -751,6 +751,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
+ "base64",
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-knot-ingest",
@@ -766,6 +767,10 @@ dependencies = [
  "futures",
  "jacquard-common",
  "jacquard-identity",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
  "rustls",
  "serde",
  "socket2",
@@ -6471,6 +6476,7 @@ dependencies = [
  "js-sys",
  "pin-project-lite",
  "thiserror 2.0.18",
+ "tracing",
 ]
 
 [[package]]
@@ -6540,6 +6546,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.4",
  "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]

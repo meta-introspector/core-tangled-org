@@ -34,6 +34,10 @@ tokio-util = { workspace = true }
 url = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+opentelemetry-otlp = { workspace = true, features = ["internal-logs"] }
+opentelemetry-appender-tracing = { workspace = true }
+base64 = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true }
 confique = { workspace = true }
@@ -43,4 +47,6 @@ tikv-jemallocator = { version = "0.7", features = ["unprefixed_malloc_on_support
 tikv-jemalloc-ctl = { version = "0.7", features = ["stats", "profiling"] }
 
 [dev-dependencies]
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
