@@ -45,6 +45,9 @@ const KNOWN_KEYS: &[&str] = &[
     "otlp.endpoint",
     "otlp.auth",
     "otlp.service_name",
+    "posthog.api_key",
+    "posthog.host",
+    "posthog.environment",
 ];
 
 const KNOWN_ENVS: &[&str] = &[
@@ -78,6 +81,9 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_OTLP_ENDPOINT",
     "BOBBIN_OTLP_AUTH",
     "BOBBIN_OTLP_SERVICE_NAME",
+    "BOBBIN_POSTHOG_API_KEY",
+    "BOBBIN_POSTHOG_HOST",
+    "BOBBIN_POSTHOG_ENV",
 ];
 
 #[derive(Debug, Config)]
@@ -126,6 +132,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub otlp: OtlpConfig,
+
+    #[config(nested)]
+    pub posthog: PosthogConfig,
 }
 
 #[derive(Debug, Config)]
@@ -339,6 +348,22 @@ pub struct PocketConfig {
     /// Unset disables `com.bad-example.pocket.{get,put}Preferences`.
     #[config(env = "BOBBIN_POCKET_URL")]
     pub url: Option<Url>,
+}
+
+#[derive(Debug, Config)]
+pub struct PosthogConfig {
+    /// project api key for posthog analytics.
+    /// empty disables analytics export.
+    #[config(env = "BOBBIN_POSTHOG_API_KEY", default = "")]
+    pub api_key: String,
+
+    /// ingestion host for posthog events.
+    #[config(env = "BOBBIN_POSTHOG_HOST", default = "https://eu.i.posthog.com")]
+    pub host: Url,
+
+    /// environment tag attached to exported posthog events.
+    #[config(env = "BOBBIN_POSTHOG_ENV", default = "dev")]
+    pub environment: String,
 }
 
 #[derive(Debug, Config)]

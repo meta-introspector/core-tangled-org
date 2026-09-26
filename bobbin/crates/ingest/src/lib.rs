@@ -33,6 +33,7 @@ use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtStrError, AtUri, Cid};
+use jacquard_common::types::tid::Tid;
 use thiserror::Error;
 use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
@@ -40,6 +41,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
 
+mod analytics;
 mod frame;
 mod resolver;
 mod shadow;
@@ -74,6 +76,8 @@ pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(25
     Some(n) => n,
     None => unreachable!(),
 };
+
+pub use analytics::{Analytics, PosthogConfig};
 
 #[derive(Clone, Debug)]
 pub struct IngestConfig {
@@ -242,6 +246,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub knot_registry: Option<Arc<KnotRegistry>>,
     pub knot_gate: Option<Arc<CapabilityGate>>,
     pub settlements: Option<Arc<Settlements>>,
+    pub analytics: Option<Arc<Analytics>>,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -267,6 +272,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             knot_registry: self.knot_registry.clone(),
             knot_gate: self.knot_gate.clone(),
             settlements: self.settlements.clone(),
+            analytics: self.analytics.clone(),
         }
     }
 }
@@ -287,6 +293,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             knot_registry: self.knot_registry.as_deref(),
             knot_gate: self.knot_gate.as_deref(),
             settlements: self.settlements.as_deref(),
+            analytics: self.analytics.as_deref(),
         }
     }
 }
@@ -305,6 +312,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     knot_registry: Option<&'a KnotRegistry>,
     knot_gate: Option<&'a CapabilityGate>,
     settlements: Option<&'a Settlements>,
+    analytics: Option<&'a Analytics>,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -679,7 +687,7 @@ async fn run_session<S: SearchSink + 'static>(
             .buffered(parallelism)
             // then not buffered, resolve reads what this stage writes
             .then(move |staged| claim_stage(staged, claim_rt.clone()))
-            .map(move |staged| resolve_stage(staged, resolve_rt.clone()))
+            .map(move |staged| resolve_stage(staged, resolve_rt.clone(), replay_head))
             .buffered(parallelism)
             .for_each(move |staged| {
                 commit_stage(staged, commit_rt.clone(), parallelism, replay_head)
@@ -954,6 +962,16 @@ struct Pending {
     op: PendingOp,
 }
 
+impl Pending {
+    // replays keep their stored live flag, so only frames past hydrant's head are new
+    fn is_fresh(&self, coverage: Coverage, head: Option<HydrantCursor>) -> bool {
+        self.regime == Regime::Live
+            && head.map_or(coverage.is_ready() || self.signal.caught_up(), |head| {
+                self.cursor > head
+            })
+    }
+}
+
 enum PendingOp {
     Noop,
     Identity(Option<IdentityFrame>),
@@ -970,6 +988,7 @@ enum PendingOp {
     Delete {
         source: AtUri<DefaultStr>,
         nsid: Nsid<DefaultStr>,
+        rev: Tid,
     },
     // somebody else owns this record, so any copy we indexed earlier has to go too
     NotIndexed {
@@ -1071,7 +1090,7 @@ async fn claim_pending<S: SearchSink + 'static>(
             }
         }
         PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
-        PendingOp::Delete { source, nsid } => {
+        PendingOp::Delete { source, nsid, .. } => {
             evict_from_buffer(ctx.buffer, source).await;
             if nsid.as_ref() == "sh.tangled.repo"
                 && let Some(ident) = repo_ident_of(source)
@@ -1133,10 +1152,11 @@ async fn claim_repo<S: SearchSink + 'static>(
 async fn resolve_stage<S: SearchSink + 'static>(
     staged: Prepared,
     rt: IngestRuntime<S>,
+    replay_head: Option<HydrantCursor>,
 ) -> Resolved {
     let resolve_start = rt.clock.now_instant();
     let ctx = rt.pipeline_ctx();
-    let pending = resolve_pending(staged.pending, &ctx).await;
+    let pending = resolve_pending(staged.pending, &ctx, replay_head).await;
     let resolve_end = rt.clock.now_instant();
     Resolved {
         pending,
@@ -1165,6 +1185,28 @@ async fn commit_stage<S: SearchSink + 'static>(
         resolve_end,
     } = staged;
     let commit_start = rt.clock.now_instant();
+    // runs before commit so deletes can read the cached record before it drops, and only for fresh
+    // frames so replays dont resend analytics
+    if pending.is_fresh(rt.coverage.snapshot(), replay_head)
+        && let Some(analytics) = rt.analytics.as_ref()
+    {
+        match &pending.op {
+            PendingOp::Upsert(pieces) => {
+                analytics.observe_upsert(
+                    &pieces.source,
+                    &pieces.parsed,
+                    pieces.cid.as_ref(),
+                    &pieces.rev,
+                    pieces.supersedes.as_ref(),
+                    &*rt.records,
+                );
+            }
+            PendingOp::Delete { source, nsid, rev } => {
+                analytics.observe_delete(source, nsid, rev, &*rt.records);
+            }
+            _ => {}
+        }
+    }
     let settled = commit_pending(pending, &rt.pipeline_ctx()).await;
     let commit_end = rt.clock.now_instant();
     if let Some((watch, settled)) = rt.settlements.as_deref().zip(settled) {
@@ -1310,11 +1352,16 @@ async fn prepare_record<S: SearchSink + 'static>(
                 parsed,
                 bytes,
                 cid: record.cid,
+                rev: record.rev,
                 edges,
                 supersedes: None,
             }))
         }
-        RecordAction::Delete => PendingOp::Delete { source, nsid },
+        RecordAction::Delete => PendingOp::Delete {
+            source,
+            nsid,
+            rev: record.rev,
+        },
         RecordAction::Other => {
             debug!(collection = %nsid, "ignoring unknown record action");
             PendingOp::Noop
@@ -1363,16 +1410,13 @@ fn acl_disposition(
     }
 }
 
-fn fallback_rfc3339(
-    rkey: &Rkey<DefaultStr>,
-    rev: &jacquard_common::types::tid::Tid,
-) -> Option<String> {
-    let tid = jacquard_common::types::tid::Tid::new(rkey.as_ref())
-        .ok()
-        .unwrap_or_else(|| rev.clone());
-    let micros = i64::try_from(tid.timestamp()).ok()?;
-    let dt = chrono::DateTime::<chrono::Utc>::from_timestamp_micros(micros)?;
-    Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+fn fallback_rfc3339(rkey: &Rkey<DefaultStr>, rev: &Tid) -> Option<String> {
+    let tid = Tid::new(rkey.as_ref()).ok().unwrap_or_else(|| rev.clone());
+    Some(tid_time(&tid)?.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+}
+
+fn tid_time(tid: &Tid) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::from_timestamp_micros(i64::try_from(tid.timestamp()).ok()?)
 }
 
 async fn evict_from_buffer(buffer: Option<&WarmingBuffer>, source: &AtUri<DefaultStr>) {
@@ -1393,7 +1437,9 @@ async fn take_observed(buffer: Option<&WarmingBuffer>, ident: &RepoIdent) -> Vec
 async fn resolve_pending<S: SearchSink + 'static>(
     pending: Pending,
     ctx: &PipelineCtx<'_, S>,
+    replay_head: Option<HydrantCursor>,
 ) -> Pending {
+    let fresh = pending.is_fresh(ctx.coverage.snapshot(), replay_head);
     let Pending {
         cursor,
         signal,
@@ -1401,10 +1447,8 @@ async fn resolve_pending<S: SearchSink + 'static>(
         op,
     } = pending;
     let op = match op {
-        PendingOp::Upsert(pieces) => match try_park_warming(ctx, cursor, pieces).await {
+        PendingOp::Upsert(pieces) => match try_park_warming(ctx, cursor, fresh, pieces).await {
             ParkOutcome::Parked { nsid } => {
-                // nothing is visible yet, finalize_drained settles it once the
-                // deps land
                 return Pending {
                     cursor,
                     signal,
@@ -1435,6 +1479,7 @@ struct UpsertPieces {
     parsed: Record,
     bytes: Bytes,
     cid: Option<Cid<DefaultStr>>,
+    rev: Tid,
     edges: Vec<Edge>,
     supersedes: Option<RepoIdent>,
 }
@@ -1447,6 +1492,7 @@ impl From<ParkedUpsert> for UpsertPieces {
             parsed: u.parsed,
             bytes: u.bytes,
             cid: u.cid,
+            rev: u.rev,
             edges: u.edges,
             supersedes: u.supersedes,
         }
@@ -1461,6 +1507,7 @@ enum ParkOutcome {
 async fn try_park_warming<S: SearchSink + 'static>(
     ctx: &PipelineCtx<'_, S>,
     cursor: HydrantCursor,
+    fresh: bool,
     pieces: Box<UpsertPieces>,
 ) -> ParkOutcome {
     let Some(buffer) = ctx.buffer else {
@@ -1477,11 +1524,13 @@ async fn try_park_warming<S: SearchSink + 'static>(
     let pieces = *pieces;
     let upsert = ParkedUpsert {
         cursor,
+        fresh,
         source: pieces.source,
         nsid: pieces.nsid,
         parsed: pieces.parsed,
         bytes: pieces.bytes,
         cid: pieces.cid,
+        rev: pieces.rev,
         edges: pieces.edges,
         supersedes: pieces.supersedes,
     };
@@ -1542,14 +1591,27 @@ async fn finalize_drained<S: SearchSink + 'static>(
     for upsert in drained {
         let ParkedUpsert {
             cursor: _,
+            fresh,
             source,
             nsid: _,
             parsed,
             bytes,
             cid,
+            rev,
             edges,
             supersedes,
         } = upsert;
+        // parked upserts skipped analytics while waiting on deps, so emit now if they arrived fresh
+        if fresh && let Some(analytics) = ctx.analytics {
+            analytics.observe_upsert(
+                &source,
+                &parsed,
+                cid.as_ref(),
+                &rev,
+                supersedes.as_ref(),
+                ctx.records,
+            );
+        }
         let edges = normalize_subjects(edges, ctx.resolver, ctx.coverage, None).await;
         remove_superseded_source(ctx.store, ctx.records, ctx.search, supersedes.as_ref()).await;
         let settled_cid = settle_cid(cid.as_ref());
@@ -1637,6 +1699,7 @@ async fn commit_pending<S: SearchSink + 'static>(
                 parsed,
                 bytes,
                 cid,
+                rev: _,
                 edges,
                 supersedes,
             } = *pieces;
@@ -1653,7 +1716,7 @@ async fn commit_pending<S: SearchSink + 'static>(
                 outcome: RecordOutcome::Indexed,
             })
         }
-        PendingOp::Delete { source, nsid } => {
+        PendingOp::Delete { source, nsid, .. } => {
             delete_record_indexes(store, issue_states, pull_statuses, &source, &nsid);
             records.remove(&source);
             search.remove(&source).await;
@@ -1728,9 +1791,10 @@ async fn handle_frame<S: SearchSink + 'static>(
         knot_registry: None,
         knot_gate: None,
         settlements: None,
+        analytics: None,
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
-    let pending = resolve_pending(pending, &ctx).await;
+    let pending = resolve_pending(pending, &ctx, None).await;
     commit_pending(pending, &ctx).await;
 }
 
@@ -2074,6 +2138,7 @@ mod tests {
             knot_registry: Some(&registry),
             knot_gate: Some(&gate),
             settlements: None,
+            analytics: None,
         };
 
         let collaborator_frame = |id: u64, rkey: &str, repo: &str| {
@@ -2097,7 +2162,10 @@ mod tests {
             }))
         };
 
-        registry.observe_repo(&KnotHostKey::new(&native_host), Did::new_owned("did:plc:scallop").unwrap());
+        registry.observe_repo(
+            &KnotHostKey::new(&native_host),
+            Did::new_owned("did:plc:scallop").unwrap(),
+        );
         registry.observe_repo(
             &KnotHostKey::new("legacy.knot"),
             Did::new_owned("did:plc:whelk").unwrap(),
@@ -2250,6 +2318,30 @@ mod tests {
         assert_eq!(store.count(&new), 1);
     }
 
+    #[test]
+    fn replayed_live_frames_are_not_fresh_until_the_tip() {
+        let pending = |regime, cursor, rev_micros| Pending {
+            cursor: HydrantCursor::new(cursor),
+            signal: PromotionSignal {
+                rev_micros: Some(rev_micros),
+                now_micros: 1_000_000_000,
+                skew_micros: 1_000_000,
+            },
+            regime,
+            op: PendingOp::Noop,
+        };
+        let warming = Coverage::default();
+        let ready = warming.force_ready();
+        let head = Some(HydrantCursor::new(10));
+        assert!(!pending(Regime::Live, 10, 999_999_999).is_fresh(ready, head));
+        assert!(pending(Regime::Live, 11, 1).is_fresh(warming, head));
+        assert!(!pending(Regime::Replay, 11, 999_999_999).is_fresh(ready, head));
+        // without a head it falls back to coverage and the rev
+        assert!(!pending(Regime::Live, 1, 1).is_fresh(warming, None));
+        assert!(pending(Regime::Live, 1, 999_999_999).is_fresh(warming, None));
+        assert!(pending(Regime::Live, 1, 1).is_fresh(ready, None));
+    }
+
     #[tokio::test]
     async fn prepare_frame_tags_regime_from_live_flag() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
@@ -2270,6 +2362,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -2954,10 +3047,11 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
-            let pending = resolve_pending(pending, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
             commit_pending(pending, &ctx).await;
         };
 
@@ -3019,11 +3113,12 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
-            let pending = resolve_pending(pending, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
             commit_pending(pending, &ctx).await;
         };
 
@@ -3096,6 +3191,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let star = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3118,7 +3214,7 @@ mod tests {
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
-            let pending = resolve_pending(pending, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
             commit_pending(pending, &ctx).await;
         };
 
@@ -3169,6 +3265,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let pending = prepare_frame(
             parse_frame(json!({
@@ -3192,7 +3289,7 @@ mod tests {
             now(),
         )
         .await;
-        let pending = resolve_pending(pending, &ctx).await;
+        let pending = resolve_pending(pending, &ctx, None).await;
         commit_pending(pending, &ctx).await;
         assert_eq!(identity.stats().warm_queued, 0);
     }
@@ -3265,6 +3362,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         }
     }
 
@@ -3685,6 +3783,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let repo_frame = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3711,9 +3810,9 @@ mod tests {
         let old_pending = prepare_frame(repo_frame(1, "oldrename"), &ctx, now()).await;
         let old_pending = claim_pending(old_pending, &ctx).await;
         let new_pending = claim_pending(new_pending, &ctx).await;
-        let old_pending = resolve_pending(old_pending, &ctx).await;
+        let old_pending = resolve_pending(old_pending, &ctx, None).await;
         commit_pending(old_pending, &ctx).await;
-        let new_pending = resolve_pending(new_pending, &ctx).await;
+        let new_pending = resolve_pending(new_pending, &ctx, None).await;
         commit_pending(new_pending, &ctx).await;
 
         let owner = Did::new_owned("did:plc:bnuy").unwrap();
@@ -3756,6 +3855,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let repo_frame = |id: u64, rkey: &str, created_at: &str| {
             parse_frame(json!({
@@ -3785,7 +3885,7 @@ mod tests {
         ] {
             let pending = prepare_frame(frame, &ctx, now()).await;
             let pending = claim_pending(pending, &ctx).await;
-            let pending = resolve_pending(pending, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
             settled.push(commit_pending(pending, &ctx).await);
         }
 
@@ -4578,6 +4678,7 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
 
         let parallelism = 4usize;
@@ -4589,7 +4690,7 @@ mod tests {
             let commit_rt = pipeline_rt;
             ReceiverStream::new(frame_rx)
                 .then(move |frame| prep_stage(frame, prep_rt.clone()))
-                .map(move |staged| resolve_stage(staged, resolve_rt.clone()))
+                .map(move |staged| resolve_stage(staged, resolve_rt.clone(), None))
                 .buffered(parallelism)
                 .for_each(move |staged| commit_stage(staged, commit_rt.clone(), parallelism, None))
                 .await;
@@ -4645,6 +4746,7 @@ mod tests {
     fn settling_runtime(watch: &Arc<Settlements>) -> IngestRuntime<NoopSearchSink> {
         IngestRuntime {
             settlements: Some(watch.clone()),
+            analytics: None,
             ..fresh_runtime(CancellationToken::new())
         }
     }
@@ -4652,7 +4754,7 @@ mod tests {
     async fn run_stages(frame: HydrantFrame, rt: &IngestRuntime<NoopSearchSink>) {
         let staged = prep_stage(frame, rt.clone()).await;
         let staged = claim_stage(staged, rt.clone()).await;
-        let staged = resolve_stage(staged, rt.clone()).await;
+        let staged = resolve_stage(staged, rt.clone(), None).await;
         commit_stage(staged, rt.clone(), 1, None).await;
     }
 

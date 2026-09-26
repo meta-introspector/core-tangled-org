@@ -239,3 +239,26 @@
 #
 # Default value: "bobbin"
 #service_name = "bobbin"
+
+[posthog]
+# project api key for posthog analytics.
+# empty disables analytics export.
+#
+# Can also be specified via environment variable `BOBBIN_POSTHOG_API_KEY`.
+#
+# Default value: ""
+#api_key = ""
+
+# ingestion host for posthog events.
+#
+# Can also be specified via environment variable `BOBBIN_POSTHOG_HOST`.
+#
+# Default value: "https://eu.i.posthog.com"
+#host = "https://eu.i.posthog.com"
+
+# environment tag attached to exported posthog events.
+#
+# Can also be specified via environment variable `BOBBIN_POSTHOG_ENV`.
+#
+# Default value: "dev"
+#environment = "dev"

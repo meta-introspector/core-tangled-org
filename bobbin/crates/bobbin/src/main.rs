@@ -331,6 +331,24 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         idle_promote_min_events,
     };
     let cancel = CancellationToken::new();
+    let analytics = if cfg.posthog.api_key.is_empty() {
+        None
+    } else {
+        let analytics = bobbin_ingest::Analytics::start(
+            bobbin_ingest::PosthogConfig {
+                api_key: cfg.posthog.api_key.clone(),
+                host: cfg.posthog.host.clone(),
+                environment: cfg.posthog.environment.clone(),
+            },
+            cancel.clone(),
+        );
+        tracing::info!(
+            host = %cfg.posthog.host,
+            environment = %cfg.posthog.environment,
+            "posthog analytics enabled",
+        );
+        Some(analytics)
+    };
     let actor_rebuilder = actors.clone();
     let actor_rebuilder_cancel = cancel.clone();
     let _actor_rebuilder = tokio::spawn(async move {
@@ -399,6 +417,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         knot_registry: Some(knot_registry.clone()),
         knot_gate: Some(knot_gate.clone()),
         settlements: Some(settlements.clone()),
+        analytics,
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));

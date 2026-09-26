@@ -129,6 +129,7 @@ impl Sim {
             knot_registry: None,
             knot_gate: None,
             settlements: None,
+            analytics: None,
         };
         let ingest_config = IngestConfig {
             hydrant_base,

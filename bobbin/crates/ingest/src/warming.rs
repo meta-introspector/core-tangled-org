@@ -12,16 +12,20 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Cid};
+use jacquard_common::types::tid::Tid;
 use scc::HashMap as SccMap;
 use scc::hash_map::Entry;
 
 pub struct ParkedUpsert {
     pub cursor: HydrantCursor,
+    // past the replay when it arrived, so it fires analytics once it drains
+    pub fresh: bool,
     pub source: AtUri<DefaultStr>,
     pub nsid: Nsid<DefaultStr>,
     pub parsed: Record,
     pub bytes: Bytes,
     pub cid: Option<Cid<DefaultStr>>,
+    pub rev: Tid,
     pub edges: Vec<Edge>,
     pub supersedes: Option<RepoIdent>,
 }
@@ -332,12 +336,14 @@ mod tests {
         let parsed = Record::from_json_bytes(&nsid_static("sh.tangled.feed.star"), star_json)
             .expect("star fixture parses");
         ParkedUpsert {
+            fresh: false,
             cursor: HydrantCursor::new(1),
             source: source_uri,
             nsid: nsid_static("sh.tangled.feed.star"),
             parsed,
             bytes: Bytes::from_static(star_json),
             cid: None,
+            rev: Tid::from_time(1_000_000, 0),
             edges: Vec::new(),
             supersedes: None,
         }
