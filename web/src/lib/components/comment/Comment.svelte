@@ -1,3 +1,35 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from "tailwind-variants";
+
+	export const comment = tv({
+		slots: {
+			root: "grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5",
+			avatar: "self-center",
+			meta: "flex flex-wrap items-center gap-xs text-foreground-muted",
+			actions: "ml-auto shrink-0",
+			content: "col-start-2",
+			editor: "mt-2xs",
+			markup: "markup mt-2xs",
+			plain: "mt-2xs whitespace-pre-wrap text-foreground-default",
+			reactions: "mt-xs"
+		},
+		variants: {
+			variant: {
+				top: { root: "border-b border-border-default bg-background-default p-sm pb-lg" },
+				reply: { root: "pt-sm pr-md pb-md" }
+			},
+			deleted: {
+				true: { root: "block text-foreground-muted italic" }
+			}
+		},
+		defaultVariants: {
+			variant: "top"
+		}
+	});
+
+	export type CommentVariants = VariantProps<typeof comment>;
+</script>
+
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
@@ -15,7 +47,7 @@
 		createdAt: string;
 		body: string;
 		bodyHtml: string | null;
-		variant?: "top" | "reply";
+		variant?: CommentVariants["variant"];
 		deleted?: boolean;
 		reactions?: ReactionGroup[];
 		subjectUri: string;
@@ -38,46 +70,47 @@
 		editor,
 		actions
 	}: Props = $props();
+
+	const classes = $derived(comment({ variant, deleted }));
 </script>
 
 {#if deleted}
-	<div
-		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default p-md pb-lg" : "pt-sm pr-md pb-md"}`}
-	>
-		This comment was deleted.
-	</div>
+	<div class={classes.root()}>This comment was deleted.</div>
 {:else}
-	<div
-		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default p-md pb-lg" : "pt-sm pr-md pb-md"}`}
-	>
-		<div class="self-center">
+	<div class={classes.root()}>
+		<div class={classes.avatar()}>
 			<ProfilePopover identifier={authorDid}>
 				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
-		<div class="flex flex-wrap items-center gap-xs text-foreground-muted">
+		<div class={classes.meta()}>
 			<ProfilePopover identifier={authorDid}>
 				<User handle={authorHandle} did={authorDid} showImage={false} link />
 			</ProfilePopover>
 			<Separator variant="dot" />
 			<TimeAgo value={createdAt} />
 			{#if actions}
-				<div class="ml-auto shrink-0">{@render actions()}</div>
+				<div class={classes.actions()}>{@render actions()}</div>
 			{/if}
 		</div>
-		<div class="col-start-2">
+		<div class={classes.content()}>
 			{#if editor}
-				<div class="mt-2xs">{@render editor()}</div>
+				<div class={classes.editor()}>{@render editor()}</div>
 			{:else if bodyHtml}
-				<article class="markup mt-2xs" use:enhanceCodeblocks={bodyHtml}>
+				<article class={classes.markup()} use:enhanceCodeblocks={bodyHtml}>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html bodyHtml}
 				</article>
 			{:else if body}
-				<article class="mt-2xs whitespace-pre-wrap text-foreground-default">{body}</article>
+				<article class={classes.plain()}>{body}</article>
 			{/if}
 			{#if !editor}
-				<Reactions {reactions} {subjectUri} onchange={onreactionschange} class="mt-xs" />
+				<Reactions
+					{reactions}
+					{subjectUri}
+					onchange={onreactionschange}
+					class={classes.reactions()}
+				/>
 			{/if}
 		</div>
 	</div>
