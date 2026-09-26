@@ -246,6 +246,36 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         layout,
         notify: index_notify,
     };
+    let maintenance = cfg.maintenance.enabled.then(|| {
+        gitmirror_maintenance::MaintenanceWorker::new(
+            gitmirror_maintenance::MaintenanceRuntime {
+                db: db.clone(),
+                clock: clock.clone(),
+                cancel: cancel.clone(),
+                layout: Layout::new(cfg.repo.scan_path.clone()),
+            },
+            gitmirror_maintenance::MaintenanceConfig {
+                interval: Duration::from_secs(cfg.maintenance.interval_secs),
+                options: knot_maintenance::Options {
+                    repack_max_objects: knot_maintenance::ObjectCount::new(
+                        cfg.maintenance.repack_max_objects as usize,
+                    ),
+                    geometric_factor: knot_maintenance::GeometricFactor::new(
+                        cfg.maintenance.repack_geometric_factor,
+                    ),
+                    loose_threshold: knot_maintenance::ObjectCount::new(6700),
+                    prune_grace: knot_maintenance::PruneGrace::from_secs(
+                        cfg.maintenance.prune_grace_secs,
+                    ),
+                    full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
+                    reflog_floor: knot_maintenance::ReflogRetention::from_secs(90 * 24 * 60 * 60),
+                    commit_graph: cfg.maintenance.commit_graph,
+                    multi_pack_index: cfg.maintenance.multi_pack_index,
+                    bitmap: cfg.maintenance.bitmap,
+                },
+            },
+        )
+    });
     let ingest_runtime = IngestRuntime {
         db: db.clone(),
         clock: clock.clone(),
@@ -262,6 +292,12 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         let res = gitmirror_index::run(index_cfg, index_runtime).await;
         ("index", res.map_err(anyhow::Error::from))
     });
+    if let Some(maintenance) = maintenance {
+        tasks.spawn(async move {
+            maintenance.run().await;
+            ("maintenance", Ok(()))
+        });
+    }
 
     let max_blob_bytes = cfg.repo.max_blob_bytes;
     let max_archive_bytes = cfg.repo.max_archive_bytes;

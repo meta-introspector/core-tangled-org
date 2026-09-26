@@ -1,0 +1,22 @@
+[package]
+name = "gitmirror-maintenance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
+gitmirror-git = { workspace = true }
+knot-git = { workspace = true }
+knot-maintenance = { workspace = true }
+knot-types = { workspace = true }
+
+jacquard-common = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

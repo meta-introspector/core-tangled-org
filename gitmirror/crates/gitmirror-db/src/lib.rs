@@ -246,6 +246,22 @@ impl Db {
             .collect())
     }
 
+    pub async fn active_repos(&self) -> Result<Vec<Did>, DbError> {
+        let rows = sqlx::query!(
+            "select did from repos where deleted_at is null and state = 'active' order by did"
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                Did::new_owned(&r.did)
+                    .inspect_err(|e| warn!(did = %r.did, error = %e, "unparseable did in repos"))
+                    .ok()
+            })
+            .collect())
+    }
+
     pub async fn mark_synced(
         &self,
         row: &RepoRow,

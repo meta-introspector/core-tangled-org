@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did from repos where deleted_at is null and state = 'active' order by did",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "did"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "593e82adb20973a2ddd9e853e731f5c01b8576aa4b8782b97c20aeed78009328"
+}

@@ -85,6 +85,7 @@ gitmirror-db = { path = "gitmirror/crates/gitmirror-db" }
 gitmirror-git = { path = "gitmirror/crates/gitmirror-git" }
 gitmirror-index = { path = "gitmirror/crates/gitmirror-index" }
 gitmirror-ingest = { path = "gitmirror/crates/gitmirror-ingest" }
+gitmirror-maintenance = { path = "gitmirror/crates/gitmirror-maintenance" }
 gitmirror-sync = { path = "gitmirror/crates/gitmirror-sync" }
 gitmirror-types = { path = "gitmirror/crates/gitmirror-types" }
 gitmirror-xrpc = { path = "gitmirror/crates/gitmirror-xrpc" }

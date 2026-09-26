@@ -15,9 +15,11 @@ gitmirror-db = { workspace = true }
 gitmirror-git = { workspace = true }
 gitmirror-index = { workspace = true }
 gitmirror-ingest = { workspace = true }
+gitmirror-maintenance = { workspace = true }
 gitmirror-sync = { workspace = true }
 gitmirror-types = { workspace = true }
 gitmirror-xrpc = { workspace = true }
+knot-maintenance = { workspace = true }
 knot-pack = { workspace = true }
 
 anyhow = { workspace = true }

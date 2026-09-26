@@ -33,6 +33,8 @@ pub struct MirrorConfig {
     pub sync: SyncConfig,
     #[config(nested)]
     pub index: IndexConfig,
+    #[config(nested)]
+    pub maintenance: MaintenanceConfig,
 }
 
 #[derive(Debug, Config)]
@@ -201,6 +203,36 @@ pub struct IndexConfig {
     /// Base URL of the zoekt index server. Code search indexing is skipped when unset.
     #[config(env = "GITMIRROR_ZOEKT_URL")]
     pub zoekt_url: Option<String>,
+}
+
+#[derive(Debug, Config)]
+pub struct MaintenanceConfig {
+    #[config(env = "GITMIRROR_MAINTENANCE_ENABLED", default = true)]
+    pub enabled: bool,
+
+    /// Seconds between maintenance sweeps. The first sweep runs one interval after startup.
+    #[config(env = "GITMIRROR_MAINTENANCE_INTERVAL_SECS", default = 21600)]
+    pub interval_secs: u64,
+
+    /// Repos whose reachable set exceeds this many objects are not repacked.
+    #[config(env = "GITMIRROR_MAINTENANCE_REPACK_MAX_OBJECTS", default = 16_000_000)]
+    pub repack_max_objects: u64,
+
+    #[config(env = "GITMIRROR_MAINTENANCE_REPACK_GEOMETRIC_FACTOR", default = 2)]
+    pub repack_geometric_factor: u64,
+
+    /// Seconds an unreachable object is kept before it is pruned.
+    #[config(env = "GITMIRROR_MAINTENANCE_PRUNE_GRACE_SECS", default = 1_209_600)]
+    pub prune_grace_secs: u64,
+
+    #[config(env = "GITMIRROR_MAINTENANCE_COMMIT_GRAPH", default = true)]
+    pub commit_graph: bool,
+
+    #[config(env = "GITMIRROR_MAINTENANCE_MULTI_PACK_INDEX", default = true)]
+    pub multi_pack_index: bool,
+
+    #[config(env = "GITMIRROR_MAINTENANCE_BITMAP", default = false)]
+    pub bitmap: bool,
 }
 
 pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {

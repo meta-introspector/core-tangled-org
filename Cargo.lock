@@ -2882,12 +2882,14 @@ dependencies = [
  "gitmirror-git",
  "gitmirror-index",
  "gitmirror-ingest",
+ "gitmirror-maintenance",
  "gitmirror-sync",
  "gitmirror-types",
  "gitmirror-xrpc",
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "knot-maintenance",
  "knot-pack",
  "opentelemetry",
  "opentelemetry-appender-tracing",
@@ -2963,6 +2965,22 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "gitmirror-maintenance"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "gitmirror-db",
+ "gitmirror-git",
+ "jacquard-common",
+ "knot-git",
+ "knot-maintenance",
+ "knot-types",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
