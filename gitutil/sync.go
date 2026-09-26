@@ -54,7 +54,8 @@ func Version() (*version.Version, error) {
 	return version.NewVersion(versionString)
 }
 
-// SparseSync updates a sparse checkout, cloning it first if needed
+// SparseSync updates a sparse checkout, fetching it first if needed
+// this should only fail if the repo is completely empty!
 func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...string) error {
 	defer repoLocks.lock(path)()
 
@@ -77,23 +78,34 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 	if rev == "" {
 		rev = "HEAD"
 	}
-	clone := func() error {
-		if err := Run(ctx, "clone", "--no-checkout", "--depth=1", "--filter=tree:0", "--revision="+rev, cloneUri, path); err != nil {
-			return fmt.Errorf("git clone: %w", err)
+	setup := func() error {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			return fmt.Errorf("mkdir repo dir: %w", err)
+		}
+		if err := Run(ctx, "init", "-q", path); err != nil {
+			return fmt.Errorf("git init: %w", err)
+		}
+		if err := Run(ctx, "-C", path, "remote", "add", "origin", cloneUri); err != nil {
+			return fmt.Errorf("git remote add: %w", err)
 		}
 		if err := Run(ctx, append([]string{"-C", path, "sparse-checkout", "set", "--no-cone"}, sparse...)...); err != nil {
 			return fmt.Errorf("git sparse-checkout set: %w", err)
 		}
 		return nil
 	}
+	fetch := func() error {
+		return Run(ctx, "-C", path, "fetch", "--depth=1", "--filter=tree:0", "origin", rev)
+	}
+
 	if !exist {
-		if err := clone(); err != nil {
+		if err := setup(); err != nil {
 			return err
 		}
-	} else {
-		fetch := func() error {
-			return Run(ctx, "-C", path, "fetch", "--depth=1", "--filter=tree:0", "origin", rev)
+		if err := fetch(); err != nil {
+			os.RemoveAll(path)
+			return fmt.Errorf("git fetch: %w", err)
 		}
+	} else {
 		if err := fetch(); err != nil {
 			// a cancelled fetch can leave lock files behind
 			removeStaleLocks(path)
@@ -101,13 +113,17 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 				if rmErr := os.RemoveAll(path); rmErr != nil {
 					return fmt.Errorf("git fetch: %w (cleanup failed: %v)", retryErr, rmErr)
 				}
-				if cloneErr := clone(); cloneErr != nil {
-					return fmt.Errorf("git fetch: %w (re-clone failed: %v)", retryErr, cloneErr)
+				if setupErr := setup(); setupErr != nil {
+					return fmt.Errorf("git fetch: %w (re-init failed: %v)", retryErr, setupErr)
+				}
+				if cloneErr := fetch(); cloneErr != nil {
+					return fmt.Errorf("git fetch: %w (re-fetch failed: %v)", retryErr, cloneErr)
 				}
 			}
 		}
 	}
-	if err := Run(ctx, "-C", path, "checkout", rev); err != nil {
+	removeStaleLocks(path)
+	if err := Run(ctx, "-C", path, "checkout", "--detach", "FETCH_HEAD"); err != nil {
 		return fmt.Errorf("git checkout: %w", err)
 	}
 	return nil

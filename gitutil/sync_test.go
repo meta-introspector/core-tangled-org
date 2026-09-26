@@ -66,6 +66,39 @@ func TestSparseSync(t *testing.T) {
 	}
 }
 
+func TestSparseSync_DanglingRemoteHead(t *testing.T) {
+	src, run := newGitRepo(t)
+
+	if err := os.MkdirAll(filepath.Join(src, ".tangled", "workflows"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, ".tangled", "workflows", "ci.yml"), []byte("when: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "workflows")
+	sha := run("rev-parse", "HEAD")
+
+	// switch branch to master and point HEAD to unborn main
+	run("branch", "-m", "main", "master")
+	run("symbolic-ref", "HEAD", "refs/heads/main")
+
+	path := filepath.Join(t.TempDir(), "repo")
+	// syncing by commit sha must succeed even when remote HEAD is dangling
+	if err := SparseSync(context.Background(), src, path, sha, testSparseDir); err != nil {
+		t.Fatalf("sync by sha failed on dangling HEAD remote: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(path, ".tangled", "workflows", "ci.yml")); err != nil {
+		t.Fatalf("sparse file missing: %v", err)
+	}
+
+	// syncing by ref name must also succeed
+	path2 := filepath.Join(t.TempDir(), "repo2")
+	if err := SparseSync(context.Background(), src, path2, "refs/heads/master", testSparseDir); err != nil {
+		t.Fatalf("sync by ref failed on dangling HEAD remote: %v", err)
+	}
+}
+
 func TestRefContainsCommit(t *testing.T) {
 	src, run := newGitRepo(t)
 

@@ -1148,7 +1148,7 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 	if err := gitutil.SparseSync(ctx, repoUri, repoPath, rev, sparseWorkflowDir); err != nil {
 		return nil, "", fmt.Errorf("syncing git repo: %w", err)
 	}
-	gr, err := kgit.Open(repoPath, rev)
+	gr, err := kgit.Open(repoPath, "")
 	if err != nil {
 		return nil, "", fmt.Errorf("opening git repo: %w", err)
 	}
