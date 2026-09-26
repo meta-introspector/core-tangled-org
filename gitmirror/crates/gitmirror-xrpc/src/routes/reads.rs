@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::State;
@@ -16,6 +16,7 @@ use jacquard_common::types::did::Did;
 use lexicons::org_tangled::temp::git::{
     get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree, list_branches, list_tags,
 };
+use lexicons::sh_tangled::git::temp::list_languages;
 use lexicons::sh_tangled::git::{self as sh_git, temp};
 use sha2::{Digest as _, Sha256};
 use tracing::warn;
@@ -31,6 +32,8 @@ const LARGE_BLOB: u64 = 1024 * 1024;
 
 const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
 const ARCHIVE_CHUNK: usize = 64 * 1024;
+
+const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
 
 const DEFAULT_REFS_LIMIT: i64 = 50;
 const MAX_REFS_LIMIT: i64 = 100;
@@ -932,4 +935,70 @@ pub(crate) async fn get_archive(
         body,
     )
         .into_response())
+}
+
+pub(crate) async fn list_languages(
+    State(state): State<AppState>,
+    ExtractXrpc(args): ExtractXrpc<list_languages::ListLanguagesRequest>,
+) -> Result<XrpcResponse<list_languages::ListLanguagesRequest>, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
+    let repo = open(&state, &args.repo)?;
+    let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
+
+    let spec = refspec.clone();
+    let commit = crate::metrics::blocking(BlockingKind::Git, move || resolve_commit(&repo, &spec))
+        .await
+        .map_err(internal)??;
+
+    let did = args.repo;
+    let mut sizes = match state
+        .db
+        .indexed_languages(&did, &commit.to_string())
+        .await
+        .map_err(internal)?
+    {
+        Some(sizes) => sizes,
+        None => {
+            let path = state.layout.repo_path(&did);
+            crate::metrics::blocking(BlockingKind::Git, move || {
+                let repo = knot_git::Repo::open(path).map_err(internal)?;
+                let sizes = knot_langs::analyze(
+                    &repo,
+                    knot_types::Oid::from(commit),
+                    Some(Instant::now() + LANGUAGES_BUDGET),
+                )
+                .map_err(internal)?;
+                Ok::<_, XrpcError>(
+                    sizes
+                        .into_iter()
+                        .map(|(name, size)| {
+                            (
+                                name.as_str().to_owned(),
+                                i64::try_from(size.get()).unwrap_or(i64::MAX),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await
+            .map_err(internal)??
+        }
+    };
+
+    sizes.retain(|(_, size)| *size > 0);
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let total = sizes.iter().map(|(_, size)| size).sum();
+    Ok(XrpcResponse(list_languages::ListLanguagesOutput {
+        languages: sizes
+            .into_iter()
+            .map(|(name, size)| list_languages::Language {
+                name: name.into(),
+                size,
+                extra_data: Default::default(),
+            })
+            .collect(),
+        r#ref: refspec.into(),
+        total,
+        extra_data: Default::default(),
+    }))
 }

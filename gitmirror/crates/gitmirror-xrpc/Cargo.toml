@@ -8,8 +8,12 @@ rust-version.workspace = true
 [dependencies]
 bobbin-knot-proxy = { workspace = true }
 bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
 gitmirror-git = { workspace = true }
 gix-receive-pack = { workspace = true }
+knot-git = { workspace = true }
+knot-langs = { workspace = true }
+knot-types = { workspace = true }
 lexicons = { workspace = true }
 tangled-axum = { workspace = true }
 

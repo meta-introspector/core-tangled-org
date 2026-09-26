@@ -264,6 +264,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let max_blob_bytes = cfg.repo.max_blob_bytes;
     let max_archive_bytes = cfg.repo.max_archive_bytes;
     let state = AppState::new(
+        db.clone(),
         Arc::new(cfg.repo.scan_path),
         http,
         service_auth,

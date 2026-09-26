@@ -26,6 +26,7 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) db: gitmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
     pub(crate) http: reqwest::Client,
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
@@ -40,6 +41,7 @@ pub struct AppState {
 impl AppState {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
+        db: gitmirror_db::Db,
         repo_base: Arc<PathBuf>,
         http: reqwest::Client,
         service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
@@ -51,6 +53,7 @@ impl AppState {
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
         Self {
+            db,
             layout,
             http,
             service_auth,
@@ -92,6 +95,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.listCommits", get(git::list_commits))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
+        .route("/xrpc/sh.tangled.git.temp.listLanguages", get(reads::list_languages))
         .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
         .route("/xrpc/org.tangled.temp.git.getArchive", get(reads::get_archive))
         .route("/xrpc/org.tangled.temp.git.getBlob", get(reads::get_blob))

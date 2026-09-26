@@ -406,4 +406,29 @@ impl Db {
         }
         Ok(())
     }
+
+    /// Stored languages, only when `commit` is the one they were indexed from.
+    pub async fn indexed_languages(
+        &self,
+        did: &Did,
+        commit: &str,
+    ) -> Result<Option<Vec<(String, i64)>>, DbError> {
+        let indexed = sqlx::query_scalar!(
+            "select 1 from repos where did = $1 and indexed_commit = $2",
+            did.as_str(),
+            commit,
+        )
+        .fetch_optional(&self.0)
+        .await?;
+        if indexed.is_none() {
+            return Ok(None);
+        }
+        let rows = sqlx::query!(
+            "select language, size from repo_languages where did = $1",
+            did.as_str(),
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(Some(rows.into_iter().map(|r| (r.language, r.size)).collect()))
+    }
 }
