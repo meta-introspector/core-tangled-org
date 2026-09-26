@@ -341,6 +341,7 @@
 			aria-keyshortcuts={ariaShortcut(tool)}
 			disabled={disabled || preview}
 			onclick={() => apply(tool.format)}
+			class="hit-area-x-1.5 overflow-visible"
 		/>
 	</Tooltip>
 {/snippet}
