@@ -185,6 +185,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     db.migrate().await.context("run migrations")?;
     std::fs::create_dir_all(&cfg.repo.scan_path)
         .with_context(|| format!("create {}", cfg.repo.scan_path.display()))?;
+    let swept = knot_pack::sweep_incoming(&cfg.repo.scan_path);
+    tracing::info!(swept, "swept stale staging dirs");
 
     let http = http_client()?;
     let directory = directory(&http, &cfg.identity.plc_url)?;

@@ -18,6 +18,7 @@ gitmirror-ingest = { workspace = true }
 gitmirror-sync = { workspace = true }
 gitmirror-types = { workspace = true }
 gitmirror-xrpc = { workspace = true }
+knot-pack = { workspace = true }
 
 anyhow = { workspace = true }
 deadpool-redis = { workspace = true }

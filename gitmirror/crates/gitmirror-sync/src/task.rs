@@ -5,8 +5,7 @@ use gitmirror_db::RepoRow;
 use gitmirror_git::layout::Layout;
 use gitmirror_types::jacquard_ext::DidDocumentExt as _;
 use gitmirror_types::{KnotHost, KnotPolicy};
-use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
-use gix::refs::{FullName, Target};
+use gix::refs::FullName;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
@@ -46,14 +45,20 @@ pub enum BackfillError {
 pub enum BackfillGitError {
     #[error("init repo: {0}")]
     Init(#[from] gix::init::Error),
+    #[error("repo: {0}")]
+    Repo(#[from] knot_git::GitError),
+    #[error("write: {0}")]
+    Write(#[from] knot_resource::FsError),
+    #[error("peel: {0}")]
+    Peel(#[from] gix::object::find::existing::Error),
+    #[error("decode tag: {0}")]
+    DecodeTag(#[from] gix_object::decode::Error),
     #[error("connect host: {0}")]
     Connect(#[from] gix_transport::client::blocking_io::connect::Error),
     #[error("handshake host: {0}")]
     Handshake(#[from] gix_protocol::handshake::Error),
     #[error("fetch repo: {0}")]
     Fetch(#[from] gix_protocol::fetch::Error),
-    #[error("edit references: {0}")]
-    RefsEdit(#[from] gix::reference::edit::Error),
     #[error("unsupported object format: {0}")]
     ObjectFormat(String),
     #[error("object format mismatch: local {local}, knot {remote}")]
@@ -137,13 +142,18 @@ fn parse_refs(
     kind: gix_hash::Kind,
 ) -> Result<Vec<(ObjectId, FullName)>, BackfillError> {
     let malformed = |e: &dyn std::fmt::Display| BackfillError::MalformedRefs(e.to_string());
-    gix::refs::packed::Iter::new(blob, kind)
+    let mut refs = gix::refs::packed::Iter::new(blob, kind)
         .map_err(|e| malformed(&e))?
         .map(|entry| {
             let entry = entry.map_err(|e| malformed(&e))?;
             Ok((entry.target(), entry.name.to_owned()))
         })
-        .collect()
+        .collect::<Result<Vec<_>, BackfillError>>()?;
+    refs.sort_by(|(_, a), (_, b)| a.cmp(b));
+    if let Some(pair) = refs.windows(2).find(|pair| pair[0].1 == pair[1].1) {
+        return Err(malformed(&format_args!("duplicate ref {}", pair[0].1)));
+    }
+    Ok(refs)
 }
 
 fn fetch_into(
@@ -194,9 +204,7 @@ fn fetch_into(
         .find(|(_, name)| *name == default_branch)
         .map(|(oid, _)| *oid);
 
-    let repo = if path.join("HEAD").exists() {
-        gix::open(path).map_err(gix::init::Error::Open)
-    } else {
+    if !path.join("HEAD").exists() {
         gix::ThreadSafeRepository::init(
             path,
             gix::create::Kind::Bare,
@@ -205,23 +213,26 @@ fn fetch_into(
                 ..Default::default()
             },
         )
-        .map(Into::into)
+        .map_err(BackfillGitError::from)?;
     }
-    .map_err(BackfillGitError::from)?;
-    if repo.object_hash() != object_hash {
+    let live = knot_git::Repo::open(path).map_err(BackfillGitError::from)?;
+    if live.git().object_hash() != object_hash {
         return Err(BackfillGitError::ObjectFormatMismatch {
-            local: repo.object_hash(),
+            local: live.git().object_hash(),
             remote: object_hash,
         }
         .into());
     }
+    let staging = knot_git::Staging::new(&live).map_err(BackfillGitError::from)?;
+    let repo = staging.repo().git();
 
-    let pack_dir = repo.path().join("objects").join("pack");
+    let pack_dir = staging.repo().objects_dir().join("pack");
     let odb = repo.objects.clone();
 
-    let cache = repo.commit_graph_if_enabled().ok().flatten();
+    let cache = live.git().commit_graph_if_enabled().ok().flatten();
     let mut negotiate = StoredRefs {
-        repo: &repo,
+        repo,
+        live: live.git(),
         wants: &refs,
         negotiator: gix_negotiate::Algorithm::Consecutive.into_negotiator(),
         graph: repo.revision_graph(cache.as_ref()),
@@ -260,36 +271,44 @@ fn fetch_into(
     )
     .map_err(BackfillGitError::from)?;
 
-    // TODO(boltless): dump packed-refs instead
-    let ref_edit = |name: FullName, new: Target| RefEdit {
-        change: Change::Update {
-            log: LogChange {
-                mode: RefLog::AndReference,
-                force_create_reflog: false,
-                message: "gitmirror: sync".into(),
-            },
-            expected: PreviousValue::Any,
-            new,
-        },
-        name,
-        deref: false,
-    };
-    let edits = refs
-        .iter()
-        .map(|(oid, name)| ref_edit(name.clone(), Target::Object(*oid)))
-        .chain([ref_edit(
-            "HEAD".try_into().expect("valid ref name"),
-            Target::Symbolic(default_branch),
-        )]);
-    repo.edit_references(edits)
-        .map_err(BackfillGitError::from)?;
+    let packed_refs = packed_refs(repo, &refs)?;
+    let head_file = format!("ref: {}\n", default_branch.as_bstr());
+    live.with_ref_lock(|| {
+        staging.migrate_into(&live)?;
+        let git_dir = live.git().git_dir();
+        let mode = knot_resource::FileMode::Inherited;
+        knot_resource::atomic_write_bytes(&git_dir.join("packed-refs"), &packed_refs, mode)?;
+        knot_resource::atomic_write_bytes(&git_dir.join("HEAD"), head_file.as_bytes(), mode)?;
+        Ok::<_, BackfillGitError>(())
+    })?;
 
     debug!(refs = refs.len(), "fetched and updated refs");
     Ok(default_branch_commit)
 }
 
+fn packed_refs(
+    repo: &gix::Repository,
+    refs: &[(ObjectId, FullName)],
+) -> Result<Vec<u8>, BackfillGitError> {
+    let mut out = b"# pack-refs with: peeled fully-peeled sorted \n".to_vec();
+    for (oid, name) in refs {
+        out.extend_from_slice(format!("{oid} {}\n", name.as_bstr()).as_bytes());
+        if repo.find_header(*oid)?.kind() != gix::object::Kind::Tag {
+            continue;
+        }
+        let mut object = repo.find_object(*oid)?;
+        while object.kind == gix::object::Kind::Tag {
+            let target = object.to_tag_ref_iter().target_id()?;
+            object = repo.find_object(target)?;
+        }
+        out.extend_from_slice(format!("^{}\n", object.id).as_bytes());
+    }
+    Ok(out)
+}
+
 struct StoredRefs<'a, 'cache> {
     repo: &'a gix::Repository,
+    live: &'a gix::Repository,
     wants: &'a [(ObjectId, FullName)],
     negotiator: Box<dyn gix_negotiate::Negotiator>,
     graph: gix_negotiate::Graph<'a, 'cache>,
@@ -323,7 +342,7 @@ impl gix_protocol::fetch::Negotiate for StoredRefs<'_, '_> {
 
         // TODO(boltless): walk parents back like
         // [`gix_protocol::fetch::negotiate::mark_recent_complete_commits`] does.
-        let store = &repo.refs;
+        let store = &self.live.refs;
         let packed = store.cached_packed_buffer()?;
         let mut tips = Vec::new();
         for local_ref in store.iter()?.all()? {
