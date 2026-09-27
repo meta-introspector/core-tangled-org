@@ -211,13 +211,21 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         options: &PushOptions,
     ) {
         sync_refs(&self.state, repo, repo_did, applied, Some(pusher), options);
-        firehose::publish_push(
-            &self.state.firehose,
-            repo_did,
-            pusher,
-            applied,
-            options,
-            self.state.now(),
-        );
+        match self.state.secrets.signer(&self.state.knot_did) {
+            Ok(signer) => firehose::publish_push(
+                &self.state.firehose,
+                repo_did,
+                pusher,
+                applied,
+                options,
+                &signer,
+                self.state.now(),
+            ),
+            Err(error) => tracing::error!(
+                repo = repo_did.as_str(),
+                %error,
+                "the signing key wouldn't load, so this push goes unannounced"
+            ),
+        }
     }
 }

@@ -54,7 +54,7 @@
         },
         "sig": {
           "type": "bytes",
-          "description": "Signature over ctx (seq, repo/pusher DID, edits, time, options) by the repo's atproto signing key."
+          "description": "Signature over the DAG-CBOR of this message with the seq and sig keys absent (repo/pusher DID, edits, time, options), by the repo's atproto signing key. seq is excluded so a relay can reassign it without invalidating the signature."
         }
       }
     },
