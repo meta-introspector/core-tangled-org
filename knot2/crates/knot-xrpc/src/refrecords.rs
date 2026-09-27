@@ -211,5 +211,13 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         options: &PushOptions,
     ) {
         sync_refs(&self.state, repo, repo_did, applied, Some(pusher), options);
+        firehose::publish_push(
+            &self.state.firehose,
+            repo_did,
+            pusher,
+            applied,
+            options,
+            self.state.now(),
+        );
     }
 }
