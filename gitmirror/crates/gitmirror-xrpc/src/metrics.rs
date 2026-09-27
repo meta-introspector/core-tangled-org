@@ -26,6 +26,10 @@ const BLOCKING_WAIT_BUCKETS: &[f64] = &[
     1.0,
 ];
 
+const SYNC_TASK_DURATION_BUCKETS: &[f64] = &[
+    0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0,
+];
+
 pub fn init_metrics() -> PrometheusHandle {
     let builder = PrometheusBuilder::new()
         .set_buckets_for_metric(
@@ -37,7 +41,12 @@ pub fn init_metrics() -> PrometheusHandle {
             Matcher::Full("gitmirror_blocking_queue_wait_seconds".to_owned()),
             BLOCKING_WAIT_BUCKETS,
         )
-        .expect("blocking wait buckets should not be empty");
+        .expect("blocking wait buckets should not be empty")
+        .set_buckets_for_metric(
+            Matcher::Full("gitmirror_sync_task_duration_seconds".to_owned()),
+            SYNC_TASK_DURATION_BUCKETS,
+        )
+        .expect("sync task duration buckets should not be empty");
     let handle = builder
         .install_recorder()
         .expect("failed to install Prometheus recorder");
@@ -72,6 +81,18 @@ fn describe_metrics() {
     metrics::describe_histogram!(
         "gitmirror_blocking_queue_wait_seconds",
         "Time a task spent waiting for a blocking-pool thread"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_sync_repos",
+        "Repos by sync state and whether they are due for a sync"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_sync_in_flight",
+        "Sync tasks currently running"
+    );
+    metrics::describe_histogram!(
+        "gitmirror_sync_task_duration_seconds",
+        "Sync task duration in seconds"
     );
 }
 

@@ -1,7 +1,7 @@
 //! sync git repository objects (packfile)
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
 
@@ -13,7 +13,8 @@ use jacquard_common::types::did::Did;
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info, Instrument as _};
+use metrics::{gauge, histogram};
+use tracing::{error, info, warn, Instrument as _};
 
 mod admission;
 mod task;
@@ -37,6 +38,11 @@ const MAX_BACKOFF_SECS: i64 = 60 * 60;
 /// How long a repo is parked when the knot was busy rather than broken. Short, because this is
 /// not a backoff: it only has to be long enough to get the row out of the scan window.
 const DEFER_HOLD_US: i64 = 5 * 1_000_000;
+
+/// Metric-only split between `backoff` and `error`; retries continue past it.
+const MAX_RETRY: i32 = 12;
+
+const STATE_METRICS_INTERVAL: Duration = Duration::from_secs(30);
 
 pub const DEFAULT_CONCURRENCY: usize = 8;
 pub const DEFAULT_PER_KNOT_CONCURRENCY: usize = 4;
@@ -102,6 +108,7 @@ struct InFlightGuard {
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
         let _ = self.set.remove_sync(&self.did);
+        gauge!("gitmirror_sync_in_flight").decrement(1);
     }
 }
 
@@ -149,6 +156,7 @@ impl BackfillWorker {
                     break;
                 }
 
+                gauge!("gitmirror_sync_in_flight").increment(1);
                 let guard = InFlightGuard {
                     did: row.did.clone(),
                     set: self.in_flight.clone(),
@@ -163,10 +171,15 @@ impl BackfillWorker {
                 let admission = self.admission.clone();
                 let drained = self.drained.clone();
 
-                let span = tracing::info_span!("backfill", did = %row.did);
+                let span = tracing::info_span!(
+                    "backfill",
+                    did = %row.did,
+                    knot = tracing::field::Empty
+                );
                 tokio::spawn(
                     async move {
                         let _guard = guard;
+                        let started = Instant::now();
                         let res = task::did_task(
                             &http,
                             &directory,
@@ -177,6 +190,22 @@ impl BackfillWorker {
                             permit,
                         )
                         .await;
+
+                        let duration = started.elapsed().as_secs_f64();
+                        let outcome = match &res {
+                            Ok(task::TaskDisposition::Finished) => "finished",
+                            Ok(task::TaskDisposition::Deferred) => "deferred",
+                            Err(_) => "failed",
+                        };
+                        histogram!("gitmirror_sync_task_duration_seconds", "outcome" => outcome)
+                            .record(duration);
+                        info!(
+                            outcome,
+                            duration_ms = duration * 1e3,
+                            retry_count = row.retry_count,
+                            error = res.as_ref().err().map(tracing::field::display),
+                            "sync finished"
+                        );
 
                         let write = match &res {
                             Ok(task::TaskDisposition::Finished) => {
@@ -227,5 +256,31 @@ impl BackfillWorker {
 
         info!("backfill worker stopped");
         Ok(())
+    }
+}
+
+/// Publishes `gitmirror_sync_repos` from the DB until cancelled.
+pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: CancellationToken) {
+    loop {
+        match db.repo_state_counts(now_us(&*clock), MAX_RETRY).await {
+            Ok(rows) => {
+                for state in ["pending", "active", "backoff", "error"] {
+                    for due in [true, false] {
+                        let count = rows
+                            .iter()
+                            .find(|(s, d, _)| s == state && *d == due)
+                            .map_or(0, |(_, _, c)| *c);
+                        gauge!("gitmirror_sync_repos", "state" => state, "due" => due.to_string())
+                            .set(count as f64);
+                    }
+                }
+            }
+            Err(e) => warn!(error = %e, "counting repo states failed"),
+        }
+
+        tokio::select! {
+            () = cancel.cancelled() => break,
+            () = clock.sleep(STATE_METRICS_INTERVAL) => {}
+        }
     }
 }

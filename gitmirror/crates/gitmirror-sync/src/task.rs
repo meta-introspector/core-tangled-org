@@ -74,6 +74,7 @@ pub async fn did_task(
 
     let knot = knot_host(directory, &repo.did, policy).await?;
     let knot = knot.url();
+    tracing::Span::current().record("knot", knot.as_str());
 
     let Some(_knot_permit) = admission.try_acquire(knot).await else {
         return Ok(TaskDisposition::Deferred);

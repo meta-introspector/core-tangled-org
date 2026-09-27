@@ -192,6 +192,30 @@ impl Db {
             .collect())
     }
 
+    /// Live repo counts by `(state, due)`, with `error` split into `backoff` / `error` at
+    /// `max_retry`.
+    pub async fn repo_state_counts(
+        &self,
+        now_us: i64,
+        max_retry: i32,
+    ) -> Result<Vec<(String, bool, i64)>, DbError> {
+        let rows = sqlx::query!(
+            r#"select case when state = 'error' and retry_count >= $2 then 'error'
+                           when state = 'error' then 'backoff'
+                           else state end as "state!",
+                      (state <> 'active' and (retry_after_us is null or retry_after_us <= $1)) as "due!",
+                      count(*) as "count!"
+               from repos
+               where deleted_at is null
+               group by 1, 2"#,
+            now_us,
+            max_retry,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.state, r.due, r.count)).collect())
+    }
+
     pub async fn mark_synced(&self, did: &Did, refs_cid: &str) -> Result<(), DbError> {
         let done = sqlx::query!(
             "update repos

@@ -20,6 +20,7 @@ gix-protocol = { workspace = true }
 gix-transport = { workspace = true, features = ["http-client-reqwest-rust-tls"] }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
+metrics = { workspace = true }
 reqwest = { workspace = true }
 scc = { workspace = true }
 thiserror = { workspace = true }

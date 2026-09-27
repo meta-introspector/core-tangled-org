@@ -10915,6 +10915,10 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;

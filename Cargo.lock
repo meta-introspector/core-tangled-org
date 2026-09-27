@@ -3049,6 +3049,7 @@ dependencies = [
  "gix-transport",
  "jacquard-common",
  "jacquard-identity",
+ "metrics",
  "reqwest 0.13.5",
  "scc",
  "sqlx",

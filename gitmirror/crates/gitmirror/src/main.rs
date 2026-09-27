@@ -231,7 +231,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         checkpoint_interval: Duration::from_secs(cfg.ingest.checkpoint_interval_secs),
     };
     let ingest_runtime = IngestRuntime {
-        db,
+        db: db.clone(),
         clock: clock.clone(),
         cancel: cancel.clone(),
     };
@@ -270,6 +270,11 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         tracing::info!("metrics endpoint disabled");
     } else {
         gitmirror_xrpc::metrics::init_metrics();
+        let (clock, cancel) = (clock.clone(), cancel.clone());
+        tasks.spawn(async move {
+            gitmirror_sync::report_repo_states(db, clock, cancel).await;
+            ("sync-metrics", Ok(()))
+        });
         tracing::info!(binds = %bind_display(&metrics_binds), "gitmirror metrics listening");
     }
 
