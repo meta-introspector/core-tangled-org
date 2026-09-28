@@ -7,9 +7,11 @@ COPY patches ./patches
 FROM manifests AS deps
 RUN corepack pnpm install --frozen-lockfile
 
-# adapter-node bundles devDependencies into build/, so the runtime only needs these
+# adapter-node bundles devDependencies into build/, so the runtime only needs these.
+# pnpm's own state files carry the install time, and nothing at runtime reads them
 FROM manifests AS prod-deps
-RUN corepack pnpm install --frozen-lockfile --prod
+RUN corepack pnpm install --frozen-lockfile --prod \
+    && rm node_modules/.modules.yaml node_modules/.pnpm-workspace-state-v1.json
 
 FROM node:24-slim AS build
 WORKDIR /app
