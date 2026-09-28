@@ -44,9 +44,14 @@ impl Count {
 
 #[path = "objects/mod.rs"]
 mod objects_impl;
-pub use objects_impl::{objects, objects_unthreaded};
+pub use objects_impl::{objects, objects_unthreaded, reachable::reachable};
 
 ///
 pub mod objects {
     pub use super::objects_impl::{Error, ObjectExpansion, Options, Outcome};
+}
+
+///
+pub mod reachable {
+    pub use super::objects_impl::reachable::{Error, Outcome};
 }

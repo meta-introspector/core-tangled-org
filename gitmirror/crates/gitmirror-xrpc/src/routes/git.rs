@@ -1000,31 +1000,14 @@ fn safe_knot_host(endpoint: &str, policy: KnotPolicy) -> Result<KnotHost, &'stat
     Ok(host)
 }
 
-/// The DID a knot serving this host is addressed by, built exactly as Go's `serviceauth.DidWeb`
-/// (xrpc/serviceauth/service_auth.go:22) builds it: the authority, with `:` percent-encoded. The
-/// `url` crate leaves out a default port, and so does the hostname the appview mints from.
 fn knot_service_did(knot: &KnotHost) -> String {
     let url = knot.url();
     match url.port() {
-        // `did:web` percent-encodes the port separator; everything after it is the method-specific
-        // id, where a bare `:` would read as a path segment.
         Some(port) => format!("did:web:{}%3A{port}", url.host_str().unwrap_or_default()),
         None => format!("did:web:{}", url.host_str().unwrap_or_default()),
     }
 }
 
-/// The packfile the knot is missing: every object reachable from `new_commit_id` that neither
-/// `hidden` nor anything `advertised` already accounts for — its ref tips and its `.have` lines,
-/// which name the tips of its alternates.
-///
-/// Only the ids this repository can actually load make it into the exclusion set: the walk reads
-/// each one to mark its ancestry uninteresting, so an advertised tip a lagging mirror does not yet
-/// have would otherwise fail the walk rather than merely widen the pack.
-///
-/// `None` when the knot already holds every object the update names, which a fast-forward within
-/// one repository is: there is then nothing to build a pack out of. A knot reads the body to its
-/// end and stages nothing (`knot-pack::receive::stage_pack_bytes` treats empty as no pack), so the
-/// body simply stops after the command block.
 fn build_pack(
     scratch: &gitmirror_git::scratch::TempRepository,
     advertised: &gix_receive_pack::ReceivePackAdvertisement,
@@ -1051,42 +1034,28 @@ fn build_pack(
     let mut objects = scratch.objects.clone().into_inner();
     objects.prevent_pack_unload();
 
-    // The walk loads every hidden id to mark its ancestry uninteresting, so one it cannot load
-    // fails the whole walk — and the knot advertises refs a mirror that is behind may not have yet.
-    // Peeling is what turns an advertised annotated tag into the commit the walk wants.
-    let hidden: Vec<_> = hidden
+    let haves = hidden
         .into_iter()
+        // TODO: chain synced ref tips in local mirror
         .chain(advertised.remote_refs.values().copied())
-        .chain(advertised.advertised_haves.iter().copied())
-        .filter_map(|id| Some(scratch.find_object(id).ok()?.peel_to_commit().ok()?.id))
-        .collect();
-    let commits: Vec<gix::ObjectId> = scratch
-        .rev_walk([new_commit_id])
-        .with_hidden(hidden)
-        .all()?
-        .map(|info| info.map(|info| info.id))
-        .collect::<Result<_, _>>()?;
-    if commits.is_empty() {
-        return Ok(None);
-    }
-
-    // ponytail: the exclusion is commit-level only, so an object the knot already has can still be
-    // sent when a commit's own diff reintroduces it — `gix-pack` keeps the set of objects it has
-    // seen private and offers no way to seed it with the remote's. The fix is hand-rolled counting
-    // straight into `Vec<Count>`.
-    let (counts, _) = output::count::objects(
+        .chain(advertised.advertised_haves.iter().copied());
+    let (counts, outcome) = output::count::reachable(
         objects.clone(),
-        Box::new(commits.into_iter().map(Ok)),
+        [new_commit_id],
+        haves,
         &Discard,
         &gix::interrupt::IS_INTERRUPTED,
-        output::count::objects::Options {
-            // TODO(boltless): get thread limit like knot does
-            thread_limit: Some(1),
-            chunk_size: CHUNK_SIZE,
-            input_object_expansion:
-                output::count::objects::ObjectExpansion::TreeAdditionsComparedToAncestor,
-        },
     )?;
+    info!(
+        commits = outcome.commits,
+        boundary = outcome.boundary,
+        objects = outcome.objects,
+        ignored_haves = outcome.ignored_haves,
+        "counted pack"
+    );
+    if counts.is_empty() {
+        return Ok(None);
+    }
 
     let num_entries = u32::try_from(counts.len())
         .map_err(|_| anyhow::anyhow!("{} objects do not fit into a pack", counts.len()))?;
@@ -1104,12 +1073,8 @@ fn build_pack(
         },
     );
 
-    // Entries have to reach the writer in the order they were counted, because an offset delta
-    // refers to its base by index into that very sequence.
     let mut in_order = InOrderIter::from(counted);
     let mut pack = Vec::new();
-    // The `PACK` header and the trailing checksum are the writer's own doing; driving it to
-    // exhaustion is what produces them.
     let mut writer = output::bytes::FromEntriesIter::new(
         in_order.by_ref(),
         &mut pack,
@@ -1772,6 +1737,33 @@ mod merge_commit_tests {
         )
         .expect("the walk runs");
         assert!(pack.is_none(), "no objects, so no pack");
+        drop(fixture.root);
+    }
+
+    #[test]
+    fn merging_what_the_knot_has_sends_only_the_merge() {
+        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let repo = scratch(&fixture);
+        let rebased = repo
+            .rebase(fixture.source, fixture.onto, committer())
+            .expect("a clean rebase");
+        let tree = repo.find_commit(rebased).unwrap().tree_id().unwrap();
+        let merge = repo
+            .new_commit("merge", tree, [fixture.onto, fixture.source])
+            .unwrap()
+            .id;
+
+        let pack = build_pack(
+            &repo,
+            &advertisement(fixture.onto),
+            merge,
+            vec![fixture.onto, fixture.source],
+        )
+        .unwrap()
+        .unwrap();
+        // The merge commit, its root tree and the merged `a.txt`; `source.txt` is in a parent.
+        let entries = u32::from_be_bytes(pack[8..12].try_into().unwrap());
+        assert_eq!(entries, 3);
         drop(fixture.root);
     }
 

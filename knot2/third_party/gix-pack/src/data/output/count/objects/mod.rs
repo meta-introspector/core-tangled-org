@@ -13,6 +13,8 @@ pub use types::{Error, ObjectExpansion, Options, Outcome};
 
 mod tree;
 
+pub(in crate::data::output::count) mod reachable;
+
 /// Generate [`Count`][output::Count]s from input `objects` with object expansion based on [`options`][Options]
 /// to learn which objects would constitute a pack. This step is required to know exactly how many objects would
 /// be in a pack while keeping data around to minimize database object access.
