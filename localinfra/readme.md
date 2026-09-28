@@ -101,6 +101,8 @@ docker compose --profile linux --profile observability up
 
 The endpoint values above are addresses on the Compose network. Leaving either endpoint empty disables that OTLP exporter; Prometheus metrics and JSON logs on stderr remain enabled.
 
+Set `BOBBIN_OTLP_ENDPOINT=http://otlp-gateway:4318` to send bobbin's logs and metrics through the gateway, which routes them to Loki and Prometheus.
+
 The profile exposes:
 
 - Grafana at <http://127.0.0.1:3001>, with the `Spindle Overview` dashboard and Prometheus, Tempo, and Loki datasources provisioned

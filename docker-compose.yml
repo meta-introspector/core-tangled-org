@@ -663,6 +663,7 @@ services:
       BOBBIN_LOG: info
       BOBBIN_KNOT_REQUIRE_HTTPS: "true"
       BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS: "1"
+      BOBBIN_OTLP_ENDPOINT: ${BOBBIN_OTLP_ENDPOINT:-}
     volumes:
       - .:/src:cached
       - bobbin-cargo:/cargo
@@ -924,6 +925,7 @@ services:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       - '--enable-feature=exemplar-storage'
+      - '--enable-feature=otlp-write-receiver'
     volumes:
       - prometheus-data:/prometheus
       - ./localinfra/observability/prometheus:/etc/prometheus:ro
@@ -958,6 +960,20 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+    networks: [tngl]
+
+  # routes otlp http to prometheus and loki without running a full collector
+  otlp-gateway:
+    image: docker.io/library/nginx:1.27-alpine
+    profiles: ["observability"]
+    restart: unless-stopped
+    volumes:
+      - ./localinfra/observability/otlp-gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      loki:
+        condition: service_started
+      prometheus:
+        condition: service_started
     networks: [tngl]
 
 
