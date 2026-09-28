@@ -38,3 +38,15 @@
 		{@render body()}
 	</Modal>
 </Story>
+
+<Story name="Drawer" asChild>
+	<Modal
+		open
+		drawer
+		title="Delete this branch?"
+		description="This cannot be undone."
+		footer={actions}
+	>
+		{@render body()}
+	</Modal>
+</Story>

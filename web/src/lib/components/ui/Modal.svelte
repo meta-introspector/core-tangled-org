@@ -8,12 +8,19 @@
 			titleIcon: "size-4 text-foreground-muted",
 			description: "text-foreground-muted",
 			header: "flex flex-col gap-xs",
-			footer: "flex gap-xs"
+			footer: "flex gap-xs",
+			handle: "-mx-md -mt-md flex cursor-grab touch-none justify-center py-xs active:cursor-grabbing",
+			grip: "h-1 w-10 rounded-full bg-border-strong"
 		},
 		variants: {
 			size: {
 				regular: { panel: "md:w-96" },
 				wide: { panel: "md:w-narrow" }
+			},
+			drawer: {
+				true: {
+					panel: "modal-drawer mx-0 mt-auto mb-0 w-full max-w-full rounded-b-none pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+				}
 			}
 		},
 		defaultVariants: {
@@ -27,7 +34,10 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
+	import { prefersReducedMotion } from "svelte/motion";
 	import { popoverExit } from "$lib/popoverExit";
+	import { mobile } from "$lib/mobile.svelte";
+	import { HOME, Motion } from "$lib/motion/value.svelte";
 
 	interface Props {
 		open?: boolean;
@@ -35,6 +45,7 @@
 		titleIcon?: Component<SvelteHTMLElements["svg"]>;
 		description?: string;
 		size?: ModalVariants["size"];
+		drawer?: boolean;
 		class?: string;
 		children?: Snippet;
 		footer?: Snippet;
@@ -45,13 +56,30 @@
 		title,
 		description,
 		size = "regular",
+		drawer,
 		class: className,
 		children,
 		footer,
 		titleIcon
 	}: Props = $props();
 
-	const classes = $derived(modal({ size }));
+	const sheet = $derived(drawer ?? mobile.current);
+	const classes = $derived(modal({ size, drawer: sheet }));
+
+	const DISMISS = 0.3;
+	const FLING = 0.5;
+
+	const offset = new Motion(0);
+
+	interface Drag {
+		id: number;
+		from: number;
+		y: number;
+		at: number;
+		speed: number;
+	}
+
+	let drag: Drag | null = null;
 
 	let panel = $state<HTMLDialogElement>();
 	const titleId = $props.id();
@@ -66,6 +94,7 @@
 	$effect(() => {
 		if (!panel) return;
 		if (open && !panel.open) {
+			offset.set(0);
 			panel.showModal();
 			panel.focus();
 		} else if (!open && panel.open) panel.close();
@@ -86,6 +115,49 @@
 			event.clientY <= box.bottom;
 		if (!inside) panel.close();
 	};
+
+	const settle = () => {
+		if (prefersReducedMotion.current) offset.set(0);
+		else offset.animate(0, HOME);
+	};
+
+	const onHandleDown = (event: PointerEvent) => {
+		if (event.pointerType === "mouse" && event.button !== 0) return;
+		if (event.currentTarget instanceof HTMLElement)
+			event.currentTarget.setPointerCapture(event.pointerId);
+		offset.stop();
+		drag = {
+			id: event.pointerId,
+			from: event.clientY - offset.current,
+			y: event.clientY,
+			at: event.timeStamp,
+			speed: 0
+		};
+	};
+
+	const onHandleMove = (event: PointerEvent) => {
+		if (!drag || drag.id !== event.pointerId) return;
+		const elapsed = event.timeStamp - drag.at;
+		if (elapsed > 0) drag.speed = (event.clientY - drag.y) / elapsed;
+		drag.y = event.clientY;
+		drag.at = event.timeStamp;
+		offset.set(Math.max(0, event.clientY - drag.from));
+	};
+
+	const onHandleUp = (event: PointerEvent) => {
+		if (!drag || drag.id !== event.pointerId) return;
+		const { speed } = drag;
+		drag = null;
+		if (panel && (offset.current > panel.offsetHeight * DISMISS || speed > FLING))
+			panel.close();
+		else settle();
+	};
+
+	const onHandleCancel = (event: PointerEvent) => {
+		if (!drag || drag.id !== event.pointerId) return;
+		drag = null;
+		settle();
+	};
 </script>
 
 <dialog
@@ -96,9 +168,23 @@
 	aria-labelledby={title ? titleId : undefined}
 	tabindex={-1}
 	class={classes.panel({ class: className })}
+	style:transform={offset.current ? `translateY(${offset.current}px)` : undefined}
 	{@attach toBody}
 	{@attach popoverExit()}
 >
+	{#if sheet}
+		<div
+			aria-hidden="true"
+			class={classes.handle()}
+			onpointerdown={onHandleDown}
+			onpointermove={onHandleMove}
+			onpointerup={onHandleUp}
+			onpointercancel={onHandleCancel}
+		>
+			<span class={classes.grip()}></span>
+		</div>
+	{/if}
+
 	{#if title || description}
 		<div class={classes.header()}>
 			{#if title}
@@ -118,12 +204,17 @@
 	{/if}
 </dialog>
 
+{#if sheet}
+	<div class="modal-veil" data-open={open} aria-hidden="true" {@attach toBody}></div>
+{/if}
+
 <style>
 	:global(html:has(.modal-panel:modal)) {
 		overflow: hidden;
 	}
 
-	.modal-panel {
+	.modal-panel,
+	.modal-veil {
 		--modal-spring: linear(
 			0,
 			0.043,
@@ -149,7 +240,9 @@
 		);
 		--modal-leave: cubic-bezier(0.4, 0, 1, 1);
 		--modal-enter: cubic-bezier(0.23, 1, 0.32, 1);
+	}
 
+	.modal-panel {
 		/* `display` belongs here and not to a `flex` utility: an author-level
 		   `display: flex` outranks the UA's `dialog:not([open])`, so a closed panel
 		   would keep an invisible click-eating box in the middle of the viewport */
@@ -206,11 +299,54 @@
 		}
 	}
 
+	.modal-panel.modal-drawer {
+		scale: 1;
+		translate: 0 100%;
+	}
+
+	.modal-panel.modal-drawer:modal {
+		translate: 0 0;
+	}
+
+	@starting-style {
+		.modal-panel.modal-drawer:modal {
+			scale: 1;
+			translate: 0 100%;
+		}
+	}
+
+	.modal-panel.modal-drawer::backdrop {
+		background-color: transparent;
+	}
+
+	.modal-veil {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		pointer-events: none;
+		background-color: rgb(0 0 0 / 0.4);
+		opacity: 0;
+		transition: opacity 150ms var(--modal-enter);
+	}
+
+	.modal-veil[data-open="true"] {
+		opacity: 1;
+		transition: opacity 200ms var(--modal-enter);
+	}
+
+	@starting-style {
+		.modal-veil[data-open="true"] {
+			opacity: 0;
+		}
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.modal-panel,
 		.modal-panel:modal,
 		.modal-panel::backdrop,
-		.modal-panel:modal::backdrop {
+		.modal-panel:modal::backdrop,
+		.modal-veil,
+		.modal-veil[data-open="true"] {
 			transition: none;
 		}
 	}
