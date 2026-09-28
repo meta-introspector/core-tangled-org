@@ -20,29 +20,7 @@
 
 use std::{borrow::Cow, ops::Deref, path::Path};
 
-/// The default in-memory backing store for index and multi-index files.
-#[allow(missing_docs)]
-pub struct MMap(Vec<u8>);
-
-impl MMap {
-    #[allow(missing_docs)]
-    pub fn map(file: &std::fs::File) -> std::io::Result<Self> {
-        use std::os::unix::fs::FileExt;
-        let len = usize::try_from(file.metadata()?.len())
-            .map_err(|_| std::io::Error::other("file too large to load into memory"))?;
-        let mut bytes = vec![0u8; len];
-        file.read_exact_at(&mut bytes, 0)?;
-        Ok(MMap(bytes))
-    }
-}
-
-impl Deref for MMap {
-    type Target = [u8];
-
-    fn deref(&self) -> &[u8] {
-        &self.0
-    }
-}
+pub use memmap2::Mmap as MMap;
 
 /// A byte-oriented backing store for pack data and indices.
 pub trait FileData: Deref<Target = [u8]> {}
@@ -81,8 +59,13 @@ pub mod verify;
 mod mmap {
     use std::path::Path;
 
-    pub fn read_only(path: &Path) -> std::io::Result<super::MMap> {
-        Ok(super::MMap(std::fs::read(path)?))
+    pub fn read_only(path: &Path) -> std::io::Result<memmap2::Mmap> {
+        let file = std::fs::File::open(path)?;
+        // SAFETY: we have to take the risk of somebody changing the file underneath. Git never writes into the same file.
+        #[expect(unsafe_code)]
+        unsafe {
+            memmap2::MmapOptions::new().map_copy_read_only(&file)
+        }
     }
 }
 

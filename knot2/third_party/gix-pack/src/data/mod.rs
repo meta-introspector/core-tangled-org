@@ -143,7 +143,11 @@ impl File {
     }
 
     pub(crate) fn materialized(&self) -> std::io::Result<crate::MMap> {
-        crate::MMap::map(&self.file)
+        // SAFETY: we have to take the risk of somebody changing the file underneath. Git never writes into the same file.
+        #[expect(unsafe_code)]
+        unsafe {
+            memmap2::MmapOptions::new().map_copy_read_only(&self.file)
+        }
     }
 
     /// Returns the pack data at the given slice if its range is contained in the pack data.

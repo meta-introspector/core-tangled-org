@@ -3215,6 +3215,7 @@ dependencies = [
  "gix-path",
  "gix-tempfile",
  "gix-traverse",
+ "memmap2",
  "parking_lot",
  "smallvec",
  "thiserror 2.0.18",
