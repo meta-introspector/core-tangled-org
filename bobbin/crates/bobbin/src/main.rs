@@ -277,13 +277,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
         .transpose()
         .context("mirror.url")?;
-    match mirror.as_ref() {
-        Some(m) => tracing::info!(
-            mirror = %m.host().url(),
-            "we will forward git reads to the mirror before any knot",
-        ),
-        None => tracing::info!("we will forward git reads to knots, since mirror.url is unset"),
-    }
     let mirror_v2 = cfg
         .mirror_v2
         .url

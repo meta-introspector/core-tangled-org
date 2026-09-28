@@ -30,9 +30,7 @@ use bobbin_edge_index::{
     ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex, StateKind,
     StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
 };
-use bobbin_knot_proxy::{
-    KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
-};
+use bobbin_knot_proxy::{KnotHost, KnotProxy, KnotProxyError, MirrorProxy, ProxyResponse};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
@@ -91,7 +89,6 @@ use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Cid};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic};
@@ -736,24 +733,6 @@ impl OnFailure<ServerErrorsFailureClass> for LatencyFreeTrace {
     }
 }
 
-const REPO_PROXIED_NSIDS: &[&str] = &[
-    "sh.tangled.repo.archive",
-    "sh.tangled.repo.blame",
-    "sh.tangled.repo.blob",
-    "sh.tangled.repo.branch",
-    "sh.tangled.repo.branches",
-    "sh.tangled.repo.compare",
-    "sh.tangled.repo.describeRepo",
-    "sh.tangled.repo.diff",
-    "sh.tangled.repo.getDefaultBranch",
-    "sh.tangled.repo.languages",
-    "sh.tangled.repo.listSecrets",
-    "sh.tangled.repo.log",
-    "sh.tangled.repo.tag",
-    "sh.tangled.repo.tags",
-    "sh.tangled.repo.tree",
-];
-
 const KNOT_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.owner",
     "sh.tangled.knot.version",
@@ -806,13 +785,11 @@ const RANGE_OR_CONDITIONAL_HEADERS: &[&HeaderName] =
     &[&RANGE, &IF_RANGE, &IF_NONE_MATCH, &IF_MODIFIED_SINCE];
 
 const KNOT_HOST_PARAM: &str = "knot";
-const REPO_PARAM: &str = "repo";
 
 type ProxyParams = Vec<(String, String)>;
 
 fn knot_proxied_routes() -> Router<AppState> {
-    let with_repo = register_proxied(Router::new(), REPO_PROXIED_NSIDS, proxy_repo_handler);
-    let with_knot = register_proxied(with_repo, KNOT_PROXIED_NSIDS, proxy_knot_handler);
+    let with_knot = register_proxied(Router::new(), KNOT_PROXIED_NSIDS, proxy_knot_handler);
     let with_mirror = register_proxied(with_knot, MIRROR_V2_PROXIED_NSIDS, proxy_mirror_v2_handler);
     register_mirror_v2_writes(with_mirror)
 }
@@ -4162,44 +4139,6 @@ fn validate_client_supplied_knot(state: &AppState, host: &KnotHost) -> Result<()
     }
 }
 
-struct RepoTarget {
-    host: KnotHost,
-    slug: RepoSlug,
-    repo_did: Option<Did<DefaultStr>>,
-}
-
-async fn resolve_knot_target(
-    state: &AppState,
-    repo_uri: AtUri<DefaultStr>,
-) -> Result<RepoTarget, XrpcError> {
-    let rkey: Option<Rkey<DefaultStr>> = repo_uri.rkey().map(|r| r.clone().into_static());
-    let (body, did) = resolve(state, ExpectedNsid::from_static(RepoRecord::NSID), repo_uri).await?;
-    let value: Repo<DefaultStr> = serde_json::from_slice(&body.value)
-        .map_err(|e| XrpcError::InvalidRecord(format!("decode repo record: {e}")))?;
-    let host = KnotHost::parse(value.knot.as_ref())
-        .map_err(|e| XrpcError::InvalidRecord(format!("knot field: {e}")))?;
-    let name = pick_human_slug(rkey.as_ref(), value.name.as_deref()).ok_or_else(|| {
-        XrpcError::InvalidRecord("at-uri missing rkey and record missing name".to_string())
-    })?;
-    let slug = RepoSlug::new(&did, &name)
-        .map_err(|e| XrpcError::InvalidRecord(format!("repo slug: {e}")))?;
-    Ok(RepoTarget {
-        host,
-        slug,
-        repo_did: value.repo_did,
-    })
-}
-
-fn pick_human_slug(rkey: Option<&Rkey<DefaultStr>>, name: Option<&str>) -> Option<String> {
-    match rkey {
-        Some(r) if jacquard_common::types::tid::Tid::new(r.as_ref()).is_ok() => {
-            Some(name.unwrap_or(r.as_ref()).to_owned())
-        }
-        Some(r) => Some(r.as_ref().to_owned()),
-        None => name.map(str::to_owned),
-    }
-}
-
 fn filter_request_headers(
     client: &HeaderMap,
     socket: SocketPeer,
@@ -4254,55 +4193,6 @@ async fn dispatch_knot(
     Ok(upstream_to_axum(upstream))
 }
 
-async fn dispatch_mirror(
-    state: &AppState,
-    nsid: &Nsid<DefaultStr>,
-    target: &RepoTarget,
-    query: &[(&str, &str)],
-    headers: &HeaderMap,
-) -> Option<Response> {
-    let mirror = state.mirror.as_ref()?;
-    let repo_did = target.repo_did.as_ref()?;
-    if RANGE_OR_CONDITIONAL_HEADERS
-        .iter()
-        .any(|name| headers.contains_key(*name))
-    {
-        return None;
-    }
-    let mirror_nsid = MirrorNsid::route(nsid.as_ref(), query)?;
-    let refused = match mirror
-        .forward(&mirror_nsid, repo_did, query, headers.clone())
-        .await
-    {
-        Ok(upstream) if !upstream.status().is_client_error() => {
-            return Some(upstream_to_axum(upstream));
-        }
-        Ok(upstream) => {
-            let status = upstream.status();
-            upstream.discard().await;
-            status.to_string()
-        }
-        Err(KnotProxyError::Upstream(status)) => status.to_string(),
-        Err(err @ KnotProxyError::CircuitOpen) => err.to_string(),
-        Err(err) => {
-            tracing::warn!(
-                nsid = mirror_nsid.as_str(),
-                repo = repo_did.as_ref(),
-                error = %err,
-                "mirror call failed, asking the knot",
-            );
-            return None;
-        }
-    };
-    tracing::debug!(
-        nsid = mirror_nsid.as_str(),
-        repo = repo_did.as_ref(),
-        refused,
-        "mirror couldn't serve this repo, asking the knot",
-    );
-    None
-}
-
 fn extract_param(
     params: ProxyParams,
     key: &str,
@@ -4317,29 +4207,6 @@ fn extract_param(
             matching.len(),
         ))),
     }
-}
-
-async fn proxy_repo_handler(
-    state: AppState,
-    headers: HeaderMap,
-    socket: SocketPeer,
-    params: ProxyParams,
-    nsid: Nsid<DefaultStr>,
-) -> Result<Response, XrpcError> {
-    let (repo_raw, rest) = extract_param(params, REPO_PARAM)?
-        .ok_or_else(|| XrpcError::InvalidParams("missing repo".into()))?;
-    let repo_uri = parse_uri(&repo_raw)?;
-    let target = resolve_knot_target(&state, repo_uri).await?;
-    let allowed = filter_request_headers(&headers, socket, &state.client_address);
-    let query: Vec<(&str, &str)> = rest.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    if let Some(response) = dispatch_mirror(&state, &nsid, &target, &query, &allowed).await {
-        return Ok(response);
-    }
-    let forward: Vec<(&str, &str)> = query
-        .into_iter()
-        .chain(std::iter::once((REPO_PARAM, target.slug.as_str())))
-        .collect();
-    dispatch_knot(&state, &nsid, &target.host, &forward, allowed).await
 }
 
 async fn proxy_knot_handler(

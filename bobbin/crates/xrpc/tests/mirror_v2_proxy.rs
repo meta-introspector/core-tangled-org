@@ -1,0 +1,144 @@
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{Body, to_bytes};
+use axum::extract::ConnectInfo;
+use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
+use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy};
+use bobbin_record_lru::{CacheCapacity, LruRecordStore};
+use bobbin_resolver::RepoIdResolver;
+use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
+use bobbin_slingshot_client::SlingshotClient;
+use bobbin_xrpc::{AppState, router};
+use http::{Request, StatusCode};
+use serde_json::json;
+use tower::ServiceExt;
+use url::Url;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const SOCKET: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4321);
+const REPO_DID: &str = "did:plc:periwinkle";
+const DELETE_BRANCH: &str = "org.tangled.temp.git.deleteBranch";
+const FROM_MIRROR: &str = r#"{"served_by":"mirror"}"#;
+
+fn ok_from_mirror() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(FROM_MIRROR, "application/json")
+}
+
+async fn paths(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.url.path().to_owned())
+        .collect()
+}
+
+struct Harness {
+    mirror: MockServer,
+    state: AppState,
+}
+
+impl Harness {
+    async fn new() -> Self {
+        let mirror = MockServer::start().await;
+        let clock = Arc::new(SystemClock::new());
+        let mirror_proxy = Arc::new(
+            MirrorProxy::new(
+                &Url::parse(&mirror.uri()).unwrap(),
+                clock.clone(),
+                RuntimeHasher::default(),
+            )
+            .unwrap(),
+        );
+        let state = AppState::new(
+            Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
+            SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:9/").unwrap()).unwrap(),
+            Arc::new(EdgeStore::new(RuntimeHasher::default())),
+            Arc::new(StateIndex::new(RuntimeHasher::default())),
+            Arc::new(StateIndex::new(RuntimeHasher::default())),
+            Arc::new(CoverageWatch::new()),
+            Arc::new(
+                KnotProxy::new(
+                    KnotProxyConfig {
+                        allow_private_hosts: true,
+                        require_https: false,
+                        ..KnotProxyConfig::default()
+                    },
+                    KnotHttpConfig {
+                        connect_timeout: Duration::from_millis(500),
+                        read_timeout: Duration::from_secs(2),
+                    },
+                    clock.clone(),
+                    RuntimeHasher::default(),
+                )
+                .unwrap(),
+            ),
+            Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock).unwrap())
+                as Arc<dyn SearchReader>,
+            Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+            Arc::new(bobbin_xrpc::default_directory()),
+        )
+        .with_mirror_v2(Some(mirror_proxy));
+
+        Self { mirror, state }
+    }
+}
+
+async fn post_delete_branch(h: &Harness, token: Option<&str>) -> (StatusCode, String) {
+    let builder = Request::builder()
+        .method("POST")
+        .uri(format!("/xrpc/{DELETE_BRANCH}"))
+        .header("content-type", "application/json")
+        .extension(ConnectInfo(SOCKET));
+    let builder = match token {
+        Some(value) => builder.header("authorization", value),
+        None => builder,
+    };
+    let body = json!({ "repo": REPO_DID, "branch": "scratch" }).to_string();
+    let resp = router(h.state.clone())
+        .oneshot(builder.body(Body::from(body)).unwrap())
+        .await
+        .expect("router infallible");
+    let status = resp.status();
+    let body = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn a_mirror_procedure_forwards_the_body_and_the_bearer() {
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path(format!("/xrpc/{DELETE_BRANCH}")))
+        .respond_with(ok_from_mirror())
+        .mount(&h.mirror)
+        .await;
+
+    let (status, body) = post_delete_branch(&h, Some("Bearer push-token")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, FROM_MIRROR);
+
+    let sent = h.mirror.received_requests().await.unwrap();
+    let sent = sent.last().expect("the mirror was asked");
+    assert_eq!(sent.method, wiremock::http::Method::POST);
+    assert_eq!(
+        sent.headers.get("authorization").unwrap(),
+        "Bearer push-token"
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&sent.body).unwrap(),
+        json!({ "repo": REPO_DID, "branch": "scratch" })
+    );
+}
+
+#[tokio::test]
+async fn a_mirror_procedure_without_a_bearer_never_reaches_the_mirror() {
+    let h = Harness::new().await;
+    let (status, _) = post_delete_branch(&h, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(paths(&h.mirror).await.is_empty());
+}

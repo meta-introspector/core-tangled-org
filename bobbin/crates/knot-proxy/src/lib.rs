@@ -25,7 +25,7 @@ mod mirror;
 pub use breaker::{Breaker, BreakerPermit, CircuitOpen, FailureThreshold, ThresholdError};
 pub use dns::PrivateAddressFilter;
 pub use host::{KnotHost, KnotHostError, PrivateHostReason, RepoSlug, RepoSlugError, classify_ip};
-pub use mirror::{MirrorNsid, MirrorProxy, MirrorProxyError};
+pub use mirror::{MirrorProxy, MirrorProxyError};
 
 const USER_AGENT: &str = concat!("bobbin/", env!("CARGO_PKG_VERSION"));
 const HTTPS_SCHEME: &str = "https";
