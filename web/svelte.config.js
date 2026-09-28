@@ -29,6 +29,9 @@ const config = {
 			$storybook: ".storybook",
 			"$storybook/*": ".storybook/*"
 		},
+		// defaults to the build's clock, which makes every build of the same source
+		// differ. the deploys pass the web tree's git hash, so it only changes with the app
+		version: { name: process.env.APP_VERSION || undefined },
 		paths: {
 			// GFE is evil and rewrites // to /
 			// so we do this to have /_app/ be at root always which means it doesnt break

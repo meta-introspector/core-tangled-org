@@ -19,6 +19,7 @@ COPY . .
 # vite.config.ts falls back to the prod oauth client when these are unset
 ARG VITE_OAUTH_CLIENT_ID
 ARG VITE_OAUTH_REDIRECT_URI
+ARG APP_VERSION
 RUN corepack pnpm run build
 
 FROM node:24-slim

@@ -86,6 +86,7 @@ steps:
         --file=web/Containerfile \
         --build-arg VITE_OAUTH_CLIENT_ID="$VITE_OAUTH_CLIENT_ID" \
         --build-arg VITE_OAUTH_REDIRECT_URI="$VITE_OAUTH_REDIRECT_URI" \
+        --build-arg APP_VERSION="$(git rev-parse HEAD:web)" \
         --tag="$REGISTRY/svfe-next:$tag" \
         --tag="$REGISTRY/svfe-next:dev" \
         --provenance=false \
