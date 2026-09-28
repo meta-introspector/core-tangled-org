@@ -9,6 +9,8 @@
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Reaction from "$lib/components/reaction/Reaction.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
+	import ReactorList from "$lib/components/reaction/ReactorList.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
 	import {
 		withViewerReaction,
 		withoutViewerReaction,
@@ -39,6 +41,7 @@
 
 	let groups = $derived(reactions);
 	const pending = new SvelteSet<ReactionKind>();
+	let viewing = $state(false);
 
 	const commit = (next: ReactionGroup[]) => {
 		groups = next;
@@ -72,7 +75,7 @@
 				commit(
 					groups
 						.map((g) =>
-							g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g
+							g.kind === group.kind ? withoutViewerReaction(g, viewer.did) : g
 						)
 						.filter((g) => g.count > 0)
 				);
@@ -93,7 +96,7 @@
 				}
 				commit(
 					groups.map((g) =>
-						g.kind === group.kind ? withViewerReaction(g, viewer.handle, rkey) : g
+						g.kind === group.kind ? withViewerReaction(g, viewer, rkey) : g
 					)
 				);
 			}
@@ -118,7 +121,7 @@
 	const onreacted = (kind: ReactionKind, rkey: string) => {
 		const viewer = auth.currentUser;
 		if (!viewer) return;
-		commit(upsertViewerReaction(groups, kind, viewer.handle, rkey));
+		commit(upsertViewerReaction(groups, kind, viewer, rkey));
 	};
 
 	const onunreacted = (kind: ReactionKind) => {
@@ -126,7 +129,7 @@
 		if (!viewer) return;
 		commit(
 			groups
-				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.handle) : g))
+				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
 				.filter((g) => g.count > 0)
 		);
 	};
@@ -141,10 +144,14 @@
 				{reaction}
 				ontoggle={canReact ? () => toggle(reaction) : undefined}
 				pending={pending.has(reaction.kind)}
+				onhold={() => (viewing = true)}
 			/>
 		{/each}
 		{#if canReact && showPicker}
 			<ReactionPicker {subjectUri} {reacted} {onreacted} {onunreacted} />
 		{/if}
 	</div>
+	<Modal bind:open={viewing} title="Reactions">
+		<ReactorList reactions={groups} />
+	</Modal>
 {/if}

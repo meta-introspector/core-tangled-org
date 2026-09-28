@@ -7,10 +7,15 @@ export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];
 
 const KIND_SET = new Set<string>(ORDERED_REACTION_KINDS);
 
+export interface Reactor {
+	did: string;
+	handle: string;
+}
+
 export interface ReactionGroup {
 	kind: ReactionKind;
 	count: number;
-	users: string[];
+	users: Reactor[];
 	isReacted: boolean;
 	viewerRkey?: string;
 }
@@ -34,7 +39,7 @@ export function buildReactions(
 			groups.set(kind as ReactionKind, group);
 		}
 		group.count++;
-		group.users.push(handleOf ? handleOf(did) : did);
+		group.users.push({ did, handle: handleOf ? handleOf(did) : did });
 		if (viewerDid && did === viewerDid) {
 			group.isReacted = true;
 			group.viewerRkey = rkeyFromUri(item.uri);
@@ -47,22 +52,22 @@ export function buildReactions(
 // optimistic addition for a reaction group
 export function withViewerReaction(
 	group: ReactionGroup,
-	viewerHandle: string,
+	viewer: Reactor,
 	rkey: string
 ): ReactionGroup {
 	return {
 		...group,
 		count: group.count + 1,
-		users: [...group.users, viewerHandle],
+		users: [...group.users, { did: viewer.did, handle: viewer.handle }],
 		isReacted: true,
 		viewerRkey: rkey
 	};
 }
 
 // optimistic removal for a reaction group
-export function withoutViewerReaction(group: ReactionGroup, viewerHandle: string): ReactionGroup {
+export function withoutViewerReaction(group: ReactionGroup, viewerDid: string): ReactionGroup {
 	// drop one occurrence of the viewer; count never dips below zero
-	const idx = group.users.indexOf(viewerHandle);
+	const idx = group.users.findIndex((user) => user.did === viewerDid);
 	const users = idx === -1 ? group.users : group.users.filter((_, i) => i !== idx);
 	return {
 		...group,
@@ -78,13 +83,22 @@ export function withoutViewerReaction(group: ReactionGroup, viewerHandle: string
 export function upsertViewerReaction(
 	groups: ReactionGroup[],
 	kind: ReactionKind,
-	viewerHandle: string,
+	viewer: Reactor,
 	rkey: string
 ): ReactionGroup[] {
 	const exists = groups.some((g) => g.kind === kind);
 	const next = exists
-		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewerHandle, rkey) : g))
-		: [...groups, { kind, count: 1, users: [viewerHandle], isReacted: true, viewerRkey: rkey }];
+		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewer, rkey) : g))
+		: [
+				...groups,
+				{
+					kind,
+					count: 1,
+					users: [{ did: viewer.did, handle: viewer.handle }],
+					isReacted: true,
+					viewerRkey: rkey
+				}
+			];
 	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map((k) =>
 		next.find((g) => g.kind === k)!
 	);

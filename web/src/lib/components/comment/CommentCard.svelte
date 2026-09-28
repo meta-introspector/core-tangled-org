@@ -69,10 +69,7 @@
 	const onReacted = (uri: string) => (kind: ReactionKind, rkey: string) => {
 		const viewer = currentUser;
 		if (!viewer) return;
-		setReactions(
-			uri,
-			upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey)
-		);
+		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer, rkey));
 	};
 
 	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
@@ -81,7 +78,7 @@
 		setReactions(
 			uri,
 			(reactionsByUri[uri] ?? [])
-				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.handle) : g))
+				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
 				.filter((g) => g.count > 0)
 		);
 	};

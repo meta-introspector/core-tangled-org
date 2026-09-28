@@ -7,15 +7,44 @@
 		reaction: ReactionGroup;
 		ontoggle?: () => void; // null for loggedout users
 		pending?: boolean;
+		onhold?: () => void;
 	}
 
-	let { reaction, ontoggle, pending = false }: Props = $props();
+	let { reaction, ontoggle, pending = false, onhold }: Props = $props();
+
+	const HOLD = 500;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let held = false;
+
+	const release = () => {
+		clearTimeout(timer);
+		timer = undefined;
+	};
+
+	const onpointerdown = (event: PointerEvent) => {
+		held = false;
+		if (!onhold || event.pointerType !== "touch") return;
+		release();
+		timer = setTimeout(() => {
+			timer = undefined;
+			held = true;
+			onhold();
+		}, HOLD);
+	};
+
+	const onclick = () => {
+		if (held) {
+			held = false;
+			return;
+		}
+		ontoggle?.();
+	};
 
 	const MAX_NAMES = 10;
 	const title = $derived.by(() => {
 		const shown = reaction.users.slice(0, MAX_NAMES);
 		const more = reaction.count - shown.length;
-		const names = shown.join(", ");
+		const names = shown.map((user) => user.handle).join(", ");
 		return more > 0 ? `${names}, and ${more} more` : names;
 	});
 </script>
@@ -25,7 +54,11 @@
 	{title}
 	disabled={pending}
 	aria-pressed={reaction.isReacted}
-	onclick={ontoggle}
+	{onclick}
+	{onpointerdown}
+	onpointerup={release}
+	onpointercancel={release}
+	onpointerleave={release}
 	class={reaction.isReacted
 		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover dark:bg-background-subtle dark:hover:bg-background-inset"
 		: undefined}
