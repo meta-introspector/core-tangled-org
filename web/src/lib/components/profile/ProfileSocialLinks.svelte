@@ -40,7 +40,7 @@
 
 <div
 	class={twMerge(
-		"flex max-w-full flex-wrap items-center gap-2xs typography-paragraph-small",
+		"flex max-w-full flex-wrap items-start gap-2xs typography-paragraph-small justify-end-safe",
 		className
 	)}
 >

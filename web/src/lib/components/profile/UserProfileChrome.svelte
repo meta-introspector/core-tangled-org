@@ -103,7 +103,7 @@
 			</h1>
 
 			<div
-				class="flex min-h-16 flex-col gap-md px-xl pt-xs sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-xl sm:px-md sm:py-sm"
+				class="flex min-h-16 flex-col gap-md px-xl pt-xs sm:ml-39 sm:flex-row sm:justify-between sm:gap-xl sm:px-md sm:py-sm"
 			>
 				{#if editing}
 					<div class="w-full">
@@ -120,7 +120,7 @@
 					{#if shown?.description}
 						<ProfileBio
 							text={shown.description}
-							class="min-w-0 typography-paragraph-regular sm:-mt-px"
+							class="min-w-0 typography-paragraph-regular sm:-mt-px sm:py-2xs"
 						/>
 					{/if}
 					{#if shown}
