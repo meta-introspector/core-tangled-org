@@ -39,6 +39,7 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt as _, util::SubscriberI
 
 mod config;
 mod mem;
+mod metrics;
 mod otlp;
 
 use config::{BobbinConfig, LogFormat};
@@ -95,7 +96,7 @@ async fn main() -> ExitCode {
         }
     };
 
-    let export = match init_tracing(&cfg, Arc::new(SystemClock::new())) {
+    let export = match init_telemetry(&cfg, Arc::new(SystemClock::new())) {
         Ok(export) => export,
         Err(e) => {
             eprintln!("failed to install tracing subscriber: {e}");
@@ -133,10 +134,10 @@ impl tracing_subscriber::fmt::time::FormatTime for ClockTimer {
     }
 }
 
-fn init_tracing(
+fn init_telemetry(
     cfg: &BobbinConfig,
     clock: Arc<dyn Clock>,
-) -> Result<Option<otlp::LogExport>, String> {
+) -> Result<Option<otlp::Export>, String> {
     let combined = format!("{},{}", LevelFilter::INFO, cfg.log.filter);
     let filter = EnvFilter::try_new(&combined)
         .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))?;
@@ -152,15 +153,18 @@ fn init_tracing(
             Some(tracing_subscriber::fmt::layer().json().with_timer(timer)),
         ),
     };
-    let export = otlp::LogExport::from_config(&cfg.otlp)?;
+    let export = otlp::Export::from_config(&cfg.otlp)?;
 
     tracing_subscriber::registry()
         .with(filter)
         .with(text)
         .with(json)
-        .with(export.as_ref().map(otlp::LogExport::layer))
+        .with(export.as_ref().map(otlp::Export::layer))
         .try_init()
         .map_err(|e| e.to_string())?;
+    if let Some(export) = &export {
+        export.install_meters();
+    }
     Ok(export)
 }
 
@@ -245,6 +249,16 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let stream_health = Arc::new(StreamHealth::new());
     let settlements = Arc::new(Settlements::new());
     let warming_buffer = Arc::new(WarmingBuffer::new(hasher.clone()));
+    metrics::observe(metrics::Observed {
+        resolver: resolver.clone(),
+        identity: identity.clone(),
+        records: records.clone(),
+        coverage: coverage.clone(),
+        warming: warming_buffer.clone(),
+        stream: stream_health.clone(),
+        limiter: limiter.clone(),
+        budget,
+    });
     let knot_registry = Arc::new(KnotRegistry::new());
     let knots = Arc::new(KnotProxy::new(
         KnotProxyConfig {
@@ -496,7 +510,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_settlements(settlements)
     .with_invites(invites)
     .with_stream_health(stream_health);
-    let app = router(state);
+    let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 
     let _debug_server = match (debug_bind, mem_probe) {
         (Some(addr), Some(probe)) => {

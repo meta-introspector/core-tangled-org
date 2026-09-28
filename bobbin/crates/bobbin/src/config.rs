@@ -382,7 +382,7 @@ pub struct LogConfig {
 
 #[derive(Debug, Config)]
 pub struct OtlpConfig {
-    /// base url of an otlp/http collector for logs.
+    /// base url of an otlp/http collector for logs and metrics.
     /// unset disables opentelemetry export.
     #[config(env = "BOBBIN_OTLP_ENDPOINT")]
     pub endpoint: Option<Url>,

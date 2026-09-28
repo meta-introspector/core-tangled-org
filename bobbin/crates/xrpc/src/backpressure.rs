@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bobbin_runtime::MemoryBudget;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -61,6 +61,7 @@ pub enum PressureVerdict {
 
 struct LimiterCore {
     in_flight: AtomicUsize,
+    rejected: AtomicU64,
     limit: AtomicUsize,
     floor: usize,
     ceiling: usize,
@@ -87,6 +88,7 @@ impl HeavyLimiter {
         Self {
             core: Arc::new(LimiterCore {
                 in_flight: AtomicUsize::new(0),
+                rejected: AtomicU64::new(0),
                 limit: AtomicUsize::new(ceiling),
                 floor: 1,
                 ceiling,
@@ -103,6 +105,7 @@ impl HeavyLimiter {
             })
         } else {
             self.core.in_flight.fetch_sub(1, Ordering::AcqRel);
+            self.core.rejected.fetch_add(1, Ordering::Relaxed);
             Err(XrpcError::overloaded())
         }
     }
@@ -119,6 +122,14 @@ impl HeavyLimiter {
 
     pub fn limit(&self) -> usize {
         self.core.limit.load(Ordering::Acquire)
+    }
+
+    pub fn in_flight(&self) -> usize {
+        self.core.in_flight.load(Ordering::Acquire)
+    }
+
+    pub fn rejected(&self) -> u64 {
+        self.core.rejected.load(Ordering::Relaxed)
     }
 }
 
@@ -196,6 +207,7 @@ mod tests {
         let limiter = HeavyLimiter::new(MaxInFlight(1));
         let held = limiter.try_enter().expect("first permit enters");
         assert!(matches!(limiter.try_enter(), Err(XrpcError::Overloaded)));
+        assert_eq!((limiter.in_flight(), limiter.rejected()), (1, 1));
         drop(held);
         assert!(limiter.try_enter().is_ok());
     }

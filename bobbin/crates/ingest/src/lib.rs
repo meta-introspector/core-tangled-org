@@ -43,11 +43,13 @@ use url::Url;
 
 mod analytics;
 mod frame;
+mod metrics;
 mod resolver;
 mod shadow;
 mod warming;
 use frame::HydrantStreamErrorFrame;
 pub use frame::{AccountFrame, FrameKind, HydrantFrame, IdentityFrame, RecordAction, RecordFrame};
+use metrics::{EdgeDrop, FrameDrop};
 pub use resolver::{RepoIdResolver, Resolution};
 pub use shadow::{WarmingShadowBuffer, WarmingShadowSnapshot};
 pub use warming::{ParkedUpsert, WarmingBuffer, WarmingBufferSnapshot};
@@ -66,7 +68,6 @@ const CONTROL_CHANNEL_DEPTH: usize = 16;
 const READER_HOLD_LIMIT: usize = 64;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const NORMAL_CLOSE: u16 = 1000;
-const METRICS_DUMP_INTERVAL: Duration = Duration::from_secs(10);
 const WARMING_FLUSH_PARALLELISM: usize = 64;
 pub const DEFAULT_INGEST_PARALLELISM: NonZeroUsize = match NonZeroUsize::new(16) {
     Some(n) => n,
@@ -159,6 +160,22 @@ pub enum DisconnectKind {
 }
 
 impl DisconnectKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Url => "url",
+            Self::UnknownScheme => "unknown_scheme",
+            Self::Network => "network",
+            Self::Decode => "decode",
+            Self::InvalidAtUri => "invalid_at_uri",
+            Self::Extract => "extract",
+            Self::ConnectTimeout => "connect_timeout",
+            Self::PongTimeout => "pong_timeout",
+            Self::SendTimeout => "send_timeout",
+            Self::ConsumerTooSlow => "consumer_too_slow",
+            Self::HydrantStream => "hydrant_stream",
+        }
+    }
+
     pub fn from_error(err: &IngestError) -> Self {
         match err {
             IngestError::Url(_) => Self::Url,
@@ -320,12 +337,8 @@ pub async fn run<S: SearchSink + 'static>(
     runtime: IngestRuntime<S>,
 ) -> Result<(), IngestError> {
     let frames = FrameCounter::default();
-    let metrics_dumper = spawn_metrics_dumper(&runtime);
     let warming_flusher = spawn_warming_flusher(&runtime);
     let result = run_inner(config, &runtime, &frames).await;
-    if let Err(join) = metrics_dumper.await {
-        warn!(?join, "metrics dumper task panicked");
-    }
     if let Some(handle) = warming_flusher
         && let Err(join) = handle.await
     {
@@ -375,13 +388,17 @@ async fn run_inner<S: SearchSink + 'static>(
                 "hydrant stream errored"
             ),
         }
-        if let (Some(sink), Some(err)) = (runtime.disconnects.as_ref(), error.as_ref()) {
-            sink.record(DisconnectSnapshot {
-                kind: DisconnectKind::from_error(err),
-                message: err.to_string(),
-                at_unix_micros: runtime.clock.now_unix_micros(),
-                last_cursor: runtime.coverage.snapshot().last_cursor(),
-            });
+        if let Some(err) = error.as_ref() {
+            let kind = DisconnectKind::from_error(err);
+            metrics::disconnected(kind);
+            if let Some(sink) = runtime.disconnects.as_ref() {
+                sink.record(DisconnectSnapshot {
+                    kind,
+                    message: err.to_string(),
+                    at_unix_micros: runtime.clock.now_unix_micros(),
+                    last_cursor: runtime.coverage.snapshot().last_cursor(),
+                });
+            }
         }
         runtime.stream_health.disconnected(
             runtime.clock.now_unix_micros(),
@@ -583,36 +600,6 @@ fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: Hy
         head = head.raw(),
         "the replay reached hydrant's stream head, promoting coverage to ready",
     );
-}
-
-fn spawn_metrics_dumper<S: SearchSink + 'static>(
-    runtime: &IngestRuntime<S>,
-) -> tokio::task::JoinHandle<()> {
-    let rt = runtime.clone();
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                biased;
-                _ = rt.cancel.cancelled() => break,
-                _ = rt.clock.sleep(METRICS_DUMP_INTERVAL) => {
-                    let s = rt.resolver.stats();
-                    info!(
-                        target: "bobbin_ingest::metrics",
-                        resolver_hits = s.hits,
-                        resolver_misses_mapped = s.misses_mapped,
-                        resolver_misses_no_repo_did = s.misses_no_repo_did,
-                        resolver_misses_unresolvable = s.misses_unresolvable,
-                        resolver_misses_transient = s.misses_transient,
-                        resolver_misses_no_client = s.misses_no_client,
-                        resolver_miss_latency_micros_avg = s.miss_latency_micros_avg().unwrap_or(0),
-                        resolver_miss_latency_micros_max = s.miss_latency_micros_max,
-                        resolver_total = s.total(),
-                        "resolver stats",
-                    );
-                }
-            }
-        }
-    })
 }
 
 fn next_connect_cursor(snapshot: Coverage, start: HydrantCursor) -> HydrantCursor {
@@ -1209,6 +1196,9 @@ async fn commit_stage<S: SearchSink + 'static>(
     }
     let settled = commit_pending(pending, &rt.pipeline_ctx()).await;
     let commit_end = rt.clock.now_instant();
+    if let Some(settled) = &settled {
+        metrics::settled(settled);
+    }
     if let Some((watch, settled)) = rt.settlements.as_deref().zip(settled) {
         watch.settle(settled);
     }
@@ -1267,6 +1257,7 @@ async fn prepare_record<S: SearchSink + 'static>(
 ) -> PendingOp {
     let Some(record) = record else {
         debug!("record-typed frame missing payload, skipping");
+        metrics::frame_dropped(FrameDrop::MissingPayload);
         return PendingOp::Noop;
     };
     if !record.collection.as_ref().starts_with(TANGLED_PREFIX)
@@ -1282,6 +1273,7 @@ async fn prepare_record<S: SearchSink + 'static>(
         Ok(s) => s,
         Err(e) => {
             warn!(?e, "invalid frame source, dropping record");
+            metrics::frame_dropped(FrameDrop::InvalidSource);
             return PendingOp::Noop;
         }
     };
@@ -1364,6 +1356,7 @@ async fn prepare_record<S: SearchSink + 'static>(
         },
         RecordAction::Other => {
             debug!(collection = %nsid, "ignoring unknown record action");
+            metrics::frame_dropped(FrameDrop::UnknownAction);
             PendingOp::Noop
         }
     }
@@ -1626,12 +1619,14 @@ async fn finalize_drained<S: SearchSink + 'static>(
         );
         log_unknown_state_variant(outcome, &source);
         index_search(ctx.search, ctx.resolver, &source, parsed).await;
+        let settled = Settlement {
+            source,
+            cid: settled_cid,
+            outcome: RecordOutcome::Indexed,
+        };
+        metrics::settled(&settled);
         if let Some(watch) = ctx.settlements {
-            watch.settle(Settlement {
-                source,
-                cid: settled_cid,
-                outcome: RecordOutcome::Indexed,
-            });
+            watch.settle(settled);
         }
     }
 }
@@ -1872,6 +1867,7 @@ async fn normalize_subjects(
                         source = edge.source.as_ref(),
                         "dropping edge: target repo has no repoDid, no canonical DID subject available",
                     );
+                    metrics::edge_dropped(EdgeDrop::NoRepoDid);
                     None
                 }
                 Resolution::Unresolvable => {
@@ -1883,6 +1879,7 @@ async fn normalize_subjects(
                         source = edge.source.as_ref(),
                         "dropping edge: repo unresolvable, rkey-form subject will not match bare-DID queries",
                     );
+                    metrics::edge_dropped(EdgeDrop::RepoUnresolvable);
                     None
                 }
             }

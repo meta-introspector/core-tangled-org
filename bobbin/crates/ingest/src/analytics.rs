@@ -19,6 +19,8 @@ use tracing::{debug, instrument, warn};
 use url::Url;
 use uuid::Uuid;
 
+use crate::metrics::{self, AnalyticsResult};
+
 const QUEUE_CAPACITY: usize = 4096;
 const BATCH_MAX: usize = 100;
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
@@ -82,6 +84,7 @@ impl Analytics {
         }) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(_)) => {
+                metrics::analytics_events(AnalyticsResult::QueueFull, 1);
                 let dropped = self.dropped.fetch_add(1, Ordering::Relaxed) + 1;
                 // log on powers of two so a stuck flusher does not flood the logs
                 if dropped.is_power_of_two() {
@@ -93,6 +96,7 @@ impl Analytics {
                 }
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
+                metrics::analytics_events(AnalyticsResult::FlusherGone, 1);
                 debug!(target: "bobbin_ingest::posthog", "flusher gone, event dropped");
             }
         }
@@ -457,12 +461,15 @@ async fn flush(client: &reqwest::Client, url: &Url, api_key: &str, batch: &mut V
         Ok(response) if response.status().is_success() => {
             // drain the body so hyper can reuse the connection
             let _ = response.bytes().await;
+            metrics::analytics_events(AnalyticsResult::Sent, count);
             debug!(target: "bobbin_ingest::posthog", count, "posthog batch accepted");
         }
         Ok(response) => {
+            metrics::analytics_events(AnalyticsResult::Rejected, count);
             warn!(target: "bobbin_ingest::posthog", count, status = %response.status(), "posthog rejected batch, dropping it");
         }
         Err(error) => {
+            metrics::analytics_events(AnalyticsResult::Unreachable, count);
             warn!(target: "bobbin_ingest::posthog", count, %error, "posthog unreachable, dropping batch");
         }
     }

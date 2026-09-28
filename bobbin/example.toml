@@ -221,7 +221,7 @@
 #filter = "info"
 
 [otlp]
-# base url of an otlp/http collector for logs.
+# base url of an otlp/http collector for logs and metrics.
 # unset disables opentelemetry export.
 #
 # Can also be specified via environment variable `BOBBIN_OTLP_ENDPOINT`.
