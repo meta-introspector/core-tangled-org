@@ -47,6 +47,7 @@ async fn main() {
         ws: TungsteniteWs::shared(
             WsTls::from_native_roots().expect("a system trust store for wss certificates"),
         ),
+        hydrant: None,
         cancel: cancel.clone(),
         disconnects: None,
         warming_shadow: None,

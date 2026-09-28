@@ -90,6 +90,11 @@ impl<'de> Deserialize<'de> for RepoStatus {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct StreamHead {
+    id: Option<u64>,
+}
+
 #[derive(Clone)]
 pub struct HydrantClient {
     http: Arc<dyn HttpTransport>,
@@ -119,13 +124,38 @@ impl HydrantClient {
     }
 
     // segment-wise so the colons in a did escape instead of parsing as a scheme
-    fn repo_url(&self, did: &Did<DefaultStr>) -> Result<Url, HydrantError> {
+    fn endpoint<'a>(
+        &self,
+        segments: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Url, HydrantError> {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|()| HydrantError::BadScheme(self.base.scheme().to_owned()))?
             .pop_if_empty()
-            .extend(["repos", did.as_str()]);
+            .extend(segments);
         Ok(url)
+    }
+
+    fn repo_url(&self, did: &Did<DefaultStr>) -> Result<Url, HydrantError> {
+        self.endpoint(["repos", did.as_str()])
+    }
+
+    /// the id of the newest event hydrant has stored, `None` while it stores none.
+    /// a `cursor=0` replay has delivered everything hydrant held at the time of
+    /// asking once it passes this id
+    pub async fn stream_head(&self) -> Result<Option<u64>, HydrantError> {
+        let resp = self
+            .http
+            .execute(HttpRequest {
+                url: self.endpoint(["stream", "head"])?,
+                headers: HeaderMap::new(),
+            })
+            .await?;
+        if resp.status != StatusCode::OK {
+            return Err(HydrantError::Upstream(resp.status));
+        }
+        let bytes = read_bounded(resp).await?;
+        Ok(serde_json::from_slice::<StreamHead>(&bytes)?.id)
     }
 
     /// `None` when hydrant does not track the repo or has no handle for it
@@ -454,6 +484,53 @@ mod tests {
         assert_eq!(
             url("wss://h/hydrant/"),
             "https://h/hydrant/repos/did:plc:dawn"
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_head_reads_the_newest_event_id() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/hydrant/stream/head"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 289455})),
+            )
+            .mount(&server)
+            .await;
+
+        let client = HydrantClient::new(
+            Url::parse(&format!("{}/hydrant/", server.uri())).unwrap(),
+            ReqwestHttp::shared(default_http_client().unwrap()),
+        )
+        .unwrap();
+        assert_eq!(client.stream_head().await.unwrap(), Some(289455));
+    }
+
+    #[tokio::test]
+    async fn an_empty_stream_has_no_head() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/stream/head"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": null})))
+            .mount(&server)
+            .await;
+
+        assert_eq!(client(&server).await.stream_head().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_hydrant_without_stream_head_is_an_upstream_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/stream/head"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let err = client(&server).await.stream_head().await.unwrap_err();
+        assert!(
+            matches!(err, HydrantError::Upstream(StatusCode::NOT_FOUND)),
+            "got {err:?}"
         );
     }
 }

@@ -831,6 +831,7 @@ dependencies = [
  "chrono",
  "criterion",
  "futures",
+ "http",
  "jacquard-common",
  "scc",
  "serde",

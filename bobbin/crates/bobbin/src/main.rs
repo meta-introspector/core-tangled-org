@@ -192,12 +192,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
     let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
     let actors = Arc::new(ActorIndex::new());
+    let hydrant = HydrantClient::new(
+        cfg.hydrant.url.clone(),
+        ReqwestHttp::shared(default_http_client()?),
+    )?;
     let identity = Arc::new(
         IdentityResolver::with_slingshot(slingshot.clone(), clock.clone(), hasher.clone())
-            .with_hydrant(HydrantClient::new(
-                cfg.hydrant.url.clone(),
-                ReqwestHttp::shared(default_http_client()?),
-            )?)
+            .with_hydrant(hydrant.clone())
             .with_sink(actors.clone()),
     );
     let mut resolver_opts = ResolverOptions::default();
@@ -375,6 +376,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         entropy,
         stream_health: stream_health.clone(),
         ws: ws.clone(),
+        hydrant: Some(hydrant),
         cancel: cancel.clone(),
         disconnects: None,
         warming_shadow: None,

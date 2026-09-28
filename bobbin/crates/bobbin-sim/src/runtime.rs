@@ -121,6 +121,7 @@ impl Sim {
             entropy: entropy.clone(),
             stream_health: Arc::new(StreamHealth::new()),
             ws: mem_ws,
+            hydrant: None,
             cancel: cancel.clone(),
             disconnects: Some(disconnects.clone()),
             warming_shadow: Some(warming_shadow.clone()),

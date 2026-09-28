@@ -12,7 +12,7 @@ use bobbin_edge_index::{
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{
-    IdentityResolver, NormalizeRepoRefs, RepoClaim, decode_canon_or_upgrade_bytes,
+    HydrantClient, IdentityResolver, NormalizeRepoRefs, RepoClaim, decode_canon_or_upgrade_bytes,
     synthesize_created_at,
 };
 use bobbin_runtime::{
@@ -57,6 +57,7 @@ const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 const PONG_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const READY_SKEW: Duration = Duration::from_secs(60);
 const FRAME_CHANNEL_DEPTH: usize = 256;
 const CONTROL_CHANNEL_DEPTH: usize = 16;
@@ -233,6 +234,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub entropy: Arc<dyn Entropy>,
     pub stream_health: Arc<StreamHealth>,
     pub ws: Arc<dyn WsTransport>,
+    pub hydrant: Option<HydrantClient>,
     pub cancel: CancellationToken,
     pub disconnects: Option<Arc<DisconnectSink>>,
     pub warming_shadow: Option<Arc<WarmingShadowBuffer>>,
@@ -257,6 +259,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             entropy: self.entropy.clone(),
             stream_health: self.stream_health.clone(),
             ws: self.ws.clone(),
+            hydrant: self.hydrant.clone(),
             cancel: self.cancel.clone(),
             disconnects: self.disconnects.clone(),
             warming_shadow: self.warming_shadow.clone(),
@@ -329,13 +332,18 @@ async fn run_inner<S: SearchSink + 'static>(
     frames: &FrameCounter,
 ) -> Result<(), IngestError> {
     let mut backoff = RECONNECT_INITIAL_DELAY;
+    let mut replay_head = None;
     loop {
         let cursor = next_connect_cursor(runtime.coverage.snapshot(), config.start_cursor);
         let opened = runtime.clock.now_instant();
         runtime
             .stream_health
             .connecting(runtime.clock.now_unix_micros());
-        let SessionEnd { outcome, error } = run_session(&config, cursor, runtime, frames).await;
+        if replay_head.is_none() && !runtime.coverage.snapshot().is_ready() {
+            replay_head = fetch_replay_head(runtime).await;
+        }
+        let SessionEnd { outcome, error } =
+            run_session(&config, cursor, replay_head, runtime, frames).await;
         let open_for = runtime.clock.now_instant().duration_since(opened);
         if runtime.cancel.is_cancelled() {
             info!(
@@ -516,6 +524,59 @@ fn promote_if_caught_up<S: SearchSink + 'static>(
     );
 }
 
+/// the newest event hydrant holds before we subscribe, so a warming replay can
+/// promote the moment it gets there. `None` leaves promotion to the idle check
+async fn fetch_replay_head<S: SearchSink + 'static>(
+    runtime: &IngestRuntime<S>,
+) -> Option<HydrantCursor> {
+    let client = runtime.hydrant.as_ref()?;
+    let head = tokio::select! {
+        biased;
+        _ = runtime.cancel.cancelled() => return None,
+        res = client.stream_head() => res,
+        _ = runtime.clock.sleep(HEAD_TIMEOUT) => {
+            warn!(timeout = ?HEAD_TIMEOUT, "hydrant didn't report its stream head, coverage waits for an idle stream");
+            return None;
+        }
+    };
+    match head {
+        Ok(Some(id)) => {
+            info!(
+                target: "bobbin_ingest::coverage",
+                head = id,
+                "coverage promotes once the replay reaches hydrant's stream head",
+            );
+            Some(HydrantCursor::new(id))
+        }
+        Ok(None) => {
+            debug!(target: "bobbin_ingest::coverage", "hydrant holds no events yet, coverage waits for an idle stream");
+            None
+        }
+        Err(err) => {
+            warn!(
+                ?err,
+                "couldn't read hydrant's stream head, coverage waits for an idle stream"
+            );
+            None
+        }
+    }
+}
+
+fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: HydrantCursor) {
+    let snap = runtime.coverage.snapshot();
+    if snap.is_ready() || snap.last_cursor() < head {
+        return;
+    }
+    runtime.coverage.update(|c| c.force_ready());
+    info!(
+        target: "bobbin_ingest::coverage",
+        events_processed = snap.events_processed(),
+        last_cursor = snap.last_cursor().raw(),
+        head = head.raw(),
+        "the replay reached hydrant's stream head, promoting coverage to ready",
+    );
+}
+
 fn spawn_metrics_dumper<S: SearchSink + 'static>(
     runtime: &IngestRuntime<S>,
 ) -> tokio::task::JoinHandle<()> {
@@ -563,6 +624,7 @@ fn jittered(base: Duration, entropy: &dyn Entropy) -> Duration {
 async fn run_session<S: SearchSink + 'static>(
     config: &IngestConfig,
     cursor: HydrantCursor,
+    replay_head: Option<HydrantCursor>,
     runtime: &IngestRuntime<S>,
     frames: &FrameCounter,
 ) -> SessionEnd {
@@ -619,7 +681,9 @@ async fn run_session<S: SearchSink + 'static>(
             .then(move |staged| claim_stage(staged, claim_rt.clone()))
             .map(move |staged| resolve_stage(staged, resolve_rt.clone()))
             .buffered(parallelism)
-            .for_each(move |staged| commit_stage(staged, commit_rt.clone(), parallelism));
+            .for_each(move |staged| {
+                commit_stage(staged, commit_rt.clone(), parallelism, replay_head)
+            });
 
         tokio::select! {
             biased;
@@ -1087,6 +1151,7 @@ async fn commit_stage<S: SearchSink + 'static>(
     staged: Resolved,
     rt: IngestRuntime<S>,
     parallelism: usize,
+    replay_head: Option<HydrantCursor>,
 ) {
     let nsid = pending_nsid(&staged.pending.op).cloned();
     let edge_count = pending_edge_count(&staged.pending.op);
@@ -1104,6 +1169,9 @@ async fn commit_stage<S: SearchSink + 'static>(
     let commit_end = rt.clock.now_instant();
     if let Some((watch, settled)) = rt.settlements.as_deref().zip(settled) {
         watch.settle(settled);
+    }
+    if let Some(head) = replay_head {
+        promote_at_head(&rt, head);
     }
     tracing::trace!(
         target: "bobbin_ingest::stage",
@@ -3189,6 +3257,7 @@ mod tests {
             entropy: Arc::new(OsEntropy),
             stream_health: Arc::new(StreamHealth::new()),
             ws: ScriptedWs::undialed(),
+            hydrant: None,
             cancel,
             disconnects: None,
             warming_shadow: None,
@@ -3292,6 +3361,7 @@ mod tests {
             run_session(
                 &cfg,
                 HydrantCursor::new(0),
+                None,
                 &runtime,
                 &FrameCounter::default(),
             )
@@ -3340,6 +3410,148 @@ mod tests {
         );
         busy.cancel.cancel();
         busy.session.await.expect("session panicked");
+    }
+
+    struct HeadResponder {
+        status: http::StatusCode,
+        head: serde_json::Value,
+        paths: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl bobbin_runtime::MemHttpResponder for HeadResponder {
+        fn respond(
+            &self,
+            request: &bobbin_runtime::HttpRequest,
+        ) -> bobbin_runtime::MemHttpResponse {
+            self.paths
+                .lock()
+                .unwrap()
+                .push(request.url.path().to_owned());
+            let body = if self.status == http::StatusCode::OK {
+                bobbin_runtime::MemHttpBody::ok_json(json!({ "id": self.head }).to_string().into())
+            } else {
+                bobbin_runtime::MemHttpBody::status_only(self.status)
+            };
+            bobbin_runtime::MemHttpResponse {
+                latency: Duration::ZERO,
+                result: Ok(body),
+            }
+        }
+    }
+
+    struct HeadReplay {
+        coverage: Arc<CoverageWatch>,
+        responder: Arc<HeadResponder>,
+        cancel: CancellationToken,
+        task: tokio::task::JoinHandle<Result<(), IngestError>>,
+    }
+
+    /// a cold ingest against a hydrant that answers `/stream/head` with `head`
+    /// (or `status`) and replays frames `1..=frames` before going quiet
+    fn head_replay(status: http::StatusCode, head: serde_json::Value, frames: u64) -> HeadReplay {
+        let (ws, ws_rx) = tokio::sync::mpsc::channel(16);
+        (1..=frames).for_each(|id| ws.try_send(other_frame(id)).expect("room for the replay"));
+        let cancel = CancellationToken::new();
+        let mut runtime = fresh_runtime(cancel.clone());
+        runtime.ws = ScriptedWs::dialing(WsConn {
+            sink: Box::new(PongingSink {
+                ws,
+                backlog: Backlog::Drained,
+            }),
+            stream: Box::new(ChannelWsStream { rx: ws_rx }),
+        });
+        let responder = Arc::new(HeadResponder {
+            status,
+            head,
+            paths: std::sync::Mutex::new(Vec::new()),
+        });
+        let http =
+            bobbin_runtime::MemHttpTransport::shared(responder.clone(), runtime.clock.clone());
+        runtime.hydrant = Some(
+            HydrantClient::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"), http)
+                .expect("hydrant client"),
+        );
+        let coverage = runtime.coverage.clone();
+        let cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"));
+        let task = tokio::spawn(async move { run(cfg, runtime).await });
+        HeadReplay {
+            coverage,
+            responder,
+            cancel,
+            task,
+        }
+    }
+
+    async fn stop(replay: HeadReplay) {
+        replay.cancel.cancel();
+        let outcome = replay.task.await.expect("ingest panicked");
+        assert!(matches!(outcome, Ok(())), "got {outcome:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_replay_reaching_the_hydrant_head_promotes_without_waiting_for_idle() {
+        let replay = head_replay(http::StatusCode::OK, json!(3), 3);
+        let started = tokio::time::Instant::now();
+        let mut coverage = replay.coverage.subscribe();
+        coverage
+            .wait_for(|c| c.is_ready())
+            .await
+            .expect("coverage watch outlives the ingest");
+        assert!(
+            started.elapsed() < PING_INTERVAL,
+            "promotion came from the head, not the idle keepalive check, took {:?}",
+            started.elapsed(),
+        );
+        assert_eq!(
+            replay.coverage.snapshot().last_cursor(),
+            HydrantCursor::new(3)
+        );
+        assert_eq!(
+            *replay.responder.paths.lock().unwrap(),
+            vec!["/stream/head"]
+        );
+        stop(replay).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_replay_short_of_the_hydrant_head_stays_warming() {
+        let replay = head_replay(http::StatusCode::OK, json!(4), 3);
+        assert!(
+            tokio::time::timeout(
+                PING_INTERVAL * 4,
+                replay.coverage.subscribe().wait_for(|c| c.is_ready())
+            )
+            .await
+            .is_err(),
+            "frame 4 never arrived, so the replay hasn't delivered what hydrant held",
+        );
+        assert_eq!(replay.coverage.snapshot().events_processed(), 3);
+        stop(replay).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hydrant_without_a_head_leaves_promotion_to_the_idle_check() {
+        for (status, head) in [
+            (http::StatusCode::NOT_FOUND, json!(null)),
+            (http::StatusCode::OK, json!(null)),
+        ] {
+            let replay = head_replay(status, head, 3);
+            assert!(
+                tokio::time::timeout(
+                    PING_INTERVAL * 4,
+                    replay.coverage.subscribe().wait_for(|c| c.is_ready())
+                )
+                .await
+                .is_err(),
+                "no head and fewer than the idle minimum of events must stay warming ({status})",
+            );
+            assert_eq!(
+                replay.coverage.snapshot().events_processed(),
+                3,
+                "a missing head must not keep the stream from replaying ({status})",
+            );
+            stop(replay).await;
+        }
     }
 
     #[tokio::test]
@@ -4229,6 +4441,7 @@ mod tests {
             run_session(
                 &cfg,
                 HydrantCursor::new(0),
+                None,
                 &runtime,
                 &FrameCounter::default(),
             ),
@@ -4357,6 +4570,7 @@ mod tests {
             entropy: Arc::new(OsEntropy),
             stream_health: Arc::new(StreamHealth::new()),
             ws: ScriptedWs::undialed(),
+            hydrant: None,
             cancel: CancellationToken::new(),
             disconnects: None,
             warming_shadow: None,
@@ -4377,7 +4591,7 @@ mod tests {
                 .then(move |frame| prep_stage(frame, prep_rt.clone()))
                 .map(move |staged| resolve_stage(staged, resolve_rt.clone()))
                 .buffered(parallelism)
-                .for_each(move |staged| commit_stage(staged, commit_rt.clone(), parallelism))
+                .for_each(move |staged| commit_stage(staged, commit_rt.clone(), parallelism, None))
                 .await;
         });
 
@@ -4439,7 +4653,7 @@ mod tests {
         let staged = prep_stage(frame, rt.clone()).await;
         let staged = claim_stage(staged, rt.clone()).await;
         let staged = resolve_stage(staged, rt.clone()).await;
-        commit_stage(staged, rt.clone(), 1).await;
+        commit_stage(staged, rt.clone(), 1, None).await;
     }
 
     fn published(watch: &Arc<Settlements>, uri: &str) -> Option<RecordOutcome> {

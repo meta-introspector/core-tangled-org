@@ -103,6 +103,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         ws: MemWsTransport::shared(Arc::new(Hydrant {
             frames: vec![star_frame()],
         })),
+        hydrant: None,
         cancel: cancel.clone(),
         disconnects: None,
         warming_shadow: None,
