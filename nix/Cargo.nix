@@ -12969,6 +12969,10 @@ rec {
             optional = true;
           }
           {
+            name = "memmap2";
+            packageId = "memmap2";
+          }
+          {
             name = "parking_lot";
             packageId = "parking_lot";
             optional = true;
