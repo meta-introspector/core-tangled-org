@@ -15,7 +15,7 @@ COPY --from=source /hydrant ./
 RUN rm -f .cargo/config.toml
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --bin hydrant --features jetstream && \
+    cargo build --release --bin hydrant --features jetstream,tangled-event && \
     strip target/release/hydrant && \
     cp target/release/hydrant /usr/local/bin/hydrant
 
