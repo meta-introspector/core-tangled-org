@@ -106,7 +106,7 @@ The profile exposes:
 - Grafana at <http://127.0.0.1:3001>, with the `Spindle Overview` dashboard and Prometheus, Tempo, and Loki datasources provisioned
 - Prometheus at <http://127.0.0.1:9090>; use `/targets` to verify the internal `spindle:9091/metrics` scrape
 - Tempo at <http://127.0.0.1:3200>
-- Loki at <http://127.0.0.1:3100>
+- Loki at <http://127.0.0.1:3101>
 
 For mill mode, include both Compose files:
 
