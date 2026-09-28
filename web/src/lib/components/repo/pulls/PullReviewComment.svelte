@@ -9,6 +9,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
+	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 	import { renderMarkup } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
@@ -101,6 +102,7 @@
 				<article
 					class="markup mt-2xs {active ? '' : 'text-foreground-muted'}"
 					use:enhanceCodeblocks={comment.bodyHtml}
+					use:codeblockToolbars={comment.bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html comment.bodyHtml}

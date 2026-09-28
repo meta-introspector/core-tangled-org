@@ -8,6 +8,7 @@ export interface MarkupContext {
 	host?: string;
 	camo?: boolean;
 	sourceLines?: boolean;
+	collapseCode?: boolean;
 }
 
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;

@@ -124,6 +124,7 @@
 	} from "$lib/components/ui/markdownScroll";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
+	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 
 	interface Tool {
 		label: string;
@@ -449,6 +450,7 @@
 						class="markup px-2.5 py-xs"
 						data-preview-ready
 						use:enhanceCodeblocks={html}
+						use:codeblockToolbars={html}
 						{@attach alignPreview}
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->

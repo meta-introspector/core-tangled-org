@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
+	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 
 	interface Props {
 		// raw markdown source, used as a fallback when rendering was skipped
@@ -12,8 +13,10 @@
 </script>
 
 {#if bodyHtml}
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-	<article class="markup" use:enhanceCodeblocks={bodyHtml}>{@html bodyHtml}</article>
+	<article class="markup" use:enhanceCodeblocks={bodyHtml} use:codeblockToolbars={bodyHtml}>
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+		{@html bodyHtml}
+	</article>
 {:else if body}
 	<article class="whitespace-pre-wrap text-foreground-default">{body}</article>
 {/if}

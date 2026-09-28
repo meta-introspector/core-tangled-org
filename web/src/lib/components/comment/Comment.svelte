@@ -39,6 +39,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
+	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
 	interface Props {
@@ -97,7 +98,11 @@
 			{#if editor}
 				<div class={classes.editor()}>{@render editor()}</div>
 			{:else if bodyHtml}
-				<article class={classes.markup()} use:enhanceCodeblocks={bodyHtml}>
+				<article
+					class={classes.markup()}
+					use:enhanceCodeblocks={bodyHtml}
+					use:codeblockToolbars={bodyHtml}
+				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html bodyHtml}
 				</article>

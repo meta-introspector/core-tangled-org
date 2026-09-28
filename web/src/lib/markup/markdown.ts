@@ -4,6 +4,7 @@ import { tasklist } from "@mdit/plugin-tasklist";
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import { full as emoji } from "markdown-it-emoji";
+import { collapseCodeblocks } from "$lib/markup/collapse";
 import { highlightCodeblocks } from "$lib/markup/highlight";
 import { sanitizeMarkup } from "$lib/markup/sanitize";
 import type { MarkupContext } from "$lib/markup/paths";
@@ -137,5 +138,6 @@ const rendererFor = (host: string, lines: boolean): MarkdownIt => {
 export const renderMarkdown = async (source: string, ctx: MarkupContext): Promise<string> => {
 	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source);
 	// sanitize before highlighting so the allowlist doesn't have to allow spans
-	return highlightCodeblocks(sanitizeMarkup(raw, ctx));
+	const clean = sanitizeMarkup(raw, ctx);
+	return highlightCodeblocks(ctx.collapseCode ? collapseCodeblocks(clean) : clean);
 };

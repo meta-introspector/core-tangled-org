@@ -24,6 +24,7 @@ const keyOf = (filename: string, contents: string, ctx: MarkupContext): string =
 				ctx.ref,
 				ctx.dir ?? "",
 				String(!!ctx.sourceLines),
+				String(!!ctx.collapseCode),
 				filename
 			].join("\n")
 		),
@@ -63,5 +64,7 @@ export const renderDocument = async (
 
 // like renderDocument, but for content that is always markdown (issue and
 // comment bodies) rather than a repo file with an extension to sniff
-export const renderMarkup = (contents: string, ctx: MarkupContext): Promise<string | null> =>
-	render(keyOf("", contents, ctx), contents, ctx);
+export const renderMarkup = (contents: string, ctx: MarkupContext): Promise<string | null> => {
+	const body = { ...ctx, collapseCode: true };
+	return render(keyOf("", contents, body), contents, body);
+};

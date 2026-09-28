@@ -121,6 +121,26 @@
 		@apply bg-transparent p-none font-mono text-[0.875em] leading-[calc(20/13)];
 	}
 
+	.markup :where([data-codeblock]) {
+		@apply my-sm flex max-h-150 flex-col overflow-hidden rounded border border-border-default;
+	}
+
+	.markup :where([data-codeblock][data-expanded]) {
+		@apply max-h-[none];
+	}
+
+	.markup :where([data-codeblock]) > pre {
+		@apply m-none min-h-0 flex-1 overflow-hidden rounded-none border-none;
+	}
+
+	.markup :where([data-codeblock][data-expanded]) > pre {
+		@apply overflow-auto;
+	}
+
+	.markup :where([data-codeblock-toolbar]) {
+		@apply box-content min-h-8 shrink-0 border-b border-border-default bg-background-default p-xs;
+	}
+
 	.markup kbd {
 		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs font-mono text-[0.875em];
 	}
