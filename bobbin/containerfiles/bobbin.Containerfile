@@ -66,9 +66,10 @@ RUN if [ "${BOBBIN_PROFILE}" = "release" ]; then strip target/${BOBBIN_PROFILE}/
 
 FROM debian:trixie-slim
 ARG BOBBIN_PROFILE=release
+# apt's and dpkg's logs carry the install time
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log
 COPY --from=builder /src/target/${BOBBIN_PROFILE}/bobbin /usr/local/bin/bobbin
 ENV BOBBIN_BIND=0.0.0.0:8090
 EXPOSE 8090
