@@ -12,9 +12,11 @@
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 	import VouchButton from "$lib/components/profile/VouchButton.svelte";
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Avatar, { avatar } from "$lib/components/ui/Avatar.svelte";
+	import { avatarUrl } from "$lib/avatar.ts";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import { lightbox } from "$lib/lightbox.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -52,13 +54,25 @@
 			<div
 				class="h-22.25 border-b border-border-default bg-linear-to-b from-background-default to-background-subtle dark:bg-background-default dark:bg-none"
 			></div>
-			<Avatar
-				did={identity.did}
-				handle={identity.handle}
-				size="full"
-				class="absolute top-6 left-1/2 size-32 -translate-x-1/2 bg-background-default sm:left-6 sm:translate-x-0"
-			/>
-
+			<button
+				type="button"
+				class="absolute top-6 left-1/2 size-32 -translate-x-1/2 cursor-zoom-in rounded-full bg-background-default sm:left-6 sm:translate-x-0"
+				aria-label="View {identity.handle}'s avatar"
+				onclick={(event) =>
+					lightbox.show(
+						[
+							{
+								src: avatarUrl(identity.did),
+								alt: `${identity.handle}'s avatar`,
+								origin: event.currentTarget,
+								class: "aspect-square object-cover rounded-full!"
+							}
+						],
+						0
+					)}
+			>
+				<Avatar did={identity.did} handle={identity.handle} size="full" />
+			</button>
 			<div
 				class="absolute inset-x-4 top-40 flex items-center justify-between gap-xs sm:top-9.25 sm:left-auto sm:justify-end"
 			>

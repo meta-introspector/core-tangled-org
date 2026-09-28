@@ -460,7 +460,7 @@
 	<dialog
 		bind:this={panel}
 		closedby="none"
-		class="lightbox-panel fixed inset-0 z-50 size-full max-h-none max-w-none border-0 bg-transparent p-0 text-foreground-default outline-none"
+		class="lightbox-panel fixed inset-0 z-50 size-full max-h-[none] max-w-[none] border-0 bg-transparent p-0 text-foreground-default outline-none"
 		aria-label={caption}
 		data-closing={closing ? "" : undefined}
 		onkeydown={onKeyDown}
@@ -494,7 +494,7 @@
 					width={current.width}
 					height={current.height}
 					draggable="false"
-					class={classes.image()}
+					class="{classes.image()} {current.class}"
 					style="translate: {x.current}px {y.current}px; scale: {scale.current}; border-radius: {flightRadius.current}px"
 				/>
 			</div>
