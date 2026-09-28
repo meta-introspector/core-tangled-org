@@ -6,6 +6,7 @@ use deadpool_redis::redis;
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
 use gix::revision::walk::Sorting;
+use metrics::{counter, gauge, histogram};
 use tracing::warn;
 
 // TODO(boltless): change to something else like "/". currently empty to be v1-compatible
@@ -135,6 +136,7 @@ fn subtree_of(
 fn ensure_entries(
     repo: &gix::Repository,
     memo: &mut HashMap<ObjectId, HashMap<String, ObjectId>>,
+    memo_entries: &mut usize,
     subtree: ObjectId,
 ) {
     if memo.contains_key(&subtree) {
@@ -149,7 +151,38 @@ fn ensure_entries(
             );
         }
     }
+    *memo_entries += entries.len();
     memo.insert(subtree, entries);
+}
+
+struct WalkGuard {
+    outcome: &'static str,
+    commits: usize,
+    memo_trees: usize,
+    memo_entries: usize,
+}
+
+impl WalkGuard {
+    fn new() -> Self {
+        gauge!("gitmirror_last_commit_walks_running").increment(1);
+        Self {
+            outcome: "error",
+            commits: 0,
+            memo_trees: 0,
+            memo_entries: 0,
+        }
+    }
+}
+
+impl Drop for WalkGuard {
+    fn drop(&mut self) {
+        gauge!("gitmirror_last_commit_walks_running").decrement(1);
+        counter!("gitmirror_last_commit_walks_total", "outcome" => self.outcome).increment(1);
+        histogram!("gitmirror_last_commit_commits_walked", "outcome" => self.outcome)
+            .record(self.commits as f64);
+        histogram!("gitmirror_last_commit_memo_trees").record(self.memo_trees as f64);
+        histogram!("gitmirror_last_commit_memo_entries").record(self.memo_entries as f64);
+    }
 }
 
 pub(crate) fn walk(
@@ -164,6 +197,7 @@ pub(crate) fn walk(
         return out;
     }
     let mut pending: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let mut stats = WalkGuard::new();
 
     let walk = repo
         .rev_walk([head])
@@ -182,10 +216,15 @@ pub(crate) fn walk(
     let empty = HashMap::new();
 
     for info in walk {
-        if pending.is_empty() || Instant::now() >= deadline {
+        if pending.is_empty() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            stats.outcome = "deadline";
             break;
         }
         let Ok(info) = info else { break };
+        stats.commits += 1;
         let Some(root) = commit_tree(repo, info.id) else {
             continue;
         };
@@ -208,10 +247,10 @@ pub(crate) fn walk(
         }
 
         if let Some(subtree) = current {
-            ensure_entries(repo, &mut entries, subtree);
+            ensure_entries(repo, &mut entries, &mut stats.memo_entries, subtree);
         }
         if let Some(subtree) = parent {
-            ensure_entries(repo, &mut entries, subtree);
+            ensure_entries(repo, &mut entries, &mut stats.memo_entries, subtree);
         }
         let current = current.and_then(|s| entries.get(&s)).unwrap_or(&empty);
         let parent = parent.and_then(|s| entries.get(&s)).unwrap_or(&empty);
@@ -227,5 +266,9 @@ pub(crate) fn walk(
         }
     }
 
+    if pending.is_empty() {
+        stats.outcome = "resolved";
+    }
+    stats.memo_trees = entries.len();
     out
 }

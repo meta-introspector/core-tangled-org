@@ -26,6 +26,8 @@ const BLOCKING_WAIT_BUCKETS: &[f64] = &[
     1.0,
 ];
 
+const COUNT_BUCKETS: &[f64] = &[1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7];
+
 const SYNC_TASK_DURATION_BUCKETS: &[f64] = &[
     0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0,
 ];
@@ -46,7 +48,12 @@ pub fn init_metrics() -> PrometheusHandle {
             Matcher::Full("gitmirror_sync_task_duration_seconds".to_owned()),
             SYNC_TASK_DURATION_BUCKETS,
         )
-        .expect("sync task duration buckets should not be empty");
+        .expect("sync task duration buckets should not be empty")
+        .set_buckets_for_metric(
+            Matcher::Prefix("gitmirror_last_commit_".to_owned()),
+            COUNT_BUCKETS,
+        )
+        .expect("count buckets should not be empty");
     let handle = builder
         .install_recorder()
         .expect("failed to install Prometheus recorder");
@@ -91,6 +98,95 @@ fn describe_metrics() {
         "gitmirror_sync_task_duration_seconds",
         "Sync task duration in seconds"
     );
+    metrics::describe_gauge!(
+        "gitmirror_process_memory_bytes",
+        "Resident memory of this process by kind"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_cgroup_memory_bytes",
+        "Memory usage of this process's cgroup by kind"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_cgroup_memory_max_bytes",
+        "Memory limit of this process's cgroup"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_last_commit_walks_running",
+        "Last-commit walks currently running"
+    );
+    metrics::describe_counter!(
+        "gitmirror_last_commit_walks_total",
+        "Finished last-commit walks by outcome"
+    );
+    metrics::describe_histogram!(
+        "gitmirror_last_commit_commits_walked",
+        "Commits visited per last-commit walk"
+    );
+}
+
+fn field(text: &str, key: &str) -> Option<f64> {
+    text.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next()? == key).then(|| words.next()?.parse().ok())?
+    })
+}
+
+fn record_memory() {
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+        for (key, kind) in [
+            ("RssAnon:", "anon"),
+            ("RssFile:", "file"),
+            ("RssShmem:", "shmem"),
+        ] {
+            if let Some(kb) = field(&status, key) {
+                gauge!("gitmirror_process_memory_bytes", "kind" => kind).set(kb * 1024.0);
+            }
+        }
+    }
+
+    let Some(dir) = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|cgroup| {
+            let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
+            Some(format!("/sys/fs/cgroup{}", path.trim_end_matches('/')))
+        })
+    else {
+        return;
+    };
+    let read = |file: &str| std::fs::read_to_string(format!("{dir}/{file}")).ok();
+
+    if let Some(current) = read("memory.current").and_then(|v| v.trim().parse::<f64>().ok()) {
+        gauge!("gitmirror_cgroup_memory_bytes", "kind" => "current").set(current);
+    }
+    if let Some(max) = read("memory.max").and_then(|v| v.trim().parse::<f64>().ok()) {
+        gauge!("gitmirror_cgroup_memory_max_bytes").set(max);
+    }
+    if let Some(stat) = read("memory.stat") {
+        for kind in [
+            "anon",
+            "file",
+            "file_mapped",
+            "active_file",
+            "inactive_file",
+        ] {
+            if let Some(value) = field(&stat, kind) {
+                gauge!("gitmirror_cgroup_memory_bytes", "kind" => kind).set(value);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field;
+
+    #[test]
+    fn field_matches_whole_key() {
+        let stat = "anon_thp 7\nanon 4096\nfile 8\n";
+        assert_eq!(field(stat, "anon"), Some(4096.0));
+        assert_eq!(field("RssAnon:\t  123 kB\n", "RssAnon:"), Some(123.0));
+        assert_eq!(field(stat, "shmem"), None);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -146,6 +242,7 @@ pub fn router() -> Router {
 pub async fn metrics_handler() -> impl IntoResponse {
     match PROMETHEUS_HANDLE.get() {
         Some(handle) => {
+            record_memory();
             handle.run_upkeep();
             (
                 StatusCode::OK,
