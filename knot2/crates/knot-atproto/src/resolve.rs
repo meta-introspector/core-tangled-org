@@ -238,18 +238,6 @@ pub(crate) fn identity_from_document(
     })
 }
 
-pub(crate) fn web_document_url_for(did: &RepoDid) -> Result<Url, ResolveError> {
-    let rest =
-        did.as_str()
-            .strip_prefix("did:web:")
-            .ok_or_else(|| ResolveError::UnsupportedMethod {
-                value: did.as_str().to_string(),
-            })?;
-    web_document_url(rest).ok_or_else(|| ResolveError::Unresolvable {
-        value: did.as_str().to_string(),
-    })
-}
-
 pub(crate) fn document_publishes_account_shape(
     did: &RepoDid,
     body: &[u8],

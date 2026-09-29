@@ -91,11 +91,6 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     )
     .await?;
     let ReserveInput { repo_did } = decode(&body)?;
-    if !repo_did.as_str().starts_with("did:web:") {
-        return Err(XrpcError::invalid_request(
-            "only did:web repo identity needs a reserved key. Omit repoDid on create to mint a did:plc.",
-        ));
-    }
     if repo_did.as_str() == state.knot_did.as_str() {
         return Err(XrpcError::invalid_request(
             "repoDid mustn't be knot's own identity",
@@ -535,7 +530,7 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
     provided: Option<RepoDid>,
 ) -> Result<(RepoDid, Provisioned), XrpcError> {
     match provided {
-        Some(did) if did.as_str().starts_with("did:web:") => {
+        Some(did) => {
             match state.index.owner_of(&did) {
                 Resolved::Ready(Some(_)) => {
                     return Err(XrpcError::conflict(
@@ -551,26 +546,23 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
             }
             if !state.reservations.holder_is(&did, actor, state.now()) {
                 return Err(XrpcError::invalid_request(
-                    "reserve this did:web for your own account via sh.tangled.repo.reserveKey before creating it",
+                    "reserve this repoDid for your own account via sh.tangled.repo.reserveKey before creating it",
                 ));
             }
             let knot_public = state.secrets.public_key(&state.knot_did)?;
             state
                 .atproto
-                .verify_did_web_account_document(&did, &knot_public, &state.knot_service_url)
+                .verify_account_document(&did, &knot_public, &state.knot_service_url)
                 .await
                 .map_err(|error| match error {
                     knot_atproto::AtprotoError::Resolve(_) => XrpcError::invalid_request(
-                        "did:web document must publish #atproto verification method naming \
+                        "repoDid document must publish #atproto verification method naming \
                             this knot's key and #atproto_pds service pointing at it",
                     ),
                     other => other.into(),
                 })?;
             Ok((did, Provisioned::Reserved))
         }
-        Some(_) => Err(XrpcError::invalid_request(
-            "repoDid must be did:web hosted on your own domain. Omit it to mint a did:plc.",
-        )),
         None => {
             let knot_signer = state.secrets.signer(&state.knot_did)?;
             let owner =

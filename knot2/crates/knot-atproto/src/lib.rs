@@ -840,13 +840,13 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         pointer::receipt_from_response(&response.body)
     }
 
-    pub async fn verify_did_web_account_document(
+    pub async fn verify_account_document(
         &self,
         did: &RepoDid,
         expected: &PublicKeyBytes,
         expected_pds: &knot_types::KnotServiceUrl,
     ) -> Result<(), AtprotoError> {
-        let url = resolve::web_document_url_for(did)?;
+        let url = self.document_url(&AccountDid::from(did.clone()))?;
         resolve::guard_fetch_url(&url)?;
         let response = self
             .http
@@ -2438,7 +2438,7 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         atproto
-            .verify_did_web_account_document(
+            .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(sec1(&signing)),
                 &expected_pds,
@@ -2458,7 +2458,7 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
-            .verify_did_web_account_document(
+            .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(sec1(&signer(3))),
                 &expected_pds,
@@ -2483,7 +2483,7 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
-            .verify_did_web_account_document(
+            .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(sec1(&signing)),
                 &stray_pds,
@@ -2498,7 +2498,7 @@ mod tests {
         let http = FakeHttp::new(|_| Ok(status(StatusCode::NOT_FOUND, Bytes::new())));
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
-            .verify_did_web_account_document(
+            .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(vec![1, 2, 3]),
                 &expected_pds,
