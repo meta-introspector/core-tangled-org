@@ -27,7 +27,7 @@ resolve_handle() {
 require_handle() {
   rq_did=$(resolve_handle "$1")
   [ -n "$rq_did" ] || fail "resolveHandle $1: the pds doesn't know that handle." \
-    '  init-accounts.sh creates the seed accounts, so it either never ran or failed.'
+    '  init-data.sh creates the seed accounts, so it either never ran or failed.'
   printf '%s\n' "$rq_did"
 }
 
@@ -49,9 +49,8 @@ service_token() {
     | jq -er '.token'
 }
 
-# put_record at://DID/COLLECTION/RKEY RECORD_JSON
-# → the record's cid on stdout, for use in a strongRef (comment subject, replyTo).
-#   callers that don't need it can ignore stdout.
+# put_record at://DID/COLLECTION/RKEY CID
+# → puts /fixtures/records/DID/COLLECTION/RKEY/CID.json, fails unless the pds returns CID.
 put_record() {
   case "$1" in
     at://did:*/*/?*) ;;
@@ -63,7 +62,7 @@ put_record() {
   pr_rest=${pr_rest#*/}
   pr_collection=${pr_rest%%/*}
   pr_rkey=${pr_rest#*/}
-  pr_record="$2"
+  pr_record=$(cat "/fixtures/records/$pr_did/$pr_collection/$pr_rkey/$2.json")
 
   # one login per record — the dev PDS runs with rate limits disabled
   pr_jwt=$(login "$pr_did")
@@ -82,5 +81,18 @@ put_record() {
     "${PDS_URL}/xrpc/com.atproto.repo.putRecord")
 
   printf '[record] %s\n' "$1" >&2
-  printf '%s\n' "$pr_resp" | jq -er '.cid' # -e: fail loudly if the cid is absent
+  pr_cid=$(printf '%s\n' "$pr_resp" | jq -er '.cid') # -e: fail loudly if the cid is absent
+  [ "$pr_cid" = "$2" ] || fail "put_record $1: cid is $pr_cid, expected $2"
+}
+
+# upload_blob DID CID MIME_TYPE
+# → uploads /fixtures/blobs/DID/CID, fails unless the pds returns CID.
+upload_blob() {
+  ub_cid=$(curl -fsS --data-binary "@/fixtures/blobs/$1/$2" \
+    -H "Content-Type: $3" \
+    -H "Authorization: Bearer $(login "$1")" \
+    "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
+    | jq -er '.blob.ref."$link"')
+  [ "$ub_cid" = "$2" ] || fail "upload_blob $1/$2: cid is $ub_cid, expected $2"
+  printf '[blob] %s/%s\n' "$1" "$2" >&2
 }

@@ -1,0 +1,21 @@
+{
+  "title": "Add profile activity feed",
+  "body": "Fixture for a PR whose merge-base went stale because the *target* branch moved,\nnot the source:\n\n1. `sv-fe` branches off `master`\n2. `dwn/profile-activity` branches off `sv-fe` — merge-base recorded as `a30e171f`\n3. `sv-fe` is rebased wholesale onto a newer `master`\n4. `a30e171f` is no longer an ancestor of `sv-fe`, so the recorded base is stale\n\nThis is why the diff says 62 files changed while merge-check says 1155 conflicted files",
+  "createdAt": "2025-09-22T10:44:35Z",
+  "source": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "dwn/profile-activity"
+  },
+  "target": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "sv-fe"
+  },
+  "rounds": [],
+  "versions": [
+    {
+      "head": "7a486c07f881800c5dd5eec98dfb5fb10d96bddc",
+      "base": "a30e171f6297ac08777ce78bfea3fc9de27be8be",
+      "createdAt": "2025-09-22T10:44:35Z"
+    }
+  ]
+}

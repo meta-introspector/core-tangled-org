@@ -1,296 +1,120 @@
 #!/bin/sh
+# dev bootstrap:
+# - create accounts (alice, bob, charlie, david)
+# - write verified committer email fixtures for Deliberi
+# - create system label definitions under SYSTEM_DID
+# - load records to users PDS
 set -eu
-
-: "${KNOT_URL:?KNOT_URL must be set}"
-: "${KNOT_HOSTNAME:?KNOT_HOSTNAME must be set}"
-: "${PDS_HOSTNAME:?PDS_HOSTNAME must be set}"
-KNOT_DID=did:web:$KNOT_HOSTNAME
-
-SHARED_DIR="${SHARED_DIR:-/shared}"
 
 . /scripts/lib.sh
 
-[ -f "${SHARED_DIR}/owner-did" ] || fail "no owner-did in $SHARED_DIR." \
-  '  init-accounts.sh writes it into the init-state volume, so it either never ran or failed.'
-OWNER_DID=$(cat "${SHARED_DIR}/owner-did")
-OWNER_JWT=$(login "$OWNER_DID")
+ALICE_DID=did:plc:igzuueb63dytyy3tpaweofuu
+BOB_DID=did:plc:xbserj4jfuhzkbl3mszkvvrb
+CHARLIE_DID=did:plc:pgkgoz6rpvmgynswviohltpx
+DAVID_DID=did:plc:ryxq2u2b6sadhhjflpwiefg4
 
-BOB_DID=$(require_handle "bob.${PDS_HOSTNAME}")
-BOB_JWT=$(login "$BOB_DID")
+USERS="alice bob charlie david"
+OWNER_USER="${OWNER_USER:-alice}"
+SYSTEM_USER="${SYSTEM_USER:-alice}"
+SHARED_DIR="${SHARED_DIR:-/shared}"
+VERIFIED_EMAILS_FILE="${SHARED_DIR}/verified-emails.jsonl"
+VERIFIED_EMAILS_TMP="${VERIFIED_EMAILS_FILE}.tmp"
+TRANQUIL_PASSWORD="${TRANQUIL_PASSWORD:-Tangled-Dev9}"
 
-CHARLIE_DID=$(require_handle "charlie.${PDS_HOSTNAME}")
-DAVID_DID=$(require_handle "david.${PDS_HOSTNAME}")
+mkdir -p "$SHARED_DIR"
+: > "$VERIFIED_EMAILS_TMP"
+ACCOUNTS_FILE="${SHARED_DIR}/accounts.tsv"
+{
+  seed account alice "$ALICE_DID"
+  seed account bob "$BOB_DID"
+  seed account charlie "$CHARLIE_DID"
+  seed account david "$DAVID_DID"
+} > "$ACCOUNTS_FILE"
+cat "$ACCOUNTS_FILE" >&2
 
-CORE_SOURCE=https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia
+OWNER_DID=""
+SYSTEM_DID=""
+while IFS="$(printf '\t')" read -r u did; do
+  [ -n "$u" ] || continue
+  jq -cn \
+    --arg did "$did" \
+    --arg email "${u}@${PDS_HOSTNAME}" \
+    '{did: $did, email: $email}' >> "$VERIFIED_EMAILS_TMP"
+  if [ "$u" = "$OWNER_USER" ]; then
+    OWNER_DID="$did"
+  fi
+  if [ "$u" = "$SYSTEM_USER" ]; then
+    SYSTEM_DID="$did"
+  fi
+done < "$ACCOUNTS_FILE"
 
-# every record this script seeds, and who authors it
-REPO_CORE=at://$OWNER_DID/sh.tangled.repo/core
-REPO_EMPTY=at://$BOB_DID/sh.tangled.repo/empty-repo
-REPO_CORE_FORK=at://$BOB_DID/sh.tangled.repo/core-fork
+[ -n "$OWNER_DID" ] || { printf 'OWNER_USER %s not in USERS list\n' "$OWNER_USER" >&2; exit 1; }
+[ -n "$SYSTEM_DID" ] || { printf 'SYSTEM_USER %s not in USERS list\n' "$SYSTEM_USER" >&2; exit 1; }
 
-ISSUE_1=at://$OWNER_DID/sh.tangled.repo.issue/3lzg6f3aia222
-ISSUE_2=at://$OWNER_DID/sh.tangled.repo.issue/3lzg6guhjy222
-ISSUE_3=at://$OWNER_DID/sh.tangled.repo.issue/3lzg6inolq222
+mv "$VERIFIED_EMAILS_TMP" "$VERIFIED_EMAILS_FILE"
+printf '[emails] wrote verified committer fixtures for %s\n' "$USERS" >&2
+printf '%s' "$OWNER_DID" > "${SHARED_DIR}/owner-did"
+printf '[owner] %s → %s/owner-did\n' "$OWNER_USER" "$SHARED_DIR" >&2
+printf '%s' "$SYSTEM_DID" > "${SHARED_DIR}/system-did"
+printf '[system] %s → %s/system-did\n' "$SYSTEM_USER" "$SHARED_DIR" >&2
 
-STATE_1=at://$OWNER_DID/sh.tangled.repo.issue.state/3lzg6kgvni222
+# tranquil-pds account helper: same shape as add-accounts.sh, but against
+# tranquil's own URL/hostname, password, and no invite code.
+ensure_tranquil_account() {
+  username="$1"
+  handle="${username}.${TRANQUIL_HOSTNAME}"
+  email="${username}@${TRANQUIL_HOSTNAME}"
 
-PULL_1=at://$OWNER_DID/sh.tangled.repo.pull/3lzg7tkxvq222
-PULL_2=at://$OWNER_DID/sh.tangled.repo.pull/3ms6rk5d6gk22
-PULL_3=at://$OWNER_DID/sh.tangled.repo.pull/3ms6rk5d6gk33
-PULL_4=at://$OWNER_DID/sh.tangled.repo.pull/3mszlqgjlzsdn
-PULL_FORK=at://$BOB_DID/sh.tangled.repo.pull/3mwkc7fnrkp22
+  did=$(curl -fsS "${TRANQUIL_URL}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}" \
+    | jq -er '.did' 2>/dev/null) || did=""
+  if [ -n "$did" ]; then
+    printf '[skip] %s = %s\n' "$handle" "$did" >&2
+    printf '%s\n' "$did"
+    return 0
+  fi
 
-STRING_CODE=at://$OWNER_DID/sh.tangled.string/3lzg6ma4pa222
-STRING_MARKDOWN=at://$OWNER_DID/sh.tangled.string/3lzg6nzdqy222
-STRING_TEXT=at://$BOB_DID/sh.tangled.string/3lzg6psksq222
-
-COMMENT_ISSUE=at://$BOB_DID/sh.tangled.feed.comment/3lzg6rlrui222
-COMMENT_ISSUE_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6teywa222
-COMMENT_STRING=at://$BOB_DID/sh.tangled.feed.comment/3lzg6v67xy222
-COMMENT_STRING_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6wxgzq222
-COMMENT_PULL_LEGACY=at://$BOB_DID/sh.tangled.feed.comment/3mwkb2qu3gr22
-COMMENT_PULL_V0=at://$BOB_DID/sh.tangled.feed.comment/3mszlqk2a4c22
-COMMENT_PULL_V0_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqm7b6d22
-COMMENT_PULL_V1=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqp3c5e22
-COMMENT_PULL_V2=at://$BOB_DID/sh.tangled.feed.comment/3mszlqr5d2f22
-
-REACT_ISSUE_A=at://$BOB_DID/sh.tangled.feed.reaction/3lzg6yqo3i222
-REACT_ISSUE_B=at://$OWNER_DID/sh.tangled.feed.reaction/3lzg72jv5a222
-REACT_COMMENT_A=at://$OWNER_DID/sh.tangled.feed.reaction/3lzg74d46y222
-REACT_COMMENT_B=at://$OWNER_DID/sh.tangled.feed.reaction/3lzg764daq222
-
-FOLLOW_ALICE_BOB=at://$OWNER_DID/sh.tangled.graph.follow/3lzg77vkci222
-FOLLOW_ALICE_CHARLIE=at://$OWNER_DID/sh.tangled.graph.follow/3lzg7borea222
-FOLLOW_BOB_ALICE=at://$BOB_DID/sh.tangled.graph.follow/3lzg7dhyfy222
-FOLLOW_CHARLIE_ALICE=at://$CHARLIE_DID/sh.tangled.graph.follow/3lzg7fb7hq222
-FOLLOW_DAVID_ALICE=at://$DAVID_DID/sh.tangled.graph.follow/3lzg7h2gji222
-FOLLOW_DAVID_BOB=at://$DAVID_DID/sh.tangled.graph.follow/3lzg7itnla222
-
-# a vouch's subject is its rkey, not a record field
-VOUCH_ALICE_BOB=at://$OWNER_DID/sh.tangled.graph.vouch/$BOB_DID
-VOUCH_BOB_CHARLIE=at://$BOB_DID/sh.tangled.graph.vouch/$CHARLIE_DID
-VOUCH_CHARLIE_DAVID=at://$CHARLIE_DID/sh.tangled.graph.vouch/$DAVID_DID
-VOUCH_DAVID_ALICE=at://$DAVID_DID/sh.tangled.graph.vouch/$OWNER_DID
-VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
-
-# knot2
-(
-  # idempotent: the knot no-ops a subject that is already a member or an admin
-  for did in "$BOB_DID"; do
-    token=$(service_token "$OWNER_JWT" sh.tangled.knot.addMember "$KNOT_DID")
-    curl -fsS -o /dev/null -X POST \
-      -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $token" \
-      -d "$(jq -nc --arg subject "$did" '{subject:$subject}')" \
-      "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
-    printf '[knot2] member %s\n' "$did" >&2
-  done
-)
-
-# --- repo fixtures ---
-
-# a fork adopts the source's object format, so this lands as sha1 despite knot2
-# defaulting to sha256.
-attempt=1
-while :; do
-  token=$(service_token "$OWNER_JWT" sh.tangled.repo.create "$KNOT_DID")
-  resp=$(curl -sS -w '\n%{http_code}' \
+  result=$(curl -fsS \
     -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $token" \
-    -d "$(jq -nc --arg url "$CORE_SOURCE" \
-      '{rkey:"core", name:"core", defaultBranch:"master",
-        source:{url:$url, kind:"fork"}}')" \
-    "${KNOT_URL}/xrpc/sh.tangled.repo.create")
-  body=$(printf '%s\n' "$resp" | sed '$d')
-  status=$(printf '%s\n' "$resp" | tail -n1)
-  [ "$status" = 503 ] && [ "$attempt" -lt 30 ] || break
-  printf '[knot] registry projection warming, retrying repo.create (%s/30)\n' "$attempt" >&2
-  attempt=$((attempt + 1))
-  sleep 2
-done
+    -d "{\"email\":\"${email}\",\"handle\":\"${handle}\",\"password\":\"${TRANQUIL_PASSWORD}\"}" \
+    "${TRANQUIL_URL}/xrpc/com.atproto.server.createAccount")
 
-case "$status" in
-  200) REPO_DID=$(printf '%s\n' "$body" | jq -er '.repoDid') ;;
-  409)
-    REPO_DID=$(curl -fsS \
-      "${PDS_URL}/xrpc/com.atproto.repo.getRecord?repo=${OWNER_DID}&collection=sh.tangled.repo&rkey=core" \
-      | jq -er '.value.repoDid') || fail \
-      "core exists on the knot, and the pds doesn't have a core record with a repoDid in it." \
-      "  The knot volume outlived the pds one, so the seed can't recover the repo DID." \
-      '  Wipe both with "compose down -v", or delete core on the knot and rerun.'
-    refs_status=$(curl -sS -o /dev/null -w '%{http_code}' \
-      "${KNOT_URL}/xrpc/sh.tangled.git.listRefs?repo=${REPO_DID}&limit=1")
-    [ "$refs_status" = 200 ] || fail \
-      "the pds has $REPO_DID as core, and the knot answered HTTP $refs_status for its refs." \
-      "  The pds volume outlived the knot one, so that repo DID doesn't point at a repository." \
-      '  Wipe both with "compose down -v".'
-    ;;
-  503) fail "the knot stayed warming through a minute of repo.create retries: $body" ;;
-  *) fail "repo.create core: HTTP $status: $body" ;;
-esac
+  did=$(printf '%s\n' "$result" | jq -er '.did')
+  printf '[create] %s = %s (password: %s)\n' "$handle" "$did" "$TRANQUIL_PASSWORD" >&2
+  printf '%s\n' "$did"
+}
 
-printf '[knot] core = %s\n' "$REPO_DID" >&2
+# label definitions (under SYSTEM_DID)
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/wontfix bafyreiebo64gaznprwa5dupobn5g6jq4mnkqfpokkyrwnjr3g5c3nv5p4a
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/good-first-issue bafyreiavrw3gzde6brpwpv4cvppbhc2oo44oir2qkua2cws5dohvacucie
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/duplicate bafyreihfl7w6kd5furzznbfyn4latxbdcjiolgofwtutgueldhozk6l43i
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/documentation bafyreibaquqsypbwunsq6ny2r4jelcok6emf4zf4nok3y6jt6ovmorgwlu
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/assignee bafyreicik7y5r3x3f7mheyxjnf4m5c3sbznjwqcogoyjy3mgvwv76sfzaa
 
-put_record "$REPO_CORE" "$(jq -nc \
-  --arg knot "$KNOT_HOSTNAME" \
-  --arg repoDid "$REPO_DID" \
-  --arg source "$CORE_SOURCE" \
-  --arg createdAt "$CREATED_AT" \
-  '{knot:$knot, name:"core", repoDid:$repoDid, source:$source, createdAt:$createdAt}')" >/dev/null
+# shared env values for appview
+LABEL_GFI=at://${SYSTEM_DID}/sh.tangled.label.definition/good-first-issue
+LABEL_DEFAULTS=$LABEL_GFI
+LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/assignee
+LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/documentation
+LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/duplicate
+LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/wontfix
 
-token=$(service_token "$BOB_JWT" sh.tangled.repo.create "$KNOT_DID")
-resp=$(curl -sS -w '\n%{http_code}' \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $token" \
-  -d '{"rkey":"empty-repo", "name":"empty-repo", "defaultBranch":"master"}' \
-  "${KNOT_URL}/xrpc/sh.tangled.repo.create")
-body=$(printf '%s\n' "$resp" | sed '$d')
-status=$(printf '%s\n' "$resp" | tail -n1)
-case "$status" in
-  200) EMPTY_REPO_DID=$(printf '%s\n' "$body" | jq -er '.repoDid') ;;
-  409)
-    EMPTY_REPO_DID=$(curl -fsS \
-      "${PDS_URL}/xrpc/com.atproto.repo.getRecord?repo=${BOB_DID}&collection=sh.tangled.repo&rkey=empty-repo" \
-      | jq -er '.value.repoDid')
-    ;;
-  *) fail "repo.create empty-repo: HTTP $status: $body" ;;
-esac
+printf '%s' "$LABEL_GFI" > "${SHARED_DIR}/label-gfi"
+printf '%s' "$LABEL_DEFAULTS" > "${SHARED_DIR}/label-defaults"
+printf '[env] wrote label-defaults, label-gfi\n' >&2
 
-printf '[knot] empty-repo = %s\n' "$EMPTY_REPO_DID" >&2
+# service definitions (under OWNER_DID)
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.knot/knot2.tngl.boltless.dev bafyreicy6lcrx7rt5gdc2mwyhfumry5khsiiebnukhesrnazy36qeqtq7i
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.spindle/spindle.tngl.boltless.dev bafyreiaoll33yuqxs462lewsglm5dxer6lrzmwmolpplb5kklqakcjcwlq
 
-put_record "$REPO_EMPTY" "$(jq -nc \
-  --arg knot "$KNOT_HOSTNAME" \
-  --arg repoDid "$EMPTY_REPO_DID" \
-  --arg createdAt "$CREATED_AT" \
-  '{knot:$knot, name:"empty-repo", repoDid:$repoDid, createdAt:$createdAt}')" >/dev/null
-
-# bob's fork of core.
-token=$(service_token "$BOB_JWT" sh.tangled.repo.create "$KNOT_DID")
-resp=$(curl -sS -w '\n%{http_code}' \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $token" \
-  -d "$(jq -nc --arg url "https://${KNOT_HOSTNAME}/${REPO_DID}" \
-    '{rkey:"core-fork", name:"core-fork", defaultBranch:"master",
-      source:{url:$url, kind:"fork"}}')" \
-  "${KNOT_URL}/xrpc/sh.tangled.repo.create")
-body=$(printf '%s\n' "$resp" | sed '$d')
-status=$(printf '%s\n' "$resp" | tail -n1)
-case "$status" in
-  200) FORK_REPO_DID=$(printf '%s\n' "$body" | jq -er '.repoDid') ;;
-  409)
-    FORK_REPO_DID=$(curl -fsS \
-      "${PDS_URL}/xrpc/com.atproto.repo.getRecord?repo=${BOB_DID}&collection=sh.tangled.repo&rkey=core-fork" \
-      | jq -er '.value.repoDid')
-    ;;
-  *) fail "repo.create core-fork: HTTP $status: $body" ;;
-esac
-
-printf '[knot] core-fork = %s\n' "$FORK_REPO_DID" >&2
-
-put_record "$REPO_CORE_FORK" "$(jq -nc \
-  --arg knot "$KNOT_HOSTNAME" \
-  --arg repoDid "$FORK_REPO_DID" \
-  --arg source "$REPO_DID" \
-  --arg createdAt "$CREATED_AT" \
-  '{knot:$knot, name:"core-fork", repoDid:$repoDid, source:$source, createdAt:$createdAt}')" >/dev/null
-
-# --- issue fixtures ---
-
-put_record "$ISSUE_1" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'Repo tree does not render symlinks' \
-  --arg body "$(cat <<'MARKDOWN'
-Symlinked entries in the file tree show up with a blank size and a link that
-404s. Expected them to render with the target path, the way a plain file does.
-
-Reproduced on the default branch with `contrib/` present.
-MARKDOWN
-)" \
-  --arg createdAt '2025-09-22T10:14:35Z' \
-  '{repo:$repo, title:$title, body:$body, createdAt:$createdAt}')" >/dev/null
-
-ISSUE_2_CID=$(put_record "$ISSUE_2" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'Document the knot bootstrap flow' \
-  --arg body "$(cat <<'MARKDOWN'
-## What's missing
-
-> blah blah blah
-
-```
-I won't let claude to yap some nonsense here.
-```
-
----
-
-something _something_
-MARKDOWN
-)" \
-  --arg createdAt '2025-09-22T10:15:35Z' \
-  '{repo:$repo, title:$title, body:$body, createdAt:$createdAt}')")
-
-put_record "$ISSUE_3" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'Clone over ssh fails on first push' \
-  --arg body "$(cat <<'MARKDOWN'
-Fresh clone, first push to a branch nobody has pushed before, and the remote
-hangs up:
-
-```
-$ git push origin sl/my-branch
-Enumerating objects: 12, done.
-remote: error: cannot lock ref 'refs/heads/sl/my-branch'
-To git@knot.tngl.boltless.dev:alice.pds.tngl.boltless.dev/core
- ! [remote rejected] sl/my-branch -> sl/my-branch (failed to update ref)
-```
-
-Second attempt succeeds, so it looks like a race in the hook rather than a
-permissions problem.
-MARKDOWN
-)" \
-  --arg createdAt '2025-09-22T10:16:35Z' \
-  '{repo:$repo, title:$title, body:$body, createdAt:$createdAt}')" >/dev/null
-
-put_record "$STATE_1" "$(jq -nc \
-  --arg issue "$ISSUE_1" \
-  --arg state "sh.tangled.repo.issue.state.closed" \
-  --arg createdAt '2025-09-22T10:17:35Z' \
-  '{issue:$issue, state:$state, createdAt:$createdAt}')" >/dev/null
-
-# --- pull request fixtures ---
-
-PULL_BASE=01117fddd3502c57bc20a65a75a66a4900d5d67d
-PULL_HEAD_1=f3c356fc8da46818a8ab0c24f22ee61854fe4b5f
-PULL_HEAD_2=9a925efef6a0e6dfcd2d4317b4a1eee8752928b8
-
-ROUND_1=$(curl -fsS --data-binary @/scripts/fixtures/legacy-pr.patch.gz \
-  -H "Content-Type: application/gzip" \
-  -H "Authorization: Bearer ${OWNER_JWT}" \
-  "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
-  | jq -ec '.blob') || fail "uploadBlob for the legacy PR's patch failed."
-
-PULL_1_CID=$(put_record "$PULL_1" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'nix/spindle: fix almalinux10 images having an undersized rootfs' \
-  --arg body "$(cat <<'MARKDOWN'
-systemd-volatile-root uses only 25% of RAM for the rootfs, which is
-below the tmpfs default of 50% and makes it hard to do anything useful.
-There is no way to change this, so instead, we use a simple custom
-script to set up the rootfs before the initrd exits, with a better size
-used.
-MARKDOWN
-)" \
-  --argjson round1 "$ROUND_1" \
-  --arg createdAt '2025-09-22T10:40:35Z' \
-  '{title:$title, body:$body, createdAt:$createdAt,
-    source:{repo:$repo, branch:"sl/ref-based-pr"},
-    target:{repo:$repo, branch:"master"},
-    rounds:[{patchBlob:$round1, createdAt:$createdAt}]}')")
+# tranquil-pds: basic account for org/delegation testing
+if [ -n "${TRANQUIL_URL:-}" ]; then
+  ensure_tranquil_account troy >/dev/null
+fi
 
 keep_commit() {
   kc_did=${3#at://}
   kc_did=${kc_did%%/*}
-  kc_token=$(service_token "$(login "$kc_did")" sh.tangled.git.keepCommit "$KNOT_DID")
+  kc_token=$(service_token "$(login "$kc_did")" sh.tangled.git.keepCommit did:web:knot2.tngl.boltless.dev)
 
   kc_kept=$(curl -sS -w '\n%{http_code}' \
     -H "Content-Type: application/json" \
@@ -306,388 +130,145 @@ keep_commit() {
   printf '[keep] %s %s\n' "$2" "$3" >&2
 }
 
-keep_commit "$REPO_DID" "$PULL_HEAD_1" "$PULL_2"
-keep_commit "$REPO_DID" "$PULL_HEAD_2" "$PULL_2"
+# create_repo OWNER_DID TAG REPO_DID CREATE_JSON
+create_repo() {
+  seed repo-genesis "$2" "$3" >/dev/null
+  cr_jwt=$(login "$1")
+  cr_attempt=1
+  while :; do
+    cr_resp=$(curl -sS -w '\n%{http_code}' \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $(service_token "$cr_jwt" sh.tangled.repo.reserveKey did:web:knot2.tngl.boltless.dev)" \
+      -d "{\"repoDid\":\"$3\"}" \
+      "${KNOT_URL}/xrpc/sh.tangled.repo.reserveKey")
+    cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
+    [ "$cr_status" = 503 ] && [ "$cr_attempt" -lt 30 ] || break
+    printf '[knot] registry projection warming, retrying reserveKey (%s/30)\n' "$cr_attempt" >&2
+    cr_attempt=$((cr_attempt + 1))
+    sleep 2
+  done
+  cr_body=$(printf '%s\n' "$cr_resp" | sed '$d')
+  case "$cr_status" in
+    200) ;;
+    409)
+      printf '[skip] repo %s: %s\n' "$3" "$cr_body" >&2
+      return 0
+      ;;
+    *) fail "reserveKey $3: HTTP $cr_status: $cr_body" ;;
+  esac
 
-put_record "$PULL_2" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'ref based PR' \
-  --arg body 'something something markdown' \
-  --arg head1 "$PULL_HEAD_1" \
-  --arg head2 "$PULL_HEAD_2" \
-  --arg base "$PULL_BASE" \
-  --arg createdAt1 '2025-09-22T10:42:35Z' \
-  --arg createdAt2 '2025-09-22T10:43:35Z' \
-  '{title:$title, body:$body, createdAt:$createdAt1,
-    source:{repo:$repo, branch:"sl/ref-based-pr"},
-    target:{repo:$repo, branch:"master"},
-    rounds:[],
-    versions:[{head:$head1, base:$base, createdAt:$createdAt1},
-              {head:$head2, base:$base, createdAt:$createdAt2}]}')" >/dev/null
+  seed repo-handover "$3" "$(printf '%s\n' "$cr_body" | jq -er '.key')"
+
+  cr_resp=$(curl -sS -w '\n%{http_code}' \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $(service_token "$cr_jwt" sh.tangled.repo.create did:web:knot2.tngl.boltless.dev)" \
+    -d "$4" \
+    "${KNOT_URL}/xrpc/sh.tangled.repo.create")
+  cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
+  [ "$cr_status" = 200 ] || fail "repo.create $3: HTTP $cr_status: $(printf '%s\n' "$cr_resp" | sed '$d')"
+  printf '[knot] repo %s\n' "$3" >&2
+}
+
+# --- knot2 fixtures ---
+
+curl -fsS -o /dev/null \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(service_token "$(login did:plc:igzuueb63dytyy3tpaweofuu)" sh.tangled.knot.addMember did:web:knot2.tngl.boltless.dev)" \
+  -d '{"subject":"did:plc:xbserj4jfuhzkbl3mszkvvrb"}' \
+  "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
+printf '[knot2] member did:plc:xbserj4jfuhzkbl3mszkvvrb\n' >&2
+
+create_repo did:plc:igzuueb63dytyy3tpaweofuu eab5nhp7li3ul6pnyltb4eri44 did:plc:2pt74ankjflp6tryyp7aloqe '{"rkey":"core","name":"core","defaultBranch":"master","repoDid":"did:plc:2pt74ankjflp6tryyp7aloqe","source":{"url":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia","kind":"fork"}}'
+create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb u6rcitsebxtvqt2ghf2dcdvmeu did:plc:35vbwlqbtciobm5emdvgg7by '{"rkey":"empty-repo","name":"empty-repo","defaultBranch":"master","repoDid":"did:plc:35vbwlqbtciobm5emdvgg7by"}'
+create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb i5jq24nrdl7bvjetvflion5f34 did:plc:5a5citbzkm5lnzxpoxbhvpae '{"rkey":"core-fork","name":"core-fork","defaultBranch":"master","repoDid":"did:plc:5a5citbzkm5lnzxpoxbhvpae","source":{"url":"https://knot2.tngl.boltless.dev/did:plc:2pt74ankjflp6tryyp7aloqe","kind":"fork"}}'
+
+# --- repo fixtures ---
+
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo/core bafyreia3swut4gudvwrf5rsil4fwbpbpodgimfpc6cwteunb7jjs3flmgq
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo/empty-repo bafyreihbflq2u4wx5rfguqrifzcae3yzf6mv3xu5i4rysyped5xg3zu3fm
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo/core-fork bafyreidig2uqdayjcxqzmygs5wd2zmw4a4zgkhxoz3nsgqcbdahi5sww5m
+
+# --- issue fixtures ---
+
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6f3aia222 bafyreic2r74d7erf73vdtmjmrrviboaszl4qiw4qbmqephx2rppzddgqiq
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6guhjy222 bafyreidtwqsnnrtllse275hpiuqam2ohd7adxqbndhdw4sarfate7cni6y
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6inolq222 bafyreigm56yy34tcteb4krkjcjcjokq4dhy53ppojggedhmuco2dy7bufm
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue.state/3lzg6kgvni222 bafyreigmrwrjccic6k464n22agnpbzzc3bqy4arxuyu4d2brzi3fiuyjku
+
+# --- pull request fixtures ---
+
+upload_blob did:plc:igzuueb63dytyy3tpaweofuu bafkreih55dk36esbto3jwbwcdkeifojpnvtk5e3bgee5jifvicumponf54 application/gzip
+
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3lzg7tkxvq222 bafyreihownu2va6k5hu64weeicrtqchqpoc4s4wp57riyfwutpiavq4fhm
+
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe f3c356fc8da46818a8ab0c24f22ee61854fe4b5f at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22 bafyreibiyipy4pt2hwayqvsfkdsabtkt5sdwswyhgce5jt353m5ftnqa7q
 
 # a stale PR: sv-fe has moved on, so this base is no longer an ancestor of it
-PULL_3_BASE=a30e171f6297ac08777ce78bfea3fc9de27be8be
-PULL_3_HEAD=7a486c07f881800c5dd5eec98dfb5fb10d96bddc
-
-keep_commit "$REPO_DID" "$PULL_3_BASE" "$PULL_3"
-keep_commit "$REPO_DID" "$PULL_3_HEAD" "$PULL_3"
-
-put_record "$PULL_3" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'Add profile activity feed' \
-  --arg body "$(cat <<'MARKDOWN'
-Fixture for a PR whose merge-base went stale because the *target* branch moved,
-not the source:
-
-1. `sv-fe` branches off `master`
-2. `dwn/profile-activity` branches off `sv-fe` — merge-base recorded as `a30e171f`
-3. `sv-fe` is rebased wholesale onto a newer `master`
-4. `a30e171f` is no longer an ancestor of `sv-fe`, so the recorded base is stale
-
-This is why the diff says 62 files changed while merge-check says 1155 conflicted files
-MARKDOWN
-)" \
-  --arg head "$PULL_3_HEAD" \
-  --arg base "$PULL_3_BASE" \
-  --arg createdAt '2025-09-22T10:44:35Z' \
-  '{title:$title, body:$body, createdAt:$createdAt,
-    source:{repo:$repo, branch:"dwn/profile-activity"},
-    target:{repo:$repo, branch:"sv-fe"},
-    rounds:[],
-    versions:[{head:$head, base:$base, createdAt:$createdAt}]}')" >/dev/null
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe a30e171f6297ac08777ce78bfea3fc9de27be8be at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 7a486c07f881800c5dd5eec98dfb5fb10d96bddc at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33 bafyreidrrgnjp2rvallhvclrz6c3626znofcdzki32rqpwxoniokntflqe
 
 # a long-running PR: four versions, each rebased onto a target that kept moving
-PULL_4_BASE_1=912ecc1546e8a3698d7d68a9120ddc78fbf934d9
-PULL_4_HEAD_1=0e96abbc399191e105951f0fc3338b7936451ca5
-PULL_4_BASE_2=8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef
-PULL_4_HEAD_2=778fe6786af294b13c74ee45973cf6a8791dd0bb
-PULL_4_BASE_3=928e8aca42bbbb8514cd666a780ac12f340fff96
-PULL_4_HEAD_3=a30623cbe5ea1e0e945cc94d8e9529320fe25577
-PULL_4_BASE_4=244eca1ec71c6c236118634ca3a6194a39f42246
-PULL_4_HEAD_4=5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e
-
-keep_commit "$REPO_DID" "$PULL_4_BASE_1" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_HEAD_1" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_BASE_2" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_HEAD_2" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_BASE_3" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_HEAD_3" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_BASE_4" "$PULL_4"
-keep_commit "$REPO_DID" "$PULL_4_HEAD_4" "$PULL_4"
-
-PULL_4_CID=$(put_record "$PULL_4" "$(jq -nc \
-  --arg repo "$REPO_DID" \
-  --arg title 'lexicons: Tangled 1.0' \
-  --arg body "$(cat <<'MARKDOWN'
-I made few opinionated questionable choices here. See the commit message for each changes.
-It might be helpful for ask AI agent to summarize all changes.
-
-Included:
-- User-owned record lexicons
-- Repo-owned record lexicons
-- Spindle xrpc lexicons (ci, webhook, secret)
-
-Knot xrpc lexicons are not included. We can finalize them after playing with COBs.
-MARKDOWN
-)" \
-  --arg base1 "$PULL_4_BASE_1" \
-  --arg head1 "$PULL_4_HEAD_1" \
-  --arg base2 "$PULL_4_BASE_2" \
-  --arg head2 "$PULL_4_HEAD_2" \
-  --arg base3 "$PULL_4_BASE_3" \
-  --arg head3 "$PULL_4_HEAD_3" \
-  --arg base4 "$PULL_4_BASE_4" \
-  --arg head4 "$PULL_4_HEAD_4" \
-  --arg createdAt1 '2026-08-14T07:04:02.394Z' \
-  --arg createdAt2 '2026-08-19T13:00:41.843Z' \
-  --arg createdAt3 '2026-09-04T19:06:18.222Z' \
-  --arg createdAt4 '2026-09-14T07:09:10.682Z' \
-  '{title:$title, body:$body, createdAt:$createdAt1,
-    source:{repo:$repo, branch:"sl/org-tangled"},
-    target:{repo:$repo, branch:"sv-fe"},
-    rounds:[],
-    versions:[{head:$head1, base:$base1, createdAt:$createdAt1},
-              {head:$head2, base:$base2, createdAt:$createdAt2},
-              {head:$head3, base:$base3, createdAt:$createdAt3},
-              {head:$head4, base:$base4, createdAt:$createdAt4}]}')")
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 912ecc1546e8a3698d7d68a9120ddc78fbf934d9 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 0e96abbc399191e105951f0fc3338b7936451ca5 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 778fe6786af294b13c74ee45973cf6a8791dd0bb at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 928e8aca42bbbb8514cd666a780ac12f340fff96 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe a30623cbe5ea1e0e945cc94d8e9529320fe25577 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 244eca1ec71c6c236118634ca3a6194a39f42246 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn bafyreifcpins77qs5cnfhuntlp5azeg7o23mzkkb6v5zghgxw56fag6kyi
 
 # a fork-based PR
-keep_commit "$FORK_REPO_DID" "$PULL_HEAD_2" "$PULL_FORK"
-
-put_record "$PULL_FORK" "$(jq -nc \
-  --arg source "$FORK_REPO_DID" \
-  --arg target "$REPO_DID" \
-  --arg title 'ref based PR from a fork' \
-  --arg body 'opened from core-fork, so source and target are different repos' \
-  --arg head "$PULL_HEAD_2" \
-  --arg base "$PULL_BASE" \
-  --arg createdAt '2025-09-22T10:45:35Z' \
-  '{title:$title, body:$body, createdAt:$createdAt,
-    source:{repo:$source, branch:"sl/ref-based-pr"},
-    target:{repo:$target, branch:"master"},
-    rounds:[],
-    versions:[{head:$head, base:$base, createdAt:$createdAt}]}')" >/dev/null
+keep_commit did:plc:5a5citbzkm5lnzxpoxbhvpae 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo.pull/3mwkc7fnrkp22
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo.pull/3mwkc7fnrkp22 bafyreihebequvrz53n4al24eugrlnottfda773ml6y6pqxhi4rmphe3vuq
 
 # --- string fixtures ---
 
-STRING_CODE_CID=$(put_record "$STRING_CODE" "$(jq -nc \
-  --arg filename 'sieve.go' \
-  --arg description 'primes below n, no allocations past the sieve' \
-  --arg contents "$(cat <<'CODE'
-package main
-
-import "fmt"
-
-func sieve(n int) []int {
-	composite := make([]bool, n+1)
-	var primes []int
-	for i := 2; i <= n; i++ {
-		if composite[i] {
-			continue
-		}
-		primes = append(primes, i)
-		for j := i * i; j <= n; j += i {
-			composite[j] = true
-		}
-	}
-	return primes
-}
-
-func main() {
-	fmt.Println(sieve(50))
-}
-CODE
-)" \
-  --arg createdAt '2025-09-22T10:18:35Z' \
-  '{filename:$filename, description:$description, contents:$contents, createdAt:$createdAt}')")
-
-put_record "$STRING_MARKDOWN" "$(jq -nc \
-  --arg filename 'notes.md' \
-  --arg description 'scratch notes from bringing up the local stack' \
-  --arg contents "$(cat <<'MARKDOWN'
-# Local stack notes
-
-Things that bit me, in order:
-
-1. the dev CA has to be in the **system** trust store, not just the browser
-2. `TANGLED_APPVIEW_HOST` must be a loopback IP, not `localhost`
-3. the knot wants `/shared/owner-did` before it will start
-
-## Handy
-
-```sh
-docker compose logs -f appview | grep ingest
-```
-
-Still unclear: how [spindle](https://tangled.org/tangled.org/core) picks up
-`.tangled/workflows`.
-MARKDOWN
-)" \
-  --arg createdAt '2025-09-22T10:19:35Z' \
-  '{filename:$filename, description:$description, contents:$contents, createdAt:$createdAt}')" >/dev/null
-
-put_record "$STRING_TEXT" "$(jq -nc \
-  --arg filename 'todo.txt' \
-  --arg description '' \
-  --arg contents "$(cat <<'TEXT'
-- [ ] figure out why the first ssh push races
-- [x] get the local knot talking to the mirror
-- [ ] write up the bootstrap order somewhere findable
-- [ ] ask about symlinks in the tree view
-TEXT
-)" \
-  --arg createdAt '2025-09-22T10:20:35Z' \
-  '{filename:$filename, description:$description, contents:$contents, createdAt:$createdAt}')" >/dev/null
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.string/3lzg6ma4pa222 bafyreihx3o6ivwpztaatrjyvg2ht7ia4fnnd75uxosaskxfhoxyb36jufq
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.string/3lzg6nzdqy222 bafyreib2p2xozo6vyjzkugfddguiz5eilhloqt6nljpojkv6ddxvw7wrp4
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.string/3lzg6psksq222 bafyreifdo4is5p56ekvfoar2qwp33uut7crvpa6giey6f2xq5b34mgkmw4
 
 # --- comment fixtures ---
 
-COMMENT_ISSUE_CID=$(put_record "$COMMENT_ISSUE" "$(jq -nc \
-  --arg subjectUri "$ISSUE_2" \
-  --arg subjectCid "$ISSUE_2_CID" \
-  --arg text "$(cat <<'MARKDOWN'
-Worth calling out the ordering explicitly — I lost an afternoon to the knot
-exiting because `/shared/owner-did` wasn't there yet.
-MARKDOWN
-)" \
-  --arg createdAt '2025-09-22T10:21:35Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt,
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')")
-
-put_record "$COMMENT_ISSUE_REPLY" "$(jq -nc \
-  --arg subjectUri "$ISSUE_2" \
-  --arg subjectCid "$ISSUE_2_CID" \
-  --arg replyUri "$COMMENT_ISSUE" \
-  --arg replyCid "$COMMENT_ISSUE_CID" \
-  --arg text 'Agreed. The compose `depends_on` encodes it already, just nowhere a human would look.' \
-  --arg createdAt '2025-09-22T10:22:35Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid},
-    replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt,
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
-
-COMMENT_STRING_CID=$(put_record "$COMMENT_STRING" "$(jq -nc \
-  --arg subjectUri "$STRING_CODE" \
-  --arg subjectCid "$STRING_CODE_CID" \
-  --arg text 'Starting the inner loop at `i*i` is the bit everyone forgets.' \
-  --arg createdAt '2025-09-22T10:23:35Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt,
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')")
-
-put_record "$COMMENT_STRING_REPLY" "$(jq -nc \
-  --arg subjectUri "$STRING_CODE" \
-  --arg subjectCid "$STRING_CODE_CID" \
-  --arg replyUri "$COMMENT_STRING" \
-  --arg replyCid "$COMMENT_STRING_CID" \
-  --arg text 'Only correct because the outer loop skips composites — otherwise it would miss factors.' \
-  --arg createdAt '2025-09-22T10:24:35Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid},
-    replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt,
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
-
-put_record "$COMMENT_PULL_LEGACY" "$(jq -nc \
-  --arg subjectUri "$PULL_1" \
-  --arg subjectCid "$PULL_1_CID" \
-  --arg text "wouldn't it be better to have the root be backed by disk instead? RAM is already constrained in CI" \
-  --arg createdAt '2025-09-22T10:41:35Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:0,
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3lzg6rlrui222 bafyreifzt4umgdji32zla3ygrgau2bkabufexs4gch7lkzkpbhed37wyxa
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3lzg6teywa222 bafyreiavvwzko6g7trdtcrj2bjrbkp32elmvbm6cn653cbwimwpphg7ehy
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3lzg6v67xy222 bafyreidmwf3i6zcadgoogygafg5ypnzjvy2p5lrc6bk3m6lzxp3uue2uoy
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3lzg6wxgzq222 bafyreihnkoebjcdoozio4myhpamjxc6yudnrvhnl3ebvnovky5ochnrr5m
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mwkb2qu3gr22 bafyreiec3rgrrkh3pjqm364lab4aze23grwgjz5vjvhuvxb2sw5ip7ycyq
 
 # review comments pinned to heads that later versions superseded: the embed keeps
 # them on their own commit while createdAt files them under the version they landed in
-COMMENT_PULL_V0_CID=$(put_record "$COMMENT_PULL_V0" "$(jq -nc \
-  --arg subjectUri "$PULL_4" \
-  --arg subjectCid "$PULL_4_CID" \
-  --arg repo "$REPO_DID" \
-  --arg oid "$PULL_4_HEAD_1" \
-  --arg text 'Splitting the user-owned and repo-owned records this early feels right, but `repo.declaration` naming the repo by DID means the slug lives in the rkey. Deliberate?' \
-  --arg createdAt '2026-08-15T09:12:00.000Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:0,
-    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
-           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')")
 
-put_record "$COMMENT_PULL_V0_REPLY" "$(jq -nc \
-  --arg subjectUri "$PULL_4" \
-  --arg subjectCid "$PULL_4_CID" \
-  --arg replyUri "$COMMENT_PULL_V0" \
-  --arg replyCid "$COMMENT_PULL_V0_CID" \
-  --arg repo "$REPO_DID" \
-  --arg oid "$PULL_4_HEAD_1" \
-  --arg text 'Deliberate. The rkey is the slug so a rename is a record move, not a field edit.' \
-  --arg createdAt '2026-08-15T10:03:00.000Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid},
-    replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt, pullRoundIdx:0,
-    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
-           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
-
-put_record "$COMMENT_PULL_V1" "$(jq -nc \
-  --arg subjectUri "$PULL_4" \
-  --arg subjectCid "$PULL_4_CID" \
-  --arg repo "$REPO_DID" \
-  --arg oid "$PULL_4_HEAD_2" \
-  --arg text 'The spindle secret lexicons landed in this round — worth a line in the description saying they are xrpc-only and never hit a repo.' \
-  --arg createdAt '2026-08-20T08:45:00.000Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:1,
-    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
-           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
-
-put_record "$COMMENT_PULL_V2" "$(jq -nc \
-  --arg subjectUri "$PULL_4" \
-  --arg subjectCid "$PULL_4_CID" \
-  --arg repo "$REPO_DID" \
-  --arg oid "$PULL_4_HEAD_3" \
-  --arg text 'Rebase looks clean. Only thing still open from my side is whether the knot xrpc lexicons block this or ride a follow-up.' \
-  --arg createdAt '2026-09-05T11:20:00.000Z' \
-  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:2,
-    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
-           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
-    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mszlqk2a4c22 bafyreicjb7nx5kufbfkjl2e2rruwjcwycucsyanmo22or746quqk3ddrom
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3mszlqm7b6d22 bafyreigw7o5yhualgauzbfvnl2zziu7eokml2vgwhourfbmuxml6kurefq
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3mszlqp3c5e22 bafyreidzsdpsyiziwe5a5whn3i4qydofe4qqxkkkl56mmrpezrrnaki2zi
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mszlqr5d2f22 bafyreiasakgyfrwi26rh773jqrecrryu3n23ydrds7qjb46puvzty33n2i
 
 # --- reaction fixtures ---
 
-put_record "$REACT_ISSUE_A" "$(jq -nc \
-  --arg subject "$ISSUE_2" \
-  --arg reaction '🎉' \
-  --arg createdAt '2025-09-22T10:25:35Z' \
-  '{subject:$subject, reaction:$reaction, createdAt:$createdAt}')" >/dev/null
-
-put_record "$REACT_ISSUE_B" "$(jq -nc \
-  --arg subject "$ISSUE_2" \
-  --arg reaction '👀' \
-  --arg createdAt '2025-09-22T10:26:35Z' \
-  '{subject:$subject, reaction:$reaction, createdAt:$createdAt}')" >/dev/null
-
-put_record "$REACT_COMMENT_A" "$(jq -nc \
-  --arg subject "$COMMENT_ISSUE" \
-  --arg reaction '👍' \
-  --arg createdAt '2025-09-22T10:27:35Z' \
-  '{subject:$subject, reaction:$reaction, createdAt:$createdAt}')" >/dev/null
-
-put_record "$REACT_COMMENT_B" "$(jq -nc \
-  --arg subject "$COMMENT_STRING" \
-  --arg reaction '🚀' \
-  --arg createdAt '2025-09-22T10:28:35Z' \
-  '{subject:$subject, reaction:$reaction, createdAt:$createdAt}')" >/dev/null
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.reaction/3lzg6yqo3i222 bafyreifiyyladojcg74vmjptormkfh6hudw3pya5icxij56y7mh7tvo2re
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg72jv5a222 bafyreifcja6oh5wqx5qv7sxftflgafssle4hd3idmveqzvyd5nekzidk7a
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg74d46y222 bafyreihp4ize3beva55bp5m3hk5v6x4zc7mexh5xv3xpjlepnjczfd6d3e
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg764daq222 bafyreiavt45r66ifajkqi7hweogxpxctqsv4iisomc5fvhtiirmbnigl4u
 
 # --- follow fixtures ---
 
-put_record "$FOLLOW_ALICE_BOB" "$(jq -nc \
-  --arg subject "$BOB_DID" \
-  --arg createdAt '2025-09-22T10:29:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
-
-put_record "$FOLLOW_ALICE_CHARLIE" "$(jq -nc \
-  --arg subject "$CHARLIE_DID" \
-  --arg createdAt '2025-09-22T10:30:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
-
-put_record "$FOLLOW_BOB_ALICE" "$(jq -nc \
-  --arg subject "$OWNER_DID" \
-  --arg createdAt '2025-09-22T10:31:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
-
-put_record "$FOLLOW_CHARLIE_ALICE" "$(jq -nc \
-  --arg subject "$OWNER_DID" \
-  --arg createdAt '2025-09-22T10:32:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
-
-put_record "$FOLLOW_DAVID_ALICE" "$(jq -nc \
-  --arg subject "$OWNER_DID" \
-  --arg createdAt '2025-09-22T10:33:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
-
-put_record "$FOLLOW_DAVID_BOB" "$(jq -nc \
-  --arg subject "$BOB_DID" \
-  --arg createdAt '2025-09-22T10:34:35Z' \
-  '{subject:$subject, createdAt:$createdAt}')" >/dev/null
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.follow/3lzg77vkci222 bafyreifxt4uklvj2ktzpvdvqea7don63ds2txurjfm7a32kgwe3gtcgpfi
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.follow/3lzg7borea222 bafyreibapl2wjihcrnbuciak3bmnxxb4oflcnm5qlaf4blyrpel3ekrw2i
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.follow/3lzg7dhyfy222 bafyreihcsuuah67nbxyg4anbkd6vay75cll3iu7pbdsqsn243hekvmneme
+put_record at://did:plc:pgkgoz6rpvmgynswviohltpx/sh.tangled.graph.follow/3lzg7fb7hq222 bafyreidwfs3somf3c7272shoyaqufgkge25umlkhux3hh734mvfbsz32ym
+put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.follow/3lzg7h2gji222 bafyreicf3kg2po673jitncs7acx5xn55do6uea5rjcqc6rtctwksjs7tdu
+put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.follow/3lzg7itnla222 bafyreiamrcxx3thilb7527adx7l52jmxtbo4emnkygto3zwxuhz7nbhsk4
 
 # --- vouch fixtures (subject is the rkey, not a record field) ---
 
-put_record "$VOUCH_ALICE_BOB" "$(jq -nc \
-  --arg reason 'Reviewed his bootstrap-ordering work on core, knows the stack.' \
-  --arg evidence "$COMMENT_ISSUE" \
-  --arg createdAt '2025-09-22T10:35:35Z' \
-  '{kind:"vouch", reason:$reason, evidences:[$evidence], createdAt:$createdAt}')" >/dev/null
-
-put_record "$VOUCH_BOB_CHARLIE" "$(jq -nc \
-  --arg reason 'Worked together on the knot ACL rewrite.' \
-  --arg createdAt '2025-09-22T10:36:35Z' \
-  '{kind:"vouch", reason:$reason, createdAt:$createdAt}')" >/dev/null
-
-put_record "$VOUCH_CHARLIE_DAVID" "$(jq -nc \
-  --arg reason 'Long-time collaborator, reviews carefully.' \
-  --arg createdAt '2025-09-22T10:37:35Z' \
-  '{kind:"vouch", reason:$reason, createdAt:$createdAt}')" >/dev/null
-
-put_record "$VOUCH_DAVID_ALICE" "$(jq -nc \
-  --arg reason 'Runs the knot, has never lost a repo.' \
-  --arg createdAt '2025-09-22T10:38:35Z' \
-  '{kind:"vouch", reason:$reason, createdAt:$createdAt}')" >/dev/null
-
-put_record "$VOUCH_BOB_DAVID" "$(jq -nc \
-  --arg reason 'Force-pushed over master twice in one week.' \
-  --arg createdAt '2025-09-22T10:39:35Z' \
-  '{kind:"denounce", reason:$reason, createdAt:$createdAt}')" >/dev/null
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.vouch/did:plc:xbserj4jfuhzkbl3mszkvvrb bafyreidoae6qpcdmrxfmv6uaqdvrx6g6gtqmqmgliwvfbl32zyyxedbmla
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:pgkgoz6rpvmgynswviohltpx bafyreiblkzqcazpf7tejjy6qcoy2mjcv76plvxglp2qrvc7gfv3vun4vgy
+put_record at://did:plc:pgkgoz6rpvmgynswviohltpx/sh.tangled.graph.vouch/did:plc:ryxq2u2b6sadhhjflpwiefg4 bafyreibnbcgbixxodftgl7p3nuy3c4zkwuy6wwqkiu5ffapdnqib7xvay4
+put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.vouch/did:plc:igzuueb63dytyy3tpaweofuu bafyreidehdrafmu6ulwdwvch6w72txasuej2balv536pruclzufssrmiyy
+put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:ryxq2u2b6sadhhjflpwiefg4 bafyreigyjjkpn4z7ixunsztkariigfkqefth5pfja2csuhrrep3uywp5t4
 
 printf 'done.\n' >&2

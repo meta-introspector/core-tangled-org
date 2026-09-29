@@ -74,7 +74,7 @@ x-mill-executor: &mill-executor
       condition: service_started
     hydrant:
       condition: service_healthy
-    init-accounts:
+    init-data:
       condition: service_completed_successfully
     ncps:
       condition: service_started

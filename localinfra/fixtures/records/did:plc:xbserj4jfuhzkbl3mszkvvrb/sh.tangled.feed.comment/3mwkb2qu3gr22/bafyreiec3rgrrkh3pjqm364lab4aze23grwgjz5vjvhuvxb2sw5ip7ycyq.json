@@ -1,0 +1,13 @@
+{
+  "subject": {
+    "uri": "at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3lzg7tkxvq222",
+    "cid": "bafyreihownu2va6k5hu64weeicrtqchqpoc4s4wp57riyfwutpiavq4fhm"
+  },
+  "createdAt": "2025-09-22T10:41:35Z",
+  "pullRoundIdx": 0,
+  "body": {
+    "$type": "sh.tangled.markup.markdown",
+    "text": "wouldn't it be better to have the root be backed by disk instead? RAM is already constrained in CI",
+    "original": "wouldn't it be better to have the root be backed by disk instead? RAM is already constrained in CI"
+  }
+}

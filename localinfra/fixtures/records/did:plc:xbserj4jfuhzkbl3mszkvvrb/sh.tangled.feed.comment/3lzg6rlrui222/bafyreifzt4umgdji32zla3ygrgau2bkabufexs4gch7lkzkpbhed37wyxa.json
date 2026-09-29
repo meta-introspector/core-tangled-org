@@ -1,0 +1,12 @@
+{
+  "subject": {
+    "uri": "at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6guhjy222",
+    "cid": "bafyreidtwqsnnrtllse275hpiuqam2ohd7adxqbndhdw4sarfate7cni6y"
+  },
+  "createdAt": "2025-09-22T10:21:35Z",
+  "body": {
+    "$type": "sh.tangled.markup.markdown",
+    "text": "Worth calling out the ordering explicitly — I lost an afternoon to the knot\nexiting because `/shared/owner-did` wasn't there yet.",
+    "original": "Worth calling out the ordering explicitly — I lost an afternoon to the knot\nexiting because `/shared/owner-did` wasn't there yet."
+  }
+}

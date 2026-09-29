@@ -1,0 +1,6 @@
+{
+  "filename": "sieve.go",
+  "description": "primes below n, no allocations past the sieve",
+  "contents": "package main\n\nimport \"fmt\"\n\nfunc sieve(n int) []int {\n\tcomposite := make([]bool, n+1)\n\tvar primes []int\n\tfor i := 2; i <= n; i++ {\n\t\tif composite[i] {\n\t\t\tcontinue\n\t\t}\n\t\tprimes = append(primes, i)\n\t\tfor j := i * i; j <= n; j += i {\n\t\t\tcomposite[j] = true\n\t\t}\n\t}\n\treturn primes\n}\n\nfunc main() {\n\tfmt.Println(sieve(50))\n}",
+  "createdAt": "2025-09-22T10:18:35Z"
+}

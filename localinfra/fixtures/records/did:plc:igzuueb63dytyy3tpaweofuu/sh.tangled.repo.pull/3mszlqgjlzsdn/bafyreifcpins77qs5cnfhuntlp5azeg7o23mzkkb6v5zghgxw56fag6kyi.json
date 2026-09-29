@@ -1,0 +1,36 @@
+{
+  "title": "lexicons: Tangled 1.0",
+  "body": "I made few opinionated questionable choices here. See the commit message for each changes.\nIt might be helpful for ask AI agent to summarize all changes.\n\nIncluded:\n- User-owned record lexicons\n- Repo-owned record lexicons\n- Spindle xrpc lexicons (ci, webhook, secret)\n\nKnot xrpc lexicons are not included. We can finalize them after playing with COBs.",
+  "createdAt": "2026-08-14T07:04:02.394Z",
+  "source": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "sl/org-tangled"
+  },
+  "target": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "sv-fe"
+  },
+  "rounds": [],
+  "versions": [
+    {
+      "head": "0e96abbc399191e105951f0fc3338b7936451ca5",
+      "base": "912ecc1546e8a3698d7d68a9120ddc78fbf934d9",
+      "createdAt": "2026-08-14T07:04:02.394Z"
+    },
+    {
+      "head": "778fe6786af294b13c74ee45973cf6a8791dd0bb",
+      "base": "8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef",
+      "createdAt": "2026-08-19T13:00:41.843Z"
+    },
+    {
+      "head": "a30623cbe5ea1e0e945cc94d8e9529320fe25577",
+      "base": "928e8aca42bbbb8514cd666a780ac12f340fff96",
+      "createdAt": "2026-09-04T19:06:18.222Z"
+    },
+    {
+      "head": "5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e",
+      "base": "244eca1ec71c6c236118634ca3a6194a39f42246",
+      "createdAt": "2026-09-14T07:09:10.682Z"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+  "title": "Repo tree does not render symlinks",
+  "body": "Symlinked entries in the file tree show up with a blank size and a link that\n404s. Expected them to render with the target path, the way a plain file does.\n\nReproduced on the default branch with `contrib/` present.",
+  "createdAt": "2025-09-22T10:14:35Z"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "assignee",
+  "color": "#10B981",
+  "scope": [
+    "sh.tangled.repo.issue",
+    "sh.tangled.repo.pull"
+  ],
+  "multiple": false,
+  "createdAt": "2025-09-22T11:14:35+01:00",
+  "valueType": {
+    "type": "string",
+    "format": "did"
+  }
+}

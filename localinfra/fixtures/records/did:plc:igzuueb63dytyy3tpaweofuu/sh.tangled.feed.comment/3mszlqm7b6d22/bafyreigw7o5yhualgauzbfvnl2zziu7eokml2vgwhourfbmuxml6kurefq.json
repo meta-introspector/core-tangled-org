@@ -1,0 +1,25 @@
+{
+  "subject": {
+    "uri": "at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn",
+    "cid": "bafyreifcpins77qs5cnfhuntlp5azeg7o23mzkkb6v5zghgxw56fag6kyi"
+  },
+  "replyTo": {
+    "uri": "at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mszlqk2a4c22",
+    "cid": "bafyreicjb7nx5kufbfkjl2e2rruwjcwycucsyanmo22or746quqk3ddrom"
+  },
+  "createdAt": "2026-08-15T10:03:00.000Z",
+  "pullRoundIdx": 0,
+  "embed": {
+    "$type": "sh.tangled.embed.commit",
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "commit": {
+      "$type": "sh.tangled.git.oid",
+      "oid": "0e96abbc399191e105951f0fc3338b7936451ca5"
+    }
+  },
+  "body": {
+    "$type": "sh.tangled.markup.markdown",
+    "text": "Deliberate. The rkey is the slug so a rename is a record move, not a field edit.",
+    "original": "Deliberate. The rkey is the slug so a rename is a record move, not a field edit."
+  }
+}

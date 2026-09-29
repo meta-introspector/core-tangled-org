@@ -1,0 +1,6 @@
+{
+  "filename": "notes.md",
+  "description": "scratch notes from bringing up the local stack",
+  "contents": "# Local stack notes\n\nThings that bit me, in order:\n\n1. the dev CA has to be in the **system** trust store, not just the browser\n2. `TANGLED_APPVIEW_HOST` must be a loopback IP, not `localhost`\n3. the knot wants `/shared/owner-did` before it will start\n\n## Handy\n\n```sh\ndocker compose logs -f appview | grep ingest\n```\n\nStill unclear: how [spindle](https://tangled.org/tangled.org/core) picks up\n`.tangled/workflows`.",
+  "createdAt": "2025-09-22T10:19:35Z"
+}

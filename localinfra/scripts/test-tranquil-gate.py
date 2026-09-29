@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-IMAGE = 'localhost/tangled_init-accounts:latest'
+IMAGE = 'localhost/tangled_init-data:latest'
 BASE = [os.environ.get('CONTAINER_ENGINE', 'podman'), 'run', '--rm', '--network', 'tangled_tngl', IMAGE]
 
 def call(url, payload=None, token=None):

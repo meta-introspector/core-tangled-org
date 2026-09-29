@@ -37,7 +37,7 @@ fi
 export TANGLED_OAUTH_CLIENT_SECRET="$(cat $SECRET)"
 export TANGLED_OAUTH_CLIENT_KID="$(cat $KID)"
 
-# Pulled in from init-accounts via /shared (mounted ro).
+# Pulled in from init-data via /shared (mounted ro).
 [ -r /shared/label-defaults ] && export TANGLED_LABEL_DEFAULTS="$(cat /shared/label-defaults)"
 [ -r /shared/label-gfi ]      && export TANGLED_LABEL_GFI="$(cat /shared/label-gfi)"
 

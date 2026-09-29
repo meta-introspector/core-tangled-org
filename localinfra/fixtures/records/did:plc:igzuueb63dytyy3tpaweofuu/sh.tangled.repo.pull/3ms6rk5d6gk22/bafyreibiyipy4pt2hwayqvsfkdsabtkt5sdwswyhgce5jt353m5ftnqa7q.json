@@ -1,0 +1,26 @@
+{
+  "title": "ref based PR",
+  "body": "something something markdown",
+  "createdAt": "2025-09-22T10:42:35Z",
+  "source": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "sl/ref-based-pr"
+  },
+  "target": {
+    "repo": "did:plc:2pt74ankjflp6tryyp7aloqe",
+    "branch": "master"
+  },
+  "rounds": [],
+  "versions": [
+    {
+      "head": "f3c356fc8da46818a8ab0c24f22ee61854fe4b5f",
+      "base": "01117fddd3502c57bc20a65a75a66a4900d5d67d",
+      "createdAt": "2025-09-22T10:42:35Z"
+    },
+    {
+      "head": "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+      "base": "01117fddd3502c57bc20a65a75a66a4900d5d67d",
+      "createdAt": "2025-09-22T10:43:35Z"
+    }
+  ]
+}

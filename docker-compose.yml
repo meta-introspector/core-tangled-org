@@ -129,30 +129,33 @@ services:
         condition: service_healthy
       deliberi:
         condition: service_healthy
-      init-accounts:
+      init-data:
         condition: service_completed_successfully
       caddy:
         condition: service_started
     networks: [tngl]
 
-  init-accounts:
+  init-data:
     dns: [11.0.0.254]
     build:
-      context: localinfra
-      dockerfile: seed.Dockerfile
+      context: .
+      dockerfile: localinfra/seed.Dockerfile
     restart: "no"
     env_file: localinfra/pds.env
     environment:
       PDS_URL: http://pds:3000
+      PLC_URL: http://plc:8080
       OWNER_USER: alice
+      KNOT_URL: http://knot2:5555
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
       TRANQUIL_URL: http://tranquil:3000
       TRANQUIL_HOSTNAME: tranquil.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
+      - ./localinfra/fixtures:/fixtures:ro
       - init-state:/shared
-    command: sh /scripts/init-accounts.sh
+    command: sh /scripts/init-data.sh
     depends_on:
       dns:
         condition: service_started
@@ -160,28 +163,6 @@ services:
         condition: service_healthy
       tranquil:
         condition: service_healthy
-    networks: [tngl]
-
-  init-data:
-    dns: [11.0.0.254]
-    build:
-      context: localinfra
-      dockerfile: seed.Dockerfile
-    restart: "no"
-    env_file: localinfra/pds.env
-    environment:
-      PDS_URL: http://pds:3000
-      KNOT_URL: http://knot2:5555
-      KNOT_HOSTNAME: knot2.tngl.boltless.dev
-    volumes:
-      - ./localinfra/scripts:/scripts:ro
-      - init-state:/shared:ro
-    command: sh /scripts/init-data.sh
-    depends_on:
-      dns:
-        condition: service_started
-      init-accounts:
-        condition: service_completed_successfully
       knot2:
         condition: service_healthy
     networks: [tngl]
@@ -216,6 +197,7 @@ services:
     restart: unless-stopped
     environment:
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
+      KNOT_ADMINS: did:plc:igzuueb63dytyy3tpaweofuu
       KNOT_SCAN_PATH: /home/git/repositories
       KNOT_SSH_HOST_KEY_FILE: /home/git/keys/host_key
       KNOT_SEALED_KEY_FILE: /home/git/keys/sealed.bin
@@ -253,8 +235,6 @@ services:
         condition: service_healthy
       caddy:
         condition: service_started
-      init-accounts:
-        condition: service_completed_successfully
     networks: [tngl, upstream-cache]
 
   ncps-migrate:
@@ -296,6 +276,7 @@ services:
     restart: unless-stopped
     environment:
       SPINDLE_SERVER_HOSTNAME: spindle.tngl.boltless.dev
+      SPINDLE_SERVER_OWNER: did:plc:igzuueb63dytyy3tpaweofuu
       SPINDLE_SERVER_LISTEN_ADDR: 0.0.0.0:6555
       SPINDLE_SERVER_METRICS_LISTEN_ADDR: 0.0.0.0:9091
       SPINDLE_SERVER_DB_PATH: /var/lib/spindle/spindle.db
@@ -367,8 +348,6 @@ services:
         condition: service_started
       hydrant:
         condition: service_healthy
-      init-accounts:
-        condition: service_completed_successfully
       ncps:
         condition: service_started
     networks: [tngl, upstream-cache]
@@ -544,7 +523,7 @@ services:
         condition: service_healthy
       hydrant:
         condition: service_healthy
-      init-accounts:
+      init-data:
         condition: service_completed_successfully
     networks: [tngl]
 
@@ -587,7 +566,7 @@ services:
         condition: service_healthy
       hydrant:
         condition: service_healthy
-      init-accounts:
+      init-data:
         condition: service_completed_successfully
     networks: [tngl]
 
@@ -599,7 +578,7 @@ services:
     ports:
       - "8081:80"
     depends_on:
-      init-accounts:
+      init-data:
         condition: service_completed_successfully
     networks: [tngl]
 
@@ -643,7 +622,7 @@ services:
         condition: service_healthy
       caddy:
         condition: service_started
-      init-accounts:
+      init-data:
         condition: service_completed_successfully
     networks: [tngl]
   bobbin:
