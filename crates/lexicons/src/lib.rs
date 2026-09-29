@@ -17,3 +17,5 @@ extern crate alloc;
 mod _lex;
 
 pub use _lex::*;
+
+include!(concat!(env!("OUT_DIR"), "/record_collections.rs"));

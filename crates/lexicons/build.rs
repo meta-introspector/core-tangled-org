@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use jacquard_lexicon::codegen::{CodeGenerator, CodegenMode};
 use jacquard_lexicon::corpus::LexiconCorpus;
+use jacquard_lexicon::lexicon::LexUserType;
 use walkdir::WalkDir;
 
 const DEFAULT_LEXICONS_SUBDIR: &str = "lexicons";
 const STAGED_SUBDIR: &str = "lexicons-staged";
 const GENERATED_SUBDIR: &str = "src/_lex";
+const RECORD_COLLECTIONS_FILE: &str = "record_collections.rs";
 
 fn main() -> Result<()> {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
@@ -47,7 +49,27 @@ fn main() -> Result<()> {
         .write_to_disk(&generated)
         .map_err(|e| anyhow::anyhow!("write generated code: {e:?}"))?;
 
+    write_record_collections(&corpus, &out_dir.join(RECORD_COLLECTIONS_FILE))?;
+
     Ok(())
+}
+
+fn write_record_collections(corpus: &LexiconCorpus, path: &Path) -> Result<()> {
+    let mut nsids: Vec<&str> = corpus
+        .iter()
+        .filter(|(_, doc)| matches!(doc.defs.get("main"), Some(LexUserType::Record(_))))
+        .map(|(nsid, _)| nsid.as_str())
+        .collect();
+    nsids.sort_unstable();
+    let entries: String = nsids
+        .iter()
+        .map(|nsid| format!("    {nsid:?},\n"))
+        .collect();
+    let source = format!(
+        "/// every record collection in the lexicons, sorted so lookups can binary search\n\
+         pub const RECORD_COLLECTIONS: &[&str] = &[\n{entries}];\n"
+    );
+    std::fs::write(path, source).context("write record collections")
 }
 
 fn stage_lexicons(src: &Path, dst: &Path) -> Result<()> {
