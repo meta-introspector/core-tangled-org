@@ -7,7 +7,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use gix::ObjectId;
-use gix::bstr::ByteSlice as _;
+use gix::bstr::{BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
@@ -133,8 +133,8 @@ fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<org_tangled::git::Co
 
 fn hydrate_all(
     repo: &gix::Repository,
-    found: &HashMap<String, ObjectId>,
-) -> HashMap<String, org_tangled::git::Commit> {
+    found: &HashMap<BString, ObjectId>,
+) -> HashMap<BString, org_tangled::git::Commit> {
     let mut commits: HashMap<ObjectId, org_tangled::git::Commit> = HashMap::new();
     found
         .iter()
@@ -155,32 +155,26 @@ fn hydrate_all(
 }
 
 async fn last_commits(
-    state: &AppState,
     repo: gix::Repository,
     head: ObjectId,
-    tree_path: String,
-    names: Vec<String>,
-) -> Result<HashMap<String, org_tangled::git::Commit>, XrpcError> {
-    let pool = state.redis.clone();
-    let cached = last_commit::load(pool.as_ref(), &head, &tree_path, &names).await;
-    let missing: Vec<String> = names
-        .into_iter()
-        .filter(|name| !cached.contains_key(name))
-        .collect();
-
+    pathspec: String,
+    max_depth: usize,
+    show_trees: bool,
+) -> Result<HashMap<BString, org_tangled::git::Commit>, XrpcError> {
     let deadline = Instant::now() + last_commit::BUDGET;
-    let path = tree_path.clone();
-    let (walked, hydrated) = crate::metrics::blocking(BlockingKind::Git, move || {
-        let walked = last_commit::walk(&repo, head, &path, &missing, deadline);
-        let mut found = cached;
-        found.extend(walked.iter().map(|(name, oid)| (name.clone(), *oid)));
-        (walked, hydrate_all(&repo, &found))
+    crate::metrics::blocking(BlockingKind::Git, move || {
+        let found = last_commit::walk(
+            &repo,
+            head,
+            &pathspec,
+            Some(max_depth),
+            show_trees,
+            deadline,
+        );
+        hydrate_all(&repo, &found)
     })
     .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?;
-
-    last_commit::store(pool.as_ref(), &head, &tree_path, &walked).await;
-    Ok(hydrated)
+    .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
@@ -342,10 +336,10 @@ pub(crate) async fn get_entry(
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))??;
 
-    let (dir, name) = split_path(&args.path);
-    output.last_commit = last_commits(&state, repo, head, dir, vec![name.clone()])
+    let path = args.path.trim_matches('/').to_owned();
+    output.last_commit = last_commits(repo, head, path.clone(), 0, false)
         .await?
-        .remove(&name);
+        .remove(path.as_bytes().as_bstr());
 
     Ok((cache_header(cache), XrpcResponse(output)))
 }
@@ -372,7 +366,7 @@ pub(crate) async fn get_tree(
         .to_owned();
 
     let path = tree_path.clone();
-    let (repo, head, mut entries) = crate::metrics::blocking(BlockingKind::Git, move || {
+    let (repo, head, entries) = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entries = {
             let root = repo
@@ -392,7 +386,7 @@ pub(crate) async fn get_tree(
                     .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
             };
 
-            let mut entries: Vec<get_tree::TreeEntry> = Vec::new();
+            let mut entries = Vec::new();
             for entry in subtree.iter() {
                 let entry = entry.map_err(|e| XrpcError::Internal(e.to_string()))?;
                 let kind = entry.mode().kind();
@@ -400,13 +394,17 @@ pub(crate) async fn get_tree(
                     EntryKind::Tree | EntryKind::Commit => 0,
                     _ => blob_size(&repo, entry.object_id())? as i64,
                 };
-                entries.push(get_tree::TreeEntry {
-                    name: entry.filename().to_str_lossy().as_ref().into(),
-                    mode: mode_of(kind).as_str().into(),
-                    size,
-                    last_commit: None,
-                    extra_data: Default::default(),
-                });
+                let name = entry.filename().to_owned();
+                entries.push((
+                    get_tree::TreeEntry {
+                        name: name.to_str_lossy().as_ref().into(),
+                        mode: mode_of(kind).as_str().into(),
+                        size,
+                        last_commit: None,
+                        extra_data: Default::default(),
+                    },
+                    name,
+                ));
             }
             entries
         };
@@ -415,19 +413,24 @@ pub(crate) async fn get_tree(
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))??;
 
-    let mut names: Vec<String> = vec![last_commit::DIR_KEY.to_owned()];
-    names.extend(entries.iter().map(|entry| entry.name.to_string()));
-    let mut found = last_commits(&state, repo, head, tree_path, names).await?;
+    // `git last-modified -t --max-depth=1 -- <dir>`; without a pathspec git counts depth from the
+    // top-level entries, so the root is `--max-depth=0` and reports no commit for itself.
+    let max_depth = if tree_path.is_empty() { 0 } else { 1 };
+    let mut found = last_commits(repo, head, tree_path.clone(), max_depth, true).await?;
 
-    for entry in &mut entries {
-        entry.last_commit = found.remove(entry.name.as_str());
-    }
+    let entries = entries
+        .into_iter()
+        .map(|(mut entry, name)| {
+            entry.last_commit = found.remove(&last_commit::join(tree_path.as_str(), name));
+            entry
+        })
+        .collect();
 
     Ok((
         cache_header(cache),
         XrpcResponse(get_tree::GetTreeOutput {
             entries,
-            last_commit: found.remove(last_commit::DIR_KEY),
+            last_commit: found.remove(tree_path.as_bytes().as_bstr()),
             extra_data: Default::default(),
         }),
     ))

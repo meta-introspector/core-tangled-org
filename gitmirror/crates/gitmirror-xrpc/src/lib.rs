@@ -33,6 +33,7 @@ pub struct AppState {
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
+    #[allow(unused)]
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
     pub(crate) max_archive_bytes: u64,

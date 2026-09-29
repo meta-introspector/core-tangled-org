@@ -34,6 +34,8 @@ thiserror = { workspace = true }
 tracing = "0.1"
 line-numbers = "0.4.0"
 rustc-hash = "2.1.2"
+fixedbitset = "0.5"
+itertools = { workspace = true }
 gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor", "worktree-stream"] }
 gix-archive = { workspace = true }
 gix-pack = { workspace = true }
