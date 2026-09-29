@@ -5,7 +5,7 @@ use bobbin_edge_index::{
     Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, IssueStateKind,
     Offer, PageToken, PullStatusKind, StateIndex,
 };
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy};
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
@@ -83,15 +83,6 @@ impl Harness {
             issue_states.clone(),
             pull_statuses.clone(),
             coverage.clone(),
-            Arc::new(
-                KnotProxy::new(
-                    KnotProxyConfig::default(),
-                    KnotHttpConfig::default(),
-                    Arc::new(SystemClock::new()),
-                    RuntimeHasher::default(),
-                )
-                .unwrap(),
-            ),
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
             ) as Arc<dyn SearchReader>,

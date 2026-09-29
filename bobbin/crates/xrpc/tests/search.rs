@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{Coverage, CoverageWatch, EdgeStore, HydrantCursor, StateIndex};
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -71,15 +70,6 @@ impl Harness {
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             coverage.clone(),
-            Arc::new(
-                KnotProxy::new(
-                    KnotProxyConfig::default(),
-                    KnotHttpConfig::default(),
-                    Arc::new(SystemClock::new()),
-                    RuntimeHasher::default(),
-                )
-                .unwrap(),
-            ),
             search.clone() as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(bobbin_xrpc::default_directory()),

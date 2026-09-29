@@ -209,7 +209,6 @@ mod tests {
     use super::*;
     use bobbin_codesearch::{CodeSearch, Location};
     use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
-    use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
     use bobbin_record_lru::{CacheCapacity, LruRecordStore};
     use bobbin_resolver::RepoIdResolver;
     use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -320,15 +319,6 @@ mod tests {
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(CoverageWatch::new()),
-            Arc::new(
-                KnotProxy::new(
-                    KnotProxyConfig::default(),
-                    KnotHttpConfig::default(),
-                    Arc::new(SystemClock::new()),
-                    RuntimeHasher::default(),
-                )
-                .unwrap(),
-            ),
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
             ) as Arc<dyn SearchReader>,

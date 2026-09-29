@@ -1,7 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use jacquard_common::BosStr;
-use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use thiserror::Error;
 use url::{Host, Url};
@@ -162,41 +161,10 @@ fn is_v6_unique_local(ip: Ipv6Addr) -> bool {
     ip.segments()[0] & 0xfe00 == 0xfc00
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RepoSlug(String);
-
-#[derive(Clone, Debug, Error)]
-pub enum RepoSlugError {
-    #[error("empty repo name")]
-    EmptyName,
-    #[error("repo name contains slash: {0}")]
-    NameHasSlash(String),
-}
-
-impl RepoSlug {
-    pub fn new<S: BosStr + AsRef<str>>(did: &Did<S>, name: &str) -> Result<Self, RepoSlugError> {
-        if name.is_empty() {
-            return Err(RepoSlugError::EmptyName);
-        }
-        if name.contains('/') {
-            return Err(RepoSlugError::NameHasSlash(name.to_owned()));
-        }
-        Ok(Self(format!("{}/{}", did.as_ref(), name)))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use jacquard_common::DefaultStr;
-
-    fn did(s: &'static str) -> Did<DefaultStr> {
-        Did::new_static(s).unwrap()
-    }
 
     fn nsid(s: &'static str) -> Nsid<DefaultStr> {
         Nsid::new_static(s).unwrap()
@@ -257,28 +225,6 @@ mod tests {
             url.as_str(),
             "https://oyster.cafe/xrpc/sh.tangled.repo.blob",
         );
-    }
-
-    #[test]
-    fn slug_joins_did_and_name() {
-        let slug = RepoSlug::new(&did("did:plc:squid"), "barnacle").unwrap();
-        assert_eq!(slug.as_str(), "did:plc:squid/barnacle");
-    }
-
-    #[test]
-    fn slug_rejects_slash_in_name() {
-        assert!(matches!(
-            RepoSlug::new(&did("did:plc:squid"), "bad/name").unwrap_err(),
-            RepoSlugError::NameHasSlash(s) if s == "bad/name",
-        ));
-    }
-
-    #[test]
-    fn slug_rejects_empty_name() {
-        assert!(matches!(
-            RepoSlug::new(&did("did:plc:squid"), "").unwrap_err(),
-            RepoSlugError::EmptyName,
-        ));
     }
 
     #[test]

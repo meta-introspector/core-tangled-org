@@ -9,7 +9,6 @@ use bobbin_edge_index::{
     CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex, StreamHealth,
 };
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run as run_ingest};
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::IdentityResolver;
 use bobbin_runtime::{
@@ -121,15 +120,6 @@ async fn a_record_off_the_stream_answers_an_await() {
         issue_states,
         pull_statuses,
         coverage,
-        Arc::new(
-            KnotProxy::new(
-                KnotProxyConfig::default(),
-                KnotHttpConfig::default(),
-                Arc::new(SystemClock::new()),
-                RuntimeHasher::default(),
-            )
-            .unwrap(),
-        ),
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap())
             as Arc<dyn SearchReader>,
         resolver,

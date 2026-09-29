@@ -1,11 +1,10 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy};
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -62,22 +61,6 @@ impl Harness {
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(CoverageWatch::new()),
-            Arc::new(
-                KnotProxy::new(
-                    KnotProxyConfig {
-                        allow_private_hosts: true,
-                        require_https: false,
-                        ..KnotProxyConfig::default()
-                    },
-                    KnotHttpConfig {
-                        connect_timeout: Duration::from_millis(500),
-                        read_timeout: Duration::from_secs(2),
-                    },
-                    clock.clone(),
-                    RuntimeHasher::default(),
-                )
-                .unwrap(),
-            ),
             Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock).unwrap())
                 as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),

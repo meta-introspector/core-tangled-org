@@ -13,7 +13,7 @@ use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry, Orchestrator};
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, classify_ip};
+use bobbin_knot_proxy::{MirrorProxy, classify_ip};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
@@ -260,16 +260,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         budget,
     });
     let knot_registry = Arc::new(KnotRegistry::new());
-    let knots = Arc::new(KnotProxy::new(
-        KnotProxyConfig {
-            allow_private_hosts: cfg.knot.allow_private,
-            require_https: cfg.knot.require_https,
-            ..KnotProxyConfig::default()
-        },
-        KnotHttpConfig::default(),
-        clock.clone(),
-        hasher.clone(),
-    )?);
     let mirror = cfg
         .mirror
         .url
@@ -485,7 +475,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         issue_states,
         pull_statuses,
         coverage,
-        knots,
         search as Arc<dyn SearchReader>,
         resolver,
         directory,

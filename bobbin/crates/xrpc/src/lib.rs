@@ -30,7 +30,7 @@ use bobbin_edge_index::{
     ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex, StateKind,
     StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
 };
-use bobbin_knot_proxy::{KnotHost, KnotProxy, KnotProxyError, MirrorProxy, ProxyResponse};
+use bobbin_knot_proxy::{KnotProxyError, MirrorProxy, ProxyResponse};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
@@ -216,7 +216,6 @@ pub struct AppState {
     pub issue_states: Arc<StateIndex<IssueStateKind>>,
     pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
     pub coverage: Arc<CoverageWatch>,
-    pub knots: Arc<KnotProxy>,
     pub mirror: Option<Arc<MirrorProxy>>,
     pub mirror_v2: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
@@ -253,7 +252,6 @@ impl AppState {
         issue_states: Arc<StateIndex<IssueStateKind>>,
         pull_statuses: Arc<StateIndex<PullStatusKind>>,
         coverage: Arc<CoverageWatch>,
-        knots: Arc<KnotProxy>,
         search: Arc<dyn SearchReader>,
         resolver: Arc<RepoIdResolver>,
         directory: Arc<Directory>,
@@ -270,7 +268,6 @@ impl AppState {
             issue_states,
             pull_statuses,
             coverage,
-            knots,
             mirror: None,
             mirror_v2: None,
             search,
@@ -693,7 +690,7 @@ pub fn router(state: AppState) -> Router {
             &format!("/xrpc/{}", pocket::PUT_PREFERENCES),
             axum::routing::post(pocket::put_preferences),
         )
-        .merge(knot_proxied_routes())
+        .merge(mirror_v2_routes())
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
@@ -732,12 +729,6 @@ impl OnFailure<ServerErrorsFailureClass> for LatencyFreeTrace {
         );
     }
 }
-
-const KNOT_PROXIED_NSIDS: &[&str] = &[
-    "sh.tangled.owner",
-    "sh.tangled.knot.version",
-    "sh.tangled.knot.listKeys",
-];
 
 const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getBlame",
@@ -784,14 +775,15 @@ const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
 const RANGE_OR_CONDITIONAL_HEADERS: &[&HeaderName] =
     &[&RANGE, &IF_RANGE, &IF_NONE_MATCH, &IF_MODIFIED_SINCE];
 
-const KNOT_HOST_PARAM: &str = "knot";
-
 type ProxyParams = Vec<(String, String)>;
 
-fn knot_proxied_routes() -> Router<AppState> {
-    let with_knot = register_proxied(Router::new(), KNOT_PROXIED_NSIDS, proxy_knot_handler);
-    let with_mirror = register_proxied(with_knot, MIRROR_V2_PROXIED_NSIDS, proxy_mirror_v2_handler);
-    register_mirror_v2_writes(with_mirror)
+fn mirror_v2_routes() -> Router<AppState> {
+    let reads = register_proxied(
+        Router::new(),
+        MIRROR_V2_PROXIED_NSIDS,
+        proxy_mirror_v2_handler,
+    );
+    register_mirror_v2_writes(reads)
 }
 
 fn register_mirror_v2_writes(router: Router<AppState>) -> Router<AppState> {
@@ -3271,15 +3263,6 @@ mod vouch_pagination_tests {
             Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(CoverageWatch::new()),
             Arc::new(
-                KnotProxy::new(
-                    bobbin_knot_proxy::KnotProxyConfig::default(),
-                    bobbin_knot_proxy::KnotHttpConfig::default(),
-                    Arc::new(bobbin_runtime::SystemClock::new()),
-                    RuntimeHasher::default(),
-                )
-                .unwrap(),
-            ),
-            Arc::new(
                 bobbin_search::SearchIndex::new(
                     bobbin_search::DEFAULT_WRITER_HEAP_BYTES,
                     Arc::new(bobbin_runtime::SystemClock::new()),
@@ -4118,27 +4101,6 @@ fn map_proxy_error(err: KnotProxyError) -> XrpcError {
     }
 }
 
-fn validate_client_supplied_knot(state: &AppState, host: &KnotHost) -> Result<(), XrpcError> {
-    let host_str = || host.url().host_str().unwrap_or_default().to_owned();
-    if state.knots.requires_https() && host.url().scheme() != "https" {
-        return Err(XrpcError::InvalidParams(format!(
-            "knot host {} must be https",
-            host_str(),
-        )));
-    }
-    if state.knots.allows_private_hosts() {
-        return Ok(());
-    }
-    match host.private_literal_reason() {
-        None => Ok(()),
-        Some(reason) => Err(XrpcError::InvalidParams(format!(
-            "knot host {} blocked: {} address space",
-            host_str(),
-            reason,
-        ))),
-    }
-}
-
 fn filter_request_headers(
     client: &HeaderMap,
     socket: SocketPeer,
@@ -4176,54 +4138,6 @@ fn upstream_to_axum(resp: ProxyResponse) -> Response {
         }
     });
     response
-}
-
-async fn dispatch_knot(
-    state: &AppState,
-    nsid: &Nsid<DefaultStr>,
-    host: &KnotHost,
-    query: &[(&str, &str)],
-    headers: HeaderMap,
-) -> Result<Response, XrpcError> {
-    let upstream = state
-        .knots
-        .forward(host, nsid, query, headers)
-        .await
-        .map_err(map_proxy_error)?;
-    Ok(upstream_to_axum(upstream))
-}
-
-fn extract_param(
-    params: ProxyParams,
-    key: &str,
-) -> Result<Option<(String, ProxyParams)>, XrpcError> {
-    let (matching, rest): (ProxyParams, ProxyParams) =
-        params.into_iter().partition(|(k, _)| k == key);
-    match matching.as_slice() {
-        [] => Ok(None),
-        [_] => Ok(matching.into_iter().next().map(|(_, v)| (v, rest))),
-        _ => Err(XrpcError::InvalidParams(format!(
-            "{key} parameter must appear at most once, got {}",
-            matching.len(),
-        ))),
-    }
-}
-
-async fn proxy_knot_handler(
-    state: AppState,
-    headers: HeaderMap,
-    socket: SocketPeer,
-    params: ProxyParams,
-    nsid: Nsid<DefaultStr>,
-) -> Result<Response, XrpcError> {
-    let (knot_raw, rest) = extract_param(params, KNOT_HOST_PARAM)?
-        .ok_or_else(|| XrpcError::InvalidParams("missing knot".into()))?;
-    let host =
-        KnotHost::parse(&knot_raw).map_err(|e| XrpcError::InvalidParams(format!("knot: {e}")))?;
-    validate_client_supplied_knot(&state, &host)?;
-    let allowed = filter_request_headers(&headers, socket, &state.client_address);
-    let forward: Vec<(&str, &str)> = rest.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    dispatch_knot(&state, &nsid, &host, &forward, allowed).await
 }
 
 async fn proxy_mirror_v2_handler(
