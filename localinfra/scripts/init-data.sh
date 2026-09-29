@@ -46,6 +46,7 @@ COMMENT_ISSUE=at://$BOB_DID/sh.tangled.feed.comment/3lzg6rlrui222
 COMMENT_ISSUE_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6teywa222
 COMMENT_STRING=at://$BOB_DID/sh.tangled.feed.comment/3lzg6v67xy222
 COMMENT_STRING_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6wxgzq222
+COMMENT_PULL_LEGACY=at://$BOB_DID/sh.tangled.feed.comment/3mwkb2qu3gr22
 COMMENT_PULL_V0=at://$BOB_DID/sh.tangled.feed.comment/3mszlqk2a4c22
 COMMENT_PULL_V0_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqm7b6d22
 COMMENT_PULL_V1=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqp3c5e22
@@ -229,37 +230,29 @@ PULL_BASE=01117fddd3502c57bc20a65a75a66a4900d5d67d
 PULL_HEAD_1=f3c356fc8da46818a8ab0c24f22ee61854fe4b5f
 PULL_HEAD_2=9a925efef6a0e6dfcd2d4317b4a1eee8752928b8
 
-patch_blob() {
-  pb_patch=$(mktemp)
-  curl -fsS "${KNOT_URL}/xrpc/sh.tangled.repo.compare?repo=${REPO_DID}&rev1=${PULL_BASE}&rev2=$1" \
-    | jq -je '.patch | select(length > 0)' >"$pb_patch" || fail \
-    "repo.compare $PULL_BASE..$1 didn't give back any patch text." \
-    '  An empty patch uploads as a valid blob, so the seeded rounds would show an empty diff.' \
-    "  Both revisions have to be in the clone the knot took from $CORE_SOURCE."
-  gzip -c "$pb_patch" | curl -fsS --data-binary @- \
-    -H "Content-Type: application/gzip" \
-    -H "Authorization: Bearer ${OWNER_JWT}" \
-    "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
-    | jq -ec '.blob' || fail "uploadBlob for the $1 patch failed."
-  rm -f "$pb_patch"
-}
+ROUND_1=$(curl -fsS --data-binary @/scripts/fixtures/legacy-pr.patch.gz \
+  -H "Content-Type: application/gzip" \
+  -H "Authorization: Bearer ${OWNER_JWT}" \
+  "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
+  | jq -ec '.blob') || fail "uploadBlob for the legacy PR's patch failed."
 
-ROUND_1=$(patch_blob "$PULL_HEAD_1")
-ROUND_2=$(patch_blob "$PULL_HEAD_2")
-
-put_record "$PULL_1" "$(jq -nc \
+PULL_1_CID=$(put_record "$PULL_1" "$(jq -nc \
   --arg repo "$REPO_DID" \
-  --arg title 'legacy PR' \
-  --arg body 'two rounds, each a gzipped format-patch blob' \
+  --arg title 'nix/spindle: fix almalinux10 images having an undersized rootfs' \
+  --arg body "$(cat <<'MARKDOWN'
+systemd-volatile-root uses only 25% of RAM for the rootfs, which is
+below the tmpfs default of 50% and makes it hard to do anything useful.
+There is no way to change this, so instead, we use a simple custom
+script to set up the rootfs before the initrd exits, with a better size
+used.
+MARKDOWN
+)" \
   --argjson round1 "$ROUND_1" \
-  --argjson round2 "$ROUND_2" \
-  --arg createdAt1 '2025-09-22T10:40:35Z' \
-  --arg createdAt2 '2025-09-22T10:41:35Z' \
-  '{title:$title, body:$body, createdAt:$createdAt1,
+  --arg createdAt '2025-09-22T10:40:35Z' \
+  '{title:$title, body:$body, createdAt:$createdAt,
     source:{repo:$repo, branch:"sl/ref-based-pr"},
     target:{repo:$repo, branch:"master"},
-    rounds:[{patchBlob:$round1, createdAt:$createdAt1},
-            {patchBlob:$round2, createdAt:$createdAt2}]}')" >/dev/null
+    rounds:[{patchBlob:$round1, createdAt:$createdAt}]}')")
 
 keep_commit() {
   kc_did=${3#at://}
@@ -498,6 +491,14 @@ put_record "$COMMENT_STRING_REPLY" "$(jq -nc \
   --arg createdAt '2025-09-22T10:24:35Z' \
   '{subject:{uri:$subjectUri, cid:$subjectCid},
     replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt,
+    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+
+put_record "$COMMENT_PULL_LEGACY" "$(jq -nc \
+  --arg subjectUri "$PULL_1" \
+  --arg subjectCid "$PULL_1_CID" \
+  --arg text "wouldn't it be better to have the root be backed by disk instead? RAM is already constrained in CI" \
+  --arg createdAt '2025-09-22T10:41:35Z' \
+  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:0,
     body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
 
 # review comments pinned to heads that later versions superseded: the embed keeps
