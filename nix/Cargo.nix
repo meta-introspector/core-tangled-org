@@ -223,6 +223,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "gitmirror-maintenance" = rec {
+      packageId = "gitmirror-maintenance";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gitmirror-maintenance";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "gitmirror-sync" = rec {
       packageId = "gitmirror-sync";
       build = internal.buildRustCrateWithFeatures {
@@ -247,6 +257,26 @@ rec {
       packageId = "gitmirror-xrpc";
       build = internal.buildRustCrateWithFeatures {
         packageId = "gitmirror-xrpc";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "gix-chunk" = rec {
+      packageId = "gix-chunk 0.7.2";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gix-chunk 0.7.2";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "gix-commitgraph" = rec {
+      packageId = "gix-commitgraph";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gix-commitgraph";
       };
 
       # Debug support which might change between releases.
@@ -4553,7 +4583,7 @@ rec {
           "std" = [ "alloc" "memchr/std" "serde?/std" ];
           "unicode" = [ "dep:regex-automata" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "std" "unicode" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "serde" "std" "unicode" ];
       };
       "bumpalo" = rec {
         crateName = "bumpalo";
@@ -7796,6 +7826,28 @@ rec {
         ];
 
       };
+      "document-features" = rec {
+        crateName = "document-features";
+        version = "0.2.12";
+        edition = "2018";
+        sha256 = "0qcgpialq3zgvjmsvar9n6v10rfbv6mk6ajl46dd4pj5hn3aif6l";
+        procMacro = true;
+        libName = "document_features";
+        libPath = "lib.rs";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "Slint Developers <info@slint.dev>"
+        ];
+        dependencies = [
+          {
+            name = "litrs";
+            packageId = "litrs";
+          }
+        ];
+        features = {
+        };
+        resolvedDefaultFeatures = [ "default" ];
+      };
       "dotenvy" = rec {
         crateName = "dotenvy";
         version = "0.15.7";
@@ -8675,7 +8727,7 @@ rec {
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_System_Diagnostics_Debug" ];
           }
@@ -8884,7 +8936,7 @@ rec {
           "serde" = [ "dep:serde" "alloc" ];
           "std" = [ "alloc" "serde?/std" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "serde" "std" ];
       };
       "fastrand" = rec {
         crateName = "fastrand";
@@ -9044,6 +9096,7 @@ rec {
           "default" = [ "std" ];
           "serde" = [ "dep:serde" ];
         };
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "flate2" = rec {
         crateName = "flate2";
@@ -10326,6 +10379,10 @@ rec {
             packageId = "gitmirror-ingest";
           }
           {
+            name = "gitmirror-maintenance";
+            packageId = "gitmirror-maintenance";
+          }
+          {
             name = "gitmirror-sync";
             packageId = "gitmirror-sync";
           }
@@ -10349,6 +10406,10 @@ rec {
             name = "jacquard-identity";
             packageId = "jacquard-identity";
             features = [ "cache" ];
+          }
+          {
+            name = "knot-maintenance";
+            packageId = "knot-maintenance";
           }
           {
             name = "knot-pack";
@@ -10632,6 +10693,59 @@ rec {
         ];
 
       };
+      "gitmirror-maintenance" = rec {
+        crateName = "gitmirror-maintenance";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-maintenance; };
+        libName = "gitmirror_maintenance";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "gitmirror-db";
+            packageId = "gitmirror-db";
+          }
+          {
+            name = "gitmirror-git";
+            packageId = "gitmirror-git";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-maintenance";
+            packageId = "knot-maintenance";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+
+      };
       "gitmirror-sync" = rec {
         crateName = "gitmirror-sync";
         version = "0.0.1";
@@ -10819,6 +10933,10 @@ rec {
             packageId = "deadpool-redis";
           }
           {
+            name = "fixedbitset";
+            packageId = "fixedbitset";
+          }
+          {
             name = "futures-lite";
             packageId = "futures-lite";
           }
@@ -10854,6 +10972,10 @@ rec {
             packageId = "gix-transport";
             usesDefaultFeatures = false;
             features = [ "async-client" ];
+          }
+          {
+            name = "itertools";
+            packageId = "itertools 0.14.0";
           }
           {
             name = "jacquard-axum";
@@ -11546,11 +11668,29 @@ rec {
           "sha256" = [ "gix-hash/sha256" ];
         };
       };
-      "gix-chunk" = rec {
+      "gix-chunk 0.7.2" = rec {
         crateName = "gix-chunk";
         version = "0.7.2";
         edition = "2024";
-        sha256 = "1yraqlp07fcas4dx9wc4hmn4ngmd0r4ml9syvn6yaf5n8dwy9blz";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-chunk; };
+        libName = "gix_chunk";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+        ];
+
+      };
+      "gix-chunk 0.7.3" = rec {
+        crateName = "gix-chunk";
+        version = "0.7.3";
+        edition = "2024";
+        sha256 = "1k61b7a4qd6f113pzd2fq2rzzvyy0lslf52philaaaxirbjp3a5j";
         libName = "gix_chunk";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -11604,7 +11744,7 @@ rec {
         crateName = "gix-commitgraph";
         version = "0.37.1";
         edition = "2024";
-        sha256 = "1frafvbz653dydj0afrjq13xk2gl38qnzgb4gsjgd9w4yh6msrvz";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-commitgraph; };
         libName = "gix_commitgraph";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -11619,16 +11759,42 @@ rec {
             features = [ "std" ];
           }
           {
+            name = "document-features";
+            packageId = "document-features";
+            optional = true;
+          }
+          {
             name = "gix-chunk";
-            packageId = "gix-chunk";
+            packageId = "gix-chunk 0.7.3";
           }
           {
             name = "gix-error";
             packageId = "gix-error";
           }
           {
+            name = "gix-features";
+            packageId = "gix-features";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
+          }
+          {
+            name = "gix-hashtable";
+            packageId = "gix-hashtable";
+          }
+          {
+            name = "gix-lock";
+            packageId = "gix-lock";
+          }
+          {
+            name = "gix-object";
+            packageId = "gix-object";
+          }
+          {
+            name = "gix-tempfile";
+            packageId = "gix-tempfile";
+            usesDefaultFeatures = false;
           }
           {
             name = "memmap2";
@@ -11638,13 +11804,22 @@ rec {
             name = "nonempty";
             packageId = "nonempty 0.12.0";
           }
+          {
+            name = "serde";
+            packageId = "serde";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "derive" ];
+          }
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
+          "parallel" = [ "gix-features/parallel" ];
           "serde" = [ "dep:serde" "gix-hash/serde" "bstr/serde" ];
-          "sha1" = [ "gix-hash/sha1" ];
-          "sha256" = [ "gix-hash/sha256" ];
+          "sha1" = [ "gix-hash/sha1" "gix-object/sha1" ];
+          "sha256" = [ "gix-hash/sha256" "gix-object/sha256" ];
         };
+        resolvedDefaultFeatures = [ "document-features" "parallel" "serde" "sha1" "sha256" ];
       };
       "gix-config" = rec {
         crateName = "gix-config";
@@ -12063,9 +12238,9 @@ rec {
       };
       "gix-error" = rec {
         crateName = "gix-error";
-        version = "0.2.4";
+        version = "0.2.5";
         edition = "2024";
-        sha256 = "0sxhk12wb9kwiz6f59n9kv0798fqpsd4aznd1pwhlj5yk7hk2y75";
+        sha256 = "0agknnfggffbwzfynvv4vd98isvg7b0d75iw58dyfi6rkwq954ja";
         libName = "gix_error";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -12358,6 +12533,13 @@ rec {
             features = [ "progress" ];
           }
           {
+            name = "serde";
+            packageId = "serde";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "derive" ];
+          }
+          {
             name = "sha1-checked";
             packageId = "sha1-checked";
             optional = true;
@@ -12380,7 +12562,7 @@ rec {
           "sha1" = [ "dep:sha1-checked" ];
           "sha256" = [ "dep:sha2" ];
         };
-        resolvedDefaultFeatures = [ "default" "sha1" "sha256" ];
+        resolvedDefaultFeatures = [ "default" "serde" "sha1" "sha256" ];
       };
       "gix-hashtable" = rec {
         crateName = "gix-hashtable";
@@ -12471,7 +12653,7 @@ rec {
           }
           {
             name = "hashbrown";
-            packageId = "hashbrown 0.15.5";
+            packageId = "hashbrown 0.17.1";
             usesDefaultFeatures = false;
             features = [ "default-hasher" "inline-more" ];
           }
@@ -12861,6 +13043,7 @@ rec {
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
         };
+        resolvedDefaultFeatures = [ "sha1" "sha256" ];
       };
       "gix-odb" = rec {
         crateName = "gix-odb";
@@ -12954,7 +13137,7 @@ rec {
           }
           {
             name = "gix-chunk";
-            packageId = "gix-chunk";
+            packageId = "gix-chunk 0.7.3";
           }
           {
             name = "gix-diff";
@@ -13097,9 +13280,9 @@ rec {
       };
       "gix-path" = rec {
         crateName = "gix-path";
-        version = "0.12.1";
+        version = "0.12.6";
         edition = "2024";
-        sha256 = "19lk1y6rqvzwkiz7b12vkz012rda1m3ffv299alrx4qlrlaar9mg";
+        sha256 = "0xfl0blfminbvagrvcrj546kcj2sq2cgscxxphyfhzd6kq16zz1q";
         libName = "gix_path";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -13961,9 +14144,9 @@ rec {
       };
       "gix-trace" = rec {
         crateName = "gix-trace";
-        version = "0.1.20";
+        version = "0.1.21";
         edition = "2024";
-        sha256 = "0y6n39aay8pd7ad9k9mn8m6wyk92dqp1a3ry2wafph45wzm4bp24";
+        sha256 = "0508lrknnm0c2g27dlbjdbyyw7smkj1543g54dck6569klfvhgmy";
         libName = "gix_trace";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -14173,9 +14356,9 @@ rec {
       };
       "gix-utils" = rec {
         crateName = "gix-utils";
-        version = "0.3.3";
+        version = "0.3.6";
         edition = "2024";
-        sha256 = "0wdpn67c6rlmw67ypz67y6bqb1qs0cl4x9pzh3swl8s131k0kib6";
+        sha256 = "15qa4ikwwly6m052wx4h4961dy30b04g0xnc8sj5i55lj5jc988d";
         libName = "gix_utils";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -14192,6 +14375,12 @@ rec {
           {
             name = "fastrand";
             packageId = "fastrand";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "getrandom";
+            packageId = "getrandom 0.4.3";
+            target = { target, features }: (!(("wasm32" == target."arch" or null) && ("unknown" == target."os" or null)));
           }
           {
             name = "unicode-normalization";
@@ -14206,9 +14395,9 @@ rec {
       };
       "gix-validate" = rec {
         crateName = "gix-validate";
-        version = "0.11.2";
+        version = "0.11.4";
         edition = "2024";
-        sha256 = "1qzs9bzb0x48ggzbfr1vh9m1q9bnc3xr2yzls9yblqs03ivzrikv";
+        sha256 = "0sjsakvb86swhznhxdf8j92xgigmlmxbvaxxp01sin1yys08gbjd";
         libName = "gix_validate";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -19178,6 +19367,13 @@ rec {
         crateName = "knot-bench";
         version = "2.0.0";
         edition = "2024";
+        crateBin = [
+          {
+            name = "maint-bench";
+            path = "src/bin/maint-bench.rs";
+            requiredFeatures = [ ];
+          }
+        ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-bench; };
         libName = "knot_bench";
         license = "MIT";
@@ -19202,6 +19398,10 @@ rec {
           {
             name = "knot-index";
             packageId = "knot-index";
+          }
+          {
+            name = "knot-maintenance";
+            packageId = "knot-maintenance";
           }
           {
             name = "knot-pack";
@@ -19677,10 +19877,6 @@ rec {
             packageId = "gix-archive";
           }
           {
-            name = "gix-bitmap";
-            packageId = "gix-bitmap";
-          }
-          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -19706,6 +19902,10 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
+          }
+          {
+            name = "memmap2";
+            packageId = "memmap2";
           }
           {
             name = "scc";
@@ -22164,6 +22364,21 @@ rec {
           "yoke" = [ "dep:yoke" ];
         };
       };
+      "litrs" = rec {
+        crateName = "litrs";
+        version = "1.0.0";
+        edition = "2021";
+        sha256 = "14p0kzzkavnngvybl88nvfwv031cc2qx4vaxpfwsiifm8grdglqi";
+        license = "MIT OR Apache-2.0";
+        authors = [
+          "Lukas Kalbertodt <lukas.kalbertodt@gmail.com>"
+        ];
+        features = {
+          "check_suffix" = [ "unicode-xid" ];
+          "proc-macro2" = [ "dep:proc-macro2" ];
+          "unicode-xid" = [ "dep:unicode-xid" ];
+        };
+      };
       "lock_api" = rec {
         crateName = "lock_api";
         version = "0.4.14";
@@ -23639,7 +23854,7 @@ rec {
         dependencies = [
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             rename = "windows";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_System_Console" "Win32_Storage_FileSystem" "Win32_Security" ];
@@ -29764,7 +29979,7 @@ rec {
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Networking_WinSock" ];
           }
@@ -30167,7 +30382,7 @@ rec {
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             usesDefaultFeatures = false;
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Security_Cryptography" ];
@@ -34401,7 +34616,7 @@ rec {
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Storage_FileSystem" "Win32_Foundation" ];
           }
@@ -34460,7 +34675,7 @@ rec {
           }
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_System_Console" ];
           }
@@ -38490,7 +38705,7 @@ rec {
         dependencies = [
           {
             name = "windows-sys";
-            packageId = "windows-sys 0.59.0";
+            packageId = "windows-sys 0.61.2";
             target = { target, features }: (target."windows" or false);
             features = [ "Win32_Foundation" "Win32_Storage_FileSystem" "Win32_System_Console" "Win32_System_SystemInformation" ];
           }
@@ -40256,7 +40471,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Security_Cryptography" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_SystemInformation" "default" ];
+        resolvedDefaultFeatures = [ "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_IO" "default" ];
       };
       "windows-sys 0.61.2" = rec {
         crateName = "windows-sys";
@@ -40519,7 +40734,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Security_Authentication" "Win32_Security_Authentication_Identity" "Win32_Security_Authorization" "Win32_Security_Credentials" "Win32_Security_Cryptography" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Com" "Win32_System_Console" "Win32_System_IO" "Win32_System_LibraryLoader" "Win32_System_Memory" "Win32_System_Pipes" "Win32_System_Registry" "Win32_System_SystemInformation" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_WindowsProgramming" "Win32_UI" "Win32_UI_Shell" "default" ];
+        resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Security_Authentication" "Win32_Security_Authentication_Identity" "Win32_Security_Authorization" "Win32_Security_Credentials" "Win32_Security_Cryptography" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Com" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_LibraryLoader" "Win32_System_Memory" "Win32_System_Pipes" "Win32_System_Registry" "Win32_System_SystemInformation" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_WindowsProgramming" "Win32_UI" "Win32_UI_Shell" "default" ];
       };
       "windows-targets 0.42.2" = rec {
         crateName = "windows-targets";
