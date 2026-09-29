@@ -79,7 +79,7 @@ pub(crate) async fn get_profile_activity(
     let now = Utc::now();
     let commit_counts = state
         .commit_stats_cache
-        .get(state.mirror_v2.clone(), &query.actor);
+        .get(state.mirror.clone(), &query.actor);
     let (skeleton, truncated) = collect_skeleton(&state.edges, &query.actor, now, months);
     let hydration = stream::iter(
         skeleton

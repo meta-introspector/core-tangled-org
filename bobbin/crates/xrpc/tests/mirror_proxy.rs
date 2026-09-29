@@ -66,7 +66,7 @@ impl Harness {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(bobbin_xrpc::default_directory()),
         )
-        .with_mirror_v2(Some(mirror_proxy));
+        .with_mirror(Some(mirror_proxy));
 
         Self { mirror, state }
     }

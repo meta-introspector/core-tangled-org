@@ -217,7 +217,6 @@ pub struct AppState {
     pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
     pub coverage: Arc<CoverageWatch>,
     pub mirror: Option<Arc<MirrorProxy>>,
-    pub mirror_v2: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
     /// Zoekt-backed code search. `None` when unconfigured, and the endpoint answers 501.
     pub codesearch: Option<Arc<CodeSearch>>,
@@ -269,7 +268,6 @@ impl AppState {
             pull_statuses,
             coverage,
             mirror: None,
-            mirror_v2: None,
             search,
             codesearch: None,
             pocket: None,
@@ -311,11 +309,6 @@ impl AppState {
 
     pub fn with_mirror(mut self, mirror: Option<Arc<MirrorProxy>>) -> Self {
         self.mirror = mirror;
-        self
-    }
-
-    pub fn with_mirror_v2(mut self, mirror_v2: Option<Arc<MirrorProxy>>) -> Self {
-        self.mirror_v2 = mirror_v2;
         self
     }
 
@@ -690,7 +683,7 @@ pub fn router(state: AppState) -> Router {
             &format!("/xrpc/{}", pocket::PUT_PREFERENCES),
             axum::routing::post(pocket::put_preferences),
         )
-        .merge(mirror_v2_routes())
+        .merge(mirror_routes())
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
@@ -730,7 +723,7 @@ impl OnFailure<ServerErrorsFailureClass> for LatencyFreeTrace {
     }
 }
 
-const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
+const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getBlame",
     "sh.tangled.git.temp2.getBlob",
     "sh.tangled.git.temp2.getDiff",
@@ -752,7 +745,7 @@ const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp.listLanguages",
 ];
 
-const MIRROR_V2_WRITE_NSIDS: &[&str] = &[
+const MIRROR_WRITE_NSIDS: &[&str] = &[
     "sh.tangled.git.mergeCommit",
     "org.tangled.temp.git.mergeCommit",
     "org.tangled.temp.git.deleteBranch",
@@ -777,29 +770,23 @@ const RANGE_OR_CONDITIONAL_HEADERS: &[&HeaderName] =
 
 type ProxyParams = Vec<(String, String)>;
 
-fn mirror_v2_routes() -> Router<AppState> {
-    let reads = register_proxied(
-        Router::new(),
-        MIRROR_V2_PROXIED_NSIDS,
-        proxy_mirror_v2_handler,
-    );
-    register_mirror_v2_writes(reads)
+fn mirror_routes() -> Router<AppState> {
+    let reads = register_proxied(Router::new(), MIRROR_PROXIED_NSIDS, proxy_mirror_handler);
+    register_mirror_writes(reads)
 }
 
-fn register_mirror_v2_writes(router: Router<AppState>) -> Router<AppState> {
-    MIRROR_V2_WRITE_NSIDS
-        .iter()
-        .fold(router, |router, &nsid_lit| {
-            let nsid = nsid_static(nsid_lit);
-            router.route(
-                &format!("/xrpc/{nsid_lit}"),
-                axum::routing::post(
-                    move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| {
-                        proxy_mirror_v2_write_handler(state, headers, body, nsid.clone())
-                    },
-                ),
-            )
-        })
+fn register_mirror_writes(router: Router<AppState>) -> Router<AppState> {
+    MIRROR_WRITE_NSIDS.iter().fold(router, |router, &nsid_lit| {
+        let nsid = nsid_static(nsid_lit);
+        router.route(
+            &format!("/xrpc/{nsid_lit}"),
+            axum::routing::post(
+                move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| {
+                    proxy_mirror_write_handler(state, headers, body, nsid.clone())
+                },
+            ),
+        )
+    })
 }
 
 fn register_proxied<H, Fut>(
@@ -4140,44 +4127,44 @@ fn upstream_to_axum(resp: ProxyResponse) -> Response {
     response
 }
 
-async fn proxy_mirror_v2_handler(
+async fn proxy_mirror_handler(
     state: AppState,
     headers: HeaderMap,
     socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    let mirror_v2 = state
-        .mirror_v2
+    let mirror = state
+        .mirror
         .as_ref()
-        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror_v2.url is unset".into()))?;
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))?;
     let allowed = filter_request_headers(&headers, socket, &state.client_address);
     let forward: Vec<(&str, &str)> = params
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    mirror_v2
+    mirror
         .forward_raw(&nsid, &forward, allowed)
         .await
         .map(upstream_to_axum)
         .map_err(map_proxy_error)
 }
 
-async fn proxy_mirror_v2_write_handler(
+async fn proxy_mirror_write_handler(
     state: AppState,
     headers: HeaderMap,
     body: Bytes,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    let mirror_v2 = state
-        .mirror_v2
+    let mirror = state
+        .mirror
         .as_ref()
-        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror_v2.url is unset".into()))?;
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))?;
     let token = headers
         .get(AUTHORIZATION)
         .ok_or_else(|| XrpcError::AuthRequired("the mirror needs a service-auth token".into()))?;
 
-    let url = format!("{}xrpc/{nsid}", mirror_v2.host().url().as_str(),);
+    let url = format!("{}xrpc/{nsid}", mirror.host().url().as_str(),);
     let request = reqwest::Client::new()
         .post(url)
         .header(AUTHORIZATION, token)

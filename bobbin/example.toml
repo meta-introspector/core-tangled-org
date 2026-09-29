@@ -193,13 +193,9 @@
 #require_https = true
 
 [mirror]
-# Can also be specified via environment variable `BOBBIN_MIRROR_URL`.
-#url =
-
-[mirror_v2]
-# Origin of a v2 mirror (gitmirror) XRPC server.
+# Origin of the mirror (gitmirror) XRPC server.
 #
-# Can also be specified via environment variable `BOBBIN_MIRROR_V2_URL`.
+# Can also be specified via environment variable `BOBBIN_MIRROR_URL`.
 #url =
 
 [log]

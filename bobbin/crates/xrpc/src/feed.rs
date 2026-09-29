@@ -102,7 +102,7 @@ async fn comment_view(
         let change = state
             .change_ids
             .get(
-                state.mirror_v2.as_deref(),
+                state.mirror.as_deref(),
                 &commit.repo,
                 commit.commit.oid.as_ref(),
             )

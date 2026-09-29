@@ -267,20 +267,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
         .transpose()
         .context("mirror.url")?;
-    let mirror_v2 = cfg
-        .mirror_v2
-        .url
-        .as_ref()
-        .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
-        .transpose()
-        .context("mirror_v2.url")?;
-    match mirror_v2.as_ref() {
+    match mirror.as_ref() {
         Some(m) => tracing::info!(
-            mirror_v2 = %m.host().url(),
-            "we will forward few sh.tangled.git.* to the v2 knotmirror",
+            mirror = %m.host().url(),
+            "we will forward few sh.tangled.git.* to the mirror",
         ),
         None => {
-            tracing::info!("some sh.tangled.git.* methods will fail, since mirror_v2.url is unset",)
+            tracing::info!("some sh.tangled.git.* methods will fail, since mirror.url is unset",)
         }
     }
     let codesearch = cfg
@@ -485,7 +478,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_actors(actors)
     .with_limiter(limiter)
     .with_mirror(mirror)
-    .with_mirror_v2(mirror_v2)
     .with_proxies(trusted_proxies)
     .with_cors(cfg.server.cors_origins.clone())
     .with_service_did(cfg.service_auth.did.clone())

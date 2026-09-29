@@ -2233,7 +2233,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         .expect(1)
         .mount(&h.server)
         .await;
-    h.state = h.state.clone().with_mirror_v2(Some(Arc::new(
+    h.state = h.state.clone().with_mirror(Some(Arc::new(
         MirrorProxy::new(
             &Url::parse(&h.server.uri()).unwrap(),
             Arc::new(SystemClock::new()),
