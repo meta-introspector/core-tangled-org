@@ -1,4 +1,5 @@
 mod atproto;
+mod blobs;
 mod blocklist;
 mod body;
 mod branches;
@@ -33,6 +34,7 @@ mod social;
 #[cfg(test)]
 mod tests;
 
+pub use blobs::{BlobViews, RepoAttachments};
 pub use error::XrpcError;
 pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
 pub use invite_codes::InviteCodes;
@@ -209,6 +211,7 @@ pub struct XrpcState<H, C> {
     pub slots: Slots,
     pub imports: Arc<imports::ImportQueue>,
     pub lfs: Option<LfsWeb>,
+    pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
@@ -280,6 +283,13 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let actor = self.authenticate_for_repo(headers, method, repo).await?;
         admit_write(self, &actor)?;
         Ok(actor)
+    }
+
+    pub(crate) async fn audience_repo(&self, headers: &HeaderMap) -> Result<RepoDid, XrpcError> {
+        let token = bearer(headers)?;
+        knot_atproto::token_audience(&token)
+            .map_err(knot_atproto::AtprotoError::from)
+            .map_err(map_verify_error)
     }
 
     pub(crate) async fn authenticate_push(
@@ -470,6 +480,14 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             "/xrpc/com.atproto.sync.subscribeRepos",
             get(firehose::subscribe_repos::<H, C>),
         )
+        .route(
+            blobs::UPLOAD_BLOB_ROUTE,
+            post(blobs::upload_blob::<H, C>).layer(DefaultBodyLimit::max(
+                knot_record::attachment::MAX_UPLOAD_BYTES as usize + 1024,
+            )),
+        )
+        .route(blobs::GET_BLOB_ROUTE, get(blobs::get_blob::<H, C>))
+        .route(blobs::LIST_BLOBS_ROUTE, get(blobs::list_blobs::<H, C>))
         .layer(DefaultBodyLimit::max(state.byte_limits.body.get()))
         .layer(from_fn_with_state(
             Arc::clone(&state),

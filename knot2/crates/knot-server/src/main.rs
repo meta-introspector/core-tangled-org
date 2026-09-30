@@ -549,6 +549,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     knot_config::init(config);
 
+    let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_handle, maintenance_shutdown, maintenance_task) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
             layout.clone(),
@@ -559,9 +560,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             maintenance_large_push,
         );
         let scheduler = match &lfs_handle {
-            Some(lfs) => {
-                scheduler.with_lfs_gc(Arc::clone(&lfs.store), lfs_gc_grace, lfs_gc_interval)
-            }
+            Some(lfs) => scheduler
+                .with_lfs_gc(Arc::clone(&lfs.store), lfs_gc_grace, lfs_gc_interval)
+                .with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
+                    layout.clone(),
+                    Arc::clone(&blob_views),
+                ))),
             None => scheduler,
         };
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -634,6 +638,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         lfs: lfs_handle
             .clone()
             .map(|handle| knot_xrpc::LfsWeb::new(handle, lfs_max_http_downloads)),
+        blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
     });
