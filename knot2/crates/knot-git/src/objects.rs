@@ -1269,6 +1269,28 @@ impl Repo {
         filter: Filter,
         budget: PackBudget,
     ) -> Result<PackSelection, GitError> {
+        self.select_pack_objects_inner(wants, haves, &[], filter, budget)
+    }
+
+    pub fn select_pack_objects_client_shallow(
+        &self,
+        wants: Wants,
+        haves: Haves,
+        client_shallow: ShallowCommits<'_>,
+        filter: Filter,
+        budget: PackBudget,
+    ) -> Result<PackSelection, GitError> {
+        self.select_pack_objects_inner(wants, haves, client_shallow.as_slice(), filter, budget)
+    }
+
+    fn select_pack_objects_inner(
+        &self,
+        wants: Wants,
+        haves: Haves,
+        client_shallow: &[Oid],
+        filter: Filter,
+        budget: PackBudget,
+    ) -> Result<PackSelection, GitError> {
         let wants = wants.as_slice();
         let haves = haves.as_slice();
         let mut walked = Walked::new(budget);
@@ -1299,22 +1321,33 @@ impl Repo {
             })?;
 
         let grafts = self.shallow_grafts()?;
-        let send: Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)> = self
-            .rev_walk_each(
-                Wants::new(&want_commits),
-                Haves::new(&have_commits),
-                &mut walked,
-            )?
-            .into_iter()
-            .map(|commit| {
+        let with_grafted_parents =
+            |commit: Oid| -> Result<(Oid, gix::ObjectId, Vec<gix::ObjectId>), GitError> {
                 let (tree, parents) = self.commit_tree_and_parents(commit)?;
                 let parents = match grafts.contains(&commit.object_id()) {
                     true => Vec::new(),
                     false => parents,
                 };
-                Ok::<_, GitError>((commit, tree, parents))
-            })
-            .collect::<Result<_, _>>()?;
+                Ok((commit, tree, parents))
+            };
+        let send: Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)> = if client_shallow.is_empty() {
+            self.rev_walk_each(
+                Wants::new(&want_commits),
+                Haves::new(&have_commits),
+                &mut walked,
+            )?
+            .into_iter()
+            .map(with_grafted_parents)
+            .collect::<Result<_, _>>()?
+        } else {
+            self.send_commits_client_shallow(
+                &want_commits,
+                &have_commits,
+                client_shallow,
+                &grafts,
+                &mut walked,
+            )?
+        };
         let send_set: HashSet<gix::ObjectId> = send
             .iter()
             .map(|(commit, _, _)| commit.object_id())
@@ -1407,6 +1440,51 @@ impl Repo {
             send: out,
             client_has,
         })
+    }
+
+    fn send_commits_client_shallow(
+        &self,
+        want_commits: &[Oid],
+        have_commits: &[Oid],
+        client_shallow: &[Oid],
+        grafts: &HashSet<gix::ObjectId>,
+        walked: &mut Walked,
+    ) -> Result<Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)>, GitError> {
+        let shields: HashSet<gix::ObjectId> =
+            client_shallow.iter().map(|oid| oid.object_id()).collect();
+        let mut uninteresting: HashSet<gix::ObjectId> = HashSet::new();
+        let mut stack: Vec<Oid> = have_commits.to_vec();
+        while let Some(commit) = stack.pop() {
+            if !uninteresting.insert(commit.object_id()) {
+                continue;
+            }
+            walked.tick()?;
+            if shields.contains(&commit.object_id()) || grafts.contains(&commit.object_id()) {
+                continue;
+            }
+            let (_, parents) = self.commit_tree_and_parents(commit)?;
+            stack.extend(parents.iter().map(|parent| Oid::from(*parent)));
+        }
+
+        let mut seen: HashSet<gix::ObjectId> = HashSet::new();
+        let mut out: Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)> = Vec::new();
+        let mut stack: Vec<Oid> = want_commits.to_vec();
+        while let Some(commit) = stack.pop() {
+            if uninteresting.contains(&commit.object_id()) || !seen.insert(commit.object_id()) {
+                continue;
+            }
+            walked.tick()?;
+            let (tree, parents) = self.commit_tree_and_parents(commit)?;
+            let parents = match grafts.contains(&commit.object_id()) {
+                true => Vec::new(),
+                false => {
+                    stack.extend(parents.iter().map(|parent| Oid::from(*parent)));
+                    parents
+                }
+            };
+            out.push((commit, tree, parents));
+        }
+        Ok(out)
     }
 }
 

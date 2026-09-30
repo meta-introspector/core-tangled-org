@@ -61,6 +61,7 @@ pub struct StreamOpts {
     pub thin: bool,
     pub filter: Filter,
     pub shallow_commits: Option<Vec<Oid>>,
+    pub client_shallow: Vec<Oid>,
     pub packfile_uris: Vec<PackfileUri>,
     pub emit_packfile_header: bool,
 }
@@ -395,6 +396,7 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
             thin,
             filter,
             shallow_commits,
+            client_shallow,
             // packfile-uris require sideband-all so keepalives can precede them
             packfile_uris: match sideband_all {
                 true => packfile_uri_candidates(repo, lines),
@@ -605,6 +607,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
             thin: caps.thin_pack,
             filter,
             shallow_commits,
+            client_shallow,
             packfile_uris: Vec::new(),
             emit_packfile_header: false,
         },
@@ -689,9 +692,10 @@ pub fn stream_pack(
                 opts.filter,
                 budget,
             )?,
-            None => repo.select_pack_objects_filtered(
+            None => repo.select_pack_objects_client_shallow(
                 Wants::new(wants.as_slice()),
                 Haves::new(haves.as_slice()),
+                ShallowCommits::new(&opts.client_shallow),
                 opts.filter,
                 budget,
             )?,

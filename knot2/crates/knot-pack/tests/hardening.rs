@@ -1290,6 +1290,60 @@ fn fetch_emits_a_thin_pack_against_client_haves() {
 }
 
 #[test]
+fn a_shallow_client_gets_peeled_tag_targets_behind_its_boundary() {
+    // go get's second request: shallow fetch first, then all refs.
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let (bare, bare_path, old, tip, _blob) = pushed_history(&layout, &did);
+    must(&bare_path, &["tag", "-a", "v1", "-m", "one", &old]);
+    let tag = must(&bare_path, &["rev-parse", "v1"]);
+
+    let mut req = pkt(b"command=fetch\n");
+    req.extend_from_slice(b"0001");
+    req.extend(pkt(b"thin-pack\n"));
+    req.extend(pkt(format!("want {tag}\n").as_bytes()));
+    req.extend(pkt(format!("have {tip}\n").as_bytes()));
+    req.extend(pkt(format!("shallow {tip}\n").as_bytes()));
+    req.extend_from_slice(b"0000");
+
+    let pack = unsideband(&knot_pack::upload_pack(&bare, &req).unwrap());
+    assert!(
+        pack.windows(4).any(|window| window == b"PACK"),
+        "fetch must produce a pack"
+    );
+
+    let client_dir = tempfile::tempdir().unwrap();
+    knot_fixtures::must(
+        client_dir.path(),
+        &["init", "--bare", "-q", client_dir.path().to_str().unwrap()],
+    );
+    let base_oids: Vec<String> = must(&bare_path, &["rev-list", "--objects", &tip, "--not", &old])
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap().to_string())
+        .collect();
+    let base = pack_objects(&bare_path, &base_oids);
+    assert!(
+        knot_fixtures::feed(client_dir.path(), &["index-pack", "--stdin"], &base).0,
+        "client bootstrap pack must index"
+    );
+    std::fs::write(client_dir.path().join("shallow"), format!("{tip}\n")).unwrap();
+
+    assert!(
+        knot_fixtures::feed(
+            client_dir.path(),
+            &["index-pack", "--stdin", "--fix-thin"],
+            &pack
+        )
+        .0,
+        "the shallow client must be able to index the fetched pack"
+    );
+    for oid in [&tag, &old] {
+        knot_fixtures::must(client_dir.path(), &["cat-file", "-e", oid]);
+    }
+}
+
+#[test]
 fn selection_and_full_clone_expansion_abort_past_object_limit_and_deadline() {
     use std::time::Duration;
 
