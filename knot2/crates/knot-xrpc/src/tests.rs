@@ -334,6 +334,7 @@ fn state_from(
     );
     secrets.ensure(&knot).unwrap();
     let state = Arc::new(XrpcState {
+        blobs: Default::default(),
         imports: crate::imports::ImportQueue::channel().0,
         layout,
         index,
@@ -1343,7 +1344,7 @@ async fn delete_issue(
 
 fn rkey_of(uri: &AtUri<String>) -> String {
     uri.rkey()
-        .expect("An at-uri of a record has its record key")
+        .expect("An AT-URI ends in a record key")
         .as_ref()
         .to_owned()
 }
@@ -1357,7 +1358,7 @@ fn record_of(
         repo: crate::atproto::RepoSubject::Did(repo.clone()),
         collection: knot_types::RecordCollection::new(
             uri.collection()
-                .expect("An at-uri of a record has its collection")
+                .expect("An AT-URI has a collection")
                 .as_str(),
         )
         .unwrap(),
@@ -1831,6 +1832,211 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     );
 }
 
+async fn car_blocks_of(response: Response) -> std::collections::BTreeMap<String, Bytes> {
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    knot_record::car_blocks(&body)
+        .unwrap()
+        .blocks
+        .into_iter()
+        .map(|(cid, bytes)| (cid.to_string(), bytes))
+        .collect()
+}
+
+async fn sync_record_blocks(
+    world: &World,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+) -> std::collections::BTreeMap<String, Bytes> {
+    let response = crate::atproto::sync_get_record(
+        world.state(),
+        crate::query::ValidatedQuery(crate::atproto::SyncRecordParams {
+            did: crate::atproto::RepoSubject::Did(repo.clone()),
+            collection: knot_types::RecordCollection::new(
+                uri.collection()
+                    .expect("An AT-URI has a collection")
+                    .as_str(),
+            )
+            .unwrap(),
+            rkey: knot_types::UriRkey::new(rkey_of(uri)).unwrap(),
+        }),
+    )
+    .await
+    .unwrap();
+    car_blocks_of(response).await
+}
+
+async fn repo_export_blocks(
+    world: &World,
+    repo: &RepoDid,
+    since: Option<String>,
+) -> std::collections::BTreeMap<String, Bytes> {
+    let since = since.map(|sent| {
+        serde_json::from_value::<crate::query::Since>(serde_json::Value::String(sent))
+            .expect("a rev string parses as a TID")
+    });
+    let response = crate::atproto::sync_get_repo(
+        world.state(),
+        crate::query::ValidatedQuery(crate::atproto::RepoExportParams {
+            did: crate::atproto::RepoSubject::Did(repo.clone()),
+            since,
+        }),
+    )
+    .await
+    .unwrap();
+    car_blocks_of(response).await
+}
+
+fn tip_rev(world: &World, repo: &RepoDid) -> String {
+    let git = world.layout.open(repo).unwrap();
+    knot_record::chain::tip(&git)
+        .unwrap()
+        .expect("issue_world enables the chain")
+        .rev
+        .to_string()
+}
+
+fn cob_version_bytes(
+    world: &World,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+) -> Vec<(Option<String>, Option<Vec<u8>>)> {
+    let git = world.layout.open(repo).unwrap();
+    let address = knot_types::RecordAddress::new(
+        knot_types::RecordCollection::new(
+            uri.collection()
+                .expect("An AT-URI has a collection")
+                .as_str(),
+        )
+        .unwrap(),
+        knot_types::RecordRkey::new(rkey_of(uri)).unwrap(),
+    );
+    let object = match world.state.index.social_object_at(repo, &address) {
+        knot_index::Resolved::Ready(Some(object)) => object,
+        other => panic!("the written issue ought to project to an object, got {other:?}"),
+    };
+    let type_name = knot_types::TypeName::new(ISSUE).unwrap();
+    let delta = knot_cob::CobStore::new(&git)
+        .changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)
+        .unwrap();
+    delta
+        .changes
+        .iter()
+        .map(|change| {
+            let payload = knot_cobs::decode_social(change.payload()).unwrap();
+            let emission = knot_cobs::Social::emission(&payload);
+            (
+                emission.produces().map(|cid| cid.to_string()),
+                change.record.bytes().map(<[u8]>::to_vec),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn deleted_prose_stays_off_every_presenting_route_and_reachable_from_history() {
+    let (world, repo) = issue_world().await;
+    let before = tip_rev(&world, &repo);
+    let first = ok(open_issue(&world, &world.stranger, &repo, "kelp", "a forest").await);
+    let uri = uri_of(&first);
+    let v1 = cid_of(&first);
+    let birth = first["commit"]["rev"].as_str().unwrap().to_owned();
+    let second = ok(edit_issue(&world, &world.stranger, &repo, &uri, &v1, "kelp, again").await);
+    let v2 = cid_of(&second);
+    ok(delete_issue(&world, &world.stranger, &repo, &uri, &v2).await);
+
+    let gone = failed(
+        record_at(&world, &repo, &uri, None).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(gone["error"], "RecordNotFound");
+    let by_old_cid = failed(
+        record_at(&world, &repo, &uri, Some(&v1)).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(
+        by_old_cid["error"], "RecordNotFound",
+        "The deleted version's own CID mustn't resurrect it."
+    );
+    assert!(
+        records_in(&world, &repo, ISSUE).await.is_empty(),
+        "listRecords must drop the row."
+    );
+    let proof = sync_record_blocks(&world, &repo, &uri).await;
+    assert!(
+        !proof.is_empty(),
+        "sync.getRecord returns a proof of absence."
+    );
+    assert!(
+        !proof.contains_key(&v1.to_string()) && !proof.contains_key(&v2.to_string()),
+        "sync.getRecord mustn't return either version's block."
+    );
+    let chain = versions_page(&world, &uri, None).await;
+    let rows = chain["versions"].as_array().unwrap();
+    assert_eq!(rows.len(), 3, "one create, one edit, one tombstone");
+    rows.iter().for_each(|row| {
+        let keys = row.as_object().unwrap();
+        assert!(
+            keys.keys().all(|key| key == "cid"
+                || key == "changeId"
+                || key == "editor"
+                || key == "createdAt"),
+            "Version row is metadata alone, not prose: {row}"
+        );
+    });
+    assert!(
+        rows[2].get("cid").is_none(),
+        "The tombstone row has no `cid`."
+    );
+
+    let mut served = repo_export_blocks(&world, &repo, None).await;
+    assert!(
+        !served.contains_key(&v1.to_string()) && !served.contains_key(&v2.to_string()),
+        "The current export omits the deleted blocks."
+    );
+    served = repo_export_blocks(&world, &repo, Some(before)).await;
+    assert!(
+        served.contains_key(&v1.to_string()) && served.contains_key(&v2.to_string()),
+        "Diffing the export from before the create still returns both versions, the way \
+         reflog keeps a reverted commit."
+    );
+    let replay_since_create = repo_export_blocks(&world, &repo, Some(birth)).await;
+    assert!(
+        !replay_since_create.contains_key(&v1.to_string()),
+        "`since` at the create's own rev excludes that rev, matching the firehose cursor."
+    );
+
+    assert!(
+        block_served(&world, &repo, &v1).await && block_served(&world, &repo, &v2).await,
+        "getBlocks keeps serving both versions by CID."
+    );
+    let blocks = crate::atproto::sync_get_blocks(
+        world.state(),
+        crate::atproto::BlocksQuery {
+            did: crate::atproto::RepoSubject::Did(repo.clone()),
+            cids: vec![v1.cid()],
+        },
+    )
+    .await
+    .unwrap();
+    let served_v1 = car_blocks_of(blocks).await;
+    let change_tree_v1 = cob_version_bytes(&world, &repo, &uri)
+        .into_iter()
+        .find_map(|(cid, bytes)| (cid == Some(v1.to_string())).then_some(bytes))
+        .flatten()
+        .expect("the change graph keeps the version's record blob");
+    assert_eq!(
+        served_v1.get(&v1.to_string()).map(Bytes::as_ref),
+        Some(change_tree_v1.as_slice()),
+        "`refs/cobs/*` serves the same bytes `getBlocks` serves, so a mirror fetch reads them."
+    );
+    assert!(
+        replayed_blocks(&world).contains(&v1.cid()),
+        "Firehose replay from before the create still includes the leaf."
+    );
+}
+
 #[tokio::test]
 async fn state_transition_belongs_to_author_or_maintainer_and_repeat_answers_409() {
     let (world, repo) = issue_world().await;
@@ -1879,7 +2085,7 @@ async fn state_transition_belongs_to_author_or_maintainer_and_repeat_answers_409
         shut_out["message"]
             .as_str()
             .unwrap()
-            .ends_with("or to open the contribution policy to members or anyone"),
+            .ends_with("or to open the contribution policy to members or anyone, thanks."),
         "{shut_out}"
     );
     assert_eq!(
@@ -1952,6 +2158,7 @@ fn issue_body_bytes(world: &World, actor: &Actor, repo: &RepoDid, title: &str, t
     let record = knot_record::issue::IssueRecord::new(
         repo.clone(),
         prose,
+        None,
         world.state.now(),
         actor.did.clone(),
     )
@@ -4186,7 +4393,7 @@ mod fork_endpoints {
             .find_ref(&main_ref())
             .unwrap();
         let new = advance(&source, &main_ref(), "tide.txt", "rock pool\n", 1_001);
-        assert_ne!(old, Some(new.clone()));
+        assert_ne!(old, Some(new));
 
         rewrite_sidecar(&world, &did, |job| {
             job["state"] = json!("failed");
@@ -5746,7 +5953,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
     assert_eq!(record["value"]["$type"], COMMENT);
     assert_eq!(record["value"]["subject"]["uri"], issue_uri.as_str());
     assert_eq!(
-        record["value"]["subject"]["cid"],
+        record["value"]["subject"]["cid"]["$link"],
         issue_cid.to_string(),
         "subject strongRef must name the exact issue versoon the comment was made on"
     );
@@ -6180,12 +6387,14 @@ async fn comment_rejects_extras_it_cant_store() {
         &["embed is an attachment", "leave embed out"],
     );
 
-    let mut blobbed = comment_record(&issue_uri, &issue_cid, "with a blob");
-    blobbed["body"]["blobs"] = json!([]);
-    message_contains(
-        &rejected_with(blobbed).await,
-        &["blobs are attachments", "leave blobs out"],
-    );
+    let mut malformed = comment_record(&issue_uri, &issue_cid, "with a malformed blob");
+    malformed["body"]["blobs"] = json!([{
+        "$type": "blob",
+        "ref": { "$link": "not-a-cid" },
+        "mimeType": "image/png",
+        "size": 5
+    }]);
+    message_contains(&rejected_with(malformed).await, &["unusable"]);
 }
 
 #[tokio::test]

@@ -42,7 +42,7 @@ use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, MstKey, Oid,
+    AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, Decision, MstKey, Oid,
     RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, SubjectNumber,
     Tid, TypeName, UnixSeconds,
 };
@@ -60,7 +60,7 @@ pub(crate) const LIST_COB_VERSIONS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCobV
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the issue's author or a maintainer";
 
-const COLLABORATE_REMEDY: &str = "Ask the repository owner to add you as a collaborator, or to open the contribution policy to members or anyone";
+pub(crate) const COLLABORATE_REMEDY: &str = "Please ask the repo owner to add you as a collaborator, or to open the contribution policy to members or anyone, thanks.";
 
 pub struct RecordKeys(Mutex<Ticker>);
 
@@ -179,6 +179,8 @@ struct IssueDraft {
     mentions: Option<Vec<AccountDid>>,
     #[serde(default)]
     references: Option<Vec<AtUri<String>>>,
+    #[serde(default)]
+    blobs: Option<Vec<knot_record::attachment::Attachment>>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
 }
@@ -188,10 +190,14 @@ impl IssueDraft {
         self,
         written_to: &RepoDid,
         collection: &RecordCollection,
-    ) -> Result<Prose, XrpcError> {
+    ) -> Result<(Prose, Option<Vec<knot_record::attachment::Attachment>>), XrpcError> {
         kind_matches(self.kind.as_ref(), collection)?;
         on_this_knot(&self.repo, written_to, "record")?;
-        prose(self.title, self.body, self.mentions, self.references)
+        let blobs = self.blobs;
+        Ok((
+            prose(self.title, self.body, self.mentions, self.references)?,
+            blobs,
+        ))
     }
 }
 
@@ -252,7 +258,7 @@ struct MarkupInput {
     #[serde(default)]
     original: Option<String>,
     #[serde(default)]
-    blobs: Option<serde::de::IgnoredAny>,
+    blobs: Option<Vec<knot_record::attachment::Attachment>>,
 }
 
 impl MarkupInput {
@@ -261,11 +267,6 @@ impl MarkupInput {
             self.kind.as_ref(),
             &knot_record::comment::markup_collection(),
         )?;
-        if self.blobs.is_some() {
-            return Err(XrpcError::invalid_request(
-                "blobs are attachments, and this knot won't take them; please leave blobs out",
-            ));
-        }
         let unusable = |what: &'static str| {
             move |error| {
                 XrpcError::invalid_request(format!("Comment body's {what} is unusable: {error}"))
@@ -277,7 +278,7 @@ impl MarkupInput {
             .map(MarkdownBody::new)
             .transpose()
             .map_err(unusable("original"))?;
-        Ok(CommentMarkup::new(text, original))
+        Ok(CommentMarkup::new(text, original, self.blobs))
     }
 }
 
@@ -416,6 +417,8 @@ struct PullDraft {
     references: Option<Vec<AtUri<String>>>,
     #[serde(rename = "dependentOn", default)]
     dependent_on: Option<AtUri<String>>,
+    #[serde(default)]
+    blobs: Option<Vec<knot_record::attachment::Attachment>>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
 }
@@ -426,6 +429,13 @@ struct ParsedPull {
     source: Option<PullSource>,
     versions: Vec<PullVersions>,
     dependent_on: Option<RecordAddress>,
+    attachments: Option<Vec<knot_record::attachment::Attachment>>,
+}
+
+impl ParsedPull {
+    fn attachments(&self) -> &[knot_record::attachment::Attachment] {
+        self.attachments.as_deref().unwrap_or(&[])
+    }
 }
 
 impl PullDraft {
@@ -498,6 +508,7 @@ impl PullDraft {
             source,
             versions,
             dependent_on,
+            attachments: self.blobs,
         })
     }
 }
@@ -1028,14 +1039,34 @@ enum Doing<'a> {
     },
 }
 
-struct Session {
-    actor: AccountDid,
-    repo: RepoDid,
+pub(crate) struct Session {
+    pub(crate) actor: AccountDid,
+    pub(crate) repo: RepoDid,
     permission: ContributionPermission,
-    now: UnixSeconds,
+    pub(crate) now: UnixSeconds,
 }
 
-async fn session<H: HttpTransport, C: Clock>(
+impl Session {
+    pub(crate) fn permission(&self) -> ContributionPermission {
+        self.permission
+    }
+
+    pub(crate) fn require_contribution(self, act: &'static str) -> Result<Contributor, XrpcError> {
+        match self.permission.contributes() {
+            Decision::Allow => Ok(Contributor { session: self }),
+            Decision::Deny => Err(XrpcError::forbidden(format!(
+                "`{act}` belong to contributors this repo's policy allows, and it leaves \
+                 you out; {COLLABORATE_REMEDY}"
+            ))),
+        }
+    }
+}
+
+pub(crate) struct Contributor {
+    pub(crate) session: Session,
+}
+
+pub(crate) async fn session<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     headers: &HeaderMap,
     method: &crate::Method,
@@ -1217,11 +1248,19 @@ async fn issue_open<H: HttpTransport, C: Clock>(
     record: serde_json::Value,
 ) -> Result<Response, XrpcError> {
     let collection = issue_collection();
-    let prose = typed::<IssueDraft>(record, &collection)?.parse(&repo, &collection)?;
-    let session = session(state, headers, method, repo).await?;
+    let (prose, blobs) = typed::<IssueDraft>(record, &collection)?.parse(&repo, &collection)?;
+    let session = crate::blobs::session_admitting(
+        state,
+        headers,
+        method,
+        repo,
+        blobs.as_deref().unwrap_or(&[]),
+    )
+    .await?;
     let record = IssueRecord::new(
         session.repo.clone(),
         prose,
+        blobs,
         session.now,
         session.actor.clone(),
     )?
@@ -1241,7 +1280,9 @@ async fn comment_open<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let collection = comment_collection();
     let draft = typed::<CommentDraft>(record, &collection)?.parse(&repo)?;
-    let session = session(state, headers, method, repo).await?;
+    let session =
+        crate::blobs::session_admitting(state, headers, method, repo, draft.markup.attachments())
+            .await?;
     let subject = draft.subject.clone();
     let reply = draft.reply_to.clone();
     let round = draft.round;
@@ -1536,14 +1577,22 @@ async fn issue_put<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let (repo, rkey, from) = swap.edit_of(&issue_collection())?;
     let collection = issue_collection();
-    let prose = typed::<IssueDraft>(record, &collection)?.parse(&repo, &collection)?;
+    let (prose, blobs) = typed::<IssueDraft>(record, &collection)?.parse(&repo, &collection)?;
+    let session = crate::blobs::session_admitting(
+        state,
+        headers,
+        method,
+        repo,
+        blobs.as_deref().unwrap_or(&[]),
+    )
+    .await?;
     let address = RecordAddress::new(collection, rkey);
-    let session = session(state, headers, method, repo).await?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
         let record = IssueRecord::new(
             ledger.repo.clone(),
             prose,
+            blobs,
             live.created_at(),
             cx.actor().clone(),
         )?
@@ -1586,8 +1635,10 @@ async fn comment_put<H: HttpTransport, C: Clock>(
     let (repo, rkey, from) = swap.edit_of(&comment_collection())?;
     let collection = comment_collection();
     let draft = typed::<CommentDraft>(record, &collection)?.parse(&repo)?;
+    let session =
+        crate::blobs::session_admitting(state, headers, method, repo, draft.markup.attachments())
+            .await?;
     let address = RecordAddress::new(collection, rkey);
-    let session = session(state, headers, method, repo).await?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
         if live.parent() != Some(draft.subject.address()) {
@@ -1866,6 +1917,7 @@ fn pull_body(
         draft.source.clone(),
         dependent,
         versions,
+        draft.attachments.clone(),
         created_at,
         editor.clone(),
     )?
@@ -2000,7 +2052,8 @@ async fn pull_open<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let collection = pull_collection();
     let draft = typed::<PullDraft>(record, &collection)?.parse(&repo)?;
-    let session = session(state, headers, method, repo).await?;
+    let session =
+        crate::blobs::session_admitting(state, headers, method, repo, draft.attachments()).await?;
     let Session {
         ref repo,
         now,
@@ -2071,7 +2124,8 @@ async fn pull_put<H: HttpTransport, C: Clock>(
     let collection = pull_collection();
     let draft = typed::<PullDraft>(record, &collection)?.parse(&repo)?;
     let address = RecordAddress::new(collection, rkey);
-    let session = session(state, headers, method, repo).await?;
+    let session =
+        crate::blobs::session_admitting(state, headers, method, repo, draft.attachments()).await?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
         let opened = standing_pull(ledger, &address)?;
