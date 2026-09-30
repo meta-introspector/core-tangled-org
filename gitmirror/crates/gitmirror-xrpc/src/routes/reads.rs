@@ -36,7 +36,11 @@ const DEFAULT_REFS_LIMIT: i64 = 50;
 const MAX_REFS_LIMIT: i64 = 100;
 
 fn cache_control(refs: &[&str]) -> &'static str {
-    if !refs.is_empty() && refs.iter().all(|r| ObjectId::from_hex(r.as_bytes()).is_ok()) {
+    if !refs.is_empty()
+        && refs
+            .iter()
+            .all(|r| ObjectId::from_hex(r.as_bytes()).is_ok())
+    {
         IMMUTABLE
     } else {
         MUTABLE
@@ -48,9 +52,12 @@ fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] 
 }
 
 fn open(state: &AppState, repo: &Did) -> Result<gix::Repository, XrpcError> {
-    state.layout.open(repo).map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })
+    state
+        .layout
+        .open(repo)
+        .map_err(|e| XrpcError::RepoNotFound {
+            detail: e.to_string(),
+        })
 }
 
 fn open_capped(state: &AppState, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
@@ -190,10 +197,12 @@ pub(crate) async fn get_merge_base(
         let head = resolve_commit(&repo, &head_spec)?;
         match repo.merge_base(head, base) {
             Ok(id) => Ok(id.detach().to_smolstr()),
-            Err(gix::repository::merge_base::Error::NotFound { .. }) => Err(XrpcError::NoMergeBase {
-                base: base_spec,
-                head: head_spec,
-            }),
+            Err(gix::repository::merge_base::Error::NotFound { .. }) => {
+                Err(XrpcError::NoMergeBase {
+                    base: base_spec,
+                    head: head_spec,
+                })
+            }
             Err(error) => Err(XrpcError::Internal(error.to_string())),
         }
     })
@@ -350,46 +359,51 @@ pub(crate) async fn get_tree(
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
-    let tree_path = args.path.as_deref().unwrap_or("").trim_matches('/').to_owned();
+    let tree_path = args
+        .path
+        .as_deref()
+        .unwrap_or("")
+        .trim_matches('/')
+        .to_owned();
 
     let path = tree_path.clone();
     let (repo, head, mut entries) = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entries = {
-        let root = repo
-            .find_commit(head)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
-            .tree()
-            .map_err(|e| XrpcError::Internal(e.to_string()))?;
-        let subtree = if path.is_empty() {
-            root
-        } else {
-            let entry = root
-                .lookup_entry_by_path(&path)
+            let root = repo
+                .find_commit(head)
                 .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .filter(|entry| entry.mode().is_tree())
-                .ok_or_else(|| XrpcError::PathNotFound { path: path.clone() })?;
-            repo.find_tree(entry.object_id())
-                .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
-        };
-
-        let mut entries: Vec<get_tree::TreeEntry> = Vec::new();
-        for entry in subtree.iter() {
-            let entry = entry.map_err(|e| XrpcError::Internal(e.to_string()))?;
-            let kind = entry.mode().kind();
-            let size = match kind {
-                EntryKind::Tree | EntryKind::Commit => 0,
-                _ => blob_size(&repo, entry.object_id())? as i64,
+                .tree()
+                .map_err(|e| XrpcError::Internal(e.to_string()))?;
+            let subtree = if path.is_empty() {
+                root
+            } else {
+                let entry = root
+                    .lookup_entry_by_path(&path)
+                    .map_err(|e| XrpcError::Internal(e.to_string()))?
+                    .filter(|entry| entry.mode().is_tree())
+                    .ok_or_else(|| XrpcError::PathNotFound { path: path.clone() })?;
+                repo.find_tree(entry.object_id())
+                    .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
             };
-            entries.push(get_tree::TreeEntry {
-                name: entry.filename().to_str_lossy().as_ref().into(),
-                mode: mode_of(kind).as_str().into(),
-                size,
-                last_commit: None,
-                extra_data: Default::default(),
-            });
-        }
-        entries
+
+            let mut entries: Vec<get_tree::TreeEntry> = Vec::new();
+            for entry in subtree.iter() {
+                let entry = entry.map_err(|e| XrpcError::Internal(e.to_string()))?;
+                let kind = entry.mode().kind();
+                let size = match kind {
+                    EntryKind::Tree | EntryKind::Commit => 0,
+                    _ => blob_size(&repo, entry.object_id())? as i64,
+                };
+                entries.push(get_tree::TreeEntry {
+                    name: entry.filename().to_str_lossy().as_ref().into(),
+                    mode: mode_of(kind).as_str().into(),
+                    size,
+                    last_commit: None,
+                    extra_data: Default::default(),
+                });
+            }
+            entries
         };
         Ok::<_, XrpcError>((repo, head, entries))
     })

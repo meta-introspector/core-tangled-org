@@ -39,9 +39,7 @@ impl LabelOp {
             key: operand.key().clone(),
             value: operand.value().clone(),
             verb,
-            multiple: defs
-                .get(operand.key())
-                .is_some_and(|def| def.multiple()),
+            multiple: defs.get(operand.key()).is_some_and(|def| def.multiple()),
         };
         Ok(Self {
             operands: record
@@ -172,8 +170,7 @@ mod tests {
             ],
             vec![operand("wontfix", "null")],
         );
-        let defs: BTreeMap<_, _> =
-            [defined("wontfix", false), defined("assignee", true)].into();
+        let defs: BTreeMap<_, _> = [defined("wontfix", false), defined("assignee", true)].into();
         let change = SocialChange::Open {
             creation: seeded(
                 RecordAddress::new(

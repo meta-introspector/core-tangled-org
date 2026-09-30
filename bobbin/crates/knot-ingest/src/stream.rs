@@ -347,8 +347,8 @@ mod tests {
     use parking_lot::Mutex;
 
     use super::*;
-    use crate::firehose::testcbor::*;
     use crate::firehose::OpAction;
+    use crate::firehose::testcbor::*;
 
     #[derive(Clone, Debug, PartialEq)]
     enum Entry {

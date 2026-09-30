@@ -30,7 +30,6 @@ pub enum RecordError {
 pub type Result<T, E = RecordError> = std::result::Result<T, E>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-
 #[serde(transparent)]
 pub struct CreatedAt(String);
 
@@ -261,4 +260,3 @@ impl jacquard_repo::commit::SigningKey for CommitSigner<'_> {
         self.0.public_key().as_bytes().to_vec()
     }
 }
-

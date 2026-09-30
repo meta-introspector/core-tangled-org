@@ -1357,10 +1357,7 @@ mod tests {
         let signer = key();
         let mut records = records(2);
         let mut chunks = enable(&repo, &records, &signer).await.unwrap();
-        records.insert(
-            MstKey::new(format!("{COLLECTION}/late")).unwrap(),
-            body(7),
-        );
+        records.insert(MstKey::new(format!("{COLLECTION}/late")).unwrap(), body(7));
         chunks.extend(
             sync(
                 &repo,

@@ -66,8 +66,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey,
-    RepoDid, RepoRkey, Rkey, UnixSeconds,
+    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey, RepoDid,
+    RepoRkey, Rkey, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -260,10 +260,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             identities: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             claimed: MokaFuture::by_weight(Weight::new(MAX_PUBKEY_CACHE_BYTES), claimed_weight),
-            defs: MokaFuture::by_weight(
-                Weight::new(MAX_DEF_CACHE_BYTES),
-                def_weight,
-            ),
+            defs: MokaFuture::by_weight(Weight::new(MAX_DEF_CACHE_BYTES), def_weight),
             seen_jti: Expiring::new(Quotas {
                 per_group: GroupQuota::new(MAX_JTI_PER_ISSUER),
                 total: TotalQuota::new(MAX_SEEN_JTI),
@@ -592,10 +589,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         }
     }
 
-    pub async fn remote_def(
-        &self,
-        wanted: &knot_record::label::DefRef,
-    ) -> RemoteDef {
+    pub async fn remote_def(&self, wanted: &knot_record::label::DefRef) -> RemoteDef {
         let now = self.clock.now_unix_micros();
         let filled = self
             .defs
@@ -620,13 +614,11 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
                     expires_at: expires(now, DEF_TTL),
                 },
                 Err(reason) => Cached {
-                    resolution: RemoteDef::Unread(Arc::new(
-                        AtprotoError::MalformedDef {
-                            owner: AccountDid::from(wanted.repo().clone()),
-                            rkey: wanted.rkey().clone(),
-                            reason: reason.to_string(),
-                        },
-                    )),
+                    resolution: RemoteDef::Unread(Arc::new(AtprotoError::MalformedDef {
+                        owner: AccountDid::from(wanted.repo().clone()),
+                        rkey: wanted.rkey().clone(),
+                        reason: reason.to_string(),
+                    })),
                     expires_at: expires(now, NEGATIVE_TTL),
                 },
             },
@@ -1617,9 +1609,7 @@ mod tests {
             "several operands on one def share a single getRecord"
         );
 
-        atproto
-            .clock
-            .advance(DEF_TTL + Duration::from_micros(1));
+        atproto.clock.advance(DEF_TTL + Duration::from_micros(1));
         let refreshed = atproto.remote_def(&wontfix).await;
         assert!(matches!(&refreshed, RemoteDef::Read { .. }));
         assert_eq!(reads.load(Ordering::SeqCst), 2);

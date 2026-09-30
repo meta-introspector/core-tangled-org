@@ -63,7 +63,6 @@ impl KnotRegistry {
     pub fn host_of_repo(&self, repo: &Did<DefaultStr>) -> Option<KnotHostKey> {
         self.inner.lock().unwrap().repo_host.get(repo).cloned()
     }
-
 }
 
 #[cfg(test)]
@@ -127,5 +126,4 @@ mod tests {
         );
         assert_eq!(registry.host_of_repo(&did("did:plc:limpet")), None);
     }
-
 }

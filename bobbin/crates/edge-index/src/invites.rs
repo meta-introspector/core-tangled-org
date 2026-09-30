@@ -90,9 +90,10 @@ impl InviteIndex {
             .flatten()
             .map(|(scope, offer)| (scope.clone(), offer.clone()))
             .sorted_by(|(left_scope, left), (right_scope, right)| {
-                right.offered_at.cmp(&left.offered_at).then_with(|| {
-                    left_scope.repo.as_ref().cmp(right_scope.repo.as_ref())
-                })
+                right
+                    .offered_at
+                    .cmp(&left.offered_at)
+                    .then_with(|| left_scope.repo.as_ref().cmp(right_scope.repo.as_ref()))
             })
             .collect()
     }

@@ -103,7 +103,11 @@ pub(crate) async fn store(
 }
 
 fn commit_tree(repo: &gix::Repository, commit: ObjectId) -> Option<ObjectId> {
-    repo.find_commit(commit).ok()?.tree_id().ok().map(|id| id.detach())
+    repo.find_commit(commit)
+        .ok()?
+        .tree_id()
+        .ok()
+        .map(|id| id.detach())
 }
 
 fn subtree_of(
@@ -139,7 +143,10 @@ fn ensure_entries(
     let mut entries = HashMap::new();
     if let Ok(tree) = repo.find_tree(subtree) {
         for entry in tree.iter().flatten() {
-            entries.insert(entry.filename().to_str_lossy().into_owned(), entry.object_id());
+            entries.insert(
+                entry.filename().to_str_lossy().into_owned(),
+                entry.object_id(),
+            );
         }
     }
     memo.insert(subtree, entries);

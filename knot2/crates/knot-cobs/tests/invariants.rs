@@ -6,9 +6,9 @@ use common::{
 };
 use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob,
-    RegistryChange, RegistryError, Removal, RepoRef, RepoRegistryCob, deregister_repo,
-    register_repo, verify_cob_ref,
+    Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob, RegistryChange,
+    RegistryError, Removal, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
+    verify_cob_ref,
 };
 use knot_git::RefUpdate;
 use knot_runtime::Signer;

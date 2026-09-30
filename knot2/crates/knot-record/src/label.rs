@@ -112,13 +112,9 @@ pub enum LabelError {
     FormatOnNonString(&'static str),
     #[error("A def doesn't decode: {0}")]
     Decode(String),
-    #[error(
-        "A def's $type is {spelled}, and this collection is {LABEL_DEF_COLLECTION}"
-    )]
+    #[error("A def's $type is {spelled}, and this collection is {LABEL_DEF_COLLECTION}")]
     Kind { spelled: String },
-    #[error(
-        "An operand cites a label def by at-uri, and {at_uri} doesn't parse: {reason}"
-    )]
+    #[error("An operand cites a label def by at-uri, and {at_uri} doesn't parse: {reason}")]
     DefUri { at_uri: String, reason: String },
     #[error("An operand cites a label def by at-uri, and {at_uri} cites {collection}")]
     NotADef { at_uri: String, collection: String },
@@ -425,11 +421,9 @@ impl Def {
         serde_json::from_value::<LabelDefDraft>(value)
             .map_err(|error| LabelError::Decode(error.to_string()))
             .and_then(|draft| match draft.kind.as_ref() {
-                Some(kind) if kind.as_str() != LABEL_DEF_COLLECTION => {
-                    Err(LabelError::Kind {
-                        spelled: kind.to_string(),
-                    })
-                }
+                Some(kind) if kind.as_str() != LABEL_DEF_COLLECTION => Err(LabelError::Kind {
+                    spelled: kind.to_string(),
+                }),
                 _ => draft_def(draft),
             })
     }
@@ -508,11 +502,7 @@ pub struct LabelDefRecord {
 }
 
 impl LabelDefRecord {
-    pub fn new(
-        def: Def,
-        created_at: UnixSeconds,
-        editor: AccountDid,
-    ) -> Result<Self, RecordError> {
+    pub fn new(def: Def, created_at: UnixSeconds, editor: AccountDid) -> Result<Self, RecordError> {
         Ok(Self {
             def,
             created_at: CreatedAt::at(created_at)?,
@@ -649,10 +639,7 @@ impl LabelOpRecord {
         }
     }
 
-    pub fn vetted_against(
-        &self,
-        defs: &BTreeMap<DefRef, Def>,
-    ) -> Result<(), LabelError> {
+    pub fn vetted_against(&self, defs: &BTreeMap<DefRef, Def>) -> Result<(), LabelError> {
         let subject = self.subject.at_uri(&self.repo).as_str().to_owned();
         self.adds
             .iter()
@@ -664,8 +651,7 @@ impl LabelOpRecord {
                         def: operand.key().to_string(),
                     });
                 };
-                def
-                    .scopes(self.subject.collection())
+                def.scopes(self.subject.collection())
                     .and_then(|()| def.value().check(operand.value()))
                     .map_err(|reason| LabelError::OperandRefused {
                         subject: subject.clone(),
@@ -772,8 +758,7 @@ mod tests {
 
     #[test]
     fn def_record_bytes_frozen() {
-        let record =
-            LabelDefRecord::new(null_def(), UnixSeconds::new(1), editor()).unwrap();
+        let record = LabelDefRecord::new(null_def(), UnixSeconds::new(1), editor()).unwrap();
         assert_eq!(
             record.body().unwrap().as_bytes(),
             frozen(DEF).as_slice(),
@@ -837,11 +822,8 @@ mod tests {
 
     #[test]
     fn value_check_takes_what_each_type_declares() {
-        let refused = |value: &str, def: &LabelValue| {
-            def
-                .check(&OperandValue::new(value).unwrap())
-                .is_err()
-        };
+        let refused =
+            |value: &str, def: &LabelValue| def.check(&OperandValue::new(value).unwrap()).is_err();
         let null = LabelValue::Null;
         assert!(!refused("null", &null));
         assert!(refused("kelp", &null));
@@ -878,15 +860,10 @@ mod tests {
         .unwrap();
         assert!(def.scopes(&crate::issue::issue_collection()).is_ok());
         assert!(
-            def
-                .scopes(&knot_types::RecordCollection::new("sh.tangled.repo.pull").unwrap())
+            def.scopes(&knot_types::RecordCollection::new("sh.tangled.repo.pull").unwrap())
                 .is_ok()
         );
-        assert!(
-            def
-                .scopes(&crate::comment::comment_collection())
-                .is_err()
-        );
+        assert!(def.scopes(&crate::comment::comment_collection()).is_err());
     }
 
     #[test]
@@ -1071,10 +1048,7 @@ mod tests {
     #[test]
     fn def_ref_takes_whatever_rkey_the_remote_writes() {
         use std::str::FromStr;
-        assert!(
-            DefRef::from_str("at://did:plc:squid/sh.tangled.label.definition/wontfix")
-                .is_ok()
-        );
+        assert!(DefRef::from_str("at://did:plc:squid/sh.tangled.label.definition/wontfix").is_ok());
         assert!(
             DefRef::from_str("at://did:plc:squid/sh.tangled.label.definition/3lubrptx57d22")
                 .is_ok(),

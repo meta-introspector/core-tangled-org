@@ -714,7 +714,10 @@ impl Repo {
         Ok(self.find_ref(&branch)?.is_some())
     }
 
-    pub fn ensure_valid_head<'a>(&self, updates: &'a [RefUpdate]) -> Result<Option<&'a RefName>, GitError> {
+    pub fn ensure_valid_head<'a>(
+        &self,
+        updates: &'a [RefUpdate],
+    ) -> Result<Option<&'a RefName>, GitError> {
         if self.has_valid_head()? {
             return Ok(None);
         }

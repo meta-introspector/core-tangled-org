@@ -614,9 +614,8 @@ fn commit_log_walk<'repo>(
             }
         }
     } else {
-        let peel = |id| -> anyhow::Result<ObjectId> {
-            Ok(repo.find_object(id)?.peel_to_commit()?.id)
-        };
+        let peel =
+            |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
         for range in ranges {
             let revspec = repo.rev_parse(range.as_bstr())?;
             let spec = revspec.detach();

@@ -343,7 +343,10 @@ mod tests {
             .clone()
             .apply_change(&change(b'a', "nel", "olaren", 7));
         assert_eq!(
-            (accepted, invited.would_change(&change(b'a', "nel", "olaren", 7))),
+            (
+                accepted,
+                invited.would_change(&change(b'a', "nel", "olaren", 7))
+            ),
             (invited.clone(), false),
             "an acceptance left over from the consent model must fold to nothing, and never \
                 append a change of its own"
