@@ -46,6 +46,31 @@ for (const [filename, asset] of styles) {
 	asset.sha256 = sha256(css);
 }
 
+const scripts = [
+	[/flag:`[\u{1F1E6}-\u{1F1FF}]{2}`/gu, "flag:``"],
+	[
+		/(side:\w+=`bottom`,sideOffset:\w+=)4(,align:\w+=)`center`(,alignOffset:\w+=0,alignItemWithTrigger:\w+=)!0/g,
+		"$18$2`start`$3!1",
+	],
+];
+const hits = scripts.map(() => 0);
+for (const [filename, asset] of Object.entries(manifest)) {
+	if (asset.type !== "chunk") continue;
+	const path = join(uiDir, filename);
+	let js = readFileSync(path, "utf8");
+	scripts.forEach(([pattern, replacement], i) => {
+		js = js.replace(pattern, (...match) => {
+			hits[i]++;
+			return replacement.replace(/\$(\d)/g, (_, n) => match[n]);
+		});
+	});
+	writeFileSync(path, js);
+	asset.sha256 = sha256(js);
+}
+scripts.forEach(([pattern], i) => {
+	if (hits[i] === 0) throw new Error(`${uiDir}: ${pattern} not found`);
+});
+
 const font = basename(fontPath);
 copyFileSync(fontPath, join(uiDir, font));
 manifest[font] = { type: "asset", mime: "font/woff2", sha256: sha256(readFileSync(fontPath)) };
