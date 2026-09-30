@@ -1,0 +1,168 @@
+@font-face {
+	font-family: "InterVariable";
+	src: url("/@atproto/oauth-provider/~assets/InterVariable.woff2") format("woff2-variations");
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+:root {
+	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
+	--default-font-feature-settings: "kern" 1, "liga" 1, "cv05" 1, "tnum" 1;
+	--font-weight-medium: 510;
+	--font-weight-semibold: 590;
+	--radius-2xl: var(--radius);
+
+	--background: #f3f4f6;
+	--foreground: #111827;
+	--card: #ffffff;
+	--card-foreground: #111827;
+	--popover: #ffffff;
+	--popover-foreground: #111827;
+	--secondary: #f3f4f6;
+	--secondary-foreground: #111827;
+	--muted: #f3f4f6;
+	--muted-foreground: #4b5563;
+	--accent: #f3f4f6;
+	--accent-foreground: #111827;
+	--border: #e5e7eb;
+	--input: #e5e7eb;
+	--ring: #d1d5db;
+	--sidebar: #f9fafb;
+	--sidebar-foreground: #111827;
+	--sidebar-accent: #f3f4f6;
+	--sidebar-accent-foreground: #111827;
+	--sidebar-border: #e5e7eb;
+
+	--page: #ffffff;
+	--subtle: #f9fafb;
+	--subtle-foreground: #6b7280;
+	--placeholder: #9ca3af;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--background: #111827;
+		--foreground: #f3f4f6;
+		--card: #1f2937;
+		--card-foreground: #f3f4f6;
+		--popover: #1f2937;
+		--popover-foreground: #f3f4f6;
+		--secondary: #3d4756;
+		--secondary-foreground: #f3f4f6;
+		--muted: #3d4756;
+		--muted-foreground: #9ca3af;
+		--accent: #3d4756;
+		--accent-foreground: #f3f4f6;
+		--border: #374151;
+		--input: #374151;
+		--ring: #6b7280;
+		--sidebar: #374151;
+		--sidebar-foreground: #f3f4f6;
+		--sidebar-accent: #3d4756;
+		--sidebar-accent-foreground: #f3f4f6;
+		--sidebar-border: #374151;
+
+		--page: #111827;
+		--subtle: #374151;
+	}
+
+	img[src$="/logotype.svg"] {
+		filter: invert(1);
+	}
+}
+
+html.auth-background {
+	background-color: var(--page);
+}
+
+.max-w-auth-card {
+	max-width: 28rem;
+}
+
+[data-slot="card"] {
+	background-color: transparent;
+	box-shadow: none;
+	padding-block: 0;
+}
+
+[data-slot="card"] > * {
+	padding-inline: 0;
+}
+
+[data-slot="card"] > div:has(> img[src$="/logotype.svg"]) {
+	flex-direction: column;
+	padding-top: 0;
+}
+
+[data-slot="card"] > div:has(> img[src$="/logotype.svg"])::after {
+	content: "tightly-knit social coding.";
+	font-size: 1.25rem;
+	line-height: 1.75rem;
+	font-style: italic;
+	font-weight: 400;
+	text-align: center;
+}
+
+img[src$="/logotype.svg"] {
+	width: 12rem;
+	height: 6rem;
+	max-width: none;
+}
+
+[data-slot="card-content"] label {
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 400;
+}
+
+[data-slot="card-content"] p,
+[data-slot="card-footer"] a,
+[data-slot="card-footer"] [data-slot="select-trigger"] {
+	font-size: 0.75rem;
+	line-height: 1rem;
+	color: var(--subtle-foreground);
+}
+
+input[data-slot="input"] {
+	height: 2.25rem;
+	font-size: 1rem;
+	line-height: 1.5rem;
+	background-color: var(--card);
+	border-color: var(--border);
+}
+
+input[data-slot="input"]::placeholder {
+	color: var(--placeholder);
+}
+
+input[data-slot="input"]:focus-visible {
+	border-color: var(--ring);
+	box-shadow: 0 0 0 1px var(--ring);
+}
+
+button[data-slot="button"] {
+	font-size: 0.8125rem;
+	line-height: 1.25rem;
+	font-weight: 400;
+}
+
+button[data-slot="button"].bg-primary {
+	height: 2rem;
+	color: var(--foreground);
+	background-color: var(--card);
+	border-color: var(--border);
+}
+
+button[data-slot="button"].bg-primary:hover {
+	background-color: var(--subtle);
+}
+
+button[data-slot="button"].bg-secondary {
+	height: 2rem;
+	background-color: transparent;
+}
+
+button[data-slot="button"].bg-secondary:hover {
+	background-color: var(--muted);
+}

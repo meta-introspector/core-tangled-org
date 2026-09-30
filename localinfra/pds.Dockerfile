@@ -1,5 +1,5 @@
 # Development only. Not for production use.
-ARG PDS_IMAGE=ghcr.io/bluesky-social/pds:0.4.5034
+ARG PDS_IMAGE=ghcr.io/bluesky-social/pds:0.4.5036
 FROM ${PDS_IMAGE}
 
 # the oauth provider caches client metadata (and jwks) in memory for 10min with no
@@ -11,11 +11,19 @@ RUN set -eu; \
     sed -i "s/ttl: 600e3/ttl: 1e3/g" "$f"; \
     ! grep -q "ttl: 600e3" "$f"
 
-COPY pds-theme.mjs /tmp/pds-theme.mjs
+ADD https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip /tmp/pds-theme/inter.zip
+COPY pds-theme.mjs pds-theme.css /tmp/pds-theme/
 RUN set -eu; \
+    cd /tmp/pds-theme; \
+    unzip -q -j inter.zip web/InterVariable.woff2; \
     m=$(find /app/node_modules/.pnpm \
           -path '*@atproto/oauth-provider-ui/dist/bundle-manifest.json' \
         | head -1); \
     [ -n "$m" ] || { echo "oauth-provider-ui manifest not found; pds layout changed" >&2; exit 1; }; \
-    node /tmp/pds-theme.mjs "$m"; \
-    rm /tmp/pds-theme.mjs
+    p=$(find /app/node_modules/.pnpm \
+          -path '*@atproto/oauth-provider/dist/router/assets/assets.js' \
+        | head -1); \
+    [ -n "$p" ] || { echo "oauth-provider assets not found; pds layout changed" >&2; exit 1; }; \
+    node pds-theme.mjs "$m" "${p%/router/assets/assets.js}" pds-theme.css InterVariable.woff2; \
+    cd /; \
+    rm -r /tmp/pds-theme
