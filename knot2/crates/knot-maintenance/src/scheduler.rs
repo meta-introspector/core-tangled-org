@@ -21,6 +21,29 @@ struct LfsGc {
     store: Arc<DiskStore>,
     grace: LfsGrace,
     interval: SweepInterval,
+    attachments: Option<Arc<dyn AttachmentRoots>>,
+}
+
+pub trait AttachmentRoots: Send + Sync {
+    fn referenced(
+        &self,
+        repo: &RepoDid,
+    ) -> Result<HashSet<knot_lfs::LfsOid>, knot_lfs::RootsDenied>;
+}
+
+const MIN_ATTACHMENT_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn attachment_grace(configured: std::time::Duration) -> std::time::Duration {
+    if configured < MIN_ATTACHMENT_GRACE {
+        tracing::warn!(
+            configured = configured.as_secs(),
+            "The attachment sweep keeps a sixty-second grace minimum, so a write-admitted \
+             blob outlives the gap between admission and commit."
+        );
+        MIN_ATTACHMENT_GRACE
+    } else {
+        configured
+    }
 }
 
 const TRIGGER_CAPACITY: usize = 1024;
@@ -98,7 +121,19 @@ impl<C: Clock> Scheduler<C> {
             store,
             grace,
             interval,
+            attachments: None,
         });
+        self
+    }
+
+    pub fn with_attachment_roots(mut self, roots: Arc<dyn AttachmentRoots>) -> Self {
+        match &mut self.lfs {
+            Some(lfs) => lfs.attachments = Some(roots),
+            None => tracing::warn!(
+                "Attachment roots were offered without an LFS store, so unreferenced \
+                 attachments are never swept."
+            ),
+        }
         self
     }
 
@@ -114,6 +149,12 @@ impl<C: Clock> Scheduler<C> {
         let Some(lfs) = &self.lfs else {
             return knot_lfs::GcReport::default();
         };
+        let report = self.sweep_lfs_objects(lfs, repo).await;
+        self.sweep_unreferenced_attachments(lfs, repo).await;
+        report
+    }
+
+    async fn sweep_lfs_objects(&self, lfs: &LfsGc, repo: &RepoDid) -> knot_lfs::GcReport {
         let layout = self.layout.clone();
         let store = Arc::clone(&lfs.store);
         let grace = lfs.grace.get();
@@ -149,6 +190,53 @@ impl<C: Clock> Scheduler<C> {
             Err(join) => {
                 tracing::error!(repo = %repo, %join, "lfs gc task panicked");
                 knot_lfs::GcReport::default()
+            }
+        }
+    }
+
+    async fn sweep_unreferenced_attachments(&self, lfs: &LfsGc, repo: &RepoDid) {
+        let Some(roots) = &lfs.attachments else {
+            return;
+        };
+        let roots = Arc::clone(roots);
+        let queried = repo.clone();
+        let lookup = tokio::task::spawn_blocking(move || roots.referenced(&queried)).await;
+        let referenced = match lookup {
+            Ok(Ok(referenced)) => referenced,
+            Ok(Err(reason)) => {
+                tracing::warn!(
+                    repo = %repo,
+                    %reason,
+                    "The attachment roots query failed, so the sweep keeps every attachment."
+                );
+                return;
+            }
+            Err(join) => {
+                tracing::error!(repo = %repo, %join, "Attachment roots task panicked.");
+                return;
+            }
+        };
+        let store = Arc::clone(&lfs.store);
+        let grace = attachment_grace(lfs.grace.get());
+        let now = self.now();
+        let target = repo.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            store.sweep_unreferenced(&target, &referenced, grace, now)
+        })
+        .await;
+        match outcome {
+            Ok(Ok(sweep)) if sweep.objects > 0 => tracing::info!(
+                repo = %repo,
+                objects = sweep.objects,
+                bytes = sweep.bytes.get(),
+                "Attachment sweep reclaimed unreferenced blobs."
+            ),
+            Ok(Ok(_)) => (),
+            Ok(Err(error)) => {
+                tracing::warn!(repo = %repo, %error, "Attachment sweep skipped.")
+            }
+            Err(join) => {
+                tracing::error!(repo = %repo, %join, "Attachment sweep task panicked.")
             }
         }
     }
@@ -305,13 +393,18 @@ fn report_skips(repo: &RepoDid, report: &Report) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use knot_git::{Layout, RefUpdate};
-    use knot_runtime::SystemClock;
+    use std::collections::HashSet;
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
+    use knot_runtime::{ManualClock, SystemClock, UnixMicros};
     use knot_types::{BranchName, RefName, RepoDid};
 
-    use super::{MaintenanceHandle, PushBytes, RepoSource, Scheduler};
+    use super::{
+        MIN_ATTACHMENT_GRACE, MaintenanceHandle, PushBytes, RepoSource, Scheduler, attachment_grace,
+    };
     use crate::test_support::{commit_on, empty_tree, options};
 
     struct Fixed(Vec<RepoDid>);
@@ -359,9 +452,8 @@ mod tests {
     async fn the_lfs_interval_collects_without_a_push_trigger() {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-        use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath};
+        use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
         use knot_runtime::{ManualClock, UnixMicros};
-        use sha2::{Digest, Sha256};
 
         let scan = tempfile::tempdir().unwrap();
         let lfs_dir = tempfile::tempdir().unwrap();
@@ -371,9 +463,11 @@ mod tests {
 
         let store = Arc::new(DiskStore::open(LfsStorePath::new(lfs_dir.path())).unwrap());
         let body: &[u8] = b"unreferenced media reclaimed on the interval alone";
-        let oid = LfsOid::from_digest(Sha256::digest(body).into());
+        let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
         let size = knot_lfs::ClaimedSize::new(body.len() as u64);
-        store.put(&did, &oid, size, &mut &body[..]).unwrap();
+        store
+            .put(Pool::Lfs, &did, &oid, size, &mut &body[..])
+            .unwrap();
 
         let real_micros = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -401,12 +495,12 @@ mod tests {
         let task = tokio::spawn(scheduler.run(shutdown_rx));
 
         let mut waited = 0;
-        while store.probe(&did, &oid).unwrap().is_some() && waited < 200 {
+        while store.probe(Pool::Lfs, &did, &oid).unwrap().is_some() && waited < 200 {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             waited += 1;
         }
         assert_eq!(
-            store.probe(&did, &oid).unwrap(),
+            store.probe(Pool::Lfs, &did, &oid).unwrap(),
             None,
             "the lfs interval alone reclaimed the unreferenced, past-grace object"
         );
@@ -419,9 +513,8 @@ mod tests {
     async fn a_triggered_push_collects_an_unreferenced_lfs_object() {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-        use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath};
+        use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
         use knot_runtime::{ManualClock, UnixMicros};
-        use sha2::{Digest, Sha256};
 
         let scan = tempfile::tempdir().unwrap();
         let lfs_dir = tempfile::tempdir().unwrap();
@@ -431,9 +524,11 @@ mod tests {
 
         let store = Arc::new(DiskStore::open(LfsStorePath::new(lfs_dir.path())).unwrap());
         let body: &[u8] = b"unreferenced media the sweep should reclaim";
-        let oid = LfsOid::from_digest(Sha256::digest(body).into());
+        let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
         let size = knot_lfs::ClaimedSize::new(body.len() as u64);
-        store.put(&did, &oid, size, &mut &body[..]).unwrap();
+        store
+            .put(Pool::Lfs, &did, &oid, size, &mut &body[..])
+            .unwrap();
 
         let real_micros = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -463,18 +558,190 @@ mod tests {
         handle.note_push(&did, PushBytes::new(10_000));
 
         let mut waited = 0;
-        while store.probe(&did, &oid).unwrap().is_some() && waited < 200 {
+        while store.probe(Pool::Lfs, &did, &oid).unwrap().is_some() && waited < 200 {
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
             waited += 1;
         }
         assert_eq!(
-            store.probe(&did, &oid).unwrap(),
+            store.probe(Pool::Lfs, &did, &oid).unwrap(),
             None,
             "the triggered gc reclaimed the unreferenced, past-grace object"
         );
 
         shutdown_tx.send(true).unwrap();
         task.await.unwrap();
+    }
+
+    struct Referenced(Vec<LfsOid>);
+
+    impl crate::AttachmentRoots for Referenced {
+        fn referenced(&self, _repo: &RepoDid) -> Result<HashSet<LfsOid>, knot_lfs::RootsDenied> {
+            Ok(HashSet::from_iter(self.0.iter().cloned()))
+        }
+    }
+
+    struct DeniedRoots;
+
+    impl crate::AttachmentRoots for DeniedRoots {
+        fn referenced(&self, _repo: &RepoDid) -> Result<HashSet<LfsOid>, knot_lfs::RootsDenied> {
+            Err(knot_lfs::RootsDenied::Untraversable)
+        }
+    }
+
+    struct Sweeping {
+        store: Arc<DiskStore>,
+        did: RepoDid,
+        shutdown: tokio::sync::watch::Sender<bool>,
+        task: tokio::task::JoinHandle<()>,
+        _scan: tempfile::TempDir,
+        _lfs: tempfile::TempDir,
+    }
+
+    fn future_clock() -> ManualClock {
+        let real_micros = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_micros() as u64;
+        ManualClock::new(UnixMicros::new(real_micros + 5 * 86_400 * 1_000_000))
+    }
+
+    async fn sweeping(
+        grace_secs: u64,
+        clock: ManualClock,
+        roots: Arc<dyn crate::AttachmentRoots>,
+    ) -> Sweeping {
+        let scan = tempfile::tempdir().unwrap();
+        let lfs = tempfile::tempdir().unwrap();
+        let layout = Layout::new(scan.path()).with_default_branch(BranchName::new("main").unwrap());
+        let did = RepoDid::new("did:plc:limpet").unwrap();
+        seed_repo(&layout, &did);
+        let store = Arc::new(DiskStore::open(LfsStorePath::new(lfs.path())).unwrap());
+        let (scheduler, _handle) = Scheduler::new(
+            layout,
+            Arc::new(Fixed(vec![did.clone()])),
+            clock,
+            options(),
+            Duration::from_secs(3_600),
+            PushBytes::new(1_000),
+        );
+        let scheduler = scheduler
+            .with_lfs_gc(
+                Arc::clone(&store),
+                crate::lfs_grace(
+                    crate::GcGrace::from_secs(grace_secs),
+                    crate::ReflogRetention::from_secs(90 * 86_400),
+                ),
+                crate::SweepInterval::new(Duration::from_millis(40)),
+            )
+            .with_attachment_roots(roots);
+        let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(scheduler.run(shutdown_rx));
+        Sweeping {
+            store,
+            did,
+            shutdown,
+            task,
+            _scan: scan,
+            _lfs: lfs,
+        }
+    }
+
+    fn seed(store: &DiskStore, pool: Pool, did: &RepoDid, body: &[u8]) -> LfsOid {
+        let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
+        store
+            .put(
+                pool,
+                did,
+                &oid,
+                ClaimedSize::new(body.len() as u64),
+                &mut &body[..],
+            )
+            .unwrap();
+        oid
+    }
+
+    #[tokio::test]
+    async fn attachment_sweep_takes_unreferenced_and_keeps_referenced() {
+        let referenced: &[u8] = b"a live record references this";
+        let referenced_oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(referenced));
+        let swept = sweeping(
+            86_400,
+            future_clock(),
+            Arc::new(Referenced(vec![referenced_oid.clone()])),
+        )
+        .await;
+        let loose_body: &[u8] = b"no record references this upload";
+        let loose = seed(&swept.store, Pool::Attachments, &swept.did, loose_body);
+        seed(&swept.store, Pool::Attachments, &swept.did, referenced);
+
+        let mut waited = 0;
+        while swept
+            .store
+            .probe(Pool::Attachments, &swept.did, &loose)
+            .unwrap()
+            .is_some()
+            && waited < 200
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            waited += 1;
+        }
+        assert_eq!(
+            swept
+                .store
+                .probe(Pool::Attachments, &swept.did, &loose)
+                .unwrap(),
+            None,
+            "The interval sweep reclaimed the unreferenced, past-grace attachment."
+        );
+        assert_eq!(
+            swept
+                .store
+                .probe(Pool::Attachments, &swept.did, &referenced_oid)
+                .unwrap(),
+            Some(knot_lfs::LfsSize::new(referenced.len() as u64)),
+            "A live record's attachment survives the grace window."
+        );
+
+        swept.shutdown.send(true).unwrap();
+        swept.task.await.unwrap();
+    }
+
+    #[test]
+    fn attachment_grace_keeps_sixty_second_minimum_under_shorter_setting() {
+        assert_eq!(
+            attachment_grace(Duration::from_secs(0)),
+            MIN_ATTACHMENT_GRACE,
+            "The minimum keeps a write-admitted blob through the gap between admission \
+             and commit."
+        );
+        assert_eq!(
+            attachment_grace(Duration::from_secs(3_600)),
+            Duration::from_secs(3_600)
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_roots_query_keeps_every_attachment() {
+        let swept = sweeping(86_400, future_clock(), Arc::new(DeniedRoots)).await;
+        let oid = seed(
+            &swept.store,
+            Pool::Attachments,
+            &swept.did,
+            b"unreferenced, but the roots won't say so",
+        );
+
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert!(
+            swept
+                .store
+                .probe(Pool::Attachments, &swept.did, &oid)
+                .unwrap()
+                .is_some(),
+            "Failed roots query keeps every attachment rather than guessing."
+        );
+
+        swept.shutdown.send(true).unwrap();
+        swept.task.await.unwrap();
     }
 
     #[tokio::test]
