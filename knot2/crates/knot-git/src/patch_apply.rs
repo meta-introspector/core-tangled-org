@@ -34,6 +34,7 @@ pub struct Conflict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StagedAction {
     Put { content: Vec<u8>, kind: EntryKind },
+    PutBlob { oid: Oid, kind: EntryKind },
     PutGitlink { oid: Oid },
     Remove,
 }
@@ -557,6 +558,11 @@ impl Repo {
                         let blob = self.git().write_blob(content).map_err(backend)?.detach();
                         editor
                             .upsert(change.path.as_str(), (*kind).into(), blob)
+                            .map_err(backend)?;
+                    }
+                    StagedAction::PutBlob { oid, kind } => {
+                        editor
+                            .upsert(change.path.as_str(), (*kind).into(), oid.object_id())
                             .map_err(backend)?;
                     }
                     StagedAction::PutGitlink { oid } => {

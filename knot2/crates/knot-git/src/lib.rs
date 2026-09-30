@@ -10,6 +10,7 @@ mod patch;
 mod patch_apply;
 mod patch_parse;
 mod reads;
+mod replay;
 mod repo;
 mod staging;
 
@@ -38,6 +39,7 @@ pub use reads::{
     AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
     SizedEntry, Submodule, TagInfo,
 };
+pub use replay::{ReplayError, onto as replay_onto};
 pub use repo::{
     AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefClass, RefRecord, RefTxn,
     RefUpdate, ReflogUpdate, Repo, is_branch, knot_shard, repo_shard,
