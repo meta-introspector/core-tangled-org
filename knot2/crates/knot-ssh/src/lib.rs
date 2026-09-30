@@ -15,9 +15,7 @@ use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
-use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname,
-};
+use knot_types::{AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname};
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
 use russh::server::{Config, Server as _};

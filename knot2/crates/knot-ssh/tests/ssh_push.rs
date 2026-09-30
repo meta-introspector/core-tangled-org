@@ -1693,7 +1693,6 @@ async fn a_new_collaborator(pds_down: bool) -> Invitation {
     let keys = index.keys();
     keys.record(&owner, held(&owner_line), forever());
     keys.record(&bystander, held(&bystander_line), forever());
-    keys.mark_ready(index.generation());
 
     let records = Accounts::publishing(HashMap::from([
         (OWNER_DID.to_string(), vec![owner_line]),
