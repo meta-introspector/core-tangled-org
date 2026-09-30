@@ -95,7 +95,15 @@ html.auth-background {
 }
 
 #root > .min-h-svh {
-	padding: 1.75rem;
+	position: relative;
+	padding: 1.75rem 1.75rem 4.5rem;
+}
+
+[data-slot="card-footer"] > div:has(> a) {
+	position: absolute;
+	right: 0;
+	bottom: 1.75rem;
+	left: 0;
 }
 
 .max-w-auth-card {
@@ -103,6 +111,7 @@ html.auth-background {
 }
 
 [data-slot="card"] {
+	overflow: visible;
 	background-color: transparent;
 	box-shadow: none;
 	padding-block: 0;
@@ -183,6 +192,7 @@ button[data-slot="button"] {
 	font-size: 0.8125rem;
 	line-height: 1.25rem;
 	font-weight: 400;
+	translate: none;
 }
 
 button[data-slot="button"].bg-primary,
@@ -197,7 +207,11 @@ button[data-slot="button"].bg-primary {
 	color: var(--foreground);
 	background-color: var(--card);
 	border-color: var(--border);
-	translate: none;
+}
+
+button[data-slot="button"].bg-primary:active {
+	padding-top: 0.25rem;
+	padding-bottom: 0;
 }
 
 button[data-slot="button"].bg-primary::before {
