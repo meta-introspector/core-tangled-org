@@ -5,7 +5,7 @@ use knot_git::{GitError, Haves, RefClass, Repo, Wants};
 use knot_types::{Oid, RepoDid, UnixSeconds};
 
 use crate::store::{DiskStore, Reclaimed, expired};
-use crate::{LfsError, LfsOid, LfsSize, scan_pointers};
+use crate::{LfsError, LfsOid, LfsSize, Pool, scan_pointers};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GcError {
@@ -13,6 +13,15 @@ pub enum GcError {
     Git(#[from] GitError),
     #[error("store: {0}")]
     Store(#[from] LfsError),
+}
+#[derive(Debug, thiserror::Error)]
+pub enum RootsDenied {
+    #[error("The repo wouldn't open: {0}.")]
+    Unopened(GitError),
+    #[error("This repo's history is longer than the blob index window.")]
+    Windowed,
+    #[error("This repo's history stopped traversing or a stored frame wouldn't parse.")]
+    Untraversable,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -54,7 +63,7 @@ pub fn collect_repo(
     grace: Duration,
     now: SystemTime,
 ) -> Result<GcReport, GcError> {
-    let stored = store.enumerate(did)?;
+    let stored = store.enumerate(Pool::Lfs, did)?;
     if stored.is_empty() {
         return Ok(GcReport::default());
     }
@@ -64,7 +73,7 @@ pub fn collect_repo(
         .iter()
         .filter(|object| !reachable.contains(&object.oid))
         .filter(|object| expired(now, object.mtime, grace))
-        .map(|object| store.collect_expired(did, &object.oid, grace, now))
+        .map(|object| store.collect_expired(Pool::Lfs, did, &object.oid, grace, now))
         .try_fold(
             GcReport {
                 scanned: stored.len(),
@@ -85,15 +94,13 @@ pub fn collect_repo(
 mod tests {
     use std::time::Duration;
 
+    use super::*;
+    use crate::store::DiskStore;
+    use crate::{ClaimedSize, LfsOid, LfsSize, LfsStore, LfsStorePath};
     use knot_git::{
         EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
     };
     use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid};
-    use sha2::{Digest, Sha256};
-
-    use super::*;
-    use crate::store::DiskStore;
-    use crate::{ClaimedSize, LfsOid, LfsSize, LfsStore, LfsStorePath};
 
     const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     const DAY: Duration = Duration::from_secs(86_400);
@@ -133,10 +140,16 @@ mod tests {
     }
 
     fn put_media(f: &Fixture, bytes: &[u8]) -> (LfsOid, LfsSize) {
-        let oid = LfsOid::from_digest(Sha256::digest(bytes).into());
+        let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(bytes));
         let bytes_len = bytes.len() as u64;
         f.store
-            .put(&f.did, &oid, ClaimedSize::new(bytes_len), &mut &bytes[..])
+            .put(
+                Pool::Lfs,
+                &f.did,
+                &oid,
+                ClaimedSize::new(bytes_len),
+                &mut &bytes[..],
+            )
             .unwrap();
         (oid, LfsSize::new(bytes_len))
     }
@@ -192,7 +205,12 @@ mod tests {
     }
 
     fn age(f: &Fixture, oid: &LfsOid, past: Duration) {
-        let path = f.store.object_file(&f.did, oid).unwrap().unwrap().1;
+        let path = f
+            .store
+            .object_file(Pool::Lfs, &f.did, oid)
+            .unwrap()
+            .unwrap()
+            .1;
         std::fs::OpenOptions::new()
             .write(true)
             .open(&path)
@@ -232,7 +250,7 @@ mod tests {
         assert_eq!(report.swept, 0);
         [&live, &fresh, &forced].iter().for_each(|oid| {
             assert!(
-                f.store.probe(&f.did, oid).unwrap().is_some(),
+                f.store.probe(Pool::Lfs, &f.did, oid).unwrap().is_some(),
                 "a live ref, the grace window, and the reflog old tip each keep their object"
             );
         });
@@ -262,8 +280,8 @@ mod tests {
             "a plain orphan and a deleted-branch orphan are both swept once the mtime grace expires"
         );
         assert_eq!(report.bytes, orphan_size.saturating_add(dropped_size));
-        assert_eq!(f.store.probe(&f.did, &orphan).unwrap(), None);
-        assert_eq!(f.store.probe(&f.did, &dropped).unwrap(), None);
+        assert_eq!(f.store.probe(Pool::Lfs, &f.did, &orphan).unwrap(), None);
+        assert_eq!(f.store.probe(Pool::Lfs, &f.did, &dropped).unwrap(), None);
     }
 
     #[test]
@@ -299,11 +317,11 @@ mod tests {
                 .saturating_add(chain_size)
                 .saturating_add(snapshot_size)
         );
-        assert_eq!(f.store.probe(&f.did, &cob).unwrap(), None);
-        assert_eq!(f.store.probe(&f.did, &chain).unwrap(), None);
-        assert_eq!(f.store.probe(&f.did, &snapshot).unwrap(), None);
+        assert_eq!(f.store.probe(Pool::Lfs, &f.did, &cob).unwrap(), None);
+        assert_eq!(f.store.probe(Pool::Lfs, &f.did, &chain).unwrap(), None);
+        assert_eq!(f.store.probe(Pool::Lfs, &f.did, &snapshot).unwrap(), None);
         assert!(
-            f.store.probe(&f.did, &staged).unwrap().is_some(),
+            f.store.probe(Pool::Lfs, &f.did, &staged).unwrap().is_some(),
             "fork staging roots its bytes, so the three sweeps above are the class filter \
              at work rather than every reserved name losing its objects"
         );
@@ -312,7 +330,8 @@ mod tests {
     #[test]
     fn a_repo_with_no_stored_objects_never_walks_git() {
         let f = fixture();
-        let orphan_pointer = LfsOid::from_digest(Sha256::digest(b"pointer without bytes").into());
+        let orphan_pointer =
+            LfsOid::from_digest(knot_types::Sha256Digest::hash(b"pointer without bytes"));
         commit_pointer(&f, "refs/heads/main", &orphan_pointer, LfsSize::new(21));
         assert_eq!(collect(&f, DAY), GcReport::default());
     }

@@ -27,8 +27,25 @@ impl LfsOid {
         }
     }
 
-    pub fn from_digest(digest: [u8; 32]) -> Self {
-        Self(knot_types::lowercase_hex(&digest))
+    pub fn from_digest(digest: knot_types::Sha256Digest) -> Self {
+        Self(knot_types::lowercase_hex(&digest.bytes()))
+    }
+
+    pub fn digest(&self) -> knot_types::Sha256Digest {
+        knot_types::Sha256Digest::new(
+            self.0
+                .as_bytes()
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| {
+                    u8::from_str_radix(std::str::from_utf8(pair).expect("an oid is hex"), 16)
+                        .expect("an oid is hex")
+                })
+                .collect::<Vec<u8>>()
+                .try_into()
+                .expect("an oid digest is 32 bytes"),
+        )
     }
 
     pub fn as_str(&self) -> &str {
@@ -155,6 +172,23 @@ impl fmt::Display for FreeSpaceFloor {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pool {
+    Lfs,
+    Attachments,
+}
+
+impl Pool {
+    pub(crate) const fn dir(self) -> &'static str {
+        match self {
+            Pool::Lfs => ".lfs",
+            Pool::Attachments => ".attachments",
+        }
+    }
+
+    pub const ALL: [Pool; 2] = [Pool::Lfs, Pool::Attachments];
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RepoPrefix(PathBuf);
 
@@ -176,10 +210,16 @@ impl RepoPrefix {
 pub struct ObjectRelPath(PathBuf);
 
 impl ObjectRelPath {
-    pub fn new(repo: &RepoDid, oid: &LfsOid) -> Result<Self, LfsError> {
+    pub fn new(pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Self, LfsError> {
         let prefix = RepoPrefix::new(repo)?;
         let hex = oid.as_str();
-        Ok(Self(prefix.0.join(&hex[0..2]).join(&hex[2..4]).join(hex)))
+        Ok(Self(
+            Path::new(pool.dir())
+                .join(prefix.0)
+                .join(&hex[0..2])
+                .join(&hex[2..4])
+                .join(hex),
+        ))
     }
 
     pub fn as_path(&self) -> &Path {
@@ -217,8 +257,12 @@ mod tests {
         assert_eq!(oid.to_string(), SAMPLE_OID);
         assert_eq!(SAMPLE_OID.parse::<LfsOid>().unwrap(), oid);
 
-        let from_digest = LfsOid::from_digest([0xab; 32]);
+        let from_digest = LfsOid::from_digest(knot_types::Sha256Digest::new([0xab; 32]));
         assert_eq!(from_digest.as_str().len(), 64);
+        assert_eq!(
+            from_digest.digest(),
+            knot_types::Sha256Digest::new([0xab; 32])
+        );
         assert_eq!(LfsOid::new(from_digest.as_str()).unwrap(), from_digest);
     }
 
@@ -244,21 +288,28 @@ mod tests {
     }
 
     #[test]
-    fn object_paths_shard_by_repo_then_oid_and_stay_under_the_root() {
+    fn object_paths_shard_by_pool_repo_then_oid_and_stay_under_root() {
         let repo = RepoDid::new("did:plc:squid").unwrap();
         let oid = LfsOid::new(SAMPLE_OID).unwrap();
-        let rel = ObjectRelPath::new(&repo, &oid).unwrap();
+        let rel = ObjectRelPath::new(Pool::Lfs, &repo, &oid).unwrap();
         assert_eq!(
             rel.as_path(),
-            Path::new("plc/sq/uid/6c/17").join(SAMPLE_OID)
+            Path::new(".lfs/plc/sq/uid/6c/17").join(SAMPLE_OID)
+        );
+        let attachments = ObjectRelPath::new(Pool::Attachments, &repo, &oid).unwrap();
+        assert_eq!(
+            attachments.as_path(),
+            Path::new(".attachments/plc/sq/uid/6c/17").join(SAMPLE_OID)
         );
 
         let root = LfsStorePath::new("/srv/lfs");
-        let path = root.object_path(&rel);
-        assert!(path.starts_with(root.as_path()));
-        assert!(
-            path.components()
-                .all(|part| !matches!(part, std::path::Component::ParentDir))
-        );
+        Pool::ALL.iter().for_each(|pool| {
+            let path = root.object_path(&ObjectRelPath::new(*pool, &repo, &oid).unwrap());
+            assert!(path.starts_with(root.as_path()));
+            assert!(
+                path.components()
+                    .all(|part| !matches!(part, std::path::Component::ParentDir))
+            );
+        });
     }
 }

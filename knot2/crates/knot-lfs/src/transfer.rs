@@ -10,7 +10,7 @@ use knot_types::{HttpStatus, RepoDid};
 
 use crate::store::for_each_chunk;
 use crate::{
-    BatchObject, ClaimedSize, LfsError, LfsOid, LfsSize, LfsStore, MAX_BATCH_OBJECTS,
+    BatchObject, ClaimedSize, LfsError, LfsOid, LfsSize, LfsStore, MAX_BATCH_OBJECTS, Pool,
     UploadAdmission,
 };
 
@@ -50,6 +50,7 @@ pub fn serve_transfer(
         store,
         admission,
         repo,
+        pool: Pool::Lfs,
         op,
         messages,
         lines: StreamingPeekableIter::new(input, &[], false),
@@ -191,6 +192,7 @@ struct Session<'a, R: Read, W: Write> {
     store: &'a dyn LfsStore,
     admission: &'a dyn UploadAdmission,
     repo: &'a RepoDid,
+    pool: Pool,
     op: TransferOp,
     messages: &'a LfsMessages,
     lines: StreamingPeekableIter<R>,
@@ -407,8 +409,8 @@ impl<R: Read, W: Write> Session<'_, R, W> {
 
     fn batch_line(&self, item: &BatchObject) -> Result<String, LfsError> {
         let stored = match self.op {
-            TransferOp::Upload => self.store.touch(self.repo, &item.oid)?,
-            TransferOp::Download => self.store.probe(self.repo, &item.oid)?,
+            TransferOp::Upload => self.store.touch(self.pool, self.repo, &item.oid)?,
+            TransferOp::Download => self.store.probe(self.pool, self.repo, &item.oid)?,
         };
         let (size, action) = match (self.op, stored) {
             (TransferOp::Upload, Some(_)) => (item.size.get(), "noop"),
@@ -456,7 +458,9 @@ impl<R: Read, W: Write> Session<'_, R, W> {
             offset: 0,
             done: false,
         };
-        let stored = self.store.put(self.repo, &oid, declared, &mut body);
+        let stored = self
+            .store
+            .put(self.pool, self.repo, &oid, declared, &mut body);
         drop(permit);
         let synced = body.done;
         if !synced {
@@ -494,7 +498,7 @@ impl<R: Read, W: Write> Session<'_, R, W> {
             .and_then(|value| value.parse().ok())
             .map(ClaimedSize::new);
         let verdict = LfsOid::new(rest).and_then(|oid| {
-            match (self.store.touch(self.repo, &oid)?, declared) {
+            match (self.store.touch(self.pool, self.repo, &oid)?, declared) {
                 (None, _) => Err(LfsError::NotFound { oid }),
                 (Some(actual), Some(declared)) if !declared.matches(actual) => {
                     Err(LfsError::SizeMismatch {
@@ -522,9 +526,9 @@ impl<R: Read, W: Write> Session<'_, R, W> {
         let opened = LfsOid::new(rest).and_then(|oid| {
             let size = self
                 .store
-                .probe(self.repo, &oid)?
+                .probe(self.pool, self.repo, &oid)?
                 .ok_or(LfsError::NotFound { oid: oid.clone() })?;
-            let body = self.store.read(self.repo, &oid)?;
+            let body = self.store.read(self.pool, self.repo, &oid)?;
             Ok((size, body))
         });
         let (size, mut body) = match opened {
@@ -606,14 +610,12 @@ impl<R: Read> Read for PktBody<'_, R> {
 
 #[cfg(test)]
 mod tests {
-    use sha2::{Digest, Sha256};
-
     use super::*;
     use crate::admission::Unbounded;
     use crate::{FreeSpaceFloor, MemoryStore};
 
     fn oid_of(bytes: &[u8]) -> LfsOid {
-        LfsOid::from_digest(Sha256::digest(bytes).into())
+        LfsOid::from_digest(knot_types::Sha256Digest::hash(bytes))
     }
 
     fn repo() -> RepoDid {
@@ -712,6 +714,7 @@ mod tests {
         let seeded_oid = oid_of(seeded);
         store
             .put(
+                Pool::Lfs,
                 &repo(),
                 &seeded_oid,
                 ClaimedSize::new(seeded.len() as u64),
@@ -770,7 +773,7 @@ mod tests {
         assert_eq!(turns[4], vec![line("status 200"), Out::Flush]);
         assert_eq!(turns[5], vec![line("status 200"), Out::Flush]);
         assert_eq!(
-            store.probe(&repo(), &fresh_oid).unwrap(),
+            store.probe(Pool::Lfs, &repo(), &fresh_oid).unwrap(),
             Some(LfsSize::new(fresh_len as u64))
         );
     }
@@ -783,6 +786,7 @@ mod tests {
         let absent = oid_of(b"never uploaded");
         store
             .put(
+                Pool::Lfs,
                 &repo(),
                 &media_oid,
                 ClaimedSize::new(media.len() as u64),
@@ -849,7 +853,7 @@ mod tests {
         let turns = responses(&out);
         assert_eq!(turns[1][0], line("status 403"));
         assert_eq!(turns[2][0], line("status 403"));
-        assert_eq!(store.probe(&repo(), &oid).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo(), &oid).unwrap(), None);
 
         let mut upload_script = Vec::new();
         msg(&mut upload_script, &format!("get-object {oid}"), &[]);
@@ -903,7 +907,7 @@ mod tests {
         let turns = responses(&parse_out(&output));
         assert_eq!(turns[1][0], line("status 413"));
         assert_eq!(turns[2][0], line("status 429"));
-        assert_eq!(store.probe(&repo(), &oid).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo(), &oid).unwrap(), None);
     }
 
     #[test]
@@ -950,10 +954,10 @@ mod tests {
             "retry with matching bytes succeeds"
         );
         assert_eq!(
-            store.probe(&repo(), &valid).unwrap(),
+            store.probe(Pool::Lfs, &repo(), &valid).unwrap(),
             Some(LfsSize::new(body.len() as u64))
         );
-        assert_eq!(store.probe(&repo(), &liar).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo(), &liar).unwrap(), None);
     }
 
     #[test]
@@ -1084,7 +1088,7 @@ mod tests {
             matches!(overshoot, Err(LfsError::Framing { .. })),
             "a body overshooting the object size limit ends the session instead of draining unbounded bytes"
         );
-        assert_eq!(store.probe(&repo(), &oid).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo(), &oid).unwrap(), None);
     }
 
     #[test]
@@ -1093,6 +1097,7 @@ mod tests {
         impl LfsStore for BrokenStore {
             fn put(
                 &self,
+                _pool: Pool,
                 _repo: &RepoDid,
                 _oid: &LfsOid,
                 _size: ClaimedSize,
@@ -1104,13 +1109,19 @@ mod tests {
 
             fn read(
                 &self,
+                _pool: Pool,
                 _repo: &RepoDid,
                 _oid: &LfsOid,
             ) -> Result<Box<dyn std::io::Read + Send>, LfsError> {
                 unreachable!("this session never reads")
             }
 
-            fn probe(&self, _repo: &RepoDid, _oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+            fn probe(
+                &self,
+                _pool: Pool,
+                _repo: &RepoDid,
+                _oid: &LfsOid,
+            ) -> Result<Option<LfsSize>, LfsError> {
                 Err(LfsError::Io {
                     op: "stat",
                     path: "/srv/secret-lfs-root/plc/sq/uid".into(),
@@ -1118,8 +1129,13 @@ mod tests {
                 })
             }
 
-            fn touch(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
-                self.probe(repo, oid)
+            fn touch(
+                &self,
+                pool: Pool,
+                repo: &RepoDid,
+                oid: &LfsOid,
+            ) -> Result<Option<LfsSize>, LfsError> {
+                self.probe(pool, repo, oid)
             }
         }
 

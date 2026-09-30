@@ -15,14 +15,14 @@ pub use batch::{
     HashAlgo, MAX_BATCH_OBJECTS, TransferAdapter,
 };
 pub use error::LfsError;
-pub use gc::{GcError, GcReport, collect_repo};
+pub use gc::{GcError, GcReport, RootsDenied, collect_repo};
 pub use pointer::{LfsPointer, POINTER_MAX_BYTES, parse_pointer};
 pub use scan::scan_pointers;
 pub use store::{
     DiskStore, LfsHandle, LfsStore, MemoryStore, OrphanSweep, Reclaimed, StoredObject,
 };
 pub use transfer::{TransferOp, serve_transfer};
-pub use types::{ClaimedSize, FreeSpaceFloor, LfsOid, LfsSize, LfsStorePath, ObjectRelPath};
+pub use types::{ClaimedSize, FreeSpaceFloor, LfsOid, LfsSize, LfsStorePath, ObjectRelPath, Pool};
 
 #[doc(hidden)]
 pub mod fuzz {
@@ -30,7 +30,7 @@ pub mod fuzz {
 
     use crate::{
         BatchRequest, FreeSpaceFloor, LfsSize, LfsStore, LfsStorePath, MAX_BATCH_OBJECTS,
-        MemoryStore, StoreAdmission, TransferOp, parse_pointer, serve_transfer,
+        MemoryStore, Pool, StoreAdmission, TransferOp, parse_pointer, serve_transfer,
     };
 
     pub fn transfer(data: &[u8]) {
@@ -67,7 +67,7 @@ pub mod fuzz {
         let repo = RepoDid::new("did:plc:squid").expect("static DID is valid");
         let store = MemoryStore::new();
         request.objects.iter().for_each(|object| {
-            let _ = store.probe(&repo, &object.oid);
+            let _ = store.probe(Pool::Lfs, &repo, &object.oid);
         });
     }
 

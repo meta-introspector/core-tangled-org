@@ -5,7 +5,7 @@ use http::{Request, StatusCode, header};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
-use knot_lfs::{LfsOid, LfsStore};
+use knot_lfs::{LfsOid, LfsStore, Pool};
 use knot_types::RepoDid;
 
 use common::{OWNER, World, empty_repo, get};
@@ -13,7 +13,7 @@ use common::{OWNER, World, empty_repo, get};
 const MEDIA: &[u8] = b"\xff\x00heavy media bytes that live outside the odb";
 
 fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
-    let oid = LfsOid::from_digest(Sha256::digest(MEDIA).into());
+    let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(MEDIA));
     world
         .state
         .lfs
@@ -22,6 +22,7 @@ fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
         .handle
         .store
         .put(
+            Pool::Lfs,
             repo,
             &oid,
             knot_lfs::ClaimedSize::new(MEDIA.len() as u64),
@@ -32,7 +33,7 @@ fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
 }
 
 fn absent_oid() -> LfsOid {
-    LfsOid::from_digest(Sha256::digest(b"never uploaded anywhere").into())
+    LfsOid::from_digest(knot_types::Sha256Digest::hash(b"never uploaded anywhere"))
 }
 
 async fn post_batch(world: &World, path: &str, body: String) -> (StatusCode, serde_json::Value) {
@@ -249,7 +250,12 @@ async fn hostile_batches_get_clean_typed_rejections() {
     let oversized_list: Vec<(String, u64)> = (0..1001)
         .map(|index| {
             let digest = Sha256::digest(index.to_string().as_bytes());
-            (LfsOid::from_digest(digest.into()).as_str().to_string(), 1)
+            (
+                LfsOid::from_digest(knot_types::Sha256Digest::new(digest.into()))
+                    .as_str()
+                    .to_string(),
+                1,
+            )
         })
         .collect();
     let (status, _) = post_batch(&world, &base, batch_body("download", &oversized_list)).await;

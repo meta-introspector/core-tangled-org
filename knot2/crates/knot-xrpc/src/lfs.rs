@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
     BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsHandle, LfsOid,
-    LfsSize, LfsStore, MAX_BATCH_OBJECTS, UploadAdmission,
+    LfsSize, LfsStore, MAX_BATCH_OBJECTS, Pool, UploadAdmission,
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
@@ -409,7 +409,7 @@ async fn probe_all(
     let oids: Vec<LfsOid> = objects.iter().map(|object| object.oid.clone()).collect();
     tokio::task::spawn_blocking(move || {
         oids.iter()
-            .map(|oid| store.probe(&target, oid))
+            .map(|oid| store.probe(Pool::Lfs, &target, oid))
             .collect::<Result<Vec<_>, _>>()
     })
     .await
@@ -517,7 +517,7 @@ async fn serve_object<H: HttpTransport, C: Clock>(
         let store = Arc::clone(&lfs.handle.store);
         let target = repo.clone();
         let oid = oid.clone();
-        tokio::task::spawn_blocking(move || store.object_file(&target, &oid)).await
+        tokio::task::spawn_blocking(move || store.object_file(Pool::Lfs, &target, &oid)).await
     };
     let (size, path) = match located {
         Ok(Ok(Some((size, path)))) => (size, path),
@@ -644,7 +644,7 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
         );
         tokio::task::spawn_blocking(move || {
             let mut body = tokio_util::io::SyncIoBridge::new(reader);
-            let outcome = store.put(&target, &object, size, &mut body);
+            let outcome = store.put(Pool::Lfs, &target, &object, size, &mut body);
             drop(permit);
             outcome
         })
@@ -769,7 +769,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             knot_lfs::scan_pointers(&repo, wants.wants(), haves.haves())
                 .map_err(|error| error.to_string())?
                 .into_iter()
-                .map(|(oid, size)| match store.probe(&fork, &oid) {
+                .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
                     Ok(None) => Ok(Some((oid, size))),
                     Ok(Some(_)) => Ok(None),
                     Err(fault) => Err(fault.to_string()),
@@ -808,9 +808,9 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
                     .into_iter()
                     .filter_map(|(oid, size)| {
                         let copied = admission.admit(size).and_then(|_permit| {
-                            store
-                                .read(&source, &oid)
-                                .and_then(|mut body| store.put(&fork, &oid, size, &mut body))
+                            store.read(Pool::Lfs, &source, &oid).and_then(|mut body| {
+                                store.put(Pool::Lfs, &fork, &oid, size, &mut body)
+                            })
                         });
                         match copied {
                             Ok(()) => None,
@@ -1028,7 +1028,7 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
         let oid = object.oid.clone();
         tokio::task::spawn_blocking(move || {
             let mut body = tokio_util::io::SyncIoBridge::new(reader);
-            let outcome = store.put(&fork, &oid, declared, &mut body);
+            let outcome = store.put(Pool::Lfs, &fork, &oid, declared, &mut body);
             drop(permit);
             outcome
         })
@@ -1098,18 +1098,17 @@ mod tests {
     }
 
     #[test]
-    fn oids_the_upstream_batch_never_answers_count_as_missing() {
-        use sha2::{Digest, Sha256};
-        let held = LfsOid::from_digest(Sha256::digest(b"held").into());
-        let ignored = LfsOid::from_digest(Sha256::digest(b"ignored").into());
+    fn oids_absent_from_upstream_batch_count_as_missing() {
+        let stored = LfsOid::from_digest(knot_types::Sha256Digest::hash(b"stored"));
+        let ignored = LfsOid::from_digest(knot_types::Sha256Digest::hash(b"ignored"));
         let declared: BTreeMap<LfsOid, ClaimedSize> = [
-            (held.clone(), ClaimedSize::new(4)),
+            (stored.clone(), ClaimedSize::new(4)),
             (ignored.clone(), ClaimedSize::new(7)),
         ]
         .into_iter()
         .collect();
         let answered = vec![BatchResponseObject {
-            oid: held,
+            oid: stored,
             size: ClaimedSize::new(4),
             authenticated: None,
             actions: None,

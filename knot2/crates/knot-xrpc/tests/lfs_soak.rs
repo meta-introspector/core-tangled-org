@@ -3,11 +3,10 @@ mod common;
 use axum::body::Body;
 use futures::StreamExt;
 use http::{Request, StatusCode, header};
+use knot_lfs::{LfsOid, LfsStore, Pool};
+use knot_types::RepoDid;
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
-
-use knot_lfs::{LfsOid, LfsStore};
-use knot_types::RepoDid;
 
 use common::{World, empty_repo};
 
@@ -46,9 +45,10 @@ fn seed_objects(world: &World, repo: &RepoDid) -> Vec<LfsOid> {
     (0..OBJECTS)
         .map(|index| {
             let body = incompressible(OBJECT_BYTES, 0x5eed_0000 + index as u64);
-            let oid = LfsOid::from_digest(Sha256::digest(&body).into());
+            let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&body));
             store
                 .put(
+                    Pool::Lfs,
                     repo,
                     &oid,
                     knot_lfs::ClaimedSize::new(body.len() as u64),
@@ -80,7 +80,7 @@ async fn download(world: &World, did: &RepoDid, oid: &LfsOid, tag: &str) {
         .await;
     assert_eq!(streamed, OBJECT_BYTES as u64, "{tag}");
     assert_eq!(
-        LfsOid::from_digest(hasher.finalize().into()),
+        LfsOid::from_digest(knot_types::Sha256Digest::new(hasher.finalize().into())),
         oid.clone(),
         "{tag}: downloaded bytes must hash to the requested oid"
     );

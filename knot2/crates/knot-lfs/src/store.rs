@@ -8,22 +8,30 @@ use knot_types::RepoDid;
 use sha2::{Digest, Sha256};
 
 use crate::types::RepoPrefix;
-use crate::{ClaimedSize, FreeSpaceFloor, LfsError, LfsOid, LfsSize, LfsStorePath, ObjectRelPath};
+use crate::{
+    ClaimedSize, FreeSpaceFloor, LfsError, LfsOid, LfsSize, LfsStorePath, ObjectRelPath, Pool,
+};
 
 pub trait LfsStore: Send + Sync {
     fn put(
         &self,
+        pool: Pool,
         repo: &RepoDid,
         oid: &LfsOid,
         size: ClaimedSize,
         body: &mut dyn Read,
     ) -> Result<(), LfsError>;
 
-    fn read(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Box<dyn Read + Send>, LfsError>;
+    fn read(
+        &self,
+        pool: Pool,
+        repo: &RepoDid,
+        oid: &LfsOid,
+    ) -> Result<Box<dyn Read + Send>, LfsError>;
 
-    fn probe(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError>;
+    fn probe(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError>;
 
-    fn touch(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError>;
+    fn touch(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,7 +106,7 @@ fn write_verified(
             received: LfsSize::new(received),
         });
     }
-    let computed = LfsOid::from_digest(hasher.finalize().into());
+    let computed = LfsOid::from_digest(knot_types::Sha256Digest::new(hasher.finalize().into()));
     match computed == *declared {
         true => Ok(()),
         false => Err(LfsError::HashMismatch {
@@ -258,14 +266,23 @@ impl DiskStore {
                     Err(source) => Err(io_at("remove abandoned upload", &path)(source)),
                 }
             })?;
+        migrate_legacy_prefixes(&root)?;
         let locks = std::iter::repeat_with(|| Mutex::new(()))
             .take(OID_LOCK_STRIPES)
             .collect();
         Ok(Self { root, locks })
     }
 
-    fn object_path(&self, repo: &RepoDid, oid: &LfsOid) -> Result<PathBuf, LfsError> {
-        Ok(self.root.object_path(&ObjectRelPath::new(repo, oid)?))
+    fn object_path(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<PathBuf, LfsError> {
+        Ok(self.root.object_path(&ObjectRelPath::new(pool, repo, oid)?))
+    }
+
+    fn prefix_path(&self, pool: Pool, repo: &RepoDid) -> Result<PathBuf, LfsError> {
+        Ok(self
+            .root
+            .as_path()
+            .join(pool.dir())
+            .join(RepoPrefix::new(repo)?.as_path()))
     }
 
     fn oid_lock(&self, oid: &LfsOid) -> &Mutex<()> {
@@ -274,15 +291,73 @@ impl DiskStore {
     }
 }
 
+fn migrate_legacy_prefixes(root: &LfsStorePath) -> Result<(), LfsError> {
+    let lfs_pool = root.as_path().join(Pool::Lfs.dir());
+    let legacy = subdirs(root.as_path())?
+        .into_iter()
+        .filter(|dir| {
+            dir.file_name().is_some_and(|name| {
+                !Pool::ALL.iter().any(|pool| name == pool.dir())
+                    && name != INCOMING_DIR
+                    && name.to_str().is_some_and(is_did_method)
+            })
+        })
+        .collect::<Vec<_>>();
+    if legacy.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&lfs_pool).map_err(io_at("create dir", &lfs_pool))?;
+    legacy.iter().try_for_each(|dir| {
+        let into = lfs_pool.join(
+            dir.file_name()
+                .expect("a legacy prefix always has a final component"),
+        );
+        merge_legacy_dir(dir, &into)?;
+        std::fs::remove_dir_all(dir).map_err(io_at("remove migrated prefix", dir))
+    })
+}
+
+fn is_did_method(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|rest| rest.is_ascii_lowercase() || rest.is_ascii_digit())
+}
+
+fn merge_legacy_dir(from: &Path, into: &Path) -> Result<(), LfsError> {
+    std::fs::read_dir(from)
+        .map_err(io_at("read legacy prefix", from))?
+        .try_for_each(|entry| {
+            let entry = entry.map_err(io_at("read legacy entry", from))?;
+            let target = into.join(entry.file_name());
+            let is_dir = entry
+                .file_type()
+                .map_err(io_at("stat legacy entry", &target))?
+                .is_dir();
+            if is_dir {
+                std::fs::create_dir_all(&target).map_err(io_at("create dir", &target))?;
+                merge_legacy_dir(&entry.path(), &target)
+            } else if target.exists() {
+                Ok(())
+            } else {
+                std::fs::rename(entry.path(), &target)
+                    .map_err(io_at("migrate object into", &target))
+            }
+        })
+}
+
 impl LfsStore for DiskStore {
     fn put(
         &self,
+        pool: Pool,
         repo: &RepoDid,
         oid: &LfsOid,
         size: ClaimedSize,
         body: &mut dyn Read,
     ) -> Result<(), LfsError> {
-        let target = self.object_path(repo, oid)?;
+        let target = self.object_path(pool, repo, oid)?;
         let incoming = self.root.as_path().join(INCOMING_DIR);
         let mut temp = tempfile::Builder::new()
             .prefix("put-")
@@ -313,8 +388,13 @@ impl LfsStore for DiskStore {
         fsync_chain(self.root.as_path(), parent)
     }
 
-    fn read(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Box<dyn Read + Send>, LfsError> {
-        let path = self.object_path(repo, oid)?;
+    fn read(
+        &self,
+        pool: Pool,
+        repo: &RepoDid,
+        oid: &LfsOid,
+    ) -> Result<Box<dyn Read + Send>, LfsError> {
+        let path = self.object_path(pool, repo, oid)?;
         match std::fs::File::open(&path) {
             Ok(file) => Ok(Box::new(file)),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
@@ -324,12 +404,12 @@ impl LfsStore for DiskStore {
         }
     }
 
-    fn probe(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
-        Ok(self.object_file(repo, oid)?.map(|(size, _)| size))
+    fn probe(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        Ok(self.object_file(pool, repo, oid)?.map(|(size, _)| size))
     }
 
-    fn touch(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
-        let path = self.object_path(repo, oid)?;
+    fn touch(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        let path = self.object_path(pool, repo, oid)?;
         let _guard = self
             .oid_lock(oid)
             .lock()
@@ -348,10 +428,11 @@ impl LfsStore for DiskStore {
 impl DiskStore {
     pub fn object_file(
         &self,
+        pool: Pool,
         repo: &RepoDid,
         oid: &LfsOid,
     ) -> Result<Option<(LfsSize, PathBuf)>, LfsError> {
-        let path = self.object_path(repo, oid)?;
+        let path = self.object_path(pool, repo, oid)?;
         match std::fs::metadata(&path) {
             Ok(meta) => Ok(Some((LfsSize::new(meta.len()), path))),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -367,27 +448,29 @@ impl DiskStore {
     }
 
     pub fn remove_repo(&self, repo: &RepoDid) -> Result<(), LfsError> {
-        let prefix = self.root.as_path().join(RepoPrefix::new(repo)?.as_path());
-        match std::fs::remove_dir_all(&prefix) {
-            Ok(()) => Ok(()),
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(source) => Err(io_at("remove repo prefix", &prefix)(source)),
-        }
+        Pool::ALL.iter().try_for_each(|pool| {
+            let prefix = self.prefix_path(*pool, repo)?;
+            match std::fs::remove_dir_all(&prefix) {
+                Ok(()) => Ok(()),
+                Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(source) => Err(io_at("remove repo prefix", &prefix)(source)),
+            }
+        })
     }
 
-    pub fn enumerate(&self, repo: &RepoDid) -> Result<Vec<StoredObject>, LfsError> {
-        let prefix = self.root.as_path().join(RepoPrefix::new(repo)?.as_path());
-        enumerate_prefix(&prefix)
+    pub fn enumerate(&self, pool: Pool, repo: &RepoDid) -> Result<Vec<StoredObject>, LfsError> {
+        enumerate_prefix(&self.prefix_path(pool, repo)?)
     }
 
     pub fn collect_expired(
         &self,
+        pool: Pool,
         repo: &RepoDid,
         oid: &LfsOid,
         grace: Duration,
         now: SystemTime,
     ) -> Result<Reclaimed, LfsError> {
-        let path = self.object_path(repo, oid)?;
+        let path = self.object_path(pool, repo, oid)?;
         let _guard = self
             .oid_lock(oid)
             .lock()
@@ -410,38 +493,75 @@ impl DiskStore {
         }
     }
 
+    pub fn sweep_unreferenced(
+        &self,
+        repo: &RepoDid,
+        referenced: &HashSet<LfsOid>,
+        grace: Duration,
+        now: SystemTime,
+    ) -> Result<OrphanSweep, LfsError> {
+        let doomed: Vec<StoredObject> = self
+            .enumerate(Pool::Attachments, repo)?
+            .into_iter()
+            .filter(|object| !referenced.contains(&object.oid) && expired(now, object.mtime, grace))
+            .collect();
+        doomed
+            .iter()
+            .map(|object| self.collect_expired(Pool::Attachments, repo, &object.oid, grace, now))
+            .try_fold(OrphanSweep::default(), |acc, outcome| match outcome? {
+                Reclaimed::Swept(bytes) => Ok(OrphanSweep {
+                    prefixes: acc.prefixes,
+                    objects: acc.objects + 1,
+                    bytes: acc.bytes.saturating_add(bytes),
+                }),
+                Reclaimed::Spared => Ok(acc),
+            })
+    }
+
     pub fn sweep_orphans(
         &self,
         hosted: &HashSet<RepoDid>,
         grace: Duration,
         now: SystemTime,
     ) -> Result<OrphanSweep, LfsError> {
-        let root = self.root.as_path();
         let expected: HashSet<PathBuf> = hosted
             .iter()
             .filter_map(|repo| RepoPrefix::new(repo).ok())
             .map(|prefix| prefix.as_path().to_path_buf())
             .collect();
-        let orphans: HashSet<PathBuf> = discover_prefixes(root)?
-            .into_iter()
-            .filter(|prefix| {
-                prefix
-                    .strip_prefix(root)
-                    .ok()
-                    .filter(|rel| matches!(rel.components().count(), 2 | 3))
-                    .map(|rel| !expected.contains(rel))
-                    .unwrap_or(false)
-            })
-            .collect();
-        orphans
+        Pool::ALL
             .iter()
-            .map(|prefix| self.reclaim_orphan(prefix, grace, now))
-            .try_fold(OrphanSweep::default(), |acc, outcome| {
-                let outcome = outcome?;
+            .map(|pool| {
+                let pool_root = self.root.as_path().join(pool.dir());
+                let orphans: HashSet<PathBuf> = discover_prefixes(&pool_root)?
+                    .into_iter()
+                    .filter(|prefix| {
+                        prefix
+                            .strip_prefix(&pool_root)
+                            .ok()
+                            .filter(|rel| matches!(rel.components().count(), 2 | 3))
+                            .map(|rel| !expected.contains(rel))
+                            .unwrap_or(false)
+                    })
+                    .collect();
+                orphans
+                    .iter()
+                    .map(|prefix| self.reclaim_orphan(prefix, grace, now))
+                    .try_fold(OrphanSweep::default(), |acc, outcome| {
+                        let outcome = outcome?;
+                        Ok(OrphanSweep {
+                            prefixes: acc.prefixes + outcome.prefixes,
+                            objects: acc.objects + outcome.objects,
+                            bytes: acc.bytes.saturating_add(outcome.bytes),
+                        })
+                    })
+            })
+            .try_fold(OrphanSweep::default(), |acc, per_pool| {
+                let swept = per_pool?;
                 Ok(OrphanSweep {
-                    prefixes: acc.prefixes + outcome.prefixes,
-                    objects: acc.objects + outcome.objects,
-                    bytes: acc.bytes.saturating_add(outcome.bytes),
+                    prefixes: acc.prefixes + swept.prefixes,
+                    objects: acc.objects + swept.objects,
+                    bytes: acc.bytes.saturating_add(swept.bytes),
                 })
             })
     }
@@ -514,12 +634,13 @@ impl MemoryStore {
 impl LfsStore for MemoryStore {
     fn put(
         &self,
+        pool: Pool,
         repo: &RepoDid,
         oid: &LfsOid,
         size: ClaimedSize,
         body: &mut dyn Read,
     ) -> Result<(), LfsError> {
-        let rel = ObjectRelPath::new(repo, oid)?;
+        let rel = ObjectRelPath::new(pool, repo, oid)?;
         let mut bytes = Vec::new();
         write_verified(oid, size, body, |chunk| {
             bytes.extend_from_slice(chunk);
@@ -529,8 +650,13 @@ impl LfsStore for MemoryStore {
         Ok(())
     }
 
-    fn read(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Box<dyn Read + Send>, LfsError> {
-        let rel = ObjectRelPath::new(repo, oid)?;
+    fn read(
+        &self,
+        pool: Pool,
+        repo: &RepoDid,
+        oid: &LfsOid,
+    ) -> Result<Box<dyn Read + Send>, LfsError> {
+        let rel = ObjectRelPath::new(pool, repo, oid)?;
         self.locked()
             .get(&rel)
             .cloned()
@@ -538,16 +664,16 @@ impl LfsStore for MemoryStore {
             .ok_or_else(|| LfsError::NotFound { oid: oid.clone() })
     }
 
-    fn probe(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
-        let rel = ObjectRelPath::new(repo, oid)?;
+    fn probe(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        let rel = ObjectRelPath::new(pool, repo, oid)?;
         Ok(self
             .locked()
             .get(&rel)
             .map(|bytes| LfsSize::new(bytes.len() as u64)))
     }
 
-    fn touch(&self, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
-        self.probe(repo, oid)
+    fn touch(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        self.probe(pool, repo, oid)
     }
 }
 
