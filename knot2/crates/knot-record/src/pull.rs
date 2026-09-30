@@ -105,10 +105,10 @@ pub struct PullRecord {
     source: Option<PullSource>,
     dependent_on: Option<AtUri<String>>,
     versions: Vec<PullVersion>,
+    attachments: Option<Vec<crate::attachment::Attachment>>,
     created_at: CreatedAt,
     editor: AccountDid,
 }
-
 impl PullRecord {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -118,15 +118,16 @@ impl PullRecord {
         source: Option<PullSource>,
         dependent_on: Option<AtUri<String>>,
         versions: Vec<PullVersion>,
+        attachments: Option<Vec<crate::attachment::Attachment>>,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
         match versions.len() {
             0 => Err(RecordError::Malformed(
-                "a pull is missing its versions".to_string(),
+                "This pull record has no versions. Please send at least one.".to_string(),
             )),
             count if count > MAX_VERSIONS => Err(RecordError::Malformed(format!(
-                "a pull stops at {MAX_VERSIONS} versions, and this one has {count}"
+                "A pull stops at {MAX_VERSIONS} versions, and this one has {count}."
             ))),
             _ => Ok(Self {
                 repo,
@@ -135,12 +136,12 @@ impl PullRecord {
                 source,
                 dependent_on,
                 versions,
+                attachments,
                 created_at: CreatedAt::at(created_at)?,
                 editor,
             }),
         }
     }
-
     pub fn body(&self) -> Result<RecordBody, RecordBodyError> {
         encoded(self)
     }
@@ -207,6 +208,8 @@ struct PullEncoding<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     mentions: Option<Vec<AccountDid>>,
     versions: &'a [PullVersion],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blobs: &'a Option<Vec<crate::attachment::Attachment>>,
     #[serde(rename = "createdAt")]
     created_at: CreatedAt,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -231,6 +234,7 @@ impl Serialize for PullRecord {
             },
             mentions: self.prose.mentions.clone(),
             versions: &self.versions,
+            blobs: &self.attachments,
             created_at: self.created_at.clone(),
             references: self.prose.references.clone(),
             dependent_on: self.dependent_on.clone(),
@@ -259,7 +263,7 @@ impl PullStatusRecord {
     ) -> Result<Self, RecordError> {
         if pull.collection() != &pull_collection() {
             return Err(RecordError::Malformed(format!(
-                "a pull status belongs to a pull in {}, not {}",
+                "A pull status belongs to a pull in {}, not {}.",
                 pull_collection(),
                 pull.collection()
             )));
@@ -327,6 +331,15 @@ mod tests {
     }
 
     const BASE: &str = "5d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e";
+    const SAMPLE_CID: &str = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+
+    fn attachment() -> crate::attachment::Attachment {
+        crate::attachment::Attachment::new(
+            knot_types::BlobCid::new(cid::Cid::try_from(SAMPLE_CID).unwrap()).unwrap(),
+            crate::attachment::AttachmentMime::new("image/png").unwrap(),
+            crate::attachment::AttachmentSize::new(1_000_000).unwrap(),
+        )
+    }
     const HEAD: &str = "7c3e9f1a2b3c4d5e6f708192a3b4c5d6e7f80912";
     const OTHER: &str = "9e8d7c6b5a4938271605f4e3d2c1b0a998877665";
 
@@ -349,6 +362,7 @@ mod tests {
             None,
             None,
             versions,
+            None,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -382,6 +396,7 @@ mod tests {
                     .unwrap(),
             ),
             vec![version(HEAD, 1_755_090_096), version(OTHER, 1_755_090_100)],
+            None,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -401,12 +416,43 @@ mod tests {
         assert_eq!(value["versions"][0]["base"], BASE);
         assert_eq!(value["versions"][1]["head"], OTHER);
         assert_eq!(value["x-tngl-editor"], editor().as_str());
+        assert_eq!(value.get("blobs"), None);
 
         let value = wired(&pull(vec![version(HEAD, 1_755_090_096)]).unwrap());
         assert_eq!(value.get("body"), None);
         assert_eq!(value.get("source"), None);
         assert_eq!(value.get("dependentOn"), None);
         assert_eq!(value.get("mentions"), None);
+        assert_eq!(value.get("blobs"), None);
+    }
+
+    #[derive(Deserialize)]
+    struct BlobsOnly {
+        #[serde(default)]
+        blobs: Option<Vec<crate::attachment::Attachment>>,
+    }
+
+    #[test]
+    fn encoded_pull_lists_blobs_as_stock_blob_refs() {
+        let record = PullRecord::new(
+            squid(),
+            prose(Some("forest")),
+            BranchName::new("main").unwrap(),
+            None,
+            None,
+            vec![version(HEAD, 1_755_090_096)],
+            Some(vec![attachment()]),
+            UnixSeconds::new(1_755_090_096),
+            editor(),
+        )
+        .unwrap();
+        let read: BlobsOnly =
+            serde_ipld_dagcbor::from_slice(record.body().unwrap().as_bytes()).unwrap();
+        let blobs = read.blobs.expect("the encoded pull lists the blobs");
+        assert_eq!(blobs.len(), 1);
+        assert_eq!(blobs[0].cid().cid().to_string(), SAMPLE_CID);
+        assert_eq!(blobs[0].mime().as_str(), "image/png");
+        assert_eq!(blobs[0].size().get(), 1_000_000);
     }
 
     #[test]

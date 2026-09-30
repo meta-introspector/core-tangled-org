@@ -16,8 +16,8 @@ pub use ids::{
 
 mod record;
 pub use record::{
-    AddressParseError, MAX_RECORD_BYTES, MstKey, MstKeyTooLong, RecordAddress, RecordBody,
-    RecordBodyError, RecordCid, SubjectNumber, dag_cbor_cid,
+    AddressParseError, BlobCid, MAX_RECORD_BYTES, MstKey, MstKeyTooLong, RecordAddress, RecordBody,
+    RecordBodyError, RecordCid, Sha256Digest, SubjectNumber, dag_cbor_cid,
 };
 
 mod policy;

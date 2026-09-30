@@ -27,7 +27,6 @@ pub enum AddressParseError {
     #[error("The URI's record key is missing, or rkey isn't a TID or label key")]
     RecordKey,
 }
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RecordAddress {
     collection: RecordCollection,
@@ -45,6 +44,14 @@ impl RecordAddress {
 
     pub const fn rkey(&self) -> &RecordRkey {
         &self.rkey
+    }
+
+    pub fn parse_path(path: &str) -> Result<Self, AddressParseError> {
+        let (collection, rkey) = path.split_once('/').ok_or(AddressParseError::Collection)?;
+        let collection =
+            RecordCollection::new(collection).map_err(|_| AddressParseError::Collection)?;
+        let rkey = RecordRkey::new(rkey).map_err(|_| AddressParseError::RecordKey)?;
+        Ok(Self { collection, rkey })
     }
 
     pub fn mst_key(&self) -> MstKey {
@@ -147,6 +154,23 @@ impl fmt::Display for SubjectNumber {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Sha256Digest([u8; SHA2_256_BYTES]);
+
+impl Sha256Digest {
+    pub const fn new(digest: [u8; SHA2_256_BYTES]) -> Self {
+        Self(digest)
+    }
+
+    pub fn hash(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+
+    pub const fn bytes(self) -> [u8; SHA2_256_BYTES] {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordCid([u8; SHA2_256_BYTES]);
 
 impl RecordCid {
@@ -186,8 +210,102 @@ impl<'de> Deserialize<'de> for RecordCid {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let cid = BlockCid::deserialize(deserializer)?;
         Self::new(cid).ok_or_else(|| {
-            serde::de::Error::custom("Record CID names dag-cbor bytes hashed with sha2-256")
+            serde::de::Error::custom("A record CID is dag-cbor hashed with sha2-256")
         })
+    }
+}
+
+const RAW: u64 = 0x55;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BlobCid(Sha256Digest);
+
+impl BlobCid {
+    pub fn new(cid: BlockCid) -> Option<Self> {
+        let hash = cid.hash();
+        let raw_sha256 = cid.codec() == RAW && hash.code() == SHA2_256;
+        raw_sha256
+            .then(|| <[u8; SHA2_256_BYTES]>::try_from(hash.digest()).ok())
+            .flatten()
+            .map(|digest| Self(Sha256Digest::new(digest)))
+    }
+
+    pub const fn from_digest(digest: Sha256Digest) -> Self {
+        Self(digest)
+    }
+
+    pub fn cid(self) -> BlockCid {
+        BlockCid::new_v1(RAW, sha2_256_multihash(&self.0.bytes()))
+    }
+
+    pub const fn digest(self) -> Sha256Digest {
+        self.0
+    }
+}
+
+impl Serialize for BlobCid {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match serializer.is_human_readable() {
+            true => BlobLink {
+                link: self.cid().to_string(),
+            }
+            .serialize(serializer),
+            false => self.cid().serialize(serializer),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct BlobLink {
+    #[serde(rename = "$link")]
+    link: String,
+}
+
+impl BlobCid {
+    fn parse_cid(sent: &str) -> Result<Self, String> {
+        sent.parse::<BlockCid>()
+            .map_err(|error| format!("`cid` must be a CID, and this one doesn't parse: {error}"))
+            .and_then(|cid| {
+                Self::new(cid).ok_or_else(|| {
+                    "A blob CID addresses raw sha2-256 bytes, and this one doesn't.".to_owned()
+                })
+            })
+    }
+}
+
+struct BlobCidVisitor;
+
+impl<'de> serde::de::Visitor<'de> for BlobCidVisitor {
+    type Value = BlobCid;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("A blob CID as a string or a `$link` map.")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+        BlobCid::parse_cid(value).map_err(E::custom)
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        BlobLink::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+            .and_then(|sent| BlobCid::parse_cid(&sent.link).map_err(serde::de::Error::custom))
+    }
+}
+
+impl<'de> Deserialize<'de> for BlobCid {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match deserializer.is_human_readable() {
+            true => deserializer.deserialize_any(BlobCidVisitor),
+            false => Self::new(BlockCid::deserialize(deserializer)?).ok_or_else(|| {
+                serde::de::Error::custom("A blob CID is raw bytes hashed with sha2-256.")
+            }),
+        }
+    }
+}
+
+impl fmt::Display for BlobCid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.cid().fmt(f)
     }
 }
 
@@ -329,14 +447,10 @@ mod tests {
         assert_eq!(SubjectNumber::FIRST.after(), SubjectNumber::new(2));
         assert!(SubjectNumber::new(7) > SubjectNumber::new(1));
         assert_eq!(SubjectNumber::new(7).unwrap().to_string(), "#7");
-        assert_eq!(
-            SubjectNumber::new(0),
-            None,
-            "first subject is #1. zero is sentinel somebody smuggled in"
-        );
+        assert_eq!(SubjectNumber::new(0), None, "We start at #1 here");
         assert!(
             serde_json::from_str::<SubjectNumber>("0").is_err(),
-            "Number off wire goes through the same door, as one built in process"
+            "`0` from JSON fails the same rule as `SubjectNumber::new`"
         );
         assert_eq!(
             serde_json::from_str::<SubjectNumber>("7").unwrap(),
@@ -392,6 +506,23 @@ mod tests {
         assert!(
             RecordBody::new([body.as_bytes(), b"trailing"].concat()).is_err(),
             "Trailing bytes don't decode; dag-cbor is one complete value"
+        );
+    }
+
+    #[test]
+    fn address_round_trips_through_mst_path() {
+        assert_eq!(
+            RecordAddress::parse_path(address().mst_key().as_str()),
+            Ok(address()),
+            "parse_path ought to undo mst_key exactly"
+        );
+        assert!(
+            RecordAddress::parse_path("sh.tangled.repo.issue").is_err(),
+            "a path without a record key can't be a record address"
+        );
+        assert!(
+            RecordAddress::parse_path("sh.tangled.repo.issue/not-a-tid-or-key!").is_err(),
+            "a path whose key half isn't an rkey can't be a record address"
         );
     }
 
@@ -452,7 +583,7 @@ mod tests {
         let encoded = serde_ipld_dagcbor::to_vec(&raw).unwrap();
         assert!(
             serde_ipld_dagcbor::from_slice::<RecordCid>(&encoded).is_err(),
-            "Wire goes through the same check the constructor makes"
+            "Wrong-codec CID from dag-cbor fails the same rule as `RecordCid::new`"
         );
     }
 }

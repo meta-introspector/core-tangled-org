@@ -504,6 +504,7 @@ fn issue_body(repo: &RepoDid, owner: &AccountDid, revision: u32) -> knot_types::
     IssueRecord::new(
         repo.clone(),
         prose,
+        None,
         UnixSeconds::new(GENESIS_SECONDS),
         owner.clone(),
     )

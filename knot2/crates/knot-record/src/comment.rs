@@ -55,11 +55,24 @@ impl CommentRef {
 pub struct CommentMarkup {
     text: MarkdownBody,
     original: Option<MarkdownBody>,
+    attachments: Option<Vec<crate::attachment::Attachment>>,
 }
 
 impl CommentMarkup {
-    pub fn new(text: MarkdownBody, original: Option<MarkdownBody>) -> Self {
-        Self { text, original }
+    pub fn new(
+        text: MarkdownBody,
+        original: Option<MarkdownBody>,
+        attachments: Option<Vec<crate::attachment::Attachment>>,
+    ) -> Self {
+        Self {
+            text,
+            original,
+            attachments,
+        }
+    }
+
+    pub fn attachments(&self) -> &[crate::attachment::Attachment] {
+        self.attachments.as_deref().unwrap_or(&[])
     }
 }
 
@@ -121,6 +134,8 @@ struct MarkupEncoding<'a> {
     text: &'a MarkdownBody,
     #[serde(skip_serializing_if = "Option::is_none")]
     original: &'a Option<MarkdownBody>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blobs: &'a Option<Vec<crate::attachment::Attachment>>,
 }
 
 #[derive(Serialize)]
@@ -148,6 +163,7 @@ impl Serialize for CommentRecord {
                 markup_type: MARKDOWN_COLLECTION,
                 text: &self.body.text,
                 original: &self.body.original,
+                blobs: &self.body.attachments,
             },
             created_at: &self.created_at,
             reply_to: self
@@ -204,7 +220,7 @@ mod tests {
         let record = CommentRecord::new(
             squid(),
             subject(),
-            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None, None),
             None,
             None,
             UnixSeconds::new(1),
@@ -228,6 +244,7 @@ mod tests {
             CommentMarkup::new(
                 MarkdownBody::new("kelp").unwrap(),
                 Some(MarkdownBody::new("kelp, before").unwrap()),
+                None,
             ),
             Some(reply()),
             None,

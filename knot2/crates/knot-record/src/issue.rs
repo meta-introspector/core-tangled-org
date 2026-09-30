@@ -89,6 +89,7 @@ pub struct IssueRecord {
     mentions: Option<Vec<AccountDid>>,
     created_at: CreatedAt,
     references: Option<Vec<AtUri<String>>>,
+    attachments: Option<Vec<crate::attachment::Attachment>>,
     editor: AccountDid,
 }
 
@@ -96,6 +97,7 @@ impl IssueRecord {
     pub fn new(
         repo: RepoDid,
         prose: Prose,
+        attachments: Option<Vec<crate::attachment::Attachment>>,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
@@ -106,6 +108,7 @@ impl IssueRecord {
             mentions: prose.mentions,
             created_at: CreatedAt::at(created_at)?,
             references: prose.references,
+            attachments,
             editor,
         })
     }
@@ -129,6 +132,8 @@ struct IssueEncoding<'a> {
     created_at: &'a CreatedAt,
     #[serde(skip_serializing_if = "Option::is_none")]
     references: &'a Option<Vec<AtUri<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blobs: &'a Option<Vec<crate::attachment::Attachment>>,
     #[serde(rename = "x-tngl-editor")]
     editor: &'a AccountDid,
 }
@@ -143,6 +148,7 @@ impl Serialize for IssueRecord {
             mentions: &self.mentions,
             created_at: &self.created_at,
             references: &self.references,
+            blobs: &self.attachments,
             editor: &self.editor,
         }
         .serialize(serializer)
@@ -260,6 +266,7 @@ mod tests {
         let record = IssueRecord::new(
             squid(),
             prose(Some("forest"), None),
+            None,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -275,8 +282,14 @@ mod tests {
     #[test]
     fn absent_body_is_omitted_but_sent_empty_list_is_kept() {
         let sent = prose(None, Some(Vec::new()));
-        let record =
-            IssueRecord::new(squid(), sent, UnixSeconds::new(1_755_090_096), editor()).unwrap();
+        let record = IssueRecord::new(
+            squid(),
+            sent,
+            None,
+            UnixSeconds::new(1_755_090_096),
+            editor(),
+        )
+        .unwrap();
         let bytes = record.body().unwrap();
         let value: serde_json::Value = serde_ipld_dagcbor::from_slice(bytes.as_bytes()).unwrap();
         assert_eq!(value.get("body"), None);

@@ -1,3 +1,4 @@
+pub mod attachment;
 pub mod blocks;
 pub mod chain;
 pub mod comment;
@@ -192,6 +193,23 @@ pub fn car_blocks(bytes: &[u8]) -> Result<Car, CarError> {
     Ok(Car { roots, blocks })
 }
 
+pub struct CommitSigner<'a>(&'a dyn knot_runtime::Signer);
+
+impl<'a> CommitSigner<'a> {
+    pub fn new(signer: &'a dyn knot_runtime::Signer) -> Self {
+        Self(signer)
+    }
+}
+
+impl jacquard_repo::commit::SigningKey for CommitSigner<'_> {
+    fn sign_bytes(&self, data: &[u8]) -> jacquard_repo::Result<Bytes> {
+        Ok(Bytes::from(self.0.sign(data).as_bytes().to_vec()))
+    }
+
+    fn public_key(&self) -> Vec<u8> {
+        self.0.public_key().as_bytes().to_vec()
+    }
+}
 #[cfg(test)]
 mod car_tests {
     use super::*;
@@ -240,23 +258,5 @@ mod car_tests {
             car_blocks(&written[..written.len() - 3]),
             Err(CarError::Truncated(_))
         ));
-    }
-}
-
-pub struct CommitSigner<'a>(&'a dyn knot_runtime::Signer);
-
-impl<'a> CommitSigner<'a> {
-    pub fn new(signer: &'a dyn knot_runtime::Signer) -> Self {
-        Self(signer)
-    }
-}
-
-impl jacquard_repo::commit::SigningKey for CommitSigner<'_> {
-    fn sign_bytes(&self, data: &[u8]) -> jacquard_repo::Result<Bytes> {
-        Ok(Bytes::from(self.0.sign(data).as_bytes().to_vec()))
-    }
-
-    fn public_key(&self) -> Vec<u8> {
-        self.0.public_key().as_bytes().to_vec()
     }
 }
