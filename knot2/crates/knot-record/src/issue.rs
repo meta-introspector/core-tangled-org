@@ -5,7 +5,7 @@ use knot_types::{
 };
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{CreatedAt, RecordError, encoded};
+use crate::{CreatedAt, Prose, RecordError, encoded};
 
 pub const ISSUE_COLLECTION: &str = "sh.tangled.repo.issue";
 
@@ -82,36 +82,6 @@ pub const MAX_MENTIONS: usize = 64;
 pub const MAX_REFERENCES: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IssueProse {
-    title: IssueTitle,
-    body: Option<MarkdownBody>,
-    mentions: Option<Vec<AccountDid>>,
-    references: Option<Vec<AtUri<String>>>,
-}
-
-impl IssueProse {
-    pub fn new(
-        title: IssueTitle,
-        body: Option<MarkdownBody>,
-        mentions: Option<Vec<AccountDid>>,
-        references: Option<Vec<AtUri<String>>>,
-    ) -> Result<Self, ProseError> {
-        let mentioned = mentions.as_ref().map_or(0, Vec::len);
-        let referenced = references.as_ref().map_or(0, Vec::len);
-        match (mentioned > MAX_MENTIONS, referenced > MAX_REFERENCES) {
-            (true, _) => Err(ProseError::TooManyMentions(mentioned)),
-            (_, true) => Err(ProseError::TooManyReferences(referenced)),
-            (false, false) => Ok(Self {
-                title,
-                body,
-                mentions,
-                references,
-            }),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueRecord {
     body: Option<MarkdownBody>,
     repo: RepoDid,
@@ -125,7 +95,7 @@ pub struct IssueRecord {
 impl IssueRecord {
     pub fn new(
         repo: RepoDid,
-        prose: IssueProse,
+        prose: Prose,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
@@ -275,8 +245,8 @@ mod tests {
         RepoDid::new("did:plc:squid").unwrap()
     }
 
-    fn prose(body: Option<&str>, mentions: Option<Vec<AccountDid>>) -> IssueProse {
-        IssueProse::new(
+    fn prose(body: Option<&str>, mentions: Option<Vec<AccountDid>>) -> Prose {
+        Prose::new(
             IssueTitle::new("kelp").unwrap(),
             body.map(|text| MarkdownBody::new(text).unwrap()),
             mentions,

@@ -26,6 +26,10 @@ impl PullRoundIdx {
     pub const fn new(index: u32) -> Self {
         Self(index)
     }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentRef {

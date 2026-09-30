@@ -7,12 +7,14 @@ pub mod issue;
 pub mod label;
 pub mod mst;
 pub mod proof;
+pub mod pull;
 pub mod reaction;
 
+use crate::issue::{IssueTitle, MAX_MENTIONS, MAX_REFERENCES, MarkdownBody, ProseError};
 use bytes::Bytes;
 use cid::Cid;
-use knot_types::{RecordBody, RecordBodyError, UnixSeconds};
-use serde::Serialize;
+use knot_types::{AccountDid, AtUri, RecordBody, RecordBodyError, UnixSeconds};
+use serde::{Deserialize, Serialize};
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
     #[error("atproto block error: {0}")]
@@ -27,7 +29,8 @@ pub enum RecordError {
 
 pub type Result<T, E = RecordError> = std::result::Result<T, E>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+
 #[serde(transparent)]
 pub struct CreatedAt(String);
 
@@ -36,6 +39,36 @@ impl CreatedAt {
         chrono::DateTime::from_timestamp(time.get(), 0)
             .map(|at| Self(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
             .ok_or(RecordError::CreatedAtUnrenderable(time.get()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prose {
+    pub(crate) title: IssueTitle,
+    pub(crate) body: Option<MarkdownBody>,
+    pub(crate) mentions: Option<Vec<AccountDid>>,
+    pub(crate) references: Option<Vec<AtUri<String>>>,
+}
+
+impl Prose {
+    pub fn new(
+        title: IssueTitle,
+        body: Option<MarkdownBody>,
+        mentions: Option<Vec<AccountDid>>,
+        references: Option<Vec<AtUri<String>>>,
+    ) -> Result<Self, ProseError> {
+        let mentioned = mentions.as_ref().map_or(0, Vec::len);
+        let referenced = references.as_ref().map_or(0, Vec::len);
+        match (mentioned > MAX_MENTIONS, referenced > MAX_REFERENCES) {
+            (true, _) => Err(ProseError::TooManyMentions(mentioned)),
+            (_, true) => Err(ProseError::TooManyReferences(referenced)),
+            (false, false) => Ok(Self {
+                title,
+                body,
+                mentions,
+                references,
+            }),
+        }
     }
 }
 
