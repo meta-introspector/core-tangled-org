@@ -1319,6 +1319,7 @@ mod tests {
                 per_actor_reservations: 32,
                 reservation_ttl_secs: 3_600,
                 fork_max_pack_bytes: 1_073_741_824,
+                import_max_pack_bytes: 268_435_456,
                 fork_fetch_timeout_ms: 600_000,
                 trusted_proxy_header: None,
                 trusted_proxies: Vec::new(),

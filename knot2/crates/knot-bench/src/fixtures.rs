@@ -492,8 +492,9 @@ fn owner_context<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> knot_cob::Writ
 }
 
 fn issue_body(repo: &RepoDid, owner: &AccountDid, revision: u32) -> knot_types::RecordBody {
-    use knot_record::issue::{IssueProse, IssueRecord, IssueTitle};
-    let prose = IssueProse::new(
+    use knot_record::Prose;
+    use knot_record::issue::{IssueRecord, IssueTitle};
+    let prose = Prose::new(
         IssueTitle::new(format!("revision {revision}")).expect("a numbered title"),
         None,
         None,

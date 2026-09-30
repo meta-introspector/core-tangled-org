@@ -269,6 +269,9 @@
 # Can also be specified via environment variable `KNOT_XRPC_FORK_MAX_PACK_BYTES`.
 # Default value: 1073741824
 #fork_max_pack_bytes = 1073741824
+
+# Can also be specified via environment variable `KNOT_XRPC_IMPORT_MAX_PACK_BYTES`.
+# Default value: 268435456
 #import_max_pack_bytes = 268435456
 
 # Can also be specified via environment variable `KNOT_XRPC_FORK_FETCH_TIMEOUT_MS`.

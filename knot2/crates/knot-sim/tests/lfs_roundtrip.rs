@@ -232,6 +232,7 @@ struct World {
     ssh_port: u16,
     http_base: String,
     router: axum::Router,
+    _imports_stop: tokio::sync::watch::Sender<bool>,
     layout: Layout,
     h3: Option<common::Edge>,
     _certdir: Option<TempDir>,
@@ -328,8 +329,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         http_listener.local_addr().unwrap().port()
     );
 
+    let (imports, jobs) = knot_xrpc::imports::ImportQueue::channel();
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
-        imports: knot_xrpc::imports::ImportQueue::channel().0,
+        imports,
         ci_logs: None,
         layout: layout.clone(),
         index: Arc::clone(&index),
@@ -393,6 +395,13 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
     });
+
+    let (_imports_stop, imports_halt) = tokio::sync::watch::channel(false);
+    tokio::spawn(knot_xrpc::imports::run(
+        Arc::clone(&xrpc_state),
+        jobs,
+        imports_halt,
+    ));
 
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
@@ -461,6 +470,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         ssh_port,
         http_base,
         router,
+        _imports_stop: _imports_stop,
         layout,
         h3,
         _certdir: certdir,
@@ -520,7 +530,10 @@ async fn create_fork(world: &World, jti: &str) -> (http::StatusCode, serde_json:
     let body = serde_json::json!({
         "rkey": FORK_NAME,
         "name": FORK_NAME,
-        "source": format!("{}/{OWNER_DID}/{REPO_NAME}", world.http_base),
+        "source": format!(
+            "https://{}/{OWNER_DID}/{REPO_NAME}",
+            world.http_base.trim_start_matches("http://")
+        ),
     });
     let request = http::Request::builder()
         .method("POST")
@@ -604,9 +617,28 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
         "local fork must copy every object, got {created}"
     );
     let fork_did = RepoDid::new(created["repoDid"].as_str().unwrap()).unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let forked = loop {
+        if let Some(size) = world.lfs.store.probe(&fork_did, &media_oid).unwrap() {
+            break size;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the queued fork import never landed its copy of the media; sidecar: {}",
+            std::fs::read_to_string(
+                world
+                    .layout
+                    .repo_path(&fork_did)
+                    .unwrap()
+                    .join("tangled.import.json")
+            )
+            .unwrap_or_else(|error| format!("unreadable: {error}"))
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    };
     assert_eq!(
-        world.lfs.store.probe(&fork_did, &media_oid).unwrap(),
-        Some(LfsSize::new(media.len() as u64)),
+        forked,
+        LfsSize::new(media.len() as u64),
         "fork prefix must hold its own copy of the media"
     );
 
