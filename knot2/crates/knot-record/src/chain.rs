@@ -74,7 +74,7 @@ pub enum ChainError {
         current: RecordCid,
         claimed: RecordCid,
     },
-    #[error("{address} takes one op per chain write, and this one names op twice")]
+    #[error("{address} takes one op per chain write, and this one repeats op")]
     RecordContested { address: RecordAddress },
     #[error("Chain write takes {limit} ops at a time and this one has {ops}")]
     TooManyOps { ops: usize, limit: usize },
@@ -187,7 +187,7 @@ pub fn tip(repo: &Repo) -> Result<Option<ChainTip>, ChainError> {
     };
     let commit = commit_blob(repo, git_oid)?;
     let blocks = blocks::blocks_tree_of(repo, git_oid)?
-        .ok_or_else(|| ChainError::Malformed("chain commit is missing its blocks tree".into()))?;
+        .ok_or_else(|| ChainError::Malformed("chain commit has no blocks tree".into()))?;
     Ok(Some(ChainTip {
         git: git_oid,
         data: *commit.data(),
@@ -267,14 +267,30 @@ fn step(repo: &Repo, oid: Oid, load_frame: bool) -> Result<ChainStep, ChainError
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TraversalEnd {
+    Exhausted,
+    Limited,
+    Broken,
+}
+
+impl TraversalEnd {
+    fn degraded(self) -> Self {
+        match self {
+            TraversalEnd::Exhausted => TraversalEnd::Broken,
+            settled => settled,
+        }
+    }
+}
+
 pub struct FramedRevs {
     pub found: Vec<(UnixMicros, Oid)>,
-    pub hit_limit: bool,
+    pub end: TraversalEnd,
 }
 
 pub fn framed_revs(repo: &Repo, start: Oid, after: UnixMicros, limit: usize) -> FramedRevs {
     let mut found = Vec::new();
-    let mut hit_limit = false;
+    let mut end = TraversalEnd::Exhausted;
     let mut next = Some(start);
     while let Some(oid) = next {
         match step(repo, oid, false) {
@@ -284,7 +300,7 @@ pub fn framed_revs(repo: &Repo, start: Oid, after: UnixMicros, limit: usize) -> 
                 }
                 if step.framed {
                     if found.len() >= limit {
-                        hit_limit = true;
+                        end = TraversalEnd::Limited;
                         break;
                     }
                     found.push((UnixMicros::new(step.rev.timestamp()), oid));
@@ -293,11 +309,81 @@ pub fn framed_revs(repo: &Repo, start: Oid, after: UnixMicros, limit: usize) -> 
             }
             Err(error) => {
                 tracing::warn!(%error, "a chain wouldn't walk, so its older commits stay unreplayed");
+                end = TraversalEnd::Broken;
                 break;
             }
         }
     }
-    FramedRevs { found, hit_limit }
+    FramedRevs { found, end }
+}
+
+pub struct FramesAfter {
+    pub found: Vec<(Tid, Bytes)>,
+    pub end: TraversalEnd,
+}
+
+pub fn frames_after(repo: &Repo, start: Oid, after: UnixMicros, limit: usize) -> FramesAfter {
+    let traversal = framed_revs(repo, start, after, limit);
+    let mut end = traversal.end;
+    let mut found = Vec::with_capacity(traversal.found.len());
+    traversal
+        .found
+        .into_iter()
+        .for_each(|(_, oid)| match step(repo, oid, true) {
+        Ok(stepped) => match stepped.frame {
+            Some(frame) => found.push((stepped.rev, frame)),
+            None => end = end.degraded(),
+        },
+        Err(error) => {
+            tracing::warn!(%error, "A chain wouldn't yield a frame, so the blocks stay unserved.");
+            end = end.degraded();
+        }
+    });
+    FramesAfter { found, end }
+}
+
+pub fn frame_of(repo: &Repo, oid: Oid) -> Result<Option<(Tid, Bytes)>, ChainError> {
+    let stepped = step(repo, oid, true)?;
+    match stepped.frame {
+        Some(frame) => Ok(Some((stepped.rev, frame))),
+        None => Ok(None),
+    }
+}
+
+pub struct FramesTo {
+    pub found: Vec<(Tid, Bytes)>,
+    pub reached: bool,
+}
+
+pub fn frames_to(repo: &Repo, start: Oid, until: Oid, limit: usize) -> FramesTo {
+    let mut found = Vec::new();
+    let mut reached = false;
+    let mut next = Some(start);
+    while let Some(oid) = next {
+        if oid == until {
+            reached = true;
+            break;
+        }
+        if found.len() >= limit {
+            break;
+        }
+        match step(repo, oid, true) {
+            Ok(stepped) => {
+                if let Some(frame) = stepped.frame {
+                    found.push((stepped.rev, frame));
+                }
+                next = stepped.next;
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "A chain wouldn't traverse to the requested commit, so the frames stay unserved."
+                );
+                break;
+            }
+        }
+    }
+    FramesTo { found, reached }
 }
 
 pub struct UnframedTip {
@@ -1515,13 +1601,139 @@ mod tests {
             )],
             "a walk one frame short keeps only the newest commit"
         );
-        assert!(
-            one_short.hit_limit,
+        assert_eq!(
+            one_short.end,
+            TraversalEnd::Limited,
             "the walk should report the history it left behind"
         );
-        assert!(
-            !framed_revs(&repo, start, UnixMicros::new(0), 2).hit_limit,
+        assert_eq!(
+            framed_revs(&repo, start, UnixMicros::new(0), 2).end,
+            TraversalEnd::Exhausted,
             "a walk shouldn't hit the limit when it reaches the bottom of the chain"
+        );
+    }
+
+    #[tokio::test]
+    async fn stalled_chain_marks_frames_incomplete() {
+        let (_dir, repo) = repo();
+        let mut emit = Collecting::default();
+        materialize(
+            &repo,
+            &repo_did(),
+            &records(2),
+            &key(),
+            &mut emit,
+            UnixSeconds::new(1),
+        )
+        .await
+        .unwrap();
+        sync(
+            &repo,
+            &repo_did(),
+            std::slice::from_ref(&collection()),
+            &in_tree(records(4)),
+            &key(),
+            &mut emit,
+            UnixSeconds::new(2),
+        )
+        .await
+        .unwrap();
+        let start = tip(&repo).unwrap().unwrap().git;
+        let older = step(&repo, start, false).unwrap().next.unwrap();
+        let hex = older.to_string();
+        let object = repo
+            .git()
+            .git_dir()
+            .join("objects")
+            .join(&hex[..2])
+            .join(&hex[2..]);
+        std::fs::remove_file(&object).unwrap();
+        std::fs::write(&object, b"not a commit anymore").unwrap();
+
+        let fresh = knot_git::Layout::new(_dir.path())
+            .open(&RepoDid::new("did:plc:squid").unwrap())
+            .unwrap();
+        let start = tip(&fresh).unwrap().unwrap().git;
+        let traversed = frames_after(&fresh, start, UnixMicros::new(0), usize::MAX);
+        assert_eq!(traversed.found.len(), 1, "the tip's own frame still yields");
+        assert_eq!(
+            traversed.end,
+            TraversalEnd::Broken,
+            "An unreadable older commit ends the traversal as broken, distinct from a \
+             complete history and from the window."
+        );
+    }
+
+    #[tokio::test]
+    async fn frames_to_stops_at_requested_commit_excluding_it() {
+        let (_foreign_dir, right) = repo();
+        let (_dir, repo) = repo();
+        let mut emit = Collecting::default();
+        materialize(
+            &repo,
+            &repo_did(),
+            &records(2),
+            &key(),
+            &mut emit,
+            UnixSeconds::new(1),
+        )
+        .await
+        .unwrap();
+        sync(
+            &repo,
+            &repo_did(),
+            std::slice::from_ref(&collection()),
+            &in_tree(records(4)),
+            &key(),
+            &mut emit,
+            UnixSeconds::new(2),
+        )
+        .await
+        .unwrap();
+        let start = tip(&repo).unwrap().unwrap().git;
+        let older = step(&repo, start, false).unwrap().next.unwrap();
+        let traversed = frames_to(&repo, start, older, usize::MAX);
+        assert_eq!(
+            traversed.found.len(),
+            1,
+            "Traversal to an ancestor returns only the commits after it."
+        );
+        assert!(traversed.reached);
+        assert_eq!(traversed.found[0].0, tip(&repo).unwrap().unwrap().rev);
+
+        let empty = frames_to(&repo, start, start, usize::MAX);
+        assert!(empty.reached);
+        assert!(
+            empty.found.is_empty(),
+            "The target's own frame belongs to the caller's base rather than the delta."
+        );
+
+        let cut = frames_to(&repo, start, older, 0);
+        assert!(
+            !cut.reached && cut.found.is_empty(),
+            "A zero limit is unreached, not an empty delta."
+        );
+
+        materialize(
+            &right,
+            &repo_did(),
+            &records(2),
+            &key(),
+            &mut Collecting::default(),
+            UnixSeconds::new(3),
+        )
+        .await
+        .unwrap();
+        let foreign = tip(&right).unwrap().unwrap().git;
+        let traversed = frames_to(&repo, start, foreign, usize::MAX);
+        assert!(
+            !traversed.reached,
+            "Commit from another chain is never an ancestor, so the delta must say so."
+        );
+        assert_eq!(
+            traversed.found.len(),
+            2,
+            "The traversal still returns every frame on the way down."
         );
     }
 
@@ -1679,7 +1891,7 @@ mod tests {
         });
     }
     #[tokio::test]
-    async fn apply_names_the_current_cid_when_the_record_isnt_where_the_writer_left_it() {
+    async fn apply_stamps_the_current_cid_when_the_record_moved() {
         let (_dir, repo) = repo();
         let base = issues(2);
         enable(&repo, &base, &key()).await.unwrap();
