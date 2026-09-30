@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 mod common;
 
 use common::{oid_of, repo};
-use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsSize, LfsStore, LfsStorePath, Reclaimed};
+use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool, Reclaimed};
 
 const ROUNDS: usize = 400;
 const GRACE: Duration = Duration::from_secs(14 * 86_400);
@@ -32,13 +32,18 @@ fn seed_expired(store: &DiskStore, round: usize) -> LfsOid {
     let oid = oid_of(&body);
     store
         .put(
+            Pool::Lfs,
             &repo(),
             &oid,
             ClaimedSize::new(body.len() as u64),
             &mut &body[..],
         )
         .unwrap();
-    let path = store.object_file(&repo(), &oid).unwrap().unwrap().1;
+    let path = store
+        .object_file(Pool::Lfs, &repo(), &oid)
+        .unwrap()
+        .unwrap()
+        .1;
     std::fs::OpenOptions::new()
         .write(true)
         .open(path)
@@ -71,7 +76,7 @@ fn a_mention_concurrent_with_the_sweep_never_yields_a_dangling_pointer() {
                         }
                     }
                     touch_started.store(true, Ordering::Release);
-                    store.touch(&repo(), &oid).unwrap()
+                    store.touch(Pool::Lfs, &repo(), &oid).unwrap()
                 });
                 let sweeper = scope.spawn(|| {
                     while !go.load(Ordering::Acquire) {
@@ -84,7 +89,7 @@ fn a_mention_concurrent_with_the_sweep_never_yields_a_dangling_pointer() {
                     }
                     sweep_started.store(true, Ordering::Release);
                     store
-                        .collect_expired(&repo(), &oid, GRACE, SystemTime::now())
+                        .collect_expired(Pool::Lfs, &repo(), &oid, GRACE, SystemTime::now())
                         .unwrap()
                 });
                 go.store(true, Ordering::Release);
@@ -97,7 +102,7 @@ fn a_mention_concurrent_with_the_sweep_never_yields_a_dangling_pointer() {
                     "round {round}: the sweep deleted an object the server just reported stored"
                 );
                 assert_eq!(
-                    store.probe(&repo(), &oid).unwrap(),
+                    store.probe(Pool::Lfs, &repo(), &oid).unwrap(),
                     Some(size),
                     "round {round}: an object reported stored must remain readable"
                 );
@@ -107,7 +112,7 @@ fn a_mention_concurrent_with_the_sweep_never_yields_a_dangling_pointer() {
                     "round {round}: a touch that reports missing means the sweeper unlinked first"
                 );
                 assert_eq!(
-                    store.probe(&repo(), &oid).unwrap(),
+                    store.probe(Pool::Lfs, &repo(), &oid).unwrap(),
                     None,
                     "round {round}: a swept object reports missing"
                 );

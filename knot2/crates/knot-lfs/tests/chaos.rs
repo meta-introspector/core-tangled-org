@@ -6,7 +6,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use common::{backdate, incompressible, object_path, oid_of, pointer_blob};
 use knot_git::{EntryKind, Identity, Layout, NewCommit, RefUpdate, StagedAction, StagedChange};
-use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsSize, LfsStore, LfsStorePath, collect_repo};
+use knot_lfs::{
+    ClaimedSize, DiskStore, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool, collect_repo,
+};
 use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid, UnixSeconds};
 
 const DID: &str = "did:plc:squid";
@@ -59,6 +61,7 @@ fn chaos_put_worker() {
     let body = incompressible(PUT_BYTES, 0x2545_f491_4f6c_dd1d);
     let oid = oid_of(&body);
     let _ = store.put(
+        Pool::Lfs,
         &did(),
         &oid,
         ClaimedSize::new(body.len() as u64),
@@ -120,7 +123,7 @@ fn kill9_during_put_object_never_leaves_a_torn_object() {
                 "trial {trial}: boot sweep clears abandoned uploads, found {incoming:?}"
             );
             assert_eq!(
-                store.probe(&did(), &oid).unwrap().is_some(),
+                store.probe(Pool::Lfs, &did(), &oid).unwrap().is_some(),
                 present,
                 "trial {trial}: the boot sweep never deletes a stored object"
             );
@@ -163,6 +166,7 @@ fn build_gc_fixture(scan: &Path, store_dir: &Path) -> GcFixture {
             let oid = oid_of(&body);
             store
                 .put(
+                    Pool::Lfs,
                     &did(),
                     &oid,
                     ClaimedSize::new(body.len() as u64),
@@ -180,6 +184,7 @@ fn build_gc_fixture(scan: &Path, store_dir: &Path) -> GcFixture {
             let oid = oid_of(&body);
             store
                 .put(
+                    Pool::Lfs,
                     &did(),
                     &oid,
                     ClaimedSize::new(body.len() as u64),
@@ -264,13 +269,13 @@ fn kill9_during_gc_never_loses_a_referenced_object() {
     let warm_disk = DiskStore::open(LfsStorePath::new(&warm_store)).unwrap();
     warm_fixture.referenced.iter().for_each(|(oid, _)| {
         assert!(
-            warm_disk.probe(&did(), oid).unwrap().is_some(),
+            warm_disk.probe(Pool::Lfs, &did(), oid).unwrap().is_some(),
             "an uninterrupted gc keeps every referenced object"
         );
     });
     warm_fixture.unreferenced.iter().for_each(|oid| {
         assert_eq!(
-            warm_disk.probe(&did(), oid).unwrap(),
+            warm_disk.probe(Pool::Lfs, &did(), oid).unwrap(),
             None,
             "an uninterrupted gc reclaims every expired orphan"
         );
@@ -291,7 +296,7 @@ fn kill9_during_gc_never_loses_a_referenced_object() {
         let store = DiskStore::open(LfsStorePath::new(&store_dir)).unwrap();
         fixture.referenced.iter().for_each(|(oid, body)| {
             assert_eq!(
-                store.probe(&did(), oid).unwrap(),
+                store.probe(Pool::Lfs, &did(), oid).unwrap(),
                 Some(LfsSize::new(body.len() as u64)),
                 "trial {trial}: a referenced object remains stored after a killed sweep"
             );
@@ -300,13 +305,13 @@ fn kill9_during_gc_never_loses_a_referenced_object() {
         run_gc(&scan, &store_dir);
         fixture.referenced.iter().for_each(|(oid, _)| {
             assert!(
-                store.probe(&did(), oid).unwrap().is_some(),
+                store.probe(Pool::Lfs, &did(), oid).unwrap().is_some(),
                 "trial {trial}: a referenced object remains stored after the self-heal pass"
             );
         });
         fixture.unreferenced.iter().for_each(|oid| {
             assert_eq!(
-                store.probe(&did(), oid).unwrap(),
+                store.probe(Pool::Lfs, &did(), oid).unwrap(),
                 None,
                 "trial {trial}: the self-heal pass finishes the interrupted reclaim"
             );

@@ -685,7 +685,7 @@ mod tests {
     const GRACE: Duration = Duration::from_secs(14 * 86_400);
 
     fn oid_of(bytes: &[u8]) -> LfsOid {
-        LfsOid::from_digest(Sha256::digest(bytes).into())
+        LfsOid::from_digest(knot_types::Sha256Digest::hash(bytes))
     }
 
     fn disk() -> (DiskStore, tempfile::TempDir) {
@@ -694,17 +694,17 @@ mod tests {
         (store, dir)
     }
 
-    fn seed(store: &DiskStore, repo: &RepoDid, body: &[u8]) -> (LfsOid, LfsSize) {
+    fn seed(store: &DiskStore, pool: Pool, repo: &RepoDid, body: &[u8]) -> (LfsOid, LfsSize) {
         let oid = oid_of(body);
         let bytes = body.len() as u64;
         store
-            .put(repo, &oid, ClaimedSize::new(bytes), &mut &body[..])
+            .put(pool, repo, &oid, ClaimedSize::new(bytes), &mut &body[..])
             .unwrap();
         (oid, LfsSize::new(bytes))
     }
 
-    fn backdate(store: &DiskStore, repo: &RepoDid, oid: &LfsOid, past: Duration) {
-        let path = store.object_file(repo, oid).unwrap().unwrap().1;
+    fn backdate(store: &DiskStore, pool: Pool, repo: &RepoDid, oid: &LfsOid, past: Duration) {
+        let path = store.object_file(pool, repo, oid).unwrap().unwrap().1;
         std::fs::OpenOptions::new()
             .write(true)
             .open(&path)
@@ -713,50 +713,62 @@ mod tests {
             .unwrap();
     }
 
-    fn read_back(store: &dyn LfsStore, repo: &RepoDid, oid: &LfsOid) -> Vec<u8> {
+    fn read_back(store: &dyn LfsStore, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Vec<u8> {
         let mut out = Vec::new();
         store
-            .read(repo, oid)
+            .read(pool, repo, oid)
             .unwrap()
             .read_to_end(&mut out)
             .unwrap();
         out
     }
 
-    fn store_contract(store: &dyn LfsStore) {
+    fn store_contract(store: &dyn LfsStore, pool: Pool) {
         let repo = RepoDid::new("did:plc:squid").unwrap();
         let body: &[u8] = b"lfs media bytes for the round trip";
         let oid = oid_of(body);
         let size = LfsSize::new(body.len() as u64);
 
-        assert_eq!(store.probe(&repo, &oid).unwrap(), None);
+        assert_eq!(store.probe(pool, &repo, &oid).unwrap(), None);
         assert!(matches!(
-            store.read(&repo, &oid),
+            store.read(pool, &repo, &oid),
             Err(LfsError::NotFound { .. })
         ));
 
         let claim = ClaimedSize::new(size.get());
-        store.put(&repo, &oid, claim, &mut &body[..]).unwrap();
-        store.put(&repo, &oid, claim, &mut &body[..]).unwrap();
+        store.put(pool, &repo, &oid, claim, &mut &body[..]).unwrap();
+        store.put(pool, &repo, &oid, claim, &mut &body[..]).unwrap();
         assert_eq!(
-            store.probe(&repo, &oid).unwrap(),
+            store.probe(pool, &repo, &oid).unwrap(),
             Some(size),
             "a re-put of identical bytes is idempotent"
         );
 
         let other = RepoDid::new("did:plc:limpet").unwrap();
-        assert_eq!(store.probe(&other, &oid).unwrap(), None);
+        assert_eq!(store.probe(pool, &other, &oid).unwrap(), None);
         assert!(matches!(
-            store.read(&other, &oid),
+            store.read(pool, &other, &oid),
             Err(LfsError::NotFound { .. })
         ));
+
+        let other = match pool {
+            Pool::Lfs => Pool::Attachments,
+            Pool::Attachments => Pool::Lfs,
+        };
+        assert_eq!(
+            store.probe(other, &repo, &oid).unwrap(),
+            None,
+            "Storing a digest in one namespace keeps it out of the other."
+        );
     }
 
     #[test]
-    fn every_store_honors_the_contract() {
-        store_contract(&MemoryStore::new());
-        let (store, _dir) = disk();
-        store_contract(&store);
+    fn every_store_honors_contract_in_each_pool() {
+        Pool::ALL.iter().for_each(|pool| {
+            store_contract(&MemoryStore::new(), *pool);
+            let (store, _dir) = disk();
+            store_contract(&store, *pool);
+        });
     }
 
     #[test]
@@ -766,6 +778,7 @@ mod tests {
         let mut endless = std::io::repeat(0x5a);
         assert!(matches!(
             store.put(
+                Pool::Lfs,
                 &repo,
                 &oid_of(b"whatever"),
                 ClaimedSize::new(8),
@@ -779,9 +792,10 @@ mod tests {
     fn disk_writes_are_sharded_and_the_boot_sweep_clears_only_temp_files() {
         let (store, dir) = disk();
         let repo = RepoDid::new("did:plc:squid").unwrap();
-        let (oid, size) = seed(&store, &repo, b"sharded placement");
+        let (oid, size) = seed(&store, Pool::Lfs, &repo, b"sharded placement");
         let sharded = dir
             .path()
+            .join(".lfs")
             .join("plc/sq/uid")
             .join(&oid.as_str()[0..2])
             .join(&oid.as_str()[2..4])
@@ -791,16 +805,30 @@ mod tests {
         let method = RepoDid::new("did:incoming:squid").unwrap();
         seed(
             &store,
+            Pool::Lfs,
             &method,
-            b"a method named incoming mustn't alias the temp dir",
+            b"an incoming method mustn't alias the temp dir",
+        );
+        let lfs_method_did = RepoDid::new("did:lfs:squid").unwrap();
+        seed(
+            &store,
+            Pool::Lfs,
+            &lfs_method_did,
+            b"an lfs method mustn't alias the pool dir",
         );
 
         let tampered = oid_of(b"a different object");
         assert!(matches!(
-            store.put(&repo, &tampered, ClaimedSize::new(4), &mut &b"nope"[..]),
+            store.put(
+                Pool::Lfs,
+                &repo,
+                &tampered,
+                ClaimedSize::new(4),
+                &mut &b"nope"[..]
+            ),
             Err(LfsError::HashMismatch { .. })
         ));
-        assert_eq!(store.probe(&repo, &tampered).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo, &tampered).unwrap(), None);
         let incoming = dir.path().join(INCOMING_DIR);
         assert!(
             std::fs::read_dir(&incoming).unwrap().next().is_none(),
@@ -813,20 +841,120 @@ mod tests {
             std::fs::read_dir(&incoming).unwrap().next().is_none(),
             "the boot sweep clears abandoned uploads"
         );
-        assert_eq!(store.probe(&repo, &oid).unwrap(), Some(size));
-        assert_eq!(read_back(&store, &repo, &oid), b"sharded placement");
+        assert_eq!(store.probe(Pool::Lfs, &repo, &oid).unwrap(), Some(size));
+        assert_eq!(
+            read_back(&store, Pool::Lfs, &repo, &oid),
+            b"sharded placement"
+        );
     }
 
     #[test]
-    fn remove_repo_reclaims_the_prefix_and_spares_shard_neighbors() {
+    fn opening_moves_legacy_layout_into_lfs_pool_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = RepoDid::new("did:plc:squid").unwrap();
+        let body: &[u8] = b"written before namespaces existed";
+        let oid = oid_of(body);
+        let legacy = dir
+            .path()
+            .join("plc/sq/uid")
+            .join(&oid.as_str()[0..2])
+            .join(&oid.as_str()[2..4])
+            .join(oid.as_str());
+        let stray = dir.path().join("lost+found");
+        std::fs::create_dir_all(&stray).unwrap();
+        std::fs::write(stray.join("salvage"), b"the filesystem's own business").unwrap();
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, body).unwrap();
+
+        let store = DiskStore::open(LfsStorePath::new(dir.path())).unwrap();
+        assert_eq!(
+            store.probe(Pool::Lfs, &repo, &oid).unwrap(),
+            Some(LfsSize::new(body.len() as u64))
+        );
+        assert_eq!(read_back(&store, Pool::Lfs, &repo, &oid), body);
+        assert!(
+            !legacy.exists(),
+            "The old path is gone rather than duplicated."
+        );
+        assert!(
+            stray.join("salvage").exists(),
+            "Only DID-method directories are claimed as legacy prefixes."
+        );
+        let moved = DiskStore::open(LfsStorePath::new(dir.path())).unwrap();
+        assert_eq!(
+            moved.probe(Pool::Lfs, &repo, &oid).unwrap(),
+            Some(LfsSize::new(body.len() as u64)),
+            "Second open is a no-op, so a crash mid-migration resumes cleanly."
+        );
+    }
+
+    #[test]
+    fn opening_merges_partly_stored_legacy_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = RepoDid::new("did:plc:squid").unwrap();
+        let rolled_back: &[u8] = b"written by a pre-namespace binary";
+        let shared: &[u8] = b"same digest on both sides of the upgrade";
+        let rolled_oid = oid_of(rolled_back);
+        let shared_oid = oid_of(shared);
+        let store = DiskStore::open(LfsStorePath::new(dir.path())).unwrap();
+        store
+            .put(
+                Pool::Lfs,
+                &repo,
+                &shared_oid,
+                ClaimedSize::new(shared.len() as u64),
+                &mut &shared[..],
+            )
+            .unwrap();
+        drop(store);
+
+        let shard = |oid: &LfsOid| {
+            dir.path()
+                .join("plc/sq/uid")
+                .join(&oid.as_str()[0..2])
+                .join(&oid.as_str()[2..4])
+        };
+        [(&rolled_oid, rolled_back), (&shared_oid, shared)]
+            .iter()
+            .for_each(|(oid, body)| {
+                let legacy = shard(oid).join(oid.as_str());
+                std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+                std::fs::write(&legacy, body).unwrap();
+            });
+
+        let merged = DiskStore::open(LfsStorePath::new(dir.path())).unwrap();
+        assert_eq!(
+            merged.probe(Pool::Lfs, &repo, &rolled_oid).unwrap(),
+            Some(LfsSize::new(rolled_back.len() as u64)),
+            "The rolled-back object is stored beside the pool's own, so boot survives the collision."
+        );
+        assert_eq!(
+            merged.probe(Pool::Lfs, &repo, &shared_oid).unwrap(),
+            Some(LfsSize::new(shared.len() as u64)),
+            "The pool stores a shared digest exactly once."
+        );
+        assert!(
+            !dir.path().join("plc").exists(),
+            "The legacy prefix is gone rather than left half-migrated."
+        );
+    }
+
+    #[test]
+    fn remove_repo_reclaims_prefix_in_both_namespaces() {
         let (store, _dir) = disk();
         let doomed = RepoDid::new("did:plc:squid").unwrap();
         let neighbor = RepoDid::new("did:plc:squirrel").unwrap();
-        let (oid, size) = seed(&store, &doomed, b"prefix removal");
-        seed(&store, &neighbor, b"prefix removal");
+        let (oid, size) = seed(&store, Pool::Lfs, &doomed, b"prefix removal");
+        seed(&store, Pool::Lfs, &neighbor, b"prefix removal");
+        seed(&store, Pool::Attachments, &doomed, b"prefix removal");
         store.remove_repo(&doomed).unwrap();
-        assert_eq!(store.probe(&doomed, &oid).unwrap(), None);
-        assert_eq!(store.probe(&neighbor, &oid).unwrap(), Some(size));
+        assert_eq!(store.probe(Pool::Lfs, &doomed, &oid).unwrap(), None);
+        assert_eq!(
+            store.probe(Pool::Attachments, &doomed, &oid).unwrap(),
+            None,
+            "The attachments prefix goes with the LFS one."
+        );
+        assert_eq!(store.probe(Pool::Lfs, &neighbor, &oid).unwrap(), Some(size));
         store.remove_repo(&doomed).unwrap();
     }
 
@@ -836,21 +964,26 @@ mod tests {
         let repo = RepoDid::new("did:plc:squid").unwrap();
         assert!(
             store
-                .enumerate(&RepoDid::new("did:plc:limpet").unwrap())
+                .enumerate(Pool::Lfs, &RepoDid::new("did:plc:limpet").unwrap())
                 .unwrap()
                 .is_empty(),
             "a missing prefix enumerates to nothing"
         );
 
-        let (stale, stale_size) = seed(&store, &repo, b"long unreferenced");
-        let (fresh, _) = seed(&store, &repo, b"still within grace");
-        let (vouched, vouched_size) = seed(&store, &repo, b"vouched for moments before the sweep");
-        backdate(&store, &repo, &stale, MONTH);
-        backdate(&store, &repo, &vouched, MONTH);
+        let (stale, stale_size) = seed(&store, Pool::Lfs, &repo, b"long unreferenced");
+        let (fresh, _) = seed(&store, Pool::Lfs, &repo, b"still within grace");
+        let (vouched, vouched_size) = seed(
+            &store,
+            Pool::Lfs,
+            &repo,
+            b"vouched for moments before the sweep",
+        );
+        backdate(&store, Pool::Lfs, &repo, &stale, MONTH);
+        backdate(&store, Pool::Lfs, &repo, &vouched, MONTH);
         let now = SystemTime::now();
 
         let listed: HashSet<LfsOid> = store
-            .enumerate(&repo)
+            .enumerate(Pool::Lfs, &repo)
             .unwrap()
             .into_iter()
             .map(|object| object.oid)
@@ -861,32 +994,85 @@ mod tests {
         );
 
         assert_eq!(
-            store.collect_expired(&repo, &fresh, GRACE, now).unwrap(),
+            store
+                .collect_expired(Pool::Lfs, &repo, &fresh, GRACE, now)
+                .unwrap(),
             Reclaimed::Spared,
             "a fresh object is inside its grace window"
         );
         assert_eq!(
-            store.collect_expired(&repo, &stale, GRACE, now).unwrap(),
+            store
+                .collect_expired(Pool::Lfs, &repo, &stale, GRACE, now)
+                .unwrap(),
             Reclaimed::Swept(stale_size)
         );
-        assert_eq!(store.probe(&repo, &stale).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &repo, &stale).unwrap(), None);
         assert_eq!(
-            store.collect_expired(&repo, &stale, GRACE, now).unwrap(),
+            store
+                .collect_expired(Pool::Lfs, &repo, &stale, GRACE, now)
+                .unwrap(),
             Reclaimed::Spared,
             "collecting an already-gone object is a no-op"
         );
 
-        assert_eq!(store.touch(&repo, &vouched).unwrap(), Some(vouched_size));
+        assert_eq!(
+            store.touch(Pool::Lfs, &repo, &vouched).unwrap(),
+            Some(vouched_size)
+        );
         assert_eq!(
             store
-                .collect_expired(&repo, &vouched, GRACE, SystemTime::now())
+                .collect_expired(Pool::Lfs, &repo, &vouched, GRACE, SystemTime::now())
                 .unwrap(),
             Reclaimed::Spared,
             "the touch bumped the mtime inside the grace window"
         );
-        assert_eq!(store.probe(&repo, &vouched).unwrap(), Some(vouched_size));
+        assert_eq!(
+            store.probe(Pool::Lfs, &repo, &vouched).unwrap(),
+            Some(vouched_size)
+        );
     }
 
+    #[test]
+    fn attachment_sweep_takes_only_unreferenced_objects_past_grace() {
+        let (store, _dir) = disk();
+        let repo = RepoDid::new("did:plc:squid").unwrap();
+        let (loose, loose_size) = seed(
+            &store,
+            Pool::Attachments,
+            &repo,
+            b"uploaded and unreferenced",
+        );
+        let (referenced, referenced_size) = seed(
+            &store,
+            Pool::Attachments,
+            &repo,
+            b"a live record references this",
+        );
+        let (twin, twin_size) = seed(&store, Pool::Lfs, &repo, b"uploaded and unreferenced");
+        backdate(&store, Pool::Attachments, &repo, &loose, MONTH);
+        backdate(&store, Pool::Attachments, &repo, &referenced, MONTH);
+
+        let swept = store
+            .sweep_unreferenced(
+                &repo,
+                &HashSet::from([referenced.clone()]),
+                GRACE,
+                SystemTime::now(),
+            )
+            .unwrap();
+        assert_eq!((swept.objects, swept.bytes), (1, loose_size));
+        assert_eq!(store.probe(Pool::Attachments, &repo, &loose).unwrap(), None);
+        assert_eq!(
+            store.probe(Pool::Attachments, &repo, &referenced).unwrap(),
+            Some(referenced_size),
+            "Referenced attachment survives any mtime age."
+        );
+        assert_eq!(
+            store.probe(Pool::Lfs, &repo, &twin).unwrap(),
+            Some(twin_size),
+            "The attachment sweep leaves the LFS namespace alone."
+        );
+    }
     #[test]
     fn the_orphan_sweep_reclaims_unregistered_prefixes_and_spares_every_other_class() {
         let (store, dir) = disk();
@@ -905,12 +1091,17 @@ mod tests {
             "a short method-specific-id shards to a two-component prefix"
         );
 
-        let (kept, kept_size) = seed(&store, &hosted, b"belongs to a live repo");
-        let (doomed, doomed_size) = seed(&store, &orphan, b"repo was deleted");
-        let (spared, spared_size) = seed(&store, &fresh, b"deleted repo, but only just");
-        let (short_kept, short_kept_size) = seed(&store, &short_hosted, b"live short-did object");
-        let (short_doomed, short_doomed_size) =
-            seed(&store, &short_orphan, b"orphaned short-did media");
+        let (kept, kept_size) = seed(&store, Pool::Lfs, &hosted, b"belongs to a live repo");
+        let (doomed, doomed_size) = seed(&store, Pool::Lfs, &orphan, b"repo was deleted");
+        let (graced, graced_size) = seed(&store, Pool::Lfs, &fresh, b"deleted repo, but only just");
+        let (short_kept, short_kept_size) =
+            seed(&store, Pool::Lfs, &short_hosted, b"live short-did object");
+        let (short_doomed, short_doomed_size) = seed(
+            &store,
+            Pool::Lfs,
+            &short_orphan,
+            b"orphaned short-did media",
+        );
         [
             (&hosted, &kept),
             (&orphan, &doomed),
@@ -918,10 +1109,10 @@ mod tests {
             (&short_orphan, &short_doomed),
         ]
         .iter()
-        .for_each(|(did, oid)| backdate(&store, did, oid, MONTH));
+        .for_each(|(did, oid)| backdate(&store, Pool::Lfs, did, oid, MONTH));
 
         std::fs::write(
-            dir.path().join(doomed.as_str()),
+            dir.path().join(".lfs").join(doomed.as_str()),
             b"stray at the wrong depth",
         )
         .unwrap();
@@ -934,22 +1125,27 @@ mod tests {
         assert_eq!(sweep.prefixes, 2, "both past-grace orphans are reclaimed");
         assert_eq!(sweep.objects, 2, "one object under each reclaimed prefix");
         assert_eq!(sweep.bytes, doomed_size.saturating_add(short_doomed_size));
-        assert_eq!(store.probe(&orphan, &doomed).unwrap(), None);
-        assert_eq!(store.probe(&short_orphan, &short_doomed).unwrap(), None);
+        assert_eq!(store.probe(Pool::Lfs, &orphan, &doomed).unwrap(), None);
         assert_eq!(
-            store.probe(&hosted, &kept).unwrap(),
+            store
+                .probe(Pool::Lfs, &short_orphan, &short_doomed)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store.probe(Pool::Lfs, &hosted, &kept).unwrap(),
             Some(kept_size),
             "a hosted prefix is never an orphan"
         );
         assert_eq!(
-            store.probe(&short_hosted, &short_kept).unwrap(),
+            store.probe(Pool::Lfs, &short_hosted, &short_kept).unwrap(),
             Some(short_kept_size),
             "a hosted repo shallower than the oid shards survives too"
         );
         assert_eq!(
-            store.probe(&fresh, &spared).unwrap(),
-            Some(spared_size),
-            "a fresh orphan is held by the grace window"
+            store.probe(Pool::Lfs, &fresh, &graced).unwrap(),
+            Some(graced_size),
+            "Objects from a just-deleted repo stay for the grace window."
         );
     }
 }

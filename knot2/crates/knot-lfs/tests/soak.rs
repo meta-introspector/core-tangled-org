@@ -7,7 +7,7 @@ use common::{
     upload_script,
 };
 use knot_lfs::{
-    ClaimedSize, DiskStore, FreeSpaceFloor, LfsOid, LfsSize, LfsStore, LfsStorePath,
+    ClaimedSize, DiskStore, FreeSpaceFloor, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool,
     StoreAdmission, TransferOp, serve_transfer,
 };
 
@@ -46,6 +46,7 @@ fn sustained_concurrent_transfers_stay_bounded_and_leak_nothing() {
             let oid = oid_of(&body);
             store
                 .put(
+                    Pool::Lfs,
                     &repo(),
                     &oid,
                     ClaimedSize::new(body.len() as u64),
@@ -146,7 +147,7 @@ fn sustained_concurrent_transfers_stay_bounded_and_leak_nothing() {
 
     uploaded.iter().chain(seeded.iter()).for_each(|oid| {
         assert!(
-            store.probe(&repo(), oid).unwrap().is_some(),
+            store.probe(Pool::Lfs, &repo(), oid).unwrap().is_some(),
             "object {oid} must be readable after the concurrent rounds"
         );
     });

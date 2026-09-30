@@ -2,8 +2,9 @@ mod common;
 
 use common::{oid_of, repo};
 use knot_lfs::{
-    ClaimedSize, DiskStore, LfsError, LfsOid, LfsSize, LfsStore, LfsStorePath, MemoryStore,
+    ClaimedSize, DiskStore, LfsError, LfsOid, LfsSize, LfsStore, LfsStorePath, MemoryStore, Pool,
 };
+use knot_types::Sha256Digest;
 use proptest::prelude::*;
 
 fn round_trip(store: &dyn LfsStore, body: &[u8]) -> Result<(), TestCaseError> {
@@ -11,15 +12,21 @@ fn round_trip(store: &dyn LfsStore, body: &[u8]) -> Result<(), TestCaseError> {
     let oid = oid_of(body);
     let bytes = body.len() as u64;
     store
-        .put(&repo, &oid, ClaimedSize::new(bytes), &mut &body[..])
+        .put(
+            Pool::Lfs,
+            &repo,
+            &oid,
+            ClaimedSize::new(bytes),
+            &mut &body[..],
+        )
         .expect("put with matching size and oid succeeds");
     prop_assert_eq!(
-        store.probe(&repo, &oid).expect("probe"),
+        store.probe(Pool::Lfs, &repo, &oid).expect("probe"),
         Some(LfsSize::new(bytes))
     );
     let mut out = Vec::new();
     store
-        .read(&repo, &oid)
+        .read(Pool::Lfs, &repo, &oid)
         .expect("stored object opens")
         .read_to_end(&mut out)
         .expect("stored object reads");
@@ -63,15 +70,15 @@ fn rejects_tampering(
     let oid = oid_of(body);
     let size = ClaimedSize::new(body.len() as u64);
     let forged = tampered(body, tamper);
-    let verdict = store.put(&repo, &oid, size, &mut &forged[..]);
+    let outcome = store.put(Pool::Lfs, &repo, &oid, size, &mut &forged[..]);
     prop_assert!(
         matches!(
-            verdict,
+            outcome,
             Err(LfsError::HashMismatch { .. } | LfsError::SizeMismatch { .. })
         ),
-        "a tampered body must fail the verifier, got {verdict:?}"
+        "A tampered body must fail the verifier, got {outcome:?}."
     );
-    prop_assert_eq!(store.probe(&repo, &oid).expect("probe"), None);
+    prop_assert_eq!(store.probe(Pool::Lfs, &repo, &oid).expect("probe"), None);
     Ok(())
 }
 
@@ -106,7 +113,7 @@ proptest! {
 
     #[test]
     fn a_pointer_file_round_trips(digest in any::<[u8; 32]>(), size in any::<u64>()) {
-        let oid = LfsOid::from_digest(digest);
+        let oid = LfsOid::from_digest(Sha256Digest::new(digest));
         let text = format!(
             "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {size}\n"
         );

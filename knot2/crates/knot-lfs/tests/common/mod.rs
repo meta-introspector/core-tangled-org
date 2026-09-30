@@ -6,7 +6,6 @@ use std::time::{Duration, SystemTime};
 use gix_packetline::blocking_io::encode;
 use knot_lfs::{LfsOid, LfsSize};
 use knot_types::RepoDid;
-use sha2::{Digest, Sha256};
 
 pub const SQUID: &str = "did:plc:squid";
 pub const PKT_DATA_MAX: usize = 65516;
@@ -18,7 +17,7 @@ pub fn repo() -> RepoDid {
 }
 
 pub fn oid_of(bytes: &[u8]) -> LfsOid {
-    LfsOid::from_digest(Sha256::digest(bytes).into())
+    LfsOid::from_digest(knot_types::Sha256Digest::hash(bytes))
 }
 
 pub fn incompressible(len: usize, seed: u64) -> Vec<u8> {
@@ -40,6 +39,7 @@ pub fn pointer_blob(oid: &LfsOid, size: LfsSize) -> Vec<u8> {
 
 pub fn object_path(store_dir: &Path, oid: &LfsOid) -> PathBuf {
     store_dir
+        .join(".lfs")
         .join("plc/sq/uid")
         .join(&oid.as_str()[0..2])
         .join(&oid.as_str()[2..4])
