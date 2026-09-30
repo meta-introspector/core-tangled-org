@@ -1858,8 +1858,7 @@ fn erased_subject_stops_answering_children_and_comment_keeps_serving() {
         Resolved::Ready(Some(comment_at("3lubrptx57d33"))),
         "the newest comment under the issue shoukd probably come back too"
     );
-    let before =
-        state_of(&index, &repo, comment_object).expect("Index should contain the comment");
+    let before = state_of(&index, &repo, comment_object).expect("Index should contain the comment");
 
     world.erase::<knot_cobs::Issue>(
         &repo,
@@ -2135,27 +2134,26 @@ fn label_body(
     deletes: Vec<knot_record::label::LabelOperand>,
     defs: &[(&str, bool)],
 ) -> knot_cobs::LabelOp {
-    let declared: std::collections::BTreeMap<
-        knot_record::label::DefRef,
-        knot_record::label::Def,
-    > = defs
-        .iter()
-        .map(|(slug, multiple)| {
-            (
-                label_operand(slug, "null").key().clone(),
-                knot_record::label::Def::new(
-                    knot_record::label::LabelName::new(*slug).unwrap(),
-                    knot_record::label::LabelValue::Text(knot_record::label::TextConstraint::free(
-                        knot_record::label::LabelFormat::Any,
-                    )),
-                    vec![knot_record::issue::issue_collection()],
-                    None,
-                    *multiple,
+    let declared: std::collections::BTreeMap<knot_record::label::DefRef, knot_record::label::Def> =
+        defs.iter()
+            .map(|(slug, multiple)| {
+                (
+                    label_operand(slug, "null").key().clone(),
+                    knot_record::label::Def::new(
+                        knot_record::label::LabelName::new(*slug).unwrap(),
+                        knot_record::label::LabelValue::Text(
+                            knot_record::label::TextConstraint::free(
+                                knot_record::label::LabelFormat::Any,
+                            ),
+                        ),
+                        vec![knot_record::issue::issue_collection()],
+                        None,
+                        *multiple,
+                    )
+                    .unwrap(),
                 )
-                .unwrap(),
-            )
-        })
-        .collect();
+            })
+            .collect();
     let record = knot_record::label::LabelOpRecord::new(
         knot_types::RepoDid::new("did:plc:squid").unwrap(),
         subject.clone(),

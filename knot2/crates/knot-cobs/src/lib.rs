@@ -6,13 +6,14 @@ mod import;
 mod issue;
 mod label;
 mod members;
+mod pull;
 mod reaction;
 mod registry;
 mod social;
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use label::{
-    DefRef, LabelDef, LabelDefChange, LabelDefCob, LabelOp,
-    LabelOpChange, LabelOpCob, LabelVerb, OpOperand, OperandValue,
+    DefRef, LabelDef, LabelDefChange, LabelDefCob, LabelOp, LabelOpChange, LabelOpCob, LabelVerb,
+    OpOperand, OperandValue,
 };
 
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
@@ -24,6 +25,7 @@ pub use issue::{
     social_state,
 };
 pub use members::{Members, MembersChange, MembersCob};
+pub use pull::{Pull, PullChange, PullCob, PullStatusChange, PullStatusCob, StatusTransition};
 pub use reaction::{Reaction, ReactionChange, ReactionCob, ReactionKind};
 pub use registry::{
     Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
@@ -50,6 +52,8 @@ pub mod fuzz {
         let _ = crate::CommentChange::decode(data);
         let _ = crate::ReactionChange::decode(data);
         let _ = crate::LabelDefChange::decode(data);
+        let _ = crate::PullChange::decode(data);
+        let _ = crate::PullStatusChange::decode(data);
         let _ = crate::LabelOpChange::decode(data);
     }
 

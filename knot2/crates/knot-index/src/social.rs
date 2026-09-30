@@ -234,8 +234,7 @@ impl RepoSocial {
         interner: &Interner,
         subject: &Slot,
     ) -> BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>> {
-        let mut labels: BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>> =
-            BTreeMap::new();
+        let mut labels: BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>> = BTreeMap::new();
         interner
             .collection(&knot_cobs::LabelOpCob::collection())
             .and_then(|ops| self.children.get(subject)?.get(&ops))
@@ -829,7 +828,7 @@ impl SocialProjection {
     }
 }
 
-static PROJECTED: LazyLock<[RecordCollection; 6]> = LazyLock::new(knot_cobs::social_collections);
+static PROJECTED: LazyLock<[RecordCollection; 8]> = LazyLock::new(knot_cobs::social_collections);
 
 fn is_social(type_name: &TypeName) -> bool {
     PROJECTED

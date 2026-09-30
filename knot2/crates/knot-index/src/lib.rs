@@ -641,8 +641,7 @@ impl Index {
         &self,
         repo: &RepoDid,
         subject: &RecordAddress,
-    ) -> Resolved<std::collections::BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>>>
-    {
+    ) -> Resolved<std::collections::BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>>> {
         self.social.labels_of(&self.interner, repo, subject)
     }
 

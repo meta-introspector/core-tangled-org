@@ -491,6 +491,7 @@ impl World {
             knot_cobs::Comment {
                 subject: RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
                 reply: None,
+                round: None,
             },
             text,
             seconds,

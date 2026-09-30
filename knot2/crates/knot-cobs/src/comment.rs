@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use knot_record::comment::CommentRef;
+use knot_record::comment::{CommentRef, PullRoundIdx};
 use knot_types::RecordCid;
 
 use crate::Opening;
@@ -9,6 +9,8 @@ use crate::Opening;
 pub struct Comment {
     pub subject: RecordCid,
     pub reply: Option<CommentRef>,
+    #[serde(default)]
+    pub round: Option<PullRoundIdx>,
 }
 
 crate::social_cob! {
@@ -57,6 +59,7 @@ mod tests {
         let change = open(Comment {
             subject: RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
             reply: Some(reply),
+            round: None,
         });
         assert_eq!(
             CommentChange::decode(&change.encode().unwrap()).unwrap(),

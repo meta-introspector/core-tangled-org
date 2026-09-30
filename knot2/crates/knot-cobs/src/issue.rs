@@ -27,7 +27,7 @@ crate::social_cob! {
     opening = Opening::Moderation,
 }
 
-pub fn social_collections() -> [knot_types::RecordCollection; 6] {
+pub fn social_collections() -> [knot_types::RecordCollection; 8] {
     [
         knot_record::issue::issue_collection(),
         knot_record::issue::issue_state_collection(),
@@ -35,6 +35,8 @@ pub fn social_collections() -> [knot_types::RecordCollection; 6] {
         knot_record::reaction::reaction_collection(),
         knot_record::label::label_def_collection(),
         knot_record::label::label_op_collection(),
+        knot_record::pull::pull_collection(),
+        knot_record::pull::pull_status_collection(),
     ]
 }
 
@@ -52,11 +54,15 @@ pub fn social_state(
         knot_record::reaction::REACTION_COLLECTION => {
             store.materialize::<crate::ReactionCob>(object).map(Some)
         }
-        knot_record::label::LABEL_DEF_COLLECTION => store
-            .materialize::<crate::LabelDefCob>(object)
-            .map(Some),
+        knot_record::label::LABEL_DEF_COLLECTION => {
+            store.materialize::<crate::LabelDefCob>(object).map(Some)
+        }
         knot_record::label::LABEL_OP_COLLECTION => {
             store.materialize::<crate::LabelOpCob>(object).map(Some)
+        }
+        knot_record::pull::PULL_COLLECTION => store.materialize::<crate::PullCob>(object).map(Some),
+        knot_record::pull::PULL_STATUS_COLLECTION => {
+            store.materialize::<crate::PullStatusCob>(object).map(Some)
         }
         _ => Ok(None),
     }
