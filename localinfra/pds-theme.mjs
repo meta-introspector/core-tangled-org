@@ -40,10 +40,6 @@ for (const [filename, asset] of styles) {
 			["calc(var(--radius) + 4px)", "var(--radius)"],
 			["calc(var(--radius) - 2px)", "var(--radius)"],
 			["calc(var(--radius) - 4px)", "var(--radius)"],
-			[
-				"--primary-foreground:rgb(var(--branding-color-primary-contrast,255 255 255))",
-				"--primary-foreground:rgb(255 255 255)",
-			],
 		],
 		theme,
 	);
