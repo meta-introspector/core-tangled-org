@@ -6,11 +6,10 @@ use std::time::{Duration, Instant, SystemTime};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange, RepoRef, RepoRegistryCob, deregister_repo};
 use knot_git::{Layout, Repo};
-use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsStore, LfsStorePath};
+use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
 use knot_runtime::OsEntropy;
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
-use sha2::{Digest, Sha256};
 
 const REPO_DID: &str = "did:plc:squid";
 const REPO_NAME: &str = "anemone";
@@ -33,7 +32,7 @@ fn master() -> MasterKey {
 }
 
 fn media_oid() -> LfsOid {
-    LfsOid::from_digest(Sha256::digest(MEDIA).into())
+    LfsOid::from_digest(knot_types::Sha256Digest::hash(MEDIA))
 }
 
 struct Paths {
@@ -83,13 +82,18 @@ fn build_fixture(root: &Path) -> Paths {
     let store = DiskStore::open(LfsStorePath::new(&paths.store)).unwrap();
     store
         .put(
+            Pool::Lfs,
             &did(),
             &media_oid(),
             ClaimedSize::new(MEDIA.len() as u64),
             &mut &MEDIA[..],
         )
         .unwrap();
-    let object_path = store.object_file(&did(), &media_oid()).unwrap().unwrap().1;
+    let object_path = store
+        .object_file(Pool::Lfs, &did(), &media_oid())
+        .unwrap()
+        .unwrap()
+        .1;
     std::fs::OpenOptions::new()
         .write(true)
         .open(object_path)
@@ -162,7 +166,7 @@ fn kill9_between_delete_steps_never_strands_the_store_prefix() {
     let full = started.elapsed();
     let warm_store = DiskStore::open(LfsStorePath::new(&warm.store)).unwrap();
     assert_eq!(
-        warm_store.probe(&did(), &media_oid()).unwrap(),
+        warm_store.probe(Pool::Lfs, &did(), &media_oid()).unwrap(),
         None,
         "an uninterrupted delete removes the store prefix itself"
     );
@@ -202,7 +206,7 @@ fn kill9_between_delete_steps_never_strands_the_store_prefix() {
                 .unwrap_or_else(|error| {
                     panic!("trial {trial}: orphan sweep must run after a killed delete: {error}")
                 });
-            let present = store.probe(&did(), &media_oid()).unwrap().is_some();
+            let present = store.probe(Pool::Lfs, &did(), &media_oid()).unwrap().is_some();
             match registered {
                 true => assert!(
                     present,

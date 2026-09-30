@@ -15,7 +15,7 @@ use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange};
 use knot_edge::RequiresFullHandshake;
 use knot_git::{Layout, Repo};
-use knot_lfs::{FreeSpaceFloor, LfsHandle, LfsOid, LfsSize, LfsStore, LfsStorePath};
+use knot_lfs::{FreeSpaceFloor, LfsHandle, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool};
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, OsEntropy, Signer, UnixMicros,
 };
@@ -24,7 +24,6 @@ use knot_types::{
     AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, OwnerDid, RepoDid,
     RepoName, RepoRkey, UnixSeconds,
 };
-use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
@@ -392,6 +391,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
         lfs: Some(knot_xrpc::LfsWeb::new(lfs.clone(), 8)),
+        blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
     });
@@ -470,7 +470,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         ssh_port,
         http_base,
         router,
-        _imports_stop: _imports_stop,
+        _imports_stop,
         layout,
         h3,
         _certdir: certdir,
@@ -561,7 +561,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
     let world = spawn_world(public_line).await;
 
     let media = media_bytes();
-    let media_oid = LfsOid::from_digest(Sha256::digest(&media).into());
+    let media_oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&media));
     let ssh = format!("ssh -i {key_path} {}", knot_fixtures::UNSHARED_SSH);
     let path_env = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path().to_str().unwrap().to_string();
@@ -589,7 +589,11 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
 
     let source_repo = RepoDid::new(REPO_DID).unwrap();
     assert_eq!(
-        world.lfs.store.probe(&source_repo, &media_oid).unwrap(),
+        world
+            .lfs
+            .store
+            .probe(Pool::Lfs, &source_repo, &media_oid)
+            .unwrap(),
         Some(LfsSize::new(media.len() as u64)),
         "pushed media must be durable in the store"
     );
@@ -619,7 +623,12 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
     let fork_did = RepoDid::new(created["repoDid"].as_str().unwrap()).unwrap();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     let forked = loop {
-        if let Some(size) = world.lfs.store.probe(&fork_did, &media_oid).unwrap() {
+        if let Some(size) = world
+            .lfs
+            .store
+            .probe(Pool::Lfs, &fork_did, &media_oid)
+            .unwrap()
+        {
             break size;
         }
         assert!(
@@ -827,8 +836,8 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
 
     let media = media_bytes();
     let second = second_media_bytes();
-    let media_oid = LfsOid::from_digest(Sha256::digest(&media).into());
-    let second_oid = LfsOid::from_digest(Sha256::digest(&second).into());
+    let media_oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&media));
+    let second_oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&second));
     let expected: std::collections::BTreeSet<(String, u64)> = [
         (media_oid.as_str().to_string(), media.len() as u64),
         (second_oid.as_str().to_string(), second.len() as u64),
@@ -909,7 +918,7 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
     let knot_objects: std::collections::BTreeSet<(String, u64)> = world
         .lfs
         .store
-        .enumerate(&source_repo)
+        .enumerate(Pool::Lfs, &source_repo)
         .unwrap()
         .into_iter()
         .map(|object| (object.oid.as_str().to_string(), object.size.get()))
@@ -960,7 +969,7 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
     let knot_removed = world
         .lfs
         .store
-        .object_file(&source_repo, &second_oid)
+        .object_file(Pool::Lfs, &source_repo, &second_oid)
         .unwrap()
         .unwrap()
         .1;
@@ -1087,7 +1096,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
     let payload: Vec<u8> = (0..4096u32)
         .map(|n| (n.wrapping_mul(17) % 251) as u8)
         .collect();
-    let oid = LfsOid::from_digest(Sha256::digest(&payload).into());
+    let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&payload));
     let size = payload.len() as u64;
 
     let bearer = format!(
@@ -1118,7 +1127,12 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
         "upload objects mustn't claim authenticated=true, else git-lfs sends the object put with no auth and loops on 401: {body}"
     );
     assert!(
-        world.lfs.store.probe(&repo, &oid).unwrap().is_none(),
+        world
+            .lfs
+            .store
+            .probe(Pool::Lfs, &repo, &oid)
+            .unwrap()
+            .is_none(),
         "object must be absent before the put"
     );
 
@@ -1129,7 +1143,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
         "the same push token must authorize both the batch and the object put"
     );
     assert_eq!(
-        world.lfs.store.probe(&repo, &oid).unwrap(),
+        world.lfs.store.probe(Pool::Lfs, &repo, &oid).unwrap(),
         Some(LfsSize::new(size)),
         "the put object must be durable in the store"
     );
@@ -1160,7 +1174,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
     let payload2: Vec<u8> = (0..2048u32)
         .map(|n| (n.wrapping_mul(29) % 251) as u8)
         .collect();
-    let oid2 = LfsOid::from_digest(Sha256::digest(&payload2).into());
+    let oid2 = LfsOid::from_digest(knot_types::Sha256Digest::hash(&payload2));
     let basic = basic_auth(&service_jwt("sh.tangled.repo.push", "lfs-http-push-2"));
     let (status, body) =
         lfs_batch(&world, Some(&basic), "upload", &oid2, payload2.len() as u64).await;
@@ -1176,7 +1190,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
         "a push token presented as the http basic password must authenticate the put"
     );
     assert_eq!(
-        world.lfs.store.probe(&repo, &oid2).unwrap(),
+        world.lfs.store.probe(Pool::Lfs, &repo, &oid2).unwrap(),
         Some(LfsSize::new(payload2.len() as u64)),
         "the basic-authenticated object must be durable too"
     );
@@ -1191,7 +1205,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
     let payload: Vec<u8> = (0..1024u32)
         .map(|n| (n.wrapping_mul(13) % 251) as u8)
         .collect();
-    let oid = LfsOid::from_digest(Sha256::digest(&payload).into());
+    let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(&payload));
     let size = payload.len() as u64;
 
     let (status, _) = lfs_batch(&world, None, "upload", &oid, size).await;
@@ -1233,7 +1247,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
         world
             .lfs
             .store
-            .probe(&RepoDid::new(REPO_DID).unwrap(), &oid)
+            .probe(Pool::Lfs, &RepoDid::new(REPO_DID).unwrap(), &oid)
             .unwrap()
             .is_none(),
         "no rejected request may leave an object behind"

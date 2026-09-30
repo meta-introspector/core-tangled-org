@@ -424,6 +424,7 @@ async fn spawn_server_core(
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             slots: knot_resource::Slots::testing(8),
             lfs: None,
+            blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose: Arc::new(knot_events::EventLog::new(
                 ManualClock::new(UnixMicros::new(1_000_000_000)),
@@ -2023,8 +2024,7 @@ fn trickled_lfs_upload(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
-    use knot_lfs::LfsStore;
-    use sha2::Digest;
+    use knot_lfs::{LfsStore, Pool};
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "drain");
     let lfs_dir = scratch.path().join("lfs");
@@ -2046,7 +2046,7 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
     .await;
 
     let body: Vec<u8> = (0..1_048_576u32).map(|n| (n % 251) as u8).collect();
-    let oid = knot_lfs::LfsOid::from_digest(sha2::Sha256::digest(&body).into());
+    let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(&body));
     let (midway_tx, midway_rx) = std::sync::mpsc::channel();
 
     let client = {
@@ -2092,7 +2092,7 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
     assert_eq!(
         handle
             .store
-            .probe(&repo_did, &oid)
+            .probe(Pool::Lfs, &repo_did, &oid)
             .unwrap()
             .map(|size| size.get()),
         Some(1_048_576),

@@ -151,6 +151,27 @@ pub fn fixture_collection() -> knot_types::RecordCollection {
     knot_types::RecordCollection::new(FIXTURE_COLLECTION).unwrap()
 }
 
+pub fn blob_cid_of(value: &serde_json::Value) -> knot_types::BlobCid {
+    let sent = value.as_str().expect("a blob CID is a string");
+    knot_types::BlobCid::new(cid::Cid::try_from(sent).expect("the CID parses"))
+        .expect("the CID is raw sha2-256")
+}
+
+pub fn listed_cids(response: &serde_json::Value) -> Vec<knot_types::BlobCid> {
+    response["cids"]
+        .as_array()
+        .map(|cids| cids.iter().map(blob_cid_of).collect())
+        .unwrap_or_default()
+}
+
+pub fn commit_rev_of(response: &serde_json::Value) -> jacquard_common::types::tid::Tid {
+    jacquard_common::types::tid::Tid::new(
+        response["commit"]["rev"]
+            .as_str()
+            .expect("the write response has a rev"),
+    )
+    .expect("the rev parses as a TID")
+}
 #[derive(serde::Serialize)]
 struct FixtureRecord {
     #[serde(rename = "$type")]
@@ -239,11 +260,37 @@ impl World {
             ObjectFormat::SHA1,
             LimitConfig::default(),
             BTreeSet::from([AccountDid::new(OWNER).unwrap()]),
+            true,
+            knot_types::ContributionPolicy::Anyone,
+        )
+    }
+
+    pub fn under(policy: knot_types::ContributionPolicy) -> Self {
+        Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::default(),
+            BTreeSet::new(),
+            true,
+            policy,
         )
     }
 
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
         Self::build_with_limits(rebuilt, byte_limits, object_format, LimitConfig::default())
+    }
+
+    pub fn lfs_less() -> Self {
+        Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::default(),
+            BTreeSet::new(),
+            false,
+            knot_types::ContributionPolicy::Anyone,
+        )
     }
 
     fn build_with_limits(
@@ -252,7 +299,15 @@ impl World {
         object_format: ObjectFormat,
         limits: LimitConfig,
     ) -> Self {
-        Self::assemble(rebuilt, byte_limits, object_format, limits, BTreeSet::new())
+        Self::assemble(
+            rebuilt,
+            byte_limits,
+            object_format,
+            limits,
+            BTreeSet::new(),
+            true,
+            knot_types::ContributionPolicy::Anyone,
+        )
     }
 
     fn assemble(
@@ -261,6 +316,8 @@ impl World {
         object_format: ObjectFormat,
         limits: LimitConfig,
         admins: BTreeSet<AccountDid>,
+        lfs_enabled: bool,
+        policy: knot_types::ContributionPolicy,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -314,13 +371,18 @@ impl World {
         secrets.ensure(&knot).unwrap();
 
         let lfs_store = dir.path().join("lfs");
-        std::fs::create_dir_all(&lfs_store).unwrap();
-        let lfs_handle = knot_lfs::LfsHandle::open(
-            knot_lfs::LfsStorePath::new(&lfs_store),
-            knot_lfs::LfsSize::new(64 * 1024 * 1024),
-            knot_lfs::FreeSpaceFloor::new(0),
-        )
-        .unwrap();
+        let lfs = lfs_enabled.then(|| {
+            std::fs::create_dir_all(&lfs_store).unwrap();
+            knot_xrpc::LfsWeb::new(
+                knot_lfs::LfsHandle::open(
+                    knot_lfs::LfsStorePath::new(&lfs_store),
+                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                    knot_lfs::FreeSpaceFloor::new(0),
+                )
+                .unwrap(),
+                8,
+            )
+        });
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
@@ -335,7 +397,7 @@ impl World {
             ci_logs: None,
             admins,
             admission: knot_types::AdmissionPolicy::Closed,
-            contribution_policy: knot_types::ContributionPolicy::Anyone,
+            contribution_policy: policy,
             knot_did: knot,
             knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
             meta_path,
@@ -376,7 +438,8 @@ impl World {
             maintenance: knot_maintenance::MaintenanceHandle::disabled(),
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             slots: knot_resource::Slots::testing(8),
-            lfs: Some(knot_xrpc::LfsWeb::new(lfs_handle, 8)),
+            lfs,
+            blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose: Arc::new(knot_events::EventLog::new(
                 ManualClock::new(UnixMicros::new(1_000_000_000)),

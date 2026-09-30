@@ -1,0 +1,7 @@
+# Here lie some seeds for failure cases that I have already generated with the proptester.
+# The proptester will start by reading these and running them before generating any new cases!
+#
+# Please don't mess with these existing cases unless they become unnecessary.
+cc 54ac38076efa69c847c604527a729aee1b2f4c713d51d99bcfe9647a749c28bf # which condenses to ops = [Upload(13)]
+cc c671907a763ce7005394279834692fc14ee75200aa4f1fdc35792e9a2bf3fbcc # condenses to ops = [Upload(16), Upload(6), Upload(0), Upload(1), Upload(2), Upload(3), Upload(4)]
+cc 32078ad37be8c22b598242f5235d8c065b64f88097a37bfe9db908fc017ac3b9 # shrinks to ops = [Upload(2), Create(2), Delete(0)]

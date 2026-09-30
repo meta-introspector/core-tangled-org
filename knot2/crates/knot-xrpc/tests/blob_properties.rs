@@ -1,0 +1,365 @@
+mod common;
+
+use std::collections::BTreeMap;
+
+use axum::body::Body;
+use common::{OWNER, World, empty_repo, enable_chain, get, post_as, service_jwt_for};
+use futures::{StreamExt, TryStreamExt};
+use http::{Request, StatusCode, header};
+use jacquard_common::types::tid::Tid;
+use knot_types::{BlobCid, RecordRkey, RepoDid, Sha256Digest};
+use proptest::prelude::*;
+use serde_json::json;
+use tower::ServiceExt;
+
+const MAGICS: [(&[u8], &str); 8] = [
+    (
+        &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+        "image/png",
+    ),
+    (&[0xFF, 0xD8, 0xFF, 0xE0], "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (
+        &[b'R', b'I', b'F', b'F', 1, 2, 3, 4, b'W', b'E', b'B', b'P'],
+        "image/webp",
+    ),
+    (&[b'B', b'M', 1, 2, 3, 4], "image/bmp"),
+    (b"<svg xmlns=\"sh.tangled\"", "image/svg+xml"),
+    (b"%PDF-1.7\n", "application/pdf"),
+    (
+        &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
+        "video/mp4",
+    ),
+];
+
+fn body_of(token: u16) -> Vec<u8> {
+    let (magic, _) = MAGICS[(token % MAGICS.len() as u16) as usize];
+    let mut body = magic.to_vec();
+    body.extend_from_slice(&token.to_be_bytes());
+    body.extend(std::iter::repeat_n(0x5a, (token % 7) as usize));
+    body
+}
+
+fn mime_of(token: u16) -> &'static str {
+    MAGICS[(token % MAGICS.len() as u16) as usize].1
+}
+
+fn blob_cid(bytes: &[u8]) -> BlobCid {
+    BlobCid::from_digest(Sha256Digest::hash(bytes))
+}
+
+fn rkey_of(response: &serde_json::Value) -> RecordRkey {
+    RecordRkey::new(
+        response["uri"]
+            .as_str()
+            .expect("the write response has a URI")
+            .rsplit('/')
+            .next()
+            .expect("a URI ends in the rkey"),
+    )
+    .expect("a URI's tail is an rkey")
+}
+
+fn commit_cid_of(response: &serde_json::Value) -> cid::Cid {
+    cid::Cid::try_from(
+        response["cid"]
+            .as_str()
+            .expect("the write response has a commit"),
+    )
+    .expect("the commit CID parses")
+}
+
+#[derive(Clone, Debug)]
+enum Op {
+    Upload(u16),
+    Create(u16),
+    Edit(u16, u16),
+    Delete(u16),
+}
+
+fn op_strategy() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        (0u16..24).prop_map(Op::Upload),
+        (0u16..24, 0u16..24).prop_map(|(a, b)| Op::Create(if b % 4 == 0 { a } else { a % 5 })),
+        (0u16..24, 0u16..24, 0u16..24).prop_map(|(record, a, b)| {
+            Op::Edit(record % 6, if b % 4 == 0 { a } else { a % 5 })
+        }),
+        (0u16..24).prop_map(|record| Op::Delete(record % 6)),
+    ]
+}
+
+#[derive(Clone)]
+struct LiveRecord {
+    swap: cid::Cid,
+    rev: Tid,
+    blob: u16,
+}
+
+struct Model {
+    uploaded: BTreeMap<u16, Vec<u8>>,
+    live: Vec<(RecordRkey, LiveRecord)>,
+}
+
+impl Model {
+    fn blob_json(&self, token: u16) -> serde_json::Value {
+        json!({
+            "$type": "blob",
+            "ref": { "$link": blob_cid(&self.uploaded[&token]).to_string() },
+            "mimeType": mime_of(token),
+            "size": self.uploaded[&token].len(),
+        })
+    }
+
+    fn at(&self, index: usize) -> Option<(&RecordRkey, &LiveRecord)> {
+        self.live.get(index).map(|(rkey, record)| (rkey, record))
+    }
+
+    fn expected_listing(&self) -> Vec<BlobCid> {
+        let mut latest: BTreeMap<u16, &Tid> = BTreeMap::new();
+        self.live
+            .iter()
+            .for_each(|(_, record)| match latest.get(&record.blob) {
+                Some(seen) if seen.as_str() >= record.rev.as_str() => (),
+                _ => {
+                    latest.insert(record.blob, &record.rev);
+                }
+            });
+        let mut ordered: Vec<(&Tid, u16)> = latest
+            .into_iter()
+            .map(|(token, rev)| (rev, token))
+            .collect();
+        ordered.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
+        ordered
+            .into_iter()
+            .map(|(_, token)| blob_cid(&self.uploaded[&token]))
+            .collect()
+    }
+}
+
+async fn upload(world: &World, repo: &RepoDid, body: &[u8]) -> (StatusCode, serde_json::Value) {
+    let request = Request::post("/xrpc/com.atproto.repo.uploadBlob")
+        .header(
+            header::AUTHORIZATION,
+            format!(
+                "Bearer {}",
+                service_jwt_for("com.atproto.repo.uploadBlob", OWNER, repo.as_str())
+            ),
+        )
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(body.to_vec()))
+        .unwrap();
+    let response = world.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
+    let world = World::unshed();
+    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    enable_chain(&world, &did);
+    let repo = did.as_str();
+    let model = Model {
+        uploaded: BTreeMap::new(),
+        live: Vec::new(),
+    };
+
+    let model = futures::stream::iter(ops)
+        .map(Ok)
+        .try_fold(model, |mut model, op| {
+            let (world, did, repo) = (&world, &did, repo);
+            async move {
+                match op {
+                    Op::Upload(token) => {
+                        let body = body_of(token);
+                        let (status, response) = upload(world, did, &body).await;
+                        prop_assert_eq!(status, StatusCode::OK, "{}", response);
+                        model.uploaded.entry(token).or_insert(body);
+                    }
+                    Op::Create(token) => {
+                        if !model.uploaded.contains_key(&token) {
+                            return Ok(model);
+                        }
+                        let (status, written) = post_as(
+                            world,
+                            "/xrpc/com.atproto.repo.createRecord",
+                            OWNER,
+                            repo,
+                            json!({
+                                "repo": repo,
+                                "collection": "sh.tangled.repo.issue",
+                                "record": {
+                                    "$type": "sh.tangled.repo.issue",
+                                    "repo": repo,
+                                    "title": "kelp under test",
+                                    "blobs": [model.blob_json(token)],
+                                    "createdAt": "2026-10-01T00:00:00Z",
+                                },
+                            }),
+                        )
+                        .await;
+                        prop_assert_eq!(status, StatusCode::OK, "{}", written);
+                        model.live.push((
+                            rkey_of(&written),
+                            LiveRecord {
+                                swap: commit_cid_of(&written),
+                                rev: common::commit_rev_of(&written),
+                                blob: token,
+                            },
+                        ));
+                    }
+                    Op::Edit(index, token) => {
+                        let (rkey, swap) = match model.at(index as usize) {
+                            Some((rkey, record)) => (rkey.clone(), record.swap.clone()),
+                            None => return Ok(model),
+                        };
+                        if !model.uploaded.contains_key(&token) {
+                            return Ok(model);
+                        }
+                        let (status, written) = post_as(
+                            world,
+                            "/xrpc/com.atproto.repo.putRecord",
+                            OWNER,
+                            repo,
+                            json!({
+                                "repo": repo,
+                                "collection": "sh.tangled.repo.issue",
+                                "rkey": rkey.to_string(),
+                                "swapRecord": swap.to_string(),
+                                "record": {
+                                    "$type": "sh.tangled.repo.issue",
+                                    "repo": repo,
+                                    "title": "kelp under test, again",
+                                    "blobs": [model.blob_json(token)],
+                                    "createdAt": "2026-10-01T00:00:00Z",
+                                },
+                            }),
+                        )
+                        .await;
+                        prop_assert_eq!(status, StatusCode::OK, "{}", written);
+                        let replaced = rkey_of(&written);
+                        if let Some((_, record)) =
+                            model.live.iter_mut().find(|(rkey, _)| *rkey == replaced)
+                        {
+                            record.swap = commit_cid_of(&written);
+                            record.rev = common::commit_rev_of(&written);
+                            record.blob = token;
+                        }
+                    }
+                    Op::Delete(index) => {
+                        let (rkey, swap) = match model.at(index as usize) {
+                            Some((rkey, record)) => (rkey.clone(), record.swap.clone()),
+                            None => return Ok(model),
+                        };
+                        let (status, response) = post_as(
+                            world,
+                            "/xrpc/com.atproto.repo.deleteRecord",
+                            OWNER,
+                            repo,
+                            json!({
+                                "repo": repo,
+                                "collection": "sh.tangled.repo.issue",
+                                "rkey": rkey.to_string(),
+                                "swapRecord": swap.to_string(),
+                            }),
+                        )
+                        .await;
+                        prop_assert_eq!(status, StatusCode::OK, "{}", response);
+                        model.live.retain(|(key, _)| key != &rkey);
+                    }
+                }
+
+                let (status, _headers, listed) = get(
+                    world,
+                    &format!("/xrpc/com.atproto.sync.listBlobs?did={repo}"),
+                )
+                .await;
+                let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap_or_default();
+                prop_assert_eq!(status, StatusCode::OK);
+                let served: Vec<BlobCid> = listed["cids"]
+                    .as_array()
+                    .map(|cids| cids.iter().map(common::blob_cid_of).collect())
+                    .unwrap_or_default();
+                prop_assert_eq!(
+                    served,
+                    model.expected_listing(),
+                    "The listing holds one blob per live record, oldest reference first."
+                );
+                Ok(model)
+            }
+        })
+        .await?;
+
+    futures::stream::iter(&model.uploaded)
+        .map(Ok)
+        .try_for_each(|(token, bytes)| {
+            let (world, repo) = (&world, repo);
+            async move {
+                let (status, headers, served) = get(
+                    world,
+                    &format!(
+                        "/xrpc/com.atproto.sync.getBlob?did={repo}&cid={}",
+                        blob_cid(bytes)
+                    ),
+                )
+                .await;
+                prop_assert_eq!(status, StatusCode::OK, "Blob {} serves.", token);
+                prop_assert_eq!(served.as_ref(), bytes.as_slice());
+                prop_assert_eq!(headers.get(header::CONTENT_TYPE).unwrap(), mime_of(*token));
+                Ok(())
+            }
+        })
+        .await?;
+
+    futures::stream::iter(&model.live)
+        .map(Ok)
+        .try_for_each(|(rkey, record)| {
+            let (world, repo) = (&world, repo);
+            async move {
+                let (status, _headers, response) = get(
+                    world,
+                    &format!(
+                        "/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=sh.tangled.repo.issue&rkey={rkey}"
+                    ),
+                )
+                .await;
+                let response: serde_json::Value =
+                    serde_json::from_slice(&response).unwrap_or_default();
+                prop_assert_eq!(status, StatusCode::OK, "{}", response);
+                prop_assert_eq!(
+                    response["value"]["blobs"]
+                        .as_array()
+                        .map(|blobs| blobs.len()),
+                    Some(1),
+                    "{} has blob {} until it is deleted.",
+                    rkey,
+                    record.blob
+                );
+                Ok(())
+            }
+        })
+        .await?;
+
+    let git = world.layout.open(&did).unwrap();
+    let warm = world.state.blobs.get(&git, &did).unwrap();
+    let cold = knot_xrpc::BlobViews::default().get(&git, &did).unwrap();
+    prop_assert_eq!(&warm.listed, &cold.listed);
+    prop_assert_eq!(&warm.referenced, &cold.referenced);
+    prop_assert_eq!(warm.coverage, cold.coverage);
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn blob_listings_and_serves_follow_random_write_history(
+        ops in proptest::collection::vec(op_strategy(), 0..24)
+    ) {
+        tokio::runtime::Runtime::new().unwrap().block_on(drive(ops))?;
+    }
+}

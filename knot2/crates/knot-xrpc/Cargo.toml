@@ -65,3 +65,4 @@ sha2 = { workspace = true }
 tokio-tungstenite = "0.29"
 tokio = { workspace = true, features = ["process"] }
 parking_lot = { workspace = true }
+proptest = { workspace = true }
