@@ -47,6 +47,7 @@ pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
 pub use social::RecordKeys;
+pub use social::seal_pending_merges;
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -372,6 +373,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             social::LIST_COB_VERSIONS_ROUTE,
             get(social::list_cob_versions::<H, C>),
         )
+        .route(social::PULL_MERGE_ROUTE, post(social::merge_pull::<H, C>))
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
         .route(repos::RENAME_ROUTE, post(repos::rename_repo::<H, C>))

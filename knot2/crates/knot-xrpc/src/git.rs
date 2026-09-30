@@ -29,6 +29,26 @@ fn encode_ref_component(raw: &str) -> String {
     out
 }
 
+pub(crate) fn keep_ref(
+    record_did: &str,
+    address: &knot_types::RecordAddress,
+    commit: Oid,
+) -> Result<RefName, XrpcError> {
+    RefName::new(format!(
+        "refs/tngl/keep/{}/{}/{}/{}",
+        encode_ref_component(record_did),
+        address.collection().as_str(),
+        encode_ref_component(address.rkey().as_str()),
+        commit,
+    ))
+    .map_err(|_e| {
+        XrpcError::from_status(
+            StatusCode::BAD_REQUEST,
+            "record doesn't map to a usable ref name",
+        )
+    })
+}
+
 pub(crate) async fn keep_commit<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -79,19 +99,18 @@ pub(crate) async fn keep_commit<H: HttpTransport, C: Clock>(
     // set `refs/tngl/keep/{did}/{collection}/{rkey}/{oid}` to `{oid}`
     let layout = state.layout.clone();
     let opened = repo_did.clone();
-    let ref_name = RefName::new(format!(
-        "refs/tngl/keep/{}/{}/{}/{}",
-        encode_ref_component(record_did.as_str()),
-        record_collection.as_str(),
-        encode_ref_component(record_rkey.as_str()),
-        commit,
-    ))
-    .map_err(|_e| {
-        XrpcError::from_status(
-            StatusCode::BAD_REQUEST,
-            "record does not map to a usable ref name",
-        )
-    })?;
+    let address = knot_types::RecordAddress::new(
+        knot_types::RecordCollection::new(record_collection.as_str()).map_err(|_e| {
+            XrpcError::from_status(
+                StatusCode::BAD_REQUEST,
+                "record collection isn't a valid NSID",
+            )
+        })?,
+        knot_types::RecordRkey::new(record_rkey.as_str()).map_err(|_e| {
+            XrpcError::from_status(StatusCode::BAD_REQUEST, "record key isn't a usable rkey")
+        })?,
+    );
+    let ref_name = keep_ref(record_did.as_str(), &address, commit)?;
     run_blocking(move || {
         let repo = layout.open(&opened)?;
         repo.set_reference(&ref_name, commit)?;

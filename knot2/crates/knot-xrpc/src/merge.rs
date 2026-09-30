@@ -33,7 +33,7 @@ use crate::reads::{HostedRepo, open, repo_not_found, require_hosted, resolve_rep
 use crate::{XrpcState, decode, run_blocking};
 
 pub(crate) const MERGE_CHECK_ROUTE: &str = "/xrpc/sh.tangled.repo.mergeCheck";
-const CONFLICT_MESSAGE: &str = "patch can't be applied cleanly";
+pub(crate) const CONFLICT_MESSAGE: &str = "patch can't be applied cleanly";
 
 #[cfg(test)]
 const MERGE_RETRIES: u32 = 3;
@@ -184,7 +184,7 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
     resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
 }
 
-fn branch_tip(repo: &Repo, refname: &RefName) -> Result<Oid, XrpcError> {
+pub(crate) fn branch_tip(repo: &Repo, refname: &RefName) -> Result<Oid, XrpcError> {
     repo.find_ref(refname)?
         .ok_or_else(|| XrpcError::invalid_request("No such branch to merge into"))
 }

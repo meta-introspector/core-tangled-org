@@ -9,35 +9,42 @@ use futures::StreamExt;
 use futures::TryStreamExt;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
+use jacquard_repo::storage::BlockStore;
 use knot_acl::{KnotAcl, RepoAccess};
 use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Comment, CommentChange, Creation, Editing, Erasure, Issue, IssueChange, IssueStateChange,
-    IssueStateCob, LabelDef, LabelDefChange, LabelOp, Opening, Reaction,
-    ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject, Transition,
+    Comment, CommentChange, Creation, Editing, Erasure, Issue, IssueChange, LabelDef,
+    LabelDefChange, LabelOp, Opening, PullChange, Reaction, ReactionKind, SocialBody, SocialChange,
+    SocialCob, SocialObject, StatusTransition, Transition,
 };
 use knot_git::Repo;
 use knot_index::{Resolved, SocialEntry};
+use knot_record::Prose;
 use knot_record::chain::{self, RecordOp};
 use knot_record::comment::{
     CommentMarkup, CommentRecord, CommentRef, PullRoundIdx, comment_collection,
 };
 use knot_record::issue::{
-    IssueProse, IssueRecord, IssueState, IssueStateRecord, IssueTitle, MarkdownBody,
-    issue_collection, issue_state_collection,
+    IssueRecord, IssueState, IssueStateRecord, IssueTitle, MarkdownBody, issue_collection,
+    issue_state_collection,
 };
 use knot_record::label::{
-    Def, DefRef, LabelDefRecord, LabelOpRecord, LabelOperand,
-    label_def_collection, label_op_collection,
+    Def, DefRef, LabelDefRecord, LabelOpRecord, LabelOperand, label_def_collection,
+    label_op_collection,
+};
+use knot_record::pull::{
+    PullRecord, PullSource, PullStatus, PullStatusRecord, PullVersion, PullVersions,
+    pull_collection, pull_status_collection,
 };
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, AtUri, ChangeId, CobId, ContributionPermission, MstKey, RecordAddress, RecordBody,
-    RecordCid, RecordCollection, RecordRkey, RepoDid, SubjectNumber, Tid, TypeName, UnixSeconds,
+    AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, MstKey, Oid,
+    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, SubjectNumber,
+    Tid, TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -181,24 +188,32 @@ impl IssueDraft {
         self,
         written_to: &RepoDid,
         collection: &RecordCollection,
-    ) -> Result<IssueProse, XrpcError> {
+    ) -> Result<Prose, XrpcError> {
         kind_matches(self.kind.as_ref(), collection)?;
         on_this_knot(&self.repo, written_to, "record")?;
-        let unusable = |what: &'static str| {
-            move |error| XrpcError::invalid_request(format!("{what} is unusable: {error}"))
-        };
-        IssueProse::new(
-            IssueTitle::new(self.title).map_err(unusable("title"))?,
-            self.body
-                .filter(|body| !body.trim().is_empty())
-                .map(MarkdownBody::new)
-                .transpose()
-                .map_err(unusable("body"))?,
-            self.mentions,
-            self.references,
-        )
-        .map_err(unusable("prose"))
+        prose(self.title, self.body, self.mentions, self.references)
     }
+}
+
+fn prose(
+    title: String,
+    body: Option<String>,
+    mentions: Option<Vec<AccountDid>>,
+    references: Option<Vec<AtUri<String>>>,
+) -> Result<Prose, XrpcError> {
+    let unusable = |what: &'static str| {
+        move |error| XrpcError::invalid_request(format!("{what} is unusable: {error}"))
+    };
+    Prose::new(
+        IssueTitle::new(title).map_err(unusable("title"))?,
+        body.filter(|body| !body.trim().is_empty())
+            .map(MarkdownBody::new)
+            .transpose()
+            .map_err(unusable("body"))?,
+        mentions,
+        references,
+    )
+    .map_err(unusable("prose"))
 }
 
 #[derive(Deserialize)]
@@ -286,6 +301,7 @@ struct CommentDraft {
 struct ParsedComment {
     subject: CommentRef,
     reply_to: Option<CommentRef>,
+    round: Option<PullRoundIdx>,
     markup: CommentMarkup,
 }
 
@@ -298,20 +314,30 @@ impl CommentDraft {
             ));
         }
         let subject = any_target(&self.subject.uri)?;
-        if subject.address.collection() != &issue_collection() {
+        let on_pull = subject.address.collection() == &pull_collection();
+        if !on_pull && subject.address.collection() != &issue_collection() {
             return Err(XrpcError::invalid_request(format!(
-                "this knot only takes issues as comment subjects for now; the uri's collection \
-                 is {}",
+                "this knot takes issues and pulls as comment subjects; the uri's collection is {}",
                 subject.address.collection()
             )));
         }
         on_this_knot(&subject.repo, written_to, "subject")?;
-        if self.pull_round_idx.is_some() {
-            return Err(XrpcError::invalid_request(
-                "pullRoundIdx belongs to a pull's submission round; this subject is an issue, \
-                 so please leave pullRoundIdx out",
-            ));
-        }
+        let round = match (on_pull, self.pull_round_idx) {
+            (true, Some(index)) => Some(index),
+            (true, None) => {
+                return Err(XrpcError::invalid_request(
+                    "pullRoundIdx is required when the subject is a pull; it records which \
+                     submission round the comment replies to",
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(XrpcError::invalid_request(
+                    "pullRoundIdx belongs to a pull's submission round; this subject is an issue, \
+                     so please leave pullRoundIdx out",
+                ));
+            }
+            (false, None) => None,
+        };
         let reply_to = self
             .reply_to
             .map(|reply| -> Result<CommentRef, XrpcError> {
@@ -323,6 +349,7 @@ impl CommentDraft {
         Ok(ParsedComment {
             subject: CommentRef::new(subject.address, self.subject.record("the subject")?),
             reply_to,
+            round,
             markup: self.body.parse()?,
         })
     }
@@ -350,6 +377,140 @@ impl ReactionDraft {
 
 fn parsed_def(record: serde_json::Value) -> Result<Def, XrpcError> {
     Def::parse_written(record).map_err(|error| XrpcError::invalid_request(error.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BranchInput {
+    #[serde(default)]
+    repo: Option<RepoDid>,
+    branch: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionInput {
+    base: String,
+    head: String,
+    #[serde(rename = "createdAt", default)]
+    _created_at: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PullDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    target: BranchInput,
+    #[serde(default)]
+    source: Option<BranchInput>,
+    title: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    rounds: Vec<serde_json::Value>,
+    versions: Vec<VersionInput>,
+    #[serde(default)]
+    mentions: Option<Vec<AccountDid>>,
+    #[serde(default)]
+    references: Option<Vec<AtUri<String>>>,
+    #[serde(rename = "dependentOn", default)]
+    dependent_on: Option<AtUri<String>>,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
+}
+
+struct ParsedPull {
+    prose: Prose,
+    target: BranchName,
+    source: Option<PullSource>,
+    versions: Vec<PullVersions>,
+    dependent_on: Option<RecordAddress>,
+}
+
+impl PullDraft {
+    fn parse(self, written_to: &RepoDid) -> Result<ParsedPull, XrpcError> {
+        let collection = pull_collection();
+        kind_matches(self.kind.as_ref(), &collection)?;
+        if !self.rounds.is_empty() {
+            return Err(XrpcError::invalid_request(
+                "a pull's patch is the commits under versions on this knot, so please send \
+                 rounds as an empty list",
+            ));
+        }
+        let branch = |raw: String, what: &'static str| {
+            BranchName::new(raw)
+                .map_err(|error| XrpcError::invalid_request(format!("{what} is unusable: {error}")))
+        };
+        if let Some(repo) = &self.target.repo {
+            on_this_knot(repo, written_to, "target")?;
+        }
+        let onto = branch(self.target.branch, "target branch")?;
+        let source = self
+            .source
+            .map(|source| -> Result<PullSource, XrpcError> {
+                Ok(PullSource {
+                    branch: branch(source.branch, "source branch")?,
+                    repo: source.repo,
+                })
+            })
+            .transpose()?;
+        if self.versions.is_empty() {
+            return Err(XrpcError::invalid_request(
+                "send at least one version of {base, head} commit ids",
+            ));
+        }
+        if self.versions.len() > knot_record::pull::MAX_VERSIONS {
+            return Err(XrpcError::invalid_request(format!(
+                "a pull stops at {} versions, and this request sends {}",
+                knot_record::pull::MAX_VERSIONS,
+                self.versions.len(),
+            )));
+        }
+        let versions = self
+            .versions
+            .into_iter()
+            .map(|version| {
+                let pair = |raw: String, what: &'static str| {
+                    Oid::from_hex(&raw).map_err(|_| {
+                        XrpcError::invalid_request(format!(
+                            "a version's {what} is a git object id, and {raw} isn't"
+                        ))
+                    })
+                };
+                Ok(PullVersions {
+                    base: pair(version.base, "base")?,
+                    head: pair(version.head, "head")?,
+                })
+            })
+            .collect::<Result<Vec<_>, XrpcError>>()?;
+        let dependent_on = self
+            .dependent_on
+            .map(|uri| -> Result<RecordAddress, XrpcError> {
+                let dependency = target(&uri, &collection)?;
+                on_this_knot(&dependency.repo, written_to, "dependentOn")?;
+                Ok(dependency.address)
+            })
+            .transpose()?;
+        Ok(ParsedPull {
+            prose: prose(self.title, self.body, self.mentions, self.references)?,
+            target: onto,
+            source,
+            versions,
+            dependent_on,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    pull: AtUri<String>,
+    status: String,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]
@@ -948,6 +1109,8 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
             comment_collection(),
             reaction_collection(),
             label_op_collection(),
+            pull_collection(),
+            pull_status_collection(),
         ]
         .contains(&collection)
     {
@@ -967,6 +1130,10 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         label_def_open(&state, &headers, &method, repo, rkey, record).await
     } else if collection == label_op_collection() {
         label_op_open(&state, &headers, &method, repo, record).await
+    } else if collection == pull_collection() {
+        pull_open(&state, &headers, &method, repo, record).await
+    } else if collection == pull_status_collection() {
+        pull_status_open(&state, &headers, &method, repo, record).await
     } else {
         Err(rejected_collection(&collection))
     }
@@ -1077,12 +1244,13 @@ async fn comment_open<H: HttpTransport, C: Clock>(
     let session = session(state, headers, method, repo).await?;
     let subject = draft.subject.clone();
     let reply = draft.reply_to.clone();
+    let round = draft.round;
     let record = CommentRecord::new(
         session.repo.clone(),
         draft.subject,
         draft.markup,
         draft.reply_to,
-        None,
+        round,
         session.now,
         session.actor.clone(),
     )?
@@ -1090,6 +1258,7 @@ async fn comment_open<H: HttpTransport, C: Clock>(
     let body = Comment {
         subject: subject.cid(),
         reply: reply.clone(),
+        round,
     };
     open(
         state,
@@ -1100,6 +1269,7 @@ async fn comment_open<H: HttpTransport, C: Clock>(
         body,
         move |ledger, _cx| {
             standing_version(ledger, &subject, "subject")?;
+            round_within(ledger, &subject, round)?;
             reply
                 .as_ref()
                 .map(|reply| standing_version(ledger, reply, "reply"))
@@ -1108,6 +1278,26 @@ async fn comment_open<H: HttpTransport, C: Clock>(
         },
     )
     .await
+}
+
+fn round_within<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    subject: &CommentRef,
+    round: Option<PullRoundIdx>,
+) -> Result<(), XrpcError> {
+    let Some(index) = round else {
+        return Ok(());
+    };
+    let address = subject.address();
+    let rounds = standing_pull(ledger, address)?.versions().len() as u32;
+    if index.get() >= rounds {
+        return Err(XrpcError::invalid_request(format!(
+            "the pull at {} has {rounds} submission rounds, and pullRoundIdx {} is past them",
+            address.at_uri(ledger.repo),
+            index.get(),
+        )));
+    }
+    Ok(())
 }
 
 fn standing_version<H: HttpTransport, C: Clock>(
@@ -1191,6 +1381,8 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::reaction::REACTION_COLLECTION => "reaction",
         knot_record::label::LABEL_DEF_COLLECTION => "label def",
         knot_record::label::LABEL_OP_COLLECTION => "label op",
+        knot_record::pull::PULL_COLLECTION => "pull",
+        knot_record::pull::PULL_STATUS_COLLECTION => "pull status",
         _ => "record",
     }
 }
@@ -1316,6 +1508,9 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
             "createRecord writes a label op and deleteRecord retracts the label op; putRecord \
              can't edit label ops, and the current label set is the fold of the ops that stand",
         )),
+        knot_record::pull::PULL_STATUS_COLLECTION => Err(XrpcError::invalid_request(
+            "putRecord can't edit a pull status; the merged status comes from the merge endpoint",
+        )),
         knot_record::issue::ISSUE_COLLECTION => {
             issue_put(&state, &headers, &method, swap, record).await
         }
@@ -1324,6 +1519,9 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
         }
         knot_record::label::LABEL_DEF_COLLECTION => {
             label_def_put(&state, &headers, &method, swap, record).await
+        }
+        knot_record::pull::PULL_COLLECTION => {
+            pull_put(&state, &headers, &method, swap, record).await
         }
         _ => Err(rejected_collection(&swap.collection)),
     }
@@ -1420,12 +1618,24 @@ async fn comment_put<H: HttpTransport, C: Clock>(
                 describe(draft.reply_to.as_ref(), ledger.repo),
             )));
         }
+        if opened.round != draft.round {
+            return Err(XrpcError::invalid_request(format!(
+                "pullRoundIdx is set at creation: the comment was created with {}, and the \
+                 edit's pullRoundIdx is {}",
+                opened
+                    .round
+                    .map_or_else(|| "none".to_string(), |index| index.get().to_string()),
+                draft
+                    .round
+                    .map_or_else(|| "none".to_string(), |index| index.get().to_string()),
+            )));
+        }
         let record = CommentRecord::new(
             ledger.repo.clone(),
             draft.subject,
             draft.markup,
             draft.reply_to,
-            None,
+            opened.round,
             live.created_at(),
             cx.actor().clone(),
         )?
@@ -1467,6 +1677,9 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         knot_record::issue::ISSUE_STATE_COLLECTION => Err(XrpcError::invalid_request(
             "a state transition is created, never erased; erasing the issue erases the history",
         )),
+        knot_record::pull::PULL_STATUS_COLLECTION => Err(XrpcError::invalid_request(
+            "deleteRecord won't erase a pull status; erasing the pull erases the history",
+        )),
         knot_record::issue::ISSUE_COLLECTION => {
             erase_of::<Issue, H, C>(&state, &headers, &method, swap).await
         }
@@ -1482,6 +1695,7 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         knot_record::label::LABEL_OP_COLLECTION => {
             erase_of::<LabelOp, H, C>(&state, &headers, &method, swap).await
         }
+        knot_record::pull::PULL_COLLECTION => pull_erase(&state, &headers, &method, swap).await,
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -1516,29 +1730,16 @@ where
     .await
 }
 
-fn current_state(store: &CobStore, object: CobId) -> Result<IssueState, XrpcError> {
-    let delta = store.changes_since::<IssueStateCob>(object, None)?;
-    let root = delta
-        .changes
-        .first()
-        .ok_or_else(|| XrpcError::internal("A state object has its root change"))?;
-    match IssueStateChange::decode(root.payload()).map_err(CobError::from)? {
-        SocialChange::Open { body, .. } => Ok(body.state),
-        SocialChange::Edit { .. } | SocialChange::Erase { .. } => Err(XrpcError::internal(
-            "A state object opens with a transition",
-        )),
-    }
-}
-
-fn state_of<H: HttpTransport, C: Clock>(
+fn latest_transition<H: HttpTransport, C: Clock, B: SocialBody>(
     ledger: &Ledger<'_, H, C>,
     parent: &RecordAddress,
-) -> Result<IssueState, XrpcError> {
+) -> Result<Option<(B, AccountDid)>, XrpcError> {
     let latest = ready(
-        ledger
-            .state
-            .index
-            .social_latest_child(ledger.repo, parent, &issue_state_collection()),
+        ledger.state.index.social_latest_child(
+            ledger.repo,
+            parent,
+            &knot_cobs::SocialCob::<B>::collection(),
+        ),
         "social",
     )?;
     latest
@@ -1549,10 +1750,34 @@ fn state_of<H: HttpTransport, C: Clock>(
                 "social",
             )?
             .ok_or_else(|| XrpcError::internal("The latest transition has its object"))
-            .and_then(|object| current_state(&CobStore::new(ledger.git), object))
+            .and_then(|object| {
+                let root = CobStore::new(ledger.git)
+                    .changes_since::<SocialCob<B>>(object, None)?
+                    .changes
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| {
+                        XrpcError::internal("A transition object has its root change")
+                    })?;
+                match <SocialChange<B> as ChangePayload>::decode(root.payload())
+                    .map_err(CobError::from)?
+                {
+                    SocialChange::Open { creation, body } => Ok((body, creation.author)),
+                    SocialChange::Edit { .. } | SocialChange::Erase { .. } => Err(
+                        XrpcError::internal("A transition object opens with a transition"),
+                    ),
+                }
+            })
         })
         .transpose()
-        .map(|state| state.unwrap_or(IssueState::Open))
+}
+
+fn state_of<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    parent: &RecordAddress,
+) -> Result<IssueState, XrpcError> {
+    latest_transition::<H, C, Transition>(ledger, parent)
+        .map(|found| found.map_or(IssueState::Open, |(body, _)| body.state))
 }
 
 async fn state_open<H: HttpTransport, C: Clock>(
@@ -1600,6 +1825,461 @@ async fn state_open<H: HttpTransport, C: Clock>(
             if state_of(ledger, &parent)? == wanted {
                 return Err(XrpcError::conflict(format!(
                     "issue at {issue} is already {wanted}"
+                )));
+            }
+            Ok(None)
+        },
+    )
+    .await
+}
+
+const NOT_PULL_STATUS_AUTHORITY: &str =
+    "Status changes belong to the pull's author or a maintainer";
+
+const NOT_APPEND_ONLY: &str =
+    "versions only append, and this edit drops or rewrites standing versions";
+
+fn stamped_versions(
+    pairs: &[PullVersions],
+    now: UnixSeconds,
+) -> Result<Vec<PullVersion>, XrpcError> {
+    pairs
+        .iter()
+        .copied()
+        .map(|pair| PullVersion::stamped(pair, now))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| XrpcError::internal(error.to_string()))
+}
+
+fn pull_body(
+    repo: &RepoDid,
+    draft: &ParsedPull,
+    dependent: Option<AtUri<String>>,
+    versions: Vec<PullVersion>,
+    created_at: UnixSeconds,
+    editor: &AccountDid,
+) -> Result<RecordBody, XrpcError> {
+    Ok(PullRecord::new(
+        repo.clone(),
+        draft.prose.clone(),
+        draft.target.clone(),
+        draft.source.clone(),
+        dependent,
+        versions,
+        created_at,
+        editor.clone(),
+    )?
+    .body()?)
+}
+
+fn pinned(
+    ledger: &Ledger<'_, impl HttpTransport, impl Clock>,
+    address: &RecordAddress,
+    versions: &[PullVersions],
+    stage: &'static str,
+) {
+    if let Err(error) = pin(ledger, address, versions) {
+        tracing::warn!(
+            repo = %ledger.repo,
+            %error,
+            "A pull's keep refs wouldn't write {stage}; the boot pass retries them"
+        );
+    }
+}
+
+fn held(
+    ledger: &Ledger<'_, impl HttpTransport, impl Clock>,
+    pair: PullVersions,
+) -> Result<(), XrpcError> {
+    [(pair.base, "base"), (pair.head, "head")]
+        .into_iter()
+        .try_for_each(|(oid, what)| {
+            ledger.git.find_commit(oid).map(|_| ()).map_err(|_| {
+                XrpcError::invalid_request(format!(
+                    "the version's {what} {oid} isn't a commit in this repository"
+                ))
+            })
+        })?;
+    if ledger
+        .git
+        .merge_base(pair.base, pair.head)
+        .map_err(XrpcError::from)?
+        != Some(pair.base)
+    {
+        return Err(XrpcError::invalid_request(format!(
+            "a version is the range {}..{}, and its base isn't an ancestor of its head",
+            pair.base, pair.head,
+        )));
+    }
+    Ok(())
+}
+
+fn pin(
+    ledger: &Ledger<'_, impl HttpTransport, impl Clock>,
+    address: &RecordAddress,
+    versions: &[PullVersions],
+) -> Result<(), XrpcError> {
+    versions.iter().try_for_each(|pair| {
+        [pair.base, pair.head].into_iter().try_for_each(|commit| {
+            let name = crate::git::keep_ref(ledger.repo.as_str(), address, commit)?;
+            if ledger
+                .git
+                .find_ref(&name)?
+                .is_some_and(|pinned| pinned == commit)
+            {
+                return Ok(());
+            }
+            ledger
+                .git
+                .set_reference(&name, commit)
+                .map_err(XrpcError::from)
+        })
+    })
+}
+
+fn serving_dependent<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    dependency: &RecordAddress,
+) -> Result<Option<RecordAddress>, XrpcError> {
+    let children = ready(
+        ledger
+            .state
+            .index
+            .social_children_of(ledger.repo, dependency),
+        "social",
+    )?;
+    children.iter().try_fold(None, |standing, object| {
+        let address = ready(
+            ledger.state.index.social_address_of(ledger.repo, *object),
+            "social",
+        )?;
+        Ok(match address {
+            Some(found) if found.collection() == &pull_collection() => {
+                match serving_object(ledger, &found, *object)? {
+                    Some(_) => Some(found),
+                    None => standing,
+                }
+            }
+            _ => standing,
+        })
+    })
+}
+
+fn standing_pull<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<knot_record::pull::StandingPull, XrpcError> {
+    let tip = chain::tip(ledger.git)?
+        .ok_or_else(|| XrpcError::internal("a repository with a live pull has its chain tip"))?;
+    let tree = chain::load_tree(ledger.git, &tip);
+    let store = knot_record::blocks::GitBlocks::at(ledger.git, tip.blocks);
+    let bytes = futures::executor::block_on(async {
+        let cid = tree
+            .get(address.mst_key().as_str())
+            .await
+            .map_err(|error| XrpcError::internal(error.to_string()))?
+            .ok_or_else(|| {
+                XrpcError::internal("a pull that passed its liveness check has a serving leaf")
+            })?;
+        store
+            .get(&cid)
+            .await
+            .map_err(|error| XrpcError::internal(error.to_string()))?
+            .ok_or_else(|| XrpcError::internal("a serving pull's block is missing"))
+    })?;
+    knot_record::pull::StandingPull::decode(bytes.as_ref())
+        .map_err(|error| XrpcError::internal(error.to_string()))
+}
+
+async fn pull_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = pull_collection();
+    let draft = typed::<PullDraft>(record, &collection)?.parse(&repo)?;
+    let session = session(state, headers, method, repo).await?;
+    let Session {
+        ref repo,
+        now,
+        ref actor,
+        ..
+    } = session;
+    let dependent_uri = draft
+        .dependent_on
+        .as_ref()
+        .map(|dependency| dependency.at_uri(repo));
+    let record = pull_body(
+        repo,
+        &draft,
+        dependent_uri,
+        stamped_versions(&draft.versions, now)?,
+        now,
+        actor,
+    )?;
+    let address = RecordAddress::new(collection.clone(), state.rkeys.mint());
+    open_at(
+        state,
+        session,
+        address.clone(),
+        draft.dependent_on.clone(),
+        record,
+        knot_cobs::Pull {
+            target: draft.target.clone(),
+            source: draft.source.clone(),
+            versions: draft.versions.clone(),
+        },
+        move |ledger, _cx| {
+            if ledger.git.find_ref(&draft.target.head_ref())?.is_none() {
+                return Err(XrpcError::invalid_request(format!(
+                    "a pull opens onto a branch in this repository, and {} isn't one of them",
+                    draft.target,
+                )));
+            }
+            if let Some(dependency) = &draft.dependent_on {
+                live_record_at(ledger, dependency)?;
+                if serving_dependent(ledger, dependency)?.is_some() {
+                    return Err(XrpcError::invalid_request(format!(
+                        "another pull already depends on {}, and this knot allows a pull only \
+                         one dependent",
+                        dependency.at_uri(ledger.repo),
+                    )));
+                }
+            }
+            draft
+                .versions
+                .iter()
+                .copied()
+                .try_for_each(|pair| held(ledger, pair))?;
+            pinned(ledger, &address, &draft.versions, "after the open");
+            Ok(None)
+        },
+    )
+    .await
+}
+
+async fn pull_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (repo, rkey, from) = swap.edit_of(&pull_collection())?;
+    let collection = pull_collection();
+    let draft = typed::<PullDraft>(record, &collection)?.parse(&repo)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
+        let (object, live) = standing(ledger, &address)?;
+        let opened = standing_pull(ledger, &address)?;
+        let uri = address.at_uri(ledger.repo);
+        if draft.target != *opened.target() {
+            return Err(XrpcError::invalid_request(format!(
+                "a pull's target is set at creation: {uri} was opened onto {}, and the edit's \
+                 target is {}",
+                opened.target(),
+                draft.target,
+            )));
+        }
+        if draft.source.as_ref() != opened.source() {
+            let named = |source: Option<&PullSource>| {
+                source.map_or_else(
+                    || "no source".to_string(),
+                    |source| source.branch.to_string(),
+                )
+            };
+            return Err(XrpcError::invalid_request(format!(
+                "a pull's source is set at creation: {uri} was opened from {}, and the edit's \
+                 source is {}",
+                named(opened.source()),
+                named(draft.source.as_ref()),
+            )));
+        }
+        if draft.dependent_on != live.parent().cloned() {
+            let named = |dependency: Option<&RecordAddress>| {
+                dependency.map_or_else(
+                    || "no dependency".to_string(),
+                    |dependency| dependency.at_uri(ledger.repo).to_string(),
+                )
+            };
+            return Err(XrpcError::invalid_request(format!(
+                "dependentOn is set at creation: {uri} was opened depending on {}, and the edit \
+                 names {}; close this pull and open another to restack it",
+                named(live.parent()),
+                named(draft.dependent_on.as_ref()),
+            )));
+        }
+        let standing = opened.pairs();
+        if draft.versions.len() < standing.len() || draft.versions[..standing.len()] != standing[..]
+        {
+            return Err(XrpcError::invalid_request(NOT_APPEND_ONLY));
+        }
+        let (kept, fresh) = draft.versions.split_at(standing.len());
+        fresh
+            .iter()
+            .copied()
+            .try_for_each(|pair| held(ledger, pair))?;
+        if let Some(duplicate) = fresh.iter().find(|pair| kept.contains(pair)) {
+            return Err(XrpcError::invalid_request(format!(
+                "the appended version {{base: {}, head: {}}} repeats a version already on {uri}; \
+                 a resubmission has a new head",
+                duplicate.base, duplicate.head,
+            )));
+        }
+        let mut versions = opened.versions().to_vec();
+        versions.extend(stamped_versions(fresh, ledger.now)?);
+        let dependent_uri = live.parent().map(|parent| parent.at_uri(ledger.repo));
+        let record = pull_body(
+            ledger.repo,
+            &draft,
+            dependent_uri,
+            versions,
+            live.created_at(),
+            cx.actor(),
+        )?;
+        let produces = record.cid();
+        if live.version() == Some(produces) && from == produces {
+            return Ok(wrote(ledger.repo, &address, produces, &ledger.head()?));
+        }
+        let change: PullChange = SocialChange::Edit {
+            editing: Editing {
+                author: cx.actor().clone(),
+                from,
+                produces,
+                edited_at: ledger.now,
+            },
+            body: knot_cobs::Pull {
+                target: opened.target().clone(),
+                source: opened.source().cloned(),
+                versions: draft.versions.clone(),
+            },
+        };
+        let (_, _, head) = ledger.write(
+            cx,
+            &address,
+            change,
+            Doing::Edit {
+                object,
+                from,
+                body: &record,
+            },
+        )?;
+        pinned(ledger, &address, &draft.versions, "after the append");
+        Ok(wrote(ledger.repo, &address, produces, &head))
+    })
+    .await
+}
+
+async fn pull_erase<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+) -> Result<Response, XrpcError> {
+    let collection = pull_collection();
+    let (repo, rkey, from) = swap.edit_of(&collection)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
+        if let Some(dependent) = serving_dependent(ledger, &address)? {
+            return Err(XrpcError::invalid_request(format!(
+                "{} has a pull depending on it at {}; erase the dependent first",
+                address.at_uri(ledger.repo),
+                dependent.at_uri(ledger.repo),
+            )));
+        }
+        let (object, _) = standing(ledger, &address)?;
+        let change: PullChange = SocialChange::Erase {
+            erasure: Erasure {
+                author: cx.actor().clone(),
+                from,
+                erased_at: ledger.now,
+            },
+        };
+        let (_, _, head) = ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+        Ok(Deleted { commit: head })
+    })
+    .await
+}
+
+fn status_of<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    parent: &RecordAddress,
+) -> Result<(PullStatus, Option<AccountDid>), XrpcError> {
+    latest_transition::<H, C, StatusTransition>(ledger, parent).map(|found| {
+        found.map_or((PullStatus::Open, None), |(body, author)| {
+            (body.status, Some(author))
+        })
+    })
+}
+
+async fn pull_status_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = pull_status_collection();
+    let draft: StatusDraft = typed(record, &collection)?;
+    kind_matches(draft.kind.as_ref(), &collection)?;
+    let wanted = PullStatus::open_or_closed(&draft.status).ok_or_else(|| {
+        XrpcError::invalid_request(if draft.status == PullStatus::MERGED_TOKEN {
+            "the merged status comes from the merge endpoint, which also moves the branch; write \
+             open or closed here"
+                .to_string()
+        } else {
+            format!(
+                "a pull status is one of the open and closed tokens, and {} isn't",
+                draft.status,
+            )
+        })
+    })?;
+    let Target {
+        repo: parent_repo,
+        address: parent,
+    } = target(&draft.pull, &pull_collection())?;
+    if parent_repo != repo {
+        return Err(XrpcError::invalid_request(format!(
+            "the pull's repo is {parent_repo}, and the write is for {repo}"
+        )));
+    }
+    let session = session(state, headers, method, repo).await?;
+    let record = PullStatusRecord::new(
+        session.repo.clone(),
+        parent.clone(),
+        wanted.clone(),
+        session.now,
+        session.actor.clone(),
+    )?
+    .body()?;
+    let pull = parent.at_uri(&session.repo);
+    let standing_token = wanted.token();
+    open(
+        state,
+        session,
+        pull_status_collection(),
+        Some(parent.clone()),
+        record,
+        StatusTransition { status: wanted },
+        move |ledger, cx| {
+            let (_, live) = standing(ledger, &parent)?;
+            if live.author() != cx.actor() && !cx.permission().moderates().is_allowed() {
+                return Err(XrpcError::forbidden(NOT_PULL_STATUS_AUTHORITY));
+            }
+            let (stands, _) = status_of(ledger, &parent)?;
+            if let PullStatus::Merged(_) = stands {
+                return Err(XrpcError::conflict(format!(
+                    "pull at {pull} is merged, and a merged pull doesn't transition; open \
+                     another pull to keep working past it",
+                )));
+            }
+            if stands.token() == standing_token {
+                return Err(XrpcError::conflict(format!(
+                    "pull at {pull} is already {standing_token}",
                 )));
             }
             Ok(None)
@@ -1668,8 +2348,7 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
     let def = parsed_def(record)?;
     let session = session(state, headers, method, repo).await?;
     require_label_permission(Opening::Ownership, session.permission)?;
-    let record =
-        LabelDefRecord::new(def, session.now, session.actor.clone())?.body()?;
+    let record = LabelDefRecord::new(def, session.now, session.actor.clone())?.body()?;
     let address = RecordAddress::new(collection, RecordRkey::composed(slug));
     open_at(
         state,
@@ -1712,8 +2391,7 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
     let session = session(state, headers, method, repo).await?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
-        let record = LabelDefRecord::new(def, live.created_at(), cx.actor().clone())?
-            .body()?;
+        let record = LabelDefRecord::new(def, live.created_at(), cx.actor().clone())?.body()?;
         let produces = record.cid();
         if live.version() == Some(produces) && from == produces {
             return Ok(wrote(ledger.repo, &address, produces, &ledger.head()?));
@@ -1968,4 +2646,435 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
         },
         response_limit,
     )
+}
+
+pub(crate) const PULL_MERGE_ROUTE: &str = "/xrpc/sh.tangled.repo.pull.merge";
+
+const MERGE_DENIED: &str = "merging belongs to the repository's owner and collaborators";
+
+const MERGE_LANDING_ATTEMPTS: usize = 16;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MergePullInput {
+    repo: RepoDid,
+    rkey: RecordRkey,
+}
+
+struct CompletedMove {
+    branch: knot_types::RefName,
+    old: Oid,
+    new: Oid,
+    editor: AccountDid,
+}
+
+impl CompletedMove {
+    fn by(editor: AccountDid, moved: &knot_record::pull::MergeMove) -> Self {
+        Self {
+            branch: moved.branch.clone(),
+            old: moved.old,
+            new: moved.new,
+            editor,
+        }
+    }
+}
+
+fn sunk(sink: &Mutex<Vec<CompletedMove>>, moved: CompletedMove) {
+    sink.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(moved);
+}
+
+#[derive(Serialize)]
+struct PullMergeOutput {
+    tip: String,
+    merged: Vec<AtUri<String>>,
+}
+
+fn replay_refused(error: knot_git::ReplayError) -> XrpcError {
+    match error {
+        knot_git::ReplayError::Conflict { path } => XrpcError::named(
+            http::StatusCode::CONFLICT,
+            "MergeConflict",
+            format!(
+                "Merge failed due to conflicts: {CONFLICT_MESSAGE}: {path} changed on the \
+                 target branch too",
+                CONFLICT_MESSAGE = crate::merge::CONFLICT_MESSAGE
+            ),
+        ),
+        knot_git::ReplayError::Vanished { .. } | knot_git::ReplayError::Cycle => {
+            XrpcError::internal(error.to_string())
+        }
+        knot_git::ReplayError::Git(error) => XrpcError::from(error),
+    }
+}
+
+fn move_branch(git: &Repo, moved: &knot_record::pull::MergeMove) -> Result<(), knot_git::GitError> {
+    git.update_ref(&knot_git::RefUpdate::Update {
+        name: moved.branch.clone(),
+        old: moved.old,
+        new: moved.new,
+    })
+}
+
+fn merge_pair<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    cx: &knot_cob::WriteContext<'_>,
+    address: &RecordAddress,
+    pair: PullVersions,
+    branch: knot_types::RefName,
+) -> Result<knot_record::pull::MergeMove, XrpcError> {
+    if ledger.git.find_ref(&branch)?.is_none() {
+        return Err(XrpcError::named(
+            http::StatusCode::CONFLICT,
+            "NoSuchBranch",
+            format!(
+                "the pull's target branch {} was deleted before the merge began",
+                branch,
+            ),
+        ));
+    }
+    let committer = knot_git::Identity {
+        name: ledger.state.committer.name.clone(),
+        email: ledger.state.committer.email.clone(),
+        time: ledger.now,
+        offset_seconds: 0,
+    };
+    for attempt in 0..MERGE_LANDING_ATTEMPTS {
+        let tip = crate::merge::branch_tip(ledger.git, &branch)?;
+        let merged_at = match ledger
+            .git
+            .merge_base(tip, pair.head)
+            .map_err(XrpcError::from)?
+        {
+            Some(base) if base == tip => pair.head,
+            Some(base) if base == pair.head => tip,
+            _ => knot_git::replay_onto(
+                ledger.git,
+                tip,
+                knot_git::CommitRange {
+                    base: pair.base,
+                    head: pair.head,
+                },
+                &committer,
+            )
+            .map_err(replay_refused)?,
+        };
+        let moved = knot_record::pull::MergeMove {
+            branch: branch.clone(),
+            old: tip,
+            new: merged_at,
+        };
+        let status = PullStatus::Merged(moved.clone());
+        let record = PullStatusRecord::new(
+            ledger.repo.clone(),
+            address.clone(),
+            status.clone(),
+            ledger.now,
+            cx.actor().clone(),
+        )?
+        .body()?;
+        let produces = record.cid();
+        let status_address =
+            RecordAddress::new(pull_status_collection(), ledger.state.rkeys.mint());
+        let change: knot_cobs::PullStatusChange = SocialChange::Open {
+            creation: Creation {
+                address: status_address.clone(),
+                author: cx.actor().clone(),
+                number: next_number(ledger.state, ledger.repo, &pull_status_collection())?,
+                parent: Some(address.clone()),
+                created_at: ledger.now,
+                produces,
+            },
+            body: StatusTransition { status },
+        };
+        ledger.write(cx, &status_address, change, Doing::Open { body: &record })?;
+        if moved.old == moved.new {
+            return Ok(moved);
+        }
+        match move_branch(ledger.git, &moved) {
+            Ok(()) => return Ok(moved),
+            Err(error)
+                if attempt + 1 < MERGE_LANDING_ATTEMPTS
+                    && matches!(
+                        error,
+                        knot_git::GitError::AtomicRefs(_) | knot_git::GitError::Reference { .. }
+                    ) => {}
+            Err(error) => {
+                return Err(XrpcError::named(
+                    http::StatusCode::CONFLICT,
+                    "BranchMoved",
+                    format!(
+                        "the target branch moved off {} while the merge ran ({error}); the \
+                         merged status stands, and the boot pass finishes the move",
+                        moved.old,
+                    ),
+                ));
+            }
+        }
+    }
+    Err(XrpcError::internal(format!(
+        "the merge stopped after {MERGE_LANDING_ATTEMPTS} attempts at a branch that kept moving"
+    )))
+}
+
+fn finish_move<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    moved: &knot_record::pull::MergeMove,
+) -> Result<bool, XrpcError> {
+    let current = crate::merge::branch_tip(ledger.git, &moved.branch)?;
+    if current == moved.new {
+        return Ok(false);
+    }
+    if current == moved.old {
+        move_branch(ledger.git, moved).map_err(XrpcError::from)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn mend_pull<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<Option<CompletedMove>, XrpcError> {
+    let opened = standing_pull(ledger, address)?;
+    pinned(ledger, address, &opened.pairs(), "at boot");
+    let (PullStatus::Merged(moved), Some(editor)) = status_of(ledger, address)? else {
+        return Ok(None);
+    };
+    match finish_move(ledger, &moved) {
+        Ok(true) => Ok(Some(CompletedMove::by(editor, &moved))),
+        Ok(false) => Ok(None),
+        Err(error) => {
+            tracing::warn!(
+                repo = %ledger.repo,
+                %error,
+                "A merged pull's branch move didn't complete; the next boot retries it"
+            );
+            Ok(None)
+        }
+    }
+}
+
+fn warned<T>(repo: &RepoDid, step: &'static str, found: Result<T, XrpcError>) -> Option<T> {
+    found
+        .inspect_err(|error| tracing::warn!(repo = %repo, %error, "{step}"))
+        .ok()
+}
+
+fn reconcile_repo_pulls<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+) -> Result<Vec<CompletedMove>, XrpcError> {
+    let _guard = state.cob_locks.repo(repo);
+    let _social = state.index.guard_social(repo)?;
+    let git = state.layout.open(repo)?;
+    let pulls = ready(
+        state.index.social_of_kind(repo, &pull_collection()),
+        "social",
+    )?;
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let ledger = Ledger {
+        state,
+        git: &git,
+        repo,
+        signer: &signer,
+        now: state.now(),
+    };
+    Ok(pulls
+        .iter()
+        .filter_map(|object| {
+            warned(
+                repo,
+                "A pull's address wouldn't resolve off the projection at boot",
+                ready(state.index.social_address_of(repo, *object), "social"),
+            )
+            .flatten()
+            .map(|address| (object, address))
+        })
+        .filter_map(|(object, address)| {
+            warned(
+                repo,
+                "A pull wouldn't fold at boot, so its keep refs and branch moves wait",
+                folded_at(&git, &address, *object).map(|(folded, _)| folded.object().cloned()),
+            )
+            .map(|_| address)
+        })
+        .filter_map(|address| {
+            warned(
+                repo,
+                "A pull wouldn't reconcile at boot; the next boot retries it",
+                mend_pull(&ledger, &address),
+            )
+            .flatten()
+        })
+        .collect())
+}
+
+pub async fn seal_pending_merges<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+) -> usize {
+    let reconciling = Arc::clone(state);
+    let finished = run_blocking(move || {
+        Ok(reconciling
+            .index
+            .hosted_repos()
+            .into_iter()
+            .map(|repo| {
+                let moves = warned(
+                    &repo,
+                    "A repository's pending-pull pass didn't run; the next boot retries it",
+                    reconcile_repo_pulls(&reconciling, &repo),
+                )
+                .unwrap_or_default();
+                (repo, moves)
+            })
+            .collect::<Vec<_>>())
+    })
+    .await
+    .unwrap_or_else(|error| {
+        tracing::warn!(%error, "The pending-pull pass didn't run; the next boot retries it");
+        Vec::new()
+    });
+    let mut sealed = 0;
+    for (repo, moves) in finished {
+        sealed += seal_moves(
+            state,
+            &repo,
+            &moves,
+            "A branch move finished at boot wouldn't seal; the next boot retries it",
+        )
+        .await;
+    }
+    sealed
+}
+
+async fn seal_moves<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+    moves: &[CompletedMove],
+    warning: &'static str,
+) -> usize {
+    for moved in moves {
+        if let Err(error) = crate::refrecords::seal_ref_move(
+            state,
+            repo.clone(),
+            moved.branch.clone(),
+            Some(moved.old),
+            moved.new,
+            moved.editor.clone(),
+        )
+        .await
+        {
+            tracing::warn!(repo = %repo, %error, "{warning}");
+        }
+    }
+    moves.len()
+}
+pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let input = decode::<MergePullInput>(&body)?;
+    let address = RecordAddress::new(pull_collection(), input.rkey);
+    let session = session(&state, &headers, &method, input.repo.clone()).await?;
+    crate::authorize_push(&state, &session.actor, &input.repo, MERGE_DENIED).await?;
+    let moved_refs = Arc::new(Mutex::new(Vec::<CompletedMove>::new()));
+    let sink = Arc::clone(&moved_refs);
+    let outcome = on_repo(&state, session, move |ledger, cx| {
+        let mut stack: Vec<RecordAddress> = Vec::new();
+        let mut cursor = address.clone();
+        loop {
+            let (_, live) = standing(ledger, &cursor)?;
+            match status_of(ledger, &cursor)? {
+                (PullStatus::Merged(moved), merged_by) => {
+                    match finish_move(ledger, &moved) {
+                        Ok(true) => {
+                            if let Some(editor) = merged_by {
+                                sunk(&sink, CompletedMove::by(editor, &moved));
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => tracing::warn!(
+                            repo = %ledger.repo,
+                            %error,
+                            "A merged pull's branch move didn't complete; the boot pass retries it"
+                        ),
+                    }
+                    break;
+                }
+                (PullStatus::Closed, _) => {
+                    let closed = if stack.is_empty() {
+                        format!(
+                            "pull at {} is closed, and a closed pull isn't merged",
+                            cursor.at_uri(ledger.repo),
+                        )
+                    } else {
+                        format!(
+                            "pull at {} depends on {}, which is closed, and a stack can't \
+                             merge through a closed dependency",
+                            address.at_uri(ledger.repo),
+                            cursor.at_uri(ledger.repo),
+                        )
+                    };
+                    return Err(XrpcError::named(
+                        http::StatusCode::CONFLICT,
+                        "ClosedPull",
+                        closed,
+                    ));
+                }
+                (PullStatus::Open, _) => {
+                    stack.push(cursor.clone());
+                    let Some(dependency) = live.parent().cloned() else {
+                        break;
+                    };
+                    cursor = dependency;
+                }
+            }
+        }
+        if stack.is_empty() {
+            return Err(XrpcError::named(
+                http::StatusCode::CONFLICT,
+                "AlreadyMerged",
+                format!("pull at {} is already merged", address.at_uri(ledger.repo),),
+            ));
+        }
+        let mut merged = Vec::with_capacity(stack.len());
+        let mut tip = None;
+        for pull in stack.into_iter().rev() {
+            let opened = standing_pull(ledger, &pull)?;
+            let branch = opened.target().head_ref();
+            let pair = opened
+                .versions()
+                .last()
+                .map(PullVersion::pair)
+                .ok_or_else(|| XrpcError::internal("A pull's versions went missing"))?;
+            let moved = merge_pair(ledger, cx, &pull, pair, branch)?;
+            if moved.old != moved.new {
+                sunk(&sink, CompletedMove::by(cx.actor().clone(), &moved));
+            }
+            merged.push(pull.at_uri(ledger.repo));
+            tip = Some(moved.new);
+        }
+        Ok(PullMergeOutput {
+            tip: tip.map_or_else(String::new, Oid::to_hex),
+            merged,
+        })
+    })
+    .await;
+    let moves = std::mem::take(
+        &mut *moved_refs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
+    seal_moves(
+        &state,
+        &input.repo,
+        &moves,
+        "Post-receive after pull merge failed",
+    )
+    .await;
+    outcome
 }

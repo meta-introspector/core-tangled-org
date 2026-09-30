@@ -1218,10 +1218,7 @@ mod tests {
             chain::commit_cid(&chunks[0].commit).unwrap()
         );
         assert_eq!(payload.ops[0].action, "create");
-        assert_eq!(
-            payload.ops[0].path,
-            format!("{COLLECTION}/record0")
-        );
+        assert_eq!(payload.ops[0].path, format!("{COLLECTION}/record0"));
         assert_eq!(payload.ops[0].cid, chunks[0].ops[0].cid());
         assert!(!payload.rebase && !payload.too_big);
         let tip = chain::tip(&repo).unwrap().unwrap();
