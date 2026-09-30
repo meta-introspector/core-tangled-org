@@ -21,6 +21,7 @@ patch(join(providerDir, "lib/csp/index.js"), [["    'default-src',\n", "    'def
 patch(join(providerDir, "router/assets/assets.js"), [
 	[`'connect-src': ["'self'"],`, `'connect-src': ["'self'"],\n    'font-src': ["'self'"],`],
 ]);
+patch(join(providerDir, "router/assets/assets.js"), [["'img-src': ['https:'],", "'img-src': ['https:', 'data:'],"]]);
 patch(join(providerDir, "router/assets/assets-manifest.js"), [
 	["[null, 'document', 'style', 'script']", "[null, 'document', 'style', 'script', 'font']"],
 ]);
