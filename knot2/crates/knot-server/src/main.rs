@@ -648,6 +648,18 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         let state = Arc::clone(&xrpc_state);
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
     }
+    {
+        let state = Arc::clone(&xrpc_state);
+        tokio::spawn(async move {
+            let finished = knot_xrpc::seal_pending_merges(&state).await;
+            if finished > 0 {
+                tracing::info!(
+                    finished,
+                    "Boot finished the pull merges that the last run left half-done"
+                );
+            }
+        });
+    }
     let seq_state = Arc::clone(&xrpc_state);
     let seq_meta_path = seq_state.meta_path.clone();
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
