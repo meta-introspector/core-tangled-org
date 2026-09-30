@@ -74,6 +74,23 @@ impl<'de> Deserialize<'de> for Offset {
     }
 }
 
+pub(crate) struct Since(jacquard_common::types::tid::Tid);
+
+impl Since {
+    pub(crate) fn tid(&self) -> &jacquard_common::types::tid::Tid {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Since {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        jacquard_common::types::tid::Tid::new(&raw)
+            .map(Self)
+            .map_err(|_| de::Error::custom("`since` must be a TID, the rev of an export."))
+    }
+}
+
 knot_types::scalar_newtype! {
     pub(crate) struct Total(usize);
 }
@@ -182,7 +199,9 @@ impl<'de> Deserialize<'de> for Revspec {
         let raw = String::deserialize(deserializer)?;
         match raw.len() <= MAX_REVSPEC_BYTES && !raw.chars().any(char::is_control) {
             true => Ok(Self(raw)),
-            false => Err(de::Error::custom("invalid revision")),
+            false => Err(de::Error::custom(
+                "`rev` must be a short plain ref. Please send a TID or a branch name, thanks.",
+            )),
         }
     }
 }

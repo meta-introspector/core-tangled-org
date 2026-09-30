@@ -297,7 +297,7 @@ impl InfoCode {
     }
 }
 #[derive(Serialize, Deserialize)]
-struct Header {
+pub(crate) struct Header {
     op: i64,
     t: FrameKind,
 }
@@ -320,7 +320,7 @@ struct FrameInfo<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum RepoAction {
+pub(crate) enum RepoAction {
     #[serde(rename = "create")]
     Create,
     #[serde(rename = "update")]
@@ -330,26 +330,26 @@ enum RepoAction {
 }
 
 #[derive(Serialize, Deserialize)]
-struct RepoOp {
-    action: RepoAction,
-    path: String,
-    cid: Option<Cid>,
+pub(crate) struct RepoOp {
+    pub(crate) action: RepoAction,
+    pub(crate) path: String,
+    pub(crate) cid: Option<Cid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prev: Option<Cid>,
 }
 #[derive(Serialize, Deserialize)]
-struct CommitMessage {
-    seq: UnixMicros,
+pub(crate) struct CommitMessage {
+    pub(crate) seq: UnixMicros,
     rebase: bool,
     #[serde(rename = "tooBig")]
     too_big: bool,
-    repo: RepoDid,
-    commit: Cid,
-    rev: Tid,
+    pub(crate) repo: RepoDid,
+    pub(crate) commit: Cid,
+    pub(crate) rev: Tid,
     since: Option<Tid>,
     #[serde(with = "serde_bytes")]
-    blocks: Vec<u8>,
-    ops: Vec<RepoOp>,
+    pub(crate) blocks: Vec<u8>,
+    pub(crate) ops: Vec<RepoOp>,
     blobs: Vec<Cid>,
     #[serde(rename = "prevData", skip_serializing_if = "Option::is_none")]
     prev_data: Option<Cid>,
@@ -444,8 +444,7 @@ fn glued<H: serde::Serialize, P: serde::Serialize>(header: &H, payload: &P) -> B
 fn frame(t: FrameKind, payload: &impl Serialize) -> Bytes {
     glued(&Header { op: 1, t }, payload)
 }
-#[cfg(test)]
-fn commit_message(frame: &[u8]) -> Option<(Header, CommitMessage)> {
+pub(crate) fn commit_message(frame: &[u8]) -> Option<(Header, CommitMessage)> {
     let mut read = frame;
     let header: Header = serde_ipld_dagcbor::de::from_reader_once(&mut read).ok()?;
     if header.t != FrameKind::Commit {
@@ -671,7 +670,7 @@ fn index_repo(feed: &mut ReplayFeed, slot: usize, repo: &Repo, cursor: UnixMicro
             if UnixMicros::new(tip.rev.timestamp()) > cursor {
                 let budget = cap.saturating_sub(feed.index.len());
                 let walked = chain::framed_revs(repo, tip.git, cursor, budget);
-                feed.capped |= walked.hit_limit;
+                feed.capped |= walked.end == chain::TraversalEnd::Limited;
                 feed.index
                     .extend(walked.found.into_iter().map(|(micros, oid)| {
                         IndexEntry::Chain(FrameAt {
@@ -1565,7 +1564,10 @@ mod tests {
         };
         assert_eq!(sig.len(), 64, "secp256k1 signatures are 64 compact bytes");
         assert!(
-            matches!(payload.remove("seq"), Some(ipld_core::ipld::Ipld::Integer(_))),
+            matches!(
+                payload.remove("seq"),
+                Some(ipld_core::ipld::Ipld::Integer(_))
+            ),
             "a push event still carries seq on the wire, just outside the signature"
         );
         assert!(
@@ -1630,4 +1632,3 @@ mod tests {
         );
     }
 }
-

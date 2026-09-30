@@ -43,6 +43,7 @@ fi
 # the knot creates its host key and sealed store (parent dirs and all) on
 # demand, but scan_path has to already exist before it will start
 mkdir -p "${KNOT_SCAN_PATH:-/home/git/repositories}"
+[ -n "${KNOT_LFS_STORE_PATH:-}" ] && mkdir -p "${KNOT_LFS_STORE_PATH}"
 
 exec /usr/local/bin/knot-server
 EOF

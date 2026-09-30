@@ -62,7 +62,7 @@ fn json_of(ipld: &Ipld) -> Result<Value, String> {
             .map(Value::Number)
             .ok_or_else(|| "a non-finite float in the record doesn't fit JSON".to_string()),
         Ipld::String(string) => Ok(Value::String(string.clone())),
-        Ipld::Link(cid) => Ok(Value::String(cid.to_string())),
+        Ipld::Link(cid) => Ok(serde_json::json!({ "$link": cid.to_string() })),
         Ipld::Bytes(bytes) => {
             use base64::Engine as _;
             Ok(serde_json::json!({
@@ -105,9 +105,9 @@ fn storage(error: RepoError) -> XrpcError {
 /// One atproto repository this knot can serve:
 /// the knot's own meta-repo under its `did:web`,
 /// or a hosted repository under its repo DID.
-struct AtprotoRepo {
-    did: RepoDid,
-    repo: Repo,
+pub(crate) struct AtprotoRepo {
+    pub(crate) did: RepoDid,
+    pub(crate) repo: Repo,
 }
 
 impl AtprotoRepo {
@@ -153,7 +153,7 @@ impl<'de> Deserialize<'de> for RepoSubject {
     }
 }
 
-fn resolve<H: HttpTransport, C: Clock>(
+pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     subject: &RepoSubject,
 ) -> Result<AtprotoRepo, XrpcError> {
@@ -236,42 +236,115 @@ where
 }
 
 #[derive(Deserialize)]
-pub(crate) struct DidParams {
+pub(crate) struct RepoExportParams {
     pub(crate) did: RepoSubject,
+    #[serde(default)]
+    pub(crate) since: Option<crate::query::Since>,
 }
+
+const EXPORT_FRAME_WINDOW: usize = 5_000;
 
 pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
-    axum::extract::Query(params): axum::extract::Query<DidParams>,
+    ValidatedQuery(params): ValidatedQuery<RepoExportParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
-    serve_car(found, state.byte_limits.response.get(), |found, tip| {
-        let tree = chain::load_tree(&found.repo, tip);
-        let store = found.blocks(tip);
-        let root = tip.data;
-        futures::executor::block_on(async move {
-            let mut nodes = tree.collect_node_cids().await?;
-            nodes.push(root);
-            let leaves: Vec<Cid> = tree
-                .leaves()
-                .await?
-                .into_iter()
-                .map(|(_, cid)| cid)
-                .collect();
-            futures::stream::iter(nodes)
-                .map(Ok)
-                .and_then(|cid| block_or_corrupt(&store, cid))
-                .chain(
-                    futures::stream::iter(leaves)
-                        .map(Ok)
-                        .try_filter_map(|cid| block_if_present(&store, cid)),
-                )
-                .try_collect::<BTreeMap<Cid, Bytes>>()
-                .await
-        })
-        .map_err(|error| XrpcError::internal(error.to_string()))
-    })
+    let response_limit = state.byte_limits.response.get();
+    serve_car(
+        found,
+        state.byte_limits.response.get(),
+        move |found, tip| match &params.since {
+            Some(since) => frames_since_blocks(found, tip, since.tid().clone(), response_limit),
+            None => whole_tree_blocks(found, tip),
+        },
+    )
     .await
+}
+
+fn whole_tree_blocks(
+    found: &AtprotoRepo,
+    tip: &ChainTip,
+) -> Result<BTreeMap<Cid, Bytes>, XrpcError> {
+    let tree = chain::load_tree(&found.repo, tip);
+    let store = found.blocks(tip);
+    let root = tip.data;
+    futures::executor::block_on(async move {
+        let mut nodes = tree.collect_node_cids().await?;
+        nodes.push(root);
+        let leaves: Vec<Cid> = tree
+            .leaves()
+            .await?
+            .into_iter()
+            .map(|(_, cid)| cid)
+            .collect();
+        futures::stream::iter(nodes)
+            .map(Ok)
+            .and_then(|cid| block_or_corrupt(&store, cid))
+            .chain(
+                futures::stream::iter(leaves)
+                    .map(Ok)
+                    .try_filter_map(|cid| block_if_present(&store, cid)),
+            )
+            .try_collect::<BTreeMap<Cid, Bytes>>()
+            .await
+    })
+    .map_err(|error: RepoError| XrpcError::internal(error.to_string()))
+}
+
+fn frames_since_blocks(
+    found: &AtprotoRepo,
+    tip: &ChainTip,
+    since: jacquard_common::types::tid::Tid,
+    limit: usize,
+) -> Result<BTreeMap<Cid, Bytes>, XrpcError> {
+    let traversed = chain::frames_after(
+        &found.repo,
+        tip.git,
+        knot_types::UnixMicros::new(since.timestamp()),
+        EXPORT_FRAME_WINDOW,
+    );
+    match traversed.end {
+        chain::TraversalEnd::Limited => {
+            return Err(XrpcError::invalid_request(
+                "`since` is older than this knot's export window. Please fetch the whole repo \
+                 without `since` instead, thanks.",
+            ));
+        }
+        chain::TraversalEnd::Broken => {
+            return Err(XrpcError::internal(
+                "The chain wouldn't traverse back to `since`, so the export diff is \
+                 unavailable. Please fetch the whole repo instead.",
+            ));
+        }
+        chain::TraversalEnd::Exhausted => (),
+    }
+    let mut blocks = BTreeMap::new();
+    traversed.found.iter().try_for_each(|(rev, frame)| {
+        let (_header, message) = crate::firehose::commit_message(frame).ok_or_else(|| {
+            XrpcError::internal(format!(
+                "A stored frame at {rev} wouldn't parse as a commit."
+            ))
+        })?;
+        let car = knot_record::car_blocks(&message.blocks).map_err(|error| {
+            XrpcError::internal(format!(
+                "A stored frame wouldn't read back as a CAR: {error}"
+            ))
+        })?;
+        blocks.extend(car.blocks);
+        if knot_record::chain::blocks_bytes(&blocks) > limit {
+            return Err(XrpcError::request_too_large(
+                "This response exceeds the configured maximum size. Please narrow the request, \
+                 thanks.",
+            ));
+        }
+        Ok::<_, XrpcError>(())
+    })?;
+    Ok(blocks)
+}
+
+#[derive(Deserialize)]
+pub(crate) struct DidParams {
+    pub(crate) did: RepoSubject,
 }
 
 pub(crate) async fn sync_get_latest_commit<H: HttpTransport, C: Clock>(
@@ -293,9 +366,9 @@ pub(crate) async fn sync_get_latest_commit<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct SyncRecordParams {
-    did: RepoSubject,
-    collection: RecordCollection,
-    rkey: UriRkey,
+    pub(crate) did: RepoSubject,
+    pub(crate) collection: RecordCollection,
+    pub(crate) rkey: UriRkey,
 }
 
 pub(crate) async fn sync_get_record<H: HttpTransport, C: Clock>(

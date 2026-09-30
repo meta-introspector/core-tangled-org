@@ -10,5 +10,6 @@ tngl.boltless.dev:53 {
 
 .:53 {
     errors
+    rewrite stop name regex ^([a-z0-9-]+)$ {1}.dns.podman
     forward . /etc/resolv.conf
 }

@@ -72,6 +72,8 @@ pub enum JwtError {
     NotAJwt,
     #[error("issuer {value:?} isn't valid account DID")]
     MalformedIssuer { value: String },
+    #[error("Audience {value:?} isn't a repo DID.")]
+    MalformedAudience { value: String },
     #[error("token has no jti, refusing write without replay protection")]
     MissingNonce,
     #[error("{len}-byte jti exceeds {MAX_NONCE_BYTES}-byte nonce limit")]
@@ -157,6 +159,15 @@ pub fn issuer(parsed: &ParsedJwt) -> Result<AccountDid, JwtError> {
     AccountDid::new(iss).map_err(|_| JwtError::MalformedIssuer {
         value: iss.to_string(),
     })
+}
+
+fn repo_audience(parsed: &ParsedJwt) -> Result<RepoDid, JwtError> {
+    let aud = parsed.claims().aud.audience().as_str().to_owned();
+    RepoDid::new(&aud).map_err(|_| JwtError::MalformedAudience { value: aud })
+}
+
+pub fn token_audience(token: &ServiceJwt) -> Result<RepoDid, JwtError> {
+    repo_audience(&parse(token)?)
 }
 
 fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
