@@ -182,10 +182,18 @@ func TestKnotServesSubscribeRepos(t *testing.T) {
 	assert.NotEmpty(t, genesis.Blocks, "the commit frame includes its CAR")
 	assert.NotEmpty(t, genesis.Commit.String())
 
+	lastRev := genesis.Rev
+	lastSeq := genesis.Seq
 	sync := nextFrame(t, conn)
-	require.NotNil(t, sync.Sync)
+	for sync.Sync == nil {
+		require.NotNil(t, sync.Commit, "creation only announces commits before the sync assertion")
+		assert.Equal(t, repoDid, sync.Commit.Repo)
+		assert.Less(t, lastSeq, sync.Commit.Seq, "creation's commits stay in seq order")
+		lastRev, lastSeq = sync.Commit.Rev, sync.Commit.Seq
+		sync = nextFrame(t, conn)
+	}
 	assert.Equal(t, repoDid, sync.Sync.Did)
-	assert.Equal(t, genesis.Rev, sync.Sync.Rev, "the sync frame asserts the genesis commit")
+	assert.Equal(t, lastRev, sync.Sync.Rev, "the sync frame asserts the last commit creation announced")
 	assert.NotEmpty(t, sync.Sync.Blocks, "the sync frame includes the commit block")
 
 	assert.Less(t, identity.Identity.Seq, account.Account.Seq, "identity precedes account")

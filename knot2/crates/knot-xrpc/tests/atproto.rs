@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use axum::body::Body;
 use cid::Cid;
-use common::{FIXTURE_COLLECTION as COLLECTION, KNOT_HOST, OWNER, World, percent_encode, post_authed};
+use common::{
+    FIXTURE_COLLECTION as COLLECTION, KNOT_HOST, OWNER, World, percent_encode, post_authed,
+};
 use futures::StreamExt;
 use http::{HeaderValue, StatusCode, header};
 use jacquard_repo::Mst;
@@ -462,25 +464,42 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
         identity_seq < account_seq && account_seq < payload.seq,
         "creation goes identity, account, commit"
     );
-    let genesis_rev = payload.rev.clone();
-    let commit_seq = payload.seq;
-    let sync = next_binary(&mut ws).await;
-    let (header, rest) = frame_header(&sync);
-    assert_eq!(header["t"], "#sync");
-    let payload: SyncProbe = frame_payload(rest);
-    assert!(
-        commit_seq < payload.seq,
-        "the sync assertion follows the commit it names"
-    );
-    assert_eq!(payload.did, repo_did);
-    assert_eq!(
-        payload.rev, genesis_rev,
-        "the sync frame asserts the genesis commit just announced"
-    );
-    assert!(
-        !payload.blocks.is_empty(),
-        "the sync frame carries the genesis commit in its CAR"
-    );
+    let mut last_seq = payload.seq;
+    let mut last_rev = payload.rev;
+    loop {
+        let frame = next_binary(&mut ws).await;
+        let (header, rest) = frame_header(&frame);
+        match header["t"].as_str() {
+            Some("#commit") => {
+                let payload: CommitProbe = frame_payload(rest);
+                assert_eq!(payload.repo, repo_did);
+                assert!(
+                    last_seq < payload.seq,
+                    "creation's commits stay in seq order"
+                );
+                last_seq = payload.seq;
+                last_rev = payload.rev;
+            }
+            Some("#sync") => {
+                let payload: SyncProbe = frame_payload(rest);
+                assert!(
+                    last_seq < payload.seq,
+                    "the sync assertion follows the commit it names"
+                );
+                assert_eq!(payload.did, repo_did);
+                assert_eq!(
+                    payload.rev, last_rev,
+                    "the sync frame asserts the last commit creation announced"
+                );
+                assert!(
+                    !payload.blocks.is_empty(),
+                    "the sync frame carries that commit in its CAR"
+                );
+                break;
+            }
+            other => panic!("creation announced an unexpected frame: {other:?}"),
+        }
+    }
 
     let (status, body) = post_authed(
         &world,
