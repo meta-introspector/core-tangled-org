@@ -89,8 +89,9 @@
 </script>
 
 <script lang="ts">
+	import { browser } from "$app/environment";
 	import { resolve } from "$app/paths";
-	import { navigating } from "$app/state";
+	import { navigating, page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -126,15 +127,15 @@
 	);
 
 	const selected = $derived.by(() => {
-		const dest = navigating.to?.url;
-		if (!dest) return active;
+		// page.url can roll back in svelte 5 async boundary forks, so browser falls back to window.location
+		const target = navigating.to?.url ?? (browser ? new URL(window.location.href) : page.url);
 
 		let best: string | undefined;
 		let bestLength = -1;
 		for (const item of items) {
-			if (item.url === dest.pathname + dest.search) return item.id;
+			if (item.url === target.pathname + target.search) return item.id;
 			if (item.url.includes("?")) continue;
-			const owns = dest.pathname === item.url || dest.pathname.startsWith(`${item.url}/`);
+			const owns = target.pathname === item.url || target.pathname.startsWith(`${item.url}/`);
 			if (owns && item.url.length > bestLength) {
 				best = item.id;
 				bestLength = item.url.length;
@@ -208,7 +209,7 @@
 		<a
 			bind:this={nodes[i]}
 			href={tab.url}
-			aria-current={active === tab.id ? "page" : undefined}
+			aria-current={selected === tab.id ? "page" : undefined}
 			class={style.item({ selected: isSelected })}
 		>
 			{#if Glyph}
