@@ -1942,7 +1942,7 @@ async fn racing_creates_take_two_numbers_and_racing_closes_leave_one_transition(
 }
 
 fn issue_body_bytes(world: &World, actor: &Actor, repo: &RepoDid, title: &str, text: &str) -> u64 {
-    let prose = knot_record::issue::IssueProse::new(
+    let prose = knot_record::Prose::new(
         knot_record::issue::IssueTitle::new(title).unwrap(),
         Some(knot_record::issue::MarkdownBody::new(text).unwrap()),
         None,
@@ -5917,7 +5917,10 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
             .await,
         StatusCode::BAD_REQUEST,
     );
-    message_contains(&wrong_collection, &["issues as comment subjects"]);
+    message_contains(
+        &wrong_collection,
+        &["takes issues and pulls as comment subjects"],
+    );
 
     let legacy = failed(
         create_as(
@@ -7384,4 +7387,869 @@ async fn a_stranger_probing_a_taken_slug_hears_ownership_first() {
         &response.1,
         &["label defs belong to the repository's owner alone"],
     );
+}
+
+mod pulls {
+    use super::*;
+    use knot_git::{EntryKind, NewCommit, RefUpdate, StagedAction, StagedChange};
+    use knot_types::{Oid, RefName, UnixSeconds};
+
+    const PULL: &str = "sh.tangled.repo.pull";
+    const PULL_STATUS: &str = "sh.tangled.repo.pull.status";
+    const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    const OPEN: &str = "sh.tangled.repo.pull.status.open";
+    const CLOSED: &str = "sh.tangled.repo.pull.status.closed";
+    const MERGED: &str = "sh.tangled.repo.pull.status.merged";
+
+    fn main_ref() -> RefName {
+        RefName::new("refs/heads/main").unwrap()
+    }
+
+    struct Pulls<'a> {
+        world: &'a World,
+        repo: &'a RepoDid,
+    }
+
+    impl<'a> Pulls<'a> {
+        fn on(world: &'a World, repo: &'a RepoDid) -> Self {
+            Self { world, repo }
+        }
+
+        fn git(&self) -> knot_git::Repo {
+            self.world.layout.open(self.repo).unwrap()
+        }
+
+        fn tip(&self) -> Oid {
+            self.git().find_ref(&main_ref()).unwrap().unwrap()
+        }
+
+        fn set_main(&self, tip: Oid) {
+            self.git()
+                .update_ref(&RefUpdate::Create {
+                    name: main_ref(),
+                    new: tip,
+                })
+                .unwrap();
+        }
+
+        fn move_main(&self, old: Oid, new: Oid) {
+            self.git()
+                .update_ref(&RefUpdate::Update {
+                    name: main_ref(),
+                    old,
+                    new,
+                })
+                .unwrap();
+        }
+
+        fn drop_main(&self, old: Oid) {
+            self.git()
+                .update_ref(&RefUpdate::Delete {
+                    name: main_ref(),
+                    old,
+                })
+                .unwrap();
+        }
+
+        fn has(&self, tip: Oid, path: &str) -> bool {
+            self.git()
+                .entry_at(tip, &knot_types::RepoPath::new(path).unwrap())
+                .unwrap()
+                .is_some()
+        }
+
+        fn commit(&self, parents: &[Oid], staged: &[StagedChange], message: &str) -> Oid {
+            let repo = self.git();
+            let base_tree = parents
+                .last()
+                .map(|parent| repo.find_commit(*parent).unwrap().tree)
+                .unwrap_or_else(|| Oid::from_hex(EMPTY_TREE).unwrap());
+            let who = knot_git::Identity {
+                name: knot_types::AuthorName::new("nel"),
+                email: knot_types::Email::new("nel@oyster.cafe"),
+                time: UnixSeconds::new(1_000),
+                offset_seconds: 0,
+            };
+            repo.write_commit(&NewCommit {
+                tree: repo.write_staged_tree(base_tree, staged).unwrap(),
+                parents: parents.to_vec(),
+                author: who.clone(),
+                committer: who,
+                message: message.to_string(),
+                extra_headers: Vec::new(),
+            })
+            .unwrap()
+        }
+
+        fn commit_with(&self, parents: &[Oid], files: &[(&str, &str)], message: &str) -> Oid {
+            let staged: Vec<StagedChange> = files
+                .iter()
+                .map(|(path, content)| StagedChange {
+                    path: knot_types::RepoPath::new(*path).unwrap(),
+                    action: StagedAction::Put {
+                        content: content.as_bytes().to_vec(),
+                        kind: EntryKind::Blob,
+                    },
+                })
+                .collect();
+            self.commit(parents, &staged, message)
+        }
+
+        fn record(&self, title: &str, base: Oid, head: Oid) -> serde_json::Value {
+            json!({
+                "$type": PULL,
+                "target": { "repo": self.repo, "branch": "main" },
+                "title": title,
+                "rounds": [],
+                "versions": [{ "base": base.to_hex(), "head": head.to_hex() }],
+                "createdAt": "2026-09-11T00:00:00Z"
+            })
+        }
+
+        fn with_versions(&self, title: &str, pairs: &[(Oid, Oid)]) -> serde_json::Value {
+            let mut record = self.record(title, pairs[0].0, pairs[0].1);
+            record["versions"] = json!(
+                pairs
+                    .iter()
+                    .map(|(base, head)| json!({ "base": base.to_hex(), "head": head.to_hex() }))
+                    .collect::<Vec<_>>()
+            );
+            record
+        }
+
+        fn stacked(
+            &self,
+            title: &str,
+            base: Oid,
+            head: Oid,
+            dependency: &AtUri<String>,
+        ) -> serde_json::Value {
+            let mut record = self.record(title, base, head);
+            record["dependentOn"] = json!(dependency);
+            record
+        }
+
+        async fn open(
+            &self,
+            actor: &Actor,
+            record: serde_json::Value,
+        ) -> (StatusCode, serde_json::Value) {
+            create_as(self.world, actor, self.repo, PULL, None, record).await
+        }
+
+        async fn opened(&self, actor: &Actor, record: serde_json::Value) -> AtUri<String> {
+            uri_of(&ok(self.open(actor, record).await))
+        }
+
+        async fn refused_open(&self, record: serde_json::Value) -> serde_json::Value {
+            failed(
+                self.open(&self.world.stranger, record).await,
+                StatusCode::BAD_REQUEST,
+            )
+        }
+
+        async fn status(
+            &self,
+            actor: &Actor,
+            pull: &AtUri<String>,
+            status: &str,
+        ) -> (StatusCode, serde_json::Value) {
+            create_as(
+                self.world,
+                actor,
+                self.repo,
+                PULL_STATUS,
+                None,
+                json!({
+                    "$type": PULL_STATUS,
+                    "pull": pull,
+                    "status": status,
+                    "createdAt": "2026-09-11T00:00:00Z"
+                }),
+            )
+            .await
+        }
+
+        async fn set_status(&self, actor: &Actor, pull: &AtUri<String>, status: &str) {
+            ok(self.status(actor, pull, status).await);
+        }
+
+        async fn refused_status(
+            &self,
+            actor: &Actor,
+            pull: &AtUri<String>,
+            status: &str,
+            want: StatusCode,
+        ) -> serde_json::Value {
+            failed(self.status(actor, pull, status).await, want)
+        }
+
+        async fn merge(&self, actor: &Actor, rkey: &str) -> (StatusCode, serde_json::Value) {
+            on_repo(
+                self.world,
+                crate::social::merge_pull,
+                actor,
+                "sh.tangled.repo.pull.merge",
+                self.repo,
+                json!({ "repo": self.repo, "rkey": rkey }),
+            )
+            .await
+        }
+
+        async fn merged(&self, rkey: &str) -> serde_json::Value {
+            ok(self.merge(&self.world.member, rkey).await)
+        }
+
+        async fn refused_merge(&self, rkey: &str) -> serde_json::Value {
+            failed(
+                self.merge(&self.world.member, rkey).await,
+                StatusCode::CONFLICT,
+            )
+        }
+
+        async fn refused_put(
+            &self,
+            rkey: String,
+            swap: serde_json::Value,
+            record: serde_json::Value,
+        ) -> serde_json::Value {
+            failed(
+                put_as(
+                    self.world,
+                    &self.world.stranger,
+                    self.repo,
+                    PULL,
+                    rkey,
+                    swap,
+                    record,
+                )
+                .await,
+                StatusCode::BAD_REQUEST,
+            )
+        }
+
+        async fn erase(
+            &self,
+            actor: &Actor,
+            collection: &str,
+            uri: &AtUri<String>,
+        ) -> (StatusCode, serde_json::Value) {
+            let cid = self.at(uri).await["cid"].clone();
+            delete_as(
+                self.world,
+                actor,
+                self.repo,
+                collection,
+                rkey_of(uri),
+                json!({ "swapRecord": cid }),
+            )
+            .await
+        }
+
+        async fn at(&self, uri: &AtUri<String>) -> serde_json::Value {
+            ok(record_at(self.world, self.repo, uri, None).await)
+        }
+
+        async fn standing_status(&self) -> String {
+            let mut newest = None;
+            for uri in records_in(self.world, self.repo, PULL_STATUS).await {
+                let at = AtUri::new_owned(uri).unwrap();
+                let rkey = at.rkey().unwrap().as_str().to_owned();
+                let record = ok(record_at(self.world, self.repo, &at, None).await);
+                if newest
+                    .as_ref()
+                    .is_none_or(|(kept, _): &(String, serde_json::Value)| rkey > *kept)
+                {
+                    newest = Some((rkey, record));
+                }
+            }
+            newest
+                .map(|(_, record)| record["value"]["status"].as_str().unwrap().to_owned())
+                .expect("a pull with a status transition has a status record")
+        }
+    }
+
+    async fn kelp_pull() -> (
+        World,
+        RepoDid,
+        Oid,
+        Oid,
+        AtUri<String>,
+        crate::out::CidString,
+    ) {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest")], "base");
+        let head = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "head");
+        pulls.set_main(base);
+        let written = ok(pulls
+            .open(&world.stranger, pulls.record("kelp", base, head))
+            .await);
+        (world, repo, base, head, uri_of(&written), cid_of(&written))
+    }
+
+    async fn stacked_pulls() -> (World, RepoDid, Oid, Oid, AtUri<String>, AtUri<String>) {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest")], "base");
+        let head = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "head");
+        pulls.set_main(base);
+        let below = pulls
+            .opened(&world.stranger, pulls.record("below", base, head))
+            .await;
+        let above = pulls
+            .opened(&world.stranger, pulls.stacked("above", base, head, &below))
+            .await;
+        (world, repo, base, head, below, above)
+    }
+
+    #[tokio::test]
+    async fn opened_pull_writes_keep_refs_for_its_versions() {
+        let (world, repo, base, head, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        let record = pulls.at(&uri).await;
+        assert_eq!(record["value"]["versions"][0]["base"], base.to_hex());
+        assert_eq!(record["value"]["versions"][0]["head"], head.to_hex());
+        assert_eq!(
+            record["value"]["x-tngl-editor"],
+            world.stranger.did.as_str()
+        );
+        let address = knot_types::RecordAddress::new(
+            knot_types::RecordCollection::new(PULL).unwrap(),
+            knot_types::RecordRkey::new(rkey_of(&uri)).unwrap(),
+        );
+        for pinned in [base, head] {
+            let keep = crate::git::keep_ref(repo.as_str(), &address, pinned).unwrap();
+            assert_eq!(
+                pulls.git().find_ref(&keep).unwrap(),
+                Some(pinned),
+                "an accepted version's commits stay pinned by a keep ref"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn opening_rejects_ghost_heads_crossed_ranges_missing_branches_and_floods() {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest")], "base");
+        pulls.set_main(base);
+
+        let ghost = Oid::from_hex(&"f".repeat(40)).unwrap();
+        let refused = pulls.refused_open(pulls.record("kelp", base, ghost)).await;
+        message_contains(
+            &refused,
+            &["head", &ghost.to_hex(), "isn't a commit in this repository"],
+        );
+
+        let right = pulls.commit_with(&[], &[("rock.txt", "grey")], "right");
+        let refused = pulls
+            .refused_open(pulls.record("crossed", base, right))
+            .await;
+        message_contains(
+            &refused,
+            &["isn't an ancestor of its head", &right.to_hex()],
+        );
+
+        let mut ghost_branch = pulls.record("kelp", base, base);
+        ghost_branch["target"]["branch"] = json!("ghost");
+        let refused = pulls.refused_open(ghost_branch).await;
+        message_contains(&refused, &["opens onto a branch", "ghost isn't one"]);
+
+        let mut flooded = pulls.record("flood", base, base);
+        flooded["versions"] = json!(
+            (0..=knot_record::pull::MAX_VERSIONS)
+                .map(|at| json!({ "base": base.to_hex(), "head": format!("{:040}", at) }))
+                .collect::<Vec<_>>()
+        );
+        let refused = pulls.refused_open(flooded).await;
+        message_contains(
+            &refused,
+            &[
+                &format!("stops at {} versions", knot_record::pull::MAX_VERSIONS),
+                "sends 257",
+            ],
+        );
+    }
+
+    #[tokio::test]
+    async fn versions_append_only_and_a_repeated_put_doesnt_append() {
+        let (world, repo, base, head, uri, cid) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        let again = pulls.commit_with(&[head], &[("kelp.txt", "atoll")], "again");
+        let appended = ok(put_as(
+            &world,
+            &world.stranger,
+            &repo,
+            PULL,
+            rkey_of(&uri),
+            json!({ "swapRecord": cid }),
+            pulls.with_versions("kelp", &[(base, head), (base, again)]),
+        )
+        .await);
+        assert_eq!(
+            pulls.at(&uri).await["value"]["versions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "{appended}"
+        );
+
+        let rewritten = pulls
+            .refused_put(
+                rkey_of(&uri),
+                json!({ "swapRecord": cid_of(&appended) }),
+                pulls.record("kelp", again, again),
+            )
+            .await;
+        message_contains(&rewritten, &["only append"]);
+
+        let repeated = pulls
+            .refused_put(
+                rkey_of(&uri),
+                json!({ "swapRecord": cid_of(&appended) }),
+                pulls.with_versions("kelp", &[(base, head), (base, again), (base, again)]),
+            )
+            .await;
+        message_contains(
+            &repeated,
+            &["repeats a version", "a resubmission has a new head"],
+        );
+
+        ok(put_as(
+            &world,
+            &world.stranger,
+            &repo,
+            PULL,
+            rkey_of(&uri),
+            json!({ "swapRecord": cid_of(&appended) }),
+            pulls.with_versions("kelp", &[(base, head), (base, again)]),
+        )
+        .await);
+        assert_eq!(
+            pulls.at(&uri).await["value"]["versions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "an idempotent re-put doesn't append a version"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pull_allows_one_dependent_until_it_goes() {
+        let (world, repo, base, head, below, above) = stacked_pulls().await;
+        let pulls = Pulls::on(&world, &repo);
+        let dag = pulls
+            .refused_open(pulls.stacked("third", base, head, &below))
+            .await;
+        message_contains(
+            &dag,
+            &["another pull already depends on", "only one dependent"],
+        );
+        ok(pulls.erase(&world.stranger, PULL, &above).await);
+        ok(pulls
+            .open(
+                &world.stranger,
+                pulls.stacked("restacked", base, head, &below),
+            )
+            .await);
+    }
+
+    #[tokio::test]
+    async fn status_writes_mirror_issue_states_and_a_closed_pull_isnt_merged() {
+        let (world, repo, base, _, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        let refused = pulls
+            .refused_status(&world.stranger, &uri, MERGED, StatusCode::BAD_REQUEST)
+            .await;
+        message_contains(&refused, &["comes from the merge endpoint"]);
+
+        pulls.set_status(&world.stranger, &uri, CLOSED).await;
+        let repeat = pulls
+            .refused_status(&world.stranger, &uri, CLOSED, StatusCode::CONFLICT)
+            .await;
+        message_contains(&repeat, &["already"]);
+
+        let meddler = pulls
+            .refused_status(&world.passerby, &uri, OPEN, StatusCode::FORBIDDEN)
+            .await;
+        message_contains(&meddler, &["author or a maintainer"]);
+
+        let shut = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(&shut, &["is closed, and a closed pull isn't merged"]);
+        assert_eq!(pulls.tip(), base);
+
+        assert_eq!(
+            set_policy_as(
+                &world,
+                &world.member,
+                &repo,
+                ContributionPolicy::Collaborators
+            )
+            .await,
+            StatusCode::OK
+        );
+        let shut_out = pulls
+            .refused_status(&world.stranger, &uri, OPEN, StatusCode::FORBIDDEN)
+            .await;
+        message_contains(
+            &shut_out,
+            &["may not open", "contribution policy is collaborators"],
+        );
+    }
+
+    #[tokio::test]
+    async fn merged_pull_rejects_further_merges_and_transitions() {
+        let (world, repo, _base, head, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        let merged = pulls.merged(&rkey_of(&uri)).await;
+        assert_eq!(merged["tip"], head.to_hex());
+        assert_eq!(pulls.tip(), head);
+        assert_eq!(pulls.standing_status().await, MERGED);
+
+        for token in [OPEN, CLOSED] {
+            let refused = pulls
+                .refused_status(&world.stranger, &uri, token, StatusCode::CONFLICT)
+                .await;
+            message_contains(
+                &refused,
+                &["is merged, and a merged pull doesn't transition"],
+            );
+        }
+        let again = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(&again, &["already merged"]);
+
+        pulls.drop_main(head);
+        let again = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(&again, &["already merged"]);
+    }
+
+    #[tokio::test]
+    async fn diverged_pull_replays_and_conflicts_show_the_file() {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
+        let side = pulls.commit_with(&[base], &[("kelp.txt", "tide")], "side");
+        pulls.set_main(side);
+        let touching = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "touch");
+        let clean = pulls.commit_with(&[base], &[("sand.txt", "warm")], "clean");
+
+        let clash = pulls
+            .opened(&world.stranger, pulls.record("clash", base, touching))
+            .await;
+        let refused = pulls.refused_merge(&rkey_of(&clash)).await;
+        message_contains(&refused, &["Merge failed due to conflicts", "kelp.txt"]);
+
+        let neat = pulls
+            .opened(&world.stranger, pulls.record("neat", base, clean))
+            .await;
+        let merged = pulls.merged(&rkey_of(&neat)).await;
+        let tip = pulls.tip();
+        assert_ne!(tip, clean, "a replayed merge writes new commits");
+        assert_ne!(merged["tip"], serde_json::json!(""));
+        assert!(pulls.has(tip, "sand.txt"));
+        assert!(pulls.has(tip, "rock.txt"));
+    }
+
+    #[tokio::test]
+    async fn a_stack_merges_bottom_first_and_rejects_a_closed_dependency() {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest")], "base");
+        let middle = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "middle");
+        let top = pulls.commit_with(&[middle], &[("kelp.txt", "atoll")], "top");
+        pulls.set_main(base);
+        let below = pulls
+            .opened(&world.stranger, pulls.record("below", base, middle))
+            .await;
+        let above = pulls
+            .opened(&world.stranger, pulls.stacked("above", middle, top, &below))
+            .await;
+
+        let merged = pulls.merged(&rkey_of(&above)).await;
+        assert_eq!(pulls.tip(), top);
+        assert_eq!(
+            merged["merged"].as_array().unwrap().len(),
+            2,
+            "the dependency merges first, in the same call"
+        );
+        assert_eq!(pulls.standing_status().await, MERGED);
+
+        let fresh_base = pulls.commit_with(&[top], &[("new.txt", "y")], "fresh");
+        let fresh_head = pulls.commit_with(&[fresh_base], &[("new.txt", "z")], "fh");
+        let shut = pulls
+            .opened(
+                &world.stranger,
+                pulls.record("shut", fresh_base, fresh_head),
+            )
+            .await;
+        pulls.set_status(&world.stranger, &shut, CLOSED).await;
+        let late = pulls
+            .opened(
+                &world.stranger,
+                pulls.stacked("late", fresh_base, fresh_head, &shut),
+            )
+            .await;
+        let refused = pulls.refused_merge(&rkey_of(&late)).await;
+        message_contains(&refused, &["closed", "dependency"]);
+    }
+
+    #[tokio::test]
+    async fn boot_mends_a_rolled_back_move_and_leaves_an_advanced_branch_alone() {
+        let (world, repo, base, head, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        pulls.merged(&rkey_of(&uri)).await;
+        assert_eq!(pulls.tip(), head);
+
+        pulls.move_main(head, base);
+        let finished = crate::social::seal_pending_merges(&world.state).await;
+        assert_eq!(
+            finished, 1,
+            "the boot pass finishes the branch move the merged status recorded"
+        );
+        assert_eq!(pulls.tip(), head);
+
+        let onward = pulls.commit_with(&[head], &[("kelp.txt", "atoll")], "onward");
+        pulls.move_main(head, onward);
+        let mended = crate::social::seal_pending_merges(&world.state).await;
+        assert_eq!(
+            mended, 0,
+            "a branch the merge already moved past isn't mended"
+        );
+        assert_eq!(pulls.tip(), onward);
+    }
+
+    #[tokio::test]
+    async fn pull_comments_require_a_round_index() {
+        let (world, repo, _, _, uri, cid) = kelp_pull().await;
+        let with_round =
+            |subject: &AtUri<String>, cid: &crate::out::CidString, text: &str, round: u32| {
+                let mut record = comment_record(subject, cid, text);
+                record["pullRoundIdx"] = json!(round);
+                record
+            };
+        let bare = failed(
+            create_as(
+                &world,
+                &world.stranger,
+                &repo,
+                COMMENT,
+                None,
+                comment_record(&uri, &cid, "which round?"),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(&bare, &["pullRoundIdx is required"]);
+
+        let past = failed(
+            create_as(
+                &world,
+                &world.stranger,
+                &repo,
+                COMMENT,
+                None,
+                with_round(&uri, &cid, "later", 1),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(
+            &past,
+            &["1 submission rounds", "pullRoundIdx 1 is past them"],
+        );
+
+        let spoken = ok(create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            COMMENT,
+            None,
+            with_round(&uri, &cid, "this one", 0),
+        )
+        .await);
+        let comment = ok(record_at(&world, &repo, &uri_of(&spoken), None).await);
+        assert_eq!(comment["value"]["pullRoundIdx"], serde_json::json!(0));
+
+        let (issue_uri, issue_cid) = opened(&world, &world.stranger, &repo, "an issue").await;
+        let stray = failed(
+            create_as(
+                &world,
+                &world.stranger,
+                &repo,
+                COMMENT,
+                None,
+                with_round(&issue_uri, &issue_cid, "stray", 0),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(&stray, &["this subject is an issue"]);
+    }
+
+    #[tokio::test]
+    async fn the_pulls_author_cant_merge_it() {
+        let (world, repo, _, _, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        let rkey = rkey_of(&uri);
+        for outsider in [&world.stranger, &world.passerby] {
+            let refused = failed(pulls.merge(outsider, &rkey).await, StatusCode::FORBIDDEN);
+            message_contains(&refused, &["merging belongs to"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_replay_stages_a_renamed_file_at_its_new_path() {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
+        let side = pulls.commit_with(&[base], &[("rock.txt", "warm")], "side");
+        pulls.set_main(side);
+        let moved = pulls.commit(
+            &[base],
+            &[
+                StagedChange {
+                    path: knot_types::RepoPath::new("kelp.txt").unwrap(),
+                    action: StagedAction::Remove,
+                },
+                StagedChange {
+                    path: knot_types::RepoPath::new("reef.txt").unwrap(),
+                    action: StagedAction::Put {
+                        content: b"atoll".to_vec(),
+                        kind: EntryKind::Blob,
+                    },
+                },
+            ],
+            "rename kelp",
+        );
+        let uri = pulls
+            .opened(&world.stranger, pulls.record("kelp", base, moved))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+
+        let git = pulls.git();
+        let tip = pulls.tip();
+        let expected = git
+            .entry_at(moved, &knot_types::RepoPath::new("reef.txt").unwrap())
+            .unwrap()
+            .expect("the renamed file exists at its new path in the pull's own commit");
+        assert_eq!(
+            git.entry_at(tip, &knot_types::RepoPath::new("reef.txt").unwrap())
+                .unwrap()
+                .expect("the renamed file is at its new path after the merge")
+                .oid,
+            expected.oid,
+            "the renamed file keeps its own content"
+        );
+        assert!(
+            !pulls.has(tip, "kelp.txt"),
+            "the renamed-away path doesn't survive the merge"
+        );
+        assert!(
+            pulls.has(tip, "rock.txt"),
+            "the target branch's own change stays"
+        );
+    }
+
+    #[tokio::test]
+    async fn pull_status_records_reject_edits_and_erasure() {
+        let (world, repo, _, _, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        pulls.set_status(&world.stranger, &uri, CLOSED).await;
+
+        let standing = records_in(&world, &repo, PULL_STATUS)
+            .await
+            .into_iter()
+            .next()
+            .expect("the closed transition has a record");
+        let at = AtUri::new_owned(standing).unwrap();
+        let record = pulls.at(&at).await;
+        let edited = failed(
+            put_as(
+                &world,
+                &world.stranger,
+                &repo,
+                PULL_STATUS,
+                rkey_of(&at),
+                json!({ "swapRecord": record["cid"].clone() }),
+                json!({
+                    "$type": PULL_STATUS,
+                    "pull": uri,
+                    "status": OPEN,
+                    "createdAt": "2026-09-11T00:00:00Z"
+                }),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(&edited, &["can't edit a pull status"]);
+        let erased = failed(
+            pulls.erase(&world.stranger, PULL_STATUS, &at).await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(&erased, &["won't erase a pull status"]);
+        assert_eq!(
+            pulls.standing_status().await,
+            CLOSED,
+            "the rejected edit and erase left the standing transition alone"
+        );
+    }
+
+    #[tokio::test]
+    async fn erasing_the_bottom_of_a_stack_is_rejected_until_the_top_goes() {
+        let (world, repo, _, _, below, above) = stacked_pulls().await;
+        let pulls = Pulls::on(&world, &repo);
+        let stranded = failed(
+            pulls.erase(&world.stranger, PULL, &below).await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(
+            &stranded,
+            &["has a pull depending on it", "erase the dependent first"],
+        );
+        ok(pulls.erase(&world.stranger, PULL, &above).await);
+        ok(pulls.erase(&world.stranger, PULL, &below).await);
+    }
+
+    #[tokio::test]
+    async fn a_merge_commit_replays_after_its_parents() {
+        let (world, repo) = issue_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
+        let left = pulls.commit_with(&[base], &[("a.txt", "left")], "left");
+        let right = pulls.commit_with(&[base], &[("b.txt", "right")], "right");
+        let joined = pulls.commit_with(
+            &[left, right],
+            &[("a.txt", "left"), ("b.txt", "right")],
+            "join the sides",
+        );
+        let side = pulls.commit_with(&[base], &[("rock.txt", "warm")], "side");
+        pulls.set_main(side);
+        let uri = pulls
+            .opened(&world.stranger, pulls.record("join", base, joined))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        assert_ne!(tip, joined, "a replayed merge writes new commits");
+        assert!(pulls.has(tip, "a.txt"));
+        assert!(pulls.has(tip, "b.txt"));
+        assert!(
+            pulls.has(tip, "rock.txt"),
+            "the target branch's own change stays"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_merge_into_a_deleted_branch_identifies_the_branch() {
+        let (world, repo, base, _head, uri, _) = kelp_pull().await;
+        let pulls = Pulls::on(&world, &repo);
+        pulls.drop_main(base);
+        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(
+            &refused,
+            &["target branch refs/heads/main was deleted before the merge began"],
+        );
+    }
 }
