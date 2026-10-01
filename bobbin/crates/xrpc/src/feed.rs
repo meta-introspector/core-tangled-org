@@ -9,6 +9,7 @@ use bobbin_edge_index::{
     EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
+use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::sh_tangled::feed::CommentView;
@@ -17,7 +18,6 @@ use bobbin_types::sh_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord, StarSubject};
-use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle, UriValue};
@@ -33,9 +33,9 @@ use crate::{
 
 const REPO_NSID: &str = "sh.tangled.repo";
 const STAR_NSID: &str = "sh.tangled.feed.star";
-const FOLLOW_NSID: &str = "sh.tangled.graph.follow";
+const FOLLOW_NSID: &str = "org.tangled.graph.follow";
 const STAR_BY_NSID: &str = "sh.tangled.feed.star.by";
-const FOLLOW_BY_NSID: &str = "sh.tangled.graph.follow.by";
+const FOLLOW_BY_NSID: &str = "org.tangled.graph.follow.by";
 
 const HYDRATE_CONCURRENCY: usize = 8;
 
@@ -192,23 +192,17 @@ pub(crate) async fn get_timeline(
 
 async fn followed_dids(state: &AppState, viewer: &Did<DefaultStr>) -> Vec<Did<DefaultStr>> {
     let key = EdgeKey::new(nsid_static(FOLLOW_BY_NSID), SubjectRef::Did(viewer.clone()));
-    let uris = state.edges.sources_for(&key);
-    // TODO: store follow actor information in edge
-    stream::iter(uris.into_iter().map(|uri| async move {
-        match fetch::<FollowRecord, Follow<DefaultStr>>(state, &uri).await {
-            Ok((_, follow)) => Some(follow.subject),
-            Err(e) => {
-                tracing::warn!(uri = %uri, error = %e, "skipping followed did, follow record unresolved");
-                None
-            }
-        }
-    }))
-    .buffered(HYDRATE_CONCURRENCY)
-    .collect::<Vec<_>>()
-    .await
-    .into_iter()
-    .flatten()
-    .collect()
+    state
+        .edges
+        .sources_for(&key)
+        .iter()
+        .filter_map(follow_subject)
+        .collect()
+}
+
+// follow records are keyed by the followed DID
+fn follow_subject(uri: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> {
+    Did::new_owned(uri.rkey()?.as_ref()).ok()
 }
 
 fn following_skeleton(
@@ -317,7 +311,9 @@ async fn hydrate_follow_event(
     let follower = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("follow uri authority must be a did".into()))?;
     let actor = build_profile_basic(state, viewer, &follower).await;
-    let subject = build_profile_detailed(state, viewer, &follow.subject).await;
+    let subject = follow_subject(uri)
+        .ok_or_else(|| XrpcError::InvalidParams("follow rkey must be a did".into()))?;
+    let subject = build_profile_detailed(state, viewer, &subject).await;
     let event_at = follow.created_at.clone();
     let ev = FollowEvent::new()
         .uri(body.uri.clone())

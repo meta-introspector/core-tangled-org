@@ -158,9 +158,9 @@ async fn get_trending_returns_fixed_viewer_neutral_candidates() {
     .into_iter()
     .for_each(|(author, key, subject)| {
         harness.add_edge(
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             subject,
-            &format!("at://{author}/sh.tangled.graph.follow/{key}"),
+            &format!("at://{author}/org.tangled.graph.follow/{key}"),
             now,
         );
     });

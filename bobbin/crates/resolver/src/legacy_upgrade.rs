@@ -655,8 +655,8 @@ mod tests {
 
     #[test]
     fn legacy_decode_passes_through_for_unaffected_nsids() {
-        let json = br#"{"$type":"sh.tangled.graph.follow","subject":"did:plc:bailey","createdAt":"2026-05-01T00:00:00Z"}"#;
-        let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.graph.follow"), json)
+        let json = br#"{"$type":"org.tangled.graph.follow","createdAt":"2026-05-01T00:00:00Z"}"#;
+        let decoded = DecodedRecord::try_decode(&nsid("org.tangled.graph.follow"), json)
             .expect("follow has no legacy form, must decode canon");
         assert!(matches!(
             decoded,

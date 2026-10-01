@@ -142,9 +142,9 @@ mod tests {
         .into_iter()
         .for_each(|(author, rkey, subject)| {
             edges.add(Edge {
-                kind: nsid_static("sh.tangled.graph.follow"),
+                kind: nsid_static("org.tangled.graph.follow"),
                 subject: SubjectRef::Did(subject),
-                source: AtUri::new_owned(format!("at://{author}/sh.tangled.graph.follow/{rkey}"))
+                source: AtUri::new_owned(format!("at://{author}/org.tangled.graph.follow/{rkey}"))
                     .unwrap(),
                 sort_micros: now,
             });

@@ -133,11 +133,10 @@ fn repo_body(name: &str, repo_did: &Did<DefaultStr>) -> Value {
     })
 }
 
-fn follow_body(subject: &Did<DefaultStr>) -> Value {
+fn follow_body() -> Value {
     json!({
-        "$type": "sh.tangled.graph.follow",
-        "createdAt": "2026-05-01T00:00:00Z",
-        "subject": subject.as_ref()
+        "$type": "org.tangled.graph.follow",
+        "createdAt": "2026-05-01T00:00:00Z"
     })
 }
 
@@ -212,33 +211,34 @@ async fn follow_counts_cover_both_directions() {
     let h = Harness::new().await;
     let owner = did("did:plc:nel");
     // followers, edges pointing at owner
-    for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
+    for fan in ["did:plc:a", "did:plc:b"] {
         h.add_edge(
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             SubjectRef::Did(owner.clone()),
-            &at(&format!("at://{fan}/sh.tangled.graph.follow/f{i}")),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/did:plc:nel")),
         );
-        h.mount(
-            &did(fan),
-            "sh.tangled.graph.follow",
-            &format!("f{i}"),
-            follow_body(&owner),
-        )
-        .await;
     }
     // following, via the .by mirror edge since owner is the author here
     h.add_edge(
-        "sh.tangled.graph.follow.by",
+        "org.tangled.graph.follow.by",
         SubjectRef::Did(owner.clone()),
-        &at("at://did:plc:nel/sh.tangled.graph.follow/f0"),
+        &at("at://did:plc:nel/org.tangled.graph.follow/did:plc:a"),
     );
+    // follow records carry no subject, so owner joins the ref set as the listed record's author
+    h.mount(
+        &owner,
+        "org.tangled.graph.follow",
+        "did:plc:a",
+        follow_body(),
+    )
+    .await;
 
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.graph.listFollows",
+            "xrpc": "sh.tangled.graph.listFollowsBy",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.graph.follow:subject", "type": COUNT }, { "source": "sh.tangled.graph.follow:.repo", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.graph.follow:subject", "type": COUNT }, { "source": "org.tangled.graph.follow:.repo", "type": COUNT }]
         })))
         .await
         .unwrap(),
@@ -248,12 +248,12 @@ async fn follow_counts_cover_both_directions() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let nel = &body["data"]["did:plc:nel"];
     assert_eq!(
-        nel["sh.tangled.graph.follow:subject"][COUNT],
+        nel["org.tangled.graph.follow:subject"][COUNT],
         json!(2),
         "{body}"
     );
     assert_eq!(
-        nel["sh.tangled.graph.follow:.repo"][COUNT],
+        nel["org.tangled.graph.follow:.repo"][COUNT],
         json!(1),
         "{body}"
     );
@@ -267,24 +267,24 @@ async fn authorities_of_record_uris_become_refs() {
     let owner = did("did:plc:nel");
     for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
         h.add_edge(
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             SubjectRef::Did(owner.clone()),
-            &at(&format!("at://{fan}/sh.tangled.graph.follow/f{i}")),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/f{i}")),
         );
         h.mount(
             &did(fan),
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             &format!("f{i}"),
-            follow_body(&owner),
+            follow_body(),
         )
         .await;
     }
     // each fan also follows one other person
     for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
         h.add_edge(
-            "sh.tangled.graph.follow.by",
+            "org.tangled.graph.follow.by",
             SubjectRef::Did(did(fan)),
-            &at(&format!("at://{fan}/sh.tangled.graph.follow/g{i}")),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/g{i}")),
         );
     }
 
@@ -294,8 +294,8 @@ async fn authorities_of_record_uris_become_refs() {
             "xrpc": "sh.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
             "enrich": [
-                { "source": "sh.tangled.graph.follow:subject", "type": COUNT },
-                { "source": "sh.tangled.graph.follow:.repo", "type": COUNT }
+                { "source": "org.tangled.graph.follow:subject", "type": COUNT },
+                { "source": "org.tangled.graph.follow:.repo", "type": COUNT }
             ]
         })))
         .await
@@ -307,12 +307,12 @@ async fn authorities_of_record_uris_become_refs() {
     for fan in ["did:plc:a", "did:plc:b"] {
         let entry = &body["data"][fan];
         assert_eq!(
-            entry["sh.tangled.graph.follow:subject"][COUNT],
+            entry["org.tangled.graph.follow:subject"][COUNT],
             json!(0),
             "{body}"
         );
         assert_eq!(
-            entry["sh.tangled.graph.follow:.repo"][COUNT],
+            entry["org.tangled.graph.follow:.repo"][COUNT],
             json!(1),
             "{body}"
         );
@@ -560,15 +560,15 @@ async fn minidoc_payloads_use_observed_record_authors() {
     let owner = did("did:plc:nel");
     for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
         h.add_edge(
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             SubjectRef::Did(owner.clone()),
-            &at(&format!("at://{fan}/sh.tangled.graph.follow/f{i}")),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/f{i}")),
         );
         h.mount(
             &did(fan),
-            "sh.tangled.graph.follow",
+            "org.tangled.graph.follow",
             &format!("f{i}"),
-            follow_body(&owner),
+            follow_body(),
         )
         .await;
     }
@@ -582,8 +582,8 @@ async fn minidoc_payloads_use_observed_record_authors() {
             "xrpc": "sh.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
             "enrich": [
-                { "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC },
-                { "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC },
+                { "source": "org.tangled.graph.follow:.repo", "type": MINIDOC },
+                { "source": "org.tangled.graph.follow:.repo", "type": MINIDOC },
                 { "source": "sh.tangled.feed.star:.repo", "type": MINIDOC }
             ]
         })))
@@ -594,7 +594,7 @@ async fn minidoc_payloads_use_observed_record_authors() {
 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        body["data"]["did:plc:a"]["sh.tangled.graph.follow:.repo"][MINIDOC]["handle"],
+        body["data"]["did:plc:a"]["org.tangled.graph.follow:.repo"][MINIDOC]["handle"],
         json!("a.example.com")
     );
     assert_eq!(

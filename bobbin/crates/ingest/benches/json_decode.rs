@@ -185,13 +185,12 @@ fn follow_text() -> &'static str {
             "live": false,
             "did": "did:plc:bailey",
             "rev": "3lq2zk5wqsh2o",
-            "collection": "sh.tangled.graph.follow",
-            "rkey": "3lq2zk5wq0300",
+            "collection": "org.tangled.graph.follow",
+            "rkey": "did:plc:nel",
             "action": "create",
             "record": {
-                "$type": "sh.tangled.graph.follow",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:nel"
+                "$type": "org.tangled.graph.follow",
+                "createdAt": "2026-05-01T00:00:00Z"
             }
         }
     }"#

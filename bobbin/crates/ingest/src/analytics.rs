@@ -221,9 +221,9 @@ fn upsert_event(
                 properties: props([prop("subject_type", kind), prop("subject", subject)]),
             })
         }
-        Record::Follow(follow) => Some(Mapped {
+        Record::Follow(_) => Some(Mapped {
             name: "follow",
-            properties: props([prop("subject", follow.subject.as_ref())]),
+            properties: props([prop("subject", rkey_str(source))]),
         }),
         Record::TangledString(_) => Some(Mapped {
             name: if existed(source) {
@@ -308,8 +308,7 @@ fn star_subject(subject: &StarSubject) -> (&'static str, String) {
     }
 }
 
-// firehose deletes only carry the uri, so unstar and unfollow need the cached body to know the
-// subject
+// firehose deletes only carry the uri, so unstar needs the cached body to know the subject
 fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option<Mapped> {
     match nsid {
         "sh.tangled.string" => Some(Mapped {
@@ -326,15 +325,10 @@ fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option
                 properties: props([prop("subject_type", kind), prop("subject", subject)]),
             })
         }
-        "sh.tangled.graph.follow" => {
-            let Record::Follow(follow) = cached_record(source, nsid, records)? else {
-                return None;
-            };
-            Some(Mapped {
-                name: "unfollow",
-                properties: props([prop("subject", follow.subject.as_ref())]),
-            })
-        }
+        "org.tangled.graph.follow" => Some(Mapped {
+            name: "unfollow",
+            properties: props([prop("subject", rkey_str(source))]),
+        }),
         _ => None,
     }
 }
@@ -720,11 +714,10 @@ mod tests {
         );
         let store = MapStore::default();
         let follow = upsert(
-            "at://did:plc:dawn/sh.tangled.graph.follow/3jzzzzzzzzzzz",
-            "sh.tangled.graph.follow",
+            "at://did:plc:dawn/org.tangled.graph.follow/did:plc:other",
+            "org.tangled.graph.follow",
             json!({
-                "$type": "sh.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:other",
+                "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
             }),
         );
         let cid: Cid = FOLLOW_CID.parse().unwrap();
@@ -773,11 +766,10 @@ mod tests {
         );
         let store = MapStore::default();
         let follow = upsert(
-            "at://did:plc:dawn/sh.tangled.graph.follow/3jzzzzzzzzzzz",
-            "sh.tangled.graph.follow",
+            "at://did:plc:dawn/org.tangled.graph.follow/did:plc:other",
+            "org.tangled.graph.follow",
             json!({
-                "$type": "sh.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:other",
+                "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
             }),
         );
         analytics.observe_upsert(&follow.source, &follow.parsed, None, &rev(), None, &store);

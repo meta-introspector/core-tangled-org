@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::report::{SimOutcome, SimReport};
 use crate::workload::{Workload, WorkloadCtx, WorkloadHooks};
-use crate::workloads::util::{AssertNoSlingshot, format_rkey, format_tid};
+use crate::workloads::util::{AssertNoSlingshot, format_tid};
 
 const NAME: &str = "concurrent-reads-during-replay";
 
@@ -88,7 +88,7 @@ impl Workload for ConcurrentReadsDuringReplay {
         let read_iterations_w = read_iterations.clone();
 
         let read_key = EdgeKey::new(
-            Nsid::new_static("sh.tangled.graph.follow").unwrap(),
+            Nsid::new_static("org.tangled.graph.follow").unwrap(),
             SubjectRef::Did(target_did()),
         );
         let final_key = read_key.clone();
@@ -213,13 +213,12 @@ fn build_frame_log(count: usize) -> Vec<String> {
                     "live": false,
                     "did": actor.as_ref(),
                     "rev": format_tid(i),
-                    "collection": "sh.tangled.graph.follow",
-                    "rkey": format_rkey(i),
+                    "collection": "org.tangled.graph.follow",
+                    "rkey": target.as_ref(),
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.graph.follow",
+                        "$type": "org.tangled.graph.follow",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subject": target.as_ref(),
                     }
                 }
             })

@@ -10,10 +10,10 @@ use jacquard_common::{BosStr, DefaultStr};
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::feed::subscription::Subscription;
 use crate::sh_tangled::actor::profile::Profile;
+use crate::org_tangled::graph::follow::Follow;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::feed::star::Star;
-use crate::sh_tangled::graph::follow::Follow;
 use crate::sh_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::knot::Knot;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
@@ -103,7 +103,7 @@ impl Record {
             "sh.tangled.feed.reaction" => parse!(Reaction),
             "sh.tangled.feed.star" => parse!(Star),
             "org.tangled.feed.subscription" => parse!(Subscription),
-            "sh.tangled.graph.follow" => parse!(Follow),
+            "org.tangled.graph.follow" => parse!(Follow),
             "sh.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.knot" => parse!(Knot),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
@@ -132,7 +132,7 @@ impl Record {
             Self::Reaction(_) => "sh.tangled.feed.reaction",
             Self::Star(_) => "sh.tangled.feed.star",
             Self::Subscription(_) => "org.tangled.feed.subscription",
-            Self::Follow(_) => "sh.tangled.graph.follow",
+            Self::Follow(_) => "org.tangled.graph.follow",
             Self::Vouch(_) => "sh.tangled.graph.vouch",
             Self::Knot(_) => "sh.tangled.knot",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
@@ -285,7 +285,7 @@ fn one_edge(kind: &'static str, subject: SubjectRef, source: &AtUri<DefaultStr>)
 
 const GLOBAL_KINDS: &[&str] = &[
     "sh.tangled.feed.star",
-    "sh.tangled.graph.follow",
+    "org.tangled.graph.follow",
     "sh.tangled.repo",
 ];
 
@@ -309,7 +309,7 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.comment", "sh.tangled.feed.comment.by"),
     ("sh.tangled.feed.star", "sh.tangled.feed.star.by"),
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
-    ("sh.tangled.graph.follow", "sh.tangled.graph.follow.by"),
+    ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("sh.tangled.graph.vouch", "sh.tangled.graph.vouch.by"),
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.pipeline", "sh.tangled.pipeline.by"),
@@ -428,11 +428,17 @@ fn reaction_edges(
 
 fn follow_edges(
     source: &AtUri<DefaultStr>,
-    record: &Follow<DefaultStr>,
+    _record: &Follow<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
+    let Some(rkey) = source.rkey() else {
+        return Ok(Vec::new());
+    };
+    let Ok(subject) = Did::<DefaultStr>::new_owned(rkey.as_ref()) else {
+        return Ok(Vec::new());
+    };
     Ok(one_edge(
-        "sh.tangled.graph.follow",
-        SubjectRef::Did(record.subject.clone()),
+        "org.tangled.graph.follow",
+        SubjectRef::Did(subject),
         source,
     ))
 }
@@ -708,12 +714,11 @@ mod tests {
                 }),
             ),
             (
-                "sh.tangled.graph.follow",
-                "at://did:plc:olaren/sh.tangled.graph.follow/abcabcabcabcz",
+                "org.tangled.graph.follow",
+                "at://did:plc:olaren/org.tangled.graph.follow/did:plc:bailey",
                 json!({
-                    "$type": "sh.tangled.graph.follow",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "subject": "did:plc:bailey"
+                    "$type": "org.tangled.graph.follow",
+                    "createdAt": "2026-05-01T00:00:00Z"
                 }),
             ),
             (
@@ -818,18 +823,17 @@ mod tests {
     }
 
     #[test]
-    fn follow_uses_subject_did() {
+    fn follow_uses_rkey_did() {
         let edges = extract(
-            "sh.tangled.graph.follow",
-            "at://did:plc:olaren/sh.tangled.graph.follow/abcabcabcabcz",
+            "org.tangled.graph.follow",
+            "at://did:plc:olaren/org.tangled.graph.follow/did:plc:bailey",
             json!({
-                "$type": "sh.tangled.graph.follow",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:bailey"
+                "$type": "org.tangled.graph.follow",
+                "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.graph.follow"));
+        assert_eq!(edges[0].kind, nsid("org.tangled.graph.follow"));
         assert_eq!(edges[0].subject, did_subj("did:plc:bailey"));
     }
 

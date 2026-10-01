@@ -43,6 +43,7 @@ use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
+use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -51,7 +52,6 @@ use bobbin_types::sh_tangled::feed::comment::{
 };
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
-use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::sh_tangled::knot::{Knot, KnotRecord};
 use bobbin_types::sh_tangled::label::definition::{
@@ -1380,7 +1380,7 @@ edge_kinds! {
     "sh.tangled.feed.star" => StarRecord, SubjectShape::BareDidOrOneOfCollections(&["sh.tangled.string"]), mirror StarBy;
     "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "sh.tangled.string"]), mirror FeedCommentBy;
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
-    "sh.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
+    "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "sh.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;

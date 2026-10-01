@@ -247,11 +247,10 @@ fn star_body(subject_did: &Did<DefaultStr>) -> Value {
     })
 }
 
-fn follow_body(subject_did: &Did<DefaultStr>) -> Value {
+fn follow_body() -> Value {
     json!({
-        "$type": "sh.tangled.graph.follow",
-        "createdAt": "2026-05-01T00:00:00Z",
-        "subject": subject_did.as_ref()
+        "$type": "org.tangled.graph.follow",
+        "createdAt": "2026-05-01T00:00:00Z"
     })
 }
 
@@ -464,19 +463,19 @@ async fn list_follows_returns_one_newest_record_per_follower() {
         let author = did(author);
         let record_key = rkey(record_key);
         h.add_edge(
-            &nsid("sh.tangled.graph.follow"),
+            &nsid("org.tangled.graph.follow"),
             &subject,
             &at(&format!(
-                "at://{}/sh.tangled.graph.follow/{}",
+                "at://{}/org.tangled.graph.follow/{}",
                 author.as_ref(),
                 record_key.as_ref(),
             )),
         );
         h.mount(
             &author,
-            &nsid("sh.tangled.graph.follow"),
+            &nsid("org.tangled.graph.follow"),
             &record_key,
-            follow_body(&subject_did),
+            follow_body(),
         )
         .await;
     }
@@ -1163,15 +1162,15 @@ async fn list_follows_subject_is_followee_did() {
     let followee = did("did:plc:bailey");
     let subject = at(&format!("at://{}", followee.as_ref()));
     h.add_edge(
-        &nsid("sh.tangled.graph.follow"),
+        &nsid("org.tangled.graph.follow"),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.graph.follow/f1"),
+        &at("at://did:plc:nel/org.tangled.graph.follow/did:plc:bailey"),
     );
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.graph.follow"),
-        &rkey("f1"),
-        follow_body(&followee),
+        &nsid("org.tangled.graph.follow"),
+        &rkey(followee.as_ref()),
+        follow_body(),
     )
     .await;
 
@@ -1189,7 +1188,11 @@ async fn list_follows_subject_is_followee_did() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["subject"], followee.as_ref());
+    assert_eq!(
+        items[0]["uri"],
+        "at://did:plc:nel/org.tangled.graph.follow/did:plc:bailey"
+    );
+    assert_eq!(items[0]["value"]["$type"], "org.tangled.graph.follow");
 }
 
 #[tokio::test]
@@ -1198,9 +1201,9 @@ async fn get_follow_returns_uri_when_present_and_404_otherwise() {
     let followee = did("did:plc:bailey");
     let subject = at(&format!("at://{}", followee.as_ref()));
     h.add_edge(
-        &nsid("sh.tangled.graph.follow"),
+        &nsid("org.tangled.graph.follow"),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.graph.follow/f1"),
+        &at("at://did:plc:nel/org.tangled.graph.follow/did:plc:bailey"),
     );
 
     let app = router(h.state.clone());
@@ -1216,7 +1219,10 @@ async fn get_follow_returns_uri_when_present_and_404_otherwise() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["uri"], "at://did:plc:nel/sh.tangled.graph.follow/f1");
+    assert_eq!(
+        body["uri"],
+        "at://did:plc:nel/org.tangled.graph.follow/did:plc:bailey"
+    );
 
     // different actor never followed them, so this is 404 not a zero-ish success
     let (status, _) = json_response(

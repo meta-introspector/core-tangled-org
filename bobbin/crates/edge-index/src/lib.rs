@@ -1182,7 +1182,7 @@ impl EdgeStore {
     }
 
     pub fn most_followed(&self, limit: usize) -> Vec<Did> {
-        self.ranked_dids("sh.tangled.graph.follow", None, limit)
+        self.ranked_dids("org.tangled.graph.follow", None, limit)
     }
 
     pub fn top_starred_since(&self, since_micros: u64, limit: usize) -> Vec<Did> {
@@ -1840,7 +1840,7 @@ mod tests {
         sort_micros: u64,
     ) -> Edge {
         Edge {
-            kind: nsid("sh.tangled.graph.follow"),
+            kind: nsid("org.tangled.graph.follow"),
             subject: SubjectRef::Did(subject),
             source,
             sort_micros,
@@ -2626,7 +2626,7 @@ mod tests {
     fn remove_source_clears_all_keys_for_that_source() {
         let store = store();
         let star_key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
-        let follow_key = EdgeKey::new(nsid("sh.tangled.graph.follow"), did_subj("did:plc:lyna"));
+        let follow_key = EdgeKey::new(nsid("org.tangled.graph.follow"), did_subj("did:plc:lyna"));
         let source = "at://did:plc:nel/sh.tangled.feed.star/r1";
 
         store.add(Edge {
@@ -2636,7 +2636,7 @@ mod tests {
             sort_micros: 0,
         });
         store.add(Edge {
-            kind: nsid("sh.tangled.graph.follow"),
+            kind: nsid("org.tangled.graph.follow"),
             subject: did_subj("did:plc:lyna"),
             source: at(source),
             sort_micros: 0,
@@ -3495,7 +3495,7 @@ mod tests {
         .enumerate()
         .for_each(|(index, (author, rkey, subject))| {
             store.add(follow_edge_at(
-                at(&format!("at://{author}/sh.tangled.graph.follow/{rkey}")),
+                at(&format!("at://{author}/org.tangled.graph.follow/{rkey}")),
                 subject,
                 index as u64,
             ));

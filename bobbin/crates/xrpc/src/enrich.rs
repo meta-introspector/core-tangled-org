@@ -699,7 +699,7 @@ mod tests {
         let source = LinkSource::parse("sh.tangled.feed.star:subject").unwrap();
         assert_eq!(source.collection.as_ref(), "sh.tangled.feed.star");
         assert_eq!(source.path, SourcePath::Subject);
-        let source = LinkSource::parse("sh.tangled.graph.follow:.repo").unwrap();
+        let source = LinkSource::parse("org.tangled.graph.follow:.repo").unwrap();
         assert_eq!(source.path, SourcePath::Repo);
         assert!(LinkSource::parse("sh.tangled.feed.star").is_err());
         assert!(LinkSource::parse("sh.tangled.feed.star:.rkey").is_err());
