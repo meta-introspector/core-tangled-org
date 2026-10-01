@@ -18,12 +18,13 @@ use bobbin_types::sh_tangled::feed::get_timeline::{
 };
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
-use bobbin_types::sh_tangled::repo::{self, Repo, RepoRecord, RepoViewBasic};
+use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle, UriValue};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
+use crate::view::{build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
     AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,
     hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
@@ -263,9 +264,9 @@ async fn hydrate_repo_event(
     let repo_did = repo.repo_did.clone().ok_or_else(|| {
         XrpcError::InvalidRecord("repo has no repo_did; cannot build repoViewBasic".into())
     })?;
-    let view = build_repo_view_basic(state, viewer, uri, &repo, repo_did).await?;
+    let view = build_repo_view_basic_from_record(state, viewer, uri, &repo, repo_did).await?;
     let source = match &repo.source {
-        Some(UriValue::Did(did)) => build_repo_view_from_did(state, viewer, did).await.ok(),
+        Some(UriValue::Did(did)) => build_repo_view_basic(state, viewer, did).await.ok(),
         Some(UriValue::At(_aturi)) => None, // we drop the legacy support
         _ => None,
     };
@@ -296,7 +297,7 @@ async fn hydrate_star_event(
             ));
         }
     };
-    let repo = build_repo_view_from_did(state, viewer, &repo_did).await?;
+    let repo = build_repo_view_basic(state, viewer, &repo_did).await?;
     let event_at = star.created_at.clone();
     let ev = StarEvent::new()
         .uri(body.uri.clone())
@@ -325,60 +326,6 @@ async fn hydrate_follow_event(
         .subject(subject)
         .build();
     Ok((TimelineItemEvent::FollowEvent(Box::new(ev)), event_at))
-}
-
-async fn build_repo_view_from_did(
-    state: &AppState,
-    viewer: Option<&Did<DefaultStr>>,
-    repo_did: &Did<DefaultStr>,
-) -> Result<RepoViewBasic<DefaultStr>, XrpcError> {
-    let ident = state
-        .resolver
-        .lookup_by_repo_did(repo_did)
-        .await
-        .ok_or(XrpcError::NotFound)?;
-    let uri = AtUri::<DefaultStr>::from_parts_owned(
-        ident.owner.as_str(),
-        RepoRecord::NSID,
-        ident.rkey.as_str(),
-    )
-    .map_err(|e| XrpcError::InvalidRecord(format!("repo uri assembly: {e}")))?;
-    let (_, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, &uri).await?;
-    build_repo_view_basic(state, viewer, &uri, &repo, repo_did.clone()).await
-}
-
-async fn build_repo_view_basic(
-    state: &AppState,
-    viewer: Option<&Did<DefaultStr>>,
-    repo_uri: &AtUri<DefaultStr>,
-    repo_record: &Repo<DefaultStr>,
-    repo_did: Did<DefaultStr>,
-) -> Result<RepoViewBasic<DefaultStr>, XrpcError> {
-    let owner_did = owner_did_from_aturi(repo_uri)
-        .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
-    let owner = build_profile_basic(state, viewer, &owner_did).await;
-    let slug = repo_record.name.clone().unwrap_or_else(|| {
-        repo_uri
-            .rkey()
-            .map(|r| DefaultStr::from(r.as_ref()))
-            .unwrap_or_default()
-    });
-    let star_key = EdgeKey::new(nsid_static(STAR_NSID), SubjectRef::Did(repo_did.clone()));
-    let star_count = state.edges.count(&star_key) as i64;
-    let viewer = viewer.map(|v| {
-        let mut viewer = repo::ViewerState::default();
-        viewer.star = state.edges.viewer_source(&star_key, v.as_str());
-        viewer
-    });
-    Ok(RepoViewBasic::new()
-        .did(repo_did)
-        .owner(owner)
-        .slug(slug)
-        .created_at(repo_record.created_at.clone())
-        .description(repo_record.description.clone())
-        .star_count(star_count)
-        .viewer(viewer)
-        .build())
 }
 
 async fn build_profile_basic(

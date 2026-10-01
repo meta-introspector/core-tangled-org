@@ -98,10 +98,10 @@ pub(crate) async fn build_repo_view_basic(
     )
     .map_err(|e| XrpcError::InvalidRecord(format!("repo uri assembly: {e}")))?;
     let (_, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, &uri).await?;
-    build_repo_view_basic_inner(state, viewer, &uri, &repo, did.clone()).await
+    build_repo_view_basic_from_record(state, viewer, &uri, &repo, did.clone()).await
 }
 
-async fn build_repo_view_basic_inner(
+pub(crate) async fn build_repo_view_basic_from_record(
     state: &AppState,
     viewer: Option<&Did>,
     repo_uri: &AtUri,
