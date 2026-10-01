@@ -26,9 +26,11 @@ impl Staging {
         let info = dir.join("objects").join("info");
         std::fs::create_dir_all(&info)
             .map_err(|error| GitError::Staging(format!("objects/info: {error}")))?;
+        let live_objects = std::path::absolute(live.objects_dir())
+            .map_err(|error| GitError::Staging(format!("alternates: {error}")))?;
         std::fs::write(
             info.join("alternates"),
-            format!("{}\n", live.objects_dir().display()),
+            format!("{}\n", live_objects.display()),
         )
         .map_err(|error| GitError::Staging(format!("alternates: {error}")))?;
         match Repo::open(&dir) {
