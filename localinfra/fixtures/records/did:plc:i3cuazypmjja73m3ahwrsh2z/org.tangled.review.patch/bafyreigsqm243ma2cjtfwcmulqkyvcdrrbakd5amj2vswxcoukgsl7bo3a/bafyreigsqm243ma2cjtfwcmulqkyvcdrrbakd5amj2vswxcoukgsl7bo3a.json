@@ -1,0 +1,12 @@
+{
+  "$type": "org.tangled.review.patch",
+  "base": {
+    "oid": "01117fddd3502c57bc20a65a75a66a4900d5d67d"
+  },
+  "createdAt": "2025-09-22T10:45:35Z",
+  "head": {
+    "oid": "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8"
+  },
+  "ticket": "7",
+  "x-tngl-editor": "did:plc:xbserj4jfuhzkbl3mszkvvrb"
+}

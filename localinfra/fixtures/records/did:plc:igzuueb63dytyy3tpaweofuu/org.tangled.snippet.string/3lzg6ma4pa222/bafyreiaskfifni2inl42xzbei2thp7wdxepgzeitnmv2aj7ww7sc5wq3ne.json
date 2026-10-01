@@ -1,0 +1,17 @@
+{
+  "$type": "org.tangled.snippet.string",
+  "createdAt": "2025-09-22T10:18:35Z",
+  "description": "primes below n, no allocations past the sieve",
+  "snippet": {
+    "$type": "org.tangled.snippet.string#textFile",
+    "content": {
+      "$type": "blob",
+      "mimeType": "text/plain",
+      "ref": {
+        "$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"
+      },
+      "size": 318
+    },
+    "name": "sieve.go"
+  }
+}

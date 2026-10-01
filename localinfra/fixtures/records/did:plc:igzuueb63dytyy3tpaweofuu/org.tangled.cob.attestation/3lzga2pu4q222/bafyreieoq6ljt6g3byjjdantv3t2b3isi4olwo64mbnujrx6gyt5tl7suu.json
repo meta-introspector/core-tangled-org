@@ -1,0 +1,7 @@
+{
+  "$type": "org.tangled.cob.attestation",
+  "record": {
+    "cid": "bafyreidyg53s7fyjbh63abeog2h2g7vg5g67shjkk2hukto76jo4gjgb3u",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreidyg53s7fyjbh63abeog2h2g7vg5g67shjkk2hukto76jo4gjgb3u"
+  }
+}

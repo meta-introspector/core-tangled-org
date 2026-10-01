@@ -1,0 +1,13 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "wouldn't it be better to have the root be backed by disk instead? RAM is already constrained in CI"
+  },
+  "createdAt": "2025-09-22T10:41:35Z",
+  "subject": {
+    "cid": "bafyreiedbneftlnpu47xjsqkxtncjxoe324kpklmdd4qnttvuptadfjh2y",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/4"
+  },
+  "x-tngl-editor": "did:plc:xbserj4jfuhzkbl3mszkvvrb"
+}

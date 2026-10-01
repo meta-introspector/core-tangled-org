@@ -1,0 +1,17 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Agreed. The compose `depends_on` encodes it already, just nowhere a human would look."
+  },
+  "createdAt": "2025-09-22T10:22:35Z",
+  "replyTo": {
+    "cid": "bafyreietwvvhovqaxq2llr35tg7fslxikhjfffulmovin3q6ngfbsyqkle",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.feed.comment/3lzg6rlrui222"
+  },
+  "subject": {
+    "cid": "bafyreig33fgtw2h2lwz7uex4yepqgq5kez64vm56trqlhsnrup37am6r2q",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/2"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

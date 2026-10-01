@@ -1,0 +1,16 @@
+{
+  "$type": "org.tangled.snippet.string",
+  "createdAt": "2025-09-22T10:20:35Z",
+  "snippet": {
+    "$type": "org.tangled.snippet.string#textFile",
+    "content": {
+      "$type": "blob",
+      "mimeType": "text/plain",
+      "ref": {
+        "$link": "bafkreiaovmar5rtz7dw35cfylzmb3htqg7kpksf76pvascxlv3s56rb7o4"
+      },
+      "size": 188
+    },
+    "name": "todo.txt"
+  }
+}

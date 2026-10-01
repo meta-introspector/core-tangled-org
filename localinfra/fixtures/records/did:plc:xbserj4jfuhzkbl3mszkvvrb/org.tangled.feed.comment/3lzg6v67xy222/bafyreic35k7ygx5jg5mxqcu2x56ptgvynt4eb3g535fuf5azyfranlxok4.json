@@ -1,0 +1,12 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Starting the inner loop at `i*i` is the bit everyone forgets."
+  },
+  "createdAt": "2025-09-22T10:23:35Z",
+  "subject": {
+    "cid": "bafyreiaskfifni2inl42xzbei2thp7wdxepgzeitnmv2aj7ww7sc5wq3ne",
+    "uri": "at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.snippet.string/3lzg6ma4pa222"
+  }
+}

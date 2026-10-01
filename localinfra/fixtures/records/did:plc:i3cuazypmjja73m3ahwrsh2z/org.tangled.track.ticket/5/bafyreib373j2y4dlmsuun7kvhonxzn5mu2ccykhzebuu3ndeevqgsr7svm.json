@@ -1,0 +1,15 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "something something markdown"
+  },
+  "createdAt": "2025-09-22T10:42:35Z",
+  "state": "open",
+  "targetBranch": "master",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "ref based PR"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

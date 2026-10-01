@@ -1,0 +1,20 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Splitting the user-owned and repo-owned records this early feels right, but `repo.declaration` naming the repo by DID means the slug lives in the rkey. Deliberate?"
+  },
+  "createdAt": "2026-08-15T09:12:00.000Z",
+  "embed": {
+    "$type": "org.tangled.embed.commit",
+    "commit": {
+      "oid": "0e96abbc399191e105951f0fc3338b7936451ca5"
+    },
+    "repo": "did:plc:i3cuazypmjja73m3ahwrsh2z"
+  },
+  "subject": {
+    "cid": "bafyreidv3qgzq3mm53gfcxfep5ztun3tjfkhpm54odte3gjh2j6oiwko4y",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/8"
+  },
+  "x-tngl-editor": "did:plc:xbserj4jfuhzkbl3mszkvvrb"
+}

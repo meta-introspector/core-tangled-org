@@ -1,0 +1,14 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Symlinked entries in the file tree show up with a blank size and a link that\n404s. Expected them to render with the target path, the way a plain file does.\n\nReproduced on the default branch with `contrib/` present."
+  },
+  "createdAt": "2025-09-22T10:14:35Z",
+  "state": "closed",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "Repo tree does not render symlinks"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

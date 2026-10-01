@@ -1,0 +1,15 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Fixture for a PR whose merge-base went stale because the *target* branch moved,\nnot the source:\n\n1. `sv-fe` branches off `master`\n2. `dwn/profile-activity` branches off `sv-fe` — merge-base recorded as `a30e171f`\n3. `sv-fe` is rebased wholesale onto a newer `master`\n4. `a30e171f` is no longer an ancestor of `sv-fe`, so the recorded base is stale\n\nThis is why the diff says 62 files changed while merge-check says 1155 conflicted files"
+  },
+  "createdAt": "2025-09-22T10:44:35Z",
+  "state": "open",
+  "targetBranch": "sv-fe",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "Add profile activity feed"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

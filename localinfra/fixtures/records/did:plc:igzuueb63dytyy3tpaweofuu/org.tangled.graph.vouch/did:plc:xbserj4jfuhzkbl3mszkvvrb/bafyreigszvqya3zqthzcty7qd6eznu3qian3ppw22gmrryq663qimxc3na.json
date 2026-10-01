@@ -1,0 +1,12 @@
+{
+  "$type": "org.tangled.graph.vouch",
+  "createdAt": "2025-09-22T10:35:35Z",
+  "evidences": [
+    {
+      "cid": "bafyreietwvvhovqaxq2llr35tg7fslxikhjfffulmovin3q6ngfbsyqkle",
+      "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.feed.comment/3lzg6rlrui222"
+    }
+  ],
+  "kind": "vouch",
+  "reason": "Reviewed his bootstrap-ordering work on core, knows the stack."
+}

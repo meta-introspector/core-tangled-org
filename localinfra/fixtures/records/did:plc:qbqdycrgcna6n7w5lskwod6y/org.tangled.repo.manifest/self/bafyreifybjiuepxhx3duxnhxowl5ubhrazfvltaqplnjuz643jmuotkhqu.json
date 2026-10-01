@@ -1,0 +1,13 @@
+{
+  "$type": "org.tangled.repo.manifest",
+  "createdAt": "2025-09-22T11:14:35+01:00",
+  "declaration": {
+    "owner": "did:plc:xbserj4jfuhzkbl3mszkvvrb",
+    "slug": "core-fork"
+  },
+  "spindle": "did:web:spindle.tngl.boltless.dev",
+  "upstream": {
+    "$type": "org.tangled.repo.defs#sourceTangled",
+    "did": "did:plc:i3cuazypmjja73m3ahwrsh2z"
+  }
+}

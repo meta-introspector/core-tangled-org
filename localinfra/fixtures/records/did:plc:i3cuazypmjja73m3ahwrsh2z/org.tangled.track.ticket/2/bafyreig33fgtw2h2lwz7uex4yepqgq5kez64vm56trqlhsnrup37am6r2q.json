@@ -1,0 +1,14 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "## What's missing\n\n\u003e blah blah blah\n\n```\nI won't let claude to yap some nonsense here.\n```\n\n---\n\nsomething _something_"
+  },
+  "createdAt": "2025-09-22T10:15:35Z",
+  "state": "open",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "Document the knot bootstrap flow"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

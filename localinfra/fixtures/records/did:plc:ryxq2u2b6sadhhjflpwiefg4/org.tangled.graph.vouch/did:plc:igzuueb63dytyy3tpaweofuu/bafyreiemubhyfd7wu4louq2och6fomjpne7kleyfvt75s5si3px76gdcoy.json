@@ -1,0 +1,6 @@
+{
+  "$type": "org.tangled.graph.vouch",
+  "createdAt": "2025-09-22T10:38:35Z",
+  "kind": "vouch",
+  "reason": "Runs the knot, has never lost a repo."
+}

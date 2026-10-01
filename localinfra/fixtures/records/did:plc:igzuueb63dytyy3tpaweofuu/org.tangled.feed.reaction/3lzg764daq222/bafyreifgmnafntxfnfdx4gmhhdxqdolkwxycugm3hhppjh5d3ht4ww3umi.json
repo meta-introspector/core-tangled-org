@@ -1,0 +1,9 @@
+{
+  "$type": "org.tangled.feed.reaction",
+  "createdAt": "2025-09-22T10:28:35Z",
+  "reaction": "🚀",
+  "subject": {
+    "cid": "bafyreic35k7ygx5jg5mxqcu2x56ptgvynt4eb3g535fuf5azyfranlxok4",
+    "uri": "at://did:plc:xbserj4jfuhzkbl3mszkvvrb/org.tangled.feed.comment/3lzg6v67xy222"
+  }
+}

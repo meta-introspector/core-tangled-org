@@ -1,0 +1,13 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Worth calling out the ordering explicitly — I lost an afternoon to the knot\nexiting because `/shared/owner-did` wasn't there yet."
+  },
+  "createdAt": "2025-09-22T10:21:35Z",
+  "subject": {
+    "cid": "bafyreig33fgtw2h2lwz7uex4yepqgq5kez64vm56trqlhsnrup37am6r2q",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/2"
+  },
+  "x-tngl-editor": "did:plc:xbserj4jfuhzkbl3mszkvvrb"
+}

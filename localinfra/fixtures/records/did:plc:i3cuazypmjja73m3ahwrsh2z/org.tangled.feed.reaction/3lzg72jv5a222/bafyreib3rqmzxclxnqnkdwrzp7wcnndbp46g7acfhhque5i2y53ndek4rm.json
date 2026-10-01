@@ -1,0 +1,10 @@
+{
+  "$type": "org.tangled.feed.reaction",
+  "createdAt": "2025-09-22T10:26:35Z",
+  "reaction": "👀",
+  "subject": {
+    "cid": "bafyreig33fgtw2h2lwz7uex4yepqgq5kez64vm56trqlhsnrup37am6r2q",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/2"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

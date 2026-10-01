@@ -1,0 +1,15 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "systemd-volatile-root uses only 25% of RAM for the rootfs, which is\nbelow the tmpfs default of 50% and makes it hard to do anything useful.\nThere is no way to change this, so instead, we use a simple custom\nscript to set up the rootfs before the initrd exits, with a better size\nused."
+  },
+  "createdAt": "2025-09-22T10:40:35Z",
+  "state": "open",
+  "targetBranch": "master",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "nix/spindle: fix almalinux10 images having an undersized rootfs"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}

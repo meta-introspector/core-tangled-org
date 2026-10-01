@@ -1,0 +1,17 @@
+{
+  "$type": "org.tangled.snippet.string",
+  "createdAt": "2025-09-22T10:19:35Z",
+  "description": "scratch notes from bringing up the local stack",
+  "snippet": {
+    "$type": "org.tangled.snippet.string#textFile",
+    "content": {
+      "$type": "blob",
+      "mimeType": "text/plain",
+      "ref": {
+        "$link": "bafkreieify5bix4cmrj4iuxiceb6srr2boltkbbf7yizwtgwurqv42sltm"
+      },
+      "size": 416
+    },
+    "name": "notes.md"
+  }
+}

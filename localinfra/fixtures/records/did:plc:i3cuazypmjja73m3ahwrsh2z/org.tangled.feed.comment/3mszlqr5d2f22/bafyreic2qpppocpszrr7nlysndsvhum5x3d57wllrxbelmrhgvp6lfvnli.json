@@ -1,0 +1,20 @@
+{
+  "$type": "org.tangled.feed.comment",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Rebase looks clean. Only thing still open from my side is whether the knot xrpc lexicons block this or ride a follow-up."
+  },
+  "createdAt": "2026-09-05T11:20:00.000Z",
+  "embed": {
+    "$type": "org.tangled.embed.commit",
+    "commit": {
+      "oid": "a30623cbe5ea1e0e945cc94d8e9529320fe25577"
+    },
+    "repo": "did:plc:i3cuazypmjja73m3ahwrsh2z"
+  },
+  "subject": {
+    "cid": "bafyreidv3qgzq3mm53gfcxfep5ztun3tjfkhpm54odte3gjh2j6oiwko4y",
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/8"
+  },
+  "x-tngl-editor": "did:plc:xbserj4jfuhzkbl3mszkvvrb"
+}

@@ -1,0 +1,15 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "I made few opinionated questionable choices here. See the commit message for each changes.\nIt might be helpful for ask AI agent to summarize all changes.\n\nIncluded:\n- User-owned record lexicons\n- Repo-owned record lexicons\n- Spindle xrpc lexicons (ci, webhook, secret)\n\nKnot xrpc lexicons are not included. We can finalize them after playing with COBs."
+  },
+  "createdAt": "2026-08-14T07:04:02.394Z",
+  "state": "open",
+  "targetBranch": "sv-fe",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "lexicons: Tangled 1.0"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+}
