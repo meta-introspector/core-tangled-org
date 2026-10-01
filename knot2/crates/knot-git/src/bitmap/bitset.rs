@@ -37,6 +37,26 @@ impl Bitset {
         self.words[index / 64] |= 1u64 << (index % 64);
     }
 
+    pub(crate) fn get(&self, index: BitPosition) -> bool {
+        let index = index.get() as usize;
+        self.words[index / 64] & (1u64 << (index % 64)) != 0
+    }
+
+    pub(crate) fn union_ewah(&mut self, vector: &gix_bitmap::ewah::Vec) -> Result<(), GitError> {
+        let len = self.words.len() * 64;
+        vector
+            .for_each_set_bit(|index| {
+                (index < len).then(|| self.set(BitPosition::new(index as u32)))
+            })
+            .ok_or_else(|| GitError::Backend("malformed ewah bitmap".to_string()))
+    }
+
+    pub(crate) fn to_bools(&self, num_bits: usize) -> Vec<bool> {
+        (0..num_bits)
+            .map(|index| self.get(BitPosition::new(index as u32)))
+            .collect()
+    }
+
     pub(crate) fn union_with(&mut self, other: &Bitset) {
         self.words
             .iter_mut()
