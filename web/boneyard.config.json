@@ -31,9 +31,6 @@
 		"profile-profilechrome--skeleton-fixture": {
 			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
 		},
-		"profile-repolisttab--skeleton-fixture": {
-			"route": "/iframe.html?id=profile-repolisttab--skeleton-fixture&viewMode=story"
-		},
 		"profile-stringcard--default": {
 			"route": "/iframe.html?id=profile-stringcard--default&viewMode=story"
 		},

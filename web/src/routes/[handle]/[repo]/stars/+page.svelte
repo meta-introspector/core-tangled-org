@@ -13,9 +13,8 @@
 <Card class="flex flex-col gap-md">
 	<Pending>
 		{#snippet skeleton()}
-			<div class="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3">
-				<Bones capture={bonesStarredBySkeletonFixture} repeat={6} />
-			</div>
+			<!-- the capture is a whole page of cards, grid included -->
+			<Bones capture={bonesStarredBySkeletonFixture} />
 		{/snippet}
 		{@const starrers = await data.starrers}
 		{#if starrers.length === 0}

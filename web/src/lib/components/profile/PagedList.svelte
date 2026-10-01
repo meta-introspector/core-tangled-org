@@ -44,9 +44,10 @@
 
 <Section {title} empty={!loading && pager.items.length === 0} {emptyMessage} {listClass} {header}>
 	{#if loading}
+		<!-- the rows sit in the section's own grid, a second grid here would make them one cell -->
 		<Bones
 			capture={rowCapture}
-			class={listClass}
+			class="contents"
 			repeat={pageRows(pager.state.page, pager.limit, total)}
 		/>
 	{:else}

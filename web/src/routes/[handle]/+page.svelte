@@ -9,12 +9,12 @@
 	import OrganizationSettingsTab from "$routes/[handle]/settings/OrganizationSettingsTab.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import { pagedListClass } from "$lib/components/profile/PagedList.svelte";
+	import PagedListSkeleton from "$lib/components/profile/PagedListSkeleton.svelte";
+	import RepoSearchForm from "$lib/components/profile/RepoSearchForm.svelte";
+	import { PROFILE_PAGE_LIMIT } from "$lib/components/profile/pages";
 	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
 	import profileNetworkvouchesManyVouches from "$lib/bones/profile-networkvouches--many-vouches.bones.json";
 	import profileOverviewtabSkeletonFixture from "$lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
-	import profileRepolisttabSkeletonFixture from "$lib/bones/profile-repolisttab--skeleton-fixture.bones.json";
 	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
 	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -23,9 +23,7 @@
 </script>
 
 {#snippet peopleSkeleton(title: string)}
-	<Section {title} empty={false} emptyMessage="">
-		<Bones capture={profileFollowcardBordered} repeat={30} class={pagedListClass} />
-	</Section>
+	<PagedListSkeleton {title} rowCapture={profileFollowcardBordered} rows={PROFILE_PAGE_LIMIT} />
 {/snippet}
 
 {#if data.tab === "overview"}
@@ -48,7 +46,15 @@
 {:else if data.tab === "repos"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileRepolisttabSkeletonFixture} />
+			<PagedListSkeleton
+				title="Repositories"
+				rowCapture={repoRepocardWithStarButton}
+				rows={PROFILE_PAGE_LIMIT}
+			>
+				{#snippet header()}
+					<RepoSearchForm />
+				{/snippet}
+			</PagedListSkeleton>
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -62,7 +68,11 @@
 {:else if data.tab === "starred"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={repoRepocardWithStarButton} repeat={30} class={pagedListClass} />
+			<PagedListSkeleton
+				title="Starred"
+				rowCapture={repoRepocardWithStarButton}
+				rows={PROFILE_PAGE_LIMIT}
+			/>
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -71,7 +81,11 @@
 {:else if data.tab === "strings"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileStringcardDefault} repeat={30} class={pagedListClass} />
+			<PagedListSkeleton
+				title="Strings"
+				rowCapture={profileStringcardDefault}
+				rows={PROFILE_PAGE_LIMIT}
+			/>
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}

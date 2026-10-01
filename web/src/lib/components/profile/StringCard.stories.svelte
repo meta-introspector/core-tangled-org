@@ -28,5 +28,6 @@
 	});
 </script>
 
-<Story name="Default" />
+<!-- the strings tab skeleton is captured from this, so it gets a grid cell's width -->
+<Story name="Default" parameters={{ bones: { class: "w-full md:w-[calc(50%-7px)] lg:w-122" } }} />
 <Story name="Plain" args={{ border: false, background: false }} />
