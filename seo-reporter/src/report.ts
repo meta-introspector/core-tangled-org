@@ -1,26 +1,14 @@
+import { fetchSearchMetrics, type GscReportData } from "./gsc";
+
+export type { GscMetric, GscReportData } from "./gsc";
+
 export interface Env {
 	BASE_URL?: string;
 	DISCORD_WEBHOOK_URL?: string;
+	// the service account key json, as google hands it out
 	GSC_SERVICE_ACCOUNT?: string;
-}
-
-export interface GscMetric {
-	query: string;
-	clicks: number;
-	impressions: number;
-	position: number;
-}
-
-export interface GscReportData {
-	clicks: number;
-	clicksDeltaPercent: number;
-	impressions: number;
-	impressionsDeltaPercent: number;
-	ctrPercent: number;
-	averagePosition: number;
-	positionDelta: number;
-	topQueries: GscMetric[];
-	isMock?: boolean;
+	// the search console property, e.g. sc-domain:tangled.org. defaults to BASE_URL as a url prefix property
+	GSC_SITE_URL?: string;
 }
 
 export interface EndpointProbe {
@@ -104,7 +92,8 @@ export async function probeEndpoints(
 
 export function buildDiscordEmbed(
 	probes: EndpointProbe[],
-	search: GscReportData | null
+	search: GscReportData | null,
+	searchNote = "search console isn't set up"
 ): DiscordWebhookPayload {
 	const allProbesOk = probes.every((p) => p.ok);
 	const color = allProbesOk ? 0x10b981 : 0xef4444;
@@ -136,7 +125,7 @@ export function buildDiscordEmbed(
 	} else {
 		fields.push({
 			name: "search performance",
-			value: "gsc cutover pending"
+			value: searchNote
 		});
 	}
 
@@ -163,16 +152,27 @@ export function buildDiscordEmbed(
 
 export async function sendWeeklySeoReport(
 	env: Env,
-	options?: { dryRun?: boolean; mockGsc?: boolean; fetchImpl?: typeof fetch }
+	options?: { dryRun?: boolean; mockGsc?: boolean; fetchImpl?: typeof fetch; now?: Date }
 ): Promise<{ ok: boolean; payload: DiscordWebhookPayload; status?: number; error?: string }> {
 	const fetchImpl = options?.fetchImpl || fetch;
 	const baseUrl = env.BASE_URL || "https://tangled.org";
 
 	const probes = await probeEndpoints(baseUrl, fetchImpl);
-	const search = options?.mockGsc || !env.GSC_SERVICE_ACCOUNT ? getMockSearchMetrics() : null;
-	const payload = buildDiscordEmbed(probes, search);
+	let search: GscReportData | null = null;
+	let searchNote: string | undefined;
+	if (options?.mockGsc) {
+		search = getMockSearchMetrics();
+	} else if (env.GSC_SERVICE_ACCOUNT) {
+		const siteUrl = env.GSC_SITE_URL || `${baseUrl.replace(/\/+$/, "")}/`;
+		try {
+			search = await fetchSearchMetrics(env.GSC_SERVICE_ACCOUNT, siteUrl, fetchImpl, options?.now);
+		} catch (err: any) {
+			searchNote = `search console failed: ${err?.message || "unknown error"}`;
+		}
+	}
+	const payload = buildDiscordEmbed(probes, search, searchNote);
 
-	if (options?.dryRun || !env.DISCORD_WEBHOOK_URL) {
+	if (options?.dryRun || !env.DISCORD_WEBHOOK_URL || env.DISCORD_WEBHOOK_URL === "disabled") {
 		return { ok: true, payload };
 	}
 
