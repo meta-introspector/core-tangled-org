@@ -20,11 +20,11 @@
 					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: [
-					"border border-border-success bg-background-success-emphasis text-foreground-on-emphasis",
-					"hover:bg-background-success-emphasis-hover aria-expanded:bg-background-success-emphasis-hover",
-					"focus-visible:outline-background-success-emphasis",
-					"disabled:border-transparent disabled:bg-background-success-subtle disabled:text-foreground-success-disabled",
-					"aria-disabled:border-transparent aria-disabled:bg-background-success-subtle aria-disabled:text-foreground-success-disabled"
+					"border border-background-info-emphasis-hover bg-background-info-emphasis text-foreground-on-emphasis",
+					"hover:bg-background-info-emphasis-hover aria-expanded:bg-background-info-emphasis-hover",
+					"focus-visible:outline-background-info-emphasis",
+					"disabled:border-transparent disabled:bg-background-info-subtle-hover disabled:text-foreground-link-info",
+					"aria-disabled:border-transparent aria-disabled:bg-background-info-subtle-hover aria-disabled:text-foreground-link-info"
 				],
 				ghost: [
 					"border border-transparent bg-transparent",

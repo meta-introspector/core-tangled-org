@@ -37,6 +37,35 @@ html {
 	--font-weight-medium: 510;
 	--font-weight-semibold: 590;
 
+	--ease-spring: linear(
+		0,
+		0.009,
+		0.035 2.1%,
+		0.141,
+		0.281 6.7%,
+		0.723 12.9%,
+		0.938 16.7%,
+		1.017,
+		1.077,
+		1.121,
+		1.149 24.3%,
+		1.159,
+		1.163,
+		1.161,
+		1.154 29.9%,
+		1.129 32.8%,
+		1.051 39.6%,
+		1.017 43.1%,
+		0.991,
+		0.977 51%,
+		0.974 53.8%,
+		0.975 57.1%,
+		0.997 69.8%,
+		1.003 76.9%,
+		1.004 83.8%,
+		1
+	);
+
 	--spacing-none: 0px;
 	--spacing-3xs: 0.125rem;
 	--spacing-2xs: 0.25rem;
@@ -59,95 +88,102 @@ html {
 	--container-hero: 80rem;
 
 	--color-background-default: #ffffff;
-	--color-background-subtle: #f9fafb;
-	--color-background-inset: #f3f4f6;
-	--color-background-muted: #e5e7eb;
-	--color-background-strong: #d1d5db;
-	--color-background-canvas: #f3f4f6;
-	--color-background-highlight: #fef08a;
+	--color-background-subtle: #fafafa;
+	--color-background-inset: #f2f2f2;
+	--color-background-muted: #e5e5e5;
+	--color-background-strong: #d4d4d4;
+	--color-background-canvas: #f5f5f5;
+	--color-background-highlight: #e0e7ff;
 	--color-background-success-subtle: #dcfce7;
 	--color-background-success-subtle-hover: #bbf7d0;
 	--color-background-success-emphasis: #16a34a;
 	--color-background-success-emphasis-hover: #15803d;
-	--color-background-danger-subtle: #ffe2e2;
-	--color-background-danger-subtle-hover: #fecaca;
-	--color-background-danger-emphasis: #fca5a5;
-	--color-background-danger-emphasis-hover: #f87171;
+	--color-background-danger-subtle: #ffe4e6;
+	--color-background-danger-subtle-hover: #fecdd3;
+	--color-background-danger-emphasis: #fda4af;
+	--color-background-danger-emphasis-hover: #fb7185;
 	--color-background-warning-subtle: #fffbeb;
 	--color-background-warning-subtle-hover: #fef3c7;
 	--color-background-warning-emphasis: #f59e0b;
 	--color-background-info-subtle: #eef2ff;
 	--color-background-info-subtle-hover: #e0e7ff;
-	--color-background-info-emphasis: #4f46e5;
-	--color-background-emphasis: #111827;
+	--color-background-info-emphasis: #5750f1;
+	--color-background-info-emphasis-hover: #4a41e0;
+	--color-background-emphasis: #0a0a0a;
 
 	/* --- background / navigation ---
 	   The settings sidebar aliases *invert* between modes, so these cannot be
 	   spelled as an existing pair: light recesses the frame (subtle) and raises
 	   the active item (default), dark does the exact opposite. */
-	--color-background-navigation-frame: #f9fafb;
+	--color-background-navigation-frame: #f5f5f5;
 	--color-background-navigation-item: #ffffff;
 
-	--color-foreground-default: #111827;
-	--color-foreground-muted: #4b5563;
-	--color-foreground-subtle: #6b7280;
-	--color-foreground-placeholder: #9ca3af;
-	--color-foreground-disabled: #d1d5db;
+	--color-foreground-default: #0a0a0a;
+	--color-foreground-muted: #525252;
+	--color-foreground-subtle: #737373;
+	--color-foreground-placeholder: #a3a3a3;
+	--color-foreground-disabled: #d4d4d4;
 	--color-foreground-on-emphasis: #ffffff;
-	--color-foreground-inverted: #f3f4f6;
-	--color-foreground-highlight: #854d0e;
+	--color-foreground-inverted: #f5f5f5;
+	--color-foreground-highlight: #3730a3;
 	--color-foreground-success: #16a34a;
 	--color-foreground-success-strong: #166534;
 	--color-foreground-success-disabled: #16a34a80;
-	--color-foreground-danger: #dc2626;
-	--color-foreground-danger-strong: #991b1b;
-	--color-foreground-danger-subtle: #f87171;
-	--color-foreground-danger-disabled: #fca5a5;
+	--color-foreground-danger: #e11d48;
+	--color-foreground-danger-strong: #9f1239;
+	--color-foreground-danger-subtle: #fb7185;
+	--color-foreground-danger-disabled: #fda4af;
 	--color-foreground-warning: #d97706;
 	--color-foreground-warning-strong: #92400e;
 	--color-foreground-warning-disabled: #fcd34d;
 	--color-foreground-info: #4338ca;
 	--color-foreground-info-strong: #3730a3;
-	--color-foreground-link-default: #111827;
-	--color-foreground-link-hover: #374151;
-	--color-foreground-link-disabled: #9ca3af;
-	--color-foreground-link-danger: #dc2626;
-	--color-foreground-link-danger-hover: #ef4444;
+	--color-foreground-link-default: #0a0a0a;
+	--color-foreground-link-hover: #5750f1;
+	--color-foreground-link-disabled: #a3a3a3;
+	--color-foreground-link-danger: #e11d48;
+	--color-foreground-link-danger-hover: #f43f5e;
 	--color-foreground-link-success: #16a34a;
 	--color-foreground-link-success-hover: #22c55e;
 	--color-foreground-link-warning: #d97706;
 	--color-foreground-link-warning-hover: #f59e0b;
-	--color-foreground-link-info: #4f46e5;
-	--color-foreground-link-info-hover: #6366f1;
+	--color-foreground-link-info: #5750f1;
+	--color-foreground-link-info-hover: #6d67f5;
 
-	--color-border-default: #e5e7eb;
-	--color-border-subtle: #f3f4f6;
-	--color-border-strong: #d1d5db;
-	--color-border-disabled: #e5e7eb;
-	--color-border-focus: #9ca3af;
+	--color-border-default: #e5e5e5;
+	--color-border-subtle: #f0f0f0;
+	--color-border-strong: #d4d4d4;
+	--color-border-disabled: #e5e5e5;
+	--color-border-focus: #8b85f7;
 	--color-border-focus-success: #22c55e;
-	--color-border-focus-danger: #ef4444;
+	--color-border-focus-danger: #f43f5e;
 	--color-border-success: #15803d;
-	--color-border-danger: #fca5a5;
-	--color-border-danger-subtle: #fecaca;
-	--color-border-navigation-item-active: #e5e7eb;
+	--color-border-danger: #fda4af;
+	--color-border-danger-subtle: #fecdd3;
+	--color-border-navigation-item-active: #e5e5e5;
 
-	--color-shadow-inner-strong: #d1d5db;
-	--color-shadow-inner-strong-hover: #d1d5db;
-	--color-shadow-inner-subtle: #e5e7eb;
-	--color-shadow-ambient-strong: var(--color-alpha-dark-10);
-	--color-shadow-ambient-subtle: var(--color-alpha-dark-5);
+	--color-drawing-accent: #6d67f5;
+	--color-drawing-accent-recess: color-mix(in srgb, var(--color-drawing-accent), black 14%);
+	--color-drawing-accent-edge: color-mix(in srgb, var(--color-drawing-accent), black 38%);
 
-	--color-inverse-background: #1f2937;
-	--color-inverse-foreground: #f3f4f6;
-	--color-inverse-border: #374151;
-	--color-inverse-shadow-inner: #111827;
+	--color-shadow-inner-strong: #d4d4d4;
+	--color-shadow-inner-strong-hover: #d4d4d4;
+	--color-shadow-inner-subtle: #e5e5e5;
+	--color-shadow-ambient-strong: rgb(0 0 0 / 0.08);
+	--color-shadow-ambient-subtle: rgb(0 0 0 / 0.04);
 
-	--shadow-small: 0 2px 4px var(--color-shadow-ambient-strong);
+	--color-inverse-background: #262626;
+	--color-inverse-foreground: #f5f5f5;
+	--color-inverse-border: #404040;
+	--color-inverse-shadow-inner: #171717;
+
+	--shadow-small: 0 1px 2px var(--color-shadow-ambient-strong);
 	--shadow-regular:
-		0 4px 12px var(--color-shadow-ambient-subtle), 0 2px 4px var(--color-shadow-ambient-subtle);
+		0 10px 28px -8px var(--color-shadow-ambient-strong),
+		0 2px 6px var(--color-shadow-ambient-subtle);
 	--shadow-large:
-		0 6px 16px var(--color-shadow-ambient-subtle), 0 4px 6px var(--color-shadow-ambient-subtle);
+		0 24px 48px -12px var(--color-shadow-ambient-strong),
+		0 6px 14px var(--color-shadow-ambient-subtle);
 
 	--color-alpha-light-5: color-mix(in srgb, var(--color-background-default) 5%, transparent);
 	--color-alpha-light-10: color-mix(in srgb, var(--color-background-default) 10%, transparent);
@@ -696,85 +732,86 @@ html {
 
 	:root {
 		@variant dark {
-			--color-background-default: #1f2937;
-			--color-background-subtle: #374151;
-			--color-background-inset: #3d4756;
-			--color-background-muted: #4b5563;
-			--color-background-strong: #6b7280;
-			--color-background-canvas: #111827;
-			--color-background-highlight: #713f12;
+			--color-background-default: #141414;
+			--color-background-subtle: #1a1a1a;
+			--color-background-inset: #1f1f1f;
+			--color-background-muted: #2a2a2a;
+			--color-background-strong: #474747;
+			--color-background-canvas: #0a0a0a;
+			--color-background-highlight: #2c2675;
 			--color-background-success-subtle: #14532d;
 			--color-background-success-subtle-hover: #166534;
 			--color-background-success-emphasis: #15803d;
 			--color-background-success-emphasis-hover: #166534;
-			--color-background-danger-subtle: #7f1d1d;
-			--color-background-danger-subtle-hover: #991b1b;
-			--color-background-danger-emphasis: #b91c1c;
-			--color-background-danger-emphasis-hover: #991b1b;
-			--color-background-warning-subtle: #78350f;
-			--color-background-warning-subtle-hover: #92400e;
+			--color-background-danger-subtle: #4c0519;
+			--color-background-danger-subtle-hover: #881337;
+			--color-background-danger-emphasis: #be123c;
+			--color-background-danger-emphasis-hover: #9f1239;
+			--color-background-warning-subtle: #451a03;
+			--color-background-warning-subtle-hover: #78350f;
 			--color-background-warning-emphasis: #d97706;
-			--color-background-info-subtle: #1e1b4b;
-			--color-background-info-subtle-hover: #312e81;
-			--color-background-info-emphasis: #4f46e5;
-			--color-background-emphasis: #f3f4f6;
+			--color-background-info-subtle: #1c1a45;
+			--color-background-info-subtle-hover: #27235f;
+			--color-background-info-emphasis: #6d67f5;
+			--color-background-info-emphasis-hover: #837ef8;
+			--color-background-emphasis: #f5f5f5;
 
 			/* --- background / navigation (Dark) --- inverted vs light, see above */
-			--color-background-navigation-frame: #1f2937;
-			--color-background-navigation-item: #374151;
+			--color-background-navigation-frame: #141414;
+			--color-background-navigation-item: #1f1f1f;
 
-			--color-foreground-default: #f3f4f6;
-			--color-foreground-muted: #9ca3af;
-			--color-foreground-subtle: #6b7280;
-			--color-foreground-placeholder: #9ca3af;
-			--color-foreground-disabled: #6b7280;
+			--color-foreground-default: #ededed;
+			--color-foreground-muted: #a3a3a3;
+			--color-foreground-subtle: #737373;
+			--color-foreground-placeholder: #737373;
+			--color-foreground-disabled: #474747;
 			--color-foreground-on-emphasis: #ffffff;
-			--color-foreground-inverted: #111827;
-			--color-foreground-highlight: #fef08a;
+			--color-foreground-inverted: #0a0a0a;
+			--color-foreground-highlight: #c7cffe;
 			--color-foreground-success: #4ade80;
 			--color-foreground-success-strong: #bbf7d0;
 			--color-foreground-success-disabled: #15803d;
-			--color-foreground-danger: #f87171;
-			--color-foreground-danger-strong: #dc2626;
-			--color-foreground-danger-disabled: #fca5a5;
+			--color-foreground-danger: #fb7185;
+			--color-foreground-danger-strong: #fecdd3;
+			--color-foreground-danger-disabled: #9f1239;
 			--color-foreground-warning: #fbbf24;
 			--color-foreground-warning-strong: #fde68a;
-			--color-foreground-warning-disabled: #fbbf24;
-			--color-foreground-info: #818cf8;
-			--color-foreground-info-strong: #c7d2fe;
-			--color-foreground-link-default: #f3f4f6;
-			--color-foreground-link-hover: #d1d5db;
-			--color-foreground-link-disabled: #6b7280;
-			--color-foreground-link-danger: #ef4444;
-			--color-foreground-link-danger-hover: #f87171;
+			--color-foreground-warning-disabled: #b45309;
+			--color-foreground-info: #a5acfb;
+			--color-foreground-info-strong: #c7cffe;
+			--color-foreground-link-default: #ededed;
+			--color-foreground-link-hover: #a5acfb;
+			--color-foreground-link-disabled: #737373;
+			--color-foreground-link-danger: #fb7185;
+			--color-foreground-link-danger-hover: #fda4af;
 			--color-foreground-link-success: #22c55e;
 			--color-foreground-link-success-hover: #4ade80;
 			--color-foreground-link-warning: #f59e0b;
 			--color-foreground-link-warning-hover: #fbbf24;
-			--color-foreground-link-info: #6366f1;
-			--color-foreground-link-info-hover: #818cf8;
+			--color-foreground-link-info: #8b85f7;
+			--color-foreground-link-info-hover: #a5acfb;
 
-			--color-border-default: #374151;
-			--color-border-subtle: #2d3643;
-			--color-border-strong: #6b7280;
-			--color-border-disabled: #4b5563;
-			--color-border-focus: #d1d5db;
+			--color-border-default: #262626;
+			--color-border-subtle: #1c1c1c;
+			--color-border-strong: #404040;
+			--color-border-disabled: #2a2a2a;
+			--color-border-focus: #8b85f7;
 			--color-border-focus-success: #22c55e;
-			--color-border-focus-danger: #ef4444;
+			--color-border-focus-danger: #f43f5e;
 			--color-border-success: #15803d;
-			--color-border-danger: #991b1b;
-			--color-border-navigation-item-active: #4b5563;
+			--color-border-danger: #9f1239;
+			--color-border-navigation-item-active: #2a2a2a;
 
-			--color-shadow-inner-strong: #030712;
-			--color-shadow-inner-strong-hover: #1f2937;
-			--color-shadow-inner-subtle: #111827;
-			--color-shadow-ambient-strong: transparent;
-			--color-shadow-ambient-subtle: transparent;
+			--color-shadow-inner-strong: #000000;
+			--color-shadow-inner-strong-hover: #141414;
+			--color-shadow-inner-subtle: #0a0a0a;
+			--color-shadow-ambient-strong: rgb(0 0 0 / 0.35);
+			--color-shadow-ambient-subtle: rgb(0 0 0 / 0.2);
 
 			--color-inverse-background: #ffffff;
-			--color-inverse-foreground: #111827;
-			--color-inverse-border: #e5e7eb;
-			--color-inverse-shadow-inner: #e5e7eb;
+			--color-inverse-foreground: #171717;
+			--color-inverse-border: #e5e5e5;
+			--color-inverse-shadow-inner: #e5e5e5;
 
 			/* --- terminal (Dark) --- catppuccin macchiato */
 			--color-ansi-black: #a5adcb;
@@ -815,6 +852,11 @@ html {
 
 	a {
 		@apply text-foreground-default no-underline;
+	}
+
+	::selection {
+		background-color: var(--color-background-info-subtle-hover);
+		color: var(--color-foreground-default);
 	}
 }
 
