@@ -58,7 +58,8 @@
 		onScrollExtent
 	}: Props = $props();
 
-	const HEADER_HEIGHT = 43;
+	const HEADER_HEIGHT = 38;
+	const DIFF_BOTTOM_BORDER = 1;
 	const LOOKAHEAD_ITEMS = 8;
 
 	let root: HTMLElement | undefined = $state();
@@ -110,7 +111,11 @@
 		disableFileHeader: false,
 		// Presence of renderCustomHeader activates custom-header slot in Pierre's renderer.
 		renderCustomHeader: () => undefined,
-		itemMetrics: { ...PIERRE_ITEM_METRICS, diffHeaderHeight: HEADER_HEIGHT },
+		itemMetrics: {
+			...PIERRE_ITEM_METRICS,
+			diffHeaderHeight: HEADER_HEIGHT,
+			paddingBottom: DIFF_BOTTOM_BORDER
+		},
 		stickyHeaders: true,
 		__devOnlyValidateItemHeights: PIERRE_VALIDATE_ITEM_HEIGHTS,
 		layout: { paddingTop: 0, paddingBottom: 8, gap: 8 }

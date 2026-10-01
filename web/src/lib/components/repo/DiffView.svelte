@@ -245,13 +245,17 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-xs">
-						<Toggle
-							bind:checked={wrap}
+						<Button
+							icon={allOpen ? FoldVertical : UnfoldVertical}
+							title={allOpen ? "Collapse lines" : "Expand lines"}
+							onclick={() => setAllOpen(!allOpen)}
+							variant="ghost"
 							size="small"
-							class="px-xs text-foreground-muted"
 						>
-							Wrap
-						</Toggle>
+							<span class="hidden @min-[42rem]/toolbar:inline"
+								>{allOpen ? "Collapse" : "Expand"}</span
+							>
+						</Button>
 						{#if downloadUrls}
 							<Dropdown
 								variant="button"
@@ -282,17 +286,13 @@
 								>
 							</Dropdown>
 						{/if}
-						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
-							title={allOpen ? "Collapse lines" : "Expand lines"}
-							onclick={() => setAllOpen(!allOpen)}
-							variant="ghost"
+						<Toggle
+							bind:checked={wrap}
 							size="small"
+							class="px-xs text-foreground-muted"
 						>
-							<span class="hidden @min-[42rem]/toolbar:inline"
-								>{allOpen ? "Collapse" : "Expand"}</span
-							>
-						</Button>
+							Wrap
+						</Toggle>
 						<ButtonGroup>
 							{#each ["unified", "split"] as const as style (style)}
 								<Button

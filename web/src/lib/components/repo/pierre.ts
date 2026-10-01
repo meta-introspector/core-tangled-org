@@ -115,7 +115,7 @@ if (browser) void getSharedHighlighter({ themes: [SYNTAX_THEME_NAME], langs: [] 
 export const PIERRE_VALIDATE_ITEM_HEIGHTS =
 	import.meta.env.DEV && browser && new URLSearchParams(location.search).has("diffmetrics");
 
-export const PIERRE_LINE_HEIGHT = 21;
+export const PIERRE_LINE_HEIGHT = 20;
 export const PIERRE_HUNK_LINE_COUNT = 50;
 
 export const PIERRE_ITEM_METRICS: Partial<VirtualFileMetrics> = {
