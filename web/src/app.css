@@ -260,6 +260,9 @@ html {
 	--animate-spin-step: spin-step 2.5s infinite;
 	--animate-stack-pop: stack-pop 620ms var(--ease-spring) both;
 	--animate-stack-shift: stack-shift 520ms var(--ease-spring) both;
+	--animate-marquee-up: marquee-up 40s linear infinite;
+	--animate-marquee-down: marquee-down 40s linear infinite;
+	--animate-marquee-left: marquee-left 40s linear infinite;
 
 	@keyframes stack-pop {
 		from {
@@ -278,6 +281,33 @@ html {
 		}
 		to {
 			transform: none;
+		}
+	}
+
+	@keyframes marquee-up {
+		from {
+			transform: translateY(0);
+		}
+		to {
+			transform: translateY(-50%);
+		}
+	}
+
+	@keyframes marquee-left {
+		from {
+			transform: translateX(0);
+		}
+		to {
+			transform: translateX(-50%);
+		}
+	}
+
+	@keyframes marquee-down {
+		from {
+			transform: translateY(-50%);
+		}
+		to {
+			transform: translateY(0);
 		}
 	}
 
