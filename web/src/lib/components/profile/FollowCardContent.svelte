@@ -29,7 +29,7 @@
 	};
 </script>
 
-<div class="flex flex-col gap-md md:flex-row md:items-start md:justify-between">
+<div class="flex flex-col gap-md @compact:flex-row @compact:items-start @compact:justify-between">
 	<div class="flex min-w-0 flex-1 items-center gap-md">
 		<div class="flex size-24 shrink-0 items-center justify-center">
 			<Avatar did={person.did} handle={person.handle} size="full" />
@@ -50,7 +50,7 @@
 				{/if}
 			</div>
 			{#if person.description}
-				<p class="pb-xs wrap-break-word md:pb-xs">
+				<p class="pb-xs wrap-break-word">
 					{person.description}
 				</p>
 			{/if}
@@ -76,7 +76,7 @@
 	</div>
 
 	{#if !person.isSelf && followButton}
-		<div class="w-full md:w-auto md:max-w-32">
+		<div class="w-full @compact:w-auto @compact:max-w-32">
 			<FollowButton
 				profileDid={person.did}
 				initialRkey={person.viewerFollowRkey}

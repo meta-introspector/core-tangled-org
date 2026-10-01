@@ -18,6 +18,7 @@
 	} = $props();
 </script>
 
-<Card {border} {background} padding={border || background ? "regular" : "none"}>
+<!-- the content picks its layout from the card's width so it still fits when the card is half the page -->
+<Card {border} {background} padding={border || background ? "regular" : "none"} class="@container">
 	<FollowCardContent {person} {followButton} {onFollow} />
 </Card>
