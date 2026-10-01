@@ -55,7 +55,11 @@
 <Story name="No owner" args={{ showOwner: false }} />
 <Story name="Plain (timeline)" args={{ border: false, background: false }} />
 
-<Story name="With star button" parameters={{ auth: true }}>
+<!-- the repos and starred tab skeletons are captured from this, so it gets a grid cell's width -->
+<Story
+	name="With star button"
+	parameters={{ auth: true, bones: { class: "w-full md:w-[calc(50%-7px)] lg:w-122" } }}
+>
 	{#snippet template(args)}
 		<RepoCard {...args} starButton />
 	{/snippet}
@@ -71,4 +75,20 @@
 <Story
 	name="Large counts"
 	args={{ repo: { ...repo, stars: 128_400, forks: 9_870, issues: 1_020, pulls: 2_500_000 } }}
+/>
+
+<!-- a fresh repo has nothing to count, so the card is just its name -->
+<Story
+	name="Fresh repo"
+	args={{
+		repo: {
+			...repo,
+			description: undefined,
+			language: undefined,
+			stars: 0,
+			forks: 0,
+			issues: 0,
+			pulls: 0
+		}
+	}}
 />

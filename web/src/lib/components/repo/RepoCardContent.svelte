@@ -34,11 +34,11 @@
 			{ value: repo.forks, Icon: GitFork },
 			{ value: repo.issues, Icon: CircleDot },
 			{ value: repo.pulls, Icon: GitPullRequest }
-		].filter((s) => s.value !== undefined)
+		].filter((s) => s.value !== undefined && s.value > 0)
 	);
 </script>
 
-<div class="flex min-h-24 flex-col gap-2xs">
+<div class="flex h-full flex-col gap-2xs">
 	<div class="flex items-start justify-between font-medium text-foreground-default">
 		<div class="mt-2xs mr-xs flex min-w-0 flex-1 items-center">
 			<BookMarked
@@ -72,12 +72,12 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted pr-24 text-pretty">
+		<p class="line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted">
 			{repo.description}
 		</p>
 	{/if}
 
-	{#if repo.language !== undefined || stats.length > 0}
+	{#if repo.language || stats.length > 0}
 		<div
 			class="mt-auto flex flex-wrap items-center gap-md pt-xs typography-monospace-small text-foreground-muted"
 		>

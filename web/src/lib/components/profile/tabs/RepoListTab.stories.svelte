@@ -123,7 +123,12 @@
 	{/snippet}
 </Story>
 
-<Story name="Skeleton fixture" args={{ initial: manyRepos, total: 30 }} parameters={{ auth: true }}>
+<!-- the profile card is never wider than the page, so the capture stops there too -->
+<Story
+	name="Skeleton fixture"
+	args={{ initial: manyRepos, total: 30 }}
+	parameters={{ auth: true, bones: { class: "w-full max-w-[61.875rem]" } }}
+>
 	{#snippet template(args)}
 		<RepoListTab {...args} />
 	{/snippet}
