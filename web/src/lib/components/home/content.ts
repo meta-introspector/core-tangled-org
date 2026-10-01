@@ -1,9 +1,115 @@
 import GitMerge from "$icon/git-merge";
 import GitPullRequest from "$icon/git-pull-request";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
+import type { PullSubmission } from "$lib/api";
 import type { ChatCue, ChatScript } from "$lib/components/home/chat";
 import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
 import ShieldDirectVouch from "$lib/components/icons/ShieldDirectVouch.svelte";
+import type { CommitSummary } from "$lib/components/repo/types";
+
+interface StackChange {
+	changeId: string;
+	subjects: string[];
+	stats: [number, number][];
+}
+
+const stackChanges: StackChange[] = [
+	{
+		changeId: "kwqzrmls",
+		subjects: [
+			"knotmirror: add mirror table",
+			"knotmirror: add a mirror table",
+			"knotmirror: add a mirror table and migrations",
+			"knotmirror: add a mirror table and its migrations"
+		],
+		stats: [
+			[180, 2],
+			[196, 4],
+			[205, 4],
+			[212, 4]
+		]
+	},
+	{
+		changeId: "ptnovxyu",
+		subjects: [
+			"knotmirror: fetch upstream refs",
+			"knotmirror: fetch refs from upstream",
+			"knotmirror: fetch refs from upstream knot",
+			"knotmirror: fetch refs from the upstream knot"
+		],
+		stats: [
+			[74, 9],
+			[88, 14],
+			[91, 18],
+			[96, 18]
+		]
+	},
+	{
+		changeId: "yzmlqtsr",
+		subjects: [
+			"appview: show mirrored repos",
+			"appview: show mirrored repos on profiles",
+			"appview: surface mirrored repos on profiles",
+			"appview: surface mirrored repos on the profile page"
+		],
+		stats: [
+			[29, 3],
+			[35, 6],
+			[38, 7],
+			[41, 7]
+		]
+	},
+	{
+		changeId: "nrwxkupo",
+		subjects: [
+			"web: mirror badge",
+			"web: add a mirror badge",
+			"web: mirror badge and sync button",
+			"web: mirror badge and a sync-now button"
+		],
+		stats: [
+			[31, 2],
+			[44, 5],
+			[58, 10],
+			[63, 12]
+		]
+	}
+];
+
+const fakeSha = (seed: string) => {
+	let out = "";
+	let h = 2166136261;
+	for (let round = 0; out.length < 40; round++) {
+		for (const c of `${seed}:${round}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+		out += (h >>> 0).toString(16).padStart(8, "0");
+	}
+	return out.slice(0, 40);
+};
+
+export const stackRevisions: CommitSummary[][] = stackChanges[0]!.subjects.map((_, v) =>
+	stackChanges.map(({ changeId, subjects, stats }, i) => {
+		const hash = fakeSha(`${changeId}-v${v}`);
+		const [insertions, deletions] = stats[v]!;
+		return {
+			hash,
+			shortHash: hash.slice(0, 8),
+			subject: subjects[v]!,
+			authorName: "wren",
+			authorEmail: "wren@example.com",
+			authorHandle: "wren.tngl.sh",
+			body: "",
+			changeId,
+			stat: { insertions, deletions },
+			when: new Date(Date.UTC(2026, 8, 28, 1 + v * 3, i * 7)).toISOString()
+		};
+	})
+);
+
+export const stackVersions: PullSubmission[] = stackRevisions.map((commits, v) => ({
+	head: commits.at(-1)!.hash,
+	base: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+	createdAt: new Date(Date.UTC(2026, 8, 28, 2 + v * 3)).toISOString()
+}));
 
 export interface KnotPin {
 	lat: number;
