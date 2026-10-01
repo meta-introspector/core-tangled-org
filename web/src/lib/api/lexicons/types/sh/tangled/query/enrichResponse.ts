@@ -7,7 +7,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("sh.tangled.query.enrichResponse#linkDescriptor"),
   ),
   /**
-   * Collection whose records are linked, a colon, then an index-backed path (subject or .repo).
+   * Collection whose records are linked, a colon, then an index-backed path (subject or .repo), or . for the record the reference names, which hydrates into that collection's view.
    */
   source: /*#__PURE__*/ v.string(),
   /**
@@ -24,6 +24,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     | "sh.tangled.query.enrichResponse#count"
     | "sh.tangled.query.enrichResponse#distinctAuthors"
     | "sh.tangled.query.enrichResponse#viewer"
+    | "sh.tangled.repo.defs#repoViewBasic"
     | (string & {})
   >(),
 });
@@ -45,7 +46,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          */
         params: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
         /**
-         * DID whose own relation to each reference is looked up for viewer payloads. Required when any descriptor requests one.
+         * DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload.
          */
         viewer: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
         /**

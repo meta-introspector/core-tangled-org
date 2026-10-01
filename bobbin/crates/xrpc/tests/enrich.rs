@@ -12,8 +12,10 @@ use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Handle};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -27,6 +29,7 @@ const COUNT: &str = "sh.tangled.query.enrichResponse#count";
 const DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
 const VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
 const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
+const REPO_VIEW: &str = "sh.tangled.repo.defs#repoViewBasic";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()
@@ -428,6 +431,22 @@ async fn rejects_bad_requests() {
                 "targets": ["items["]
             }]
         }),
+        // views only come from the record itself, and only the view its collection has
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": REPO_VIEW }]
+        }),
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.repo:.", "type": COUNT }]
+        }),
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.feed.star:.", "type": REPO_VIEW }]
+        }),
     ];
     for case in handler_cases {
         let app = router(h.state.clone());
@@ -630,4 +649,96 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+/// repo_fixture plus what views also need, the resolver knowing the repo did
+/// and the issue counted as open
+async fn viewable_repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<DefaultStr>) {
+    repo_fixture(h, owner, repo_did).await;
+    h.state
+        .resolver
+        .observe(
+            owner.clone(),
+            Rkey::new_owned("reef").unwrap(),
+            Some(repo_did.clone()),
+            Some("reef".into()),
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
+        )
+        .await;
+    h.edges.refresh_issue_counts(
+        &h.state.issue_states,
+        &at("at://did:plc:a/sh.tangled.repo.issue/i0"),
+    );
+}
+
+#[tokio::test]
+async fn hydrates_repo_views_by_repo_did() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let repo_did = did("did:plc:limpet");
+    viewable_repo_fixture(&h, &owner, &repo_did).await;
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.repo.listRepos",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [{
+                "source": "sh.tangled.repo:.",
+                "type": REPO_VIEW,
+                "targets": ["items[].value.repoDid"]
+            }],
+            "viewer": "did:plc:b"
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let view = &body["data"][repo_did.as_str()]["sh.tangled.repo:."][REPO_VIEW];
+    assert_eq!(view["did"], json!(repo_did.as_str()), "{body}");
+    assert_eq!(view["slug"], json!("reef"));
+    assert_eq!(view["owner"]["did"], json!(owner.as_str()));
+    assert_eq!(view["starCount"], json!(3));
+    assert_eq!(view["openIssueCount"], json!(1));
+    assert_eq!(view["openPullCount"], json!(0));
+    assert_eq!(
+        view["viewer"]["star"],
+        json!("at://did:plc:b/sh.tangled.feed.star/s1")
+    );
+}
+
+#[tokio::test]
+async fn hydrates_repo_views_by_record_uri() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let repo_did = did("did:plc:limpet");
+    viewable_repo_fixture(&h, &owner, &repo_did).await;
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.repo.listRepos",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [{
+                "source": "sh.tangled.repo:.",
+                "type": REPO_VIEW,
+                "targets": ["items[].uri"]
+            }]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let uri = "at://did:plc:nel/sh.tangled.repo/reef";
+    assert_eq!(
+        body["data"][uri]["sh.tangled.repo:."][REPO_VIEW]["did"],
+        json!(repo_did.as_str()),
+        "{body}"
+    );
+    // the owner did rides along as the uri's authority but names no repo
+    assert!(body["data"][owner.as_str()].is_null(), "{body}");
 }

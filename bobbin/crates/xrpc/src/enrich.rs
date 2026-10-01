@@ -8,6 +8,8 @@ use axum::{
     response::Response,
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
+use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
+use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
@@ -19,15 +21,25 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
 use crate::recordpath::{RecordPath, walk_path};
-use crate::{AppState, SubjectShape, XrpcError, mirror_kind, subject_shape};
+use crate::view::{build_repo_view_basic, build_repo_view_basic_from_record};
+use crate::{
+    AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, fetch, mirror_kind, subject_shape,
+};
 
 pub const TYPE_COUNT: &str = "sh.tangled.query.enrichResponse#count";
 pub const TYPE_DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
 pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
 /// output of upstream blue.microcosm.identity.resolveMiniDoc
 pub const TYPE_MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
+pub const TYPE_REPO_VIEW_BASIC: &str = "sh.tangled.repo.defs#repoViewBasic";
 
-const KNOWN_TYPES: [&str; 4] = [TYPE_COUNT, TYPE_DISTINCT_AUTHORS, TYPE_VIEWER, TYPE_MINIDOC];
+const KNOWN_TYPES: [&str; 5] = [
+    TYPE_COUNT,
+    TYPE_DISTINCT_AUTHORS,
+    TYPE_VIEWER,
+    TYPE_MINIDOC,
+    TYPE_REPO_VIEW_BASIC,
+];
 
 /// a payload type nsid, with an optional #fragment for lexicon defs. the raw
 /// string is kept because it echoes into the data map as the payload key
@@ -86,11 +98,12 @@ impl Serialize for PayloadType {
 }
 
 /// the paths the edge index can back: a record's reference field, or its
-/// authoring repo
+/// authoring repo. `.` is the record the reference names, which only views read
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourcePath {
     Subject,
     Repo,
+    Itself,
 }
 
 /// a "collection:path" link source. raw echoes into the data map verbatim
@@ -114,6 +127,7 @@ impl LinkSource {
         let path = match path {
             "subject" => SourcePath::Subject,
             ".repo" => SourcePath::Repo,
+            "." => SourcePath::Itself,
             _ if path.starts_with('.') => {
                 return Err("envelope field not index-backed; try .repo".to_owned());
             }
@@ -227,6 +241,7 @@ pub async fn enrich(
     let mut data = Map::new();
     let mut refs_by_targets: HashMap<Option<&[String]>, Vec<SubjectRef>> = HashMap::new();
     let mut minidoc_targets: HashMap<Did<DefaultStr>, Vec<LinkSource>> = HashMap::new();
+    let mut view_targets: HashMap<SubjectRef, Vec<LinkSource>> = HashMap::new();
     for (descriptor, targets) in descriptors {
         let refs = refs_by_targets
             .entry(descriptor.targets.as_deref())
@@ -293,8 +308,38 @@ pub async fn enrich(
                         }
                     }
                 }
+                TYPE_REPO_VIEW_BASIC => {
+                    let sources = view_targets.entry(subject).or_default();
+                    if !sources.contains(&descriptor.source) {
+                        sources.push(descriptor.source.clone());
+                    }
+                }
                 _ => unreachable!("validated above!"),
             }
+        }
+    }
+
+    let viewer = input.viewer.as_ref();
+    let views: Vec<_> = stream::iter(view_targets.into_iter().map(|(subject, sources)| {
+        let state = &state;
+        async move {
+            let view = hydrate_repo_view(state, viewer, &subject).await?;
+            Some((subject, sources, view))
+        }
+    }))
+    .buffer_unordered(FETCH_CONCURRENCY)
+    .filter_map(std::future::ready)
+    .collect()
+    .await;
+    for (subject, sources, view) in views {
+        for source in sources {
+            put(
+                &mut data,
+                subject.as_str(),
+                source.as_str(),
+                TYPE_REPO_VIEW_BASIC,
+                view.clone(),
+            );
         }
     }
 
@@ -346,12 +391,58 @@ fn cached_minidocs(
         .collect()
 }
 
+/// a repo that can't be built is left out, so one broken record leaves a gap
+/// instead of failing the whole page
+async fn hydrate_repo_view(
+    state: &AppState,
+    viewer: Option<&Did<DefaultStr>>,
+    subject: &SubjectRef,
+) -> Option<Value> {
+    let view = match subject {
+        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, did).await.ok()?,
+        SubjectRef::Uri(uri) => {
+            let (_, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, uri)
+                .await
+                .ok()?;
+            let repo_did = repo.repo_did.clone()?;
+            build_repo_view_basic_from_record(state, viewer, uri, &repo, repo_did)
+                .await
+                .ok()?
+        }
+        SubjectRef::Global => return None,
+    };
+    serde_json::to_value(view).ok()
+}
+
+/// the only place enrich knows which collections have views
+fn view_type(collection: &str) -> Option<&'static str> {
+    match collection {
+        "sh.tangled.repo" => Some(TYPE_REPO_VIEW_BASIC),
+        _ => None,
+    }
+}
+
 fn descriptor_error(source: &LinkSource, msg: &str) -> XrpcError {
     XrpcError::InvalidParams(format!("enrich {}: {msg}", source.as_str()))
 }
 
 fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcError> {
     match source.path {
+        SourcePath::Itself => match view_type(source.collection.as_ref()) {
+            Some(view) if view == ty.as_str() => Ok(()),
+            Some(view) => Err(descriptor_error(
+                source,
+                &format!("the record itself only hydrates into {view}"),
+            )),
+            None => Err(descriptor_error(
+                source,
+                "collection has no view to hydrate",
+            )),
+        },
+        _ if ty.as_str() == TYPE_REPO_VIEW_BASIC => Err(descriptor_error(
+            source,
+            "views hydrate the record itself; try collection:.",
+        )),
         SourcePath::Subject => subject_shape(source.collection.as_ref())
             .map(|_| ())
             .ok_or_else(|| descriptor_error(source, "unknown collection")),
@@ -389,6 +480,15 @@ fn applicable_subject(
             Ok(shape_accepts(shape, reference).then(|| reference.clone()))
         }
         SourcePath::Repo => Ok(repo_did(reference).map(SubjectRef::Did)),
+        // repos are mostly referenced by their repo did, not their record uri
+        SourcePath::Itself => Ok(match reference {
+            SubjectRef::Did(_) => Some(reference.clone()),
+            SubjectRef::Uri(uri) => uri
+                .collection()
+                .is_some_and(|c| c.as_ref() == descriptor.source.collection.as_ref())
+                .then(|| reference.clone()),
+            SubjectRef::Global => None,
+        }),
     }
 }
 
@@ -400,6 +500,7 @@ fn edge_kind(source: &LinkSource) -> Result<Nsid<DefaultStr>, XrpcError> {
             .ok_or_else(|| descriptor_error(source, "unknown collection"))?,
         SourcePath::Repo => mirror_kind(source.collection.as_ref())
             .ok_or_else(|| descriptor_error(source, "collection has no author index"))?,
+        SourcePath::Itself => return Err(descriptor_error(source, "not index-backed")),
     };
     Ok(nsid_static(kind))
 }
@@ -603,6 +704,8 @@ mod tests {
         assert!(LinkSource::parse("sh.tangled.feed.star").is_err());
         assert!(LinkSource::parse("sh.tangled.feed.star:.rkey").is_err());
         assert!(LinkSource::parse("not an nsid:subject").is_err());
+        let source = LinkSource::parse("sh.tangled.repo:.").unwrap();
+        assert_eq!(source.path, SourcePath::Itself);
 
         let ty = PayloadType::parse(TYPE_MINIDOC).unwrap();
         assert_eq!(ty.nsid.as_ref(), "blue.microcosm.identity.resolveMiniDoc");

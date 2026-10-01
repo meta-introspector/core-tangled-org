@@ -31,7 +31,7 @@
             "viewer": {
               "type": "string",
               "format": "did",
-              "description": "DID whose own relation to each reference is looked up for viewer payloads. Required when any descriptor requests one."
+              "description": "DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload."
             }
           }
         }
@@ -75,7 +75,7 @@
       "properties": {
         "source": {
           "type": "string",
-          "description": "Collection whose records are linked, a colon, then an index-backed path (subject or .repo)."
+          "description": "Collection whose records are linked, a colon, then an index-backed path (subject or .repo), or . for the record the reference names, which hydrates into that collection's view."
         },
         "type": {
           "type": "string",
@@ -83,7 +83,8 @@
             "sh.tangled.query.enrichResponse#count",
             "sh.tangled.query.enrichResponse#distinctAuthors",
             "sh.tangled.query.enrichResponse#viewer",
-            "blue.microcosm.identity.resolveMiniDoc"
+            "blue.microcosm.identity.resolveMiniDoc",
+            "sh.tangled.repo.defs#repoViewBasic"
           ],
           "description": "NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type]."
         },
