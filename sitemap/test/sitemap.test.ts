@@ -1,3 +1,4 @@
+import type { JetstreamEvent } from '@atcute/jetstream';
 import { describe, expect, it } from 'vitest';
 import { extractUrlAction } from '../src/hydrant';
 import {
@@ -5,7 +6,8 @@ import {
   getStaticUrls,
   parseUrlsetXml,
 } from '../src/sitemap';
-import type { HydrantEvent, ShardInfo, UrlEntry } from '../src/types';
+import type { ShardInfo, UrlEntry } from '../src/types';
+import { commit, identity } from './events';
 import {
   buildSitemapIndexXml,
   buildUrlsetXml,
@@ -82,43 +84,28 @@ describe('Hydrant Event Processing', () => {
   const now = new Date('2026-09-08T12:00:00Z');
 
   it('builds repo urls from the owner did and the record name', () => {
-    const event: HydrantEvent = {
-      id: 101,
-      type: 'record',
-      record: {
-        did: 'did:plc:alice123',
-        collection: 'sh.tangled.repo',
-        rkey: 'cool-tool',
-        action: 'create',
-        record: {
-          name: 'cool-tool',
-          createdAt: '2026-07-15T00:00:00Z',
-        },
-      },
-    };
+    const event = commit(101, 'did:plc:alice123', 'sh.tangled.repo', '3mhgx3cxdfq22', 'create', {
+      name: 'cool-tool',
+      createdAt: '2026-07-15T00:00:00Z',
+    });
 
     const action = extractUrlAction(event, baseUrl, now);
-    expect(action).not.toBeNull();
     expect(action?.type).toBe('upsert');
+    expect(action?.uri).toBe('at://did:plc:alice123/sh.tangled.repo/3mhgx3cxdfq22');
     expect(action?.url).toBe('https://tangled.org/did:plc:alice123/cool-tool');
     expect(action?.type === 'upsert' && action.entry.lastmod).toBe('2026-07-15');
     expect(action?.type === 'upsert' && action.entry.priority).toBe(0.8);
   });
 
+  it('falls back to the rkey for repos named by it', () => {
+    const event = commit(101, 'did:plc:alice123', 'sh.tangled.repo', 'cool-tool');
+    expect(extractUrlAction(event, baseUrl, now)?.url).toBe('https://tangled.org/did:plc:alice123/cool-tool');
+  });
+
   it('extracts profile creation event', () => {
-    const event: HydrantEvent = {
-      id: 102,
-      type: 'record',
-      record: {
-        did: 'did:plc:bob456',
-        collection: 'sh.tangled.actor.profile',
-        rkey: 'self',
-        action: 'create',
-        record: {
-          createdAt: '2026-06-01T00:00:00Z',
-        },
-      },
-    };
+    const event = commit(102, 'did:plc:bob456', 'sh.tangled.actor.profile', 'self', 'create', {
+      createdAt: '2026-06-01T00:00:00Z',
+    });
 
     const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('upsert');
@@ -126,76 +113,35 @@ describe('Hydrant Event Processing', () => {
   });
 
   it('extracts string creation event', () => {
-    const event: HydrantEvent = {
-      id: 103,
-      type: 'record',
-      record: {
-        did: 'did:plc:alice123',
-        collection: 'sh.tangled.string',
-        rkey: 'tid-3xyz',
-        action: 'create',
-        record: {
-          createdAt: '2026-08-01T00:00:00Z',
-        },
-      },
-    };
+    const event = commit(103, 'did:plc:alice123', 'sh.tangled.string', 'tid-3xyz', 'create', {
+      createdAt: '2026-08-01T00:00:00Z',
+    });
 
     const action = extractUrlAction(event, baseUrl, now);
-    expect(action?.type).toBe('upsert');
     expect(action?.url).toBe('https://tangled.org/did:plc:alice123/strings/tid-3xyz');
     expect(action?.type === 'upsert' && action.entry.changefreq).toBe('weekly');
   });
 
   it('emits delete action with the record uri', () => {
-    const event: HydrantEvent = {
-      id: 104,
-      type: 'record',
-      record: {
-        did: 'did:plc:alice123',
-        collection: 'sh.tangled.repo',
-        rkey: 'deleted-repo',
-        action: 'delete',
-      },
-    };
+    const event = commit(104, 'did:plc:alice123', 'sh.tangled.repo', '3mhgx3cxdfq22', 'delete');
 
     const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('delete');
-    expect(action?.uri).toBe('at://did:plc:alice123/sh.tangled.repo/deleted-repo');
+    expect(action?.uri).toBe('at://did:plc:alice123/sh.tangled.repo/3mhgx3cxdfq22');
   });
 
-  it('ignores pull requests, comments, identity events and unknown collections', () => {
-    const pullEvent: HydrantEvent = {
-      id: 105,
-      type: 'record',
-      record: {
-        did: 'did:plc:alice123',
-        collection: 'sh.tangled.repo.pull',
-        rkey: 'pull-1',
-        action: 'create',
-      },
-    };
+  it('ignores pull requests, comments, identity and account events', () => {
+    const account = {
+      did: 'did:plc:alice123',
+      time_us: 107,
+      kind: 'account',
+      account: { did: 'did:plc:alice123', active: true, seq: 1, time: now.toISOString() },
+    } as JetstreamEvent;
 
-    expect(extractUrlAction(pullEvent, baseUrl, now)).toBeNull();
-
-    const commentEvent: HydrantEvent = {
-      id: 106,
-      type: 'record',
-      record: {
-        did: 'did:plc:alice123',
-        collection: 'sh.tangled.feed.comment',
-        rkey: 'comment-1',
-        action: 'create',
-      },
-    };
-
-    expect(extractUrlAction(commentEvent, baseUrl, now)).toBeNull();
-
-    const identityEvent: HydrantEvent = {
-      id: 107,
-      type: 'identity',
-      identity: { did: 'did:plc:alice123', handle: 'alice.tangled.org' },
-    };
-    expect(extractUrlAction(identityEvent, baseUrl, now)).toBeNull();
+    expect(extractUrlAction(commit(105, 'did:plc:alice123', 'sh.tangled.repo.pull', 'pull-1'), baseUrl, now)).toBeNull();
+    expect(extractUrlAction(commit(106, 'did:plc:alice123', 'sh.tangled.feed.comment', 'c-1'), baseUrl, now)).toBeNull();
+    expect(extractUrlAction(identity(100, 'did:plc:alice123', 'alice.tangled.org'), baseUrl, now)).toBeNull();
+    expect(extractUrlAction(account, baseUrl, now)).toBeNull();
   });
 });
 

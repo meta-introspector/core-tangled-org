@@ -1,4 +1,5 @@
-import type { HydrantEvent, HydrantRecordValue, UrlEntry } from './types';
+import type { JetstreamEvent } from '@atcute/jetstream';
+import type { RecordValue, UrlEntry } from './types';
 import { sanitizeLastmod } from './xml';
 
 // uri is the record's at-uri, deletes carry no record so it's what finds their url
@@ -7,7 +8,7 @@ export type ExtractedAction =
   | { type: 'upsert'; uri: string; url: string; entry: UrlEntry };
 
 interface CollectionSpec {
-  buildPath: (owner: string, rkey: string, record?: HydrantRecordValue) => string;
+  buildPath: (owner: string, rkey: string, record?: RecordValue) => string;
   changefreq: UrlEntry['changefreq'];
   priority: number;
 }
@@ -33,26 +34,27 @@ export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
 // owners are dids rather than handles, so a url never moves when someone
 // changes handle, and the web redirects it to the handle anyway
 export function extractUrlAction(
-  event: HydrantEvent,
+  event: JetstreamEvent,
   baseUrl: string,
   now = new Date(),
 ): ExtractedAction | null {
-  if (event.type !== 'record' || !event.record) {
+  if (event.kind !== 'commit') {
     return null;
   }
 
-  const { collection, rkey, action, did, record } = event.record;
+  const { collection, rkey, operation } = event.commit;
   const spec = COLLECTION_SPECS[collection];
   if (!spec) {
     return null;
   }
 
-  const uri = `at://${did}/${collection}/${rkey}`;
+  const record = event.commit.operation === 'delete' ? undefined : (event.commit.record as RecordValue);
+  const uri = `at://${event.did}/${collection}/${rkey}`;
   const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const path = spec.buildPath(did, rkey, record);
+  const path = spec.buildPath(event.did, rkey, record);
   const url = `${normalizedBase}/${path}`;
 
-  if (action === 'delete') {
+  if (operation === 'delete') {
     return { type: 'delete', uri, url };
   }
 

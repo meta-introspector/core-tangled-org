@@ -1,5 +1,6 @@
 import type { Env, ShardInfo, UrlEntry, WorkerState } from './types';
-import { extractUrlAction, type ExtractedAction } from './hydrant';
+import { COLLECTION_SPECS, extractUrlAction, type ExtractedAction } from './hydrant';
+import { readJetstream, subscribeJetstream, type Subscribe } from './jetstream';
 import {
   flushShardToR2,
   formatShardFilename,
@@ -17,6 +18,21 @@ import {
 } from './xml';
 
 const KEY_WORKER_STATE = 'worker_state';
+const DEFAULT_HYDRANT_URL = 'https://index.tangled.network';
+
+function hydrantUrl(env: Env): string {
+  return (env.HYDRANT_URL || DEFAULT_HYDRANT_URL).replace(/\/+$/, '');
+}
+
+export interface SyncDeps {
+  subscribe: Subscribe;
+  idleMs: number;
+}
+
+const defaultDeps: SyncDeps = {
+  subscribe: subscribeJetstream,
+  idleMs: 3000,
+};
 
 export function parseConfigLimits(env: Env): { maxUrls: number; maxBytes: number } {
   const parsedUrls = parseInt(env.SHARD_MAX_URLS || '', 10);
@@ -215,7 +231,7 @@ export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
   }
 }
 
-export async function syncFromHydrant(env: Env): Promise<{
+export async function syncFromHydrant(env: Env, deps: SyncDeps = defaultDeps): Promise<{
   success: boolean;
   syncedEvents: number;
   mutatedUrls: number;
@@ -228,6 +244,7 @@ export async function syncFromHydrant(env: Env): Promise<{
   const now = new Date();
 
   const state = await loadWorkerState(env.SITEMAP_KV);
+  const hydrant = hydrantUrl(env);
   const kvStore = new SitemapKvStore(env.SITEMAP_KV);
 
   // Initialize shard 1 if needed
@@ -270,13 +287,16 @@ export async function syncFromHydrant(env: Env): Promise<{
     mutated = true;
   }
 
-  let highestCursor = state.cursor;
+  let cursor = Number(state.cursor) || 0;
   let totalEventCount = 0;
   let totalMutationCount = 0;
   let page = 0;
   const MAX_PAGES = 10;
   const parsedBatch = parseInt(env.SYNC_BATCH_SIZE || '', 10);
   const BATCH_SIZE = !isNaN(parsedBatch) && parsedBatch > 0 ? parsedBatch : 10000;
+  const collections = Object.keys(COLLECTION_SPECS);
+  const startedUs = Date.now() * 1000;
+  const seen = new Set<string>();
 
   // Track historical shards modified by in-place updates or deletes: shardIndex -> { upserts, deletes }
   const historicalModifications = new Map<
@@ -310,8 +330,20 @@ export async function syncFromHydrant(env: Env): Promise<{
 
   while (page < MAX_PAGES) {
     page++;
-    const fetchResult = await fetchHydrantStreamPages(env, highestCursor, BATCH_SIZE);
-    if (!fetchResult.ok) {
+    const batch = await readJetstream(
+      {
+        url: hydrant,
+        cursor,
+        collections,
+        maxEvents: BATCH_SIZE,
+        idleMs: deps.idleMs,
+        untilUs: startedUs,
+        maxReconnects: 3,
+        seen,
+      },
+      deps.subscribe,
+    );
+    if (batch.error && batch.events.length === 0) {
       if (page === 1) {
         return {
           success: false,
@@ -319,23 +351,14 @@ export async function syncFromHydrant(env: Env): Promise<{
           mutatedUrls: 0,
           newCursor: state.cursor,
           totalUrls: state.totalUrls,
-          error: fetchResult.error,
+          error: batch.error,
         };
       }
       break;
     }
 
-    const hydrantEvents = fetchResult.events;
-    if (hydrantEvents.length === 0) {
-      break;
-    }
-
-    totalEventCount += hydrantEvents.length;
-    for (const evt of hydrantEvents) {
-      highestCursor = String(Math.max(Number(highestCursor), evt.id));
-    }
-
-    const actions = hydrantEvents.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
+    totalEventCount += batch.events.length;
+    const actions = batch.events.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
     await kvStore.prime(actions);
 
     for (const action of actions) {
@@ -366,7 +389,8 @@ export async function syncFromHydrant(env: Env): Promise<{
       totalMutationCount++;
     }
 
-    if (hydrantEvents.length < BATCH_SIZE) {
+    cursor = batch.cursor;
+    if (batch.error || !batch.full) {
       break;
     }
   }
@@ -449,7 +473,7 @@ export async function syncFromHydrant(env: Env): Promise<{
 
   // Compute total URL count
   state.totalUrls = state.shards.reduce((acc, s) => acc + s.count, 0);
-  state.cursor = highestCursor;
+  state.cursor = String(cursor);
 
   // Commit ordering: granular KV entries saved first, then worker state is canonical commit marker
   if (mutated || totalEventCount > 0 || kvStore.hasDirty()) {
@@ -465,93 +489,4 @@ export async function syncFromHydrant(env: Env): Promise<{
     newCursor: state.cursor,
     totalUrls: state.totalUrls,
   };
-}
-
-export async function fetchHydrantStreamPages(
-  env: Env,
-  startCursor: string,
-  maxEvents = 10000,
-  idleTimeoutMs = 3000,
-): Promise<{ ok: boolean; events: any[]; error?: string }> {
-  const client = env.HYDRANT ?? { fetch };
-  const endpoint = env.HYDRANT
-    ? `http://hydrant.internal/stream?cursor=${startCursor}`
-    : `${(env.HYDRANT_URL || 'https://api.tangled.org').replace(/\/+$/, '')}/stream?cursor=${startCursor}`;
-
-  try {
-    const res = await client.fetch(endpoint, {
-      headers: { Upgrade: 'websocket' },
-    });
-
-    const ws = (res as any).webSocket;
-    if (!ws) {
-      // Fallback for mocks / non-websocket responses in tests
-      if (!res.ok) {
-        const errText = await res.text();
-        return { ok: false, events: [], error: `Hydrant returned HTTP ${res.status}: ${errText}` };
-      }
-      const body = await res.json();
-      const events: any[] = Array.isArray(body) ? body : (body as any)?.events ?? [];
-      return { ok: true, events };
-    }
-
-    ws.accept();
-
-    return new Promise((resolve) => {
-      const events: any[] = [];
-      let timer: ReturnType<typeof setTimeout> | null = null;
-
-      function resetIdleTimer() {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          cleanup();
-          resolve({ ok: true, events });
-        }, idleTimeoutMs);
-      }
-
-      function cleanup() {
-        if (timer) clearTimeout(timer);
-        try {
-          ws.close(1000, 'batch finished');
-        } catch {}
-      }
-
-      ws.addEventListener('message', (event: any) => {
-        try {
-          const raw = typeof event.data === 'string' ? event.data : new TextDecoder().decode(event.data);
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') {
-            if (parsed.type === 'error') {
-              cleanup();
-              resolve({ ok: false, events, error: parsed.error || 'Hydrant stream error' });
-              return;
-            }
-            events.push(parsed);
-            if (events.length >= maxEvents) {
-              cleanup();
-              resolve({ ok: true, events });
-              return;
-            }
-          }
-          resetIdleTimer();
-        } catch (err: any) {
-          console.error('[sitemap] Error parsing ws frame:', err);
-        }
-      });
-
-      ws.addEventListener('error', (err: any) => {
-        cleanup();
-        resolve({ ok: events.length > 0, events, error: err?.message || 'WebSocket error' });
-      });
-
-      ws.addEventListener('close', () => {
-        if (timer) clearTimeout(timer);
-        resolve({ ok: true, events });
-      });
-
-      resetIdleTimer();
-    });
-  } catch (err: any) {
-    return { ok: false, events: [], error: err?.message || 'Network error' };
-  }
 }
