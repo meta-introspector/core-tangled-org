@@ -36,8 +36,8 @@ const preview: Preview = {
 		// backdrop matches the app instead of Storybook's grey
 		backgrounds: {
 			options: {
-				light: { name: "Light", value: "#f3f4f6" },
-				dark: { name: "Dark", value: "#111827" }
+				light: { name: "Light", value: "#f5f5f5" },
+				dark: { name: "Dark", value: "#0a0a0a" }
 			}
 		},
 
