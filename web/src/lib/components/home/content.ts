@@ -191,6 +191,91 @@ export const knotPins: KnotPin[] = [
 	{ lat: -41.3, lon: 174.8, host: "knot.kea.nz" }
 ];
 
+export interface SocialPostData {
+	handle: string;
+	name: string;
+	text: string;
+	likes: number;
+	reposts: number;
+	replies: number;
+	age: string;
+}
+
+export const socialPosts: SocialPostData[] = [
+	{
+		handle: "juniper.dev",
+		name: "Juniper",
+		text: "stacked PRs on tangled have ruined every other forge for me. jj + round-based review is just how code review should feel.",
+		likes: 214,
+		reposts: 31,
+		replies: 18,
+		age: "2h"
+	},
+	{
+		handle: "kestrel.sh",
+		name: "Kestrel",
+		text: "moved my dotfiles onto a knot running on a raspberry pi in my closet. zero drama. still federated. very cute.",
+		likes: 96,
+		reposts: 12,
+		replies: 9,
+		age: "5h"
+	},
+	{
+		handle: "pixel.pet",
+		name: "pixel",
+		text: "the nix microVM CI is absurdly fast once the cache is warm. 40s from push to green on a monorepo 🟢",
+		likes: 158,
+		reposts: 22,
+		replies: 14,
+		age: "7h"
+	},
+	{
+		handle: "sage.sh",
+		name: "sage",
+		text: "opened my first PR on tangled with my bluesky account. no new login, no new password, just vibes.",
+		likes: 73,
+		reposts: 5,
+		replies: 3,
+		age: "9h"
+	},
+	{
+		handle: "fennel.moe",
+		name: "Fennel",
+		text: "love that my repo lives on my own server and people can still star it, fork it and send patches from anywhere on the network.",
+		likes: 132,
+		reposts: 17,
+		replies: 11,
+		age: "12h"
+	},
+	{
+		handle: "clover.tngl.sh",
+		name: "clover",
+		text: "the timeline is genuinely fun?? watching friends star repos and push stuff feels like early github in the best way",
+		likes: 187,
+		reposts: 26,
+		replies: 20,
+		age: "1d"
+	},
+	{
+		handle: "wren.tngl.sh",
+		name: "wren",
+		text: "picked up a good-first-issue on tangled/core last night and it got merged this morning. contributor onboarding: ✨",
+		likes: 64,
+		reposts: 8,
+		replies: 6,
+		age: "1d"
+	},
+	{
+		handle: "birch.tngl.sh",
+		name: "birch",
+		text: "self-hosting a knot took me one nixos module and ten minutes. the docs are that good.",
+		likes: 119,
+		reposts: 15,
+		replies: 7,
+		age: "2d"
+	}
+];
+
 const opened = (actor: string): ChatCue => ({
 	at: 300,
 	line: {
