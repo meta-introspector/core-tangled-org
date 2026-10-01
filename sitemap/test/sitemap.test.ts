@@ -250,4 +250,26 @@ describe('Shard Management', () => {
       'https://tangled.org/about',
     ]);
   });
+
+  it('serves shard files with application/gzip and no Content-Encoding header', async () => {
+    const mockBucket = {
+      get: async (key: string) => {
+        if (key === 'sitemaps/sitemap-0001.xml.gz') {
+          return { body: new Uint8Array([0x1f, 0x8b, 0x08]) };
+        }
+        return null;
+      },
+    };
+
+    const worker = (await import('../src/index')).default;
+    const res = await worker.fetch(
+      new Request('https://next.tangled.org/sitemaps/sitemap-0001.xml.gz'),
+      { SITEMAP_BUCKET: mockBucket as any, SITEMAP_KV: {} as any },
+      {} as any,
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/gzip');
+    expect(res.headers.get('content-encoding')).toBeNull();
+  });
 });

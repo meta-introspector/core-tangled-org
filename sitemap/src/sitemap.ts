@@ -91,8 +91,7 @@ export async function flushShardToR2(
 
   await bucket.put(`sitemaps/${filename}`, compressed, {
     httpMetadata: {
-      contentType: 'application/x-gzip',
-      contentEncoding: 'gzip',
+      contentType: 'application/gzip',
       cacheControl: 'public, max-age=3600, stale-while-revalidate=86400',
     },
   });

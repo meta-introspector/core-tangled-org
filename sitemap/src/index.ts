@@ -62,8 +62,7 @@ export default {
 
       return new Response(obj.body, {
         headers: {
-          'Content-Type': 'application/x-gzip',
-          'Content-Encoding': 'gzip',
+          'Content-Type': 'application/gzip',
           'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
         },
       });
