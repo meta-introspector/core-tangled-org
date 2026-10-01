@@ -75,15 +75,15 @@ fn star_text() -> &'static str {
             "live": false,
             "did": "did:plc:olaren",
             "rev": "3lq2zk5wqsh2k",
-            "collection": "sh.tangled.feed.star",
+            "collection": "org.tangled.feed.star",
             "rkey": "abcabcabcabcz",
             "action": "create",
             "record": {
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
-                    "$type": "sh.tangled.feed.star#repo",
-                    "did": "did:plc:limpet"
+                    "$type": "org.tangled.feed.star#repo",
+                    "identity": "did:plc:limpet"
                 }
             }
         }

@@ -696,13 +696,13 @@ mod tests {
 
     #[test]
     fn parses_link_sources_and_payload_types() {
-        let source = LinkSource::parse("sh.tangled.feed.star:subject").unwrap();
-        assert_eq!(source.collection.as_ref(), "sh.tangled.feed.star");
+        let source = LinkSource::parse("org.tangled.feed.star:subject").unwrap();
+        assert_eq!(source.collection.as_ref(), "org.tangled.feed.star");
         assert_eq!(source.path, SourcePath::Subject);
         let source = LinkSource::parse("org.tangled.graph.follow:.repo").unwrap();
         assert_eq!(source.path, SourcePath::Repo);
-        assert!(LinkSource::parse("sh.tangled.feed.star").is_err());
-        assert!(LinkSource::parse("sh.tangled.feed.star:.rkey").is_err());
+        assert!(LinkSource::parse("org.tangled.feed.star").is_err());
+        assert!(LinkSource::parse("org.tangled.feed.star:.rkey").is_err());
         assert!(LinkSource::parse("not an nsid:subject").is_err());
         let source = LinkSource::parse("sh.tangled.repo:.").unwrap();
         assert_eq!(source.path, SourcePath::Itself);

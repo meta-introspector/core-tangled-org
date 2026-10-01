@@ -30,13 +30,13 @@ fn did(value: &str) -> Did<DefaultStr> {
 fn populated_store(edges: usize, author_for: impl Fn(usize) -> usize) -> (EdgeStore, EdgeKey) {
     let store = EdgeStore::new(RuntimeHasher::default());
     let subject = did("did:plc:subject");
-    let kind = nsid_static("sh.tangled.feed.star");
+    let kind = nsid_static("org.tangled.feed.star");
     let key = EdgeKey::new(kind.clone(), SubjectRef::Did(subject.clone()));
 
     (0..edges).for_each(|index| {
         let author = author_for(index);
         let source = AtUri::new_owned(format!(
-            "at://did:plc:author{author}/sh.tangled.feed.star/r{index}",
+            "at://did:plc:author{author}/org.tangled.feed.star/r{index}",
         ))
         .expect("valid at-uri");
         store.add(Edge {

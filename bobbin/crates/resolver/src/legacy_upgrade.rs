@@ -4,10 +4,9 @@ use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
     LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment,
     LegacyPublicKey, LegacyPull, LegacyPullComment, LegacyRecord, LegacyRepo, LegacySource,
-    LegacyStar, LegacyTarget,
+    LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
-use bobbin_types::sh_tangled::feed::star::{Repo as StarRepo, Star, StarString, StarSubject};
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
 use bobbin_types::sh_tangled::public_key::PublicKey;
 use bobbin_types::sh_tangled::repo::Repo;
@@ -21,11 +20,8 @@ use jacquard_common::types::string::{AtUri, AtprotoStr, Cid};
 use jacquard_common::types::value::{Array, Data};
 use jacquard_common::{BosStr, DefaultStr};
 
-use crate::normalize::{is_repo_at_uri, resolve_repo_uri};
-use crate::{RepoIdResolver, Resolution};
-use jacquard_common::IntoStatic;
-use jacquard_common::types::ident::AtIdentifier;
-use jacquard_common::types::recordkey::Rkey;
+use crate::RepoIdResolver;
+use crate::normalize::resolve_repo_uri;
 
 #[derive(Debug)]
 pub enum DecodedRecord {
@@ -205,12 +201,11 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::Issue(r) => serde_json::to_vec(r),
         Record::Pull(r) => serde_json::to_vec(r),
         Record::Collaborator(r) => serde_json::to_vec(r),
-        Record::Star(r) => serde_json::to_vec(r),
         Record::PublicKey(r) => serde_json::to_vec(r),
         Record::Repo(r) => serde_json::to_vec(r),
-        _ => unreachable!(
-            "upgrade only produces FeedComment/Issue/Pull/Collaborator/Star/PublicKey/Repo"
-        ),
+        _ => {
+            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator/PublicKey/Repo")
+        }
     }
 }
 
@@ -223,7 +218,6 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
         LegacyRecord::Collaborator(l) => upgrade_collaborator(l, resolver)
             .await
             .map(Record::Collaborator),
-        LegacyRecord::Star(l) => upgrade_star(l, resolver).await.map(Record::Star),
         LegacyRecord::PublicKey(l) => Some(Record::PublicKey(upgrade_public_key(l))),
         LegacyRecord::Repo(l) => Some(Record::Repo(upgrade_repo(l))),
     }
@@ -420,55 +414,6 @@ async fn upgrade_collaborator(
         subject: l.subject,
         extra_data: l.extra_data,
     })
-}
-
-async fn upgrade_star(
-    l: LegacyStar<DefaultStr>,
-    resolver: &RepoIdResolver,
-) -> Option<Star<DefaultStr>> {
-    let subject = if let Some(did) = l.subject_did {
-        StarSubject::Repo(alloc::boxed::Box::new(StarRepo {
-            did,
-            extra_data: None,
-        }))
-    } else {
-        let uri = l.subject?;
-        let resolved = if is_repo_at_uri(&uri) {
-            cached_repo_did(resolver, &uri).await
-        } else {
-            None
-        };
-        match resolved {
-            Some(did) => StarSubject::Repo(alloc::boxed::Box::new(StarRepo {
-                did,
-                extra_data: None,
-            })),
-            None => StarSubject::String(alloc::boxed::Box::new(StarString {
-                uri,
-                extra_data: None,
-            })),
-        }
-    };
-    Some(Star {
-        created_at: l.created_at,
-        subject,
-        extra_data: l.extra_data,
-    })
-}
-
-async fn cached_repo_did(
-    resolver: &RepoIdResolver,
-    uri: &jacquard_common::types::string::AtUri<DefaultStr>,
-) -> Option<Did<DefaultStr>> {
-    let owner = match uri.authority() {
-        AtIdentifier::Did(d) => d.clone().into_static(),
-        AtIdentifier::Handle(_) => return None,
-    };
-    let rkey: Rkey<DefaultStr> = uri.rkey()?.clone().into_static();
-    match resolver.cached_resolution(&owner, &rkey).await? {
-        Resolution::Mapped(did) => Some(did),
-        Resolution::NoRepoDid | Resolution::Unresolvable => None,
-    }
 }
 
 extern crate alloc;
@@ -918,69 +863,6 @@ mod tests {
                 );
             }
             other => panic!("expected canon pull, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn upgrade_star_prefers_subject_did_over_subject_uri() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:nel/sh.tangled.string/k1","subjectDid":"did:plc:scallop"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.feed.star"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::Star(s) => match s.subject {
-                StarSubject::Repo(r) => assert_eq!(r.did, did("did:plc:scallop")),
-                StarSubject::String(_) => panic!("subjectDid must win"),
-            },
-            other => panic!("expected canon star, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn upgrade_star_falls_back_to_string_when_repo_uri_not_in_cache() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.feed.star"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::Star(s) => match s.subject {
-                StarSubject::String(s) => assert_eq!(
-                    s.uri.as_ref(),
-                    "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
-                    "cache-miss on repo uri preserves the uri under the #string variant for later normalization",
-                ),
-                StarSubject::Repo(_) => panic!("cold cache must not upgrade to Repo variant"),
-            },
-            other => panic!("expected canon star, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn upgrade_star_uses_cached_repo_did_when_observed() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let owner = did("did:plc:nel");
-        let key = rkey("abcabcabcabcz");
-        resolver
-            .observe(
-                owner.clone(),
-                key.clone(),
-                Some(did("did:plc:scallop")),
-                None,
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
-        let json = br#"{"$type":"sh.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.feed.star"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::Star(s) => match s.subject {
-                StarSubject::Repo(r) => assert_eq!(r.did, did("did:plc:scallop")),
-                StarSubject::String(_) => panic!("observed cache must upgrade to Repo variant"),
-            },
-            other => panic!("expected canon star, got {other:?}"),
         }
     }
 

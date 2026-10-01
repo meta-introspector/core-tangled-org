@@ -2043,13 +2043,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -2067,7 +2067,7 @@ mod tests {
         )
         .await;
         let key = bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static("sh.tangled.feed.star").unwrap(),
+            Nsid::new_static("org.tangled.feed.star").unwrap(),
             did_subj("did:plc:abalone"),
         );
         assert_eq!(store.count(&key), 1);
@@ -2079,7 +2079,7 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "delete",
                 "record": null
@@ -2112,13 +2112,13 @@ mod tests {
                     "live": false,
                     "did": "did:plc:olaren",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": "abcabcabcabcz",
                     "action": "update",
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subjectDid": subject_did.as_ref()
+                        "subject": {"$type": "org.tangled.feed.star#repo", "identity": subject_did.as_ref()}
                     }
                 }
             }))
@@ -2150,7 +2150,7 @@ mod tests {
         )
         .await;
 
-        let kind = Nsid::new_static("sh.tangled.feed.star").unwrap();
+        let kind = Nsid::new_static("org.tangled.feed.star").unwrap();
         let old = bobbin_types::ids::EdgeKey::new(kind.clone(), did_subj("did:plc:abalone"));
         let new = bobbin_types::ids::EdgeKey::new(kind, did_subj("did:plc:uni"));
         assert_eq!(store.count(&old), 0);
@@ -2209,13 +2209,13 @@ mod tests {
                     "live": live,
                     "did": "did:plc:olaren",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": "abcabcabcabcz",
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subjectDid": "did:plc:abalone"
+                        "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                     }
                 }
             }))
@@ -2244,19 +2244,19 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "cid": VALID_CID,
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
         let source =
-            AtUri::new_owned("at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz").unwrap();
+            AtUri::new_owned("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz").unwrap();
         handle_frame(
             frame,
             &store,
@@ -2273,10 +2273,7 @@ mod tests {
         let cached = lru.get(&source).expect("hydrant cid must seed the lru");
         assert_eq!(cached.cid.as_ref(), VALID_CID);
         let parsed: serde_json::Value = serde_json::from_slice(&cached.value).unwrap();
-        assert_eq!(
-            parsed["subject"]["did"], "did:plc:abalone",
-            "legacy wire is upgraded to canon shape before caching so downstream readers see canonical fields"
-        );
+        assert_eq!(parsed["subject"]["identity"], "did:plc:abalone");
     }
 
     #[tokio::test]
@@ -2284,7 +2281,7 @@ mod tests {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let lru = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
         let source =
-            AtUri::new_owned("at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz").unwrap();
+            AtUri::new_owned("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz").unwrap();
         let cid: Cid<DefaultStr> = VALID_CID.parse().unwrap();
         lru.put(
             source.clone(),
@@ -2301,13 +2298,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "update",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -2335,7 +2332,7 @@ mod tests {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let lru = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
         let source =
-            AtUri::new_owned("at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz").unwrap();
+            AtUri::new_owned("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz").unwrap();
         let cid: Cid<DefaultStr> = VALID_CID.parse().unwrap();
         lru.put(
             source.clone(),
@@ -2352,7 +2349,7 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "delete",
                 "record": null
@@ -2385,13 +2382,13 @@ mod tests {
                 "live": true,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -2423,13 +2420,13 @@ mod tests {
                 "live": true,
                 "did": "did:plc:olaren",
                 "rev": stale_tid.as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -2606,13 +2603,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": rkey.as_ref(),
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         })
@@ -2635,13 +2632,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "prefilrkey001",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -2708,13 +2705,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "prefilrkey001",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -3032,13 +3029,13 @@ mod tests {
                     "live": false,
                     "did": "did:plc:nel",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": rkey,
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subject": "at://did:plc:olaren/sh.tangled.repo/abcabcabcabcz"
+                        "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                     }
                 }
             }))
@@ -3104,13 +3101,13 @@ mod tests {
                     "live": false,
                     "did": "did:plc:nel",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": "abcabcabcabcz",
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subject": "at://did:plc:olaren/sh.tangled.repo/abcabcabcabcz"
+                        "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                     }
                 }
             })),
@@ -3673,13 +3670,14 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "sh.tangled.repo.issue",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "sh.tangled.repo.issue",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subject": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
+                    "title": "bug",
+                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
                 }
             }
         }));
@@ -3697,7 +3695,7 @@ mod tests {
         )
         .await;
 
-        let nsid = Nsid::new_static("sh.tangled.feed.star").unwrap();
+        let nsid = Nsid::new_static("sh.tangled.repo.issue").unwrap();
         let owner_keyed = bobbin_types::ids::EdgeKey::new(nsid.clone(), did_subj("did:plc:nel"));
         let uri_keyed = bobbin_types::ids::EdgeKey::new(
             nsid,
@@ -3757,13 +3755,14 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "sh.tangled.repo.issue",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "sh.tangled.repo.issue",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subject": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
+                    "title": "bug",
+                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
                 }
             }
         }));
@@ -3781,7 +3780,7 @@ mod tests {
         )
         .await;
 
-        let nsid = Nsid::new_static("sh.tangled.feed.star").unwrap();
+        let nsid = Nsid::new_static("sh.tangled.repo.issue").unwrap();
         let uri_keyed = bobbin_types::ids::EdgeKey::new(
             nsid.clone(),
             uri_subj("at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"),
@@ -3809,13 +3808,13 @@ mod tests {
                 "live": false,
                 "did": "did:plc:olaren",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
+                "collection": "org.tangled.feed.star",
                 "rkey": "abcabcabcabcz",
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subjectDid": "did:plc:abalone"
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
                 }
             }
         }));
@@ -3833,7 +3832,7 @@ mod tests {
         )
         .await;
         let key = bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static("sh.tangled.feed.star").unwrap(),
+            Nsid::new_static("org.tangled.feed.star").unwrap(),
             did_subj("did:plc:abalone"),
         );
         assert_eq!(store.count(&key), 1);
@@ -4443,14 +4442,20 @@ mod tests {
                     "live": false,
                     "did": "did:plc:olaren",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": format!("starrkeya{idx:04}"),
                     "action": "create",
                     "cid": VALID_CID,
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subject": format!("at://did:plc:nel/sh.tangled.repo/{}", repo_rkey.as_ref()),
+                        "subject": {
+                            "$type": "org.tangled.feed.star#record",
+                            "record": {
+                                "uri": format!("at://did:plc:nel/sh.tangled.repo/{}", repo_rkey.as_ref()),
+                                "cid": VALID_CID,
+                            },
+                        },
                     }
                 }
             }))
@@ -4521,19 +4526,19 @@ mod tests {
         }))
     }
 
-    const STAR_URI: &str = "at://did:plc:nel/sh.tangled.feed.star/abcabcabcabcz";
+    const STAR_URI: &str = "at://did:plc:nel/org.tangled.feed.star/abcabcabcabcz";
 
     #[tokio::test]
     async fn an_indexed_record_is_published_as_indexed() {
         let watch = Arc::new(Settlements::new());
         let rt = settling_runtime(&watch);
         let frame = star_frame(
-            "sh.tangled.feed.star",
+            "org.tangled.feed.star",
             "create",
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "at://did:plc:olaren/sh.tangled.repo/reporkeyabcde",
+                "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"},
             }),
         );
         run_stages(frame, &rt).await;
@@ -4544,7 +4549,7 @@ mod tests {
     async fn a_deleted_record_is_published_as_deleted() {
         let watch = Arc::new(Settlements::new());
         let rt = settling_runtime(&watch);
-        let frame = star_frame("sh.tangled.feed.star", "delete", json!(null));
+        let frame = star_frame("org.tangled.feed.star", "delete", json!(null));
         run_stages(frame, &rt).await;
         assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Deleted));
     }
@@ -4570,9 +4575,9 @@ mod tests {
         let watch = Arc::new(Settlements::new());
         let rt = settling_runtime(&watch);
         let frame = star_frame(
-            "sh.tangled.feed.star",
+            "org.tangled.feed.star",
             "create",
-            json!({"$type": "sh.tangled.feed.star", "subject": 17}),
+            json!({"$type": "org.tangled.feed.star", "subject": 17}),
         );
         run_stages(frame, &rt).await;
         let got = published(&watch, STAR_URI).expect("published");
@@ -4612,12 +4617,18 @@ mod tests {
             ..settling_runtime(&watch)
         };
         let frame = star_frame(
-            "sh.tangled.feed.star",
+            "org.tangled.feed.star",
             "create",
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "at://did:plc:olaren/sh.tangled.repo/reporkeyabcde",
+                "subject": {
+                    "$type": "org.tangled.feed.star#record",
+                    "record": {
+                        "uri": "at://did:plc:olaren/sh.tangled.repo/reporkeyabcde",
+                        "cid": VALID_CID,
+                    },
+                },
             }),
         );
         run_stages(frame, &rt).await;

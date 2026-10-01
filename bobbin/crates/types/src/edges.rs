@@ -9,12 +9,12 @@ use jacquard_common::{BosStr, DefaultStr};
 
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
+use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
-use crate::sh_tangled::feed::star::Star;
 use crate::sh_tangled::knot::Knot;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
@@ -101,7 +101,7 @@ impl Record {
             "org.tangled.actor.profile" => parse!(Profile),
             "sh.tangled.feed.comment" => parse!(FeedComment),
             "sh.tangled.feed.reaction" => parse!(Reaction),
-            "sh.tangled.feed.star" => parse!(Star),
+            "org.tangled.feed.star" => parse!(Star),
             "org.tangled.feed.subscription" => parse!(Subscription),
             "org.tangled.graph.follow" => parse!(Follow),
             "org.tangled.graph.vouch" => parse!(Vouch),
@@ -130,7 +130,7 @@ impl Record {
             Self::Profile(_) => "org.tangled.actor.profile",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
             Self::Reaction(_) => "sh.tangled.feed.reaction",
-            Self::Star(_) => "sh.tangled.feed.star",
+            Self::Star(_) => "org.tangled.feed.star",
             Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::Follow(_) => "org.tangled.graph.follow",
             Self::Vouch(_) => "org.tangled.graph.vouch",
@@ -284,7 +284,7 @@ fn one_edge(kind: &'static str, subject: SubjectRef, source: &AtUri<DefaultStr>)
 }
 
 const GLOBAL_KINDS: &[&str] = &[
-    "sh.tangled.feed.star",
+    "org.tangled.feed.star",
     "org.tangled.graph.follow",
     "sh.tangled.repo",
 ];
@@ -307,7 +307,7 @@ fn global_edges(primary: &[Edge]) -> Vec<Edge> {
 
 const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.comment", "sh.tangled.feed.comment.by"),
-    ("sh.tangled.feed.star", "sh.tangled.feed.star.by"),
+    ("org.tangled.feed.star", "org.tangled.feed.star.by"),
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
@@ -386,17 +386,17 @@ fn star_edges(
     source: &AtUri<DefaultStr>,
     record: &Star<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    use crate::sh_tangled::feed::star::StarSubject;
+    use crate::org_tangled::feed::star::StarSubject;
     let subject = match &record.subject {
-        StarSubject::Repo(r) => SubjectRef::Did(r.did.clone()),
-        StarSubject::String(s) => {
-            let Some(uri_subject) = uri_subject_for_record(&s.uri) else {
+        StarSubject::Repo(r) => SubjectRef::Did(r.identity.clone()),
+        StarSubject::Record(r) => {
+            let Some(uri_subject) = uri_subject_for_record(&r.record.uri) else {
                 return Ok(Vec::new());
             };
             uri_subject
         }
     };
-    Ok(one_edge("sh.tangled.feed.star", subject, source))
+    Ok(one_edge("org.tangled.feed.star", subject, source))
 }
 
 fn subscription_edges(
@@ -705,12 +705,12 @@ mod tests {
     fn global_edge_emitted_for_allowlisted_kinds() {
         let cases = [
             (
-                "sh.tangled.feed.star",
-                "at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz",
+                "org.tangled.feed.star",
+                "at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz",
                 json!({
-                    "$type": "sh.tangled.feed.star",
+                    "$type": "org.tangled.feed.star",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "subject": { "$type": "sh.tangled.feed.star#repo", "did": "did:plc:abalone" }
+                    "subject": { "$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone" }
                 }),
             ),
             (
@@ -762,39 +762,39 @@ mod tests {
     #[test]
     fn star_repo_variant_keys_on_did() {
         let edges = extract(
-            "sh.tangled.feed.star",
-            "at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz",
+            "org.tangled.feed.star",
+            "at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz",
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
-                    "$type": "sh.tangled.feed.star#repo",
-                    "did": "did:plc:abalone"
+                    "$type": "org.tangled.feed.star#repo",
+                    "identity": "did:plc:abalone"
                 }
             }),
         );
         assert_eq!(
             edges,
             vec![Edge {
-                kind: nsid("sh.tangled.feed.star"),
+                kind: nsid("org.tangled.feed.star"),
                 subject: did_subj("did:plc:abalone"),
-                source: at("at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz"),
+                source: at("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz"),
                 sort_micros: 0,
             }]
         );
     }
 
     #[test]
-    fn star_string_variant_keeps_full_path() {
+    fn star_record_variant_keeps_full_path() {
         let edges = extract(
-            "sh.tangled.feed.star",
-            "at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz",
+            "org.tangled.feed.star",
+            "at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz",
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
-                    "$type": "sh.tangled.feed.star#string",
-                    "uri": "at://did:plc:teq/sh.tangled.string/k1"
+                    "$type": "org.tangled.feed.star#record",
+                    "record": { "uri": "at://did:plc:teq/sh.tangled.string/k1", "cid": "bafkqaaa" }
                 }
             }),
         );
@@ -806,16 +806,16 @@ mod tests {
     }
 
     #[test]
-    fn star_string_variant_handle_authority_emits_no_edge() {
+    fn star_record_variant_handle_authority_emits_no_edge() {
         let edges = extract(
-            "sh.tangled.feed.star",
-            "at://did:plc:olaren/sh.tangled.feed.star/abcabcabcabcz",
+            "org.tangled.feed.star",
+            "at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz",
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
-                    "$type": "sh.tangled.feed.star#string",
-                    "uri": "at://oyster.cafe/sh.tangled.repo/r1"
+                    "$type": "org.tangled.feed.star#record",
+                    "record": { "uri": "at://oyster.cafe/sh.tangled.repo/r1", "cid": "bafkqaaa" }
                 }
             }),
         );

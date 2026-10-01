@@ -332,14 +332,14 @@ mod tests {
 
     fn make_upsert(source: &str) -> ParkedUpsert {
         let source_uri = at(source);
-        let star_json = br#"{"$type":"sh.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":{"$type":"sh.tangled.feed.star#repo","did":"did:plc:abalone"}}"#;
-        let parsed = Record::from_json_bytes(&nsid_static("sh.tangled.feed.star"), star_json)
+        let star_json = br#"{"$type":"org.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":{"$type":"org.tangled.feed.star#repo","identity":"did:plc:abalone"}}"#;
+        let parsed = Record::from_json_bytes(&nsid_static("org.tangled.feed.star"), star_json)
             .expect("star fixture parses");
         ParkedUpsert {
             fresh: false,
             cursor: HydrantCursor::new(1),
             source: source_uri,
-            nsid: nsid_static("sh.tangled.feed.star"),
+            nsid: nsid_static("org.tangled.feed.star"),
             parsed,
             bytes: Bytes::from_static(star_json),
             cid: None,
@@ -354,7 +354,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let upsert = make_upsert("at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz");
+        let upsert = make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz");
         buf.park(upsert, vec![dep.clone()]).await;
         let drained = buf.take_observed(&dep.owner, &dep.rkey).await;
         assert_eq!(drained.len(), 1);
@@ -375,12 +375,12 @@ mod tests {
         let dep_a = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
         let dep_b = RepoIdent::new(d("did:plc:olaren"), r("abcabcabcabd1"));
         buf.park(
-            make_upsert("at://did:plc:starer1/sh.tangled.feed.star/aaaaaaaaaaaaa"),
+            make_upsert("at://did:plc:starer1/org.tangled.feed.star/aaaaaaaaaaaaa"),
             vec![dep_a.clone()],
         )
         .await;
         buf.park(
-            make_upsert("at://did:plc:starer2/sh.tangled.feed.star/bbbbbbbbbbbbb"),
+            make_upsert("at://did:plc:starer2/org.tangled.feed.star/bbbbbbbbbbbbb"),
             vec![dep_b.clone()],
         )
         .await;
@@ -397,7 +397,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
         buf.park(
-            make_upsert("at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz"),
+            make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
             vec![RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"))],
         )
         .await;
@@ -416,7 +416,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let source = "at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz";
+        let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         let evicted = buf.evict_source(&at(source)).await;
         assert!(evicted);
@@ -436,7 +436,7 @@ mod tests {
         let buf = WarmingBuffer::new(hasher);
         let dep_a = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
         let dep_b = RepoIdent::new(d("did:plc:olaren"), r("abcabcabcabd1"));
-        let source = "at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz";
+        let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep_a.clone(), dep_b.clone()])
             .await;
         assert!(buf.evict_source(&at(source)).await);
@@ -453,7 +453,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let source = "at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz";
+        let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         let s = buf.snapshot();
@@ -467,7 +467,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let source = "at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz";
+        let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         let drained = buf.take_observed(&dep.owner, &dep.rkey).await;
@@ -487,7 +487,7 @@ mod tests {
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
         buf.park(
-            make_upsert("at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz"),
+            make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
             vec![dep],
         )
         .await;
@@ -504,7 +504,7 @@ mod tests {
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
         let _ = buf.drain_for_promote().await;
-        let upsert = make_upsert("at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz");
+        let upsert = make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz");
         let res = buf.try_park(upsert, vec![dep]).await;
         assert!(res.is_err(), "post-seal try_park must reject");
         let s = buf.snapshot();
@@ -519,7 +519,7 @@ mod tests {
         let buf = WarmingBuffer::new(hasher);
         let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
         buf.park(
-            make_upsert("at://did:plc:starer/sh.tangled.feed.star/zzzzzzzzzzzzz"),
+            make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
             vec![dep.clone()],
         )
         .await;

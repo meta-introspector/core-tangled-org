@@ -309,7 +309,7 @@ mod tests {
     use super::*;
 
     fn uri(rkey: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(format!("at://did:plc:alice/sh.tangled.feed.star/{rkey}")).unwrap()
+        AtUri::new_owned(format!("at://did:plc:alice/org.tangled.feed.star/{rkey}")).unwrap()
     }
 
     const CID_A: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";

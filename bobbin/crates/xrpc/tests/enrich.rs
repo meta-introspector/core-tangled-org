@@ -153,9 +153,9 @@ async fn repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<Defau
     .await;
     for (i, stargazer) in ["did:plc:a", "did:plc:b", "did:plc:a"].iter().enumerate() {
         h.add_edge(
-            "sh.tangled.feed.star",
+            "org.tangled.feed.star",
             SubjectRef::Did(repo_did.clone()),
-            &at(&format!("at://{stargazer}/sh.tangled.feed.star/s{i}")),
+            &at(&format!("at://{stargazer}/org.tangled.feed.star/s{i}")),
         );
     }
     h.add_edge(
@@ -178,8 +178,8 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [
-              { "source": "sh.tangled.feed.star:subject", "type": COUNT },
-              { "source": "sh.tangled.feed.star:subject", "type": DISTINCT_AUTHORS },
+              { "source": "org.tangled.feed.star:subject", "type": COUNT },
+              { "source": "org.tangled.feed.star:subject", "type": DISTINCT_AUTHORS },
               { "source": "sh.tangled.repo.issue:subject", "type": COUNT }
             ]
         })))
@@ -192,11 +192,11 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
     assert_eq!(body["output"]["items"].as_array().unwrap().len(), 1);
     let stats = &body["data"];
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][COUNT],
+        stats["did:plc:limpet"]["org.tangled.feed.star:subject"][COUNT],
         json!(3)
     );
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][DISTINCT_AUTHORS],
+        stats["did:plc:limpet"]["org.tangled.feed.star:subject"][DISTINCT_AUTHORS],
         json!(2)
     );
     assert_eq!(
@@ -333,7 +333,7 @@ async fn targets_scope_each_payload_independently() {
             "params": { "subject": owner.as_ref() },
             "enrich": [
                 {
-                    "source": "sh.tangled.feed.star:subject",
+                    "source": "org.tangled.feed.star:subject",
                     "type": COUNT,
                     "targets": ["items[].value.repoDid"]
                 },
@@ -351,7 +351,7 @@ async fn targets_scope_each_payload_independently() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let stats = &body["data"];
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][COUNT],
+        stats["did:plc:limpet"]["org.tangled.feed.star:subject"][COUNT],
         json!(3)
     );
     assert_eq!(stats.as_object().unwrap().len(), 2, "{body}");
@@ -364,7 +364,7 @@ async fn targets_scope_each_payload_independently() {
         "{body}"
     );
     assert!(
-        stats[owner.as_str()]["sh.tangled.feed.star:subject"].is_null(),
+        stats[owner.as_str()]["org.tangled.feed.star:subject"].is_null(),
         "{body}"
     );
 
@@ -375,7 +375,7 @@ async fn targets_scope_each_payload_independently() {
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
-                "source": "sh.tangled.feed.star:subject",
+                "source": "org.tangled.feed.star:subject",
                 "type": COUNT,
                 "targets": ["items[].value.nope"]
             }]
@@ -396,7 +396,7 @@ async fn inner_record_miss_passes_through_as_404() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.getRepo",
             "params": { "repo": "at://did:plc:nel/sh.tangled.repo/absent" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": COUNT }]
         })))
         .await
         .unwrap(),
@@ -420,13 +420,13 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "sh.tangled.query.enrichResponse#bogus" }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": "sh.tangled.query.enrichResponse#bogus" }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{
-                "source": "sh.tangled.feed.star:subject",
+                "source": "org.tangled.feed.star:subject",
                 "type": COUNT,
                 "targets": ["items["]
             }]
@@ -435,7 +435,7 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": REPO_VIEW }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": REPO_VIEW }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
@@ -445,7 +445,7 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:.", "type": REPO_VIEW }]
+            "enrich": [{ "source": "org.tangled.feed.star:.", "type": REPO_VIEW }]
         }),
     ];
     for case in handler_cases {
@@ -461,22 +461,22 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject" }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject" }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.feed.star", "type": COUNT }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:.rkey", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.feed.star:.rkey", "type": COUNT }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject.uri", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject.uri", "type": COUNT }]
         }),
     ];
     for case in serde_cases {
@@ -496,9 +496,9 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     // the viewer already starred this repo, for the checks below
     let subject = SubjectRef::Did(repo_did.clone());
     h.state.edges.add(Edge {
-        kind: nsid("sh.tangled.feed.star"),
+        kind: nsid("org.tangled.feed.star"),
         subject,
-        source: at("at://did:plc:nel/sh.tangled.feed.star/r99"),
+        source: at("at://did:plc:nel/org.tangled.feed.star/r99"),
         sort_micros: 99,
     });
 
@@ -508,7 +508,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     let no_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }]
+        "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }]
     });
     let (status, _) = json_response(
         app.clone()
@@ -523,7 +523,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     let starred_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }],
+        "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:nel"
     });
     let (status, resp) = json_response(
@@ -534,23 +534,23 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let stats = &resp["data"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
+    let stats = &resp["data"][repo_did.as_str()]["org.tangled.feed.star:subject"];
     assert_eq!(
         stats[VIEWER],
-        json!("at://did:plc:nel/sh.tangled.feed.star/r99")
+        json!("at://did:plc:nel/org.tangled.feed.star/r99")
     );
 
     // a viewer who never starred it gets an explicit null, not absent
     let other_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }],
+        "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:someoneelse"
     });
     let (status, resp) =
         json_response(app.oneshot(enrich_request(other_viewer)).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK);
-    let stats = &resp["data"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
+    let stats = &resp["data"][repo_did.as_str()]["org.tangled.feed.star:subject"];
     assert_eq!(stats[VIEWER], Value::Null);
 }
 
@@ -584,7 +584,7 @@ async fn minidoc_payloads_use_observed_record_authors() {
             "enrich": [
                 { "source": "org.tangled.graph.follow:.repo", "type": MINIDOC },
                 { "source": "org.tangled.graph.follow:.repo", "type": MINIDOC },
-                { "source": "sh.tangled.feed.star:.repo", "type": MINIDOC }
+                { "source": "org.tangled.feed.star:.repo", "type": MINIDOC }
             ]
         })))
         .await
@@ -598,7 +598,7 @@ async fn minidoc_payloads_use_observed_record_authors() {
         json!("a.example.com")
     );
     assert_eq!(
-        body["data"]["did:plc:a"]["sh.tangled.feed.star:.repo"][MINIDOC]["handle"],
+        body["data"]["did:plc:a"]["org.tangled.feed.star:.repo"][MINIDOC]["handle"],
         json!("a.example.com")
     );
     // missing observations are dropped without waiting on Slingshot
@@ -705,7 +705,7 @@ async fn hydrates_repo_views_by_repo_did() {
     assert_eq!(view["openPullCount"], json!(0));
     assert_eq!(
         view["viewer"]["star"],
-        json!("at://did:plc:b/sh.tangled.feed.star/s1")
+        json!("at://did:plc:b/org.tangled.feed.star/s1")
     );
 }
 

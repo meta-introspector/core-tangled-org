@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn owner_did_from_full_uri() {
         assert_eq!(
-            owner_did_from_aturi(&at("at://did:plc:olaren/sh.tangled.feed.star/3lk1")),
+            owner_did_from_aturi(&at("at://did:plc:olaren/org.tangled.feed.star/3lk1")),
             Some(did("did:plc:olaren")),
         );
     }

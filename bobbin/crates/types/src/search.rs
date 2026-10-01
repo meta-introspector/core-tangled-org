@@ -359,13 +359,13 @@ mod tests {
     #[test]
     fn non_text_records_have_no_searchable_view() {
         let parsed = Record::from_json_value(
-            &nsid("sh.tangled.feed.star"),
+            &nsid("org.tangled.feed.star"),
             json!({
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
-                    "$type": "sh.tangled.feed.star#repo",
-                    "did": "did:plc:squid"
+                    "$type": "org.tangled.feed.star#repo",
+                    "identity": "did:plc:squid"
                 }
             }),
         )
@@ -411,15 +411,15 @@ mod tests {
     #[test]
     fn from_json_bytes_rejects_unknown_nsid() {
         let body = json!({
-            "$type": "sh.tangled.feed.star",
+            "$type": "org.tangled.feed.star",
             "createdAt": "2026-05-01T00:00:00Z",
             "subject": {
-                "$type": "sh.tangled.feed.star#repo",
-                "did": "did:plc:squid"
+                "$type": "org.tangled.feed.star#repo",
+                "identity": "did:plc:squid"
             }
         });
         let bytes = serde_json::to_vec(&body).unwrap();
-        let err = SearchableRecord::from_json_bytes(&nsid("sh.tangled.feed.star"), &bytes)
+        let err = SearchableRecord::from_json_bytes(&nsid("org.tangled.feed.star"), &bytes)
             .expect_err("non-searchable nsid must be rejected at search hydration");
         assert!(matches!(err, ExtractError::UnknownCollection(_)));
     }

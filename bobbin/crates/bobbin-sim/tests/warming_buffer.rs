@@ -181,8 +181,8 @@ fn warming_to_ready_promote_drains_residual_via_parallel_slingshot_wave() {
     assert_eq!(
         report.edge_count,
         stars * 2 + 3,
-        "each drained star contributes a primary edge plus a sh.tangled.feed.star.by mirror edge; \
-         the promoter repo adds one, and the (sh.tangled.feed.star, Global) and \
+        "each drained star contributes a primary edge plus a org.tangled.feed.star.by mirror edge; \
+         the promoter repo adds one, and the (org.tangled.feed.star, Global) and \
          (sh.tangled.repo, Global) feed keys add one each. got {} for {stars} stars",
         report.edge_count,
     );

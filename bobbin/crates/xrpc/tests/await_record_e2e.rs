@@ -28,7 +28,7 @@ use url::Url;
 use wiremock::MockServer;
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-const STAR: &str = "at://did:plc:woof/sh.tangled.feed.star/abcabcabcabcz";
+const STAR: &str = "at://did:plc:woof/org.tangled.feed.star/abcabcabcabcz";
 
 struct Hydrant {
     frames: Vec<String>,
@@ -59,14 +59,17 @@ fn star_frame() -> String {
             "live": true,
             "did": "did:plc:woof",
             "rev": "3lzzzzzzzzz2a",
-            "collection": "sh.tangled.feed.star",
+            "collection": "org.tangled.feed.star",
             "rkey": "abcabcabcabcz",
             "action": "create",
             "cid": CID,
             "record": {
-                "$type": "sh.tangled.feed.star",
+                "$type": "org.tangled.feed.star",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "at://did:plc:meow/sh.tangled.repo/reporkeyabcde",
+                "subject": {
+                    "$type": "org.tangled.feed.star#record",
+                    "record": { "uri": "at://did:plc:meow/sh.tangled.repo/reporkeyabcde", "cid": CID },
+                },
             }
         }
     })

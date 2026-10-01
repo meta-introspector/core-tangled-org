@@ -238,11 +238,11 @@ fn pull_body(repo_did: &Did<DefaultStr>, title: &str) -> Value {
 
 fn star_body(subject_did: &Did<DefaultStr>) -> Value {
     json!({
-        "$type": "sh.tangled.feed.star",
+        "$type": "org.tangled.feed.star",
         "createdAt": "2026-05-01T00:00:00Z",
         "subject": {
-            "$type": "sh.tangled.feed.star#repo",
-            "did": subject_did.as_ref()
+            "$type": "org.tangled.feed.star#repo",
+            "identity": subject_did.as_ref()
         }
     })
 }
@@ -355,19 +355,19 @@ async fn count_distinct_authors_dedupes_per_author() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.feed.star/s1"),
+        &at("at://did:plc:nel/org.tangled.feed.star/s1"),
     );
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.feed.star/s2"),
+        &at("at://did:plc:nel/org.tangled.feed.star/s2"),
     );
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at("at://did:plc:olaren/sh.tangled.feed.star/s3"),
+        &at("at://did:plc:olaren/org.tangled.feed.star/s3"),
     );
 
     let app = router(h.state.clone());
@@ -398,17 +398,17 @@ async fn list_stars_pages_one_newest_record_per_author() {
         let author = did(author);
         let record_key = rkey(record_key);
         h.add_edge(
-            &nsid("sh.tangled.feed.star"),
+            &nsid("org.tangled.feed.star"),
             &subject,
             &at(&format!(
-                "at://{}/sh.tangled.feed.star/{}",
+                "at://{}/org.tangled.feed.star/{}",
                 author.as_ref(),
                 record_key.as_ref(),
             )),
         );
         h.mount(
             &author,
-            &nsid("sh.tangled.feed.star"),
+            &nsid("org.tangled.feed.star"),
             &record_key,
             star_body(&subject_did),
         )
@@ -579,13 +579,13 @@ async fn list_items_stable_across_coverage_promotion() {
     let subject = at("at://did:plc:abalone");
     let nel = did("did:plc:nel");
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at(&format!("at://{}/sh.tangled.feed.star/s1", nel.as_ref())),
+        &at(&format!("at://{}/org.tangled.feed.star/s1", nel.as_ref())),
     );
     h.mount(
         &nel,
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &rkey("s1"),
         star_body(&did("did:plc:abalone")),
     )
@@ -1244,9 +1244,9 @@ async fn get_star_returns_uri_when_present_and_404_otherwise() {
     let repo_did = did("did:plc:limpet");
     let subject = at(&format!("at://{}", repo_did.as_ref()));
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.feed.star/s1"),
+        &at("at://did:plc:nel/org.tangled.feed.star/s1"),
     );
 
     let app = router(h.state.clone());
@@ -1262,7 +1262,7 @@ async fn get_star_returns_uri_when_present_and_404_otherwise() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["uri"], "at://did:plc:nel/sh.tangled.feed.star/s1");
+    assert_eq!(body["uri"], "at://did:plc:nel/org.tangled.feed.star/s1");
 
     let (status, _) = json_response(
         app.oneshot(list_request(
@@ -1545,8 +1545,8 @@ async fn limit_below_min_or_above_max_is_400() {
 async fn count_after_remove_source_returns_zero() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let source = at("at://did:plc:nel/sh.tangled.feed.star/s1");
-    h.add_edge(&nsid("sh.tangled.feed.star"), &subject, &source);
+    let source = at("at://did:plc:nel/org.tangled.feed.star/s1");
+    h.add_edge(&nsid("org.tangled.feed.star"), &subject, &source);
     h.edges.remove_source(&source);
 
     let app = router(h.state.clone());
@@ -1618,13 +1618,13 @@ async fn list_item_cid_is_present() {
     let subject = at("at://did:plc:abalone");
     let nel = did("did:plc:nel");
     h.add_edge(
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &subject,
-        &at(&format!("at://{}/sh.tangled.feed.star/s1", nel.as_ref())),
+        &at(&format!("at://{}/org.tangled.feed.star/s1", nel.as_ref())),
     );
     h.mount(
         &nel,
-        &nsid("sh.tangled.feed.star"),
+        &nsid("org.tangled.feed.star"),
         &rkey("s1"),
         star_body(&did("did:plc:abalone")),
     )
@@ -1743,16 +1743,16 @@ async fn list_item_404_dropped_not_404_for_subject() {
 async fn list_item_with_wrong_type_tag_dropped() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.feed.star");
+    let kind = nsid("org.tangled.feed.star");
     h.add_edge(
         &kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.feed.star/good"),
+        &at("at://did:plc:nel/org.tangled.feed.star/good"),
     );
     h.add_edge(
         &kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.feed.star/wrong"),
+        &at("at://did:plc:teq/org.tangled.feed.star/wrong"),
     );
     h.mount(
         &did("did:plc:nel"),
@@ -1764,10 +1764,10 @@ async fn list_item_with_wrong_type_tag_dropped() {
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.feed.star"))
+        .and(query_param("collection", "org.tangled.feed.star"))
         .and(query_param("rkey", "wrong"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": "at://did:plc:teq/sh.tangled.feed.star/wrong",
+            "uri": "at://did:plc:teq/org.tangled.feed.star/wrong",
             "cid": CID,
             "value": {
                 "$type": "sh.tangled.feed.reaction",
@@ -1794,7 +1794,7 @@ async fn list_item_with_wrong_type_tag_dropped() {
     assert_eq!(items.len(), 1, "wrong-type item dropped, valid star kept");
     assert_eq!(
         items[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.feed.star/good",
+        "at://did:plc:nel/org.tangled.feed.star/good",
     );
 }
 
@@ -1812,7 +1812,7 @@ async fn list_item_with_mismatched_collection_dropped() {
     h.add_edge(
         &kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.feed.star/whelk"),
+        &at("at://did:plc:teq/org.tangled.feed.star/whelk"),
     );
     h.mount(
         &did("did:plc:nel"),
@@ -2064,8 +2064,8 @@ async fn star_endpoints_accept_string_subject_form() {
 async fn list_after_remove_source_returns_empty_items() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let source = at("at://did:plc:nel/sh.tangled.feed.star/s1");
-    h.add_edge(&nsid("sh.tangled.feed.star"), &subject, &source);
+    let source = at("at://did:plc:nel/org.tangled.feed.star/s1");
+    h.add_edge(&nsid("org.tangled.feed.star"), &subject, &source);
     h.edges.remove_source(&source);
 
     let app = router(h.state.clone());
@@ -2175,20 +2175,20 @@ async fn extractor_to_xrpc_round_trip_for_star() {
     let source_did = did("did:plc:nel");
     let rk = rkey("s1");
     let source = at(&format!(
-        "at://{}/sh.tangled.feed.star/{}",
+        "at://{}/org.tangled.feed.star/{}",
         source_did.as_ref(),
         rk.as_ref()
     ));
     let body = star_body(&subject_did);
     let parsed =
-        bobbin_types::edges::Record::from_json_value(&nsid("sh.tangled.feed.star"), body.clone())
+        bobbin_types::edges::Record::from_json_value(&nsid("org.tangled.feed.star"), body.clone())
             .expect("parse star record");
     parsed
         .extract_edges(&source)
         .expect("extract")
         .into_iter()
         .for_each(|e| h.edges.add(e));
-    h.mount(&source_did, &nsid("sh.tangled.feed.star"), &rk, body)
+    h.mount(&source_did, &nsid("org.tangled.feed.star"), &rk, body)
         .await;
 
     let app = router(h.state.clone());
@@ -2210,7 +2210,7 @@ async fn extractor_to_xrpc_round_trip_for_star() {
     let items = json["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "expected exactly one star edge");
     assert_eq!(
-        items[0]["value"]["subject"]["did"],
+        items[0]["value"]["subject"]["identity"],
         json!(subject_did.as_ref())
     );
 }

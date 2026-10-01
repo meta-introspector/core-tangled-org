@@ -157,9 +157,9 @@ mod tests {
         .into_iter()
         .for_each(|(author, rkey, subject, sort_micros)| {
             edges.add(Edge {
-                kind: nsid_static("sh.tangled.feed.star"),
+                kind: nsid_static("org.tangled.feed.star"),
                 subject: SubjectRef::Did(subject),
-                source: AtUri::new_owned(format!("at://{author}/sh.tangled.feed.star/{rkey}"))
+                source: AtUri::new_owned(format!("at://{author}/org.tangled.feed.star/{rkey}"))
                     .unwrap(),
                 sort_micros,
             });

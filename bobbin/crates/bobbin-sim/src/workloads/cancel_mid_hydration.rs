@@ -184,13 +184,19 @@ fn build_frames(count: usize) -> Vec<String> {
                     "live": false,
                     "did": star_did,
                     "rev": format_tid(i),
-                    "collection": "sh.tangled.feed.star",
+                    "collection": "org.tangled.feed.star",
                     "rkey": format_rkey(i + 1_000_000),
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.feed.star",
+                        "$type": "org.tangled.feed.star",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "subject": format!("at://{target_owner}/{REPO_COLLECTION}/{target_rkey}")
+                        "subject": {
+                        "$type": "org.tangled.feed.star#record",
+                        "record": {
+                            "uri": format!("at://{target_owner}/{REPO_COLLECTION}/{target_rkey}"),
+                            "cid": "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i"
+                        }
+                    }
                     }
                 }
             })

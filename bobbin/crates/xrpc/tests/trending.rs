@@ -180,9 +180,9 @@ async fn get_trending_returns_fixed_viewer_neutral_candidates() {
     .into_iter()
     .for_each(|(author, key, subject, micros)| {
         harness.add_edge(
-            "sh.tangled.feed.star",
+            "org.tangled.feed.star",
             subject,
-            &format!("at://{author}/sh.tangled.feed.star/{key}"),
+            &format!("at://{author}/org.tangled.feed.star/{key}"),
             micros,
         );
     });
@@ -246,9 +246,9 @@ async fn trending_repos_count_open_issues_open_pulls_and_forks() {
     let reef = did("did:plc:reef");
     let now = now_micros();
     harness.add_edge(
-        "sh.tangled.feed.star",
+        "org.tangled.feed.star",
         reef.clone(),
-        "at://did:plc:a/sh.tangled.feed.star/s1",
+        "at://did:plc:a/org.tangled.feed.star/s1",
         now,
     );
 

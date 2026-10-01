@@ -1186,7 +1186,7 @@ impl EdgeStore {
     }
 
     pub fn top_starred_since(&self, since_micros: u64, limit: usize) -> Vec<Did> {
-        self.ranked_dids("sh.tangled.feed.star", Some(since_micros), limit)
+        self.ranked_dids("org.tangled.feed.star", Some(since_micros), limit)
     }
 
     pub fn count(&self, key: &EdgeKey) -> u64 {
@@ -1827,7 +1827,7 @@ mod tests {
 
     fn star_edge_at(source: AtUri<DefaultStr>, subject: Did<DefaultStr>, sort_micros: u64) -> Edge {
         Edge {
-            kind: nsid("sh.tangled.feed.star"),
+            kind: nsid("org.tangled.feed.star"),
             subject: SubjectRef::Did(subject),
             source,
             sort_micros,
@@ -1853,7 +1853,7 @@ mod tests {
 
     fn source_uri(i: usize) -> String {
         format!(
-            "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+            "at://did:plc:{}/org.tangled.feed.star/r{i}",
             NAMES[i % NAMES.len()]
         )
     }
@@ -1867,7 +1867,7 @@ mod tests {
                 shuffled_micros(i),
             ));
         });
-        EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:squid"))
+        EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:squid"))
     }
 
     fn reference(kept: impl Iterator<Item = usize>) -> Vec<String> {
@@ -2023,20 +2023,20 @@ mod tests {
         let store = store();
         let subject = did("did:plc:large-subject");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject.clone()),
         );
         (0..255).for_each(|index| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:author{index}/sh.tangled.feed.star/r{index}"
+                    "at://did:plc:author{index}/org.tangled.feed.star/r{index}"
                 )),
                 subject.clone(),
                 index as u64,
             ));
         });
-        let older = at("at://did:plc:repeat/sh.tangled.feed.star/older");
-        let newest = at("at://did:plc:repeat/sh.tangled.feed.star/newest");
+        let older = at("at://did:plc:repeat/org.tangled.feed.star/older");
+        let newest = at("at://did:plc:repeat/org.tangled.feed.star/newest");
         store.add(star_edge_at(older.clone(), subject.clone(), 1_000));
         store.add(star_edge_at(newest.clone(), subject.clone(), 2_000));
 
@@ -2072,13 +2072,13 @@ mod tests {
         let store = store();
         let subject = did("did:plc:large-subject");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject.clone()),
         );
         (0..255).for_each(|index| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:author{index}/sh.tangled.feed.star/r{index}"
+                    "at://did:plc:author{index}/org.tangled.feed.star/r{index}"
                 )),
                 subject.clone(),
                 index as u64,
@@ -2087,7 +2087,7 @@ mod tests {
         let repeated = (0..6)
             .map(|index| {
                 at(&format!(
-                    "at://did:plc:repeat/sh.tangled.feed.star/r{index}"
+                    "at://did:plc:repeat/org.tangled.feed.star/r{index}"
                 ))
             })
             .collect::<Vec<_>>();
@@ -2332,7 +2332,7 @@ mod tests {
     fn empty_store_descending_after_cursor_does_not_underflow() {
         let store = store();
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(did("did:plc:empty_test")),
         );
         let tok = PageToken::new(12345, 1);
@@ -2506,7 +2506,7 @@ mod tests {
         .into_iter()
         .map(|(subj, rkey, micros)| {
             star_edge_at(
-                at(&format!("at://did:plc:x/sh.tangled.feed.star/{rkey}")),
+                at(&format!("at://did:plc:x/org.tangled.feed.star/{rkey}")),
                 did(&format!("did:plc:{subj}")),
                 micros,
             )
@@ -2516,7 +2516,7 @@ mod tests {
             .iter()
             .map(|s| {
                 EdgeKey::new(
-                    nsid("sh.tangled.feed.star"),
+                    nsid("org.tangled.feed.star"),
                     did_subj(&format!("did:plc:{s}")),
                 )
             })
@@ -2552,12 +2552,12 @@ mod tests {
     fn list_multi_dedups_source_under_two_keys() {
         let store = store();
         // Same record (source) indexed under two subject keys, same createdAt.
-        let shared = at("at://did:plc:x/sh.tangled.feed.star/shared");
+        let shared = at("at://did:plc:x/org.tangled.feed.star/shared");
         store.add(star_edge_at(shared.clone(), did("did:plc:alpha"), 100));
         store.add(star_edge_at(shared, did("did:plc:bravo"), 100));
         let keys = vec![
-            EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:alpha")),
-            EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:bravo")),
+            EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:alpha")),
+            EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:bravo")),
         ];
         let page = store.list_multi(&keys, PageCursor::Start, limit(10), SortDir::Desc);
         assert_eq!(page.items.len(), 1);
@@ -2589,18 +2589,18 @@ mod tests {
     #[test]
     fn add_then_count() {
         let store = store();
-        let key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
 
         store.add(star_edge(
-            at("at://did:plc:nel/sh.tangled.feed.star/r1"),
+            at("at://did:plc:nel/org.tangled.feed.star/r1"),
             did("did:plc:abalone"),
         ));
         store.add(star_edge(
-            at("at://did:plc:olaren/sh.tangled.feed.star/r2"),
+            at("at://did:plc:olaren/org.tangled.feed.star/r2"),
             did("did:plc:abalone"),
         ));
         store.add(star_edge(
-            at("at://did:plc:nel/sh.tangled.feed.star/r3"),
+            at("at://did:plc:nel/org.tangled.feed.star/r3"),
             did("did:plc:abalone"),
         ));
 
@@ -2611,9 +2611,9 @@ mod tests {
     #[test]
     fn duplicate_add_is_idempotent() {
         let store = store();
-        let key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
         let edge = star_edge(
-            at("at://did:plc:nel/sh.tangled.feed.star/r1"),
+            at("at://did:plc:nel/org.tangled.feed.star/r1"),
             did("did:plc:abalone"),
         );
         store.add(edge.clone());
@@ -2625,12 +2625,12 @@ mod tests {
     #[test]
     fn remove_source_clears_all_keys_for_that_source() {
         let store = store();
-        let star_key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let star_key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
         let follow_key = EdgeKey::new(nsid("org.tangled.graph.follow"), did_subj("did:plc:lyna"));
-        let source = "at://did:plc:nel/sh.tangled.feed.star/r1";
+        let source = "at://did:plc:nel/org.tangled.feed.star/r1";
 
         store.add(Edge {
-            kind: nsid("sh.tangled.feed.star"),
+            kind: nsid("org.tangled.feed.star"),
             subject: did_subj("did:plc:abalone"),
             source: at(source),
             sort_micros: 0,
@@ -2653,10 +2653,10 @@ mod tests {
     #[test]
     fn upsert_source_replaces_old_edges() {
         let store = store();
-        let source = at("at://did:plc:teq/sh.tangled.feed.star/r1");
+        let source = at("at://did:plc:teq/org.tangled.feed.star/r1");
         let old_subject = did_subj("did:plc:abalone");
         let new_subject = did_subj("did:plc:uni");
-        let kind = nsid("sh.tangled.feed.star");
+        let kind = nsid("org.tangled.feed.star");
 
         store.upsert_source(
             &source,
@@ -3106,11 +3106,11 @@ mod tests {
     #[test]
     fn list_pages_in_sort_order() {
         let store = store();
-        let key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
         (0..5).for_each(|i| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 did("did:plc:abalone"),
@@ -3137,11 +3137,11 @@ mod tests {
     #[test]
     fn list_exact_fill_signals_exhaustion() {
         let store = store();
-        let key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
         (0..2).for_each(|i| {
             store.add(star_edge(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 did("did:plc:abalone"),
@@ -3157,7 +3157,10 @@ mod tests {
     fn list_on_unknown_key_is_empty() {
         let store = store();
         let page = store.list(
-            &EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:periwinkle")),
+            &EdgeKey::new(
+                nsid("org.tangled.feed.star"),
+                did_subj("did:plc:periwinkle"),
+            ),
             PageCursor::Start,
             limit(10),
             SortDir::Asc,
@@ -3169,10 +3172,10 @@ mod tests {
     #[test]
     fn distinct_authors_decreases_when_last_source_from_author_removed() {
         let store = store();
-        let key = EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:abalone"));
-        let s1 = at("at://did:plc:nel/sh.tangled.feed.star/r1");
-        let s2 = at("at://did:plc:nel/sh.tangled.feed.star/r2");
-        let s3 = at("at://did:plc:olaren/sh.tangled.feed.star/r3");
+        let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
+        let s1 = at("at://did:plc:nel/org.tangled.feed.star/r1");
+        let s2 = at("at://did:plc:nel/org.tangled.feed.star/r2");
+        let s3 = at("at://did:plc:olaren/org.tangled.feed.star/r3");
 
         store.add(star_edge(s1.clone(), did("did:plc:abalone")));
         store.add(star_edge(s2.clone(), did("did:plc:abalone")));
@@ -3299,13 +3302,13 @@ mod tests {
         let store = store();
         let subject_did = did("did:plc:limpet");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject_did.clone()),
         );
         (0..4).for_each(|i| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 subject_did.clone(),
@@ -3338,13 +3341,13 @@ mod tests {
         let store = store();
         let subject_did = did("did:plc:limpet");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject_did.clone()),
         );
         (0..5).for_each(|i| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 subject_did.clone(),
@@ -3368,13 +3371,13 @@ mod tests {
         let store = store();
         let subject_did = did("did:plc:whelk");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject_did.clone()),
         );
         (0..5).for_each(|i| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 subject_did.clone(),
@@ -3411,11 +3414,11 @@ mod tests {
         let store = store();
         let subject = did("did:plc:limpet");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject.clone()),
         );
-        let did_source = at("at://did:plc:nel/sh.tangled.feed.star/r1");
-        let handle_source = at("at://witchcraft.systems/sh.tangled.feed.star/r2");
+        let did_source = at("at://did:plc:nel/org.tangled.feed.star/r1");
+        let handle_source = at("at://witchcraft.systems/org.tangled.feed.star/r2");
         store.add(star_edge_at(did_source.clone(), subject.clone(), 1));
         store.add(star_edge_at(handle_source.clone(), subject.clone(), 2));
 
@@ -3444,19 +3447,19 @@ mod tests {
         let store = store();
         let subject = did("did:plc:limpet");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject.clone()),
         );
-        let star_src = at("at://did:plc:nel/sh.tangled.feed.star/aaa");
+        let star_src = at("at://did:plc:nel/org.tangled.feed.star/aaa");
         let issue_src = at("at://did:plc:nel/sh.tangled.repo.issue/bbb");
         store.add(Edge {
-            kind: nsid("sh.tangled.feed.star"),
+            kind: nsid("org.tangled.feed.star"),
             subject: SubjectRef::Did(subject.clone()),
             source: star_src.clone(),
             sort_micros: 1,
         });
         store.add(Edge {
-            kind: nsid("sh.tangled.feed.star"),
+            kind: nsid("org.tangled.feed.star"),
             subject: SubjectRef::Did(subject.clone()),
             source: issue_src.clone(),
             sort_micros: 2,
@@ -3522,7 +3525,7 @@ mod tests {
         .into_iter()
         .for_each(|(author, rkey, subject, micros)| {
             store.add(star_edge_at(
-                at(&format!("at://{author}/sh.tangled.feed.star/{rkey}")),
+                at(&format!("at://{author}/org.tangled.feed.star/{rkey}")),
                 subject,
                 micros,
             ));
@@ -3537,13 +3540,13 @@ mod tests {
         let store = store();
         let subject = did("did:plc:scallop");
         let key = EdgeKey::new(
-            nsid("sh.tangled.feed.star"),
+            nsid("org.tangled.feed.star"),
             SubjectRef::Did(subject.clone()),
         );
         (0..5).for_each(|i| {
             store.add(star_edge_at(
                 at(&format!(
-                    "at://did:plc:{}/sh.tangled.feed.star/r{i}",
+                    "at://did:plc:{}/org.tangled.feed.star/r{i}",
                     NAMES[i]
                 )),
                 subject.clone(),
@@ -3557,7 +3560,7 @@ mod tests {
         );
 
         store.add(star_edge_at(
-            at("at://did:plc:nel/sh.tangled.feed.star/r99"),
+            at("at://did:plc:nel/org.tangled.feed.star/r99"),
             subject.clone(),
             99,
         ));
@@ -3567,13 +3570,13 @@ mod tests {
             "second nel source adds no author"
         );
 
-        store.remove_source(&at("at://did:plc:nel/sh.tangled.feed.star/r0"));
+        store.remove_source(&at("at://did:plc:nel/org.tangled.feed.star/r0"));
         assert_eq!(
             store.count_distinct_authors(&key),
             5,
             "nel still present via r99"
         );
-        store.remove_source(&at("at://did:plc:nel/sh.tangled.feed.star/r99"));
+        store.remove_source(&at("at://did:plc:nel/org.tangled.feed.star/r99"));
         assert_eq!(store.count_distinct_authors(&key), 4, "nel fully removed");
     }
 

@@ -2,10 +2,9 @@ use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind};
 use bobbin_types::{
     edges::REPO_SOURCE_EDGE_KIND,
     ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi},
-    org_tangled::graph::follow::FollowRecord,
+    org_tangled::{feed::star::StarRecord, graph::follow::FollowRecord},
     sh_tangled::{
         actor,
-        feed::star::StarRecord,
         repo::{self, Repo, RepoRecord, issue::IssueRecord, pull::PullRecord},
     },
 };

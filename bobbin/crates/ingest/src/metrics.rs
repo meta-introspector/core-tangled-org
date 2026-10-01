@@ -166,7 +166,7 @@ mod tests {
             .build();
         let counters = Counters::new(&provider.meter("test"));
         counters.settled(&settlement(
-            "at://did:plc:nel/sh.tangled.feed.star/k1",
+            "at://did:plc:nel/org.tangled.feed.star/k1",
             RecordOutcome::Indexed,
         ));
         counters.settled(&settlement(
@@ -201,14 +201,14 @@ mod tests {
             seen,
             [
                 [
+                    "collection=org.tangled.feed.star",
+                    "outcome=indexed",
+                    "reason=none"
+                ],
+                [
                     "collection=other",
                     "outcome=rejected",
                     "reason=unknownCollection"
-                ],
-                [
-                    "collection=sh.tangled.feed.star",
-                    "outcome=indexed",
-                    "reason=none"
                 ],
             ],
         );

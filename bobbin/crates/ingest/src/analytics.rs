@@ -7,7 +7,7 @@ use std::time::Duration;
 use bobbin_record_lru::RecordStore;
 use bobbin_types::edges::Record;
 use bobbin_types::ids::{RepoIdent, owner_did_from_aturi};
-use bobbin_types::sh_tangled::feed::star::StarSubject;
+use bobbin_types::org_tangled::feed::star::StarSubject;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtUri, Cid};
@@ -303,8 +303,8 @@ fn upsert_event(
 
 fn star_subject(subject: &StarSubject) -> (&'static str, String) {
     match subject {
-        StarSubject::Repo(repo) => ("repo", repo.did.as_ref().to_owned()),
-        StarSubject::String(string) => ("string", string.uri.as_ref().to_owned()),
+        StarSubject::Repo(repo) => ("repo", repo.identity.as_ref().to_owned()),
+        StarSubject::Record(record) => ("record", record.record.uri.as_ref().to_owned()),
     }
 }
 
@@ -315,7 +315,7 @@ fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option
             name: "delete_string",
             properties: props([prop("rkey", rkey_str(source))]),
         }),
-        "sh.tangled.feed.star" => {
+        "org.tangled.feed.star" => {
             let Record::Star(star) = cached_record(source, nsid, records)? else {
                 return None;
             };
@@ -600,15 +600,15 @@ mod tests {
         let store = MapStore::default();
         seed(
             &store,
-            "at://did:plc:dawn/sh.tangled.feed.star/3kzzzzzzzzzzz",
+            "at://did:plc:dawn/org.tangled.feed.star/3kzzzzzzzzzzz",
             json!({
-                "$type": "sh.tangled.feed.star", "createdAt": "2026-05-01T00:00:00Z",
-                "subject": {"$type": "sh.tangled.feed.star#repo", "did": "did:plc:other"},
+                "$type": "org.tangled.feed.star", "createdAt": "2026-05-01T00:00:00Z",
+                "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:other"},
             }),
         );
         let Some((name, props)) = mapped_delete(
-            "at://did:plc:dawn/sh.tangled.feed.star/3kzzzzzzzzzzz",
-            "sh.tangled.feed.star",
+            "at://did:plc:dawn/org.tangled.feed.star/3kzzzzzzzzzzz",
+            "org.tangled.feed.star",
             &store,
         ) else {
             panic!()
@@ -620,8 +620,8 @@ mod tests {
         let store = MapStore::default();
         assert!(
             mapped_delete(
-                "at://did:plc:dawn/sh.tangled.feed.star/3kzzzzzzzzzzz",
-                "sh.tangled.feed.star",
+                "at://did:plc:dawn/org.tangled.feed.star/3kzzzzzzzzzzz",
+                "org.tangled.feed.star",
                 &store,
             )
             .is_none()
@@ -665,11 +665,11 @@ mod tests {
         );
         let store = MapStore::default();
         let star = upsert(
-            "at://did:plc:dawn/sh.tangled.feed.star/3kzzzzzzzzzzz",
-            "sh.tangled.feed.star",
+            "at://did:plc:dawn/org.tangled.feed.star/3kzzzzzzzzzzz",
+            "org.tangled.feed.star",
             json!({
-                "$type": "sh.tangled.feed.star", "createdAt": "2026-05-01T00:00:00Z",
-                "subject": {"$type": "sh.tangled.feed.star#repo", "did": "did:plc:other"},
+                "$type": "org.tangled.feed.star", "createdAt": "2026-05-01T00:00:00Z",
+                "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:other"},
             }),
         );
         analytics.observe_upsert(&star.source, &star.parsed, None, &rev(), None, &store);

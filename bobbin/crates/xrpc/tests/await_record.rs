@@ -19,7 +19,7 @@ use tower::ServiceExt;
 use url::Url;
 use wiremock::MockServer;
 
-const STAR: &str = "at://did:plc:alice/sh.tangled.feed.star/3l";
+const STAR: &str = "at://did:plc:alice/org.tangled.feed.star/3l";
 const SUBSCRIPTION: &str = "at://did:plc:alice/org.tangled.feed.subscription/3l";
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
@@ -231,7 +231,9 @@ async fn a_uri_without_a_collection_fails_fast() {
 #[tokio::test(start_paused = true)]
 async fn a_uri_without_an_rkey_fails_fast() {
     let h = Harness::new().await;
-    let (status, body) = h.ask("at://did:plc:alice/sh.tangled.feed.star", None).await;
+    let (status, body) = h
+        .ask("at://did:plc:alice/org.tangled.feed.star", None)
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "InvalidRequest");
 }
@@ -241,7 +243,7 @@ async fn a_uri_without_an_rkey_fails_fast() {
 async fn a_handle_authority_fails_fast() {
     let h = Harness::new().await;
     let (status, body) = h
-        .ask("at://alice.example/sh.tangled.feed.star/3l", None)
+        .ask("at://alice.example/org.tangled.feed.star/3l", None)
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "InvalidRequest");

@@ -177,23 +177,6 @@ pub struct LegacyCollaborator<S: BosStr = DefaultStr> {
 #[derive(Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",
-    rename = "sh.tangled.feed.star",
-    tag = "$type",
-    bound(deserialize = "S: Deserialize<'de> + BosStr")
-)]
-pub struct LegacyStar<S: BosStr = DefaultStr> {
-    pub created_at: Datetime,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subject: Option<AtUri<S>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subject_did: Option<Did<S>>,
-    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
-    pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(
-    rename_all = "camelCase",
     rename = "sh.tangled.publicKey",
     tag = "$type",
     bound(deserialize = "S: Deserialize<'de> + BosStr")
@@ -233,7 +216,6 @@ pub enum LegacyRecord {
     Pull(Box<LegacyPull<DefaultStr>>),
     PullComment(LegacyPullComment<DefaultStr>),
     Collaborator(LegacyCollaborator<DefaultStr>),
-    Star(LegacyStar<DefaultStr>),
     PublicKey(LegacyPublicKey<DefaultStr>),
     Repo(LegacyRepo<DefaultStr>),
 }
@@ -253,7 +235,6 @@ impl LegacyRecord {
             "sh.tangled.repo.collaborator" => {
                 Ok(Self::Collaborator(serde_json::from_slice(bytes)?))
             }
-            "sh.tangled.feed.star" => Ok(Self::Star(serde_json::from_slice(bytes)?)),
             "sh.tangled.publicKey" => Ok(Self::PublicKey(serde_json::from_slice(bytes)?)),
             "sh.tangled.repo" => Ok(Self::Repo(serde_json::from_slice(bytes)?)),
             other => Err(ExtractError::UnknownCollection(other.into())),
