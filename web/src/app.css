@@ -258,6 +258,28 @@ html {
 	--color-syntax-changed: #df8e1d;
 
 	--animate-spin-step: spin-step 2.5s infinite;
+	--animate-stack-pop: stack-pop 620ms var(--ease-spring) both;
+	--animate-stack-shift: stack-shift 520ms var(--ease-spring) both;
+
+	@keyframes stack-pop {
+		from {
+			opacity: 0;
+			transform: translateY(-0.75rem) scale(0.85);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	@keyframes stack-shift {
+		from {
+			transform: translateY(-2.5rem);
+		}
+		to {
+			transform: none;
+		}
+	}
 
 	@keyframes spin-step {
 		0% {
