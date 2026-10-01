@@ -10,6 +10,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
+	import { pagedListClass } from "$lib/components/profile/PagedList.svelte";
 	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
 	import profileNetworkvouchesManyVouches from "$lib/bones/profile-networkvouches--many-vouches.bones.json";
 	import profileOverviewtabSkeletonFixture from "$lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
@@ -23,7 +24,7 @@
 
 {#snippet peopleSkeleton(title: string)}
 	<Section {title} empty={false} emptyMessage="">
-		<Bones capture={profileFollowcardBordered} repeat={30} class="flex flex-col gap-md" />
+		<Bones capture={profileFollowcardBordered} repeat={30} class={pagedListClass} />
 	</Section>
 {/snippet}
 
@@ -61,7 +62,7 @@
 {:else if data.tab === "starred"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={repoRepocardWithStarButton} repeat={30} class="flex flex-col gap-md" />
+			<Bones capture={repoRepocardWithStarButton} repeat={30} class={pagedListClass} />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -70,7 +71,7 @@
 {:else if data.tab === "strings"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileStringcardDefault} repeat={30} class="flex flex-col gap-md" />
+			<Bones capture={profileStringcardDefault} repeat={30} class={pagedListClass} />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}

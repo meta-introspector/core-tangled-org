@@ -17,11 +17,6 @@
 		title: "Profile/FollowCard",
 		component: FollowCard,
 		tags: ["autodocs"],
-		parameters: {
-			bones: {
-				class: "w-[calc(100%-3rem)] md:w-[calc(72.7273%-2.4545rem)]"
-			}
-		},
 		argTypes: {
 			border: { control: "boolean" },
 			background: { control: "boolean" }
@@ -36,7 +31,13 @@
 
 <!-- default: layout-only (plain), as used on the timeline -->
 <Story name="Plain (timeline)" />
-<Story name="Bordered" args={{ border: true, background: true }} />
+<!-- the people tab skeleton is captured from this, so it gets a grid cell's width and a follow
+     button like most rows have -->
+<Story
+	name="Bordered"
+	args={{ border: true, background: true, person: { ...person, isSelf: false } }}
+	parameters={{ auth: true, bones: { class: "w-full md:w-[calc(50%-7px)] lg:w-122" } }}
+/>
 
 <Story name="With follow button" parameters={{ auth: true }}>
 	{#snippet template(args)}

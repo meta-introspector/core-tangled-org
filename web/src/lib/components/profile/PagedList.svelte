@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** the tab skeletons use this too so nothing shifts when the real list loads */
+	export const pagedListClass = "grid gap-sm md:grid-cols-2";
+</script>
+
 <script lang="ts" generics="T">
 	import type { Snippet } from "svelte";
 	import Bones, { type BonesCapture } from "$lib/components/ui/Bones.svelte";
@@ -28,7 +33,7 @@
 		total,
 		title,
 		emptyMessage,
-		listClass = "flex flex-col gap-sm",
+		listClass = pagedListClass,
 		key,
 		row,
 		header
