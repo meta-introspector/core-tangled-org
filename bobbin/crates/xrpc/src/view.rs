@@ -1,11 +1,12 @@
-use bobbin_edge_index::EdgeStore;
+use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind};
 use bobbin_types::{
+    edges::REPO_SOURCE_EDGE_KIND,
     ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi},
     sh_tangled::{
         actor,
         feed::star::StarRecord,
         graph::follow::FollowRecord,
-        repo::{self, Repo, RepoRecord},
+        repo::{self, Repo, RepoRecord, issue::IssueRecord, pull::PullRecord},
     },
 };
 use jacquard_common::{
@@ -117,11 +118,31 @@ pub(crate) async fn build_repo_view_basic_from_record(
             .map(|r| DefaultStr::from(r.as_ref()))
             .unwrap_or_default()
     });
-    let star_key = EdgeKey::new(
-        nsid_static(StarRecord::NSID),
-        SubjectRef::Did(repo_did.clone()),
-    );
+    let subject = SubjectRef::Did(repo_did.clone());
+    let star_key = EdgeKey::new(nsid_static(StarRecord::NSID), subject.clone());
     let star_count = state.edges.count(&star_key) as i64;
+    let fork_count = state.edges.count(&EdgeKey::new(
+        nsid_static(REPO_SOURCE_EDGE_KIND),
+        subject.clone(),
+    )) as i64;
+    let open_issue_count = state
+        .edges
+        .count_issue_state(
+            &EdgeKey::new(nsid_static(IssueRecord::NSID), subject.clone()),
+            IssueStateKind::Open,
+            None,
+        )
+        .count
+        .get() as i64;
+    let open_pull_count = state
+        .edges
+        .count_pull_status(
+            &EdgeKey::new(nsid_static(PullRecord::NSID), subject),
+            PullStatusKind::Open,
+            None,
+        )
+        .count
+        .get() as i64;
     let viewer = viewer.map(|v| {
         let mut viewer = repo::ViewerState::default();
         viewer.star = state.edges.viewer_source(&star_key, v.as_str());
@@ -134,6 +155,9 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .created_at(repo_record.created_at.clone())
         .description(repo_record.description.clone())
         .star_count(star_count)
+        .fork_count(fork_count)
+        .open_issue_count(open_issue_count)
+        .open_pull_count(open_pull_count)
         .viewer(viewer)
         .build())
 }

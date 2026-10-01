@@ -11,6 +11,8 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   did: /*#__PURE__*/ v.didString(),
   forkCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   isStarred: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
+  openIssueCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+  openPullCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   get owner() {
     return ShTangledActorDefs.profileViewBasicSchema;
   },

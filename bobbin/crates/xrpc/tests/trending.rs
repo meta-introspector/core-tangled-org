@@ -239,3 +239,80 @@ async fn get_trending_returns_fixed_viewer_neutral_candidates() {
     assert_eq!(body["repos"][0]["starCount"], 3);
     assert!(body["repos"][0]["viewer"].is_null());
 }
+
+#[tokio::test]
+async fn trending_repos_count_open_issues_open_pulls_and_forks() {
+    let harness = Harness::new().await;
+    let reef = did("did:plc:reef");
+    let now = now_micros();
+    harness.add_edge(
+        "sh.tangled.feed.star",
+        reef.clone(),
+        "at://did:plc:a/sh.tangled.feed.star/s1",
+        now,
+    );
+
+    let open_issue = at("at://did:plc:a/sh.tangled.repo.issue/i1");
+    let closed_issue = at("at://did:plc:b/sh.tangled.repo.issue/i2");
+    for issue in [&open_issue, &closed_issue] {
+        harness.add_edge("sh.tangled.repo.issue", reef.clone(), issue.as_ref(), now);
+        harness
+            .edges
+            .refresh_issue_counts(&harness.state.issue_states, issue);
+    }
+    harness.state.issue_states.upsert(
+        at("at://did:plc:b/sh.tangled.repo.issue.state/c1"),
+        closed_issue.clone(),
+        now,
+        IssueStateKind::Closed,
+    );
+    harness
+        .edges
+        .refresh_issue_counts(&harness.state.issue_states, &closed_issue);
+
+    let open_pull = at("at://did:plc:a/sh.tangled.repo.pull/p1");
+    let merged_pull = at("at://did:plc:b/sh.tangled.repo.pull/p2");
+    for pull in [&open_pull, &merged_pull] {
+        harness.add_edge("sh.tangled.repo.pull", reef.clone(), pull.as_ref(), now);
+        harness
+            .edges
+            .refresh_pull_counts(&harness.state.pull_statuses, pull);
+    }
+    harness.state.pull_statuses.upsert(
+        at("at://did:plc:b/sh.tangled.repo.pull.status/m1"),
+        merged_pull.clone(),
+        now,
+        PullStatusKind::Merged,
+    );
+    harness
+        .edges
+        .refresh_pull_counts(&harness.state.pull_statuses, &merged_pull);
+
+    harness.add_edge(
+        "sh.tangled.repo.source",
+        reef.clone(),
+        "at://did:plc:c/sh.tangled.repo/fork",
+        now,
+    );
+    harness
+        .mount_repo(did("did:plc:owner"), rkey("reef"), reef.clone(), "reef")
+        .await;
+
+    let response = router(harness.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/xrpc/sh.tangled.actor.getTrending")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+    let repo = &body["repos"][0];
+    assert_eq!(repo["did"], reef.as_ref());
+    assert_eq!(repo["openIssueCount"], 1, "{repo}");
+    assert_eq!(repo["openPullCount"], 1, "{repo}");
+    assert_eq!(repo["forkCount"], 1, "{repo}");
+}

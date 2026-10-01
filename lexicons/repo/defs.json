@@ -13,6 +13,8 @@
         "createdAt": { "type": "string", "format": "datetime" },
         "forkCount": { "type": "integer" },
         "starCount": { "type": "integer" },
+        "openIssueCount": { "type": "integer" },
+        "openPullCount": { "type": "integer" },
         "viewer": { "type": "ref", "ref": "#viewerState" },
         "isStarred": { "type": "boolean" }
       }

@@ -8,15 +8,17 @@ const ()
 
 // RepoDefs_RepoViewBasic is a "repoViewBasic" in the sh.tangled.repo.defs schema.
 type RepoDefs_RepoViewBasic struct {
-	CreatedAt   string                      `json:"createdAt" cborgen:"createdAt"`
-	Description *string                     `json:"description,omitempty" cborgen:"description,omitempty"`
-	Did         string                      `json:"did" cborgen:"did"`
-	ForkCount   *int64                      `json:"forkCount,omitempty" cborgen:"forkCount,omitempty"`
-	IsStarred   *bool                       `json:"isStarred,omitempty" cborgen:"isStarred,omitempty"`
-	Owner       *ActorDefs_ProfileViewBasic `json:"owner" cborgen:"owner"`
-	Slug        string                      `json:"slug" cborgen:"slug"`
-	StarCount   *int64                      `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
-	Viewer      *RepoDefs_ViewerState       `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+	CreatedAt      string                      `json:"createdAt" cborgen:"createdAt"`
+	Description    *string                     `json:"description,omitempty" cborgen:"description,omitempty"`
+	Did            string                      `json:"did" cborgen:"did"`
+	ForkCount      *int64                      `json:"forkCount,omitempty" cborgen:"forkCount,omitempty"`
+	IsStarred      *bool                       `json:"isStarred,omitempty" cborgen:"isStarred,omitempty"`
+	OpenIssueCount *int64                      `json:"openIssueCount,omitempty" cborgen:"openIssueCount,omitempty"`
+	OpenPullCount  *int64                      `json:"openPullCount,omitempty" cborgen:"openPullCount,omitempty"`
+	Owner          *ActorDefs_ProfileViewBasic `json:"owner" cborgen:"owner"`
+	Slug           string                      `json:"slug" cborgen:"slug"`
+	StarCount      *int64                      `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
+	Viewer         *RepoDefs_ViewerState       `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
 // RepoDefs_ViewerState is a "viewerState" in the sh.tangled.repo.defs schema.
