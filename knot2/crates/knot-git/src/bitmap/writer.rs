@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use gix_bitmap::ewah::Vec as Ewah;
 use knot_types::Oid;
 
 use super::revindex::{Order, OrderTable};
@@ -18,15 +19,15 @@ const CAT_BLOB: u8 = 2;
 const CAT_TAG: u8 = 3;
 
 pub(super) struct TypeBits {
-    commits: Vec<bool>,
-    trees: Vec<bool>,
-    blobs: Vec<bool>,
-    tags: Vec<bool>,
+    commits: Ewah,
+    trees: Ewah,
+    blobs: Ewah,
+    tags: Ewah,
 }
 
 pub(super) struct Selected {
     commit_pos: IndexPosition,
-    bits: Vec<bool>,
+    bits: Ewah,
 }
 
 pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
@@ -58,16 +59,18 @@ pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
 pub(super) fn type_index_bits<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<TypeBits, GitError> {
     let categories = categories_in_bit_order(repo, rev)?;
     let select = |target: u8| {
-        categories
-            .iter()
-            .map(|value| *value == target)
-            .collect::<Vec<bool>>()
+        ewah(
+            &categories
+                .iter()
+                .map(|value| *value == target)
+                .collect::<Vec<bool>>(),
+        )
     };
     Ok(TypeBits {
-        commits: select(CAT_COMMIT),
-        trees: select(CAT_TREE),
-        blobs: select(CAT_BLOB),
-        tags: select(CAT_TAG),
+        commits: select(CAT_COMMIT)?,
+        trees: select(CAT_TREE)?,
+        blobs: select(CAT_BLOB)?,
+        tags: select(CAT_TAG)?,
     })
 }
 
@@ -106,7 +109,7 @@ fn one_selected<R: Order>(
     let closure = repo.select_pack_objects(Wants::new(&[commit]), Haves::new(&[]))?;
     Ok(Selected {
         commit_pos,
-        bits: closure_bits(rev, &closure)?,
+        bits: ewah(&closure_bits(rev, &closure)?)?,
     })
 }
 
@@ -207,9 +210,11 @@ pub(super) fn assemble(
     Ok(out)
 }
 
-fn write_ewah(out: &mut Vec<u8>, bits: &[bool]) -> Result<(), GitError> {
-    let vector = gix_bitmap::ewah::Vec::from_bits(bits)
-        .ok_or_else(|| GitError::Backend("ewah bit count exceeds u32".to_string()))?;
+fn ewah(bits: &[bool]) -> Result<Ewah, GitError> {
+    Ewah::from_bits(bits).ok_or_else(|| GitError::Backend("ewah bit count exceeds u32".to_string()))
+}
+
+fn write_ewah(out: &mut Vec<u8>, vector: &Ewah) -> Result<(), GitError> {
     vector
         .write_to(out)
         .map_err(|error| GitError::Backend(format!("ewah write: {error}")))
