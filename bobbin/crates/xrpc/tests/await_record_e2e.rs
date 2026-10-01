@@ -107,8 +107,6 @@ async fn a_record_off_the_stream_answers_an_await() {
         disconnects: None,
         warming_shadow: None,
         warming_buffer: None,
-        knot_registry: None,
-        knot_gate: None,
         settlements: Some(settlements.clone()),
         analytics: None,
     };

@@ -175,23 +175,6 @@
 # Can also be specified via environment variable `BOBBIN_CODESEARCH_ZOEKT_URL`.
 #zoekt_url =
 
-[knot]
-# Whether to allow the knot proxy to dial private/loopback addresses. Off in
-# production - on for local testing against a knotserver on localhost.
-#
-# Can also be specified via environment variable `BOBBIN_KNOT_ALLOW_PRIVATE`.
-#
-# Default value: false
-#allow_private = false
-
-# Require https on knot hosts. Disable only when proxying to a local
-# knot for development.
-#
-# Can also be specified via environment variable `BOBBIN_KNOT_REQUIRE_HTTPS`.
-#
-# Default value: true
-#require_https = true
-
 [mirror]
 # Origin of the mirror (gitmirror) XRPC server.
 #

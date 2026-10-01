@@ -12,13 +12,11 @@ use bobbin_edge_index::{
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
 };
-use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry, Orchestrator};
-use bobbin_knot_proxy::{MirrorProxy, classify_ip};
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
-    Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
-    SystemClock, TungsteniteWs, WsTls, WsTransport,
+    Clock, MemoryBudget, OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock, TungsteniteWs, WsTls,
 };
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
@@ -259,7 +257,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         limiter: limiter.clone(),
         budget,
     });
-    let knot_registry = Arc::new(KnotRegistry::new());
     let mirror = cfg
         .mirror
         .url
@@ -361,31 +358,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     });
     let ingest_coverage = coverage.clone();
 
-    let knot_acl_dev = !cfg.knot.require_https;
-    let knot_allow_private = cfg.knot.allow_private;
-    let knot_client = KnotClient::with_default_http(knot_allow_private)?;
-    let knot_gate = Arc::new(CapabilityGate::new(
-        knot_client.clone(),
-        clock.clone(),
-        knot_acl_dev,
-        knot_allow_private,
-    ));
-    let knot_ws: Arc<dyn WsTransport> = if knot_allow_private {
-        ws.clone()
-    } else {
-        GuardedWs::shared(
-            Arc::new(|addrs: &[SocketAddr]| {
-                match addrs.iter().find_map(|sa| classify_ip(&sa.ip())) {
-                    Some(reason) => Err(NetworkError::Connect(format!(
-                        "knot firehose resolves to {reason} address space"
-                    ))),
-                    None => Ok(()),
-                }
-            }),
-            ws_tls,
-        )
-    };
-
     let ingest_runtime = IngestRuntime {
         store: edges.clone(),
         issue_states: issue_states.clone(),
@@ -404,28 +376,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         disconnects: None,
         warming_shadow: None,
         warming_buffer: Some(warming_buffer),
-        knot_registry: Some(knot_registry.clone()),
-        knot_gate: Some(knot_gate.clone()),
         settlements: Some(settlements.clone()),
         analytics,
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
-
-    let knot_orchestrator = Orchestrator {
-        client: Arc::new(knot_client),
-        gate: knot_gate,
-        registry: knot_registry,
-        store: edges.clone(),
-        invites: invites.clone(),
-        coverage: coverage.clone(),
-        ws: knot_ws,
-        clock: clock.clone(),
-        dev: knot_acl_dev,
-        allow_private: knot_allow_private,
-        cancel: cancel.clone(),
-    };
-    let _knot_acl_handle = tokio::spawn(knot_orchestrator.run());
 
     let _adaptive_watcher = budget.zip(limiter.as_ref()).map(|(b, l)| {
         mem::spawn_adaptive_watcher(

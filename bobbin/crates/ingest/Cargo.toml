@@ -8,7 +8,6 @@ rust-version.workspace = true
 [dependencies]
 bobbin-types = { workspace = true }
 bobbin-edge-index = { workspace = true }
-bobbin-knot-ingest = { workspace = true }
 bobbin-record-lru = { workspace = true }
 bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }

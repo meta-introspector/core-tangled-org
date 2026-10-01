@@ -754,7 +754,6 @@ dependencies = [
  "base64",
  "bobbin-edge-index",
  "bobbin-ingest",
- "bobbin-knot-ingest",
  "bobbin-knot-proxy",
  "bobbin-record-lru",
  "bobbin-resolver",
@@ -827,7 +826,6 @@ name = "bobbin-ingest"
 version = "0.0.1"
 dependencies = [
  "bobbin-edge-index",
- "bobbin-knot-ingest",
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",
@@ -853,35 +851,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "wiremock",
-]
-
-[[package]]
-name = "bobbin-knot-ingest"
-version = "0.0.1"
-dependencies = [
- "bobbin-edge-index",
- "bobbin-knot-proxy",
- "bobbin-runtime",
- "bobbin-types",
- "bytes",
- "chrono",
- "cid",
- "futures",
- "http",
- "jacquard-api",
- "jacquard-common",
- "knot-capability",
- "parking_lot",
- "reqwest 0.13.1",
- "serde",
- "serde_ipld_dagcbor",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
  "wiremock",
 ]
 

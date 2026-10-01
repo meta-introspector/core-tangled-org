@@ -35,8 +35,6 @@ const KNOWN_KEYS: &[&str] = &[
     "record_cache.lru_bytes",
     "search.heap_bytes",
     "codesearch.zoekt_url",
-    "knot.allow_private",
-    "knot.require_https",
     "mirror.url",
     "pocket.url",
     "log.format",
@@ -70,8 +68,6 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_CODESEARCH_ZOEKT_URL",
-    "BOBBIN_KNOT_ALLOW_PRIVATE",
-    "BOBBIN_KNOT_REQUIRE_HTTPS",
     "BOBBIN_MIRROR_URL",
     "BOBBIN_POCKET_URL",
     "BOBBIN_LOG_FORMAT",
@@ -112,9 +108,6 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub codesearch: CodeSearchConfig,
-
-    #[config(nested)]
-    pub knot: KnotConfig,
 
     #[config(nested)]
     pub mirror: MirrorConfig,
@@ -309,19 +302,6 @@ pub struct CodeSearchConfig {
     /// Unset disables `org.tangled.temp.search.searchCode`.
     #[config(env = "BOBBIN_CODESEARCH_ZOEKT_URL")]
     pub zoekt_url: Option<Url>,
-}
-
-#[derive(Debug, Config)]
-pub struct KnotConfig {
-    /// Whether to allow the knot proxy to dial private/loopback addresses. Off in
-    /// production - on for local testing against a knotserver on localhost.
-    #[config(env = "BOBBIN_KNOT_ALLOW_PRIVATE", default = false)]
-    pub allow_private: bool,
-
-    /// Require https on knot hosts. Disable only when proxying to a local
-    /// knot for development.
-    #[config(env = "BOBBIN_KNOT_REQUIRE_HTTPS", default = true)]
-    pub require_https: bool,
 }
 
 #[derive(Debug, Config)]

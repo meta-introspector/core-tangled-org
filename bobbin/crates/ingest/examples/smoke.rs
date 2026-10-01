@@ -52,8 +52,6 @@ async fn main() {
         disconnects: None,
         warming_shadow: None,
         warming_buffer: None,
-        knot_registry: None,
-        knot_gate: None,
         settlements: None,
         analytics: None,
     };

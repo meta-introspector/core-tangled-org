@@ -9,7 +9,6 @@ use bobbin_edge_index::{
     PromotionSignal, PullStatusKind, RecordOutcome, Rejection, Settlement, Settlements, StateIndex,
     StreamHealth, delete_record_indexes, upsert_record_indexes,
 };
-use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{
     HydrantClient, IdentityResolver, NormalizeRepoRefs, RepoClaim, decode_canon_or_upgrade_bytes,
@@ -21,7 +20,6 @@ use bobbin_runtime::{
 };
 use bobbin_types::edges::{Edge, ExtractError, Record};
 use bobbin_types::ids::{RepoIdent, SubjectRef};
-use bobbin_types::knot_acl::KnotHostKey;
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::{SearchSink, SearchableRecord};
 use bobbin_types::sh_tangled::repo::Repo as RepoRecord;
@@ -260,8 +258,6 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub disconnects: Option<Arc<DisconnectSink>>,
     pub warming_shadow: Option<Arc<WarmingShadowBuffer>>,
     pub warming_buffer: Option<Arc<WarmingBuffer>>,
-    pub knot_registry: Option<Arc<KnotRegistry>>,
-    pub knot_gate: Option<Arc<CapabilityGate>>,
     pub settlements: Option<Arc<Settlements>>,
     pub analytics: Option<Arc<Analytics>>,
 }
@@ -286,8 +282,6 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             disconnects: self.disconnects.clone(),
             warming_shadow: self.warming_shadow.clone(),
             warming_buffer: self.warming_buffer.clone(),
-            knot_registry: self.knot_registry.clone(),
-            knot_gate: self.knot_gate.clone(),
             settlements: self.settlements.clone(),
             analytics: self.analytics.clone(),
         }
@@ -307,8 +301,6 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             search: &self.search,
             shadow: self.warming_shadow.as_deref(),
             buffer: self.warming_buffer.as_deref(),
-            knot_registry: self.knot_registry.as_deref(),
-            knot_gate: self.knot_gate.as_deref(),
             settlements: self.settlements.as_deref(),
             analytics: self.analytics.as_deref(),
         }
@@ -326,8 +318,6 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     search: &'a S,
     shadow: Option<&'a WarmingShadowBuffer>,
     buffer: Option<&'a WarmingBuffer>,
-    knot_registry: Option<&'a KnotRegistry>,
-    knot_gate: Option<&'a CapabilityGate>,
     settlements: Option<&'a Settlements>,
     analytics: Option<&'a Analytics>,
 }
@@ -986,7 +976,6 @@ enum PendingOp {
     },
 }
 
-const KNOT_AUTHORITATIVE: &str = "the knot is authoritative for this record";
 const STALE_RENAME_ALIAS: &str = "a newer sh.tangled.repo record owns this repoDid";
 
 struct Prepared {
@@ -1126,13 +1115,6 @@ async fn claim_repo<S: SearchSink + 'static>(
         evict_from_buffer(ctx.buffer, &prior_uri).await;
     }
     finalize_drained(ctx, take_observed(ctx.buffer, &ident).await).await;
-    if let Some(registry) = ctx.knot_registry {
-        let host = KnotHostKey::new(repo.knot.as_ref());
-        match repo.repo_did.clone() {
-            Some(repo_did) => registry.observe_repo(&host, repo_did),
-            None => registry.observe_host(&host),
-        }
-    }
     claim
 }
 
@@ -1319,17 +1301,6 @@ async fn prepare_record<S: SearchSink + 'static>(
                     return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
                 }
             };
-            match acl_disposition(&parsed, ctx.knot_gate, ctx.knot_registry) {
-                AclDisposition::NativeSkip => {
-                    return PendingOp::NotIndexed {
-                        source,
-                        nsid,
-                        cid,
-                        detail: KNOT_AUTHORITATIVE,
-                    };
-                }
-                AclDisposition::Other => {}
-            }
             let edges = match parsed.extract_edges(&source) {
                 Ok(es) => es,
                 Err(e) => {
@@ -1372,34 +1343,6 @@ fn rejected(
         source,
         cid,
         outcome: RecordOutcome::rejected(reason, detail),
-    }
-}
-
-enum AclDisposition {
-    Other,
-    NativeSkip,
-}
-
-fn acl_disposition(
-    parsed: &Record,
-    gate: Option<&CapabilityGate>,
-    registry: Option<&KnotRegistry>,
-) -> AclDisposition {
-    let Some(gate) = gate else {
-        return AclDisposition::Other;
-    };
-    match parsed {
-        Record::Collaborator(collaborator) => {
-            let native = registry
-                .and_then(|registry| registry.host_of_repo(&collaborator.repo))
-                .is_some_and(|host| gate.is_native(&host));
-            if native {
-                AclDisposition::NativeSkip
-            } else {
-                AclDisposition::Other
-            }
-        }
-        _ => AclDisposition::Other,
     }
 }
 
@@ -1783,8 +1726,6 @@ async fn handle_frame<S: SearchSink + 'static>(
         search,
         shadow: None,
         buffer: None,
-        knot_registry: None,
-        knot_gate: None,
         settlements: None,
         analytics: None,
     };
@@ -2093,105 +2034,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_knot_collaborator_skipped_legacy_indexed() {
-        use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry};
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.version"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "version": "1.1.0",
-                "capabilities": ["knot-acl"]
-            })))
-            .mount(&server)
-            .await;
-        let url = url::Url::parse(&server.uri()).unwrap();
-        let native_host = format!("{}:{}", url.host_str().unwrap(), url.port().unwrap());
-
-        let gate = CapabilityGate::new(
-            KnotClient::with_default_http(true).unwrap(),
-            Arc::new(SystemClock::new()),
-            true,
-            true,
-        );
-        assert!(gate.admit(&KnotHostKey::new(&native_host)).await.is_some());
-
-        let registry = KnotRegistry::new();
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let identity = detached_identity();
-        let ctx = PipelineCtx {
-            resolver: &resolver,
-            identity: &identity,
-            store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
-            coverage: &cov,
-            records: &NoopRecordStore,
-            search: &NoopSearchSink,
-            shadow: None,
-            buffer: None,
-            knot_registry: Some(&registry),
-            knot_gate: Some(&gate),
-            settlements: None,
-            analytics: None,
-        };
-
-        let collaborator_frame = |id: u64, rkey: &str, repo: &str| {
-            parse_frame(json!({
-                "id": id,
-                "type": "record",
-                "record": {
-                    "live": false,
-                    "did": "did:plc:akshay",
-                    "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.repo.collaborator",
-                    "rkey": rkey,
-                    "action": "create",
-                    "record": {
-                        "$type": "sh.tangled.repo.collaborator",
-                        "subject": "did:plc:boltless",
-                        "repo": repo,
-                        "createdAt": "2026-06-01T00:00:00Z"
-                    }
-                }
-            }))
-        };
-
-        registry.observe_repo(
-            &KnotHostKey::new(&native_host),
-            Did::new_owned("did:plc:scallop").unwrap(),
-        );
-        registry.observe_repo(
-            &KnotHostKey::new("legacy.knot"),
-            Did::new_owned("did:plc:whelk").unwrap(),
-        );
-
-        let native = prepare_frame(
-            collaborator_frame(1, "aaaaaaaaaaaaz", "did:plc:scallop"),
-            &ctx,
-            now(),
-        )
-        .await;
-        assert!(
-            matches!(native.op, PendingOp::NotIndexed { .. }),
-            "collaborator record for a repo on a native knot must be dropped"
-        );
-
-        let legacy = prepare_frame(
-            collaborator_frame(2, "bbbbbbbbbbbbz", "did:plc:whelk"),
-            &ctx,
-            now(),
-        )
-        .await;
-        assert!(
-            matches!(legacy.op, PendingOp::Upsert(_)),
-            "collaborator record for a repo on a legacy knot must be ingested"
-        );
-    }
-
-    #[tokio::test]
     async fn create_then_delete_round_trips_a_star() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let create: HydrantFrame = parse_frame(json!({
@@ -2356,8 +2198,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3041,8 +2881,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3107,8 +2945,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3185,8 +3021,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3259,8 +3093,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3356,8 +3188,6 @@ mod tests {
             disconnects: None,
             warming_shadow: None,
             warming_buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         }
@@ -3679,88 +3509,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn star_after_observed_repo_keys_on_repo_did() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let repo: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:nel",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": "abalone",
-                    "repoDid": "did:plc:abalone"
-                }
-            }
-        }));
-        handle_frame(
-            repo,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-
-        let star: HydrantFrame = parse_frame(json!({
-            "id": 2,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.feed.star",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.feed.star",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "subject": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
-                }
-            }
-        }));
-        handle_frame(
-            star,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-
-        let nsid = Nsid::new_static("sh.tangled.feed.star").unwrap();
-        let repo_keyed = bobbin_types::ids::EdgeKey::new(nsid.clone(), did_subj("did:plc:abalone"));
-        let owner_keyed = bobbin_types::ids::EdgeKey::new(nsid, did_subj("did:plc:nel"));
-        assert_eq!(
-            store.count(&repo_keyed),
-            1,
-            "star should be keyed on repoDID once the repo is observed"
-        );
-        assert_eq!(
-            store.count(&owner_keyed),
-            0,
-            "owner DID should not collect the edge"
-        );
-    }
-
-    #[tokio::test]
     async fn out_of_order_repo_preps_cannot_steal_a_rename() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let identity = detached_identity();
@@ -3777,8 +3525,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -3849,8 +3595,6 @@ mod tests {
             search: &search,
             shadow: None,
             buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
@@ -4672,8 +4416,6 @@ mod tests {
             disconnects: None,
             warming_shadow: None,
             warming_buffer: None,
-            knot_registry: None,
-            knot_gate: None,
             settlements: None,
             analytics: None,
         };
