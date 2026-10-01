@@ -1,11 +1,17 @@
 import GitMerge from "$icon/git-merge";
 import GitPullRequest from "$icon/git-pull-request";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
+import HardDrive from "$icon/hard-drive";
+import ShieldCheck from "$icon/shield-check";
+import Snowflake from "$icon/snowflake";
 import type { PullSubmission } from "$lib/api";
 import type { ChatCue, ChatScript } from "$lib/components/home/chat";
+import type { FeatureCardVariants } from "$lib/components/home/FeatureCard.svelte";
 import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
 import ShieldDirectVouch from "$lib/components/icons/ShieldDirectVouch.svelte";
 import type { CommitSummary } from "$lib/components/repo/types";
+import type { Component } from "svelte";
+import type { SvelteHTMLElements } from "svelte/elements";
 
 interface StackChange {
 	changeId: string;
@@ -110,6 +116,61 @@ export const stackVersions: PullSubmission[] = stackRevisions.map((commits, v) =
 	base: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
 	createdAt: new Date(Date.UTC(2026, 8, 28, 2 + v * 3)).toISOString()
 }));
+
+export interface Feature {
+	tone: FeatureCardVariants["tone"];
+	icon: Component<SvelteHTMLElements["svg"]>;
+	title: string;
+	href: string;
+	body: string[];
+	demo: "stack" | "globe" | "spindle" | "vouch";
+}
+
+export const features: Feature[] = [
+	{
+		tone: "paper",
+		icon: GitPullRequest,
+		title: "Reimagined\npull requests",
+		href: "https://blog.tangled.org/stacking",
+		body: [
+			"Break down large features into small, reviewable chunks. Stack changes on top of each other and ship faster with interdiff code-reviews.",
+			"Tangled natively supports stacking using Jujutsu."
+		],
+		demo: "stack"
+	},
+	{
+		tone: "stone",
+		icon: HardDrive,
+		title: "Run it at home",
+		href: "https://docs.tangled.org/knot-self-hosting-guide.html#knot-self-hosting-guide",
+		body: [
+			"Host your repositories on your own infrastructure with knots. Run CI on your own machines with spindles.",
+			"Don't want to self-host? All are welcome on our hosted instances."
+		],
+		demo: "globe"
+	},
+	{
+		tone: "paper",
+		icon: Snowflake,
+		title: "Powerful CI",
+		href: "https://blog.tangled.org/spindle-microvm/",
+		body: [
+			"Run your CI in NixOS powered microVMs. Build containers with Docker or set up services like Postgres and Redis.",
+			"Inputs are cached, making subsequent runs quick."
+		],
+		demo: "spindle"
+	},
+	{
+		tone: "stone",
+		icon: ShieldCheck,
+		title: "Build a web of trust",
+		href: "https://blog.tangled.org/vouching",
+		body: [
+			"Vouching serves as a signal of trust to your circle. If you trust a contributor, vouch for them. A shield icon is shown against their profile to let your circle know that you trust them."
+		],
+		demo: "vouch"
+	}
+];
 
 export interface KnotPin {
 	lat: number;
