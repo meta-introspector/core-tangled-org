@@ -23,7 +23,10 @@
 		},
 		variants: {
 			variant: {
-				marketing: { actions: "gap-3.5" },
+				marketing: {
+					nav: "mx-auto h-14 max-w-page rounded-2xl border border-border-default bg-background-default/80 px-sm shadow-small backdrop-blur-md",
+					actions: "gap-xs"
+				},
 				app: {
 					nav: "border-b border-border-default bg-background-default",
 					actions: "gap-xs"
@@ -103,14 +106,12 @@
 			{#if variant === "marketing"}
 				<Button variant="ghost" href={resolve("/login")}>Login</Button>
 
-				<span class="typography-paragraph-small text-foreground-muted">or</span>
-
 				<Button
 					variant="primary"
 					href={resolve("/signup")}
-					insetShadow={true}
 					icon={ArrowRight}
 					iconSide="right"
+					insetShadow={true}
 				>
 					Join now
 				</Button>
