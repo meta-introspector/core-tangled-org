@@ -46,7 +46,7 @@
 				variant="default"
 				insetShadow={true}
 				icon={GitFork}
-				class="flex-1"
+				class="flex-1 px-md!"
 			>
 				Fork
 			</Button>
