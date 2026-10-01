@@ -31,44 +31,25 @@ export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
   },
 };
 
-export function resolveIdentity(
-  did: string,
-  explicitHandle?: string,
-  identityMap?: Map<string, string>,
-): string {
-  if (explicitHandle && explicitHandle.trim().length > 0) {
-    if (identityMap) identityMap.set(did, explicitHandle);
-    return explicitHandle;
-  }
-  return identityMap?.get(did) || did;
-}
-
+// owners are dids rather than handles, so a url never moves when someone
+// changes handle, and the web redirects it to the handle anyway
 export function extractUrlAction(
   event: HydrantEvent,
   baseUrl: string,
-  identityMap: Map<string, string>,
   now = new Date(),
 ): ExtractedAction | null {
-  if (event.type === 'identity' && event.identity) {
-    if (event.identity.handle) {
-      identityMap.set(event.identity.did, event.identity.handle);
-    }
-    return null;
-  }
-
   if (event.type !== 'record' || !event.record) {
     return null;
   }
 
-  const { collection, rkey, action, did, handle, record } = event.record;
+  const { collection, rkey, action, did, record } = event.record;
   const spec = COLLECTION_SPECS[collection];
   if (!spec) {
     return null;
   }
 
-  const owner = resolveIdentity(did, handle, identityMap);
   const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const path = spec.buildPath(owner, rkey, record);
+  const path = spec.buildPath(did, rkey, record);
   const url = `${normalizedBase}/${path}`;
 
   if (action === 'delete') {

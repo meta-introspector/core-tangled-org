@@ -53,7 +53,7 @@ class MockR2Bucket {
 }
 
 describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
-  it('handles multi-sync, preserves identity, updates historical shards in-place, and enforces caps', async () => {
+  it('handles multi-sync, updates historical shards in-place, and enforces caps', async () => {
     const kv = new MockKV();
     const bucket = new MockR2Bucket();
 
@@ -125,10 +125,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(res1.totalUrls).toBe(61);
     expect(res1.newCursor).toBe('68');
 
-    // Verify identity was persisted in KV
-    const identityRaw = await kv.get('identity_cache');
-    expect(identityRaw).toContain('"did:plc:dawn":"dawn"');
-
     // Shards: 25 + 25 + 11 = 61
     const state1Raw = await kv.get('worker_state');
     const state1 = JSON.parse(state1Raw!);
@@ -141,11 +137,10 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(state1.shards[2].sealed).toBe(false);
 
     // Assert that repo-1 landed in shard 1
-    expect(state1.urlLocator['https://tangled.org/dawn/repo-1']).toBe(1);
+    expect(state1.urlLocator['https://tangled.org/did:plc:dawn/repo-1']).toBe(1);
 
     // ==========================================
-    // SYNC 2: Second sync without identity event
-    // - Asserts no did: URLs are generated (proves handle persistence)
+    // SYNC 2:
     // - Asserts in-place update in historical shard 1 (repo-2)
     // - Asserts delete against historical sealed shard 1 (repo-1)
     // ==========================================
@@ -198,22 +193,20 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     const state2Raw = await kv.get('worker_state');
     const state2 = JSON.parse(state2Raw!);
 
-    // New URL has resolved handle dawn, NOT did:plc:dawn!
-    expect(state2.urlLocator['https://tangled.org/dawn/new-tool']).toBe(3);
-    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/new-tool']).toBeUndefined();
+    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/new-tool']).toBe(3);
 
     // repo-2 remains in shard 1 (in-place update)
-    expect(state2.urlLocator['https://tangled.org/dawn/repo-2']).toBe(1);
+    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/repo-2']).toBe(1);
 
     // Deleted URL is completely gone from locator!
-    expect(state2.urlLocator['https://tangled.org/dawn/repo-1']).toBeUndefined();
+    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/repo-1']).toBeUndefined();
 
     // Shard 1 in R2 was updated to 24 items and contains updated repo-2 but NO repo-1
     expect(state2.shards[0].count).toBe(24);
     const shard1Obj = await bucket.get('sitemaps/sitemap-0001.xml.gz');
     const shard1Xml = await gzipDecompress(await shard1Obj!.arrayBuffer());
-    expect(shard1Xml).not.toContain('<loc>https://tangled.org/dawn/repo-1</loc>');
-    expect(shard1Xml).toContain('<loc>https://tangled.org/dawn/repo-2</loc>');
+    expect(shard1Xml).not.toContain('<loc>https://tangled.org/did:plc:dawn/repo-1</loc>');
+    expect(shard1Xml).toContain('<loc>https://tangled.org/did:plc:dawn/repo-2</loc>');
     expect(shard1Xml).toContain('<lastmod>2026-09-05</lastmod>');
 
     // ==========================================
@@ -257,7 +250,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
             type: 'record',
             record: {
               did: 'did:plc:alice',
-              handle: 'alice',
               collection: 'sh.tangled.repo',
               rkey: 'long-repository-name-to-consume-bytes',
               action: 'create',

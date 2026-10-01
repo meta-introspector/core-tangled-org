@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractUrlAction, resolveIdentity } from '../src/hydrant';
+import { extractUrlAction } from '../src/hydrant';
 import {
   formatShardFilename,
   getStaticUrls,
@@ -81,46 +81,7 @@ describe('Hydrant Event Processing', () => {
   const baseUrl = 'https://tangled.org';
   const now = new Date('2026-09-08T12:00:00Z');
 
-  it('resolves handle via identity event', () => {
-    const identityMap = new Map<string, string>();
-    const identityEvt: HydrantEvent = {
-      id: 100,
-      type: 'identity',
-      identity: {
-        did: 'did:plc:alice123',
-        handle: 'alice.tangled.org',
-      },
-    };
-
-    const action = extractUrlAction(identityEvt, baseUrl, identityMap, now);
-    expect(action).toBeNull();
-    expect(identityMap.get('did:plc:alice123')).toBe('alice.tangled.org');
-    expect(resolveIdentity('did:plc:alice123', undefined, identityMap)).toBe('alice.tangled.org');
-    expect(resolveIdentity('did:plc:unknown', undefined, identityMap)).toBe('did:plc:unknown');
-  });
-
-  it('prefers explicit handle on record payload if present', () => {
-    const identityMap = new Map<string, string>();
-    const event: HydrantEvent = {
-      id: 101,
-      type: 'record',
-      record: {
-        did: 'did:plc:bob456',
-        handle: 'bob-explicit',
-        collection: 'sh.tangled.repo',
-        rkey: 'my-project',
-        action: 'create',
-        record: { createdAt: '2026-08-01T00:00:00Z' },
-      },
-    };
-
-    const action = extractUrlAction(event, baseUrl, identityMap, now);
-    expect(action?.url).toBe('https://tangled.org/bob-explicit/my-project');
-    expect(identityMap.get('did:plc:bob456')).toBe('bob-explicit');
-  });
-
-  it('extracts repo creation event with resolved handle', () => {
-    const identityMap = new Map([['did:plc:alice123', 'alice']]);
+  it('builds repo urls from the owner did and the record name', () => {
     const event: HydrantEvent = {
       id: 101,
       type: 'record',
@@ -136,16 +97,15 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    const action = extractUrlAction(event, baseUrl, identityMap, now);
+    const action = extractUrlAction(event, baseUrl, now);
     expect(action).not.toBeNull();
     expect(action?.type).toBe('upsert');
-    expect(action?.url).toBe('https://tangled.org/alice/cool-tool');
+    expect(action?.url).toBe('https://tangled.org/did:plc:alice123/cool-tool');
     expect(action?.entry?.lastmod).toBe('2026-07-15');
     expect(action?.entry?.priority).toBe(0.8);
   });
 
   it('extracts profile creation event', () => {
-    const identityMap = new Map([['did:plc:bob456', 'bob']]);
     const event: HydrantEvent = {
       id: 102,
       type: 'record',
@@ -160,13 +120,12 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    const action = extractUrlAction(event, baseUrl, identityMap, now);
+    const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('upsert');
-    expect(action?.url).toBe('https://tangled.org/bob');
+    expect(action?.url).toBe('https://tangled.org/did:plc:bob456');
   });
 
   it('extracts string creation event', () => {
-    const identityMap = new Map([['did:plc:alice123', 'alice']]);
     const event: HydrantEvent = {
       id: 103,
       type: 'record',
@@ -181,14 +140,13 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    const action = extractUrlAction(event, baseUrl, identityMap, now);
+    const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('upsert');
-    expect(action?.url).toBe('https://tangled.org/alice/strings/tid-3xyz');
+    expect(action?.url).toBe('https://tangled.org/did:plc:alice123/strings/tid-3xyz');
     expect(action?.entry?.changefreq).toBe('weekly');
   });
 
   it('emits delete action when a repo is deleted', () => {
-    const identityMap = new Map([['did:plc:alice123', 'alice']]);
     const event: HydrantEvent = {
       id: 104,
       type: 'record',
@@ -200,13 +158,12 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    const action = extractUrlAction(event, baseUrl, identityMap, now);
+    const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('delete');
-    expect(action?.url).toBe('https://tangled.org/alice/deleted-repo');
+    expect(action?.url).toBe('https://tangled.org/did:plc:alice123/deleted-repo');
   });
 
-  it('ignores pull requests, diffs, comments, and unknown collections', () => {
-    const identityMap = new Map();
+  it('ignores pull requests, comments, identity events and unknown collections', () => {
     const pullEvent: HydrantEvent = {
       id: 105,
       type: 'record',
@@ -218,7 +175,7 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    expect(extractUrlAction(pullEvent, baseUrl, identityMap, now)).toBeNull();
+    expect(extractUrlAction(pullEvent, baseUrl, now)).toBeNull();
 
     const commentEvent: HydrantEvent = {
       id: 106,
@@ -231,7 +188,14 @@ describe('Hydrant Event Processing', () => {
       },
     };
 
-    expect(extractUrlAction(commentEvent, baseUrl, identityMap, now)).toBeNull();
+    expect(extractUrlAction(commentEvent, baseUrl, now)).toBeNull();
+
+    const identityEvent: HydrantEvent = {
+      id: 107,
+      type: 'identity',
+      identity: { did: 'did:plc:alice123', handle: 'alice.tangled.org' },
+    };
+    expect(extractUrlAction(identityEvent, baseUrl, now)).toBeNull();
   });
 });
 

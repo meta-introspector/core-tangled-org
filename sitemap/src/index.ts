@@ -17,7 +17,6 @@ import {
 } from './xml';
 
 const KEY_WORKER_STATE = 'worker_state';
-const KEY_IDENTITY_CACHE = 'identity_cache';
 
 export function parseConfigLimits(env: Env): { maxUrls: number; maxBytes: number } {
   const parsedUrls = parseInt(env.SHARD_MAX_URLS || '', 10);
@@ -118,22 +117,6 @@ export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
   }
 }
 
-export async function loadIdentityMap(kv: KVNamespace): Promise<Map<string, string>> {
-  const raw = await kv.get(KEY_IDENTITY_CACHE);
-  if (!raw) return new Map();
-  try {
-    const record = JSON.parse(raw);
-    return new Map(Object.entries(record));
-  } catch {
-    return new Map();
-  }
-}
-
-export async function saveIdentityMap(kv: KVNamespace, map: Map<string, string>): Promise<void> {
-  const obj = Object.fromEntries(map.entries());
-  await kv.put(KEY_IDENTITY_CACHE, JSON.stringify(obj));
-}
-
 export async function syncFromHydrant(env: Env): Promise<{
   success: boolean;
   syncedEvents: number;
@@ -147,7 +130,6 @@ export async function syncFromHydrant(env: Env): Promise<{
   const now = new Date();
 
   const state = await loadWorkerState(env.SITEMAP_KV);
-  const identityMap = await loadIdentityMap(env.SITEMAP_KV);
 
   // Initialize shard 1 if needed
   if (state.shards.length === 0) {
@@ -226,7 +208,7 @@ export async function syncFromHydrant(env: Env): Promise<{
     highestCursor = String(Math.max(Number(highestCursor), evt.id));
     eventCount++;
 
-    const action = extractUrlAction(evt, baseUrl, identityMap, now);
+    const action = extractUrlAction(evt, baseUrl, now);
     if (!action) continue;
 
     if (action.type === 'delete') {
@@ -352,10 +334,8 @@ export async function syncFromHydrant(env: Env): Promise<{
   state.totalUrls = state.shards.reduce((acc, s) => acc + s.count, 0);
   state.cursor = highestCursor;
 
-  // Commit ordering: identity map saved FIRST, then worker state is canonical commit marker (finding #3)
   if (mutated || eventCount > 0) {
     state.lastSyncAt = now.toISOString();
-    await saveIdentityMap(env.SITEMAP_KV, identityMap);
     await env.SITEMAP_KV.put(KEY_WORKER_STATE, JSON.stringify(state));
   }
 
