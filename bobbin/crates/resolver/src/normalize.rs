@@ -106,10 +106,10 @@ macro_rules! identity_normalize {
 
 use bobbin_types::sh_tangled::actor::profile::Profile;
 use bobbin_types::org_tangled::graph::follow::Follow;
+use bobbin_types::org_tangled::graph::vouch::Vouch;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::feed::star::Star;
-use bobbin_types::sh_tangled::graph::vouch::Vouch;
 use bobbin_types::sh_tangled::knot::Knot;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;

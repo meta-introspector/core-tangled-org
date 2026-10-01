@@ -11,10 +11,10 @@ use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::feed::subscription::Subscription;
 use crate::sh_tangled::actor::profile::Profile;
 use crate::org_tangled::graph::follow::Follow;
+use crate::org_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::feed::star::Star;
-use crate::sh_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::knot::Knot;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
@@ -104,7 +104,7 @@ impl Record {
             "sh.tangled.feed.star" => parse!(Star),
             "org.tangled.feed.subscription" => parse!(Subscription),
             "org.tangled.graph.follow" => parse!(Follow),
-            "sh.tangled.graph.vouch" => parse!(Vouch),
+            "org.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.knot" => parse!(Knot),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
@@ -133,7 +133,7 @@ impl Record {
             Self::Star(_) => "sh.tangled.feed.star",
             Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::Follow(_) => "org.tangled.graph.follow",
-            Self::Vouch(_) => "sh.tangled.graph.vouch",
+            Self::Vouch(_) => "org.tangled.graph.vouch",
             Self::Knot(_) => "sh.tangled.knot",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
@@ -310,7 +310,7 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.star", "sh.tangled.feed.star.by"),
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
-    ("sh.tangled.graph.vouch", "sh.tangled.graph.vouch.by"),
+    ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.pipeline", "sh.tangled.pipeline.by"),
     (
@@ -552,7 +552,7 @@ fn vouch_edges(
         return Ok(Vec::new());
     };
     Ok(one_edge(
-        "sh.tangled.graph.vouch",
+        "org.tangled.graph.vouch",
         SubjectRef::Did(vouchee),
         source,
     ))
@@ -1239,9 +1239,9 @@ mod tests {
         );
         assert!(profile.is_empty());
         let vouch = extract(
-            "sh.tangled.graph.vouch",
-            "at://did:plc:teq/sh.tangled.graph.vouch/r1",
-            json!({"$type": "sh.tangled.graph.vouch", "createdAt": "2026-05-01T00:00:00Z", "kind": "vouch"}),
+            "org.tangled.graph.vouch",
+            "at://did:plc:teq/org.tangled.graph.vouch/r1",
+            json!({"$type": "org.tangled.graph.vouch", "createdAt": "2026-05-01T00:00:00Z", "kind": "vouch"}),
         );
         assert!(vouch.is_empty());
     }

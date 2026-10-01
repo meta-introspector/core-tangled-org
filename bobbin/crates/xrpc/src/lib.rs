@@ -44,6 +44,7 @@ use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
+use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -52,7 +53,6 @@ use bobbin_types::sh_tangled::feed::comment::{
 };
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
-use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::sh_tangled::knot::{Knot, KnotRecord};
 use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
@@ -1381,7 +1381,7 @@ edge_kinds! {
     "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "sh.tangled.string"]), mirror FeedCommentBy;
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
-    "sh.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
+    "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
@@ -2771,9 +2771,9 @@ async fn vouch_network(
     state: &AppState,
     actor: &Did<DefaultStr>,
 ) -> std::collections::HashSet<String> {
-    let nsid = nsid_static("sh.tangled.graph.vouch");
+    let nsid = nsid_static("org.tangled.graph.vouch");
     let sources = state.edges.sources_for(&EdgeKey::new(
-        nsid_static("sh.tangled.graph.vouch.by"),
+        nsid_static("org.tangled.graph.vouch.by"),
         SubjectRef::Did(actor.clone()),
     ));
     let vouched = stream::iter(sources)
@@ -2897,7 +2897,7 @@ fn network_vouch_page(
     let received = vouch_items(
         edges,
         EdgeKey::new(
-            nsid_static("sh.tangled.graph.vouch"),
+            nsid_static("org.tangled.graph.vouch"),
             SubjectRef::Did(actor.clone()),
         ),
         VouchList::Received,
@@ -2907,7 +2907,7 @@ fn network_vouch_page(
     let sent = vouch_items(
         edges,
         EdgeKey::new(
-            nsid_static("sh.tangled.graph.vouch.by"),
+            nsid_static("org.tangled.graph.vouch.by"),
             SubjectRef::Did(actor.clone()),
         ),
         VouchList::Sent,
@@ -2958,7 +2958,7 @@ mod vouch_pagination_tests {
             kind: nsid_static(kind),
             subject: SubjectRef::Did(subject.clone()),
             source: uri(format!(
-                "at://did:plc:author{author}/sh.tangled.graph.vouch/r{author}"
+                "at://did:plc:author{author}/org.tangled.graph.vouch/r{author}"
             )),
             sort_micros: micros,
         }
@@ -2970,14 +2970,14 @@ mod vouch_pagination_tests {
         let subject = did("did:plc:subject");
         (0..=PageLimit::MAX as usize).for_each(|author| {
             store.add(edge(
-                "sh.tangled.graph.vouch",
+                "org.tangled.graph.vouch",
                 &subject,
                 author,
                 author as u64,
             ));
         });
         let key = EdgeKey::new(
-            nsid_static("sh.tangled.graph.vouch"),
+            nsid_static("org.tangled.graph.vouch"),
             SubjectRef::Did(subject),
         );
         let candidates = vouch_items(&store, key, VouchList::Received, PageCursor::Start)
@@ -2993,15 +2993,15 @@ mod vouch_pagination_tests {
     fn cursor_walk_keeps_every_timestamp_tie() {
         let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
         let subject = did("did:plc:subject");
-        store.add(edge("sh.tangled.graph.vouch", &subject, 1, 42));
-        store.add(edge("sh.tangled.graph.vouch.by", &subject, 2, 42));
-        store.add(edge("sh.tangled.graph.vouch", &subject, 3, 42));
+        store.add(edge("org.tangled.graph.vouch", &subject, 1, 42));
+        store.add(edge("org.tangled.graph.vouch.by", &subject, 2, 42));
+        store.add(edge("org.tangled.graph.vouch", &subject, 3, 42));
         let received = EdgeKey::new(
-            nsid_static("sh.tangled.graph.vouch"),
+            nsid_static("org.tangled.graph.vouch"),
             SubjectRef::Did(subject.clone()),
         );
         let sent = EdgeKey::new(
-            nsid_static("sh.tangled.graph.vouch.by"),
+            nsid_static("org.tangled.graph.vouch.by"),
             SubjectRef::Did(subject),
         );
         let mut start = PageCursor::Start;
@@ -3030,7 +3030,7 @@ mod vouch_pagination_tests {
         let calls = std::cell::Cell::new(0usize);
         let item = |source: u32| EdgeItem {
             uri: uri(format!(
-                "at://did:plc:author/sh.tangled.graph.vouch/r{source}"
+                "at://did:plc:author/org.tangled.graph.vouch/r{source}"
             )),
             sort_micros: 42,
             sort_source: source,
@@ -3080,7 +3080,7 @@ mod vouch_pagination_tests {
                     assert_eq!(token, PageToken::new(42, 2));
                     EdgePage {
                         items: vec![EdgeItem {
-                            uri: uri("at://did:plc:author/sh.tangled.graph.vouch/r1".to_owned()),
+                            uri: uri("at://did:plc:author/org.tangled.graph.vouch/r1".to_owned()),
                             sort_micros: 42,
                             sort_source: 1,
                         }],
@@ -3115,7 +3115,7 @@ mod vouch_pagination_tests {
             kind: nsid_static(kind),
             subject: SubjectRef::Did(index_subject.clone()),
             source: uri(format!(
-                "at://{author}/sh.tangled.graph.vouch/{record_subject}"
+                "at://{author}/org.tangled.graph.vouch/{record_subject}"
             )),
             sort_micros: micros,
         }
@@ -3127,7 +3127,7 @@ mod vouch_pagination_tests {
         let viewer = did("did:plc:viewer");
         let actor = did("did:plc:actor");
         store.add(vouch_edge(
-            "sh.tangled.graph.vouch",
+            "org.tangled.graph.vouch",
             &actor,
             &viewer,
             &actor,
@@ -3153,14 +3153,14 @@ mod vouch_pagination_tests {
         let member = did("did:plc:member");
         let outsider = did("did:plc:outsider");
         store.add(vouch_edge(
-            "sh.tangled.graph.vouch.by",
+            "org.tangled.graph.vouch.by",
             &actor,
             &actor,
             &member,
             42,
         ));
         store.add(vouch_edge(
-            "sh.tangled.graph.vouch.by",
+            "org.tangled.graph.vouch.by",
             &actor,
             &actor,
             &outsider,
@@ -3194,7 +3194,7 @@ mod vouch_pagination_tests {
             for offset in 0..2 {
                 let author = &authors[index * 2 + offset];
                 store.add(vouch_edge(
-                    "sh.tangled.graph.vouch",
+                    "org.tangled.graph.vouch",
                     actor,
                     author,
                     actor,
@@ -3267,9 +3267,9 @@ mod vouch_pagination_tests {
         subject: &Did<DefaultStr>,
         kind: &str,
     ) {
-        let at = uri(format!("at://{author}/sh.tangled.graph.vouch/{subject}"));
+        let at = uri(format!("at://{author}/org.tangled.graph.vouch/{subject}"));
         let value = serde_json::json!({
-            "$type": "sh.tangled.graph.vouch",
+            "$type": "org.tangled.graph.vouch",
             "kind": kind,
             "createdAt": "2026-05-01T00:00:00Z"
         });
@@ -3291,14 +3291,14 @@ mod vouch_pagination_tests {
         let friend = did("did:plc:friend");
         let enemy = did("did:plc:enemy");
         edges.add(vouch_edge(
-            "sh.tangled.graph.vouch.by",
+            "org.tangled.graph.vouch.by",
             &viewer,
             &viewer,
             &friend,
             42,
         ));
         edges.add(vouch_edge(
-            "sh.tangled.graph.vouch.by",
+            "org.tangled.graph.vouch.by",
             &viewer,
             &viewer,
             &enemy,
@@ -3333,7 +3333,7 @@ async fn list_network_vouches(
 ) -> Result<Response, XrpcError> {
     let q = parse_network_vouch_query(query.as_deref())?;
     let permit = state.heavy_permit()?;
-    let vouch_nsid = nsid_static("sh.tangled.graph.vouch");
+    let vouch_nsid = nsid_static("org.tangled.graph.vouch");
     let (page_items, next_cursor) = match auth.as_ref() {
         Some(auth) => {
             let viewer = auth.did().into_static();
