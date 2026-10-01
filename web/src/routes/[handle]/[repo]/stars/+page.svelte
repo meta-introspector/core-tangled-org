@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import StarredBy from "$lib/components/repo/StarredBy.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
@@ -11,7 +12,7 @@
 </script>
 
 <Card class="flex flex-col gap-md">
-	<Pending>
+	<Pending key={page.url.search}>
 		{#snippet skeleton()}
 			<!-- the capture is a whole page of cards, grid included -->
 			<Bones capture={bonesStarredBySkeletonFixture} />

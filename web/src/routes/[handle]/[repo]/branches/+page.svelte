@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import BranchTable from "$lib/components/repo/BranchTable.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoBranchtableSkeletonFixture from "$lib/bones/repo-branchtable--skeleton-fixture.bones.json";
@@ -8,7 +9,7 @@
 	let { data } = $props();
 </script>
 
-<Pending>
+<Pending key={page.url.search}>
 	{#snippet skeleton()}
 		<Bones capture={repoBranchtableSkeletonFixture} />
 	{/snippet}

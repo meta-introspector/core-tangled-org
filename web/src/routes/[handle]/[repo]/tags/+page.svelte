@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import TagCard from "$lib/components/repo/TagCard.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import tagList from "$lib/bones/repo-taglist--skeleton-fixture.bones.json";
@@ -9,7 +10,7 @@
 	let { data } = $props();
 </script>
 
-<Pending>
+<Pending key={page.url.search}>
 	{#snippet skeleton()}
 		<Bones capture={tagList} />
 	{/snippet}

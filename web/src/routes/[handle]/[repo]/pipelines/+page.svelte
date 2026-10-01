@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import PipelineList from "$lib/components/repo/pipelines/PipelineList.svelte";
 	import PipelineToolbar from "$lib/components/repo/pipelines/PipelineToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -33,7 +34,7 @@
 			/>
 		{/snippet}
 
-		<Pending>
+		<Pending key={page.url.search}>
 			{#snippet skeleton()}
 				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 			{/snippet}

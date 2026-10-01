@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -35,7 +36,7 @@
 			/>
 		{/snippet}
 
-		<Pending>
+		<Pending key={page.url.search}>
 			{#snippet skeleton()}
 				<Bones capture={repoTicketsTicketlistPulls} class={listRows} />
 			{/snippet}
