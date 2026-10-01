@@ -47,7 +47,7 @@
 >
 	{#snippet row(star)}
 		{#if star.kind === "repo"}
-			<RepoCard repo={star.repo} />
+			<RepoCard repo={star.repo} uniformHeight />
 		{:else}
 			<Card class="flex items-center gap-xs">
 				<a

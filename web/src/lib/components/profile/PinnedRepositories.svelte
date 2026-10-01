@@ -21,7 +21,7 @@
 	{#if repositories.length > 0}
 		<div class="grid gap-xs md:grid-cols-2">
 			{#each repositories.slice(0, 4) as repo (repoKey(repo))}
-				<RepoCard {repo} starButton={false} {showOwner} />
+				<RepoCard {repo} starButton={false} {showOwner} uniformHeight />
 			{/each}
 		</div>
 		<div class="flex justify-end pt-xs">

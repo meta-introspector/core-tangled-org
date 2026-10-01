@@ -9,6 +9,7 @@
 		repo,
 		starButton = true,
 		showOwner = true,
+		uniformHeight = false,
 		border = true,
 		background = true,
 		padding = "regular",
@@ -19,6 +20,7 @@
 		onStar?: (change: StarChange) => void;
 		starButton?: boolean;
 		showOwner?: boolean;
+		uniformHeight?: boolean;
 		border?: CardVariants["border"];
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
@@ -29,7 +31,7 @@
 </script>
 
 {#snippet body()}
-	<RepoCardContent {repo} {starButton} {showOwner} {onStar} />
+	<RepoCardContent {repo} {starButton} {showOwner} {uniformHeight} {onStar} />
 {/snippet}
 
 <Card {border} {background} {padding} class={navigatingTo(href) ? "row-breathe" : undefined}>

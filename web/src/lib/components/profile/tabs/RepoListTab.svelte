@@ -96,6 +96,6 @@
 		</form>
 	{/snippet}
 	{#snippet row(repo)}
-		<RepoCard {repo} showOwner={false} />
+		<RepoCard {repo} showOwner={false} uniformHeight />
 	{/snippet}
 </PagedList>

@@ -38,6 +38,7 @@
 		argTypes: {
 			starButton: { control: "boolean" },
 			showOwner: { control: "boolean" },
+			uniformHeight: { control: "boolean" },
 			border: { control: "boolean" },
 			background: { control: "boolean" }
 		},
@@ -61,7 +62,7 @@
 	parameters={{ auth: true, bones: { class: "w-full md:w-[calc(50%-7px)] lg:w-122" } }}
 >
 	{#snippet template(args)}
-		<RepoCard {...args} starButton />
+		<RepoCard {...args} starButton uniformHeight />
 	{/snippet}
 </Story>
 

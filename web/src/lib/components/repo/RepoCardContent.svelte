@@ -15,11 +15,13 @@
 		repo,
 		starButton = true,
 		showOwner = true,
+		uniformHeight = false,
 		onStar
 	}: {
 		repo: RepoCardData;
 		starButton?: boolean;
 		showOwner?: boolean;
+		uniformHeight?: boolean;
 		onStar?: (change: StarChange) => void;
 	} = $props();
 
@@ -71,15 +73,25 @@
 		{/if}
 	</div>
 
-	{#if repo.description}
-		<p class="line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted">
+	<!-- in a grid the description and footer keep their space even when empty, so a card
+	     with nothing to show doesn't sit shorter than the ones around it -->
+	{#if repo.description || uniformHeight}
+		<p
+			class={[
+				"line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted",
+				uniformHeight && "min-h-[2lh]"
+			]}
+		>
 			{repo.description}
 		</p>
 	{/if}
 
-	{#if repo.language || stats.length > 0}
+	{#if repo.language || stats.length > 0 || uniformHeight}
 		<div
-			class="mt-auto flex flex-wrap items-center gap-md pt-xs typography-monospace-small text-foreground-muted"
+			class={[
+				"mt-auto flex flex-wrap items-center gap-md pt-xs typography-monospace-small text-foreground-muted",
+				uniformHeight && "box-content min-h-lh"
+			]}
 		>
 			{#if repo.language}
 				<span class="flex items-center gap-xs">
