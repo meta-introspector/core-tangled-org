@@ -37,3 +37,6 @@ storybook-static
 .browser-artifacts
 
 wrangler.preview.jsonc
+
+# if anything imports this registry every route would ship all the bones
+src/lib/bones/registry.ts
