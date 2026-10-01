@@ -5,6 +5,7 @@ import {
 	authorOf,
 	countOf,
 	handleOf,
+	repoViewOf,
 	target,
 	targetAll,
 	viewerRkeyOf,
@@ -19,9 +20,8 @@ import {
 	FOLLOWING_DOCS,
 	FOLLOW_VIEWER,
 	REPO_OWNER_DOCS,
-	STAR_COUNT,
-	STAR_SUBJECT_DOCS,
-	STAR_VIEWER
+	REPO_VIEW,
+	STAR_SUBJECT_DOCS
 } from "$lib/api/descriptors";
 import { fetchPage } from "$lib/api/pagination";
 import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
@@ -53,6 +53,7 @@ import type {
 	ProfileActivityMonth
 } from "$lib/components/profile/types";
 import { repoKey } from "$lib/components/profile/types";
+import { toRepoCard as viewToRepoCard } from "$lib/components/timeline/mappers";
 export const PROFILE_PAGE_LIMIT = 30;
 
 export interface ListPage<T> {
@@ -70,7 +71,6 @@ type RecordPage<V> = {
 	cursor?: string;
 };
 
-const REPO_STATS = [STAR_COUNT, STAR_VIEWER];
 const FOLLOW_STATS = [FOLLOWER_COUNT, FOLLOWING_COUNT, FOLLOW_VIEWER];
 
 const emptyItems = <T>(): Enriched<{ items: T[] }> => ({ output: { items: [] }, data: {} });
@@ -86,13 +86,18 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	};
 };
 
+// no view means a legacy repo without a repoDid, or one bobbin couldn't build
 const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): RepoCardData => {
 	const repo = toRepoCard(item, ownerHandle);
-	if (!repo.repoDid) return { ...repo, stars: 0, viewerStarRkey: null };
+	const view = repoViewOf(data, repo.repoDid || undefined, REPO_VIEW);
+	if (!view) return { ...repo, stars: 0, viewerStarRkey: null };
+	const card = viewToRepoCard(view);
+	// a view without viewer state was built for nobody, so the star is unknown, not absent
 	return {
 		...repo,
-		stars: countOf(data, repo.repoDid, STAR_COUNT),
-		viewerStarRkey: viewerRkeyOf(data, repo.repoDid, STAR_VIEWER)
+		...card,
+		ownerHandle,
+		viewerStarRkey: view.viewer ? card.viewerStarRkey : undefined
 	};
 };
 
@@ -176,7 +181,7 @@ const resolveStars = async (
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
 					enrich: [
-						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
+						target(REPO_VIEW, ["items[].value.repoDid"]),
 						target(REPO_OWNER_DOCS, ["items[].uri"])
 					],
 					viewer: viewerDid
@@ -231,7 +236,7 @@ export const fetchReposPage = async (
 		const enriched = await enrich<RecordPage<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.listRepos",
 			params: { subject: did, limit, offset },
-			enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+			enrich: [target(REPO_VIEW, ["items[].value.repoDid"])],
 			viewer: viewerDid
 		});
 		const cards = new Map<string, RepoCardData>();
@@ -247,7 +252,7 @@ export const fetchReposPage = async (
 	const enriched = await enrich<SearchPage>(ctx, {
 		xrpc: "sh.tangled.search.query",
 		params: { q, nsid: "sh.tangled.repo", author: did, limit, offset },
-		enrich: targetAll(REPO_STATS, ["hits[].value.repoDid"]),
+		enrich: [target(REPO_VIEW, ["hits[].value.repoDid"])],
 		viewer: viewerDid
 	});
 	return {
@@ -412,7 +417,7 @@ export const fetchPinned = async (
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids },
 					enrich: [
-						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
+						target(REPO_VIEW, ["items[].value.repoDid"]),
 						target(REPO_OWNER_DOCS, ["items[].uri"])
 					],
 					viewer: viewerDid
@@ -423,7 +428,7 @@ export const fetchPinned = async (
 					xrpc: "sh.tangled.repo.getRepos",
 					params: { repos: uris },
 					enrich: [
-						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
+						target(REPO_VIEW, ["items[].value.repoDid"]),
 						target(REPO_OWNER_DOCS, ["items[].uri"])
 					],
 					viewer: viewerDid

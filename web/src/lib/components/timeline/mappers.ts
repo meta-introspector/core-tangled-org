@@ -11,6 +11,9 @@ export const toRepoCard = (repo: ShTangledRepoDefs.RepoViewBasic): RepoCardData 
 	description: repo.description,
 	createdAt: repo.createdAt,
 	stars: repo.starCount,
+	forks: repo.forkCount,
+	issues: repo.openIssueCount,
+	pulls: repo.openPullCount,
 	viewerStarRkey: repo.viewer?.star ? rkeyFromUri(repo.viewer.star) : null
 });
 

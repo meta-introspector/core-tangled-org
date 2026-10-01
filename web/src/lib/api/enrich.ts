@@ -3,13 +3,16 @@ import type { Nsid } from "@atcute/lexicons/syntax";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { jsonPost } from "$lib/api/_request";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
 
 // payload types, also the keys payloads land under in the data sidecar
 export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";
 export const TYPE_VIEWER = "sh.tangled.query.enrichResponse#viewer";
 export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
+export const TYPE_REPO_VIEW = "sh.tangled.repo.defs#repoViewBasic";
 
-export type PayloadType = typeof TYPE_COUNT | typeof TYPE_VIEWER | typeof TYPE_MINIDOC;
+export type PayloadType =
+	typeof TYPE_COUNT | typeof TYPE_VIEWER | typeof TYPE_MINIDOC | typeof TYPE_REPO_VIEW;
 
 export type RecordPath = string & {};
 export type EnvelopePath = ".repo" | ".collection" | ".rkey" | ".";
@@ -26,6 +29,7 @@ export interface LinkDescriptor<T extends PayloadType = PayloadType> {
 export type CountDescriptor = LinkDescriptor<typeof TYPE_COUNT>;
 export type ViewerDescriptor = LinkDescriptor<typeof TYPE_VIEWER>;
 export type DocDescriptor = LinkDescriptor<typeof TYPE_MINIDOC>;
+export type RepoViewDescriptor = LinkDescriptor<typeof TYPE_REPO_VIEW>;
 
 // data[ref][source][type] = payload, payload shape depends on the type
 export type Sidecar = Record<string, Record<string, Record<string, unknown>>>;
@@ -101,6 +105,13 @@ export const miniDocOf = (
 	did: string | undefined,
 	of: DocDescriptor
 ): MiniDoc | undefined => payloadOf(data, did, of) as MiniDoc | undefined;
+
+export const repoViewOf = (
+	data: Sidecar,
+	ref: string | undefined,
+	of: RepoViewDescriptor
+): ShTangledRepoDefs.RepoViewBasic | undefined =>
+	payloadOf(data, ref, of) as ShTangledRepoDefs.RepoViewBasic | undefined;
 
 export const handleOf = (data: Sidecar, did: string | undefined, of: DocDescriptor): string =>
 	miniDocOf(data, did, of)?.handle ?? INVALID_HANDLE;

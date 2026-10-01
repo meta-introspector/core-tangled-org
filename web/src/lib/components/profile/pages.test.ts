@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
-import { TYPE_MINIDOC } from "$lib/api/enrich";
+import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "$lib/api/enrich";
 import {
 	fetchPeoplePage,
 	fetchPinned,
@@ -34,7 +34,7 @@ describe("fetchStarredPage", () => {
 		expect(body.enrich[0].targets).toEqual(["items[].value.subject.uri"]);
 	});
 
-	it("targets repo stats and owner minidocs independently", async () => {
+	it("targets repo views and owner minidocs independently", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValueOnce(
@@ -61,8 +61,8 @@ describe("fetchStarredPage", () => {
 		const body = requestBody(fetchMock, 1);
 		expect(body.enrich).toEqual([
 			{
-				source: "sh.tangled.feed.star:subject",
-				type: "sh.tangled.query.enrichResponse#count",
+				source: "sh.tangled.repo:.",
+				type: TYPE_REPO_VIEW,
 				targets: ["items[].value.repoDid"]
 			},
 			{
@@ -76,7 +76,7 @@ describe("fetchStarredPage", () => {
 	it.each([
 		[undefined, "items[].value.repoDid"],
 		["needle", "hits[].value.repoDid"]
-	])("targets repo stats for list/search results", async (q, expectedTarget) => {
+	])("targets repo views for list/search results", async (q, expectedTarget) => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
@@ -88,10 +88,62 @@ describe("fetchStarredPage", () => {
 		});
 
 		const body = requestBody(fetchMock);
-		expect(body.enrich).toHaveLength(2);
-		expect(body.enrich.every((descriptor) => descriptor.targets?.[0] === expectedTarget)).toBe(
-			true
+		expect(body.enrich).toEqual([
+			{ source: "sh.tangled.repo:.", type: TYPE_REPO_VIEW, targets: [expectedTarget] }
+		]);
+	});
+
+	it.each([
+		[{ star: "at://did:plc:viewer/sh.tangled.feed.star/abc" }, "abc"],
+		[{}, null],
+		[undefined, undefined]
+	])("fills repo cards from hydrated views", async (viewer, viewerStarRkey) => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:alice/sh.tangled.repo/reef",
+							value: {
+								repoDid: "did:plc:reef",
+								name: "reef",
+								createdAt: "2026-08-01T00:00:00Z"
+							}
+						}
+					]
+				},
+				data: {
+					"did:plc:reef": {
+						"sh.tangled.repo:.": {
+							[TYPE_REPO_VIEW]: {
+								did: "did:plc:reef",
+								slug: "reef",
+								owner: { did: "did:plc:alice", handle: "handle.invalid" },
+								createdAt: "2026-08-01T00:00:00Z",
+								starCount: 4,
+								forkCount: 2,
+								openIssueCount: 3,
+								openPullCount: 1,
+								viewer
+							}
+						}
+					}
+				}
+			})
 		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchReposPage(ctx, { did: "did:plc:alice", handle: "alice.test" });
+
+		expect(page.items[0]).toMatchObject({
+			name: "reef",
+			ownerHandle: "alice.test",
+			stars: 4,
+			forks: 2,
+			issues: 3,
+			pulls: 1
+		});
+		expect(page.items[0].viewerStarRkey).toBe(viewerStarRkey);
 	});
 
 	it.each([
