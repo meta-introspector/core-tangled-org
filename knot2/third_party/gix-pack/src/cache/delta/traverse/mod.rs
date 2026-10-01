@@ -121,6 +121,8 @@ pub enum Error {
     UnexpectedRootDelta { pack_offset: crate::data::Offset },
     #[error(transparent)]
     Delta(#[from] crate::data::delta::apply::Error),
+    #[error(transparent)]
+    Hash(#[from] gix_hash::hasher::Error),
     #[error(
         "The delta at {delta_pack_offset} declared a base of {declared} bytes but the resolved base is {actual} bytes"
     )]
@@ -177,6 +179,9 @@ pub struct Options<'a, 's> {
 #[allow(missing_docs)]
 pub struct Outcome<T> {
     pub items: Vec<Item<T>>,
+    /// Ref-deltas whose base wasn't in the pack, with everything based on them, ready to be traversed again once
+    /// their bases were added with [`Tree::add_root()`].
+    pub unresolved: Option<Tree<T>>,
 }
 
 impl<T> Tree<T>
@@ -234,8 +239,8 @@ where
         let object_progress = OwnShared::new(Mutable::new(object_progress));
 
         let start = std::time::Instant::now();
-        let (forest, mut roots) = self.into_forest(pack_entries_end)?;
-        let forest = &forest;
+        let (owned_forest, mut roots) = self.into_forest(pack_entries_end, object_hash)?;
+        let forest = &owned_forest;
         let base_spill = base_spill.as_deref();
         let harvested = in_parallel_with_slice(
             &mut roots,
@@ -284,6 +289,7 @@ where
 
         Ok(Outcome {
             items: harvested.into_iter().flatten().collect(),
+            unresolved: owned_forest.into_unresolved(),
         })
     }
 }

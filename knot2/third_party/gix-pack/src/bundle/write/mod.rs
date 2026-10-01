@@ -16,7 +16,7 @@ pub use error::Error;
 use gix_features::progress::prodash::DynNestedProgress;
 
 mod types;
-use types::{LockWriter, PassThrough};
+use types::PassThrough;
 pub use types::{Options, Outcome};
 
 use crate::bundle::write::types::SharedTempFile;
@@ -90,59 +90,25 @@ impl crate::Bundle {
                 )?,
             },
         )));
-        let (pack_entries_iter, pack_version): (
-            Box<dyn Iterator<Item = Result<data::input::Entry, data::input::Error>>>,
-            _,
-        ) = match thin_pack_base_object_lookup {
-            Some(thin_pack_lookup) => {
-                let pack = interrupt::Read {
-                    inner: pack,
-                    should_interrupt,
-                };
-                let buffered_pack = io::BufReader::new(pack);
-                let pack_entries_iter = data::input::LookupRefDeltaObjectsIter::new(
-                    data::input::BytesToEntriesIter::new_from_header(
-                        buffered_pack,
-                        options.iteration_mode,
-                        data::input::EntryDataMode::KeepAndCrc32,
-                        object_hash,
-                    )?,
-                    thin_pack_lookup,
-                );
-                let pack_version = pack_entries_iter.inner.version();
-                let pack_entries_iter = data::input::EntriesToBytesIter::new(
-                    pack_entries_iter,
-                    LockWriter {
-                        writer: data_file.clone(),
-                    },
-                    pack_version,
-                    object_hash,
-                );
-                (Box::new(pack_entries_iter), pack_version)
-            }
-            None => {
-                let pack = PassThrough {
-                    reader: interrupt::Read {
-                        inner: pack,
-                        should_interrupt,
-                    },
-                    writer: Some(data_file.clone()),
-                };
-                // This buf-reader is required to assure we call 'read()' in order to fill the (extra) buffer. Otherwise all the counting
-                // we do with the wrapped pack reader doesn't work as it does not expect anyone to call BufRead functions directly.
-                // However, this is exactly what's happening in the ZipReader implementation that is eventually used.
-                // The performance impact of this is probably negligible, compared to all the other work that is done anyway :D.
-                let buffered_pack = io::BufReader::new(pack);
-                let pack_entries_iter = data::input::BytesToEntriesIter::new_from_header(
-                    buffered_pack,
-                    options.iteration_mode,
-                    data::input::EntryDataMode::Crc32,
-                    object_hash,
-                )?;
-                let pack_version = pack_entries_iter.version();
-                (Box::new(pack_entries_iter), pack_version)
-            }
+        let pack = PassThrough {
+            reader: interrupt::Read {
+                inner: pack,
+                should_interrupt,
+            },
+            writer: Some(data_file.clone()),
         };
+        // This buf-reader is required to assure we call 'read()' in order to fill the (extra) buffer. Otherwise all the counting
+        // we do with the wrapped pack reader doesn't work as it does not expect anyone to call BufRead functions directly.
+        // However, this is exactly what's happening in the ZipReader implementation that is eventually used.
+        // The performance impact of this is probably negligible, compared to all the other work that is done anyway :D.
+        let buffered_pack = io::BufReader::new(pack);
+        let pack_entries_iter = data::input::BytesToEntriesIter::new_from_header(
+            buffered_pack,
+            options.iteration_mode,
+            data::input::EntryDataMode::Crc32,
+            object_hash,
+        )?;
+        let pack_version = pack_entries_iter.version();
         let WriteOutcome {
             outcome,
             data_path,
@@ -153,9 +119,10 @@ impl crate::Bundle {
             progress,
             options,
             data_file,
-            pack_entries_iter,
+            Box::new(pack_entries_iter),
             should_interrupt,
             pack_version,
+            thin_pack_base_object_lookup,
         )?;
 
         Ok(Outcome {
@@ -207,51 +174,21 @@ impl crate::Bundle {
         )));
         let object_hash = options.object_hash;
         let eight_pages = 4096 * 8;
-        let (pack_entries_iter, pack_version): (
-            Box<
-                dyn Iterator<Item = Result<data::input::Entry, data::input::Error>>
-                    + Send
-                    + 'static,
-            >,
-            _,
-        ) = match thin_pack_base_object_lookup {
-            Some(thin_pack_lookup) => {
-                let pack = interrupt::Read {
-                    inner: pack,
-                    should_interrupt,
-                };
-                let buffered_pack = io::BufReader::with_capacity(eight_pages, pack);
-                let pack_entries_iter = data::input::LookupRefDeltaObjectsIter::new(
-                    data::input::BytesToEntriesIter::new_from_header(
-                        buffered_pack,
-                        options.iteration_mode,
-                        data::input::EntryDataMode::KeepAndCrc32,
-                        object_hash,
-                    )?,
-                    thin_pack_lookup,
-                );
-                let pack_kind = pack_entries_iter.inner.version();
-                (Box::new(pack_entries_iter), pack_kind)
-            }
-            None => {
-                let pack = PassThrough {
-                    reader: interrupt::Read {
-                        inner: pack,
-                        should_interrupt,
-                    },
-                    writer: Some(data_file.clone()),
-                };
-                let buffered_pack = io::BufReader::with_capacity(eight_pages, pack);
-                let pack_entries_iter = data::input::BytesToEntriesIter::new_from_header(
-                    buffered_pack,
-                    options.iteration_mode,
-                    data::input::EntryDataMode::Crc32,
-                    object_hash,
-                )?;
-                let pack_kind = pack_entries_iter.version();
-                (Box::new(pack_entries_iter), pack_kind)
-            }
+        let pack = PassThrough {
+            reader: interrupt::Read {
+                inner: pack,
+                should_interrupt,
+            },
+            writer: Some(data_file.clone()),
         };
+        let buffered_pack = io::BufReader::with_capacity(eight_pages, pack);
+        let pack_entries_iter = data::input::BytesToEntriesIter::new_from_header(
+            buffered_pack,
+            options.iteration_mode,
+            data::input::EntryDataMode::Crc32,
+            object_hash,
+        )?;
+        let pack_version = pack_entries_iter.version();
         let num_objects = pack_entries_iter.size_hint().0;
         let pack_entries_iter = gix_features::parallel::EagerIterIf::new(
             move || num_objects > 25_000,
@@ -273,6 +210,7 @@ impl crate::Bundle {
             Box::new(pack_entries_iter),
             should_interrupt,
             pack_version,
+            thin_pack_base_object_lookup,
         )?;
 
         Ok(Outcome {
@@ -300,7 +238,15 @@ impl crate::Bundle {
         >,
         should_interrupt: &AtomicBool,
         pack_version: data::Version,
+        thin_pack_base_object_lookup: Option<impl gix_object::Find>,
     ) -> Result<WriteOutcome, Error> {
+        let mut complete_thin_pack = thin_pack_base_object_lookup.map(|find| {
+            let data_file = Arc::clone(&data_file);
+            let mut thin = None;
+            move |ids: &[gix_hash::ObjectId]| {
+                append_bases(&data_file, &find, ids, object_hash, &mut thin)
+            }
+        });
         let mut indexing_progress = progress.add_child_with_id(
             "create index file".into(),
             ProgressId::IndexingSteps(Default::default()).into(),
@@ -318,7 +264,7 @@ impl crate::Bundle {
                     index_kind,
                     {
                         let data_file = Arc::clone(&data_file);
-                        move || new_pack_file_resolver(data_file, object_hash)
+                        move || new_pack_file_resolver(&data_file, object_hash)
                     },
                     &mut pack_entries_iter,
                     thread_limit,
@@ -327,8 +273,12 @@ impl crate::Bundle {
                     should_interrupt,
                     object_hash,
                     pack_version,
+                    complete_thin_pack
+                        .as_mut()
+                        .map(|f| f as crate::index::write::CompleteThinPack<'_>),
                 )?;
                 drop(pack_entries_iter);
+                drop(complete_thin_pack);
 
                 if outcome.num_objects == 0 {
                     WriteOutcome {
@@ -375,7 +325,7 @@ impl crate::Bundle {
             None => WriteOutcome {
                 outcome: crate::index::write_data_iter_to_stream(
                     index_kind,
-                    move || new_pack_file_resolver(data_file, object_hash),
+                    move || new_pack_file_resolver(&data_file, object_hash),
                     &mut pack_entries_iter,
                     thread_limit,
                     &mut indexing_progress,
@@ -383,6 +333,9 @@ impl crate::Bundle {
                     should_interrupt,
                     object_hash,
                     pack_version,
+                    complete_thin_pack
+                        .as_mut()
+                        .map(|f| f as crate::index::write::CompleteThinPack<'_>),
                 )?,
                 data_path: None,
                 index_path: None,
@@ -392,16 +345,87 @@ impl crate::Bundle {
     }
 }
 
+fn append_bases(
+    data_file: &SharedTempFile,
+    find: &impl gix_object::Find,
+    ids: &[gix_hash::ObjectId],
+    object_hash: gix_hash::Kind,
+    thin: &mut Option<(u64, [u8; 12])>,
+) -> Result<crate::index::write::AppendedBases, Box<dyn std::error::Error + Send + Sync + 'static>>
+{
+    use std::os::unix::fs::FileExt;
+
+    let mut guard = data_file.lock();
+    guard.flush()?;
+    let file = guard.get_mut().with_mut(|f| f.as_file().try_clone())??;
+    let (thin_end, header) = match *thin {
+        Some(thin) => thin,
+        None => {
+            let end = file
+                .metadata()?
+                .len()
+                .checked_sub(object_hash.len_in_bytes() as u64)
+                .ok_or("pack is shorter than its trailer")?;
+            let mut header = [0u8; 12];
+            file.read_exact_at(&mut header, 0)?;
+            *thin.insert((end, header))
+        }
+    };
+    let mut end = thin_end;
+
+    let mut buf = Vec::new();
+    let mut bytes = Vec::new();
+    let mut entries = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(object) = find.try_find(id, &mut buf)? else {
+            continue;
+        };
+        let entry = data::input::Entry::from_data_obj(&object, end)?;
+        bytes.clear();
+        entry.header.write_to(entry.decompressed_size, &mut bytes)?;
+        bytes.extend_from_slice(entry.compressed.as_deref().expect("set for new entries"));
+        file.write_all_at(&bytes, end)?;
+        entries.push((*id, end, entry.crc32.expect("set for new entries")));
+        end += bytes.len() as u64;
+    }
+
+    let (version, num_objects) = data::header::decode(&header)?;
+    let num_objects = u32::try_from(entries.len())
+        .ok()
+        .and_then(|appended| num_objects.checked_add(appended))
+        .ok_or("too many objects for one pack")?;
+    file.write_all_at(&data::header::encode(version, num_objects), 0)?;
+
+    let mut hasher = gix_hash::hasher(object_hash);
+    let mut chunk = vec![0; 64 * 1024];
+    let mut pos = 0;
+    while pos < end {
+        let len = chunk.len().min((end - pos) as usize);
+        file.read_exact_at(&mut chunk[..len], pos)?;
+        hasher.update(&chunk[..len]);
+        pos += len as u64;
+    }
+    let pack_hash = hasher.try_finalize()?;
+    file.write_all_at(pack_hash.as_slice(), end)?;
+    file.set_len(end + pack_hash.as_slice().len() as u64)?;
+
+    Ok(crate::index::write::AppendedBases {
+        entries,
+        pack_entries_end: end,
+        pack_hash,
+    })
+}
+
 fn resolve_entry(range: data::EntryRange, pack: &crate::data::File, buf: &mut Vec<u8>) -> bool {
     pack.read_into(range, buf)
 }
 
 #[allow(clippy::type_complexity)] // cannot typedef impl Fn
 fn new_pack_file_resolver(
-    data_file: SharedTempFile,
+    data_file: &SharedTempFile,
     object_hash: gix_hash::Kind,
 ) -> io::Result<(
-    impl Fn(data::EntryRange, &crate::data::File, &mut Vec<u8>) -> bool + Send + Clone,
+    impl Fn(data::EntryRange, &crate::data::File, &mut Vec<u8>) -> bool + Send + Clone + use<>,
     crate::data::File,
 )> {
     let mut guard = data_file.lock();

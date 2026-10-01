@@ -1,3 +1,7 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gix_hash::ObjectId;
+
 use super::{Error, traverse};
 
 #[allow(missing_docs)]
@@ -21,13 +25,17 @@ impl<T> Item<T> {
     }
 }
 
+#[derive(Clone)]
 enum Parent {
     Root,
     Base(u32),
     Pending(crate::data::Offset),
+    Ref(ObjectId),
+    Done,
 }
 
 #[allow(missing_docs)]
+#[derive(Clone)]
 pub struct Tree<T> {
     offsets: Vec<crate::data::Offset>,
     data: Vec<T>,
@@ -44,8 +52,11 @@ impl<T> Tree<T> {
         })
     }
 
-    pub(super) fn num_items(&self) -> usize {
-        self.offsets.len()
+    pub fn num_items(&self) -> usize {
+        self.parent
+            .iter()
+            .filter(|parent| !matches!(parent, Parent::Done))
+            .count()
     }
 
     fn assert_incrementing(&self, offset: crate::data::Offset) -> Result<(), Error> {
@@ -83,9 +94,39 @@ impl<T> Tree<T> {
         Ok(())
     }
 
+    /// Add a delta whose base is the object `base_id`, to be found anywhere in the pack or appended to it later.
+    pub fn add_ref_child(
+        &mut self,
+        base_id: ObjectId,
+        offset: crate::data::Offset,
+        data: T,
+    ) -> Result<(), Error> {
+        self.assert_incrementing(offset)?;
+        self.offsets.push(offset);
+        self.data.push(data);
+        self.parent.push(Parent::Ref(base_id));
+        Ok(())
+    }
+
+    /// The ids of the bases that deltas added with [`Self::add_ref_child()`] still wait for, sorted and deduplicated.
+    pub fn ref_bases(&self) -> Vec<ObjectId> {
+        let mut ids: Vec<_> = self
+            .parent
+            .iter()
+            .filter_map(|parent| match parent {
+                Parent::Ref(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
     pub(super) fn into_forest(
         self,
         pack_entries_end: crate::data::Offset,
+        object_hash: gix_hash::Kind,
     ) -> Result<(Forest<T>, Vec<u32>), traverse::Error> {
         let Tree {
             offsets,
@@ -96,6 +137,7 @@ impl<T> Tree<T> {
 
         let mut child_start = vec![0u32; num_nodes + 1];
         let mut roots: Vec<u32> = Vec::new();
+        let mut ref_children: Vec<(ObjectId, u32)> = Vec::new();
         for index in 0..num_nodes {
             if let Parent::Pending(base_offset) = parent[index] {
                 let base = offsets.binary_search(&base_offset).map_err(|_| {
@@ -108,9 +150,13 @@ impl<T> Tree<T> {
             match parent[index] {
                 Parent::Root => roots.push(index as u32),
                 Parent::Base(base) => child_start[base as usize + 1] += 1,
+                Parent::Ref(base_id) => ref_children.push((base_id, index as u32)),
+                Parent::Done => {}
                 Parent::Pending(_) => unreachable!("pending parents were resolved above"),
             }
         }
+        ref_children.sort_unstable();
+        let claimed = ref_children.iter().map(|_| AtomicBool::new(false)).collect();
         for index in 0..num_nodes {
             child_start[index + 1] += child_start[index];
         }
@@ -130,6 +176,9 @@ impl<T> Tree<T> {
                 data,
                 child_start,
                 child_ids,
+                ref_children,
+                claimed,
+                object_hash,
                 pack_entries_end,
             },
             roots,
@@ -142,6 +191,9 @@ pub(super) struct Forest<T> {
     pub(super) data: Vec<T>,
     child_start: Vec<u32>,
     child_ids: Vec<u32>,
+    ref_children: Vec<(ObjectId, u32)>,
+    claimed: Vec<AtomicBool>,
+    object_hash: gix_hash::Kind,
     pack_entries_end: crate::data::Offset,
 }
 
@@ -169,6 +221,69 @@ impl<T> Forest<T> {
 
     pub(super) fn item(&self, id: u32, data: T) -> Item<T> {
         Item::new(self.offset(id), self.next_offset(id), data)
+    }
+
+    /// Hand the ref-deltas based on the object of `kind` with `decompressed` data to the caller, unless an object
+    /// with the same id already took them.
+    pub(super) fn claim_ref_children(
+        &self,
+        kind: gix_object::Kind,
+        decompressed: &[u8],
+    ) -> Result<std::ops::Range<usize>, gix_hash::hasher::Error> {
+        if self.ref_children.is_empty() {
+            return Ok(0..0);
+        }
+        let id = gix_object::compute_hash(self.object_hash, kind, decompressed)?;
+        let start = self.ref_children.partition_point(|(base, _)| *base < id);
+        let end = start + self.ref_children[start..].partition_point(|(base, _)| *base == id);
+        if start == end
+            || self.claimed[start]
+                .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return Ok(0..0);
+        }
+        Ok(start..end)
+    }
+
+    pub(super) fn ref_child_ids(
+        &self,
+        claimed: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = u32> + '_ {
+        self.ref_children[claimed].iter().map(|(_, id)| *id)
+    }
+}
+
+impl<T: Clone> Forest<T> {
+    /// The deltas whose base never showed up, along with everything based on them. All other nodes are kept as
+    /// done so entry boundaries stay intact.
+    pub(super) fn into_unresolved(self) -> Option<Tree<T>> {
+        let mut waiting: Vec<Option<Parent>> = (0..self.offsets.len()).map(|_| None).collect();
+        let mut stack = Vec::new();
+        for (base_id, id) in &self.ref_children {
+            let group_start = self.ref_children.partition_point(|(base, _)| base < base_id);
+            if !self.claimed[group_start].load(Ordering::Relaxed) {
+                waiting[*id as usize] = Some(Parent::Ref(*base_id));
+                stack.push(*id);
+            }
+        }
+        if stack.is_empty() {
+            return None;
+        }
+        while let Some(id) = stack.pop() {
+            for &child in self.children(id) {
+                waiting[child as usize] = Some(Parent::Pending(self.offset(id)));
+                stack.push(child);
+            }
+        }
+        Some(Tree {
+            parent: waiting
+                .into_iter()
+                .map(|parent| parent.unwrap_or(Parent::Done))
+                .collect(),
+            offsets: self.offsets,
+            data: self.data,
+        })
     }
 }
 

@@ -23,6 +23,24 @@ pub struct Outcome {
     pub num_objects: u32,
 }
 
+/// The bases a [thin pack completion](crate::index::write_data_iter_to_stream()) appended to the pack.
+pub struct AppendedBases {
+    /// The id, pack offset and CRC32 of each appended base. Requested bases that couldn't be found are left out.
+    pub entries: Vec<(gix_hash::ObjectId, crate::data::Offset, u32)>,
+    /// The offset one past the last appended entry.
+    pub pack_entries_end: u64,
+    /// The trailing hash of the rewritten pack.
+    pub pack_hash: gix_hash::ObjectId,
+}
+
+/// Appends the given base objects to the pack and rewrites its header and trailer, as `git index-pack --fix-thin` does.
+/// Each call replaces the bases appended by the previous one.
+pub type CompleteThinPack<'a> =
+    &'a mut dyn FnMut(
+        &[gix_hash::ObjectId],
+    )
+        -> Result<AppendedBases, Box<dyn std::error::Error + Send + Sync + 'static>>;
+
 /// The progress ids used in [`write_data_iter_to_stream()`][crate::index::write_data_iter_to_stream()].
 ///
 /// Use this information to selectively extract the progress of interest in case the parent application has custom visualization.
@@ -61,9 +79,11 @@ pub(super) mod function {
 
     use gix_features::progress::{self, Count, Progress, prodash::DynNestedProgress};
 
-    use crate::cache::delta::{Tree, traverse};
+    use crate::cache::delta::{Item, Tree, traverse};
 
-    use super::{Error, Outcome, ProgressId, TreeEntry, modify_base};
+    use super::{
+        AppendedBases, CompleteThinPack, Error, Outcome, ProgressId, TreeEntry, modify_base,
+    };
 
     /// Write information about `entries` as obtained from a pack data file into a pack index file via the `out` stream.
     /// The resolver produced by `make_resolver` must resolve pack entries from the same pack data file that produced the
@@ -76,14 +96,15 @@ pub(super) mod function {
     /// * `object_hash` defines what kind of object hash we write into the index file.
     /// * `pack_version` is the version of the underlying pack for which `entries` are read. It's used in case none of these objects are provided
     ///   to compute a pack-hash.
+    /// * `complete_thin_pack` is called with the ids of the bases of ref-deltas that aren't in the pack. Without it, such
+    ///   ref-deltas fail the write.
     ///
     /// # Remarks
     ///
-    /// * neither in-pack nor out-of-pack Ref Deltas are supported here, these must have been resolved beforehand.
     /// * `make_resolver()` will only be called after the iterator stopped returning elements and produces a function that
     ///   provides all bytes belonging to a pack entry writing them to the given mutable output `Vec`.
     ///   It should return `None` if the entry cannot be resolved from the pack that produced the `entries` iterator, causing
-    ///   the write operation to fail.
+    ///   the write operation to fail. It's called again after `complete_thin_pack` changed the pack.
     #[allow(clippy::too_many_arguments)]
     pub fn write_data_iter_to_stream<F, F2, R>(
         version: crate::index::Version,
@@ -97,9 +118,10 @@ pub(super) mod function {
         should_interrupt: &AtomicBool,
         object_hash: gix_hash::Kind,
         pack_version: crate::data::Version,
+        complete_thin_pack: Option<CompleteThinPack<'_>>,
     ) -> Result<Outcome, Error>
     where
-        F: FnOnce() -> io::Result<(F2, R)>,
+        F: Fn() -> io::Result<(F2, R)>,
         R: Send + Sync,
         F2: Fn(crate::data::EntryRange, &R, &mut Vec<u8>) -> bool + Send + Clone,
     {
@@ -155,7 +177,16 @@ pub(super) mod function {
                         },
                     )?;
                 }
-                RefDelta { .. } => return Err(Error::IteratorInvariantNoRefDelta),
+                RefDelta { base_id } => {
+                    tree.add_ref_child(
+                        base_id,
+                        pack_offset,
+                        TreeEntry {
+                            id: object_hash.null(),
+                            crc32,
+                        },
+                    )?;
+                }
                 OfsDelta { base_distance } => {
                     let base_pack_offset = crate::data::entry::Header::verified_base_pack_offset(
                         pack_offset,
@@ -179,7 +210,7 @@ pub(super) mod function {
             num_objects += 1;
             objects_progress.inc();
         }
-        let num_objects: u32 = num_objects
+        let mut num_objects: u32 = num_objects
             .try_into()
             .map_err(|_| Error::IteratorInvariantTooManyObjects(num_objects))?;
 
@@ -190,9 +221,9 @@ pub(super) mod function {
 
         root_progress.inc();
 
-        let (resolver, pack) = make_resolver().map_err(gix_hash::io::Error::from)?;
-        let sorted_pack_offsets_by_oid = {
-            let traverse::Outcome { items } =
+        let mut traverse =
+            |tree: Tree<TreeEntry>, pack_entries_end: u64| {
+                let (resolver, pack) = make_resolver().map_err(gix_hash::io::Error::from)?;
                 tree.traverse(
                     resolver,
                     &pack,
@@ -218,10 +249,33 @@ pub(super) mod function {
                         collect_items: true,
                         max_object_bytes: None,
                     },
+                )
+                .map_err(Error::from)
+            };
+        let sorted_pack_offsets_by_oid = {
+            let traverse::Outcome {
+                mut items,
+                unresolved,
+            } = traverse(tree, pack_entries_end)?;
+            if let Some(unresolved) = unresolved {
+                let appended = resolve_thin_pack(
+                    unresolved,
+                    &mut items,
+                    complete_thin_pack,
+                    pack_entries_end,
+                    object_hash,
+                    traverse,
                 )?;
+                num_objects = u32::try_from(appended.entries.len())
+                    .ok()
+                    .and_then(|appended| num_objects.checked_add(appended))
+                    .ok_or(Error::IteratorInvariantTooManyObjects(
+                        num_objects as usize + appended.entries.len(),
+                    ))?;
+                last_seen_trailer = Some(appended.pack_hash);
+            }
             root_progress.inc();
 
-            let mut items = items;
             {
                 let _progress = root_progress
                     .add_child_with_id("sorting by id".into(), gix_features::progress::UNKNOWN);
@@ -265,6 +319,57 @@ pub(super) mod function {
             data_hash: pack_hash,
             num_objects,
         })
+    }
+
+    fn resolve_thin_pack(
+        unresolved: Tree<TreeEntry>,
+        items: &mut Vec<Item<TreeEntry>>,
+        complete_thin_pack: Option<CompleteThinPack<'_>>,
+        pack_entries_end: u64,
+        object_hash: gix_hash::Kind,
+        mut traverse: impl FnMut(Tree<TreeEntry>, u64) -> Result<traverse::Outcome<TreeEntry>, Error>,
+    ) -> Result<AppendedBases, Error> {
+        let Some(complete_thin_pack) = complete_thin_pack else {
+            return Err(Error::UnresolvedRefDeltas(unresolved.num_items()));
+        };
+        let mut with_bases = |ids: &[gix_hash::ObjectId]| {
+            let appended = complete_thin_pack(ids).map_err(Error::CompleteThinPack)?;
+            let mut tree = unresolved.clone();
+            for &(_, offset, crc32) in &appended.entries {
+                tree.add_root(
+                    offset,
+                    TreeEntry {
+                        id: object_hash.null(),
+                        crc32,
+                    },
+                )?;
+            }
+            Ok::<_, Error>((tree, appended))
+        };
+        let (tree, mut appended) = with_bases(&unresolved.ref_bases())?;
+        let mut outcome = traverse(tree, appended.pack_entries_end)?;
+        let in_pack: std::collections::HashSet<_> = outcome
+            .items
+            .iter()
+            .filter(|item| item.offset < pack_entries_end)
+            .map(|item| item.data.id)
+            .collect();
+        if appended.entries.iter().any(|(id, ..)| in_pack.contains(id)) {
+            let missing: Vec<_> = appended
+                .entries
+                .iter()
+                .map(|(id, ..)| *id)
+                .filter(|id| !in_pack.contains(id))
+                .collect();
+            let tree;
+            (tree, appended) = with_bases(&missing)?;
+            outcome = traverse(tree, appended.pack_entries_end)?;
+        }
+        if let Some(unresolved) = outcome.unresolved {
+            return Err(Error::UnresolvedRefDeltas(unresolved.num_items()));
+        }
+        items.extend(outcome.items);
+        Ok(appended)
     }
 }
 

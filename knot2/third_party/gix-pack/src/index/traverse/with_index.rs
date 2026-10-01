@@ -223,7 +223,7 @@ impl From<crate::index::Entry> for Entry {
 }
 
 fn digest_statistics(
-    traverse::Outcome { items }: traverse::Outcome<Entry>,
+    traverse::Outcome { items, .. }: traverse::Outcome<Entry>,
 ) -> index::traverse::Statistics {
     let mut res = index::traverse::Statistics::default();
     let average = &mut res.average;

@@ -19,6 +19,7 @@ struct Pending {
     entry_end: u64,
     base_bytes: Vec<u8>,
     object_kind: gix_object::Kind,
+    ref_children: std::ops::Range<usize>,
     spill_ref: Option<super::SpillRef>,
 }
 
@@ -119,9 +120,10 @@ where
     if collect_items {
         out.push(forest.item(root_id, root_data));
     }
+    let root_ref_children = forest.claim_ref_children(object_kind, &root_bytes)?;
     expand(
         forest,
-        forest.children(root_id),
+        children(forest, root_id, root_ref_children),
         &root_bytes,
         object_kind,
         0,
@@ -186,6 +188,7 @@ where
             entry_end,
             base_bytes,
             object_kind,
+            ref_children,
             ..
         } = pending;
         if should_interrupt.load(Ordering::Relaxed) {
@@ -210,7 +213,7 @@ where
         }
         expand(
             forest,
-            forest.children(node_id),
+            children(forest, node_id, ref_children),
             &base_bytes,
             object_kind,
             level,
@@ -305,6 +308,7 @@ where
                                     entry_end,
                                     base_bytes,
                                     object_kind,
+                                    ref_children,
                                     ..
                                 } = pending;
                                 if should_interrupt.load(Ordering::Relaxed) {
@@ -330,7 +334,7 @@ where
                                 let mut produced: Vec<Pending> = Vec::new();
                                 expand(
                                     forest,
-                                    forest.children(node_id),
+                                    children(forest, node_id, ref_children),
                                     &base_bytes,
                                     object_kind,
                                     level,
@@ -478,7 +482,7 @@ where
 #[allow(clippy::too_many_arguments)]
 fn expand<T, F, MBFN, E>(
     forest: &Forest<T>,
-    children: &[u32],
+    children: impl Iterator<Item = u32>,
     base_bytes: &[u8],
     object_kind: gix_object::Kind,
     base_level: u16,
@@ -501,7 +505,7 @@ where
     MBFN: FnMut(&mut T, &dyn Progress, Context<'_>) -> Result<(), E>,
     E: std::error::Error + Send + Sync + 'static,
 {
-    for &child_id in children {
+    for child_id in children {
         let (child_entry, entry_end) = decompress(forest.entry_slice(child_id), delta_bytes)?;
         let (base_size, consumed) = data::delta::decode_header_size(delta_bytes)?;
         let mut header_ofs = consumed;
@@ -531,7 +535,9 @@ where
             &delta_bytes[header_ofs..],
         )?;
 
-        if forest.children(child_id).is_empty() {
+        let ref_children =
+            forest.claim_ref_children(object_kind, fully_resolved_delta_bytes)?;
+        if forest.children(child_id).is_empty() && ref_children.is_empty() {
             let mut child_data = forest.data[child_id as usize].clone();
             apply_base(
                 modify_base,
@@ -560,11 +566,24 @@ where
                 entry_end,
                 base_bytes,
                 object_kind,
+                ref_children,
                 spill_ref: None,
             });
         }
     }
     Ok(())
+}
+
+fn children<T>(
+    forest: &Forest<T>,
+    id: u32,
+    ref_children: std::ops::Range<usize>,
+) -> impl Iterator<Item = u32> + '_ {
+    forest
+        .children(id)
+        .iter()
+        .copied()
+        .chain(forest.ref_child_ids(ref_children))
 }
 
 fn decompress_all_at_once_with(

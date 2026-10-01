@@ -8,10 +8,10 @@ pub enum Error {
     PackEntryDecode(#[from] crate::data::input::Error),
     #[error("Indices of type {} cannot be written, only {} are supported", *.0 as usize, crate::index::Version::default() as usize)]
     Unsupported(crate::index::Version),
-    #[error(
-        "Ref delta objects are not supported as there is no way to look them up. Resolve them beforehand."
-    )]
-    IteratorInvariantNoRefDelta,
+    #[error("pack has {0} unresolved deltas")]
+    UnresolvedRefDeltas(usize),
+    #[error("Could not append the missing bases of a thin pack")]
+    CompleteThinPack(#[source] Box<dyn std::error::Error + Send + Sync + 'static>),
     #[error(
         "The iterator failed to set a trailing hash over all prior pack entries in the last provided entry"
     )]
