@@ -4,7 +4,11 @@ import GitPullRequestClosed from "$icon/git-pull-request-closed";
 import HardDrive from "$icon/hard-drive";
 import ShieldCheck from "$icon/shield-check";
 import Snowflake from "$icon/snowflake";
+import type { Handle } from "@atcute/lexicons";
 import type { PullSubmission } from "$lib/api";
+import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
 import type { ChatCue, ChatScript } from "$lib/components/home/chat";
 import type { FeatureCardVariants } from "$lib/components/home/FeatureCard.svelte";
 import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
@@ -363,3 +367,103 @@ export const vouchChats = {
 		]
 	}
 } satisfies Record<string, ChatScript>;
+
+type TimelineItem = ShTangledFeedGetTimeline.TimelineItem;
+
+const CID = "bafyreib2rxk3rybk3aobmv5cjuql3bm2twh4jo5uxgf2tsxh6o4kbmpjaa";
+const EVENT_AT = "2026-10-01T12:00:00Z";
+
+const user = (
+	handle: Handle,
+	id: string
+): Pick<ShTangledActorDefs.ProfileViewBasic, "did" | "handle"> => ({
+	did: `did:plc:${id}`,
+	handle
+});
+
+const users = {
+	oppi: user("oppi.li", "qfpnj4og54vl56wngdriaxug"),
+	juniper: user("juniper.dev", "k3vxmd2xnqhy6ftlgruyw4ze"),
+	sage: user("sage.sh", "b7ijzdg4kxaf2pnwcxq5h3lo"),
+	fennel: user("fennel.moe", "4mwzrnqc6jsg7tdlxk2yoe5v"),
+	pixel: user("pixel.pet", "z2hxtla6qrybm3ce7vpkon4j"),
+	clover: user("clover.tngl.sh", "wd5gqhnb3xkp7rlyzo2aejc6"),
+	wren: user("wren.tngl.sh", "r6oyjvk2tdm4qczxbnf7ugl3"),
+	kestrel: user("kestrel.sh", "h4nlqe3cxzu7vgbyjdo6wkrt"),
+	birch: user("birch.tngl.sh", "y5ktcwj7oafmz2xhgrvl3pdn")
+};
+
+const repo = (
+	owner: ShTangledActorDefs.ProfileViewBasic,
+	slug: string,
+	id: string
+): ShTangledRepoDefs.RepoViewBasic => ({
+	did: `did:plc:${id}`,
+	slug,
+	owner,
+	createdAt: EVENT_AT
+});
+
+const repos = {
+	core: repo(users.oppi, "core", "ox7vldp2kgymwq4c3jzanrht"),
+	spindle: repo(users.oppi, "spindle", "jl3mbzwe6dqtgrxk5fhov7ya"),
+	zap: repo(users.kestrel, "zap", "c2qahfnrvx7okt4mlwjgz6ye"),
+	dotfiles: repo(users.juniper, "dotfiles", "t5gyxkoehz3dbcwrn7maq4lj"),
+	lumen: repo(users.sage, "lumen", "v6dnoe3rzjgktmyq2wbhxc7a"),
+	sprites: repo(users.pixel, "sprites", "m7rcqwgjthx5bklzad4yfo2n"),
+	cloverDotfiles: repo(users.clover, "dotfiles", "fq2zkvyh6mxcjr3odwgt5anb"),
+	kestrelSpindle: repo(users.kestrel, "spindle", "n3xbqcwh7krzlvgy5emotf2d"),
+	wrenZap: repo(users.wren, "zap", "u4jgkdye2wvqmhto7zcxnr6s")
+};
+
+const item = (event: TimelineItem["event"]): TimelineItem => ({ event, eventAt: EVENT_AT });
+
+const star = (
+	actor: ShTangledActorDefs.ProfileViewBasic,
+	starred: ShTangledRepoDefs.RepoViewBasic
+) =>
+	item({
+		$type: "sh.tangled.feed.getTimeline#starEvent",
+		uri: `at://${actor.did}/sh.tangled.feed.star/${starred.slug}`,
+		cid: CID,
+		actor,
+		repo: starred
+	});
+
+const follow = (
+	actor: ShTangledActorDefs.ProfileViewBasic,
+	subject: ShTangledActorDefs.ProfileViewDetailed
+) =>
+	item({
+		$type: "sh.tangled.feed.getTimeline#followEvent",
+		uri: `at://${actor.did}/sh.tangled.graph.follow/${subject.handle}`,
+		cid: CID,
+		actor,
+		subject
+	});
+
+const create = (
+	created: ShTangledRepoDefs.RepoViewBasic,
+	source?: ShTangledRepoDefs.RepoViewBasic
+) =>
+	item({
+		$type: "sh.tangled.feed.getTimeline#repoEvent",
+		uri: `at://${created.owner.did}/sh.tangled.repo/${created.slug}`,
+		cid: CID,
+		repo: created,
+		source
+	});
+
+export const timelineFeed: ShTangledFeedGetTimeline.$output["feed"] = [
+	star(users.juniper, repos.zap),
+	create(repos.lumen),
+	follow(users.fennel, users.oppi),
+	create(repos.cloverDotfiles, repos.dotfiles),
+	star(users.wren, repos.core),
+	follow(users.birch, users.sage),
+	create(repos.sprites),
+	create(repos.kestrelSpindle, repos.spindle),
+	star(users.oppi, repos.lumen),
+	follow(users.juniper, users.pixel),
+	create(repos.wrenZap, repos.zap)
+];
