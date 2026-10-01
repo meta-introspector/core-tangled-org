@@ -280,6 +280,59 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(await kv.get('r:at://did:plc:alice/sh.tangled.repo/3mtid2')).toBeNull();
   });
 
+  it('paginates across multiple batches to catch up in a single sync run', async () => {
+    const kv = new MockKV();
+    const bucket = new MockR2Bucket();
+
+    // 15 total events, with batch size = 5 (so 3 full pages + 1 final check)
+    const allEvents: HydrantEvent[] = Array.from({ length: 15 }, (_, i) => ({
+      id: i + 1,
+      type: 'record',
+      record: {
+        did: 'did:plc:multi',
+        collection: 'sh.tangled.repo',
+        rkey: `repo-${i + 1}`,
+        action: 'create',
+        record: { createdAt: '2026-08-01T00:00:00Z' },
+      },
+    }));
+
+    let fetchCount = 0;
+    const mockHydrant = {
+      fetch: async (url: string | Request) => {
+        fetchCount++;
+        const reqUrl = typeof url === 'string' ? url : url.url;
+        const u = new URL(reqUrl);
+        const cursor = Number(u.searchParams.get('cursor') || '0');
+        // Return up to 5 events after cursor
+        const slice = allEvents.filter((e) => e.id > cursor).slice(0, 5);
+        return new Response(JSON.stringify(slice), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    };
+
+    const env: Env = {
+      SITEMAP_KV: kv as any,
+      SITEMAP_BUCKET: bucket as any,
+      HYDRANT: mockHydrant as any,
+      BASE_URL: 'https://tangled.org',
+      SYNC_BATCH_SIZE: '5',
+    };
+
+    const res = await syncFromHydrant(env);
+    expect(res.success).toBe(true);
+    expect(res.syncedEvents).toBe(15);
+    expect(res.newCursor).toBe('15');
+    expect(fetchCount).toBe(4); // 3 pages of 5, plus 1 empty terminal check
+
+    // Verify all 15 repos were indexed
+    for (let i = 1; i <= 15; i++) {
+      expect(await kv.get(`u:https://tangled.org/did:plc:multi/repo-${i}`)).toBe('1');
+    }
+  });
+
   it('enforces byte-size cap rollover', async () => {
     const kv = new MockKV();
     const bucket = new MockR2Bucket();

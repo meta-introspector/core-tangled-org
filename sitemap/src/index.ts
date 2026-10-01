@@ -270,23 +270,13 @@ export async function syncFromHydrant(env: Env): Promise<{
     mutated = true;
   }
 
-  // Fetch events with bounded pagination
-  const fetchResult = await fetchHydrantStreamPages(env, state.cursor);
-  if (!fetchResult.ok) {
-    return {
-      success: false,
-      syncedEvents: 0,
-      mutatedUrls: 0,
-      newCursor: state.cursor,
-      totalUrls: state.totalUrls,
-      error: fetchResult.error,
-    };
-  }
-
-  const hydrantEvents = fetchResult.events;
   let highestCursor = state.cursor;
-  const eventCount = hydrantEvents.length;
-  let mutationCount = 0;
+  let totalEventCount = 0;
+  let totalMutationCount = 0;
+  let page = 0;
+  const MAX_PAGES = 10;
+  const parsedBatch = parseInt(env.SYNC_BATCH_SIZE || '', 10);
+  const BATCH_SIZE = !isNaN(parsedBatch) && parsedBatch > 0 ? parsedBatch : 10000;
 
   // Track historical shards modified by in-place updates or deletes: shardIndex -> { upserts, deletes }
   const historicalModifications = new Map<
@@ -318,39 +308,67 @@ export async function syncFromHydrant(env: Env): Promise<{
     return true;
   }
 
-  for (const evt of hydrantEvents) {
-    highestCursor = String(Math.max(Number(highestCursor), evt.id));
-  }
-
-  const actions = hydrantEvents.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
-  await kvStore.prime(actions);
-
-  for (const action of actions) {
-    const previous = await kvStore.getRecordUrl(action.uri);
-
-    if (action.type === 'delete') {
-      kvStore.setRecordUrl(action.uri, null);
-      if (await removeUrl(previous ?? action.url)) mutationCount++;
-      continue;
+  while (page < MAX_PAGES) {
+    page++;
+    const fetchResult = await fetchHydrantStreamPages(env, highestCursor, BATCH_SIZE);
+    if (!fetchResult.ok) {
+      if (page === 1) {
+        return {
+          success: false,
+          syncedEvents: 0,
+          mutatedUrls: 0,
+          newCursor: state.cursor,
+          totalUrls: state.totalUrls,
+          error: fetchResult.error,
+        };
+      }
+      break;
     }
 
-    if (previous !== action.url) {
-      // a repo rename keeps its at-uri but changes its url
-      if (previous) await removeUrl(previous);
-      kvStore.setRecordUrl(action.uri, action.url);
+    const hydrantEvents = fetchResult.events;
+    if (hydrantEvents.length === 0) {
+      break;
     }
 
-    const existingShardIndex = await kvStore.getUrlShard(action.url);
-    if (!existingShardIndex || existingShardIndex === activeShard.index) {
-      activeEntries.set(action.url, action.entry);
-      if (!existingShardIndex) kvStore.setUrlShard(action.url, activeShard.index);
-    } else {
-      const mod = getHistoricalMod(existingShardIndex);
-      mod.upserts.set(action.url, action.entry);
-      mod.deletes.delete(action.url);
+    totalEventCount += hydrantEvents.length;
+    for (const evt of hydrantEvents) {
+      highestCursor = String(Math.max(Number(highestCursor), evt.id));
     }
-    mutated = true;
-    mutationCount++;
+
+    const actions = hydrantEvents.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
+    await kvStore.prime(actions);
+
+    for (const action of actions) {
+      const previous = await kvStore.getRecordUrl(action.uri);
+
+      if (action.type === 'delete') {
+        kvStore.setRecordUrl(action.uri, null);
+        if (await removeUrl(previous ?? action.url)) totalMutationCount++;
+        continue;
+      }
+
+      if (previous !== action.url) {
+        // a repo rename keeps its at-uri but changes its url
+        if (previous) await removeUrl(previous);
+        kvStore.setRecordUrl(action.uri, action.url);
+      }
+
+      const existingShardIndex = await kvStore.getUrlShard(action.url);
+      if (!existingShardIndex || existingShardIndex === activeShard.index) {
+        activeEntries.set(action.url, action.entry);
+        if (!existingShardIndex) kvStore.setUrlShard(action.url, activeShard.index);
+      } else {
+        const mod = getHistoricalMod(existingShardIndex);
+        mod.upserts.set(action.url, action.entry);
+        mod.deletes.delete(action.url);
+      }
+      mutated = true;
+      totalMutationCount++;
+    }
+
+    if (hydrantEvents.length < BATCH_SIZE) {
+      break;
+    }
   }
 
   // Apply in-place modifications to historical shards
@@ -434,7 +452,7 @@ export async function syncFromHydrant(env: Env): Promise<{
   state.cursor = highestCursor;
 
   // Commit ordering: granular KV entries saved first, then worker state is canonical commit marker
-  if (mutated || eventCount > 0 || kvStore.hasDirty()) {
+  if (mutated || totalEventCount > 0 || kvStore.hasDirty()) {
     state.lastSyncAt = now.toISOString();
     await kvStore.flush();
     await env.SITEMAP_KV.put(KEY_WORKER_STATE, JSON.stringify(state));
@@ -442,8 +460,8 @@ export async function syncFromHydrant(env: Env): Promise<{
 
   return {
     success: true,
-    syncedEvents: eventCount,
-    mutatedUrls: mutationCount,
+    syncedEvents: totalEventCount,
+    mutatedUrls: totalMutationCount,
     newCursor: state.cursor,
     totalUrls: state.totalUrls,
   };

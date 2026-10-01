@@ -6,6 +6,7 @@ export interface Env {
   HYDRANT_URL?: string;
   SHARD_MAX_URLS?: string;
   SHARD_MAX_BYTES?: string;
+  SYNC_BATCH_SIZE?: string;
 }
 
 export type DbAction = 'create' | 'update' | 'delete';
