@@ -35,6 +35,13 @@ fn seed(format: &str) -> tempfile::TempDir {
     commit(path, "c.txt", "gamma\n", "feature work");
     ok(path, &["checkout", "-q", "main"]);
     commit(path, "d.txt", "delta\n", "more main");
+    ok(path, &["checkout", "-q", "-b", "topic"]);
+    commit(path, "t.txt", "topic\n", "topic work");
+    ok(path, &["checkout", "-q", "main"]);
+    ok(
+        path,
+        &["merge", "-q", "--no-ff", "-m", "merge topic", "topic"],
+    );
     ok(path, &["tag", "-a", "v1", "-m", "release one"]);
     ok(path, &["repack", "-adq"]);
     dir

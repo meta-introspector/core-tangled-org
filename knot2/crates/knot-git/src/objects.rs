@@ -1008,7 +1008,7 @@ impl Repo {
         }
     }
 
-    fn commit_time(&self, commit: gix::ObjectId) -> Result<UnixSeconds, GitError> {
+    pub(crate) fn commit_time(&self, commit: gix::ObjectId) -> Result<UnixSeconds, GitError> {
         let object = self.load_object(Oid::from(commit))?;
         let commit = object.try_into_commit().map_err(|_| GitError::ObjectType {
             oid: Oid::from(commit),

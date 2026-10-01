@@ -1,13 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use gix_bitmap::ewah::Vec as Ewah;
-use knot_types::Oid;
+use knot_types::{Oid, UnixSeconds};
 
+use super::Bitset;
 use super::revindex::{Order, OrderTable};
 use super::{BitPosition, BitmapEntryOffset, IndexPosition};
 use crate::error::GitError;
-use crate::objects::{Haves, Wants};
+use crate::objects::MAX_TREE_DEPTH;
 use crate::repo::Repo;
 
 const OPT_FULL_DAG: u16 = 0x1;
@@ -100,40 +101,24 @@ fn object_category(repo: &Repo, oid: Oid) -> Result<u8, GitError> {
     }
 }
 
-fn one_selected<R: Order>(
-    repo: &Repo,
-    rev: &R,
-    commit_pos: IndexPosition,
-    commit: Oid,
-) -> Result<Selected, GitError> {
-    let closure = repo.select_pack_objects(Wants::new(&[commit]), Haves::new(&[]))?;
-    Ok(Selected {
-        commit_pos,
-        bits: ewah(&closure_bits(rev, &closure)?)?,
-    })
-}
-
-pub(super) fn selected_entries<R: Order + Sync>(
-    repo: &Repo,
-    rev: &R,
-) -> Result<Vec<Selected>, GitError> {
+pub(super) fn selected_entries<R: Order>(repo: &Repo, rev: &R) -> Result<Vec<Selected>, GitError> {
     let mut seen: HashSet<Oid> = HashSet::new();
-    let commits: Vec<(IndexPosition, Oid)> = repo
+    let mut tips: Vec<(UnixSeconds, IndexPosition, Oid)> = repo
         .references()?
         .into_iter()
         .filter_map(|record| peel_to_commit(repo, record.target))
         .filter_map(|commit| rev.index_of(commit).map(|position| (position, commit)))
         .filter(|(_, commit)| seen.insert(*commit))
-        .collect();
+        .map(|(position, commit)| Ok((repo.commit_time(commit.object_id())?, position, commit)))
+        .collect::<Result<_, GitError>>()?;
+    tips.sort_by_key(|(time, _, _)| *time);
 
-    let path = repo.path().to_owned();
-    let mut entries: Vec<Selected> = knot_resource::map_chunks(&commits, |batch| {
-        let local = Repo::open(&path)?;
-        batch
-            .iter()
-            .map(|(commit_pos, commit)| one_selected(&local, rev, *commit_pos, *commit))
-            .collect::<Result<Vec<_>, GitError>>()
-    })?;
+    let mut built: HashMap<Oid, Selected> = HashMap::new();
+    for (_, commit_pos, commit) in tips {
+        let bits = ewah(&closure_bits(repo, rev, commit, &built)?.to_bools(rev.len()))?;
+        built.insert(commit, Selected { commit_pos, bits });
+    }
+    let mut entries: Vec<Selected> = built.into_values().collect();
     entries.sort_by_key(|entry| entry.commit_pos);
     Ok(entries)
 }
@@ -150,17 +135,83 @@ fn peel_to_commit(repo: &Repo, oid: Oid) -> Option<Oid> {
     }
 }
 
-fn closure_bits(rev: &impl Order, closure: &[Oid]) -> Result<Vec<bool>, GitError> {
-    closure
-        .iter()
-        .try_fold(vec![false; rev.len()], |mut bits, oid| {
-            let position = rev.index_of(*oid).ok_or_else(|| {
-                GitError::Backend(format!(
-                    "closure object {oid} is absent from the pack bitmap"
-                ))
-            })?;
-            bits[rev.bit_at_index(position).get() as usize] = true;
-            Ok(bits)
+fn closure_bits<R: Order>(
+    repo: &Repo,
+    rev: &R,
+    tip: Oid,
+    built: &HashMap<Oid, Selected>,
+) -> Result<Bitset, GitError> {
+    let mut bits = Bitset::zeros(rev.len());
+    let mut commits = vec![tip];
+    let mut trees = Vec::new();
+    while let Some(commit) = commits.pop() {
+        let bit = bit_of(rev, commit)?;
+        if bits.get(bit) {
+            continue;
+        }
+        if let Some(ancestor) = built.get(&commit) {
+            bits.union_ewah(&ancestor.bits)?;
+            continue;
+        }
+        bits.set(bit);
+        let (tree, parents) = repo.commit_tree_and_parents(commit)?;
+        trees.push(tree);
+        commits.extend(parents.into_iter().map(Oid::from));
+    }
+    trees
+        .into_iter()
+        .try_for_each(|tree| fill_tree(repo, rev, tree, &mut bits, MAX_TREE_DEPTH))?;
+    Ok(bits)
+}
+
+fn fill_tree<R: Order>(
+    repo: &Repo,
+    rev: &R,
+    tree: gix::ObjectId,
+    bits: &mut Bitset,
+    nesting: usize,
+) -> Result<(), GitError> {
+    if nesting == 0 {
+        return Err(GitError::DepthExceeded("tree nesting"));
+    }
+    let oid = Oid::from(tree);
+    if tree == gix::ObjectId::empty_tree(tree.kind()) && rev.index_of(oid).is_none() {
+        return Ok(());
+    }
+    let bit = bit_of(rev, oid)?;
+    if bits.get(bit) {
+        return Ok(());
+    }
+    bits.set(bit);
+    let object = repo
+        .git()
+        .find_tree(tree)
+        .map_err(|error| GitError::Corrupt {
+            oid,
+            message: error.to_string(),
+        })?;
+    object.iter().try_for_each(|entry| {
+        let entry = entry.map_err(|error| GitError::Decode(error.to_string()))?;
+        match entry.mode().kind() {
+            gix::objs::tree::EntryKind::Tree => {
+                fill_tree(repo, rev, entry.object_id(), bits, nesting - 1)
+            }
+            gix::objs::tree::EntryKind::Commit => Ok(()),
+            _ => {
+                bits.set(bit_of(rev, Oid::from(entry.object_id()))?);
+                Ok(())
+            }
+        }
+    })
+}
+
+fn bit_of(rev: &impl Order, oid: Oid) -> Result<BitPosition, GitError> {
+    rev.index_of(oid)
+        .map(|position| rev.bit_at_index(position))
+        .ok_or_else(|| {
+            GitError::Backend(format!(
+                "closure object {oid} is absent from the pack bitmap"
+            ))
         })
 }
 
@@ -224,59 +275,4 @@ pub(super) fn install(path: &Path, bytes: &[u8]) -> Result<(), GitError> {
     knot_resource::atomic_write_bytes(path, bytes, knot_resource::FileMode::Inherited).map_err(
         |error| GitError::Maintenance(format!("write bitmap {}: {}", path.display(), error.source)),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::{BitPosition, IndexPosition};
-    use super::*;
-
-    struct FakeOrder {
-        oids: Vec<Oid>,
-    }
-
-    impl Order for FakeOrder {
-        fn len(&self) -> usize {
-            self.oids.len()
-        }
-
-        fn index_of(&self, oid: Oid) -> Option<IndexPosition> {
-            self.oids
-                .iter()
-                .position(|candidate| *candidate == oid)
-                .map(|position| IndexPosition::new(position as u32))
-        }
-
-        fn bit_at_index(&self, position: IndexPosition) -> BitPosition {
-            BitPosition::new(position.get())
-        }
-
-        fn oid_at_bit(&self, bit: BitPosition) -> Oid {
-            self.oids[bit.get() as usize]
-        }
-    }
-
-    fn oid(byte: u8) -> Oid {
-        Oid::from_hex(&format!("{byte:02x}").repeat(20)).unwrap()
-    }
-
-    #[test]
-    fn closure_bits_sets_one_bit_per_present_object() {
-        let order = FakeOrder {
-            oids: vec![oid(1), oid(2), oid(3)],
-        };
-        let bits = closure_bits(&order, &[oid(1), oid(3)]).unwrap();
-        assert_eq!(bits, vec![true, false, true]);
-    }
-
-    #[test]
-    fn closure_bits_errors_when_an_object_is_outside_the_pack() {
-        let order = FakeOrder {
-            oids: vec![oid(1), oid(2)],
-        };
-        assert!(
-            closure_bits(&order, &[oid(1), oid(9)]).is_err(),
-            "an incomplete closure must fail the bitmap rather than write a partial one"
-        );
-    }
 }
