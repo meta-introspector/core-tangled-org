@@ -946,7 +946,7 @@ async fn actor_typeahead_matches_handles_without_hydration() {
     assert_eq!(
         actors[0],
         json!({
-            "uri": "at://did:plc:dawn/sh.tangled.actor.profile/self",
+            "uri": "at://did:plc:dawn/org.tangled.actor.profile/self",
             "did": "did:plc:dawn",
             "handle": "dawn.example.com",
         }),
@@ -955,7 +955,7 @@ async fn actor_typeahead_matches_handles_without_hydration() {
     assert_eq!(actors[1]["did"], json!("did:plc:fawn"));
     assert_eq!(
         actors[1]["uri"],
-        json!("at://did:plc:fawn/sh.tangled.actor.profile/self")
+        json!("at://did:plc:fawn/org.tangled.actor.profile/self")
     );
     assert_eq!(actors[1]["handle"], json!("fawn.example.com"));
 }
@@ -1023,7 +1023,7 @@ async fn actor_typeahead_handles_rename_and_removal() {
     assert_eq!(actors[0]["did"], json!("did:plc:dawn"));
     assert_eq!(
         actors[0]["uri"],
-        json!("at://did:plc:dawn/sh.tangled.actor.profile/self")
+        json!("at://did:plc:dawn/org.tangled.actor.profile/self")
     );
 
     let response = app

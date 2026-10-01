@@ -8,8 +8,8 @@ use jacquard_common::types::tid::Tid;
 use jacquard_common::{BosStr, DefaultStr};
 
 use crate::ids::{SubjectRef, nsid_static};
+use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::feed::subscription::Subscription;
-use crate::sh_tangled::actor::profile::Profile;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
@@ -98,7 +98,7 @@ impl Record {
             };
         }
         match nsid.as_ref() {
-            "sh.tangled.actor.profile" => parse!(Profile),
+            "org.tangled.actor.profile" => parse!(Profile),
             "sh.tangled.feed.comment" => parse!(FeedComment),
             "sh.tangled.feed.reaction" => parse!(Reaction),
             "sh.tangled.feed.star" => parse!(Star),
@@ -127,7 +127,7 @@ impl Record {
 
     pub fn collection(&self) -> Nsid<DefaultStr> {
         let s: &'static str = match self {
-            Self::Profile(_) => "sh.tangled.actor.profile",
+            Self::Profile(_) => "org.tangled.actor.profile",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
             Self::Reaction(_) => "sh.tangled.feed.reaction",
             Self::Star(_) => "sh.tangled.feed.star",
@@ -1233,9 +1233,9 @@ mod tests {
     #[test]
     fn profile_and_vouch_emit_no_edges() {
         let profile = extract(
-            "sh.tangled.actor.profile",
-            "at://did:plc:teq/sh.tangled.actor.profile/self",
-            json!({"$type": "sh.tangled.actor.profile", "bluesky": false}),
+            "org.tangled.actor.profile",
+            "at://did:plc:teq/org.tangled.actor.profile/self",
+            json!({"$type": "org.tangled.actor.profile"}),
         );
         assert!(profile.is_empty());
         let vouch = extract(

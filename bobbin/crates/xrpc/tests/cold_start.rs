@@ -126,11 +126,10 @@ async fn cold_start_serves_all_four_point_lookups() {
     mount_record(
         &server,
         &clam,
-        &nsid("sh.tangled.actor.profile"),
+        &nsid("org.tangled.actor.profile"),
         &rkey("self"),
         json!({
-            "$type": "sh.tangled.actor.profile",
-            "bluesky": false,
+            "$type": "org.tangled.actor.profile",
             "description": "clam shell"
         }),
     )
@@ -179,7 +178,7 @@ async fn cold_start_serves_all_four_point_lookups() {
         (
             "sh.tangled.actor.getProfile",
             "actor",
-            format!("at://{}/sh.tangled.actor.profile/self", clam.as_ref()),
+            format!("at://{}/org.tangled.actor.profile/self", clam.as_ref()),
             "description",
             json!("clam shell"),
         ),
@@ -227,11 +226,10 @@ async fn percent_escaped_at_uri_resolves_identically_to_raw() {
     mount_record(
         &server,
         &clam,
-        &nsid("sh.tangled.actor.profile"),
+        &nsid("org.tangled.actor.profile"),
         &rkey("self"),
         json!({
-            "$type": "sh.tangled.actor.profile",
-            "bluesky": false,
+            "$type": "org.tangled.actor.profile",
             "description": "clam shell"
         }),
     )
@@ -240,7 +238,7 @@ async fn percent_escaped_at_uri_resolves_identically_to_raw() {
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let app = router(state);
 
-    let at_uri = format!("at://{}/sh.tangled.actor.profile/self", clam.as_ref());
+    let at_uri = format!("at://{}/org.tangled.actor.profile/self", clam.as_ref());
 
     let (raw_status, raw_body) = json_response(
         app.clone()
@@ -324,7 +322,7 @@ async fn collection_mismatch_is_400() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.actor.profile/self",
+            "at://did:plc:clam/org.tangled.actor.profile/self",
         ))
         .await
         .unwrap();
@@ -430,41 +428,6 @@ async fn wrong_type_does_not_poison_cache() {
     let second = app.clone().oneshot(req()).await.unwrap();
     assert_eq!(second.status(), StatusCode::BAD_GATEWAY);
     drop(mock);
-}
-
-#[tokio::test]
-async fn profile_with_empty_preferred_handle_is_tolerated() {
-    let server = MockServer::start().await;
-    let nel = did("did:plc:nel");
-    mount_record(
-        &server,
-        &nel,
-        &nsid("sh.tangled.actor.profile"),
-        &rkey("self"),
-        json!({
-            "$type": "sh.tangled.actor.profile",
-            "bluesky": true,
-            "preferredHandle": "",
-            "description": "empty handle, valid profile"
-        }),
-    )
-    .await;
-    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
-    let app = router(state);
-    let at_uri = format!("at://{}/sh.tangled.actor.profile/self", nel.as_ref());
-    let resp = app
-        .oneshot(xrpc_request(
-            "sh.tangled.actor.getProfile",
-            "actor",
-            &at_uri,
-        ))
-        .await
-        .unwrap();
-    let (status, body) = json_response(resp).await;
-    assert_eq!(status, StatusCode::OK, "status: {body}");
-    assert_eq!(body["uri"], at_uri);
-    assert_eq!(body["value"]["description"], "empty handle, valid profile");
-    assert!(body["value"]["preferredHandle"].is_null());
 }
 
 #[tokio::test]

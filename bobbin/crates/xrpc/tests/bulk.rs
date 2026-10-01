@@ -180,8 +180,7 @@ fn repo_body(name: &str) -> Value {
 
 fn profile_body(handle: &Handle<DefaultStr>) -> Value {
     json!({
-        "$type": "sh.tangled.actor.profile",
-        "bluesky": false,
+        "$type": "org.tangled.actor.profile",
         "preferredHandle": handle.as_ref()
     })
 }
@@ -233,14 +232,14 @@ async fn get_profiles_returns_all_resolved_profiles() {
     let h = Harness::new().await;
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.actor.profile"),
+        &nsid("org.tangled.actor.profile"),
         &rkey("self"),
         profile_body(&handle("witchcraft.systems")),
     )
     .await;
     h.mount(
         &did("did:plc:teq"),
-        &nsid("sh.tangled.actor.profile"),
+        &nsid("org.tangled.actor.profile"),
         &rkey("self"),
         profile_body(&handle("olaren.dev")),
     )
@@ -251,8 +250,8 @@ async fn get_profiles_returns_all_resolved_profiles() {
             "sh.tangled.actor.getProfiles",
             "actors",
             &[
-                "at://did:plc:nel/sh.tangled.actor.profile/self",
-                "at://did:plc:teq/sh.tangled.actor.profile/self",
+                "at://did:plc:nel/org.tangled.actor.profile/self",
+                "at://did:plc:teq/org.tangled.actor.profile/self",
             ],
         ))
         .await
@@ -269,7 +268,7 @@ async fn get_profiles_accepts_percent_escaped_at_uris() {
     let h = Harness::new().await;
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.actor.profile"),
+        &nsid("org.tangled.actor.profile"),
         &rkey("self"),
         profile_body(&handle("witchcraft.systems")),
     )
@@ -279,7 +278,7 @@ async fn get_profiles_accepts_percent_escaped_at_uris() {
         app.oneshot(bulk_request_escaped(
             "sh.tangled.actor.getProfiles",
             "actors",
-            &["at://did:plc:nel/sh.tangled.actor.profile/self"],
+            &["at://did:plc:nel/org.tangled.actor.profile/self"],
         ))
         .await
         .unwrap(),

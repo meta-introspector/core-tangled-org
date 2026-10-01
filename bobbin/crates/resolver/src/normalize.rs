@@ -104,7 +104,7 @@ macro_rules! identity_normalize {
     };
 }
 
-use bobbin_types::sh_tangled::actor::profile::Profile;
+use bobbin_types::org_tangled::actor::profile::Profile;
 use bobbin_types::org_tangled::graph::follow::Follow;
 use bobbin_types::org_tangled::graph::vouch::Vouch;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;

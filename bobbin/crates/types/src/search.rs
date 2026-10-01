@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
-use crate::sh_tangled::actor::profile::Profile;
+use crate::org_tangled::actor::profile::Profile;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::repo::Repo as RepoRecord;
@@ -93,7 +93,7 @@ impl SearchableRecord {
 
     pub fn nsid(&self) -> Nsid<DefaultStr> {
         let s: &'static str = match self {
-            Self::Profile(_) => "sh.tangled.actor.profile",
+            Self::Profile(_) => "org.tangled.actor.profile",
             Self::Repo(_) => "sh.tangled.repo",
             Self::Issue(_) => "sh.tangled.repo.issue",
             Self::Pull(_) => "sh.tangled.repo.pull",
@@ -161,7 +161,7 @@ fn profile_doc(source: &AtUri<DefaultStr>, r: &Profile<DefaultStr>) -> SearchDoc
     }
     doc(
         source,
-        "sh.tangled.actor.profile",
+        "org.tangled.actor.profile",
         &title,
         parts,
         None,

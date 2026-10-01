@@ -91,13 +91,11 @@ pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<all
 
 #[derive(Clone, Copy, Debug)]
 enum FieldRule {
-    DropIfEmptyString,
     EnsureArray,
 }
 
 fn scrub_rules(nsid: &str) -> &'static [(&'static str, FieldRule)] {
     match nsid {
-        "sh.tangled.actor.profile" => &[("preferredHandle", FieldRule::DropIfEmptyString)],
         "sh.tangled.label.op" => &[
             ("add", FieldRule::EnsureArray),
             ("delete", FieldRule::EnsureArray),
@@ -123,9 +121,6 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
     let touched: alloc::vec::Vec<(&str, FieldRule)> = rules
         .iter()
         .filter_map(|(field, rule)| match (rule, obj.get(*field)) {
-            (FieldRule::DropIfEmptyString, Some(serde_json::Value::String(s))) if s.is_empty() => {
-                Some((*field, *rule))
-            }
             (FieldRule::EnsureArray, Some(serde_json::Value::Null) | None) => Some((*field, *rule)),
             _ => None,
         })
@@ -134,9 +129,6 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
         return None;
     }
     touched.iter().for_each(|(field, rule)| match rule {
-        FieldRule::DropIfEmptyString => {
-            obj.remove(*field);
-        }
         FieldRule::EnsureArray => {
             obj.insert(
                 (*field).to_owned(),
@@ -536,50 +528,15 @@ mod tests {
     }
 
     #[test]
-    fn scrub_returns_none_when_target_field_is_non_empty() {
-        let json =
-            br#"{"$type":"sh.tangled.actor.profile","bluesky":true,"preferredHandle":"nel.pet"}"#;
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), json).is_none());
-    }
-
-    #[test]
-    fn scrub_returns_none_when_target_field_is_absent() {
-        let json = br#"{"$type":"sh.tangled.actor.profile","bluesky":true}"#;
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), json).is_none());
-    }
-
-    #[test]
-    fn scrub_returns_none_for_non_string_value() {
-        let json = br#"{"$type":"sh.tangled.actor.profile","bluesky":true,"preferredHandle":42}"#;
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), json).is_none());
-    }
-
-    #[test]
     fn scrub_returns_none_for_non_object_json() {
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), b"[]").is_none());
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), b"null").is_none());
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), b"123").is_none());
+        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"[]").is_none());
+        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"null").is_none());
+        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"123").is_none());
     }
 
     #[test]
     fn scrub_returns_none_for_invalid_json() {
-        assert!(scrub_record_bytes(&nsid("sh.tangled.actor.profile"), b"{not json").is_none());
-    }
-
-    #[test]
-    fn scrub_drops_empty_preferred_handle_and_preserves_other_fields() {
-        let json = br#"{"$type":"sh.tangled.actor.profile","bluesky":true,"preferredHandle":"","description":"hi"}"#;
-        let scrubbed = scrub_record_bytes(&nsid("sh.tangled.actor.profile"), json)
-            .expect("empty preferredHandle must trigger scrub");
-        let value: serde_json::Value = serde_json::from_slice(&scrubbed).expect("valid json");
-        let obj = value.as_object().expect("object");
-        assert!(!obj.contains_key("preferredHandle"));
-        assert_eq!(obj.get("bluesky"), Some(&serde_json::json!(true)));
-        assert_eq!(obj.get("description"), Some(&serde_json::json!("hi")));
-        assert_eq!(
-            obj.get("$type"),
-            Some(&serde_json::json!("sh.tangled.actor.profile"))
-        );
+        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"{not json").is_none());
     }
 
     #[test]
@@ -634,23 +591,6 @@ mod tests {
             decoded,
             DecodedRecord::Canon(r) if matches!(*r, Record::LabelOp(_))
         ));
-    }
-
-    #[test]
-    fn try_decode_recovers_profile_with_empty_preferred_handle() {
-        let json = br#"{"$type":"sh.tangled.actor.profile","bluesky":true,"preferredHandle":"","description":"hi"}"#;
-        let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.actor.profile"), json)
-            .expect("profile with empty preferredHandle must scrub-recover");
-        match decoded {
-            DecodedRecord::Canon(record) => match *record {
-                Record::Profile(p) => {
-                    assert!(p.preferred_handle.is_none());
-                    assert_eq!(p.description.as_deref(), Some("hi"));
-                }
-                other => panic!("expected canon profile, got {other:?}"),
-            },
-            other => panic!("expected canon profile, got {other:?}"),
-        }
     }
 
     #[test]

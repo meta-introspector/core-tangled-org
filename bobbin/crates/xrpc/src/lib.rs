@@ -42,12 +42,12 @@ use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source};
+use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
-use bobbin_types::sh_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
 use bobbin_types::sh_tangled::feed::comment::{
     Comment as FeedComment, CommentRecord as FeedCommentRecord,
 };
@@ -3935,7 +3935,7 @@ async fn search_actors_typeahead(
         .into_iter()
         .map(|suggestion| {
             let uri = AtUri::new_owned(format!(
-                "at://{}/sh.tangled.actor.profile/self",
+                "at://{}/org.tangled.actor.profile/self",
                 suggestion.did
             ))
             .map_err(|error| {

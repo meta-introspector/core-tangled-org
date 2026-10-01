@@ -300,7 +300,7 @@ mod tests {
         let doc = json!({
             "items": [
                 {"$type": "sh.tangled.repo", "uri": "at://did:plc:a/sh.tangled.repo/x"},
-                {"$type": "sh.tangled.actor.profile", "did": "did:plc:b"},
+                {"$type": "org.tangled.actor.profile", "did": "did:plc:b"},
             ]
         });
         let segs = parse_ok("items[sh.tangled.repo].uri");
