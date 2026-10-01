@@ -88,16 +88,16 @@ export default {
     return new Response('Not Found', { status: 404 });
   },
 
-  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  // awaited rather than handed to waitUntil, which gets cut off long before
+  // the 15 minutes a cron run is allowed
+  async scheduled(event: ScheduledEvent, env: Env): Promise<void> {
     console.log(`[sitemap] Cron trigger fired at ${new Date().toISOString()} (cron: ${event.cron})`);
-    ctx.waitUntil((async () => {
-      try {
-        const res = await syncFromHydrant(env);
-        console.log(`[sitemap] Sync finished: success=${res.success}, events=${res.syncedEvents}, mutated=${res.mutatedUrls}, totalUrls=${res.totalUrls}, cursor=${res.newCursor}${res.error ? `, error=${res.error}` : ''}`);
-      } catch (err) {
-        console.error('[sitemap] Unhandled error during scheduled sync:', err);
-      }
-    })());
+    try {
+      const res = await syncFromHydrant(env);
+      console.log(`[sitemap] Sync finished: success=${res.success}, events=${res.syncedEvents}, mutated=${res.mutatedUrls}, totalUrls=${res.totalUrls}, cursor=${res.newCursor}${res.error ? `, error=${res.error}` : ''}`);
+    } catch (err) {
+      console.error('[sitemap] Unhandled error during scheduled sync:', err);
+    }
   },
 };
 
