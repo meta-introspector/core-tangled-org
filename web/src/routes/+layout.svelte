@@ -97,13 +97,13 @@
 	class={isBareShell
 		? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
 		: isMarketingShell
-			? "flex min-h-screen flex-col bg-linear-to-b from-background-canvas to-background-default text-foreground-default"
+			? "relative flex min-h-screen flex-col overflow-clip bg-background-canvas text-foreground-default"
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 >
 	{#if !isBareShell && !isWelcomeShell}
 		<header
 			class={isMarketingShell
-				? "z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]"
+				? "absolute inset-x-0 top-0 z-30 px-sm pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-xl"
 				: "top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
 		>
 			<Topbar
