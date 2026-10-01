@@ -1,11 +1,10 @@
 import type { HydrantEvent, HydrantRecordValue, UrlEntry } from './types';
 import { sanitizeLastmod } from './xml';
 
-export interface ExtractedAction {
-  type: 'upsert' | 'delete';
-  url: string;
-  entry?: UrlEntry;
-}
+// uri is the record's at-uri, deletes carry no record so it's what finds their url
+export type ExtractedAction =
+  | { type: 'delete'; uri: string; url: string }
+  | { type: 'upsert'; uri: string; url: string; entry: UrlEntry };
 
 interface CollectionSpec {
   buildPath: (owner: string, rkey: string, record?: HydrantRecordValue) => string;
@@ -48,17 +47,19 @@ export function extractUrlAction(
     return null;
   }
 
+  const uri = `at://${did}/${collection}/${rkey}`;
   const normalizedBase = baseUrl.replace(/\/+$/, '');
   const path = spec.buildPath(did, rkey, record);
   const url = `${normalizedBase}/${path}`;
 
   if (action === 'delete') {
-    return { type: 'delete', url };
+    return { type: 'delete', uri, url };
   }
 
   const lastmod = sanitizeLastmod(record?.createdAt as string | undefined, now);
   return {
     type: 'upsert',
+    uri,
     url,
     entry: {
       loc: url,

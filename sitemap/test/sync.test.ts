@@ -15,6 +15,10 @@ class MockKV {
     this.putCount++;
     this.store.set(key, value);
   }
+
+  async delete(key: string): Promise<void> {
+    this.store.delete(key);
+  }
 }
 
 class MockR2Object {
@@ -136,8 +140,8 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(state1.shards[2].count).toBe(11);
     expect(state1.shards[2].sealed).toBe(false);
 
-    // Assert that repo-1 landed in shard 1
-    expect(state1.urlLocator['https://tangled.org/did:plc:dawn/repo-1']).toBe(1);
+    // Assert that repo-1 landed in shard 1 under u: prefix
+    expect(await kv.get('u:https://tangled.org/did:plc:dawn/repo-1')).toBe('1');
 
     // ==========================================
     // SYNC 2:
@@ -183,6 +187,7 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     ];
 
     currentMockEvents = sync2Events;
+    const kvPutsBeforeSync2 = kv.putCount;
     const res2 = await syncFromHydrant(env);
     expect(res2.success).toBe(true);
     expect(res2.syncedEvents).toBe(3);
@@ -190,16 +195,19 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(res2.newCursor).toBe('102');
     expect(res2.totalUrls).toBe(61); // -1 deleted, +1 in-place updated, +1 new in active shard
 
+    // new-tool's shard and record url and the worker state, not every url again
+    expect(kv.putCount - kvPutsBeforeSync2).toBe(3);
+
     const state2Raw = await kv.get('worker_state');
     const state2 = JSON.parse(state2Raw!);
 
-    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/new-tool']).toBe(3);
+    expect(await kv.get('u:https://tangled.org/did:plc:dawn/new-tool')).toBe('3');
 
     // repo-2 remains in shard 1 (in-place update)
-    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/repo-2']).toBe(1);
+    expect(await kv.get('u:https://tangled.org/did:plc:dawn/repo-2')).toBe('1');
 
     // Deleted URL is completely gone from locator!
-    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/repo-1']).toBeUndefined();
+    expect(await kv.get('u:https://tangled.org/did:plc:dawn/repo-1')).toBeNull();
 
     // Shard 1 in R2 was updated to 24 items and contains updated repo-2 but NO repo-1
     expect(state2.shards[0].count).toBe(24);
@@ -233,6 +241,43 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(res4.success).toBe(false);
     expect(res4.error).toContain('HTTP 500');
     expect(res4.newCursor).toBe('102'); // Cursor not falsely advanced
+  });
+
+  it('finds deleted and renamed repos through their record uri', async () => {
+    const kv = new MockKV();
+    const bucket = new MockR2Bucket();
+    const repo = (id: number, rkey: string, action: 'create' | 'update' | 'delete', name?: string): HydrantEvent => ({
+      id,
+      type: 'record',
+      record: {
+        did: 'did:plc:alice',
+        collection: 'sh.tangled.repo',
+        rkey,
+        action,
+        record: name ? { name } : undefined,
+      },
+    });
+    let events = [repo(1, '3mtid1', 'create', 'old-name'), repo(2, '3mtid2', 'create', 'doomed')];
+    const env: Env = {
+      SITEMAP_KV: kv as any,
+      SITEMAP_BUCKET: bucket as any,
+      HYDRANT: { fetch: async () => new Response(JSON.stringify(events)) } as any,
+      BASE_URL: 'https://tangled.org',
+    };
+
+    await syncFromHydrant(env);
+    expect(await kv.get('r:at://did:plc:alice/sh.tangled.repo/3mtid2')).toBe('https://tangled.org/did:plc:alice/doomed');
+
+    events = [repo(20, '3mtid1', 'update', 'new-name'), repo(21, '3mtid2', 'delete')];
+    await syncFromHydrant(env);
+
+    const shard = await gzipDecompress(await (await bucket.get('sitemaps/sitemap-0001.xml.gz'))!.arrayBuffer());
+    expect(shard).toContain('<loc>https://tangled.org/did:plc:alice/new-name</loc>');
+    expect(shard).not.toContain('old-name');
+    expect(shard).not.toContain('doomed');
+    expect(await kv.get('u:https://tangled.org/did:plc:alice/old-name')).toBeNull();
+    expect(await kv.get('u:https://tangled.org/did:plc:alice/doomed')).toBeNull();
+    expect(await kv.get('r:at://did:plc:alice/sh.tangled.repo/3mtid2')).toBeNull();
   });
 
   it('enforces byte-size cap rollover', async () => {

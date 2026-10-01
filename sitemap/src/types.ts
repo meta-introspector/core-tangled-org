@@ -63,5 +63,4 @@ export interface WorkerState {
   lastSyncAt: string;
   totalUrls: number;
   shards: ShardInfo[];
-  urlLocator: Record<string, number>;
 }

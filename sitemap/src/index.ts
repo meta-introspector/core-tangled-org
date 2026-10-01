@@ -1,5 +1,5 @@
 import type { Env, ShardInfo, UrlEntry, WorkerState } from './types';
-import { extractUrlAction } from './hydrant';
+import { extractUrlAction, type ExtractedAction } from './hydrant';
 import {
   flushShardToR2,
   formatShardFilename,
@@ -85,6 +85,107 @@ export default {
   },
 };
 
+const KV_CONCURRENCY = 32;
+
+async function eachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<unknown>): Promise<void> {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  });
+  await Promise.all(workers);
+}
+
+// one kv prefix with a read cache and the writes held back until flush
+class CachedKv {
+  private cache = new Map<string, string | null>();
+  private dirty = new Map<string, string | null>();
+
+  constructor(
+    private kv: KVNamespace,
+    private prefix: string,
+  ) {}
+
+  async get(key: string): Promise<string | null> {
+    if (!this.cache.has(key)) {
+      this.cache.set(key, await this.kv.get(this.prefix + key));
+    }
+    return this.cache.get(key) ?? null;
+  }
+
+  set(key: string, value: string | null): void {
+    this.cache.set(key, value);
+    this.dirty.set(key, value);
+  }
+
+  // a backfill brings thousands of unknown keys, and reading them one per
+  // event takes longer than the cron gets to run
+  async prime(keys: Iterable<string>): Promise<void> {
+    const missing = [...new Set(keys)].filter((key) => !this.cache.has(key));
+    await eachLimit(missing, KV_CONCURRENCY, (key) => this.get(key));
+  }
+
+  hasDirty(): boolean {
+    return this.dirty.size > 0;
+  }
+
+  async flush(): Promise<void> {
+    await eachLimit([...this.dirty], KV_CONCURRENCY, ([key, value]) =>
+      value === null ? this.kv.delete(this.prefix + key) : this.kv.put(this.prefix + key, value),
+    );
+    this.dirty.clear();
+  }
+}
+
+// u:<url> is the shard a url sits in, r:<at-uri> is the url a record last made
+export class SitemapKvStore {
+  private shards: CachedKv;
+  private records: CachedKv;
+
+  constructor(kv: KVNamespace) {
+    this.shards = new CachedKv(kv, 'u:');
+    this.records = new CachedKv(kv, 'r:');
+  }
+
+  async getUrlShard(url: string): Promise<number | undefined> {
+    const val = await this.shards.get(url);
+    return val === null ? undefined : parseInt(val, 10);
+  }
+
+  setUrlShard(url: string, shardIndex: number): void {
+    this.shards.set(url, String(shardIndex));
+  }
+
+  deleteUrl(url: string): void {
+    this.shards.set(url, null);
+  }
+
+  async getRecordUrl(uri: string): Promise<string | undefined> {
+    return (await this.records.get(uri)) ?? undefined;
+  }
+
+  setRecordUrl(uri: string, url: string | null): void {
+    this.records.set(uri, url);
+  }
+
+  async prime(actions: ExtractedAction[]): Promise<void> {
+    await this.records.prime(actions.map((action) => action.uri));
+    const previous = await Promise.all(actions.map((action) => this.getRecordUrl(action.uri)));
+    await this.shards.prime([
+      ...actions.map((action) => action.url),
+      ...previous.filter((url): url is string => url !== undefined),
+    ]);
+  }
+
+  hasDirty(): boolean {
+    return this.shards.hasDirty() || this.records.hasDirty();
+  }
+
+  async flush(): Promise<void> {
+    await this.shards.flush();
+    await this.records.flush();
+  }
+}
+
 export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
   const raw = await kv.get(KEY_WORKER_STATE);
   if (!raw) {
@@ -93,7 +194,6 @@ export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
       lastSyncAt: 'never',
       totalUrls: 0,
       shards: [],
-      urlLocator: {},
     };
   }
 
@@ -104,7 +204,6 @@ export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
       lastSyncAt: typeof parsed.lastSyncAt === 'string' ? parsed.lastSyncAt : 'never',
       totalUrls: typeof parsed.totalUrls === 'number' ? parsed.totalUrls : 0,
       shards: Array.isArray(parsed.shards) ? parsed.shards : [],
-      urlLocator: typeof parsed.urlLocator === 'object' && parsed.urlLocator !== null ? parsed.urlLocator : {},
     };
   } catch {
     return {
@@ -112,7 +211,6 @@ export async function loadWorkerState(kv: KVNamespace): Promise<WorkerState> {
       lastSyncAt: 'never',
       totalUrls: 0,
       shards: [],
-      urlLocator: {},
     };
   }
 }
@@ -130,6 +228,7 @@ export async function syncFromHydrant(env: Env): Promise<{
   const now = new Date();
 
   const state = await loadWorkerState(env.SITEMAP_KV);
+  const kvStore = new SitemapKvStore(env.SITEMAP_KV);
 
   // Initialize shard 1 if needed
   if (state.shards.length === 0) {
@@ -166,7 +265,7 @@ export async function syncFromHydrant(env: Env): Promise<{
     const staticUrls = getStaticUrls(baseUrl, now);
     for (const entry of staticUrls) {
       activeEntries.set(entry.loc, entry);
-      state.urlLocator[entry.loc] = activeShard.index;
+      kvStore.setUrlShard(entry.loc, activeShard.index);
     }
     mutated = true;
   }
@@ -186,7 +285,7 @@ export async function syncFromHydrant(env: Env): Promise<{
 
   const hydrantEvents = fetchResult.events;
   let highestCursor = state.cursor;
-  let eventCount = 0;
+  const eventCount = hydrantEvents.length;
   let mutationCount = 0;
 
   // Track historical shards modified by in-place updates or deletes: shardIndex -> { upserts, deletes }
@@ -204,49 +303,54 @@ export async function syncFromHydrant(env: Env): Promise<{
     return mod;
   }
 
+  async function removeUrl(url: string): Promise<boolean> {
+    const shardIndex = await kvStore.getUrlShard(url);
+    if (!shardIndex) return false;
+    if (shardIndex === activeShard.index) {
+      activeEntries.delete(url);
+    } else {
+      const mod = getHistoricalMod(shardIndex);
+      mod.deletes.add(url);
+      mod.upserts.delete(url);
+    }
+    kvStore.deleteUrl(url);
+    mutated = true;
+    return true;
+  }
+
   for (const evt of hydrantEvents) {
     highestCursor = String(Math.max(Number(highestCursor), evt.id));
-    eventCount++;
+  }
 
-    const action = extractUrlAction(evt, baseUrl, now);
-    if (!action) continue;
+  const actions = hydrantEvents.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
+  await kvStore.prime(actions);
+
+  for (const action of actions) {
+    const previous = await kvStore.getRecordUrl(action.uri);
 
     if (action.type === 'delete') {
-      const targetShardIndex = state.urlLocator[action.url];
-      if (!targetShardIndex) continue;
-
-      if (targetShardIndex === activeShard.index) {
-        if (activeEntries.delete(action.url)) {
-          delete state.urlLocator[action.url];
-          mutated = true;
-          mutationCount++;
-        }
-      } else {
-        const mod = getHistoricalMod(targetShardIndex);
-        mod.deletes.add(action.url);
-        mod.upserts.delete(action.url);
-        delete state.urlLocator[action.url];
-        mutated = true;
-        mutationCount++;
-      }
-    } else if (action.type === 'upsert' && action.entry) {
-      const existingShardIndex = state.urlLocator[action.url];
-
-      if (!existingShardIndex || existingShardIndex === activeShard.index) {
-        // New URL or already in active shard
-        activeEntries.set(action.url, action.entry);
-        state.urlLocator[action.url] = activeShard.index;
-        mutated = true;
-        mutationCount++;
-      } else {
-        // In-place update in historical shard! (finding #4)
-        const mod = getHistoricalMod(existingShardIndex);
-        mod.upserts.set(action.url, action.entry);
-        mod.deletes.delete(action.url);
-        mutated = true;
-        mutationCount++;
-      }
+      kvStore.setRecordUrl(action.uri, null);
+      if (await removeUrl(previous ?? action.url)) mutationCount++;
+      continue;
     }
+
+    if (previous !== action.url) {
+      // a repo rename keeps its at-uri but changes its url
+      if (previous) await removeUrl(previous);
+      kvStore.setRecordUrl(action.uri, action.url);
+    }
+
+    const existingShardIndex = await kvStore.getUrlShard(action.url);
+    if (!existingShardIndex || existingShardIndex === activeShard.index) {
+      activeEntries.set(action.url, action.entry);
+      if (!existingShardIndex) kvStore.setUrlShard(action.url, activeShard.index);
+    } else {
+      const mod = getHistoricalMod(existingShardIndex);
+      mod.upserts.set(action.url, action.entry);
+      mod.deletes.delete(action.url);
+    }
+    mutated = true;
+    mutationCount++;
   }
 
   // Apply in-place modifications to historical shards
@@ -294,10 +398,6 @@ export async function syncFromHydrant(env: Env): Promise<{
       chunk,
     );
 
-    for (const entry of chunk) {
-      state.urlLocator[entry.loc] = activeShard.index;
-    }
-
     // Open next shard
     const nextIndex = activeShard.index + 1;
     activeShard = {
@@ -309,6 +409,9 @@ export async function syncFromHydrant(env: Env): Promise<{
       lastmod: sanitizeLastmod(undefined, now),
     };
     state.shards.push(activeShard);
+    for (const entry of remainder) {
+      kvStore.setUrlShard(entry.loc, nextIndex);
+    }
     entriesArray = remainder;
     mutated = true;
   }
@@ -323,10 +426,6 @@ export async function syncFromHydrant(env: Env): Promise<{
       entriesArray,
     );
 
-    for (const entry of entriesArray) {
-      state.urlLocator[entry.loc] = activeShard.index;
-    }
-
     await updateSitemapIndex(env.SITEMAP_BUCKET, state.shards, baseUrl);
   }
 
@@ -334,8 +433,10 @@ export async function syncFromHydrant(env: Env): Promise<{
   state.totalUrls = state.shards.reduce((acc, s) => acc + s.count, 0);
   state.cursor = highestCursor;
 
-  if (mutated || eventCount > 0) {
+  // Commit ordering: granular KV entries saved first, then worker state is canonical commit marker
+  if (mutated || eventCount > 0 || kvStore.hasDirty()) {
     state.lastSyncAt = now.toISOString();
+    await kvStore.flush();
     await env.SITEMAP_KV.put(KEY_WORKER_STATE, JSON.stringify(state));
   }
 

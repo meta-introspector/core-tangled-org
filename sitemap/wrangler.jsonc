@@ -6,6 +6,10 @@
   "observability": {
     "enabled": true,
   },
+  // a backfill reads and writes kv for every url and record, way past the default 10k
+  "limits": {
+    "subrequests": 500000,
+  },
   "triggers": {
     "crons": ["0 0 * * *"],
   },

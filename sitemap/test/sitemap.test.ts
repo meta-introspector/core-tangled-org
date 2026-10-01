@@ -101,8 +101,8 @@ describe('Hydrant Event Processing', () => {
     expect(action).not.toBeNull();
     expect(action?.type).toBe('upsert');
     expect(action?.url).toBe('https://tangled.org/did:plc:alice123/cool-tool');
-    expect(action?.entry?.lastmod).toBe('2026-07-15');
-    expect(action?.entry?.priority).toBe(0.8);
+    expect(action?.type === 'upsert' && action.entry.lastmod).toBe('2026-07-15');
+    expect(action?.type === 'upsert' && action.entry.priority).toBe(0.8);
   });
 
   it('extracts profile creation event', () => {
@@ -143,10 +143,10 @@ describe('Hydrant Event Processing', () => {
     const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('upsert');
     expect(action?.url).toBe('https://tangled.org/did:plc:alice123/strings/tid-3xyz');
-    expect(action?.entry?.changefreq).toBe('weekly');
+    expect(action?.type === 'upsert' && action.entry.changefreq).toBe('weekly');
   });
 
-  it('emits delete action when a repo is deleted', () => {
+  it('emits delete action with the record uri', () => {
     const event: HydrantEvent = {
       id: 104,
       type: 'record',
@@ -160,7 +160,7 @@ describe('Hydrant Event Processing', () => {
 
     const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('delete');
-    expect(action?.url).toBe('https://tangled.org/did:plc:alice123/deleted-repo');
+    expect(action?.uri).toBe('at://did:plc:alice123/sh.tangled.repo/deleted-repo');
   });
 
   it('ignores pull requests, comments, identity events and unknown collections', () => {
