@@ -34,7 +34,7 @@
 
 <Story name="Open, can merge (rebase armed)" />
 
-<!-- the merge check found conflicts: rebase is blocked, manual mark-as-merged still isn't -->
+<!-- the merge check found conflicts, so the merge is blocked -->
 <Story name="Merge conflict blocks rebase" args={{ conflicted: true }} />
 
 <Story name="Loading" args={{ loading: true }} />

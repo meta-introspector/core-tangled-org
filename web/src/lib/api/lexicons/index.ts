@@ -10,8 +10,11 @@ export * as OrgTangledCiQueryPipelines from "./types/org/tangled/ci/queryPipelin
 export * as OrgTangledCiSubscribePipelineLogs from "./types/org/tangled/ci/subscribePipelineLogs.js";
 export * as OrgTangledCiTriggerManual from "./types/org/tangled/ci/trigger/manual.js";
 export * as OrgTangledCiWorkflow from "./types/org/tangled/ci/workflow.js";
+export * as OrgTangledEmbedCommit from "./types/org/tangled/embed/commit.js";
 export * as OrgTangledEventPullRequest from "./types/org/tangled/event/pullRequest.js";
 export * as OrgTangledEventPush from "./types/org/tangled/event/push.js";
+export * as OrgTangledFeedComment from "./types/org/tangled/feed/comment.js";
+export * as OrgTangledFeedReaction from "./types/org/tangled/feed/reaction.js";
 export * as OrgTangledFeedSubscription from "./types/org/tangled/feed/subscription.js";
 export * as OrgTangledGitOid from "./types/org/tangled/git/oid.js";
 export * as OrgTangledGitPushEvent from "./types/org/tangled/git/pushEvent.js";

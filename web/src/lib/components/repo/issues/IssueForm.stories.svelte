@@ -18,6 +18,7 @@
 		},
 		args: {
 			repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
+			knot: "knot1.tangled.sh",
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			mode: "create",
 			onsaved: noop,

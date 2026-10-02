@@ -92,6 +92,7 @@ const scopes = [
 	"rpc:sh.tangled.repo.listCobVersions?aud=*",
 	"rpc:sh.tangled.repo.merge?aud=*",
 	"rpc:sh.tangled.repo.mergeCheck?aud=*",
+	"rpc:sh.tangled.repo.pull.merge?aud=*",
 	"rpc:sh.tangled.repo.push?aud=*",
 	"rpc:sh.tangled.repo.removeCollaborator?aud=*",
 	"rpc:sh.tangled.repo.removeSecret?aud=*",

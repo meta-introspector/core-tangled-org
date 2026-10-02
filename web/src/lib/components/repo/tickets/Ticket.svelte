@@ -41,6 +41,7 @@
 		};
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
+		knot?: URL;
 		reactionsAlwaysShow?: boolean;
 		targetBranchHref?: ResolvedPathname;
 		branches?: string[];
@@ -59,6 +60,7 @@
 		ticket,
 		markup,
 		reactions = [],
+		knot,
 		reactionsAlwaysShow = false,
 		targetBranchHref,
 		branches,
@@ -193,7 +195,13 @@
 		<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 	{/if}
 	{#if !editing && showActionRow}
-		<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
+		<Reactions
+			{reactions}
+			subjectUri={ticket.uri}
+			subjectCid={ticket.cid}
+			{knot}
+			alwaysShow={reactionsAlwaysShow}
+		/>
 	{/if}
 	<ErrorAlert label={remove.error} />
 </div>

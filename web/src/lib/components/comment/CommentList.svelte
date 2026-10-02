@@ -8,12 +8,13 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
+		knot?: URL;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
 	}
 
-	let { threads, subjectUri, subjectCid, markup, onsubmitted, onedited, ondeleted }: Props =
+	let { threads, subjectUri, subjectCid, markup, knot, onsubmitted, onedited, ondeleted }: Props =
 		$props();
 </script>
 
@@ -25,6 +26,7 @@
 				{subjectUri}
 				{subjectCid}
 				{markup}
+				{knot}
 				{onsubmitted}
 				{onedited}
 				{ondeleted}

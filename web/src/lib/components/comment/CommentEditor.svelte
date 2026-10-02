@@ -5,7 +5,10 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import X from "$icon/x";
 	import { page } from "$app/state";
-	import { putComment } from "$lib/api/comment";
+	import { createComment, editComment, putComment } from "$lib/api/comment";
+	import { cobRefOf } from "$lib/api/cob";
+	import { recordUriOf } from "$lib/api/syntax";
+	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { ensureEntitySubscription } from "$lib/api/graph";
@@ -26,12 +29,11 @@
 		// when set, the comment strongRefs this parent comment (threaded reply)
 		replyToUri?: string;
 		replyToCid?: string;
-		// required by the lexicon when the subject is a pull: which round this lands in
-		pullRoundIdx?: number;
+		// unset on strings because they live on the pds
+		knot?: URL;
 		authorDid: string;
 		authorHandle: string;
-		// reused on edit so the record keeps its identity; omitted when composing
-		rkey?: string;
+		uri?: string;
 		createdAt?: string;
 		body?: string;
 		markup: MarkupContext;
@@ -51,10 +53,10 @@
 		subjectCid,
 		replyToUri,
 		replyToCid,
-		pullRoundIdx,
+		knot,
 		authorDid,
 		authorHandle,
-		rkey,
+		uri,
 		createdAt,
 		body: initialBody = "",
 		markup,
@@ -68,6 +70,8 @@
 		onsubmitted,
 		oncancel
 	}: Props = $props();
+
+	const rkey = $derived(uri && rkeyFromUri(uri));
 
 	const auth = getAuth();
 	const accounts = $derived(auth?.accounts ?? []);
@@ -90,20 +94,30 @@
 		event.preventDefault();
 		if (!auth?.currentDid || body.trim() === "") return;
 		if (!subjectCid) throw new Error("Cannot comment: the subject record is missing a cid.");
-		const agent = await auth.agentFor(acting.did as Did);
+		// the knot checks permission itself, so a maintainer edits as themselves
+		const agent = knot && uri ? auth.agent : await auth.agentFor(acting.did as Did);
+		if (!agent) return;
 		const createdAtValue = createdAt ?? new Date().toISOString();
-		const targetRkey = rkey ?? tidNow();
-		const record: CommentRecord = {
-			$type: "sh.tangled.feed.comment",
-			subject: { uri: subjectUri, cid: subjectCid } as CommentRecord["subject"],
-			body: { $type: "sh.tangled.markup.markdown", text: body },
-			createdAt: createdAtValue
+		const subject = { uri: subjectUri, cid: subjectCid };
+		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
+		const write = () => {
+			if (knot && uri) return editComment(agent, knot, recordUriOf(uri), body);
+			if (knot) {
+				return createComment(agent, knot, {
+					subject: cobRefOf(subject),
+					replyTo: replyTo && cobRefOf(replyTo),
+					text: body
+				});
+			}
+			return putComment(agent, rkey ?? tidNow(), {
+				$type: "sh.tangled.feed.comment",
+				subject: subject as CommentRecord["subject"],
+				replyTo: replyTo as CommentRecord["replyTo"],
+				body: { $type: "sh.tangled.markup.markdown", text: body },
+				createdAt: createdAtValue
+			});
 		};
-		if (pullRoundIdx !== undefined) record.pullRoundIdx = pullRoundIdx;
-		if (replyToUri && replyToCid) {
-			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
-		}
-		const saved = await putComment(agent, targetRkey, record);
+		const saved = await write();
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -122,7 +136,7 @@
 			comment: {
 				uri: saved.uri,
 				cid: saved.cid,
-				rkey: targetRkey,
+				rkey: rkeyFromUri(saved.uri),
 				authorDid: acting.did,
 				authorHandle: acting.handle,
 				createdAt: createdAtValue,

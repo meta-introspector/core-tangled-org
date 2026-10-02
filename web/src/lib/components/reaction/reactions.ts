@@ -1,5 +1,5 @@
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import type { ReactionRecord } from "$lib/api/reaction";
+import { authorDidOf } from "$lib/api/uri";
+import type { ReactionRecord, ViewerReaction } from "$lib/api/reaction";
 import type { RecordView } from "$lib/api/records";
 
 export const ORDERED_REACTION_KINDS = ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"] as const;
@@ -17,7 +17,7 @@ export interface ReactionGroup {
 	count: number;
 	users: Reactor[];
 	isReacted: boolean;
-	viewerRkey?: string;
+	viewerReaction?: ViewerReaction;
 }
 
 // groups flat reaction records by emoji, keeping OrderedReactionKinds order and
@@ -32,7 +32,7 @@ export function buildReactions(
 	for (const item of items) {
 		const kind = item.value.reaction;
 		if (!KIND_SET.has(kind)) continue;
-		const did = didFromUri(item.uri);
+		const did = authorDidOf(item);
 		let group = groups.get(kind as ReactionKind);
 		if (!group) {
 			group = { kind: kind as ReactionKind, count: 0, users: [], isReacted: false };
@@ -42,25 +42,32 @@ export function buildReactions(
 		group.users.push({ did, handle: handleOf ? handleOf(did) : did });
 		if (viewerDid && did === viewerDid) {
 			group.isReacted = true;
-			group.viewerRkey = rkeyFromUri(item.uri);
+			group.viewerReaction = { uri: item.uri, cid: item.cid };
 		}
 	}
 
 	return ORDERED_REACTION_KINDS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
 }
 
+export const viewerReactions = (groups: ReactionGroup[]): Map<ReactionKind, ViewerReaction> =>
+	new Map(
+		groups.flatMap((g) =>
+			g.isReacted && g.viewerReaction ? [[g.kind, g.viewerReaction] as const] : []
+		)
+	);
+
 // optimistic addition for a reaction group
 export function withViewerReaction(
 	group: ReactionGroup,
 	viewer: Reactor,
-	rkey: string
+	mine: ViewerReaction
 ): ReactionGroup {
 	return {
 		...group,
 		count: group.count + 1,
 		users: [...group.users, { did: viewer.did, handle: viewer.handle }],
 		isReacted: true,
-		viewerRkey: rkey
+		viewerReaction: mine
 	};
 }
 
@@ -74,7 +81,7 @@ export function withoutViewerReaction(group: ReactionGroup, viewerDid: string): 
 		count: Math.max(0, group.count - 1),
 		users,
 		isReacted: false,
-		viewerRkey: undefined
+		viewerReaction: undefined
 	};
 }
 
@@ -84,11 +91,11 @@ export function upsertViewerReaction(
 	groups: ReactionGroup[],
 	kind: ReactionKind,
 	viewer: Reactor,
-	rkey: string
+	mine: ViewerReaction
 ): ReactionGroup[] {
 	const exists = groups.some((g) => g.kind === kind);
 	const next = exists
-		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewer, rkey) : g))
+		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewer, mine) : g))
 		: [
 				...groups,
 				{
@@ -96,7 +103,7 @@ export function upsertViewerReaction(
 					count: 1,
 					users: [{ did: viewer.did, handle: viewer.handle }],
 					isReacted: true,
-					viewerRkey: rkey
+					viewerReaction: mine
 				}
 			];
 	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map((k) =>

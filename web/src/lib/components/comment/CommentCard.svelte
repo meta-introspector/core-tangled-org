@@ -3,7 +3,10 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import { deleteComment } from "$lib/api/comment";
+	import { deleteComment, eraseComment } from "$lib/api/comment";
+	import { cobRefOf } from "$lib/api/cob";
+	import { recordUriOf } from "$lib/api/syntax";
+	import type { ViewerReaction } from "$lib/api/reaction";
 	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { getAuth } from "$lib/auth.svelte";
@@ -17,6 +20,7 @@
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
 		upsertViewerReaction,
+		viewerReactions,
 		withoutViewerReaction,
 		type ReactionGroup,
 		type ReactionKind
@@ -33,12 +37,13 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
+		knot?: URL;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
 	}
 
-	let { thread, subjectUri, subjectCid, markup, onsubmitted, onedited, ondeleted }: Props =
+	let { thread, subjectUri, subjectCid, markup, knot, onsubmitted, onedited, ondeleted }: Props =
 		$props();
 
 	const auth = getAuth();
@@ -58,18 +63,10 @@
 		reactionsByUri = { ...reactionsByUri, [uri]: next };
 	};
 
-	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
-	const reactedMap = (uri: string): Map<ReactionKind, string> =>
-		new Map(
-			(reactionsByUri[uri] ?? [])
-				.filter((g) => g.isReacted && g.viewerRkey)
-				.map((g) => [g.kind, g.viewerRkey!] as [ReactionKind, string])
-		);
-
-	const onReacted = (uri: string) => (kind: ReactionKind, rkey: string) => {
+	const onReacted = (uri: string) => (kind: ReactionKind, mine: ViewerReaction) => {
 		const viewer = currentUser;
 		if (!viewer) return;
-		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer, rkey));
+		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer, mine));
 	};
 
 	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
@@ -85,9 +82,15 @@
 
 	const deleteSelected = createAction(async (comment: CommentView) => {
 		if (!auth) return;
-		const agent = await auth.agentFor(comment.authorDid as Did);
-		const { uri } = await deleteComment(agent, comment.rkey);
-		await awaitDeletedRecord(createBobbinClient({ serviceUrl: auth.bobbinUrl }), uri);
+		// the knot checks permission itself, but a pds write has to come from the owner
+		const agent = knot ? auth.agent : await auth.agentFor(comment.authorDid as Did);
+		if (!agent) return;
+		if (knot) await eraseComment(agent, knot, cobRefOf(comment));
+		else await deleteComment(agent, comment.rkey);
+		await awaitDeletedRecord(
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			recordUriOf(comment.uri)
+		);
 		ondeleted?.(comment.uri);
 	});
 
@@ -115,7 +118,9 @@
 	>
 		<ReactionPicker
 			subjectUri={comment.uri}
-			reacted={reactedMap(comment.uri)}
+			subjectCid={comment.cid}
+			{knot}
+			reacted={viewerReactions(reactionsByUri[comment.uri] ?? [])}
 			onreacted={onReacted(comment.uri)}
 			onunreacted={onUnreacted(comment.uri)}
 			dropdownOrigin="tr"
@@ -167,10 +172,11 @@
 		replyToCid={replyCid}
 		authorDid={comment.authorDid}
 		authorHandle={comment.authorHandle}
-		rkey={comment.rkey}
+		uri={comment.uri}
 		createdAt={comment.createdAt}
 		body={comment.body}
 		{markup}
+		{knot}
 		rows={4}
 		placeholder="Edit your comment. Markdown is supported."
 		submitLabel="Save"
@@ -204,6 +210,8 @@
 			deleted={thread.self.deleted}
 			reactions={reactionsByUri[thread.self.uri]}
 			subjectUri={thread.self.uri}
+			subjectCid={thread.self.cid}
+			{knot}
 			onreactionschange={(next) => setReactions(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 			actions={currentUser && editingUri !== thread.self.uri && !thread.self.deleted
@@ -235,6 +243,8 @@
 						variant="reply"
 						reactions={reactionsByUri[reply.uri]}
 						subjectUri={reply.uri}
+						subjectCid={reply.cid}
+						{knot}
 						onreactionschange={(next) => setReactions(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
 						actions={currentUser && editingUri !== reply.uri ? replyActions : undefined}
@@ -263,6 +273,7 @@
 				authorDid={currentUser.did}
 				authorHandle={currentUser.handle}
 				{markup}
+				{knot}
 				{onsubmitted}
 			/>
 		</div>

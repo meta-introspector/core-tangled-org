@@ -21,6 +21,7 @@
 
 	interface Props {
 		markup: MarkupContext;
+		knot?: URL;
 		currentVersion: number;
 		versions: PullVersion[];
 		comments: CommentView[];
@@ -33,6 +34,7 @@
 
 	let {
 		markup,
+		knot,
 		currentVersion,
 		versions,
 		comments,
@@ -82,6 +84,7 @@
 					<PullReviewComment
 						{comment}
 						{markup}
+						{knot}
 						onedit={onUpdateComment}
 						active={group.version === currentVersion}
 					/>

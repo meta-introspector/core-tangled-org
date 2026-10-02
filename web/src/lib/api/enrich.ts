@@ -2,7 +2,7 @@ import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { jsonPost } from "$lib/api/_request";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
 
 // payload types, also the keys payloads land under in the data sidecar
@@ -116,11 +116,12 @@ export const repoViewOf = (
 export const handleOf = (data: Sidecar, did: string | undefined, of: DocDescriptor): string =>
 	miniDocOf(data, did, of)?.handle ?? INVALID_HANDLE;
 
+// bobbin only sends the writer's doc back if the targets also ask for value.x-tngl-editor
 export const authorOf = (
 	data: Sidecar,
-	uri: string,
+	record: { uri: string; value?: unknown },
 	of: DocDescriptor
 ): { did: string; handle: string } => {
-	const did = didFromUri(uri);
+	const did = authorDidOf(record);
 	return { did, handle: handleOf(data, did, of) };
 };

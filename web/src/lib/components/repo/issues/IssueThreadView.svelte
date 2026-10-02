@@ -22,13 +22,19 @@
 	import { resolve } from "$app/paths";
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
+	import Ban from "$icon/ban";
+	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "$lib/api/client";
 	import {
 		deleteSubscription,
 		ensureEntitySubscription,
 		getSubscriptionRkey
 	} from "$lib/api/graph";
-	import { deleteIssue, putIssue, type IssueRecord } from "$lib/api/issue";
+	import { cobRefOf } from "$lib/api/cob";
+	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { recordUriOf } from "$lib/api/syntax";
+	import { createAction } from "$lib/action.svelte";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
@@ -44,7 +50,6 @@
 	import { setMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
 	import { renderMarkup } from "$lib/markup";
 	import type { MarkupContext } from "$lib/markup/paths";
-	import type { Did } from "@atcute/lexicons/syntax";
 
 	interface Props {
 		issue: IssueData;
@@ -149,28 +154,41 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
+	const knot = $derived(new URL(serviceUrlFor(props.repo.knot)));
+
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
-		const agent = await auth.agentFor(issue.authorDid as Did);
-		const record: IssueRecord = {
-			$type: "sh.tangled.repo.issue",
-			repo: (props.repo.repoDid ?? "") as IssueRecord["repo"],
-			title,
-			body,
-			createdAt: issue.createdAt
-		};
-		const written = await putIssue(agent, issue.rkey, record);
+		const agent = auth.agent;
+		if (!agent) throw new Error("Sign in to edit this issue.");
+		const written = await editTicket(agent, knot, recordUriOf(issue.uri), { title, body });
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
 		const bodyHtml = body ? await renderMarkup(body, props.markup).catch(() => null) : null;
-		issue = { ...issue, title, body, bodyHtml };
+		issue = { ...issue, cid: written.cid, title, body, bodyHtml };
 	};
 
-	const removeIssue = async () => {
-		const agent = await auth.agentFor(issue.authorDid as Did);
-		const { uri } = await deleteIssue(agent, issue.rkey);
+	const canChangeState = $derived(
+		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
+	);
+
+	const changeState = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent) return;
+		const next = issue.state === "open" ? "closed" : "open";
+		const written = await setTicketState(agent, knot, recordUriOf(issue.uri), next);
 		if (props.bobbinUrl) {
-			await awaitDeletedRecord(createBobbinClient({ serviceUrl: props.bobbinUrl }), uri);
+			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
+		}
+		issue = { ...issue, state: next, cid: written.cid };
+	});
+
+	const removeIssue = async () => {
+		const agent = auth.agent;
+		if (!agent) throw new Error("Sign in to delete this issue.");
+		const from = cobRefOf(issue);
+		await eraseTicket(agent, knot, from);
+		if (props.bobbinUrl) {
+			await awaitDeletedRecord(createBobbinClient({ serviceUrl: props.bobbinUrl }), from.uri);
 		}
 		await goto(resolve(issuesBase as "/"));
 	};
@@ -200,12 +218,33 @@
 					targetBranch: undefined
 				}}
 				markup={props.markup}
+				{knot}
 				reactions={issue.reactions}
 				reactionsAlwaysShow
 				onedit={updateIssue}
 				ondelete={removeIssue}
 			>
 				{#snippet extraActions()}
+					{#if canChangeState}
+						<Button
+							icon={changeState.loading
+								? Spinner
+								: issue.state === "open"
+									? Ban
+									: CircleDot}
+							disabled={changeState.loading}
+							onclick={() => changeState.run()}
+						>
+							{issue.state === "open" ? "Close issue" : "Reopen issue"}
+						</Button>
+						{#if changeState.error}
+							<span
+								role="status"
+								class="typography-paragraph-small text-foreground-danger"
+								>{changeState.error}</span
+							>
+						{/if}
+					{/if}
 					{#if auth.currentDid}
 						<Button
 							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
@@ -235,18 +274,21 @@
 			subjectUri={issue.uri}
 			subjectCid={issue.cid}
 			markup={props.markup}
+			{knot}
 			class="mt-md"
 		/>
 	</div>
-	<aside class="lg:w-48 lg:shrink-0 pt-xs">
+	<aside class="pt-xs lg:w-48 lg:shrink-0">
 		<SubjectLabelPanel
 			direction="vertical"
 			subject={issue.uri}
 			repoUri={props.repo.uri}
+			{knot}
 			labels={props.labels ?? NO_SUBJECT_LABELS}
 			listHref={issuesBase}
 			settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
 			canEdit={props.canPush}
+			onwritten={(cid) => (issue = { ...issue, cid })}
 		/>
 	</aside>
 </div>

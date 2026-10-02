@@ -1,6 +1,3 @@
-import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
-import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { deleteRecord, putRecord } from "$lib/api/write";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import type { RecordList, RecordView, TicketRecord, TicketState } from "$lib/api/records";
@@ -9,26 +6,6 @@ import type * as ShTangledRepoIssueState from "$lib/api/lexicons/types/sh/tangle
 
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type IssueStateRecord = ShTangledRepoIssueState.Main;
-
-const ISSUE_COLLECTION = "sh.tangled.repo.issue" as Nsid;
-
-export const putIssue = async (
-	agent: OAuthUserAgent,
-	rkey: string,
-	record: IssueRecord
-): Promise<RecordView<IssueRecord>> => {
-	const { uri, cid } = await putRecord(agent, ISSUE_COLLECTION, rkey, record);
-	return { uri, cid, value: record };
-};
-
-export const deleteIssue = async (
-	agent: OAuthUserAgent,
-	rkey: string
-): Promise<{ uri: ResourceUri }> => {
-	const uri = `at://${agent.sub}/${ISSUE_COLLECTION}/${rkey}` as ResourceUri;
-	await deleteRecord(agent, ISSUE_COLLECTION, rkey);
-	return { uri };
-};
 
 export const getIssue = (ctx: BobbinContext, issue: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<IssueRecord>>(ctx, "sh.tangled.repo.getIssue", { issue }, init);

@@ -208,7 +208,7 @@ const resolveStars = async (
 			};
 		}
 		if (subject && "uri" in subject && subject.uri) {
-			const owner = authorOf(starData, subject.uri, STAR_SUBJECT_DOCS);
+			const owner = authorOf(starData, { uri: subject.uri }, STAR_SUBJECT_DOCS);
 			return {
 				kind: "string",
 				uri: item.uri,

@@ -1,28 +1,18 @@
 import type { Datetime, Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
-import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
+import { createCob, eraseCob, readCob } from "$lib/api/cob";
 import type * as OrgTangledLabelDefinition from "$lib/api/lexicons/types/org/tangled/label/definition";
 import type * as OrgTangledLabelDefs from "$lib/api/lexicons/types/org/tangled/label/defs";
-import type * as ShTangledLabelDefinition from "$lib/api/lexicons/types/sh/tangled/label/definition";
-import type * as ShTangledLabelOp from "$lib/api/lexicons/types/sh/tangled/label/op";
 import { collect } from "$lib/api/pagination";
-import { createRecord, deleteRecord, type WrittenRecord } from "$lib/api/write";
-import { rkeyFromUri } from "$lib/api/uri";
+import { recordUriOf } from "$lib/api/syntax";
 
 export type LabelDefinition = OrgTangledLabelDefinition.Main;
 export type LabelToken = OrgTangledLabelDefs.LabelToken;
-// TODO: drop once label writes move to the repo authority
-type LegacyLabelDefinition = ShTangledLabelDefinition.Main;
-export type LabelOp = ShTangledLabelOp.Main;
-export type LabelOperand = ShTangledLabelOp.Operand;
 
-const LABEL_DEFINITION_COLLECTION = "sh.tangled.label.definition" as Nsid;
 const LABEL_DEFINITION_NSID = "org.tangled.label.definition";
-const LABEL_OP_COLLECTION = "sh.tangled.label.op" as Nsid;
-const ISSUE_SCOPE = "sh.tangled.repo.issue" as Nsid;
-const PULL_SCOPE = "sh.tangled.repo.pull" as Nsid;
+const LABEL_DEFINITION_COLLECTION = LABEL_DEFINITION_NSID as Nsid;
 
 export const BASIC_LABEL_VALUE = "null";
 
@@ -57,55 +47,52 @@ export const listLabelDefinitions = async (
 export interface CustomLabelInput {
 	name: string;
 	color: string;
-	issues: boolean;
-	pulls: boolean;
-	keyValue: boolean;
 }
 
+// the knot wants a slug as a label def's rkey and refuses a tid
+const labelKeyOf = (name: string): string =>
+	name
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9._~-]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 64);
+
+// only the owner can make these, and an erased key can't be used again
 export const createRepoLabel = async (
 	agent: OAuthUserAgent,
+	knot: URL,
+	repoDid: Did,
 	bobbinUrl: string,
-	input: CustomLabelInput
+	{ name, color }: CustomLabelInput
 ): Promise<LabelView> => {
-	// TODO: create label under repository's authority
-	const value: LegacyLabelDefinition = {
-		$type: "sh.tangled.label.definition",
-		name: input.name,
-		color: input.color,
-		scope: [...(input.issues ? [ISSUE_SCOPE] : []), ...(input.pulls ? [PULL_SCOPE] : [])],
-		valueType: input.keyValue
-			? { type: "string", format: "any" }
-			: { type: "null", format: "any" },
+	const value: LabelDefinition = {
+		$type: "org.tangled.label.definition",
+		name,
+		color,
 		createdAt: new Date().toISOString() as Datetime
 	};
-	const written = await createRecord<LegacyLabelDefinition>(
+	const written = await createCob(
 		agent,
+		knot,
+		repoDid,
 		LABEL_DEFINITION_COLLECTION,
 		value,
-		tidNow()
+		labelKeyOf(name)
 	);
 	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), written);
-	return {
-		uri: written.uri,
-		value: {
-			$type: LABEL_DEFINITION_NSID,
-			name: value.name,
-			color: value.color,
-			createdAt: value.createdAt
-		}
-	};
+	return { uri: written.uri, value };
 };
-
-export const deleteLabelDefinition = (agent: OAuthUserAgent, uri: string): Promise<void> =>
-	deleteRecord(agent, LABEL_DEFINITION_COLLECTION, rkeyFromUri(uri));
 
 export const deleteRepoLabel = async (
 	agent: OAuthUserAgent,
+	knot: URL,
 	bobbinUrl: string,
 	uri: string
 ): Promise<void> => {
-	await deleteLabelDefinition(agent, uri);
-	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), uri as ResourceUri);
+	const current = await readCob<LabelDefinition>(knot, recordUriOf(uri));
+	await eraseCob(agent, knot, current);
+	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), current.uri);
 };
 
 export type AppliedLabels = Record<string, string[]>;
@@ -131,21 +118,3 @@ export const loadSubjectLabels = async (
 		tokens.map((token) => [labelDefinitionUri(repoDid, token.key), [BASIC_LABEL_VALUE]])
 	)
 });
-
-export const createLabelOp = (
-	agent: OAuthUserAgent,
-	subject: string,
-	change: { add: LabelOperand[]; delete: LabelOperand[] }
-): Promise<WrittenRecord> =>
-	createRecord<LabelOp>(
-		agent,
-		LABEL_OP_COLLECTION,
-		{
-			$type: "sh.tangled.label.op",
-			subject: subject as ResourceUri,
-			add: change.add,
-			delete: change.delete,
-			performedAt: new Date().toISOString() as Datetime
-		},
-		tidNow()
-	);

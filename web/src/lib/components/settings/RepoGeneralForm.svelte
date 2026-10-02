@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
+	import { serviceUrlFor } from "$lib/api/_request";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
 	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
@@ -105,7 +106,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		try {
-			await deleteRepoLabel(agent, bobbinUrl, label.uri);
+			await deleteRepoLabel(agent, new URL(serviceUrlFor(repo.knot)), bobbinUrl, label.uri);
 		} finally {
 			await invalidateAll();
 		}

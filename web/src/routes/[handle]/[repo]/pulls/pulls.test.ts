@@ -34,9 +34,9 @@ const pullsResponse = () =>
 		// docs come back under the source that was asked for, reading another one
 		// silently gives handle.invalid
 		data: {
-			[REPO_DID]: {
+			[AUTHOR_DID]: {
 				[TICKET_AUTHOR_DOCS.source]: {
-					[TYPE_MINIDOC]: { did: REPO_DID, handle: "andrew.heiss.phd" }
+					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "andrew.heiss.phd" }
 				}
 			}
 		}
@@ -68,13 +68,13 @@ const makeEvent = () => {
 };
 
 describe("pulls load", () => {
-	it("resolves pull authors from the ticket repo", async () => {
+	it("names the ticket's writer instead of the repo did", async () => {
 		const { event, fetchMock } = makeEvent();
 		const data = (await load(event))!;
 
 		const pulls = await data.pulls;
 		expect(pulls[0]).toMatchObject({
-			authorDid: REPO_DID,
+			authorDid: AUTHOR_DID,
 			authorHandle: "andrew.heiss.phd",
 			title: "fix: cli failures",
 			state: "completed"

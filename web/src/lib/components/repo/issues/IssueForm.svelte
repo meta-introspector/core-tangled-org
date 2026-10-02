@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { now as tidNow } from "@atcute/tid";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import CirclePlus from "$icon/circle-plus";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { page } from "$app/state";
-	import { putIssue } from "$lib/api/issue";
+	import { createTicket, editTicket } from "$lib/api/ticket";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { didOf, recordUriOf } from "$lib/api/syntax";
+	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { pingIndexNow } from "$lib/api/indexnow";
@@ -21,34 +23,33 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
-	import type { IssueRecord } from "$lib/api/issue";
-	import type { RecordView } from "$lib/api/records";
+	import type { RecordView, TicketRecord } from "$lib/api/records";
 
 	interface Props {
 		repoDid: string;
+		knot: string;
 		markup: MarkupContext;
 		mode?: "create" | "edit";
 		authorDid?: string;
 		bobbinUrl?: string;
-		rkey?: string;
-		createdAt?: string;
+		uri?: string;
 		title?: string;
 		body?: string;
 		submitLabel?: string;
 		bodyPlaceholder?: string;
 		submit?: (input: { title: string; body: string }) => Promise<void>;
-		onsaved?: (saved: RecordView<IssueRecord>) => void;
+		onsaved?: (saved: RecordView<TicketRecord>) => void;
 		oncancel: () => void;
 	}
 
 	let {
 		repoDid,
+		knot,
 		markup,
 		mode = "create",
 		authorDid,
 		bobbinUrl: propBobbinUrl,
-		rkey,
-		createdAt,
+		uri,
 		title: initialTitle = "",
 		body: initialBody = "",
 		submitLabel,
@@ -85,28 +86,25 @@
 			return;
 		}
 		const agent = await auth.agentFor(actingDid as Did);
-		const targetRkey = rkey ?? tidNow();
-		const record: IssueRecord = {
-			$type: "sh.tangled.repo.issue",
-			repo: repoDid as IssueRecord["repo"],
-			title,
-			body,
-			createdAt: createdAt ?? new Date().toISOString()
-		};
-		const saved = await putIssue(agent, targetRkey, record);
+		const knotUrl = new URL(serviceUrlFor(knot));
+		const saved = uri
+			? await editTicket(agent, knotUrl, recordUriOf(uri), { title, body })
+			: await createTicket(agent, knotUrl, didOf(repoDid), { title, body });
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
-			const entityUri = `at://${actingDid}/sh.tangled.repo.issue/${targetRkey}`;
-			createEntitySubscription(agent, entityUri).catch((err) => {
+			createEntitySubscription(agent, saved.uri).catch((err) => {
 				console.error("Failed to auto-subscribe to issue:", err);
 			});
 
 			if (typeof window !== "undefined") {
-				const issuePath = window.location.pathname.replace(/\/new\/?$/, `/${targetRkey}`);
+				const issuePath = window.location.pathname.replace(
+					/\/new\/?$/,
+					`/${rkeyFromUri(saved.uri)}`
+				);
 				pingIndexNow(`https://tangled.org${issuePath}`);
 			}
 		}

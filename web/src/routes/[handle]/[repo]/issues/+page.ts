@@ -2,10 +2,10 @@ import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { enrich, handleOf, target } from "$lib/api/enrich";
+import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { IssueListPage } from "$lib/api/issue";
 import { settle, stream } from "$lib/api/load";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
@@ -39,14 +39,14 @@ export const load: PageLoad = async (event) => {
 	const issues = issuesResult.then((result) =>
 		(result?.output.items ?? []).map((item): IssueSummary => {
 			// TODO: get the OG author from x-tngl-editor field of OG record
-			const authorDid = didFromUri(item.uri);
+			const author = authorOf(result!.data, item, TICKET_AUTHOR_DOCS);
 			return {
 				uri: item.uri,
 				rkey: rkeyFromUri(item.uri),
 				title: item.value.title.text,
 				state: item.state,
-				authorDid,
-				authorHandle: handleOf(result!.data, authorDid, TICKET_AUTHOR_DOCS),
+				authorDid: author.did,
+				authorHandle: author.handle,
 				createdAt: item.value.createdAt,
 				commentCount: item.commentCount
 			};

@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import type { ResourceUri } from "@atcute/lexicons/syntax";
 	import { SvelteSet } from "svelte/reactivity";
-	import { now as tidNow } from "@atcute/tid";
-	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { react, unreact, type ViewerReaction } from "$lib/api/reaction";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
-	import type { ReactionRecord } from "$lib/api/reaction";
 	import Reaction from "$lib/components/reaction/Reaction.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import ReactorList from "$lib/components/reaction/ReactorList.svelte";
@@ -15,6 +14,7 @@
 		withViewerReaction,
 		withoutViewerReaction,
 		upsertViewerReaction,
+		viewerReactions,
 		type ReactionGroup,
 		type ReactionKind
 	} from "$lib/components/reaction/reactions";
@@ -22,6 +22,9 @@
 	interface Props {
 		reactions: ReactionGroup[];
 		subjectUri: string;
+		subjectCid?: string;
+		// unset on strings because they live on the pds
+		knot?: URL;
 		class?: string;
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
@@ -31,6 +34,8 @@
 	let {
 		reactions,
 		subjectUri,
+		subjectCid,
+		knot,
 		class: className = "",
 		onchange,
 		showPicker = true,
@@ -64,10 +69,11 @@
 		setPending(group.kind, true);
 		try {
 			if (group.isReacted) {
-				if (group.viewerRkey) {
-					const { uri } = await deleteReaction(agent, group.viewerRkey);
+				const mine = group.viewerReaction;
+				if (mine) {
+					await unreact(agent, knot, mine);
 					if (ctx) {
-						awaitDeletedRecord(ctx, uri).catch((cause) =>
+						awaitDeletedRecord(ctx, mine.uri as ResourceUri).catch((cause) =>
 							console.error("failed to wait for unreaction index", cause)
 						);
 					}
@@ -80,23 +86,21 @@
 						.filter((g) => g.count > 0)
 				);
 			} else {
-				const rkey = tidNow();
-				const record: ReactionRecord = {
-					$type: "sh.tangled.feed.reaction",
-					subject: subjectUri as ReactionRecord["subject"],
-					reaction: group.kind,
-					createdAt: new Date().toISOString()
-				};
-				const written = await putReaction(agent, rkey, record);
+				const mine = await react(
+					agent,
+					knot,
+					{ uri: subjectUri, cid: subjectCid },
+					group.kind
+				);
 				if (ctx) {
 					// todo: needs a design pass for surfacing index wait failures
-					awaitIndexedOrSaved(ctx, written).catch((cause) =>
+					awaitIndexedOrSaved(ctx, mine).catch((cause) =>
 						console.error("failed to wait for reaction index", cause)
 					);
 				}
 				commit(
 					groups.map((g) =>
-						g.kind === group.kind ? withViewerReaction(g, viewer, rkey) : g
+						g.kind === group.kind ? withViewerReaction(g, viewer, mine) : g
 					)
 				);
 			}
@@ -109,19 +113,12 @@
 
 	const canReact = $derived(auth.currentUser !== null);
 
-	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
-	const reacted = $derived(
-		new Map(
-			groups
-				.filter((g) => g.isReacted && g.viewerRkey)
-				.map((g) => [g.kind, g.viewerRkey!] as [ReactionKind, string])
-		)
-	);
+	const reacted = $derived(viewerReactions(groups));
 
-	const onreacted = (kind: ReactionKind, rkey: string) => {
+	const onreacted = (kind: ReactionKind, mine: ViewerReaction) => {
 		const viewer = auth.currentUser;
 		if (!viewer) return;
-		commit(upsertViewerReaction(groups, kind, viewer, rkey));
+		commit(upsertViewerReaction(groups, kind, viewer, mine));
 	};
 
 	const onunreacted = (kind: ReactionKind) => {
@@ -148,7 +145,7 @@
 			/>
 		{/each}
 		{#if canReact && showPicker}
-			<ReactionPicker {subjectUri} {reacted} {onreacted} {onunreacted} />
+			<ReactionPicker {subjectUri} {subjectCid} {knot} {reacted} {onreacted} {onunreacted} />
 		{/if}
 	</div>
 	<Modal bind:open={viewing} title="Reactions">

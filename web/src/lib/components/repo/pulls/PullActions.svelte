@@ -1,14 +1,12 @@
 <script module lang="ts">
-	export type MergeStyle = "rebase" | "manual";
+	// no mark-as-merged because only the knot's merge can set it
+	export type MergeStyle = "rebase";
 
 	const MERGE_STYLES: {
 		style: MergeStyle;
 		label: string;
 		buttonLabel: string;
-	}[] = [
-		{ style: "rebase", label: "Rebase", buttonLabel: "Merge (rebase)" },
-		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge (manual)" }
-	];
+	}[] = [{ style: "rebase", label: "Rebase", buttonLabel: "Merge (rebase)" }];
 </script>
 
 <script lang="ts">
@@ -24,13 +22,12 @@
 	interface Props {
 		pullState: TicketState;
 		canChangeState?: boolean;
-		/** covers the manual merge too, which is a state change the repo side owns */
 		canMerge?: boolean;
 		/** the merge check found conflicts, so the git-side merges cannot run */
 		conflicted?: boolean;
 		/** the viewer may push to the source repo and the branch is still there */
 		canDeleteBranch?: boolean;
-		onChangeState?: (state: TicketState) => void;
+		onChangeState?: (state: Exclude<TicketState, "completed">) => void;
 		onMerge?: (style: MergeStyle) => void;
 		onDeleteBranch?: () => void;
 		loading?: boolean;
@@ -60,7 +57,6 @@
 			onclick: () => onMerge?.(option.style)
 		}))
 	);
-	const armed = $derived(MERGE_STYLES[Math.min(mergeChoice, MERGE_STYLES.length - 1)]);
 </script>
 
 <div class="flex gap-1.5">
@@ -81,7 +77,7 @@
 				bind:selected={mergeChoice}
 				{options}
 				{loading}
-				disabled={armed.style !== "manual" && conflicted}
+				disabled={conflicted}
 			/>
 		{/if}
 	{:else}

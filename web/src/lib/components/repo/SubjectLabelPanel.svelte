@@ -1,38 +1,40 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
-	import type { ResourceUri } from "@atcute/lexicons/syntax";
-	import { createBobbinClient } from "$lib/api/client";
 	import {
 		BASIC_LABEL_VALUE,
-		createLabelOp,
 		createRepoLabel,
 		type AppliedLabels,
 		type LabelView,
 		type SubjectLabels
 	} from "$lib/api/labels";
-	import { getRepo } from "$lib/api/records";
-	import { didFromUri } from "$lib/api/uri";
+	import { didOf, recordUriOf } from "$lib/api/syntax";
+	import { setTicketLabels } from "$lib/api/ticket";
+	import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 	import { getAuth } from "$lib/auth.svelte";
 	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
 		subject: string;
 		repoUri: string;
+		knot: URL;
 		labels: SubjectLabels;
 		listHref: string;
 		settingsHref: string;
 		canEdit?: boolean;
 		direction?: "horizontal" | "vertical";
+		onwritten?: (cid: string) => void;
 	}
 
 	let {
 		subject,
 		repoUri,
+		knot,
 		labels,
 		listHref,
 		settingsHref,
 		canEdit = false,
-		direction
+		direction,
+		onwritten
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -54,9 +56,6 @@
 
 	const picked = $derived(allLabels.filter((label) => applied[label.key]?.length));
 
-	const operands = (keys: string[]) =>
-		keys.map((key) => ({ key: key as ResourceUri, value: BASIC_LABEL_VALUE }));
-
 	const change = async (keys: string[]) => {
 		const agent = auth.agent;
 		if (!agent) return;
@@ -70,7 +69,13 @@
 		for (const key of remove) delete next[key];
 		applied = next;
 		try {
-			await createLabelOp(agent, subject, { add: operands(add), delete: operands(remove) });
+			const written = await setTicketLabels(
+				agent,
+				knot,
+				recordUriOf(subject),
+				keys.map(rkeyFromUri)
+			);
+			onwritten?.(written.cid);
 		} catch {
 			applied = before;
 		}
@@ -79,17 +84,11 @@
 	const createLabel = async (name: string, color: string) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const label = await getRepo(createBobbinClient({ serviceUrl: auth.bobbinUrl }), repoUri)
-			.then(() =>
-				createRepoLabel(agent, auth.bobbinUrl, {
-					name,
-					color,
-					issues: true,
-					pulls: true,
-					keyValue: false
-				})
-			)
-			.catch(() => null);
+		const repoDid = didOf(didFromUri(subject));
+		const label = await createRepoLabel(agent, knot, repoDid, auth.bobbinUrl, {
+			name,
+			color
+		}).catch(() => null);
 		if (!label) return;
 		created = [...created, label];
 		await change([...picked.map((current) => current.key), label.uri]);

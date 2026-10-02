@@ -13,6 +13,7 @@
 		authorDid: string;
 		authorHandle: string;
 		markup: MarkupContext;
+		knot?: URL;
 		// "thread" tucks the box into a comment card, matching its canvas background
 		variant?: "default" | "thread";
 		onsubmitted?: (submitted: ThreadInput) => void;
@@ -26,6 +27,7 @@
 		authorDid,
 		authorHandle,
 		markup,
+		knot,
 		variant = "default",
 		onsubmitted
 	}: Props = $props();
@@ -42,6 +44,7 @@
 		{authorDid}
 		{authorHandle}
 		{markup}
+		{knot}
 		placeholder={isThread
 			? "Leave a reply..."
 			: "Add to the discussion. Markdown is supported."}

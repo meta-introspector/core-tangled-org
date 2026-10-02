@@ -52,6 +52,8 @@
 		deleted?: boolean;
 		reactions?: ReactionGroup[];
 		subjectUri: string;
+		subjectCid?: string;
+		knot?: URL;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
 		actions?: Snippet;
@@ -67,6 +69,8 @@
 		deleted = false,
 		reactions = [],
 		subjectUri,
+		subjectCid,
+		knot,
 		onreactionschange,
 		editor,
 		actions
@@ -113,6 +117,8 @@
 				<Reactions
 					{reactions}
 					{subjectUri}
+					{subjectCid}
+					{knot}
 					onchange={onreactionschange}
 					class={classes.reactions()}
 				/>

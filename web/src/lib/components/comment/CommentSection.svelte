@@ -17,6 +17,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
+		knot?: URL;
 		class?: string;
 	}
 
@@ -25,6 +26,7 @@
 		subjectUri,
 		subjectCid,
 		markup,
+		knot,
 		class: className = ""
 	}: Props = $props();
 
@@ -47,6 +49,7 @@
 		{subjectUri}
 		{subjectCid}
 		{markup}
+		{knot}
 		{onsubmitted}
 		{onedited}
 		{ondeleted}
@@ -59,6 +62,7 @@
 			authorDid={auth.currentDid}
 			authorHandle={auth.currentUser?.handle ?? ""}
 			{markup}
+			{knot}
 			{onsubmitted}
 		/>
 	{:else}

@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { now as tidNow } from "@atcute/tid";
+	import type { ResourceUri } from "@atcute/lexicons/syntax";
 	import SmilePlus from "$icon/smile-plus";
 	import { createAction } from "$lib/action.svelte";
-	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { react, unreact, type ViewerReaction } from "$lib/api/reaction";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
-	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
 	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
@@ -15,8 +14,10 @@
 
 	interface Props {
 		subjectUri: string;
-		reacted?: Map<ReactionKind, string>;
-		onreacted?: (kind: ReactionKind, rkey: string) => void;
+		subjectCid?: string;
+		knot?: URL;
+		reacted?: Map<ReactionKind, ViewerReaction>;
+		onreacted?: (kind: ReactionKind, mine: ViewerReaction) => void;
 		onunreacted?: (kind: ReactionKind) => void;
 		dropdownAlign?: DropdownVariants["align"];
 		dropdownOrigin?: PopoverOrigin;
@@ -25,6 +26,8 @@
 
 	let {
 		subjectUri,
+		subjectCid,
+		knot,
 		reacted,
 		onreacted,
 		onunreacted,
@@ -44,28 +47,21 @@
 		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
 		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
 
-		const existingRkey = reacted?.get(kind);
-		if (existingRkey) {
-			const { uri } = await deleteReaction(agent, existingRkey);
+		const existing = reacted?.get(kind);
+		if (existing) {
+			await unreact(agent, knot, existing);
 			onunreacted?.(kind);
 			if (ctx) {
-				awaitDeletedRecord(ctx, uri).catch((cause) =>
+				awaitDeletedRecord(ctx, existing.uri as ResourceUri).catch((cause) =>
 					console.error("failed to wait for unreaction index", cause)
 				);
 			}
 		} else {
-			const rkey = tidNow();
-			const record: ReactionRecord = {
-				$type: "sh.tangled.feed.reaction",
-				subject: subjectUri as ReactionRecord["subject"],
-				reaction: kind,
-				createdAt: new Date().toISOString()
-			};
-			const written = await putReaction(agent, rkey, record);
-			onreacted?.(kind, rkey);
+			const mine = await react(agent, knot, { uri: subjectUri, cid: subjectCid }, kind);
+			onreacted?.(kind, mine);
 			if (ctx) {
 				// todo: needs a design pass for surfacing index wait failures
-				awaitIndexedOrSaved(ctx, written).catch((cause) =>
+				awaitIndexedOrSaved(ctx, mine).catch((cause) =>
 					console.error("failed to wait for reaction index", cause)
 				);
 			}

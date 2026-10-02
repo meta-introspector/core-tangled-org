@@ -1,5 +1,5 @@
 import type { BobbinContext } from "$lib/api/client";
-import type { CommentListPage, CommentRecord } from "$lib/api/comment";
+import type { CommentListPage } from "$lib/api/comment";
 import type * as ShTangledEmbedCommit from "$lib/api/lexicons/types/sh/tangled/embed/commit";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target, type Sidecar } from "$lib/api/enrich";
@@ -119,14 +119,6 @@ export function groupCommentsByVersion(
 	return groups.filter((group) => group.version !== undefined || group.comments.length);
 }
 
-// the view hands back a bare oid; a rewrite has to pin the record shape again
-export const commitEmbedRecord = (embed: CommentView["embed"]): CommentRecord["embed"] =>
-	embed && {
-		$type: "sh.tangled.embed.commit",
-		repo: embed.repo,
-		commit: { $type: "sh.tangled.git.oid", oid: embed.commit }
-	};
-
 export function countCommentsByCommit(comments: CommentView[]): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const { embed } of comments) {
@@ -161,7 +153,7 @@ export const toThreadInputs = async (
 ): Promise<ThreadInput[]> =>
 	Promise.all(
 		items.map(async (item): Promise<ThreadInput> => {
-			const author = authorOf(docs, item.uri, COMMENT_AUTHOR_DOCS);
+			const author = authorOf(docs, { uri: item.uri }, COMMENT_AUTHOR_DOCS);
 			const body = item.body?.text ?? "";
 			return {
 				comment: {

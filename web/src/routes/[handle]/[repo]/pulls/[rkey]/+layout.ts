@@ -56,7 +56,7 @@ export const load: LayoutLoad = async (event) => {
 
 		const comments = await Promise.all(
 			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
-				const author = authorOf(page?.data ?? {}, item.uri, COMMENT_AUTHOR_DOCS);
+				const author = authorOf(page?.data ?? {}, { uri: item.uri }, COMMENT_AUTHOR_DOCS);
 				const body = item.body?.text ?? "";
 				return {
 					uri: item.uri,
@@ -82,7 +82,9 @@ export const load: LayoutLoad = async (event) => {
 				rkey: rkeyFromUri(ticket.uri),
 				title: ticket.title.text,
 				targetBranch: ticket.targetBranch,
-				versions: (patches?.items ?? []).map(({ value }) => ({
+				// merging takes the patch uri, so each version keeps its own
+				versions: (patches?.items ?? []).map(({ uri, value }) => ({
+					uri,
 					base: value.base.oid,
 					head: value.head.oid,
 					createdAt: value.createdAt

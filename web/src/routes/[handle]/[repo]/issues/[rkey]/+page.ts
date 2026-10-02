@@ -8,7 +8,7 @@ import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
 import { getTicketView, type RecordView, type TicketViewDetailed } from "$lib/api/records";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
 import { renderMarkup } from "$lib/markup";
 import type { MarkupContext } from "$lib/markup/paths";
@@ -72,7 +72,9 @@ const loadThread = async (
 				enrich<ReactionListPage>(ctx, {
 					xrpc: "sh.tangled.feed.listReactions",
 					params: { subject, order: "asc", limit: 100 },
-					enrich: [target(REACTION_AUTHOR_DOCS, ["items[].uri"])]
+					enrich: [
+						target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
+					]
 				}).catch(() => null)
 			)
 		);
@@ -83,7 +85,7 @@ const loadThread = async (
 
 		const reactorDids = new Set<string>();
 		for (const items of reactionsBySubject.values()) {
-			for (const item of items) reactorDids.add(didFromUri(item.uri));
+			for (const item of items) reactorDids.add(authorDidOf(item));
 		}
 
 		const reactorDoc = (did: string): MiniDoc | undefined => {

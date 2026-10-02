@@ -18,6 +18,7 @@
 		comment: CommentView;
 		active?: boolean;
 		reactions?: ReactionGroup[];
+		knot?: URL;
 		markup: MarkupContext;
 		onedit: (edited: CommentView) => Promise<void>;
 		onreactionschange?: (next: ReactionGroup[]) => void;
@@ -29,6 +30,7 @@
 		comment,
 		active = false,
 		reactions = [],
+		knot,
 		markup,
 		onedit,
 		onreactionschange
@@ -113,6 +115,12 @@
 				</article>
 			{/if}
 		{/if}
-		<Reactions {reactions} subjectUri={comment.uri} onchange={onreactionschange} />
+		<Reactions
+			{reactions}
+			subjectUri={comment.uri}
+			subjectCid={comment.cid}
+			{knot}
+			onchange={onreactionschange}
+		/>
 	</div>
 </div>

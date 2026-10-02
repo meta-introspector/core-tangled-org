@@ -12,15 +12,18 @@
 </script>
 
 <Story name="Default" asChild>
-	<ReactionPicker {subjectUri} onreacted={(kind, rkey) => console.log("reacted", kind, rkey)} />
+	<ReactionPicker
+		{subjectUri}
+		onreacted={(kind, mine) => console.log("reacted", kind, mine.uri)}
+	/>
 </Story>
 
 <Story name="With existing reactions" asChild>
 	<ReactionPicker
 		{subjectUri}
 		reacted={new Map([
-			["👍", "3karkey1"],
-			["🎉", "3karkey2"]
+			["👍", { uri: "at://did:plc:example/sh.tangled.feed.reaction/3karkey1" }],
+			["🎉", { uri: "at://did:plc:example/sh.tangled.feed.reaction/3karkey2" }]
 		])}
 	/>
 </Story>

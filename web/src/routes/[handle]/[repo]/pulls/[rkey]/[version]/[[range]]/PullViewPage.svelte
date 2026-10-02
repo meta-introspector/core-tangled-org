@@ -5,7 +5,6 @@
 	import { goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import { now as tidNow } from "@atcute/tid";
 	import BellPlus from "$icon/bell-plus";
 	import BellMinus from "$icon/bell-minus";
 	import ChevronUp from "$icon/chevron-up";
@@ -20,21 +19,15 @@
 		ensureEntitySubscription,
 		getSubscriptionRkey
 	} from "$lib/api/graph";
-	import { putComment, type CommentRecord } from "$lib/api/comment";
+	import { createComment, editComment } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
-	import {
-		deleteBranch,
-		deletePull,
-		editPull,
-		keepCommit,
-		mergeCommit,
-		putPullStatus,
-		resubmitPull
-	} from "$lib/api/pull";
+	import { createPatch, deleteBranch, mergePull } from "$lib/api/pull";
+	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
 	import { gitTarget } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { resolveRepoKnot } from "$lib/api/repo";
+	import { rkeyFromUri } from "$lib/api/uri";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
@@ -49,8 +42,11 @@
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import type { TicketState } from "$lib/api/records";
-	import { commitEmbedRecord, type CommentView } from "$lib/components/comment/comments";
+	import { cobRefOf, readCob } from "$lib/api/cob";
+	import type { TicketRecord, TicketState } from "$lib/api/records";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { recordUriOf } from "$lib/api/syntax";
+	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -60,7 +56,7 @@
 	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
-	import PullActions, { type MergeStyle } from "$lib/components/repo/pulls/PullActions.svelte";
+	import PullActions from "$lib/components/repo/pulls/PullActions.svelte";
 	import PullApproveCi, {
 		type PullCiApproval
 	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
@@ -236,6 +232,7 @@
 		if (!browser || auth.currentDid !== data.pull.author.did) return [];
 		return repoBranches(gitTarget(data.publicConfig, data.repo, globalThis.fetch));
 	});
+
 	let mockTargetBranch = $state<string | undefined>();
 
 	const targetBranchLives = createLoad(async () => {
@@ -389,22 +386,15 @@
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
-	const insertComment = async (body: string, commit?: string) => {
+	const knot = $derived(new URL(serviceUrlFor(data.repo.knot)));
+	const pullUri = $derived(recordUriOf(data.uri));
+
+	const insertComment = async (body: string) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const rkey = tidNow();
 		const createdAt = new Date().toISOString();
-		const embed: CommentView["embed"] = commit
-			? { repo: data.sourceRepoDid as Did, commit }
-			: undefined;
-		const saved = await putComment(agent, rkey, {
-			$type: "sh.tangled.feed.comment",
-			subject: { uri: data.uri, cid: pull.cid } as CommentRecord["subject"],
-			body: { $type: "sh.tangled.markup.markdown", text: body },
-			embed: commitEmbedRecord(embed),
-			createdAt
-		});
+		const saved = await createComment(agent, knot, { subject: cobRefOf(pull), text: body });
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -423,34 +413,22 @@
 			{
 				uri: saved.uri,
 				cid: saved.cid,
-				rkey,
+				rkey: rkeyFromUri(saved.uri),
 				authorDid: user.did,
 				authorHandle: user.handle,
 				createdAt,
-				embed,
 				body,
 				// rendered client-side so an optimistic comment matches a loaded one
 				bodyHtml: await renderMarkup(body, data.markup).catch(() => null)
 			}
 		];
-		if (commit) {
-			commits = commits.map((row) =>
-				row.hash === commit ? { ...row, commentCount: (row.commentCount ?? 0) + 1 } : row
-			);
-		}
 	};
 
 	const updateComment = async (edited: CommentView) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await putComment(agent, edited.rkey, {
-			$type: "sh.tangled.feed.comment",
-			subject: { uri: data.uri, cid: pull.cid } as CommentRecord["subject"],
-			body: { $type: "sh.tangled.markup.markdown", text: edited.body },
-			embed: commitEmbedRecord(edited.embed),
-			createdAt: edited.createdAt
-		});
+		const saved = await editComment(agent, knot, recordUriOf(edited.uri), edited.body);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -468,13 +446,14 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await editPull(agent, pull.rkey, { title, body });
+		const saved = await editTicket(agent, knot, pullUri, { title, body });
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
 		pull = {
 			...pull,
+			cid: saved.cid,
 			title,
 			body,
 			bodyHtml: body ? await renderMarkup(body, data.markup).catch(() => null) : null
@@ -485,51 +464,33 @@
 	const removePull = async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const { uri } = await deletePull(agent, pull.rkey);
+		await eraseTicket(agent, knot, cobRefOf(pull));
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitDeletedRecord(ctx, uri);
+			await awaitDeletedRecord(ctx, pullUri);
 		}
 		await goto(pullsBase);
 	};
 
-	const setStatus = createAction(async (state: TicketState) => {
+	const setStatus = createAction(async (state: Exclude<TicketState, "completed">) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await putPullStatus(
-			agent,
-			data.uri,
-			state === "completed" ? "merged" : state
-		);
+		const saved = await setTicketState(agent, knot, pullUri, state);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		pull = { ...pull, state };
+		pull = { ...pull, state, cid: saved.cid };
 	});
 
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
-		if (!agent || !head || !data.repo.repoDid) return;
-		const bobbin = createBobbinClient({
-			serviceUrl: data.publicConfig.bobbinUrl,
-			fetch: globalThis.fetch
-		});
-		const branch = await getRef(bobbin, {
-			repo: data.repo.repoDid,
-			ref: `refs/heads/${pull.targetBranch}`
-		});
-		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
-			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: branch.oid },
-			source: { repo: data.sourceRepoDid, commit: head },
-			style: "rebase"
-		});
-		const saved = await putPullStatus(agent, data.uri, "merged");
-		if (data.publicConfig?.bobbinUrl) {
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
-		}
-		pull = { ...pull, state: "completed" };
+		const patch = pull.versions.at(-1)?.uri;
+		if (!agent || !patch) return;
+		await mergePull(agent, knot, recordUriOf(patch));
+		// merging rewrites the ticket on the knot, so read the new cid back
+		const merged = await readCob<TicketRecord>(knot, pullUri);
+		pull = { ...pull, state: merged.value.state, cid: merged.cid };
 	});
 
 	const deleteSourceBranch = createAction(async () => {
@@ -548,9 +509,6 @@
 		});
 		sourceHead.update(() => undefined);
 	});
-
-	const runMerge = (style: MergeStyle) =>
-		style === "manual" ? setStatus.run("completed") : doMerge.run();
 
 	// TODO(boltless): wire source branch from latest patch
 	const sourceBranch = "";
@@ -601,15 +559,9 @@
 			base: pull.targetBranch,
 			head: sourceBranch
 		});
-		await keepCommit(agent, data.repo.knot, {
-			repo: data.sourceRepoDid,
-			oid,
-			record: data.uri
-		});
-		const saved = await resubmitPull(agent, pull.rkey, {
+		const saved = await createPatch(agent, knot, pullUri, {
 			base: mergeBase.commit,
-			head: oid,
-			createdAt: new Date().toISOString()
+			head: oid
 		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
@@ -644,6 +596,7 @@
 			<Ticket
 				ticket={{ ...pull, targetBranch: mockTargetBranch ?? pull.targetBranch }}
 				markup={data.markup}
+				{knot}
 				targetBranchHref={mockTargetBranch ? undefined : targetBranchHref}
 				branches={targetBranches.data?.map((branch) => branch.name)}
 				defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
@@ -685,10 +638,12 @@
 			<SubjectLabelPanel
 				subject={data.uri}
 				repoUri={data.repo.uri}
+				{knot}
 				{labels}
 				listHref={pullsBase}
 				settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
 				canEdit={canPush}
+				onwritten={(cid) => (pull = { ...pull, cid })}
 			/>
 		</Card>
 		{#if pull.versions.length}
@@ -820,6 +775,7 @@
 							{comments}
 							{commits}
 							filter={view.mode === "diff" ? inCommitRange : undefined}
+							{knot}
 							onUpdateComment={updateComment}
 						/>
 						<div aria-hidden="true" style:height="{formHeight}px"></div>
@@ -908,8 +864,10 @@
 					</details>
 				{/if}
 
+				<!-- off because the knot refuses commit embeds -->
 				<PullReviewCommentForm
 					{currentCommit}
+					allowPinToCommit={false}
 					onsubmit={insertComment}
 					disabled={!auth.currentUser}
 				/>
@@ -917,11 +875,11 @@
 				<PullActions
 					pullState={pull.state}
 					conflicted={check.data?.isConflicted ?? false}
-					canChangeState={isAuthor}
-					canMerge={isAuthor && !!head}
+					canChangeState={isAuthor || canPush}
+					canMerge={canPush && !!head}
 					{canDeleteBranch}
 					onChangeState={setStatus.run}
-					onMerge={runMerge}
+					onMerge={() => doMerge.run()}
 					onDeleteBranch={deleteSourceBranch.run}
 					loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 					error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}

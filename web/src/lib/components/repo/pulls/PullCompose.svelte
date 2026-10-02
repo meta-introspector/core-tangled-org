@@ -4,7 +4,6 @@
 	import { browser } from "$app/environment";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { now as tidNow } from "@atcute/tid";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import GitPullRequestCreate from "$icon/git-pull-request-create";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -13,7 +12,10 @@
 	import { gitTarget } from "$lib/api/gitclient";
 	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
 	import { getPatchStream } from "$lib/api/patchStream";
-	import { keepCommit, putPull } from "$lib/api/pull";
+	import { openPull } from "$lib/api/pull";
+	import { didOf } from "$lib/api/syntax";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { rkeyFromUri } from "$lib/api/uri";
 	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
 	import {
@@ -38,7 +40,6 @@
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import type { PullRecord } from "$lib/api/records";
 	import type { BranchSummary } from "$lib/api/repo";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
@@ -240,10 +241,6 @@
 			throw new Error("Source and target branch must be different.");
 		}
 		const agent = await auth.agentFor(acting.did as Did);
-
-		// keepCommit pins against the record's at-uri, so the rkey is minted first
-		const rkey = tidNow();
-		const uri = `at://${agent.sub}/sh.tangled.repo.pull/${rkey}`;
 		const bobbin = createBobbinClient({ serviceUrl: bobbinUrl, fetch: globalThis.fetch });
 
 		const [mergeBase, head] = await Promise.all([
@@ -255,39 +252,28 @@
 			getRef(bobbin, { repo: view.sourceRepoDid, ref: `refs/heads/${view.sourceBranch}` })
 		]);
 
-		// pin before the record lands, so gc can't drop the head in between
-		await keepCommit(agent, view.sourceKnot, {
-			repo: view.sourceRepoDid,
-			oid: head.oid,
-			record: uri
-		});
-
-		const createdAt = new Date().toISOString();
-		const record: PullRecord = {
-			$type: "sh.tangled.repo.pull",
-			title,
-			body,
-			target: { repo: repoDid, branch: view.targetBranch } as PullRecord["target"],
-			source: {
-				repo: view.sourceRepoDid,
-				branch: view.sourceBranch
-			} as PullRecord["source"],
-			rounds: [],
-			versions: [{ base: mergeBase.commit, head: head.oid, createdAt }],
-			createdAt: createdAt as PullRecord["createdAt"]
-		};
-		const saved = await putPull(agent, rkey, record);
+		const saved = await openPull(
+			agent,
+			new URL(serviceUrlFor(repo.knot)),
+			didOf(repoDid),
+			{ title, body },
+			view.targetBranch,
+			{ base: mergeBase.commit, head: head.oid }
+		);
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
 		// auto-subscribe the creator to notifications on this PR
-		createEntitySubscription(agent, uri).catch((err) => {
+		createEntitySubscription(agent, saved.uri).catch((err) => {
 			console.error("Failed to auto-subscribe to pull:", err);
 		});
 
 		if (typeof window !== "undefined") {
-			const pullPath = window.location.pathname.replace(/\/new\/?$/, `/${rkey}`);
+			const pullPath = window.location.pathname.replace(
+				/\/new\/?$/,
+				`/${rkeyFromUri(saved.uri)}`
+			);
 			pingIndexNow(`https://tangled.org${pullPath}`);
 		}
 

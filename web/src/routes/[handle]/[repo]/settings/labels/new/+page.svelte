@@ -3,6 +3,8 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { createRepoLabel } from "$lib/api/labels";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { didOf } from "$lib/api/syntax";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -44,13 +46,14 @@
 	const create = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !valid) return;
-		await createRepoLabel(agent, data.publicConfig.bobbinUrl, {
-			name: name.trim(),
-			color,
-			issues,
-			pulls,
-			keyValue: type === "key-value"
-		});
+		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
+		await createRepoLabel(
+			agent,
+			new URL(serviceUrlFor(repo.knot)),
+			didOf(repo.repoDid),
+			data.publicConfig.bobbinUrl,
+			{ name: name.trim(), color }
+		);
 		await goto(resolve(back as "/"), { invalidateAll: true });
 	});
 </script>
