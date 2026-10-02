@@ -13,7 +13,6 @@ export type CountName =
 	| "sh.tangled.graph.countFollowsBy"
 	| "sh.tangled.graph.countVouches"
 	| "sh.tangled.graph.countVouchesBy"
-	| "sh.tangled.knot.countKnots"
 	| "sh.tangled.label.countDefinitions"
 	| "sh.tangled.label.countOps"
 	| "sh.tangled.label.countOpsBy"
@@ -32,9 +31,6 @@ export type CountName =
 	| "sh.tangled.repo.issue.countStatesBy"
 	| "sh.tangled.repo.pull.countStatuses"
 	| "sh.tangled.repo.pull.countStatusesBy"
-	| "sh.tangled.spindle.countSpindles"
-	| "sh.tangled.spindle.countMembers"
-	| "sh.tangled.spindle.countMembersBy"
 	| "sh.tangled.string.countStrings";
 
 export interface CountResult {
