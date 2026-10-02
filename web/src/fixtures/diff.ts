@@ -230,7 +230,7 @@ import NotificationItem from "./NotificationItem.svelte";
 let { notifications = [] } = $props();
 // end script
 
-<div class="rounded-sm border border-border-default divide-y">
+<div class="rounded-md border border-border-default divide-y">
 {#each notifications as n}
 	<NotificationItem notification={n} />
 {/each}
@@ -260,7 +260,7 @@ let { notifications = [], loading = false, title }: Props = $props();
 {#if loading}
 <Bones capture={notifsFixture} />
 {:else}
-<div class="rounded-sm border border-border-default divide-y">
+<div class="rounded-md border border-border-default divide-y">
 	{#if title}
 		<div class="bg-background-default p-xs">{title}</div>
 	{/if}

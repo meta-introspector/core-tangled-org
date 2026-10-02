@@ -12,7 +12,7 @@
 	{#if orientation === "vertical"}
 		<hr
 			aria-orientation="vertical"
-			class="h-auto min-w-px self-stretch rounded-sm border-none bg-border-default {className}"
+			class="h-auto min-w-px self-stretch rounded-md border-none bg-border-default {className}"
 		/>
 	{:else}
 		<hr class="min-h-px w-full border-none bg-border-default {className}" />

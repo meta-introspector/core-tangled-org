@@ -35,11 +35,11 @@
 			}
 		},
 		compoundVariants: [
-			{ compact: false, inset: false, class: { root: "rounded-sm border" } },
+			{ compact: false, inset: false, class: { root: "rounded-md border" } },
 			{
 				compact: false,
 				inset: true,
-				class: { root: "relative z-1 rounded-t-[calc(var(--radius-sm)-1px)]" }
+				class: { root: "relative z-1 rounded-t-[calc(var(--radius-md)-1px)]" }
 			},
 			{
 				compact: false,

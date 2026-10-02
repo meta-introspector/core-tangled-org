@@ -10,7 +10,7 @@
 </script>
 
 <span
-	class="inline-flex items-center rounded-sm bg-background-subtle px-xs py-3xs typography-monospace-regular font-normal text-foreground-default {className ??
+	class="inline-flex items-center rounded-md bg-background-subtle px-xs py-3xs typography-monospace-regular font-normal text-foreground-default {className ??
 		''}"
 >
 	{@render children()}

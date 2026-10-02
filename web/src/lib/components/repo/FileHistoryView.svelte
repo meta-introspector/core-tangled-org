@@ -55,7 +55,7 @@
 			href={blobHref(ownerHandle, repoName, ref, path)}
 			title={path}
 			aria-label={path}
-			class="flex min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default no-underline hover:underline"
+			class="flex min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default no-underline hover:underline"
 			>{#if parentPath}<span class="truncate">{parentPath}</span>{/if}<span class="shrink-0"
 				>{fileName}</span
 			></a

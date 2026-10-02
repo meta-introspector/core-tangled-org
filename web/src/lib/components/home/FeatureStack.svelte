@@ -20,14 +20,46 @@
 		"[--card:calc(100svh-var(--pin)-var(--spacing-md))]",
 		"md:[--band:6rem] md:[--gap:var(--spacing-md)] md:[--step:12px]",
 		"md:[--card:min(34rem,calc(100svh-var(--band)-2*var(--gap)-var(--depth)*var(--step)))]",
-		"md:[--pin:max(calc(var(--band)+var(--gap)),calc((100svh-var(--card)-var(--depth)*var(--step))/2))]"
+		"md:[--pin:max(calc(var(--band)+var(--gap)),calc((var(--band)+(100svh-var(--card)-var(--depth)*var(--step))/2)/2))]"
 	].join(" ");
 	const PINNED = [
 		"sticky h-(--card) md:h-(--card) md:self-center",
 		"top-[calc(var(--pin)+var(--i)*var(--step))] mb-[calc((var(--depth)-var(--i))*var(--step))]",
 		"md:w-[calc(100%-(var(--depth)-var(--i))*2rem)]"
 	].join(" ");
+
+	const FADE = 0.7;
+
+	let stack = $state<HTMLDivElement>();
+	let fades = $state<number[]>([]);
+	let frame = 0;
+
+	function measure() {
+		frame = 0;
+		if (!stack) return;
+		const cards = Array.from(stack.querySelectorAll<HTMLElement>(":scope > article"));
+		const covered = cards.map((card) => {
+			const { top, height } = card.getBoundingClientRect();
+			const pinned = parseFloat(getComputedStyle(card).top) || 0;
+			return Math.min(Math.max(1 - (top - pinned) / height, 0), 1);
+		});
+		fades = cards.map((_, i) => {
+			const depth = covered.slice(i + 1).reduce((sum, value) => sum + value, 0);
+			return 1 - FADE ** depth;
+		});
+	}
+
+	function schedule() {
+		if (!frame) frame = requestAnimationFrame(measure);
+	}
+
+	$effect(() => {
+		measure();
+		return () => cancelAnimationFrame(frame);
+	});
 </script>
+
+<svelte:window onscroll={schedule} onresize={schedule} />
 
 {#snippet showcase(demo: Feature["demo"])}
 	{#if demo === "stack"}
@@ -60,10 +92,18 @@
 		</SectionHeader>
 
 		<div
+			bind:this={stack}
 			class="mx-auto mt-4xl -mb-[calc(var(--card)+var(--gap)+var(--depth)*var(--step))] flex max-w-page flex-col gap-[18vh] md:mt-5xl md:gap-md"
 		>
 			{#each features as { tone, icon, title, href, body, demo: kind }, i (title)}
-				<FeatureCard class={PINNED} style="--i: {i}" {tone} {icon} {title} {href}>
+				<FeatureCard
+					class={PINNED}
+					style="--i: {i}; --fade: {fades[i] ?? 0}"
+					{tone}
+					{icon}
+					{title}
+					{href}
+				>
 					{#each body as paragraph (paragraph)}
 						<p>{paragraph}</p>
 					{/each}

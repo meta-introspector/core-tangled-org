@@ -8,7 +8,7 @@
 
 	export const textareaField = tv({
 		slots: {
-			root: "relative flex items-start gap-2xs rounded-sm border bg-background-default transition-colors",
+			root: "relative flex items-start gap-2xs rounded-md border bg-background-default transition-colors",
 			textarea:
 				"flex-1 self-stretch bg-transparent py-xs outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},

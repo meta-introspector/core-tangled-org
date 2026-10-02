@@ -299,7 +299,7 @@
 
 {#snippet notice(message: string, danger = false)}
 	<div
-		class="rounded-sm border px-md py-sm typography-paragraph-small {danger
+		class="rounded-md border px-md py-sm typography-paragraph-small {danger
 			? 'border-border-danger bg-background-danger-subtle text-foreground-danger'
 			: 'border-border-default bg-background-subtle text-foreground-muted'}"
 	>
@@ -311,7 +311,7 @@
 	<Card class="py-xl">
 		{#if view.prefillError}
 			<div
-				class="mb-md flex items-center gap-xs rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs typography-paragraph-small text-foreground-danger"
+				class="mb-md flex items-center gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs typography-paragraph-small text-foreground-danger"
 			>
 				<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
 				<span>{view.prefillError}</span>

@@ -158,7 +158,7 @@
 				{/if}
 
 				{#if vouchesLoading}
-					<div class="h-9 animate-pulse rounded-sm bg-background-subtle"></div>
+					<div class="h-9 animate-pulse rounded-md bg-background-subtle"></div>
 				{:else if networkVouches.length > 0}
 					<NetworkVouches
 						subjectHandle={cardHandle}
@@ -175,11 +175,11 @@
 			<div class="flex animate-pulse flex-col gap-sm" aria-label="Loading profile">
 				<div class="flex items-center gap-xs">
 					<div class="size-12 rounded-full bg-background-subtle"></div>
-					<div class="h-4 w-32 rounded-sm bg-background-subtle"></div>
+					<div class="h-4 w-32 rounded-md bg-background-subtle"></div>
 				</div>
-				<div class="h-3 w-full rounded-sm bg-background-subtle"></div>
-				<div class="h-3 w-2/3 rounded-sm bg-background-subtle"></div>
-				<div class="h-9 rounded-sm bg-background-subtle"></div>
+				<div class="h-3 w-full rounded-md bg-background-subtle"></div>
+				<div class="h-3 w-2/3 rounded-md bg-background-subtle"></div>
+				<div class="h-9 rounded-md bg-background-subtle"></div>
 			</div>
 		{/if}
 	{/snippet}

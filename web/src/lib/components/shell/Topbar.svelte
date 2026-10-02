@@ -15,7 +15,7 @@
 			link: "flex items-center text-foreground-default transition-colors hover:text-foreground-muted",
 			identity: "flex items-center gap-2xs",
 			ball: "flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5",
-			bar: "hidden h-4 w-24 rounded-sm bg-background-inset md:block",
+			bar: "hidden h-4 w-24 rounded-md bg-background-inset md:block",
 			switchHeader:
 				"border-b-0 px-xs py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:

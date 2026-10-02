@@ -22,7 +22,7 @@
 			class="relative mb-2xl flex max-w-wide flex-col items-center px-md text-center"
 		>
 			<div
-				class="pointer-events-none absolute -inset-5xl bg-[radial-gradient(closest-side,var(--color-background-canvas)_70%,transparent)]"
+				class="pointer-events-none absolute -inset-x-96 -inset-y-56 bg-[radial-gradient(closest-side,var(--color-background-canvas)_35%,transparent)]"
 				aria-hidden="true"
 			></div>
 			<h1 class="relative text-5xl font-bold text-foreground-default md:text-7xl">

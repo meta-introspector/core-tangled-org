@@ -16,7 +16,7 @@
 	import { matchCount } from "$lib/components/search/chunks";
 	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
 
-	const HINT = "rounded-sm bg-background-subtle px-2xs py-3xs typography-monospace-small";
+	const HINT = "rounded-md bg-background-subtle px-2xs py-3xs typography-monospace-small";
 
 	export interface RepoScope {
 		ownerHandle: string;

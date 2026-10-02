@@ -12,7 +12,7 @@
 
 <button
 	type="button"
-	class="{className} shrink-0 cursor-pointer rounded-sm bg-background-inset px-2xs text-foreground-default hover:bg-background-muted"
+	class="{className} shrink-0 cursor-pointer rounded-md bg-background-inset px-2xs text-foreground-default hover:bg-background-muted"
 	aria-expanded={expanded}
 	aria-label="Toggle commit body"
 	{onclick}

@@ -22,7 +22,7 @@
 	const read = (n: NotificationSummary): NotificationSummary => ({ ...n, read: true });
 
 	const frame =
-		"grid grid-cols-[auto_1fr_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-sm border border-border-default";
+		"grid grid-cols-[auto_1fr_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-md border border-border-default";
 
 	const withdrawn = "no collaboration offer for you on this repo";
 

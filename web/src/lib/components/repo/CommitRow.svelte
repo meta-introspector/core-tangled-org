@@ -96,7 +96,7 @@
 	<a
 		href={commitHref}
 		title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
-		class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default no-underline hover:underline"
+		class="rounded-md bg-background-inset px-2xs typography-monospace-small text-foreground-default no-underline hover:underline"
 	>
 		{commit.shortHash}
 	</a>

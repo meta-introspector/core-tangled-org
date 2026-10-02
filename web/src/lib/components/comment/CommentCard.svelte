@@ -193,7 +193,7 @@
 {/snippet}
 
 <Card padding="none" class="overflow-visible bg-background-subtle dark:bg-background-default">
-	<div class="group overflow-clip rounded-t-sm">
+	<div class="group overflow-clip rounded-t-md">
 		<Comment
 			authorHandle={thread.self.authorHandle}
 			authorDid={thread.self.authorDid}
@@ -268,7 +268,7 @@
 		</div>
 	{:else}
 		<div
-			class={`flex items-center gap-xs rounded-b-sm bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
+			class={`flex items-center gap-xs rounded-b-md bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
 		>
 			<span class="text-foreground-muted">
 				<a href={resolve("/login")} class="underline">Login</a> to leave a reply

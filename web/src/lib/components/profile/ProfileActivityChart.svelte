@@ -99,7 +99,7 @@
 	{#if activity.months.length === 0}
 		<EmptyState message="This user does not have any activity yet." />
 	{:else}
-		<div use:viewport class="overflow-x-auto rounded-sm border border-border-default">
+		<div use:viewport class="overflow-x-auto rounded-md border border-border-default">
 			<div
 				class="relative bg-background-default"
 				style={`width:${layout.width}px;height:${layout.height}px`}
@@ -136,7 +136,7 @@
 						style={`left:${column.left}px;width:${column.width}px`}
 					>
 						<span
-							class="absolute bottom-2 left-2 rounded-sm px-xs py-3xs typography-paragraph-regular {monthIndex ===
+							class="absolute bottom-2 left-2 rounded-md px-xs py-3xs typography-paragraph-regular {monthIndex ===
 							5
 								? 'border border-border-subtle bg-background-default text-foreground-default'
 								: 'text-foreground-muted'}"
@@ -153,7 +153,7 @@
 						{@const rising = previous === null || point.value >= previous.value}
 						{@const current = monthIndex === 5}
 						<div
-							class="group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-xs rounded-sm px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
+							class="group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-xs rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
 								? 'bg-background-subtle text-foreground-default'
 								: 'bg-background-default text-foreground-muted hover:text-foreground-default'}"
 							style={`left:${point.x}px;top:${point.y}px`}

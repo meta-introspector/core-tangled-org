@@ -13,7 +13,7 @@
 </script>
 
 <div
-	class="flex items-start justify-between gap-3 rounded-sm bg-background-inset p-3 typography-paragraph-small"
+	class="flex items-start justify-between gap-3 rounded-md bg-background-inset p-3 typography-paragraph-small"
 >
 	<div class="flex flex-col gap-0.5">
 		<p>Repository migration has successfully started. You can now close this page.</p>

@@ -33,7 +33,7 @@
 	);
 </script>
 
-<div class="rounded-sm border border-border-default p-3 typography-paragraph-small">
+<div class="rounded-md border border-border-default p-3 typography-paragraph-small">
 	<div class="flex items-center gap-2">
 		{#if state === "running"}
 			<Download class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />

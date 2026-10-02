@@ -66,7 +66,7 @@
 			container: "flex",
 			textarea: "min-w-0 flex-1",
 			button: "",
-			frame: "rounded-sm border bg-background-subtle p-2xs"
+			frame: "rounded-md border bg-background-subtle p-2xs"
 		},
 		variants: {
 			grown: {

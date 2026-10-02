@@ -19,7 +19,7 @@
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
-<section id="branches-table" class="overflow-x-auto rounded-sm bg-background-default px-xl py-md">
+<section id="branches-table" class="overflow-x-auto rounded-md bg-background-default px-xl py-md">
 	<h2 class="mb-md typography-paragraph-regular font-bold">Branches</h2>
 
 	{#if branches.length === 0}

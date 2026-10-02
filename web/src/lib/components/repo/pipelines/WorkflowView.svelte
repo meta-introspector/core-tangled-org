@@ -59,7 +59,7 @@
 		{#if workflow.error}
 			<!-- same danger surface as the Error component -->
 			<div
-				class="mb-xs flex items-start gap-xs overflow-hidden rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger dark:border-border-danger/60 dark:bg-background-danger-subtle/20"
+				class="mb-xs flex items-start gap-xs overflow-hidden rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger dark:border-border-danger/60 dark:bg-background-danger-subtle/20"
 			>
 				<TriangleAlert class="mt-3xs size-3.5 shrink-0" aria-hidden="true" />
 				<div class="min-w-0 flex-1">

@@ -10,9 +10,9 @@
 </script>
 
 {#snippet items()}
-	<div class="rounded-sm border border-border-default p-md">First item</div>
-	<div class="rounded-sm border border-border-default p-md">Second item</div>
-	<div class="rounded-sm border border-border-default p-md">Third item</div>
+	<div class="rounded-md border border-border-default p-md">First item</div>
+	<div class="rounded-md border border-border-default p-md">Second item</div>
+	<div class="rounded-md border border-border-default p-md">Third item</div>
 {/snippet}
 
 <Story name="Default" asChild>

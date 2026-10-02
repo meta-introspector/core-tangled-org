@@ -6,7 +6,7 @@
 			root: "flex w-full items-center gap-xs",
 			item: "flex flex-1 items-center gap-xs last:flex-none",
 			control:
-				"flex items-center gap-xs rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+				"flex items-center gap-xs rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 			marker: "flex size-6 shrink-0 items-center justify-center rounded-full typography-paragraph-small tabular-nums transition-[scale,background-color,border-color] duration-(--rail-duration) ease-(--rail-ease)",
 			label: "sr-only typography-paragraph-small whitespace-nowrap sm:not-sr-only",
 			connector: "relative h-0.5 flex-1 overflow-hidden rounded-full bg-background-subtle",

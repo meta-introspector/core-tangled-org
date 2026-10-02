@@ -317,7 +317,7 @@
 				</div>
 				{#if error}
 					<div
-						class="mb-xs flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
+						class="mb-xs flex min-h-32 items-center justify-center rounded-md border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
 					>
 						<span>{error}</span>
 					</div>

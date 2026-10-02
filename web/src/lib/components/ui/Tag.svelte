@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex items-center gap-2xs rounded-sm leading-none select-none",
+		base: "inline-flex items-center gap-2xs rounded-md leading-none select-none",
 		variants: {
 			color: {
 				default:

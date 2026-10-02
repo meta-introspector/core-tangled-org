@@ -39,7 +39,7 @@
 </Story>
 
 <Story name="On Emphasis" asChild>
-	<div class="flex flex-col items-start gap-md rounded-sm bg-background-success-emphasis p-md">
+	<div class="flex flex-col items-start gap-md rounded-md bg-background-success-emphasis p-md">
 		<Logo class="text-foreground-on-emphasis" />
 		<Logo wordmark class="text-foreground-on-emphasis" />
 	</div>

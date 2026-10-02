@@ -82,6 +82,7 @@
 		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
 	);
 	const topbarVariant = $derived(isMarketingShell ? "marketing" : "app");
+	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
 </script>
 
 <svelte:head>
@@ -90,39 +91,43 @@
 	<meta name="twitter:card" content="summary" />
 </svelte:head>
 
-<div
-	class={isBareShell
-		? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
-		: isMarketingShell
-			? "relative flex min-h-screen flex-col overflow-clip bg-background-canvas text-foreground-default"
-			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
->
-	{#if !isBareShell && !isWelcomeShell}
-		<header
-			class={isMarketingShell
-				? "absolute inset-x-0 top-0 z-30 px-sm pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-xl"
-				: "top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
-		>
-			<Topbar
-				user={auth.currentUser}
-				accounts={auth.accounts}
-				loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
-				variant={topbarVariant}
-				loading={auth.resolving}
-				onSignOut={signOut}
-				onSwitchAccount={switchAccount}
-			/>
-		</header>
-	{/if}
+{#if isShowcaseShell}
+	{@render children()}
+{:else}
+	<div
+		class={isBareShell
+			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
+			: isMarketingShell
+				? "relative flex min-h-screen flex-col overflow-clip bg-background-canvas text-foreground-default"
+				: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
+	>
+		{#if !isBareShell && !isWelcomeShell}
+			<header
+				class={isMarketingShell
+					? "absolute inset-x-0 top-0 z-30 px-sm pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-xl"
+					: "top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
+			>
+				<Topbar
+					user={auth.currentUser}
+					accounts={auth.accounts}
+					loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
+					variant={topbarVariant}
+					loading={auth.resolving}
+					onSignOut={signOut}
+					onSwitchAccount={switchAccount}
+				/>
+			</header>
+		{/if}
 
-	<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
-		{@render children()}
-	</main>
+		<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
+			{@render children()}
+		</main>
 
-	{#if !isBareShell && !isWelcomeShell}
-		<Footer variant={isMarketingShell ? "full" : "minimal"} />
-	{/if}
-</div>
+		{#if !isBareShell && !isWelcomeShell}
+			<Footer variant={isMarketingShell ? "full" : "minimal"} />
+		{/if}
+	</div>
+{/if}
 
 <Lightbox
 	open={lightbox.open}

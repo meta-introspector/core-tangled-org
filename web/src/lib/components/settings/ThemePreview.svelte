@@ -74,7 +74,7 @@
 </script>
 
 <div
-	class="relative aspect-135/84 w-full overflow-hidden rounded-sm border"
+	class="relative aspect-135/84 w-full overflow-hidden rounded-md border"
 	style="background-color: {colors.canvas}; border-color: {colors.border}"
 	aria-hidden="true"
 >

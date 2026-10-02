@@ -16,7 +16,7 @@
 
 <div
 	class={twMerge(
-		"flex w-full flex-col items-stretch gap-md border-y border-border-default bg-background-default px-sm pt-sm pb-xl md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-sm md:border md:p-none",
+		"flex w-full flex-col items-stretch gap-md border-y border-border-default bg-background-default px-sm pt-sm pb-xl md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-md md:border md:p-none",
 		className
 	)}
 >
