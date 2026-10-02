@@ -64,6 +64,7 @@ impl BucketKey {
     }
 }
 
+pub mod claims;
 pub mod coverage;
 pub mod invites;
 pub mod settle;
@@ -71,6 +72,7 @@ mod sorted_blocks;
 pub mod state_index;
 mod state_view;
 pub mod stream;
+pub use claims::{ClaimDelta, ClaimIndex, RepoTransition, Rewrite};
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
 pub use invites::{InviteIndex, InviteScope, Offer};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
