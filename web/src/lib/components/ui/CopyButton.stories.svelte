@@ -83,7 +83,7 @@
 </Story>
 
 <Story name="In a row">
-	<div class="flex w-96 items-center gap-xs rounded-sm border border-border-default p-2xs pl-sm">
+	<div class="flex w-96 items-center gap-xs rounded-md border border-border-default p-2xs pl-sm">
 		<code class="min-w-0 flex-1 truncate typography-monospace-small text-foreground-muted">
 			{SHA}
 		</code>

@@ -78,7 +78,7 @@
 		{/if}
 	{/snippet}
 	{#if account}
-		<div class="rounded-sm border border-border-default">
+		<div class="rounded-md border border-border-default">
 			{#each repos as repo (repo.id)}
 				{@const draft = drafts[repo.id]}
 				{@const locked = stepDisabled || !isMigratable(draft.migration)}

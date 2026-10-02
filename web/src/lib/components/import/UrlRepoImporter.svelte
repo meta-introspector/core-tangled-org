@@ -313,7 +313,7 @@
 		</span>
 	</div>
 {/if}
-<div class="mt-3 rounded-sm border border-border-default p-3">
+<div class="mt-3 rounded-md border border-border-default p-3">
 	<RepoConfig
 		name={urlName}
 		description={urlDescription}

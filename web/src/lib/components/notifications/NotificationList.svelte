@@ -64,7 +64,7 @@
 	-->
 	<div
 		class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-md divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+[data-notification]:hover)]:border-border-disabled {border
-			? 'rounded-sm border border-border-default'
+			? 'rounded-md border border-border-default'
 			: ''}"
 	>
 		{#if title || unreadCount > 0}

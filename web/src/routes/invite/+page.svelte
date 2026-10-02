@@ -60,7 +60,7 @@
 
 <div class="my-5xl flex w-full items-center justify-center">
 	<Card
-		class="flex max-w-compact flex-col items-center gap-md rounded-sm border border-border-default p-2xl"
+		class="flex max-w-compact flex-col items-center gap-md rounded-md border border-border-default p-2xl"
 	>
 		{#if !usable}
 			<TriangleAlert class="size-8 text-foreground-danger" aria-hidden="true" />

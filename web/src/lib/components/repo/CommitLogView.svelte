@@ -43,7 +43,7 @@
 			<GitCommitVertical class="size-3.5 shrink-0" aria-hidden="true" />
 			Commits on
 			<span
-				class="flex min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
+				class="flex min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
 				>{ref}</span
 			>
 		</h2>

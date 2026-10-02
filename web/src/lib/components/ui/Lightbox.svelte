@@ -8,7 +8,7 @@
 			flight: "absolute inset-0 flex items-center justify-center p-4 sm:p-14",
 			image: "size-auto max-h-full max-w-full",
 			bar: "pointer-events-none absolute inset-0 flex items-start gap-2 p-3 sm:p-4",
-			badge: "flex min-h-9.5 items-center rounded-sm border border-border-default bg-background-default px-3 typography-paragraph-small text-foreground-default",
+			badge: "flex min-h-9.5 items-center rounded-md border border-border-default bg-background-default px-3 typography-paragraph-small text-foreground-default",
 			controls: "pointer-events-auto ml-auto flex items-center gap-2",
 			button: "pointer-events-auto min-w-9 px-0"
 		},
@@ -54,13 +54,13 @@
 	const SLOP = 8;
 	const NEAR_HOME = 1.02;
 	const SNAP_HOME = 1.05;
-	const RADIUS_FALLBACK = 4;
+	const RADIUS_FALLBACK = 6;
 	const ORIGIN_RADIUS = 9;
 	const ANNOUNCE = 220;
 
 	const restingRadius = (): number => {
 		const root = getComputedStyle(document.documentElement);
-		const raw = root.getPropertyValue("--radius-sm").trim();
+		const raw = root.getPropertyValue("--radius-md").trim();
 		const value = Number.parseFloat(raw);
 		if (!Number.isFinite(value)) return RADIUS_FALLBACK;
 		return raw.endsWith("rem") ? value * Number.parseFloat(root.fontSize) : value;

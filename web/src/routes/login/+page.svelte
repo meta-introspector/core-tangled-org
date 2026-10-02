@@ -75,12 +75,12 @@
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in.
 				If you're unsure, this is likely your Tangled
 				<code
-					class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default"
+					class="rounded-md bg-background-inset px-2xs typography-monospace-small text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default"
+					class="rounded-md bg-background-inset px-2xs typography-monospace-small text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
@@ -108,7 +108,7 @@
 
 	{#if banner}
 		<div
-			class="my-xs flex gap-xs rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
+			class="my-xs flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
 		>
 			<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 			<div>

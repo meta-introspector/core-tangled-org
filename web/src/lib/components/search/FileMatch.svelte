@@ -66,7 +66,7 @@
 	};
 </script>
 
-<div class="overflow-hidden rounded-sm">
+<div class="overflow-hidden rounded-md">
 	<FileCardHeader
 		{open}
 		collapsible={hasChunks}
@@ -110,7 +110,7 @@
 
 	{#if hasChunks && open}
 		<div
-			class="overflow-x-auto rounded-b-sm border-x border-b border-border-default bg-background-default"
+			class="overflow-x-auto rounded-b-md border-x border-b border-border-default bg-background-default"
 		>
 			<table class="w-full border-collapse typography-monospace-regular">
 				<tbody>

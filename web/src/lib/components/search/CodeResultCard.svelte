@@ -29,7 +29,7 @@
 		<div class="flex gap-2xs">
 			{#each branches as branch (branch)}
 				<span
-					class="shrink-0 rounded-sm bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
+					class="shrink-0 rounded-md bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
 					>{branch}</span
 				>
 			{/each}

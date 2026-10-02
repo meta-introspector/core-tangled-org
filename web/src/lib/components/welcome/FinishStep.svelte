@@ -3,7 +3,7 @@
 
 	export const tile = tv({
 		slots: {
-			root: "flex flex-col gap-xs rounded-sm border border-border-default p-md",
+			root: "flex flex-col gap-xs rounded-md border border-border-default p-md",
 			heading:
 				"flex items-center gap-xs typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",

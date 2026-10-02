@@ -56,7 +56,7 @@
 
 {#if isThread}
 	<div
-		class="rounded-b-sm bg-background-default/50 py-2xs pr-2xs pl-xl transition-shadow focus-within:ring-2 focus-within:ring-border-strong"
+		class="rounded-b-md bg-background-default/50 py-2xs pr-2xs pl-xl transition-shadow focus-within:ring-2 focus-within:ring-border-strong"
 	>
 		{@render editor()}
 	</div>

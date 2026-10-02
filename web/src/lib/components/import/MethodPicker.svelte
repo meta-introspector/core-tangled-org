@@ -26,7 +26,7 @@
 </script>
 
 <div
-	class="grid gap-2 rounded-sm border border-border-default bg-background-subtle p-2 sm:grid-cols-2"
+	class="grid gap-2 rounded-md border border-border-default bg-background-subtle p-2 sm:grid-cols-2"
 >
 	{#each methods as method (method.value)}
 		{@const Icon = method.icon}
@@ -35,7 +35,7 @@
 			type="button"
 			aria-pressed={selected}
 			onclick={() => onSelect(method.value)}
-			class="cursor-pointer rounded-sm border border-border-default p-4 text-left transition-colors {selected
+			class="cursor-pointer rounded-md border border-border-default p-4 text-left transition-colors {selected
 				? 'bg-background-default shadow-xs'
 				: 'bg-background-subtle hover:bg-background-inset'}"
 		>

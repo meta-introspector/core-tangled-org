@@ -28,7 +28,7 @@
 <div
 	data-index={index}
 	style="grid-column: 1; grid-row: {index + 1}"
-	class="group relative box-border flex min-h-10 rounded-sm border-border-default {selected
+	class="group relative box-border flex min-h-10 rounded-md border-border-default {selected
 		? 'hover:bg-background-inset'
 		: 'hover:bg-background-subtle'}"
 >

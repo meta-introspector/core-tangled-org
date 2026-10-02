@@ -3,7 +3,7 @@
 
 	export const welcomeCard = tv({
 		slots: {
-			root: "overflow-hidden rounded-sm border border-border-default bg-background-default",
+			root: "overflow-hidden rounded-md border border-border-default bg-background-default",
 			header: "border-b border-border-default px-xl py-lg",
 			body: "grid overflow-hidden",
 			// self-start keeps the pane at its content height: once the body carries a

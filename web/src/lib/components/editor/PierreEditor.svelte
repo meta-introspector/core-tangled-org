@@ -93,7 +93,7 @@
 
 <div
 	class={[
-		"relative w-full overflow-clip rounded-sm border border-border-default bg-background-default transition-colors",
+		"relative w-full overflow-clip rounded-md border border-border-default bg-background-default transition-colors",
 		"focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
 		disabled && "pointer-events-none opacity-60",
 		className

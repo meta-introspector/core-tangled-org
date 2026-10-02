@@ -67,7 +67,7 @@
 
 {#snippet codeBlock(lines: string[])}
 	<pre
-		class="overflow-x-auto rounded-sm bg-background-inset p-sm typography-monospace-small">{lines.join(
+		class="overflow-x-auto rounded-md bg-background-inset p-sm typography-monospace-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -123,7 +123,7 @@
 				</p>
 				<p>
 					{@render bullet(3)}Configure your remote to
-					<code class="rounded-sm bg-background-inset px-2xs typography-monospace-regular"
+					<code class="rounded-md bg-background-inset px-2xs typography-monospace-regular"
 						>{remote}</code
 					>
 				</p>

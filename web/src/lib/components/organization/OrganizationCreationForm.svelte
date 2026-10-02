@@ -88,7 +88,7 @@
 
 {#snippet field()}
 	<div
-		class="flex w-full items-stretch rounded-sm border border-border-default bg-background-default transition-colors focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+		class="flex w-full items-stretch rounded-md border border-border-default bg-background-default transition-colors focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
 	>
 		<Input
 			id="organization-handle"
@@ -130,7 +130,7 @@
 {#snippet feedback()}
 	{#if created}
 		<div
-			class="rounded-sm border border-border-default bg-background-warning-subtle px-sm py-xs typography-paragraph-small text-foreground-warning-strong"
+			class="rounded-md border border-border-default bg-background-warning-subtle px-sm py-xs typography-paragraph-small text-foreground-warning-strong"
 			role="status"
 		>
 			<div class="flex items-start gap-xs">

@@ -5,7 +5,7 @@
 		base: "overflow-clip",
 		variants: {
 			rounded: {
-				true: "rounded-sm",
+				true: "rounded-md",
 				false: ""
 			},
 			border: {

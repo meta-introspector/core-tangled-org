@@ -845,7 +845,7 @@
 		<!-- discussion sidebar -->
 		<div class="relative shrink-0 pt-[45px]" style:width="{discussionWidth}px">
 			<aside
-				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-sm border-t border-l border-border-default bg-background-default text-foreground-default"
+				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default"
 			>
 				<div class="sticky top-0 flex h-screen flex-col">
 					<header class="h-11 border-b border-border-default">
@@ -884,7 +884,7 @@
 			>
 				{#if conflicts.length}
 					<details
-						class="conflicts group flex flex-col overflow-hidden rounded-sm border border-border-default bg-background-default"
+						class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
 						style:--rail-duration="{CROSSFADE_DURATION}ms"
 						style:--rail-easing={CROSSFADE_EASING}
 					>

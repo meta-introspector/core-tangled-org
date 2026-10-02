@@ -341,7 +341,7 @@
 
 		{#if unfinishedMigration}
 			<div
-				class="mb-6 flex items-center justify-between gap-3 rounded-sm border border-border-default bg-background-inset p-4 typography-paragraph-small"
+				class="mb-6 flex items-center justify-between gap-3 rounded-md border border-border-default bg-background-inset p-4 typography-paragraph-small"
 			>
 				<p class="text-foreground-muted">
 					You have an unfinished repository migration from GitHub.

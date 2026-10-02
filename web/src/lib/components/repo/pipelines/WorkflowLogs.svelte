@@ -4,7 +4,7 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport: "overflow-y-auto rounded-sm typography-monospace-regular",
+			viewport: "overflow-y-auto rounded-md typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
@@ -14,7 +14,7 @@
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-sm",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
-			empty: "flex items-center justify-center gap-xs rounded-sm border border-border-default bg-background-default p-4xl typography-paragraph-large text-foreground-muted italic",
+			empty: "flex items-center justify-center gap-xs rounded-md border border-border-default bg-background-default p-4xl typography-paragraph-large text-foreground-muted italic",
 			status: "flex items-center gap-xs px-2xs py-xs text-foreground-muted"
 		},
 		variants: {

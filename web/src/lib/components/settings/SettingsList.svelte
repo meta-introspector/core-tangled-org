@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const settingsList = tv({
-		base: "flex w-full flex-col divide-y divide-border-default rounded-sm border border-border-default *:py-sm *:first:pt-none *:last:pb-none",
+		base: "flex w-full flex-col divide-y divide-border-default rounded-md border border-border-default *:py-sm *:first:pt-none *:last:pb-none",
 		variants: {
 			padding: {
 				regular: "p-sm",

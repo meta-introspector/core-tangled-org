@@ -10,7 +10,7 @@
 			triggerVerb: "text-foreground-muted",
 			triggerRef: "font-semibold",
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
-			sha: "shrink-0 self-center rounded-sm bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
+			sha: "shrink-0 self-center rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
 			metaSub: "mr-xs flex flex-wrap items-center gap-xs",
 			workflows: "",

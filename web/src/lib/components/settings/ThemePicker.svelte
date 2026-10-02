@@ -15,7 +15,7 @@
 <div class="flex w-full flex-wrap gap-md sm:w-auto">
 	<label class="flex w-33.75 cursor-pointer flex-col gap-xs">
 		<span
-			class="flex aspect-135/84 w-full items-center justify-center rounded-sm border border-border-default bg-background-default"
+			class="flex aspect-135/84 w-full items-center justify-center rounded-md border border-border-default bg-background-default"
 			aria-hidden="true"
 		>
 			<SunMoon class="size-6 text-foreground-muted" />

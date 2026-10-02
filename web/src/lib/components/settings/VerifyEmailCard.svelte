@@ -17,7 +17,7 @@
 </script>
 
 <div
-	class="flex w-full flex-col items-center gap-4 rounded-sm border border-border-default p-8 text-center"
+	class="flex w-full flex-col items-center gap-4 rounded-md border border-border-default p-8 text-center"
 >
 	{#if state.kind === "verifying"}
 		<span class="typography-paragraph-regular text-foreground-muted"

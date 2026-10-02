@@ -108,7 +108,7 @@
 	{@const onselect = selection.onselect}
 	<div style={palette}>
 		<div
-			class="relative flex min-h-10 rounded-sm outline-border-default {allSelected
+			class="relative flex min-h-10 rounded-md outline-border-default {allSelected
 				? 'bg-background-inset outline'
 				: 'hover:bg-background-subtle'}"
 		>
@@ -139,7 +139,7 @@
 			{@const focusable = commit.changeId !== undefined}
 			{@const focus = focusable ? () => onselect(commit.changeId ?? "") : undefined}
 			<div
-				class="relative flex min-h-10 rounded-sm outline-border-default {isRowSelected
+				class="relative flex min-h-10 rounded-md outline-border-default {isRowSelected
 					? 'bg-background-inset outline'
 					: focusable
 						? 'hover:bg-background-subtle'

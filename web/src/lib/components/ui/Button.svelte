@@ -4,7 +4,7 @@
 
 	export const button = tv({
 		base: [
-			"inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-sm)]",
+			"inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2",
@@ -14,15 +14,15 @@
 			variant: {
 				default: [
 					"border border-border-default bg-background-default text-foreground-default",
-					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
+					"hover:bg-background-inset aria-expanded:bg-background-subtle",
 					"focus-visible:outline-border-focus",
 					"disabled:border-transparent disabled:bg-background-subtle disabled:text-foreground-subtle",
 					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: [
-					"border border-background-info-emphasis-hover bg-background-info-emphasis text-foreground-on-emphasis",
-					"hover:bg-background-info-emphasis-hover aria-expanded:bg-background-info-emphasis-hover",
-					"focus-visible:outline-background-info-emphasis",
+					"border border-indigo-600 bg-indigo-600 text-foreground-on-emphasis",
+					"hover:bg-indigo-600 aria-expanded:bg-indigo-600",
+					"focus-visible:outline-indigo-600",
 					"disabled:border-transparent disabled:bg-background-info-subtle-hover disabled:text-foreground-link-info",
 					"aria-disabled:border-transparent aria-disabled:bg-background-info-subtle-hover aria-disabled:text-foreground-link-info"
 				],
@@ -80,6 +80,8 @@
 				variant: ["default", "danger", "success", "warning"],
 				insetShadow: true,
 				class: [
+					"bg-linear-to-b from-background-default to-background-inset/50 dark:border-t-border-subtle dark:from-background-inset/50 dark:to-background-default",
+					"hover:from-background-subtle hover:to-background-inset hover:dark:border-t-wool-1000 hover:dark:from-background-inset hover:dark:to-background-subtle active:dark:border-t-wool-1100",
 					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)]",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
@@ -94,7 +96,9 @@
 					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] dark:active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-light-50)]",
 					"aria-expanded:*:translate-y-0.5 aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] dark:aria-expanded:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-light-50)]",
-					"disabled:before:shadow-none disabled:active:*:translate-y-0"
+					"disabled:before:shadow-none disabled:active:*:translate-y-0",
+					"relative z-0 after:absolute after:inset-0 after:-z-10 after:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] after:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] after:shadow-[inset_0_1px_0_0_var(--color-alpha-light-20)] after:transition-all after:duration-150 after:content-[''] dark:after:shadow-[inset_0_1px_0_0_var(--color-alpha-dark-20)]",
+					"active:after:hidden"
 				]
 			}
 		],

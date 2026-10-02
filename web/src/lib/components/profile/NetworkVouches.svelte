@@ -24,13 +24,13 @@
 	const both = $derived(vouchers.length > 0 && denouncers.length > 0);
 	const vouchBorder = $derived(
 		both
-			? "rounded-t-sm border-x border-t border-green-600/25 dark:border-green-400/25"
-			: "rounded-sm border border-green-600/25 dark:border-green-400/25"
+			? "rounded-t-md border-x border-t border-green-600/25 dark:border-green-400/25"
+			: "rounded-md border border-green-600/25 dark:border-green-400/25"
 	);
 	const denounceBorder = $derived(
 		both
-			? "rounded-b-sm border-x border-b border-red-600/25 dark:border-red-400/25"
-			: "rounded-sm border border-red-600/25 dark:border-red-400/25"
+			? "rounded-b-md border-x border-b border-red-600/25 dark:border-red-400/25"
+			: "rounded-md border border-red-600/25 dark:border-red-400/25"
 	);
 </script>
 

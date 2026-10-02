@@ -2,13 +2,25 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const sticker = tv({
-		base: "inline-flex rotate-(--sticker-tilt) items-center justify-center border-4 border-background-canvas px-md py-1 text-2xl font-bold whitespace-nowrap transition-[rotate,scale] duration-500 ease-spring hover:scale-110 hover:rotate-0 motion-reduce:transition-none md:text-4xl",
+		base: "relative z-0 inline-flex rotate-(--sticker-tilt) items-center justify-center border-4 border-background-canvas bg-linear-to-b bg-clip-padding px-md py-1 text-2xl font-bold whitespace-nowrap transition-[rotate,scale] duration-500 ease-spring hover:z-20 hover:scale-110 hover:rotate-0 motion-reduce:transition-none md:text-4xl",
 		variants: {
 			tone: {
-				deep: "bg-inverse-background text-inverse-foreground",
-				soft: "bg-background-muted text-foreground-default",
-				accent: "bg-background-info-emphasis text-foreground-on-emphasis",
-				paper: "bg-background-default text-foreground-default"
+				deep: [
+					"from-inverse-border to-inverse-shadow-inner text-inverse-foreground dark:from-inverse-background",
+					"shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25),inset_0_1px_0_0_var(--color-alpha-light-20)] dark:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25),inset_0_1px_0_0_var(--color-alpha-dark-20)]"
+				],
+				soft: [
+					"from-background-inset to-background-muted text-foreground-default border border-border-default dark:from-background-strong dark:to-background-muted",
+					"shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong)]"
+				],
+				accent: [
+					"from-background-info-emphasis to-background-info-emphasis-hover text-foreground-on-emphasis dark:from-background-info-emphasis-hover dark:to-background-info-emphasis",
+					"shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25),inset_0_1px_0_0_var(--color-alpha-light-20)] dark:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25),inset_0_1px_0_0_var(--color-alpha-dark-20)]"
+				],
+				paper: [
+					"from-background-default to-background-muted text-foreground-default dark:from-background-muted dark:to-background-default",
+					"shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)]"
+				]
 			},
 			round: {
 				true: "aspect-square rounded-full px-sm",

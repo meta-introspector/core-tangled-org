@@ -3,7 +3,7 @@
 
 	export const diffStatPill = tv({
 		slots: {
-			root: "flex items-center overflow-clip rounded-sm",
+			root: "flex items-center overflow-clip rounded-md",
 			insertions: "text-foreground-success select-none",
 			deletions: "text-foreground-danger select-none"
 		},

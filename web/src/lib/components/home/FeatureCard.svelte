@@ -3,7 +3,7 @@
 
 	export const featureCard = tv({
 		slots: {
-			root: "grid h-[calc(100svh-2*var(--spacing-md))] w-full origin-top grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-xl overflow-hidden rounded-3xl border p-lg text-foreground-default md:h-136 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1 md:gap-2xl md:rounded-4xl md:p-2xl",
+			root: "relative grid h-[calc(100svh-2*var(--spacing-md))] w-full origin-top grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-xl overflow-hidden rounded-3xl border p-lg text-foreground-default md:h-136 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1 md:gap-2xl md:rounded-4xl md:p-2xl",
 			title: "text-3xl font-bold whitespace-pre-line md:text-4xl",
 			body: "typography-paragraph-large text-foreground-muted",
 			link: "inline-flex w-fit items-center gap-2xs font-medium text-foreground-default hover:underline",
@@ -18,7 +18,7 @@
 					stage: "bg-background-canvas"
 				},
 				stone: {
-					root: "border-border-default bg-background-muted dark:bg-background-inset",
+					root: "border-border-default bg-background-inset",
 					badge: "bg-background-default",
 					stage: "bg-background-subtle dark:bg-background-canvas"
 				}
@@ -83,4 +83,8 @@
 	<div class={variants.stage({ class: stageClass })}>
 		{@render demo()}
 	</div>
+	<span
+		class="pointer-events-none absolute inset-0 z-10 bg-background-default opacity-(--fade,0)"
+		aria-hidden="true"
+	></span>
 </article>

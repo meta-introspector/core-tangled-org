@@ -112,7 +112,7 @@
 									>Request body</span
 								>
 								<pre
-									class="max-h-80 overflow-auto rounded-sm bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
 										delivery.requestBody
 									)}</pre>
 							</div>
@@ -123,7 +123,7 @@
 									>Response body</span
 								>
 								<pre
-									class="max-h-80 overflow-auto rounded-sm bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
 										delivery.responseBody
 									)}</pre>
 							</div>

@@ -66,7 +66,7 @@
 			<p class={styles.headerSubject()}>
 				{commit.subject}
 				<span
-					class="ml-2xs min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
+					class="ml-2xs min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
 				>
 					<!-- todo: print actual branch/bookmark name -->
 					master

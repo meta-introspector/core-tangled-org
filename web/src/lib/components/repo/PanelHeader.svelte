@@ -41,7 +41,7 @@
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{title}
 		{#if count !== undefined}
-			<span class="mt-px rounded-sm bg-background-inset px-2xs typography-paragraph-small">
+			<span class="mt-px rounded-md bg-background-inset px-2xs typography-paragraph-small">
 				{formattedCount}
 			</span>
 		{/if}
