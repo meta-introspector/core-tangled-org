@@ -67,7 +67,6 @@
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
-	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
 
@@ -553,20 +552,6 @@
 	const runMerge = (style: MergeStyle) =>
 		style === "manual" ? setStatus.run("completed") : doMerge.run();
 
-	let showHeader = $state(false);
-	let stickyHeaderHeight = $state(0);
-	const STICKY_TRIGGER = 68;
-	const stickyTrigger = (node: HTMLElement) => {
-		const io = new IntersectionObserver(
-			([e]) => (showHeader = e.boundingClientRect.top < STICKY_TRIGGER),
-			{
-				rootMargin: `-${STICKY_TRIGGER}px 0px 0px 0px`
-			}
-		);
-		io.observe(node);
-		return { destroy: () => io.disconnect() };
-	};
-
 	// TODO(boltless): wire source branch from latest patch
 	const sourceBranch = "";
 
@@ -653,39 +638,6 @@
 
 <div class="flex items-stretch gap-none">
 	<div class="min-w-0 flex-1 space-y-xs py-md">
-		<!-- TODO: extract as a component -->
-		<div class="sticky top-0 z-30 mb-none h-0">
-			<div
-				bind:offsetHeight={stickyHeaderHeight}
-				class="absolute inset-x-0 top-0 flex h-11 items-center justify-between border-x border-b border-border-default bg-background-default px-xs {showHeader
-					? 'opacity-100'
-					: 'pointer-events-none opacity-0'}"
-			>
-				<div class="flex min-w-0 flex-1 items-center gap-xs">
-					<h1 class="min-w-0 truncate typography-paragraph-large">
-						<span class="font-medium">{pull.title}</span>
-						<span class="text-foreground-muted">#{pull.rkey}</span>
-					</h1>
-					<div class="shrink-0 overflow-hidden">
-						<TicketInfoBar
-							isPull
-							state={pull.state}
-							authorHandle={pull.author.handle}
-							authorDid={pull.author.did}
-							createdAt={pull.createdAt}
-							openedBy
-						/>
-					</div>
-				</div>
-				{#if !discussionOpen}
-					<Button
-						variant="ghost"
-						icon={MessagesSquare}
-						onclick={() => (discussionOpen = true)}
-					/>
-				{/if}
-			</div>
-		</div>
 		<RepoTabs repo={data.repo} counts={data.counts} access={data.viewerAccess} active="pulls" />
 		<!-- PR Body -->
 		<Card class="space-y-lg">
@@ -813,7 +765,6 @@
 				<ErrorAlert label={resubmit.error} />
 			</Card>
 		{/if}
-		<div use:stickyTrigger class="h-0"></div>
 		<!-- PR Diff -->
 		{#if pull.versions.length}
 			<DiffView
@@ -823,7 +774,6 @@
 				loading={diff.loading}
 				{patchUrl}
 				{patch}
-				stickyOffset={stickyHeaderHeight}
 				bind:this={diffView}
 			/>
 		{/if}
