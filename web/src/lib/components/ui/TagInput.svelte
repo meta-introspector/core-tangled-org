@@ -7,12 +7,13 @@
 			list: "flex min-w-0 flex-1 flex-wrap content-center items-center",
 			item: "flex min-w-0",
 			draftItem: "flex min-w-0 flex-1 items-center",
-			chip: "max-w-full",
-			icon: "text-foreground-subtle",
+			chip: "max-w-full rounded border-0 py-0 ring-1 ring-border-default",
+			icon: "shrink-0 text-foreground-subtle",
+			spinner: "shrink-0 self-start",
 			field: "shrink-0 opacity-70",
 			label: "truncate",
-			remove: "text-foreground-inherit -mr-3xs flex min-h-0 shrink-0 rounded-xs p-none transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
-			draft: "w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
+			remove: "text-foreground-inherit flex min-h-0 min-w-0 shrink-0 rounded p-none shadow-none transition-colors hover:bg-alpha-dark-10 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
+			draft: "w-full min-w-0 bg-transparent px-1 outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
 			panel: "tag-panel fixed inset-auto z-50 m-none hidden h-fit max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-md border border-border-default bg-background-default p-none text-foreground-default open:flex",
 			options:
 				"min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-2xs [-webkit-overflow-scrolling:touch]",
@@ -29,12 +30,20 @@
 		variants: {
 			size: {
 				mini: {
+					icon: "ml-0.5",
+					spinner: "m-0.5",
+					chip: "h-4 gap-1 pr-px pl-1 typography-paragraph-mini leading-3",
+					remove: "size-3",
 					list: "gap-2xs",
 					draftItem: "basis-16",
 					footer: "typography-paragraph-mini",
 					panel: "typography-paragraph-mini"
 				},
 				small: {
+					icon: "ml-[3px]",
+					spinner: "m-[3px]",
+					chip: "h-5 gap-1.5 pr-0.5 pl-1.5 typography-paragraph-mini leading-4",
+					remove: "size-3.5",
 					list: "gap-2xs",
 					// basis, not min-width: a wrapping flex line only pushes an item to the next
 					// row when its basis won't fit, and flex-1 then lets it fill that row
@@ -43,12 +52,20 @@
 					panel: "typography-paragraph-small"
 				},
 				regular: {
+					icon: "ml-[5px]",
+					spinner: "m-[5px]",
+					chip: "h-6 gap-2.5 pr-[3px] pl-2 typography-paragraph-small leading-4",
+					remove: "size-3.5",
 					list: "gap-1.5",
 					draftItem: "basis-20",
 					footer: "typography-paragraph-small",
 					panel: "typography-paragraph-regular"
 				},
 				large: {
+					icon: "ml-1.5",
+					spinner: "m-1.5",
+					chip: "h-7 gap-2.5 pr-1 pl-2.5 typography-paragraph-regular leading-5",
+					remove: "size-4",
 					list: "gap-1.5",
 					draftItem: "basis-24",
 					footer: "typography-paragraph-small",
@@ -487,7 +504,12 @@
 						color={armed === index ? "gray" : tag.color}
 						icon={tag.icon}
 						class={slots.chip({
-							class: armed === index ? "border border-border-focus" : undefined
+							class:
+								armed === index
+									? "ring-border-focus"
+									: (tag.color ?? "default") === "default"
+										? "bg-background-subtle"
+										: undefined
 						})}
 						style={index === popIndex
 							? `transform: scale(${pop.current.scale}); opacity: ${pop.current.opacity}`
@@ -550,7 +572,7 @@
 		</ul>
 
 		{#if loading}
-			<Spinner class="{iconSize} mt-3xs shrink-0 self-start" />
+			<Spinner class={slots.spinner({ class: iconSize })} />
 		{/if}
 	</div>
 

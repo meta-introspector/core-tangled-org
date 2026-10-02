@@ -27,10 +27,10 @@ export const inputField = tv({
 	base: "flex items-center rounded-md border bg-background-default transition-colors",
 	variants: {
 		size: {
-			mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini",
-			small: "min-h-7 gap-1.5 px-1.5 py-2xs typography-paragraph-small",
-			regular: "min-h-8 gap-xs px-xs py-2xs typography-paragraph-regular",
-			large: "min-h-9 gap-2.5 px-sm py-2xs typography-paragraph-large"
+			mini: "min-h-6 gap-2xs rounded typography-paragraph-mini",
+			small: "min-h-7 gap-1.5 rounded-sm typography-paragraph-small",
+			regular: "min-h-8 gap-xs typography-paragraph-regular",
+			large: "min-h-9 gap-2.5 typography-paragraph-large"
 		},
 		error: {
 			false: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
@@ -41,10 +41,16 @@ export const inputField = tv({
 			true: "cursor-not-allowed bg-background-inset text-foreground-disabled"
 		},
 		rich: {
-			true: "items-center",
+			true: "items-center p-[3px]",
 			false: ""
 		}
 	},
+	compoundVariants: [
+		{ rich: false, size: "mini", class: "px-2xs py-3xs" },
+		{ rich: false, size: "small", class: "px-1.5 py-2xs" },
+		{ rich: false, size: "regular", class: "px-xs py-2xs" },
+		{ rich: false, size: "large", class: "px-sm py-2xs" }
+	],
 	defaultVariants: {
 		size: "regular",
 		error: false,
