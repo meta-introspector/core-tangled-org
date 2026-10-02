@@ -43,7 +43,7 @@
 		{background}
 		padding="none"
 		rounded={false}
-		class="flex flex-col items-center justify-center gap-xl p-4xl typography-paragraph-large text-foreground-subtle"
+		class="flex flex-col items-center justify-center gap-xl rounded-xl p-4xl typography-paragraph-large text-foreground-subtle"
 	>
 		{#if Icon}
 			<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />

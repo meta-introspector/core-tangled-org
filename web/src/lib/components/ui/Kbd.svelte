@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const kbd = tv({
-		base: "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-md border px-1 pb-3xs font-sans typography-paragraph-mini not-italic select-none",
+		base: "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded border px-1 pb-3xs font-sans typography-paragraph-mini not-italic select-none",
 		variants: {
 			inverted: {
 				false: "border-border-default bg-background-default text-foreground-default shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)]",

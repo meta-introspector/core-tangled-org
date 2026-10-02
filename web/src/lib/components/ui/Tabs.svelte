@@ -33,8 +33,8 @@
 				},
 				false: {
 					nav: "relative z-10 flex w-full overflow-x-auto overflow-y-hidden pl-md",
-					plate: "rounded-t border border-b-0 border-border-default bg-background-default",
-					item: "mr-2xs rounded-t border border-b-0 border-transparent px-md pt-2xs pb-1.25 whitespace-nowrap text-foreground-default",
+					plate: "rounded-t-md border border-b-0 border-border-default bg-background-default",
+					item: "mr-2xs rounded-t-md border border-b-0 border-transparent px-md pt-2xs pb-1.25 whitespace-nowrap text-foreground-default",
 					icon: "mr-xs",
 					label: "flex flex-col",
 					count: "ml-2xs"

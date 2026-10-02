@@ -341,14 +341,14 @@
 
 	{#if items.length > 0}
 		{#if interacting}
-			{@render bandBox(displayRows, "bg-background-subtle rounded")}
+			{@render bandBox(displayRows, "bg-background-subtle rounded-md")}
 		{/if}
 		{#if !muted}
-			{@render bandBox(rowsOf(selectedRange, whole), "bg-background-subtle rounded")}
+			{@render bandBox(rowsOf(selectedRange, whole), "bg-background-subtle rounded-md")}
 			<!-- the rows paint over the fill below them, so the outline rides above instead -->
 			{@render bandBox(
 				rowsOf(selectedRange, whole),
-				"relative z-10 rounded border border-border-default dark:border-border-strong"
+				"relative z-10 rounded-md border border-border-default dark:border-border-strong"
 			)}
 		{/if}
 		{@render pill(displayRows)}
