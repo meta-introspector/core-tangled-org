@@ -101,7 +101,7 @@
 		size="small"
 		align="right"
 		label="Notifications, {shared.unread} unread"
-		menuClass="w-[36rem]"
+		menuClass="w-[36rem] divide-y divide-border-default p-0"
 	>
 		{#snippet trigger()}
 			<Bell class={buttonIcon({ size: "regular" })} aria-hidden="true" />

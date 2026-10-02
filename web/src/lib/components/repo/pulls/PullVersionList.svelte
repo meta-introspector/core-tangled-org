@@ -54,7 +54,7 @@
 	</button>
 {/snippet}
 
-<Dropdown id={menuId} variant="button" buttonVariant="default" align="right" menuClass="w-fit">
+<Dropdown id={menuId} variant="button" buttonVariant="default" align="right" menuClass="w-fit p-0">
 	{#snippet trigger()}
 		<FileDiff class={triggerIcon} />
 		{#if range.end !== range.start}
