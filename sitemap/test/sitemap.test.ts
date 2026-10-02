@@ -118,7 +118,7 @@ describe('Hydrant Event Processing', () => {
     });
 
     const action = extractUrlAction(event, baseUrl, now);
-    expect(action?.url).toBe('https://tangled.org/did:plc:alice123/strings/tid-3xyz');
+    expect(action?.url).toBe('https://tangled.org/strings/did:plc:alice123/tid-3xyz');
     expect(action?.type === 'upsert' && action.entry.changefreq).toBe('weekly');
   });
 

@@ -25,7 +25,7 @@ export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
     priority: 0.8,
   },
   'sh.tangled.string': {
-    buildPath: (owner, rkey) => `${owner}/strings/${rkey}`,
+    buildPath: (owner, rkey) => `strings/${owner}/${rkey}`,
     changefreq: 'weekly',
     priority: 0.6,
   },
