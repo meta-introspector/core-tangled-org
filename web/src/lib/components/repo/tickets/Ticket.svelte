@@ -102,9 +102,9 @@
 				<span class="font-medium">{editing ? "Editing" : ticket.title}</span>
 				<span class="typography-monospace-large text-foreground-muted">#{ticket.rkey}</span>
 			</h1>
-			<div class="ml-auto flex items-center gap-xs self-start">
+			<div class="ml-auto flex items-center gap-2xs self-start">
 				{#if extraActions}
-					<div class="flex items-center gap-xs">
+					<div class="flex items-center gap-2xs">
 						{@render extraActions()}
 					</div>
 				{/if}

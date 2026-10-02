@@ -79,9 +79,9 @@
 				<Avatar did={identity.did} handle={identity.handle} size="full" />
 			</button>
 			<div
-				class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-xs sm:top-8.5 sm:left-auto sm:justify-end"
+				class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:top-8.5 sm:left-auto sm:justify-end"
 			>
-				<div class="flex items-center gap-xs">
+				<div class="flex items-center gap-2xs">
 					{#if isSelf}
 						<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
 							>Edit</Button

@@ -114,7 +114,7 @@
 				</div>
 
 				<div
-					class="flex w-full items-center justify-between gap-xs sm:absolute sm:top-24.25 sm:right-4 sm:w-auto"
+					class="flex w-full items-center justify-between gap-2xs sm:absolute sm:top-24.25 sm:right-4 sm:w-auto"
 				>
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
