@@ -639,7 +639,7 @@ impl Index {
         &self,
         repo: &RepoDid,
         subject: &RecordAddress,
-    ) -> Resolved<std::collections::BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>>> {
+    ) -> Resolved<Vec<knot_types::LabelKey>> {
         self.social.labels_of(&self.interner, repo, subject)
     }
 

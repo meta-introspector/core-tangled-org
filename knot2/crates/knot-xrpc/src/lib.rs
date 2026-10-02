@@ -430,7 +430,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             lists::LIST_COLLABORATORS_ROUTE,
             get(lists::list_collaborators::<H, C>),
         )
-        .route(service::VERSION_ROUTE, get(service::version))
+        .route(service::VERSION_ROUTE, get(service::version::<H, C>))
         .route(service::OWNER_ROUTE, get(service::owner::<H, C>))
         .route(
             "/xrpc/com.atproto.sync.getRepo",

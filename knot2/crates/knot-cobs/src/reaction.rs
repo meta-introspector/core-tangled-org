@@ -1,11 +1,13 @@
 use serde::{Deserialize, Serialize};
 
 pub use knot_record::reaction::ReactionKind;
+use knot_types::RecordCid;
 
 use crate::Opening;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reaction {
+    pub subject: RecordCid,
     pub kind: ReactionKind,
 }
 
@@ -22,8 +24,8 @@ mod tests {
     use crate::social::seeded;
     use crate::{Erasure, SocialChange};
     use knot_cob::ChangePayload;
-    use knot_record::issue::issue_collection;
     use knot_record::reaction::reaction_collection;
+    use knot_record::ticket::ticket_collection;
     use knot_types::{AccountDid, RecordAddress, RecordCid, RecordRkey, UnixSeconds, dag_cbor_cid};
 
     fn open(kind: ReactionKind) -> SocialChange<Reaction> {
@@ -34,11 +36,14 @@ mod tests {
                     RecordRkey::new("3lubrptx57d22").unwrap(),
                 ),
                 Some(RecordAddress::new(
-                    issue_collection(),
+                    ticket_collection(),
                     RecordRkey::new("3lubrptx57d33").unwrap(),
                 )),
             ),
-            body: Reaction { kind },
+            body: Reaction {
+                subject: RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
+                kind,
+            },
         }
     }
 

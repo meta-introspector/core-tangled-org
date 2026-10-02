@@ -1,5 +1,6 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum Capability {
+    Tangled1,
     KnotAcl,
     RepoDidInput,
     KeepCommit,
@@ -8,6 +9,7 @@ pub enum Capability {
 
 impl Capability {
     const ALL: &'static [Capability] = &[
+        Capability::Tangled1,
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::KeepCommit,
@@ -15,6 +17,7 @@ impl Capability {
     ];
 
     pub const SERVED: &'static [Capability] = &[
+        Capability::Tangled1,
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
@@ -22,6 +25,7 @@ impl Capability {
 
     pub const fn token(self) -> &'static str {
         match self {
+            Capability::Tangled1 => "tangled1.0",
             Capability::KnotAcl => "knot-acl",
             Capability::RepoDidInput => "repo-did-input",
             Capability::KeepCommit => "knot-keepcommit",

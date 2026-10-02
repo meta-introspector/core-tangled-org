@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"testing"
@@ -18,7 +20,37 @@ import (
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	cbg "github.com/whyrusleeping/cbor-gen"
 )
+
+type stringFields map[string]string
+
+func (fields stringFields) UnmarshalCBOR(r io.Reader) error {
+	maj, count, err := cbg.CborReadHeader(r)
+	if err != nil {
+		return err
+	}
+	if maj != cbg.MajMap {
+		return fmt.Errorf("expected a cbor map, got major type %d", maj)
+	}
+	return fields.read(r, count)
+}
+
+func (fields stringFields) read(r io.Reader, remaining uint64) error {
+	if remaining == 0 {
+		return nil
+	}
+	key, err := cbg.ReadString(r)
+	if err != nil {
+		return err
+	}
+	value, err := cbg.ReadString(r)
+	if err != nil {
+		return err
+	}
+	fields[key] = value
+	return fields.read(r, remaining-1)
+}
 
 func knotClient(t *testing.T) *indigoxrpc.Client {
 	t.Helper()

@@ -18,7 +18,7 @@
           "subject": {
             "type": "string",
             "format": "record-key",
-            "description": "ticket-id",
+            "description": "ticket-id"
           },
           "commit": {
             "type": "ref",

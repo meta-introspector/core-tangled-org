@@ -66,8 +66,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey, RepoDid,
-    RepoRkey, Rkey, UnixSeconds,
+    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
+    UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -83,10 +83,6 @@ fn repo_collection() -> Nsid {
 const PUBKEY_MAX_PAGES: usize = 8;
 const PUBKEY_TTL: Duration = Duration::from_secs(30);
 const MAX_PUBKEY_CACHE_BYTES: u64 = 1 << 20;
-const DEF_TTL: Duration = Duration::from_secs(30);
-const MAX_DEF_CACHE_BYTES: u64 = 1 << 20;
-const MAX_REMOTE_DEF_BYTES: usize = 64 * 1024;
-const DEF_CACHE_ENTRY_OVERHEAD: u64 = 128;
 const PUBKEY_CACHE_ENTRY_OVERHEAD: u64 = 128;
 const PUBKEY_CACHE_KEY_OVERHEAD: u64 = 192;
 const MAX_IDENTITY_CACHE: usize = 4096;
@@ -130,15 +126,6 @@ pub enum AtprotoError {
         owner: AccountDid,
         status: HttpStatus,
     },
-    #[error(
-        "getRecord for label def {rkey} of {owner} returned a body that doesn't parse as a def: \
-         {reason}"
-    )]
-    MalformedDef {
-        owner: AccountDid,
-        rkey: RecordRkey,
-        reason: String,
-    },
     #[error("Pointer record couldn't be encoded: {0}")]
     PointerEncode(String),
     #[error("putRecord response isn't a valid receipt: {0}")]
@@ -177,7 +164,6 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
-            | AtprotoError::MalformedDef { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_) => false,
         }
@@ -210,15 +196,6 @@ pub enum ClaimedKeys {
     Unread(Arc<AtprotoError>),
 }
 
-#[derive(Clone)]
-pub enum RemoteDef {
-    Read {
-        def: knot_record::label::Def,
-        bytes: usize,
-    },
-    Unread(Arc<AtprotoError>),
-}
-
 fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
     Weight::new(match &cached.resolution {
         ClaimedKeys::Published(keys) => keys
@@ -227,12 +204,6 @@ fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
             .sum::<u64>()
             .saturating_add(PUBKEY_CACHE_ENTRY_OVERHEAD),
         ClaimedKeys::Unread(_) => PUBKEY_CACHE_ENTRY_OVERHEAD,
-    })
-}
-fn def_weight(cached: &Cached<RemoteDef>) -> Weight {
-    Weight::new(match &cached.resolution {
-        RemoteDef::Read { bytes, .. } => *bytes as u64 + DEF_CACHE_ENTRY_OVERHEAD,
-        RemoteDef::Unread(_) => DEF_CACHE_ENTRY_OVERHEAD,
     })
 }
 
@@ -245,7 +216,6 @@ pub struct Atproto<H, C> {
     identities: MokaFuture<AccountDid, Cached<Resolution>>,
     handles: MokaFuture<Handle, Cached<HandleResolution>>,
     claimed: MokaFuture<AccountDid, Cached<ClaimedKeys>>,
-    defs: MokaFuture<knot_record::label::DefRef, Cached<RemoteDef>>,
     seen_jti: Expiring<(AccountDid, JwtNonce), AccountDid, ()>,
 }
 
@@ -260,7 +230,6 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             identities: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             claimed: MokaFuture::by_weight(Weight::new(MAX_PUBKEY_CACHE_BYTES), claimed_weight),
-            defs: MokaFuture::by_weight(Weight::new(MAX_DEF_CACHE_BYTES), def_weight),
             seen_jti: Expiring::new(Quotas {
                 per_group: GroupQuota::new(MAX_JTI_PER_ISSUER),
                 total: TotalQuota::new(MAX_SEEN_JTI),
@@ -587,99 +556,6 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             }
             settled => Ok(settled),
         }
-    }
-
-    pub async fn remote_def(&self, wanted: &knot_record::label::DefRef) -> RemoteDef {
-        let now = self.clock.now_unix_micros();
-        let filled = self
-            .defs
-            .get_or_fill_if(
-                wanted.clone(),
-                |cached: &Cached<RemoteDef>| cached.expires_at <= now,
-                self.fill_def(wanted, now),
-            )
-            .await;
-        filled.value.resolution
-    }
-
-    async fn fill_def(
-        &self,
-        wanted: &knot_record::label::DefRef,
-        now: UnixMicros,
-    ) -> Cached<RemoteDef> {
-        match self.fetch_def(wanted).await {
-            Ok((value, bytes)) => match knot_record::label::Def::parse(value) {
-                Ok(def) => Cached {
-                    resolution: RemoteDef::Read { def, bytes },
-                    expires_at: expires(now, DEF_TTL),
-                },
-                Err(reason) => Cached {
-                    resolution: RemoteDef::Unread(Arc::new(AtprotoError::MalformedDef {
-                        owner: AccountDid::from(wanted.repo().clone()),
-                        rkey: wanted.rkey().clone(),
-                        reason: reason.to_string(),
-                    })),
-                    expires_at: expires(now, NEGATIVE_TTL),
-                },
-            },
-            Err(error) => Cached {
-                expires_at: if error.is_transient() {
-                    now
-                } else {
-                    expires(now, NEGATIVE_TTL)
-                },
-                resolution: RemoteDef::Unread(Arc::new(error)),
-            },
-        }
-    }
-
-    async fn fetch_def(
-        &self,
-        wanted: &knot_record::label::DefRef,
-    ) -> Result<(serde_json::Value, usize), AtprotoError> {
-        let owner = AccountDid::from(wanted.repo().clone());
-        let rkey = wanted.rkey().clone();
-        let cached = self.identity(&owner).await?;
-        let collection: Nsid = Nsid::new_static(knot_record::label::LABEL_DEF_COLLECTION)
-            .expect("Literal NSID parses");
-        let url = get_record_url(&cached.value.pds, &owner, &collection, rkey.as_str())?;
-        resolve::guard_fetch_url(&url)?;
-        let response = self.http.execute(HttpRequest::get(url)).await?;
-        if !response.status.is_success() {
-            return Err(AtprotoError::GetRecord {
-                owner: owner.clone(),
-                status: HttpStatus::from(response.status),
-            });
-        }
-        if response.body.len() > MAX_REMOTE_DEF_BYTES {
-            return Err(AtprotoError::MalformedDef {
-                owner: owner.clone(),
-                rkey: rkey.clone(),
-                reason: format!(
-                    "the body is {} bytes, over the {MAX_REMOTE_DEF_BYTES} byte limit for \
-                     a label def",
-                    response.body.len()
-                ),
-            });
-        }
-        let bytes = response.body.len();
-        let decoded: serde_json::Value =
-            serde_json::from_slice(response.body.as_ref()).map_err(|error| {
-                AtprotoError::MalformedDef {
-                    owner: owner.clone(),
-                    rkey: rkey.clone(),
-                    reason: error.to_string(),
-                }
-            })?;
-        decoded
-            .get("value")
-            .cloned()
-            .map(|value| (value, bytes))
-            .ok_or_else(|| AtprotoError::MalformedDef {
-                owner: owner.clone(),
-                rkey: rkey.clone(),
-                reason: "the response is missing a value field".to_owned(),
-            })
     }
 
     async fn read_record(
@@ -1564,125 +1440,6 @@ mod tests {
             listings.load(Ordering::SeqCst),
             2,
             "A key published after the last read will be read once the cache turn is over"
-        );
-    }
-
-    #[tokio::test]
-    async fn remote_def_costs_one_getrecord_per_ttl() {
-        let signing = signer(11);
-        let reads = Arc::new(AtomicUsize::new(0));
-        let counter = reads.clone();
-        let def = serde_json::json!({
-            "uri": "at://did:plc:squid/sh.tangled.label.definition/wontfix",
-            "cid": "bafyreihdwdhef9h1o6xtmxpgpkwp0shftvtjhu2suxcbhelperphpriljku",
-            "value": {
-                "$type": "sh.tangled.label.definition",
-                "name": "wontfix",
-                "scope": ["sh.tangled.repo.issue"],
-                "multiple": false,
-                "createdAt": "2026-09-01T00:00:00Z",
-                "valueType": {"type": "null", "format": "any"}
-            }
-        });
-        let http = FakeHttp::new(move |request| {
-            if request.url.host_str() == Some("plc.directory") {
-                return Ok(ok(squid_doc(&signing)));
-            }
-            assert!(request.url.path().ends_with("com.atproto.repo.getRecord"));
-            assert!(request.url.query().unwrap().contains("rkey=wontfix"));
-            counter.fetch_add(1, Ordering::SeqCst);
-            Ok(ok(Bytes::from(serde_json::to_vec(&def).unwrap())))
-        });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
-
-        let wontfix = wanted_def("wontfix");
-        let first = atproto.remote_def(&wontfix).await;
-        assert!(
-            matches!(&first, RemoteDef::Read { def, .. } if def.name().as_str() == "wontfix"),
-            "Def comes back read"
-        );
-        let second = atproto.remote_def(&wontfix).await;
-        assert!(matches!(&second, RemoteDef::Read { .. }));
-        assert_eq!(
-            reads.load(Ordering::SeqCst),
-            1,
-            "several operands on one def share a single getRecord"
-        );
-
-        atproto.clock.advance(DEF_TTL + Duration::from_micros(1));
-        let refreshed = atproto.remote_def(&wontfix).await;
-        assert!(matches!(&refreshed, RemoteDef::Read { .. }));
-        assert_eq!(reads.load(Ordering::SeqCst), 2);
-    }
-
-    #[tokio::test]
-    async fn unreadable_def_caches_unread_for_the_negative_ttl() {
-        let signing = signer(12);
-        let reads = Arc::new(AtomicUsize::new(0));
-        let counter = reads.clone();
-        let absent = FakeHttp::new(move |request| {
-            if request.url.host_str() == Some("plc.directory") {
-                return Ok(ok(squid_doc(&signing)));
-            }
-            counter.fetch_add(1, Ordering::SeqCst);
-            Ok(status(StatusCode::NOT_FOUND, Bytes::new()))
-        });
-        let atproto = Atproto::new(absent, clock(), knot_did(KNOT), plc());
-        let gone = wanted_def("gone");
-        let first = atproto.remote_def(&gone).await;
-        assert!(matches!(&first, RemoteDef::Unread(_)));
-        let second = atproto.remote_def(&gone).await;
-        assert!(matches!(&second, RemoteDef::Unread(_)));
-        assert_eq!(
-            reads.load(Ordering::SeqCst),
-            1,
-            "an absent def caches unread for the negative TTL"
-        );
-
-        let bloat = serde_json::json!({
-            "uri": "at://did:plc:squid/sh.tangled.label.definition/bloat",
-            "cid": "bafyreihdwdhef9h1o6xtmxpgpkwp0shftvtjhu2suxcbhelperphpriljku",
-            "value": {
-                "$type": "sh.tangled.label.definition",
-                "name": "bloat",
-                "scope": ["sh.tangled.repo.issue"],
-                "multiple": false,
-                "createdAt": "2026-09-01T00:00:00Z",
-                "valueType": {
-                    "type": "string",
-                    "format": "any",
-                    "enum": (0..8192)
-                        .map(|index| format!("wontfix-{index}"))
-                        .collect::<Vec<_>>()
-                }
-            }
-        });
-        let signing = signer(13);
-        let reads = Arc::new(AtomicUsize::new(0));
-        let counter = reads.clone();
-        let serving = FakeHttp::new(move |request| {
-            if request.url.host_str() == Some("plc.directory") {
-                return Ok(ok(squid_doc(&signing)));
-            }
-            counter.fetch_add(1, Ordering::SeqCst);
-            Ok(ok(Bytes::from(serde_json::to_vec(&bloat).unwrap())))
-        });
-        let atproto = Atproto::new(serving, clock(), knot_did(KNOT), plc());
-        let bloat = wanted_def("bloat");
-        let first = atproto.remote_def(&bloat).await;
-        let RemoteDef::Unread(error) = &first else {
-            panic!("An oversized def comes back unread");
-        };
-        assert!(
-            matches!(&**error, AtprotoError::MalformedDef { .. }),
-            "the unread error for an oversized body is MalformedDef"
-        );
-        let second = atproto.remote_def(&bloat).await;
-        assert!(matches!(&second, RemoteDef::Unread(_)));
-        assert_eq!(
-            reads.load(Ordering::SeqCst),
-            1,
-            "the unread error caches for the negative TTL"
         );
     }
 

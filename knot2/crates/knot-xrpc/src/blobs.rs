@@ -348,10 +348,16 @@ fn blob_cids_of(record: &Ipld) -> Vec<BlobCid> {
             _ => [].iter(),
         })
         .filter_map(|item| match item {
-            Ipld::Map(blob) => match blob.get("ref") {
-                Some(Ipld::Link(cid)) => BlobCid::new(*cid),
-                _ => None,
-            },
+            Ipld::Map(blob) => blob
+                .get("image")
+                .or_else(|| blob.get("video"))
+                .and_then(|inner| match inner {
+                    Ipld::Map(fields) => match fields.get("ref") {
+                        Some(Ipld::Link(cid)) => BlobCid::new(*cid),
+                        _ => None,
+                    },
+                    _ => None,
+                }),
             _ => None,
         })
         .collect()

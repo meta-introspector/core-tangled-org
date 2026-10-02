@@ -575,7 +575,7 @@ pub(crate) struct Request {
 
 fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
     match op {
-        ReadOp::Version => get("/xrpc/sh.tangled.knot.version"),
+        ReadOp::Version => get("/xrpc/org.tangled.knot.describeKnot"),
         ReadOp::Owner => get("/xrpc/sh.tangled.owner"),
         ReadOp::ListMembers => {
             get("/xrpc/sh.tangled.knot.listMembers?subject=did:web:knot.nel.pet")

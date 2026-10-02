@@ -27,14 +27,6 @@ pub(crate) fn repo_did(value: &str) -> RepoDid {
     RepoDid::new(value).unwrap()
 }
 
-pub(crate) fn wanted_def(rkey: &str) -> knot_record::label::DefRef {
-    knot_record::label::DefRef::parse(
-        &knot_types::AtUri::new_owned(format!("at://{SQUID}/sh.tangled.label.definition/{rkey}"))
-            .unwrap(),
-    )
-    .unwrap()
-}
-
 pub(crate) fn owner_did(value: &str) -> OwnerDid {
     OwnerDid::new(value).unwrap()
 }

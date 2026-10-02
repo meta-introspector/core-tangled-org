@@ -15,7 +15,7 @@
             "maxGraphemes": 256
           },
           "snippet": {
-            "type": "union"
+            "type": "union",
             "refs": ["#textFile"]
           },
           "createdAt": {
@@ -35,7 +35,7 @@
           "maxGraphemes": 140
         },
         "content": {
-          "type": "blob"
+          "type": "blob",
           "accept": ["text/plain"],
           "maxLength": 1000000
         }

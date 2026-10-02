@@ -55,7 +55,7 @@ fn social_boot(bencher: Bencher, issues: u32) {
         vec![
             RefName::new(format!(
                 "{CHECKPOINTS_PREFIX}{}/{}",
-                knot_record::issue::ISSUE_COLLECTION,
+                knot_record::ticket::TICKET_COLLECTION,
                 edited.oid().to_hex()
             ))
             .expect("checkpoint ref name")

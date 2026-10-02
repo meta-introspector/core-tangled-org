@@ -11,7 +11,7 @@ use knot_types::AccountDid;
 
 use crate::XrpcState;
 
-pub(crate) const VERSION_ROUTE: &str = "/xrpc/sh.tangled.knot.version";
+pub(crate) const VERSION_ROUTE: &str = "/xrpc/org.tangled.knot.describeKnot";
 pub(crate) const OWNER_ROUTE: &str = "/xrpc/sh.tangled.owner";
 pub(crate) const HEALTH_ROUTE: &str = "/xrpc/_health";
 
@@ -19,6 +19,7 @@ const WIRE_VERSION: &str = "v1.15.0";
 
 #[derive(Serialize)]
 struct VersionWire {
+    did: String,
     version: &'static str,
     capabilities: Vec<&'static str>,
 }
@@ -51,8 +52,11 @@ struct OwnerWire {
     owner: AccountDid,
 }
 
-pub(crate) async fn version() -> Response {
+pub(crate) async fn version<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+) -> Response {
     Json(VersionWire {
+        did: state.knot_did.as_str().to_string(),
         version: WIRE_VERSION,
         capabilities: Capability::SERVED
             .iter()

@@ -1,17 +1,25 @@
+macro_rules! collection {
+    ($accessor:ident, $name:ident, $valid:literal) => {
+        pub fn $accessor() -> knot_types::RecordCollection {
+            knot_types::RecordCollection::new($name).expect($valid)
+        }
+    };
+}
+
 pub mod attachment;
 pub mod blocks;
 pub mod chain;
 pub mod comment;
 pub mod git_ref;
 pub mod git_refs;
-pub mod issue;
 pub mod label;
 pub mod mst;
 pub mod proof;
 pub mod pull;
 pub mod reaction;
+pub mod ticket;
 
-use crate::issue::{IssueTitle, MAX_MENTIONS, MAX_REFERENCES, MarkdownBody, ProseError};
+use crate::ticket::{MAX_MENTIONS, MAX_REFERENCES, MarkdownBody, ProseError, TicketTitle};
 use bytes::Bytes;
 use cid::Cid;
 use knot_types::{AccountDid, AtUri, RecordBody, RecordBodyError, UnixSeconds};
@@ -44,7 +52,7 @@ impl CreatedAt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prose {
-    pub(crate) title: IssueTitle,
+    pub(crate) title: TicketTitle,
     pub(crate) body: Option<MarkdownBody>,
     pub(crate) mentions: Option<Vec<AccountDid>>,
     pub(crate) references: Option<Vec<AtUri<String>>>,
@@ -52,7 +60,7 @@ pub struct Prose {
 
 impl Prose {
     pub fn new(
-        title: IssueTitle,
+        title: TicketTitle,
         body: Option<MarkdownBody>,
         mentions: Option<Vec<AccountDid>>,
         references: Option<Vec<AtUri<String>>>,
@@ -88,6 +96,30 @@ pub(crate) fn frozen(hex: &str) -> Vec<u8> {
         .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use crate::comment::CommentRef;
+    use knot_types::{AccountDid, RecordAddress, RecordCid, RecordRkey, RepoDid};
+
+    pub(crate) fn editor() -> AccountDid {
+        AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap()
+    }
+
+    pub(crate) fn squid() -> RepoDid {
+        RepoDid::new("did:plc:squid").unwrap()
+    }
+
+    pub(crate) fn subject() -> CommentRef {
+        CommentRef::new(
+            RecordAddress::new(
+                crate::ticket::ticket_collection(),
+                RecordRkey::new("3lubrptx57d22").unwrap(),
+            ),
+            RecordCid::new(knot_types::dag_cbor_cid(b"subject")).unwrap(),
+        )
+    }
 }
 
 pub fn cid_of(block: &[u8]) -> Cid {

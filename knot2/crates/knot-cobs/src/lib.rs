@@ -3,29 +3,22 @@ mod collaborators;
 mod comment;
 mod grant;
 mod import;
-mod issue;
 mod label;
 mod members;
 mod pull;
 mod reaction;
 mod registry;
 mod social;
+mod ticket;
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
-pub use label::{
-    DefRef, LabelDef, LabelDefChange, LabelDefCob, LabelOp, LabelOpChange, LabelOpCob, LabelVerb,
-    OpOperand, OperandValue,
-};
+pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use comment::{Comment, CommentChange, CommentCob};
 pub use grant::{Accept, Effect, Entry, Grant, GrantChange, Invite, Removal, Roll};
 pub use import::{ImportError, verify_cob_ref};
-pub use issue::{
-    Issue, IssueChange, IssueCob, IssueStateChange, IssueStateCob, Transition, social_collections,
-    social_state,
-};
 pub use members::{Members, MembersChange, MembersCob};
-pub use pull::{Pull, PullChange, PullCob, PullStatusChange, PullStatusCob, StatusTransition};
+pub use pull::{Patch, PatchChange, PatchCob};
 pub use reaction::{Reaction, ReactionChange, ReactionCob, ReactionKind};
 pub use registry::{
     Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
@@ -36,6 +29,7 @@ pub use social::{
     AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, Social, SocialBody,
     SocialChange, SocialCob, SocialObject, SocialState, decode_social,
 };
+pub use ticket::{Ticket, TicketChange, TicketCob, social_collections, social_state};
 
 #[doc(hidden)]
 pub mod fuzz {
@@ -52,9 +46,7 @@ pub mod fuzz {
         let _ = crate::CommentChange::decode(data);
         let _ = crate::ReactionChange::decode(data);
         let _ = crate::LabelDefChange::decode(data);
-        let _ = crate::PullChange::decode(data);
-        let _ = crate::PullStatusChange::decode(data);
-        let _ = crate::LabelOpChange::decode(data);
+        let _ = crate::PatchChange::decode(data);
     }
 
     pub fn ref_parse(data: &[u8]) {

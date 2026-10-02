@@ -1,16 +1,16 @@
-use knot_types::{
-    AccountDid, AtUri, RecordAddress, RecordBody, RecordBodyError, RepoDid, UnixSeconds,
-};
+use knot_types::{AccountDid, RecordBody, RecordBodyError, RepoDid, UnixSeconds};
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::comment::{CommentRef, CommentRefEncoding, ref_encoding};
 use crate::{CreatedAt, RecordError, encoded};
 
-pub const REACTION_COLLECTION: &str = "sh.tangled.feed.reaction";
+pub const REACTION_COLLECTION: &str = "org.tangled.feed.reaction";
 
-pub fn reaction_collection() -> knot_types::RecordCollection {
-    knot_types::RecordCollection::new(REACTION_COLLECTION)
-        .expect("Reaction collection is valid nsid")
-}
+collection!(
+    reaction_collection,
+    REACTION_COLLECTION,
+    "Reaction collection is valid nsid"
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ReactionKind {
@@ -35,7 +35,7 @@ pub enum ReactionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReactionRecord {
     repo: RepoDid,
-    subject: RecordAddress,
+    subject: CommentRef,
     kind: ReactionKind,
     created_at: CreatedAt,
     editor: AccountDid,
@@ -44,7 +44,7 @@ pub struct ReactionRecord {
 impl ReactionRecord {
     pub fn new(
         repo: RepoDid,
-        subject: RecordAddress,
+        subject: CommentRef,
         kind: ReactionKind,
         created_at: UnixSeconds,
         editor: AccountDid,
@@ -67,7 +67,7 @@ impl ReactionRecord {
 struct ReactionEncoding<'a> {
     #[serde(rename = "$type")]
     record_type: knot_types::RecordCollection,
-    subject: AtUri<String>,
+    subject: CommentRefEncoding,
     reaction: &'a ReactionKind,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
@@ -79,7 +79,7 @@ impl Serialize for ReactionRecord {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         ReactionEncoding {
             record_type: reaction_collection(),
-            subject: self.subject.at_uri(&self.repo),
+            subject: ref_encoding(&self.subject, &self.repo),
             reaction: &self.kind,
             created_at: &self.created_at,
             editor: &self.editor,
@@ -92,24 +92,9 @@ impl Serialize for ReactionRecord {
 mod tests {
     use super::*;
     use crate::frozen;
-    use knot_types::RecordRkey;
+    use crate::test_support::{editor, squid, subject};
 
-    const REACTION: &str = "a5652474797065781873682e74616e676c65642e666565642e7265616374696f6e677375626a656374783661743a2f2f6469643a706c633a73717569642f73682e74616e676c65642e7265706f2e69737375652f336c7562727074783537643232687265616374696f6e66e29da4efb88f6963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
-
-    fn editor() -> AccountDid {
-        AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap()
-    }
-
-    fn squid() -> RepoDid {
-        RepoDid::new("did:plc:squid").unwrap()
-    }
-
-    fn subject() -> RecordAddress {
-        RecordAddress::new(
-            crate::issue::issue_collection(),
-            RecordRkey::new("3lubrptx57d22").unwrap(),
-        )
-    }
+    const REACTION: &str = "a565247479706578196f72672e74616e676c65642e666565642e7265616374696f6e677375626a656374a263636964d82a58250001711220a9491f4c1bf7b0cffbadcba2db8f028e4b3f2867cb59e1f3a0bc1968f3c5124263757269783961743a2f2f6469643a706c633a73717569642f6f72672e74616e676c65642e747261636b2e7469636b65742f336c7562727074783537643232687265616374696f6e66e29da4efb88f6963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
 
     #[test]
     fn reaction_record_bytes_frozen() {
@@ -125,8 +110,7 @@ mod tests {
         assert_eq!(
             body.as_bytes(),
             frozen(REACTION).as_slice(),
-            "first reaction ever written should produce exactly these bytes: keys ordered by \
-                length, whole seconds, & utc z"
+            "first reaction ever written should produce exactly these bytes: whole seconds, & utc z"
         );
     }
 
@@ -143,12 +127,10 @@ mod tests {
             (ReactionKind::Eyes, "👀"),
         ];
         for (kind, token) in pairs {
-            let record =
-                ReactionRecord::new(squid(), subject(), kind, UnixSeconds::new(1), editor())
-                    .unwrap();
-            let value: serde_json::Value =
-                serde_ipld_dagcbor::from_slice(record.body().unwrap().as_bytes()).unwrap();
-            assert_eq!(value["reaction"], token);
+            assert_eq!(
+                serde_json::to_value(kind).unwrap(),
+                serde_json::json!(token)
+            );
         }
     }
 

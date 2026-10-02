@@ -388,7 +388,7 @@ fn skew_fault(skew: bool) -> &'static str {
 
 fn reads(working: &[RepoDid], rng: &Rng) -> Vec<Exec> {
     let mut execs: Vec<Exec> = [
-        ("version", "/xrpc/sh.tangled.knot.version"),
+        ("version", "/xrpc/org.tangled.knot.describeKnot"),
         ("owner", "/xrpc/sh.tangled.owner"),
         ("didJson", "/.well-known/did.json"),
     ]

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::chain::ChainError;
 use knot_git::Repo;
-use knot_types::{MstKey, RecordBody, RecordBodyError, RecordCollection};
+use knot_types::{MstKey, RecordBody, RecordBodyError};
 use serde::Serialize;
 
 pub const GIT_REFS_COLLECTION: &str = "org.tangled.git.refs";
@@ -12,9 +12,11 @@ pub const SELF_RKEY: &str = "self";
 const HEADS_PREFIX: &str = "refs/heads/";
 const DEFAULT_DEFAULT_BRANCH: &str = "main";
 
-pub fn git_refs_collection() -> RecordCollection {
-    RecordCollection::new(GIT_REFS_COLLECTION).expect("Git refs collection is valid nsid")
-}
+collection!(
+    git_refs_collection,
+    GIT_REFS_COLLECTION,
+    "Git refs collection is valid nsid"
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RefsRecord {

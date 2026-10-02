@@ -25,6 +25,10 @@ walkdir = { workspace = true }
 [features]
 default = ["sh_tangled"]
 com_atproto = []
+com_bad_example = []
 org_tangled = []
 sh_tangled = ["com_atproto"]
 streaming = []
+
+[lints.clippy]
+unnecessary_lazy_evaluations = "allow"

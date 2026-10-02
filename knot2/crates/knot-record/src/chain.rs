@@ -1737,32 +1737,32 @@ mod tests {
         );
     }
 
-    fn issue_collection() -> RecordCollection {
-        RecordCollection::new("sh.tangled.repo.issue").unwrap()
+    fn chain_ticket_collection() -> RecordCollection {
+        RecordCollection::new("org.tangled.track.ticket").unwrap()
     }
 
-    fn issue_address(n: u64) -> RecordAddress {
+    fn ticket_address(n: u64) -> RecordAddress {
         RecordAddress::new(
-            knot_types::RecordCollection::new("sh.tangled.repo.issue").unwrap(),
+            knot_types::RecordCollection::new("org.tangled.track.ticket").unwrap(),
             knot_types::RecordRkey::minted(Tid::from_time(1_700_000_000_000_000 + n, 0)),
         )
     }
 
-    fn issue_body(revision: u64) -> RecordBody {
-        RecordBody::new(issue_record(revision)).expect("Issue record is dag-cbor")
+    fn ticket_body(revision: u64) -> RecordBody {
+        RecordBody::new(ticket_record_bytes(revision)).expect("Issue record is dag-cbor")
     }
 
-    fn issue_record(revision: u64) -> Vec<u8> {
+    fn ticket_record_bytes(revision: u64) -> Vec<u8> {
         serde_ipld_dagcbor::to_vec(&BTreeMap::from([
-            ("$type", "sh.tangled.repo.issue".to_owned()),
+            ("$type", "org.tangled.track.ticket".to_owned()),
             ("title", format!("kelp {revision}")),
         ]))
         .unwrap()
     }
 
-    fn issues(count: u64) -> BTreeMap<MstKey, RecordBody> {
+    fn ticket_records(count: u64) -> BTreeMap<MstKey, RecordBody> {
         (0..count)
-            .map(|n| (issue_address(n).mst_key(), issue_body(n)))
+            .map(|n| (ticket_address(n).mst_key(), ticket_body(n)))
             .collect()
     }
 
@@ -1794,13 +1794,13 @@ mod tests {
     #[tokio::test]
     async fn planned_chunk_keeps_leaf_in_git_and_frame_lists_it() {
         let (_dir, repo) = repo();
-        enable(&repo, &issues(1), &key()).await.unwrap();
-        let body = issue_body(7);
+        enable(&repo, &ticket_records(1), &key()).await.unwrap();
+        let body = ticket_body(7);
         let chunks = apply(
             &repo,
             &repo_did(),
             &[(
-                issue_address(7),
+                ticket_address(7),
                 RecordOp::Create {
                     record: body.clone(),
                 },
@@ -1840,7 +1840,7 @@ mod tests {
             "the git block tree must answer the leaf directly"
         );
         assert_eq!(
-            leaves_of(&repo).await.get(&issue_address(7).mst_key()),
+            leaves_of(&repo).await.get(&ticket_address(7).mst_key()),
             Some(&leaf),
             "the MST must point at the leaf whichever store answers it"
         );
@@ -1849,11 +1849,11 @@ mod tests {
     #[tokio::test]
     async fn chunks_split_at_blocks_byte_limit() {
         let (_dir, repo) = repo();
-        enable(&repo, &issues(1), &key()).await.unwrap();
+        enable(&repo, &ticket_records(1), &key()).await.unwrap();
         let heft = |n: u64| {
             RecordBody::new(
                 serde_ipld_dagcbor::to_vec(&BTreeMap::from([
-                    ("$type", "sh.tangled.repo.issue".to_owned()),
+                    ("$type", "org.tangled.track.ticket".to_owned()),
                     ("title", format!("kelp {n}")),
                     ("body", "k".repeat(900_000)),
                 ]))
@@ -1862,7 +1862,12 @@ mod tests {
             .unwrap()
         };
         let ops: Vec<(RecordAddress, RecordOp)> = (0..3)
-            .map(|n| (issue_address(100 + n), RecordOp::Create { record: heft(n) }))
+            .map(|n| {
+                (
+                    ticket_address(100 + n),
+                    RecordOp::Create { record: heft(n) },
+                )
+            })
             .collect();
         let chunks = apply(
             &repo,
@@ -1893,20 +1898,20 @@ mod tests {
     #[tokio::test]
     async fn apply_stamps_the_current_cid_when_the_record_moved() {
         let (_dir, repo) = repo();
-        let base = issues(2);
+        let base = ticket_records(2);
         enable(&repo, &base, &key()).await.unwrap();
         let chain_tip = tip(&repo).unwrap().unwrap().git;
-        let live = cid_at(&base, &issue_address(0));
-        let stale =
-            RecordCid::new(crate::cid_of(&issue_record(77))).expect("Fixture record is dag-cbor");
+        let live = cid_at(&base, &ticket_address(0));
+        let stale = RecordCid::new(crate::cid_of(&ticket_record_bytes(77)))
+            .expect("Fixture record is dag-cbor");
 
         let moved = apply(
             &repo,
             &repo_did(),
             &[(
-                issue_address(0),
+                ticket_address(0),
                 RecordOp::Update {
-                    record: issue_body(1),
+                    record: ticket_body(1),
                     from: stale,
                 },
             )],
@@ -1930,7 +1935,7 @@ mod tests {
         assert_eq!(claimed, &stale);
         assert_eq!(
             uri,
-            &issue_address(0).at_uri(&repo_did()),
+            &ticket_address(0).at_uri(&repo_did()),
             "and should include the at-uri to rebase onto"
         );
 
@@ -1938,9 +1943,9 @@ mod tests {
             &repo,
             &repo_did(),
             &[(
-                issue_address(0),
+                ticket_address(0),
                 RecordOp::Create {
-                    record: issue_body(3),
+                    record: ticket_body(3),
                 },
             )],
             &key(),
@@ -1956,7 +1961,7 @@ mod tests {
         let absent = apply(
             &repo,
             &repo_did(),
-            &[(issue_address(5), RecordOp::Delete { from: live })],
+            &[(ticket_address(5), RecordOp::Delete { from: live })],
             &key(),
             &mut Ticker::new(),
             UnixSeconds::new(2),
@@ -1972,13 +1977,13 @@ mod tests {
             &repo_did(),
             &[
                 (
-                    issue_address(0),
+                    ticket_address(0),
                     RecordOp::Update {
-                        record: issue_body(4),
+                        record: ticket_body(4),
                         from: live,
                     },
                 ),
-                (issue_address(0), RecordOp::Delete { from: live }),
+                (ticket_address(0), RecordOp::Delete { from: live }),
             ],
             &key(),
             &mut Ticker::new(),
@@ -2058,12 +2063,12 @@ mod tests {
             }),
             (Some(body), 2) => Some(RecordOp::Update {
                 from: body.cid(),
-                record: issue_body(1_000 + n),
+                record: ticket_body(1_000 + n),
             }),
             (Some(body), 3) => Some(RecordOp::Delete { from: body.cid() }),
             (Some(_), _) | (None, 0) => None,
             (None, _) => Some(RecordOp::Create {
-                record: issue_body(n),
+                record: ticket_body(n),
             }),
         }
     }
@@ -2074,7 +2079,7 @@ mod tests {
             .enumerate()
             .filter_map(|(index, action)| {
                 let n = index as u64;
-                let key = issue_address(n).mst_key();
+                let key = ticket_address(n).mst_key();
                 let existing = base.get(&key).cloned();
                 match op_of(existing.clone(), *action, n) {
                     Some(op) => op.record().cloned().map(|record| (key, record)),
@@ -2092,7 +2097,7 @@ mod tests {
         order
             .iter()
             .filter_map(|n| {
-                let address = issue_address(*n);
+                let address = ticket_address(*n);
                 let existing = base.get(address.mst_key().as_str()).cloned();
                 op_of(existing, actions[*n as usize], *n).map(|op| (address, op))
             })
@@ -2128,7 +2133,7 @@ mod tests {
         let synced = sync(
             &sync_repo,
             &repo_did(),
-            std::slice::from_ref(&issue_collection()),
+            std::slice::from_ref(&chain_ticket_collection()),
             &in_tree(desired),
             &key(),
             &mut Stamped(WRITTEN_AT),
@@ -2175,7 +2180,7 @@ mod tests {
             order in Strategy::prop_shuffle(proptest::prelude::Just((0..=REACH).collect::<Vec<u64>>()))
         ) {
             let actions: Vec<u8> = drawn.iter().copied().chain([2]).collect();
-            let base = issues(BASE_ISSUES);
+            let base = ticket_records(BASE_ISSUES);
             let ops = ops_in_order(&base, &actions, &order);
             let runtime = runtime();
             let (synced, sync_root, applied, apply_root) = runtime.block_on(
@@ -2202,7 +2207,7 @@ mod tests {
 
     #[tokio::test]
     async fn one_op_apply_covers_neighbors_whole_collection_sync_covers() {
-        let base = issues(BASE_ISSUES);
+        let base = ticket_records(BASE_ISSUES);
         let base = &base;
         futures::stream::iter([
             (11u64, 2u8, "an update"),
@@ -2246,7 +2251,7 @@ mod tests {
             })
             .collect();
         let order: Vec<u64> = (70..150).chain(240..320).chain(0..70).collect();
-        let base = issues(OVER_LIMIT_ISSUES);
+        let base = ticket_records(OVER_LIMIT_ISSUES);
         let ops = ops_in_order(&base, &actions, &order);
         let (synced, sync_root, applied, apply_root) =
             synced_and_applied(&base, wanted(&base, &actions), &ops).await;
@@ -2272,17 +2277,17 @@ mod tests {
     #[tokio::test]
     async fn update_to_unchanged_bytes_skips_commit() {
         let (_dir, repo) = repo();
-        let base = issues(3);
+        let base = ticket_records(3);
         enable(&repo, &base, &key()).await.unwrap();
         let before = tip(&repo).unwrap().unwrap();
         let chunks = apply(
             &repo,
             &repo_did(),
             &[(
-                issue_address(1),
+                ticket_address(1),
                 RecordOp::Update {
-                    record: issue_body(1),
-                    from: cid_at(&base, &issue_address(1)),
+                    record: ticket_body(1),
+                    from: cid_at(&base, &ticket_address(1)),
                 },
             )],
             &key(),
