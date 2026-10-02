@@ -159,9 +159,10 @@
         },
         "state": {
           "type": "string",
-          "knownValues": [
+          "enum": [
             "open",
-            "closed"
+            "closed",
+            "completed"
           ]
         },
         "repo": {
@@ -188,10 +189,10 @@
         },
         "state": {
           "type": "string",
-          "knownValues": [
+          "enum": [
             "open",
             "closed",
-            "merged"
+            "completed"
           ]
         },
         "repo": {

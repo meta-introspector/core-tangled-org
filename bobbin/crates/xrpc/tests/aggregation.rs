@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{
-    Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, IssueStateKind,
-    Offer, PageToken, PullStatusKind, StateIndex,
+    Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, Offer, PageToken,
+    TicketStateKind,
 };
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
@@ -11,7 +11,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_types::edges::Edge;
+use bobbin_types::edges::{Edge, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use chrono::Utc;
@@ -83,16 +83,12 @@ impl Harness {
     async fn new() -> Self {
         let server = MockServer::start().await;
         let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
-        let issue_states = Arc::new(StateIndex::new(RuntimeHasher::default()));
-        let pull_statuses = Arc::new(StateIndex::new(RuntimeHasher::default()));
         let coverage = Arc::new(CoverageWatch::new());
         let invites = Arc::new(InviteIndex::new());
         let state = AppState::new(
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             edges.clone(),
-            issue_states.clone(),
-            pull_statuses.clone(),
             coverage.clone(),
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
@@ -122,43 +118,15 @@ impl Harness {
             source: source.clone(),
             sort_micros: next_sort_micros(),
         });
-        match kind.as_ref() {
-            "sh.tangled.repo.issue" => self
-                .edges
-                .refresh_issue_counts(&self.state.issue_states, source),
-            "sh.tangled.repo.pull" => self
-                .edges
-                .refresh_pull_counts(&self.state.pull_statuses, source),
-            _ => {}
+        if [TICKET_ISSUE_KIND, TICKET_PULL_KIND].contains(&kind.as_ref()) {
+            self.edges
+                .refresh_ticket_counts(source, TicketStateKind::Open);
         }
     }
 
-    fn upsert_issue_state(
-        &self,
-        source: AtUri<DefaultStr>,
-        issue: AtUri<DefaultStr>,
-        sort_micros: u64,
-        kind: IssueStateKind,
-    ) {
-        self.state
-            .issue_states
-            .upsert(source, issue.clone(), sort_micros, kind);
-        self.edges
-            .refresh_issue_counts(&self.state.issue_states, &issue);
-    }
-
-    fn upsert_pull_status(
-        &self,
-        source: AtUri<DefaultStr>,
-        pull: AtUri<DefaultStr>,
-        sort_micros: u64,
-        kind: PullStatusKind,
-    ) {
-        self.state
-            .pull_statuses
-            .upsert(source, pull.clone(), sort_micros, kind);
-        self.edges
-            .refresh_pull_counts(&self.state.pull_statuses, &pull);
+    // tickets carry their own state, this stands in for ingesting an edited one
+    fn set_ticket_state(&self, ticket: &AtUri<DefaultStr>, kind: TicketStateKind) {
+        self.edges.refresh_ticket_counts(ticket, kind);
     }
 
     async fn mount(
@@ -228,26 +196,19 @@ async fn json_response(resp: axum::response::Response) -> (StatusCode, Value) {
     (status, parsed)
 }
 
-fn issue_body(repo_did: &Did<DefaultStr>, title: &str) -> Value {
+fn ticket_body(title: &str, state: &str) -> Value {
     json!({
-        "$type": "sh.tangled.repo.issue",
-        "repo": repo_did.as_ref(),
-        "title": title,
+        "$type": "org.tangled.track.ticket",
+        "title": { "$type": "org.tangled.markup.markdown#inline", "text": title },
+        "state": state,
         "createdAt": "2026-05-01T00:00:00Z"
     })
 }
 
-fn pull_body(repo_did: &Did<DefaultStr>, title: &str) -> Value {
-    json!({
-        "$type": "sh.tangled.repo.pull",
-        "title": title,
-        "createdAt": "2026-05-01T00:00:00Z",
-        "rounds": [],
-        "target": {
-            "repo": repo_did.as_ref(),
-            "branch": "main"
-        }
-    })
+fn pull_body(title: &str, state: &str) -> Value {
+    let mut body = ticket_body(title, state);
+    body["targetBranch"] = json!("main");
+    body
 }
 
 fn star_body(subject_did: &Did<DefaultStr>) -> Value {
@@ -317,24 +278,23 @@ async fn list_issues_hydrates_via_slingshot_when_edges_present() {
         .for_each(|(d, r, title)| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let d_did = did(d);
                 let rk = rkey(r);
                 h.add_edge(
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid(TICKET_ISSUE_KIND),
                     &subject,
                     &at(&format!(
-                        "at://{}/sh.tangled.repo.issue/{}",
+                        "at://{}/org.tangled.track.ticket/{}",
                         d_did.as_ref(),
                         rk.as_ref()
                     )),
                 );
                 h.mount(
                     &d_did,
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, title),
+                    ticket_body(title, "open"),
                 )
                 .await;
             }
@@ -356,7 +316,7 @@ async fn list_issues_hydrates_via_slingshot_when_edges_present() {
     assert_eq!(items.len(), 2);
     let titles: Vec<&str> = items
         .iter()
-        .map(|v| v["value"]["title"].as_str().unwrap())
+        .map(|v| v["value"]["title"]["text"].as_str().unwrap())
         .collect();
     assert!(titles.contains(&"first"));
     assert!(titles.contains(&"second"));
@@ -642,7 +602,6 @@ async fn list_items_stable_across_coverage_promotion() {
 async fn list_paginates_via_cursor() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let repo = did("did:plc:abalone");
     let owners = [
         ("did:plc:nel", "i1"),
         ("did:plc:olaren", "i2"),
@@ -654,24 +613,23 @@ async fn list_paginates_via_cursor() {
         .for_each(|(d, r)| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let d_did = did(d);
                 let rk = rkey(r);
                 h.add_edge(
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid(TICKET_ISSUE_KIND),
                     &subject,
                     &at(&format!(
-                        "at://{}/sh.tangled.repo.issue/{}",
+                        "at://{}/org.tangled.track.ticket/{}",
                         d_did.as_ref(),
                         rk.as_ref()
                     )),
                 );
                 h.mount(
                     &d_did,
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                    ticket_body(&format!("issue-{}", rk.as_ref()), "open"),
                 )
                 .await;
             }
@@ -734,7 +692,6 @@ async fn list_paginates_via_cursor() {
 async fn list_paginates_via_offset() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let repo = did("did:plc:abalone");
     let owners = [
         ("did:plc:nel", "i1"),
         ("did:plc:olaren", "i2"),
@@ -746,24 +703,23 @@ async fn list_paginates_via_offset() {
         .for_each(|(d, r)| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let d_did = did(d);
                 let rk = rkey(r);
                 h.add_edge(
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid(TICKET_ISSUE_KIND),
                     &subject,
                     &at(&format!(
-                        "at://{}/sh.tangled.repo.issue/{}",
+                        "at://{}/org.tangled.track.ticket/{}",
                         d_did.as_ref(),
                         rk.as_ref()
                     )),
                 );
                 h.mount(
                     &d_did,
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                    ticket_body(&format!("issue-{}", rk.as_ref()), "open"),
                 )
                 .await;
             }
@@ -856,46 +812,35 @@ async fn list_paginates_via_offset() {
 async fn list_filtered_paginates_via_offset_with_total() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let repo = did("did:plc:abalone");
     let owners = [
-        ("did:plc:nel", "i1", IssueStateKind::Open),
-        ("did:plc:olaren", "i2", IssueStateKind::Closed),
-        ("did:plc:teq", "i3", IssueStateKind::Open),
-        ("did:plc:lyna", "i4", IssueStateKind::Closed),
-        ("did:plc:bailey", "i5", IssueStateKind::Open),
+        ("did:plc:nel", "i1", TicketStateKind::Open),
+        ("did:plc:olaren", "i2", TicketStateKind::Closed),
+        ("did:plc:teq", "i3", TicketStateKind::Open),
+        ("did:plc:lyna", "i4", TicketStateKind::Closed),
+        ("did:plc:bailey", "i5", TicketStateKind::Open),
     ];
     stream::iter(owners)
         .for_each(|(d, r, state)| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let d_did = did(d);
                 let rk = rkey(r);
                 let uri = at(&format!(
-                    "at://{}/sh.tangled.repo.issue/{}",
+                    "at://{}/org.tangled.track.ticket/{}",
                     d_did.as_ref(),
                     rk.as_ref()
                 ));
-                h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &uri);
+                h.add_edge(&nsid(TICKET_ISSUE_KIND), &subject, &uri);
                 h.mount(
                     &d_did,
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                    ticket_body(&format!("issue-{}", rk.as_ref()), "open"),
                 )
                 .await;
-                if state == IssueStateKind::Closed {
-                    h.upsert_issue_state(
-                        at(&format!(
-                            "at://{}/sh.tangled.repo.issue.state/s-{}",
-                            repo.as_ref(),
-                            rk.as_ref()
-                        )),
-                        uri,
-                        next_sort_micros(),
-                        IssueStateKind::Closed,
-                    );
+                if state == TicketStateKind::Closed {
+                    h.set_ticket_state(&uri, TicketStateKind::Closed);
                 }
             }
         })
@@ -957,118 +902,9 @@ async fn list_filtered_paginates_via_offset_with_total() {
     assert_eq!(
         closed_uris,
         vec![
-            "at://did:plc:lyna/sh.tangled.repo.issue/i4".to_owned(),
-            "at://did:plc:olaren/sh.tangled.repo.issue/i2".to_owned(),
+            "at://did:plc:lyna/org.tangled.track.ticket/i4".to_owned(),
+            "at://did:plc:olaren/org.tangled.track.ticket/i2".to_owned(),
         ],
-    );
-
-    let (_, page) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            subject.as_ref(),
-            &[
-                ("state", "open"),
-                ("author", "did:plc:nel"),
-                ("limit", "5"),
-                ("offset", "0"),
-            ],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(page["total"], json!(1));
-    assert_eq!(
-        page["items"][0]["uri"],
-        json!("at://did:plc:nel/sh.tangled.repo.issue/i1"),
-    );
-}
-
-#[tokio::test]
-async fn list_author_only_paginates_via_any_kind_view() {
-    let h = Harness::new().await;
-    let subject = at("at://did:plc:abalone");
-    let repo = did("did:plc:abalone");
-    let specs = [
-        ("did:plc:nel", "i1", IssueStateKind::Open),
-        ("did:plc:nel", "i2", IssueStateKind::Closed),
-        ("did:plc:wren", "i3", IssueStateKind::Open),
-        ("did:plc:nel", "i4", IssueStateKind::Open),
-    ];
-    stream::iter(specs)
-        .for_each(|(d, r, state)| {
-            let h = &h;
-            let subject = subject.clone();
-            let repo = repo.clone();
-            async move {
-                let d_did = did(d);
-                let rk = rkey(r);
-                let uri = at(&format!(
-                    "at://{}/sh.tangled.repo.issue/{}",
-                    d_did.as_ref(),
-                    rk.as_ref()
-                ));
-                h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &uri);
-                h.mount(
-                    &d_did,
-                    &nsid("sh.tangled.repo.issue"),
-                    &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
-                )
-                .await;
-                if state == IssueStateKind::Closed {
-                    h.upsert_issue_state(
-                        at(&format!(
-                            "at://{}/sh.tangled.repo.issue.state/s-{}",
-                            repo.as_ref(),
-                            rk.as_ref()
-                        )),
-                        uri,
-                        next_sort_micros(),
-                        IssueStateKind::Closed,
-                    );
-                }
-            }
-        })
-        .await;
-
-    let app = router(h.state.clone());
-
-    // author-only: no state param, closed issue still shows, offset is exact
-    let mut uris: Vec<String> = Vec::new();
-    for o in [0u64, 2] {
-        let (_, page) = json_response(
-            app.clone()
-                .oneshot(list_request(
-                    "sh.tangled.repo.listIssues",
-                    subject.as_ref(),
-                    &[
-                        ("author", "did:plc:nel"),
-                        ("limit", "2"),
-                        ("offset", &o.to_string()),
-                    ],
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert_eq!(page["total"], json!(3), "any-kind author view total");
-        uris.extend(
-            page["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|item| item["uri"].as_str().unwrap().to_owned()),
-        );
-    }
-    assert_eq!(
-        uris,
-        vec![
-            "at://did:plc:nel/sh.tangled.repo.issue/i4".to_owned(),
-            "at://did:plc:nel/sh.tangled.repo.issue/i2".to_owned(),
-            "at://did:plc:nel/sh.tangled.repo.issue/i1".to_owned(),
-        ],
-        "nel's issues page newest-first across states",
     );
 }
 
@@ -1094,30 +930,28 @@ async fn list_rejects_cursor_and_offset_together() {
 async fn pagination_unaffected_by_coverage_promotion() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
-    let repo = did("did:plc:abalone");
     let owners = [("did:plc:nel", "i1"), ("did:plc:olaren", "i2")];
     stream::iter(owners)
         .for_each(|(d, r)| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let d_did = did(d);
                 let rk = rkey(r);
                 h.add_edge(
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid(TICKET_ISSUE_KIND),
                     &subject,
                     &at(&format!(
-                        "at://{}/sh.tangled.repo.issue/{}",
+                        "at://{}/org.tangled.track.ticket/{}",
                         d_did.as_ref(),
                         rk.as_ref()
                     )),
                 );
                 h.mount(
                     &d_did,
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                    ticket_body(&format!("issue-{}", rk.as_ref()), "open"),
                 )
                 .await;
             }
@@ -1295,29 +1129,29 @@ async fn get_star_returns_uri_when_present_and_404_otherwise() {
 async fn upstream_failure_during_hydration_drops_only_that_item() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.repo.issue");
-    let repo = did("did:plc:squid");
+    let kind = nsid("org.tangled.track.ticket");
+    let edge_kind = nsid(TICKET_ISSUE_KIND);
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/ok"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/ok"),
     );
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.repo.issue/flaky"),
+        &at("at://did:plc:teq/org.tangled.track.ticket/flaky"),
     );
     h.mount(
         &did("did:plc:nel"),
         &kind,
         &rkey("ok"),
-        issue_body(&repo, "kelp survey"),
+        ticket_body("kelp survey", "open"),
     )
     .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "flaky"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&h.server)
@@ -1339,7 +1173,7 @@ async fn upstream_failure_during_hydration_drops_only_that_item() {
     assert_eq!(items.len(), 1, "flaky item dropped, healthy sibling kept");
     assert_eq!(
         items[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/ok",
+        "at://did:plc:nel/org.tangled.track.ticket/ok",
     );
 }
 
@@ -1347,29 +1181,29 @@ async fn upstream_failure_during_hydration_drops_only_that_item() {
 async fn transient_failure_keeps_edge_so_count_stays_whole() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.repo.issue");
-    let repo = did("did:plc:squid");
+    let kind = nsid("org.tangled.track.ticket");
+    let edge_kind = nsid(TICKET_ISSUE_KIND);
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/ok"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/ok"),
     );
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.repo.issue/flaky"),
+        &at("at://did:plc:teq/org.tangled.track.ticket/flaky"),
     );
     h.mount(
         &did("did:plc:nel"),
         &kind,
         &rkey("ok"),
-        issue_body(&repo, "kelp survey"),
+        ticket_body("kelp survey", "open"),
     )
     .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "flaky"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&h.server)
@@ -1412,29 +1246,29 @@ async fn transient_failure_keeps_edge_so_count_stays_whole() {
 async fn gone_item_is_evicted_so_count_converges_to_list() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.repo.issue");
-    let repo = did("did:plc:squid");
+    let kind = nsid("org.tangled.track.ticket");
+    let edge_kind = nsid(TICKET_ISSUE_KIND);
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/ok"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/ok"),
     );
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.repo.issue/gone"),
+        &at("at://did:plc:teq/org.tangled.track.ticket/gone"),
     );
     h.mount(
         &did("did:plc:nel"),
         &kind,
         &rkey("ok"),
-        issue_body(&repo, "kelp survey"),
+        ticket_body("kelp survey", "open"),
     )
     .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "gone"))
         .respond_with(ResponseTemplate::new(404))
         .mount(&h.server)
@@ -1698,29 +1532,29 @@ async fn count_feed_comments_subjects_on_issue_uri() {
 async fn list_item_404_dropped_not_404_for_subject() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.repo.issue");
-    let repo = did("did:plc:squid");
+    let kind = nsid("org.tangled.track.ticket");
+    let edge_kind = nsid(TICKET_ISSUE_KIND);
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/live"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/live"),
     );
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:teq/sh.tangled.repo.issue/missing"),
+        &at("at://did:plc:teq/org.tangled.track.ticket/missing"),
     );
     h.mount(
         &did("did:plc:nel"),
         &kind,
         &rkey("live"),
-        issue_body(&repo, "kelp survives"),
+        ticket_body("kelp survives", "open"),
     )
     .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "missing"))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({
             "error": "RecordNotFound",
@@ -1749,7 +1583,7 @@ async fn list_item_404_dropped_not_404_for_subject() {
     assert_eq!(items.len(), 1, "stale 404 item dropped, live sibling kept");
     assert_eq!(
         items[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/live",
+        "at://did:plc:nel/org.tangled.track.ticket/live",
     );
 }
 
@@ -1816,15 +1650,15 @@ async fn list_item_with_wrong_type_tag_dropped() {
 async fn list_item_with_mismatched_collection_dropped() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
-    let kind = nsid("sh.tangled.repo.issue");
-    let repo = did("did:plc:squid");
+    let kind = nsid("org.tangled.track.ticket");
+    let edge_kind = nsid(TICKET_ISSUE_KIND);
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/live"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/live"),
     );
     h.add_edge(
-        &kind,
+        &edge_kind,
         &subject,
         &at("at://did:plc:teq/org.tangled.feed.star/whelk"),
     );
@@ -1832,7 +1666,7 @@ async fn list_item_with_mismatched_collection_dropped() {
         &did("did:plc:nel"),
         &kind,
         &rkey("live"),
-        issue_body(&repo, "kelp survives"),
+        ticket_body("kelp survives", "open"),
     )
     .await;
 
@@ -1860,7 +1694,7 @@ async fn list_item_with_mismatched_collection_dropped() {
     );
     assert_eq!(
         items[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/live",
+        "at://did:plc:nel/org.tangled.track.ticket/live",
     );
 }
 
@@ -2106,25 +1940,19 @@ async fn list_pulls_hydrates_via_slingshot_when_edges_present() {
     let source_did = did("did:plc:nel");
     let rk = rkey("p1");
     h.add_edge(
-        &nsid("sh.tangled.repo.pull"),
+        &nsid(TICKET_PULL_KIND),
         &subject,
         &at(&format!(
-            "at://{}/sh.tangled.repo.pull/{}",
+            "at://{}/org.tangled.track.ticket/{}",
             source_did.as_ref(),
             rk.as_ref()
         )),
     );
     h.mount(
         &source_did,
-        &nsid("sh.tangled.repo.pull"),
+        &nsid("org.tangled.track.ticket"),
         &rk,
-        json!({
-            "$type": "sh.tangled.repo.pull",
-            "title": "ship it",
-            "createdAt": "2026-05-01T00:00:00Z",
-            "rounds": [],
-            "target": {"repo": target_did.as_ref(), "branch": "main"},
-        }),
+        pull_body("ship it", "open"),
     )
     .await;
     let app = router(h.state.clone());
@@ -2141,11 +1969,8 @@ async fn list_pulls_hydrates_via_slingshot_when_edges_present() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["title"], json!("ship it"));
-    assert_eq!(
-        items[0]["value"]["target"]["repo"],
-        json!(target_did.as_ref())
-    );
+    assert_eq!(items[0]["value"]["title"]["text"], json!("ship it"));
+    assert_eq!(items[0]["value"]["targetBranch"], json!("main"));
 }
 
 #[tokio::test]
@@ -2153,19 +1978,19 @@ async fn count_pulls_returns_distinct_authors() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
     h.add_edge(
-        &nsid("sh.tangled.repo.pull"),
+        &nsid(TICKET_PULL_KIND),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.pull/p1"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/p1"),
     );
     h.add_edge(
-        &nsid("sh.tangled.repo.pull"),
+        &nsid(TICKET_PULL_KIND),
         &subject,
-        &at("at://did:plc:olaren/sh.tangled.repo.pull/p2"),
+        &at("at://did:plc:olaren/org.tangled.track.ticket/p2"),
     );
     h.add_edge(
-        &nsid("sh.tangled.repo.pull"),
+        &nsid(TICKET_PULL_KIND),
         &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.pull/p3"),
+        &at("at://did:plc:nel/org.tangled.track.ticket/p3"),
     );
     let app = router(h.state.clone());
     let (_, body) = json_response(
@@ -2234,13 +2059,10 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     let mut h = Harness::new().await;
     let actor = did("did:plc:lyna");
     let created_repo_did = did("did:plc:freshrepo");
-    let target_repo_did = did("did:plc:limpet");
     let created_repo_uri = at(&format!(
         "at://{}/org.tangled.repo.manifest/self",
         created_repo_did.as_ref(),
     ));
-    let issue_uri = at(&format!("at://{}/sh.tangled.repo.issue/i1", actor.as_ref(),));
-    let pull_uri = at(&format!("at://{}/sh.tangled.repo.pull/p1", actor.as_ref(),));
     let event_micros = Utc::now().timestamp_micros() as u64;
     Mock::given(method("GET"))
         .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
@@ -2264,68 +2086,23 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         .unwrap(),
     )));
 
-    for (kind, source) in [
-        ("org.tangled.repo.manifest", &created_repo_uri),
-        ("sh.tangled.repo.issue.by", &issue_uri),
-        ("sh.tangled.repo.pull.by", &pull_uri),
-    ] {
-        h.edges.add(Edge {
-            kind: nsid(kind),
-            subject: SubjectRef::Did(actor.clone()),
-            source: source.clone(),
-            sort_micros: event_micros,
-        });
-    }
-
-    for (repo_did, slug, created_at) in [
-        (&created_repo_did, "fresh", Utc::now().to_rfc3339()),
-        (&target_repo_did, "core", "2025-01-01T00:00:00Z".to_owned()),
-    ] {
-        h.mount(
-            repo_did,
-            &nsid("org.tangled.repo.manifest"),
-            &rkey("self"),
-            json!({
-                "$type": "org.tangled.repo.manifest",
-                "declaration": { "owner": actor.as_ref(), "slug": slug },
-                "createdAt": created_at,
-            }),
-        )
-        .await;
-    }
+    h.edges.add(Edge {
+        kind: nsid("org.tangled.repo.manifest"),
+        subject: SubjectRef::Did(actor.clone()),
+        source: created_repo_uri.clone(),
+        sort_micros: event_micros,
+    });
     h.mount(
-        &actor,
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i1"),
-        issue_body(&target_repo_did, "fix the thing"),
+        &created_repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": actor.as_ref(), "slug": "fresh" },
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
     )
     .await;
-    h.mount(
-        &actor,
-        &nsid("sh.tangled.repo.pull"),
-        &rkey("p1"),
-        pull_body(&target_repo_did, "ship the thing"),
-    )
-    .await;
-    h.upsert_issue_state(
-        at(&format!(
-            "at://{}/sh.tangled.repo.issue.state/s1",
-            actor.as_ref(),
-        )),
-        issue_uri,
-        event_micros + 1,
-        IssueStateKind::Closed,
-    );
-    h.upsert_pull_status(
-        at(&format!(
-            "at://{}/sh.tangled.repo.pull.status/s1",
-            actor.as_ref(),
-        )),
-        pull_uri,
-        event_micros + 1,
-        PullStatusKind::Merged,
-    );
-
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(
@@ -2349,10 +2126,8 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(months[0]["commits"], 3);
     assert_eq!(months[0]["repos"][0]["kind"], "created");
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
-    assert_eq!(months[0]["issues"][0]["state"], "closed");
-    assert_eq!(months[0]["issues"][0]["repo"]["name"], "core");
-    assert_eq!(months[0]["pulls"][0]["state"], "merged");
-    assert_eq!(months[0]["pulls"][0]["repo"]["name"], "core");
+    assert_eq!(months[0]["issues"], json!([]), "tickets are repo-owned");
+    assert_eq!(months[0]["pulls"], json!([]), "tickets are repo-owned");
 }
 
 #[tokio::test]
@@ -2376,17 +2151,17 @@ async fn profile_activity_validates_the_month_window() {
 }
 
 #[tokio::test]
-async fn list_issues_includes_state_comment_count_and_state_updated_at() {
+async fn list_issues_reads_state_from_the_ticket_and_counts_comments() {
     let h = Harness::new().await;
     let repo = did("did:plc:limpet");
     let subject = at(&format!("at://{}", repo.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
+    let issue_uri = at("at://did:plc:nel/org.tangled.track.ticket/i1");
+    h.add_edge(&nsid(TICKET_ISSUE_KIND), &subject, &issue_uri);
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
+        &nsid("org.tangled.track.ticket"),
         &rkey("i1"),
-        issue_body(&repo, "hi"),
+        ticket_body("hi", "closed"),
     )
     .await;
     h.add_edge(
@@ -2400,18 +2175,7 @@ async fn list_issues_includes_state_comment_count_and_state_updated_at() {
         &at("at://did:plc:teq/sh.tangled.feed.comment/c2"),
     );
 
-    h.upsert_issue_state(
-        at("at://did:plc:nel/sh.tangled.repo.issue.state/s1"),
-        issue_uri.clone(),
-        1_777_593_600_000_000,
-        IssueStateKind::Open,
-    );
-    h.upsert_issue_state(
-        at("at://did:plc:nel/sh.tangled.repo.issue.state/s2"),
-        issue_uri.clone(),
-        1_777_593_700_000_000,
-        IssueStateKind::Closed,
-    );
+    h.set_ticket_state(&issue_uri, TicketStateKind::Closed);
 
     let app = router(h.state.clone());
     let resp = app
@@ -2427,127 +2191,10 @@ async fn list_issues_includes_state_comment_count_and_state_updated_at() {
     let item = &body["items"][0];
     assert_eq!(item["state"], json!("closed"));
     assert_eq!(item["commentCount"], json!(2));
-    let updated = item["stateUpdatedAt"]
-        .as_str()
-        .expect("stateUpdatedAt must serialize as RFC3339 string");
-    assert!(
-        updated.starts_with("2026-"),
-        "expected 2026 timestamp, got {updated}"
-    );
-}
-
-#[tokio::test]
-async fn list_issues_defaults_to_open_when_no_state_record() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i1"),
-        issue_body(&repo, "no state yet"),
-    )
-    .await;
-
-    let app = router(h.state.clone());
-    let (_status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            subject.as_ref(),
-            &[],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    let item = &body["items"][0];
-    assert_eq!(
-        item["state"],
-        json!("open"),
-        "absent state record defaults to open"
-    );
     assert!(
         item.get("stateUpdatedAt").is_none(),
-        "stateUpdatedAt must be absent without a state record",
+        "tickets carry no state timestamp"
     );
-    assert_eq!(item["commentCount"], json!(0));
-}
-
-#[tokio::test]
-async fn list_issues_author_filter_restricts_to_matching_did() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    let owners = [
-        ("did:plc:nel", "n1"),
-        ("did:plc:nel", "n2"),
-        ("did:plc:olaren", "o1"),
-        ("did:plc:olaren", "o2"),
-    ];
-    stream::iter(owners)
-        .for_each(|(d, r)| {
-            let h = &h;
-            let subject = subject.clone();
-            let repo = repo.clone();
-            async move {
-                let d_did = did(d);
-                let rk = rkey(r);
-                h.add_edge(
-                    &nsid("sh.tangled.repo.issue"),
-                    &subject,
-                    &at(&format!(
-                        "at://{}/sh.tangled.repo.issue/{}",
-                        d_did.as_ref(),
-                        rk.as_ref()
-                    )),
-                );
-                h.mount(
-                    &d_did,
-                    &nsid("sh.tangled.repo.issue"),
-                    &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
-                )
-                .await;
-            }
-        })
-        .await;
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            subject.as_ref(),
-            &[("author", "did:plc:nel")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(items.len(), 2, "two issues authored by nel");
-    let all_nel = items
-        .iter()
-        .all(|i| i["uri"].as_str().unwrap().starts_with("at://did:plc:nel/"));
-    assert!(all_nel, "every returned uri must be authored by nel");
-}
-
-#[tokio::test]
-async fn list_issues_invalid_author_returns_400() {
-    let h = Harness::new().await;
-    let subject = "at://did:plc:limpet".to_owned();
-    let app = router(h.state.clone());
-    let resp = app
-        .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            &subject,
-            &[("author", "not-a-did")],
-        ))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -2555,13 +2202,13 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
     let h = Harness::new().await;
     let repo = did("did:plc:limpet");
     let subject = at(&format!("at://{}", repo.as_ref()));
-    let pull_uri = at("at://did:plc:nel/sh.tangled.repo.pull/p1");
-    h.add_edge(&nsid("sh.tangled.repo.pull"), &subject, &pull_uri);
+    let pull_uri = at("at://did:plc:nel/org.tangled.track.ticket/p1");
+    h.add_edge(&nsid(TICKET_PULL_KIND), &subject, &pull_uri);
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.pull"),
+        &nsid("org.tangled.track.ticket"),
         &rkey("p1"),
-        pull_body(&repo, "fix bug"),
+        pull_body("fix bug", "completed"),
     )
     .await;
     h.add_edge(
@@ -2569,18 +2216,7 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
         &pull_uri,
         &at("at://did:plc:teq/sh.tangled.feed.comment/c1"),
     );
-    h.upsert_pull_status(
-        at("at://did:plc:nel/sh.tangled.repo.pull.status/s1"),
-        pull_uri.clone(),
-        1_777_593_600_000_000,
-        PullStatusKind::Open,
-    );
-    h.upsert_pull_status(
-        at("at://did:plc:nel/sh.tangled.repo.pull.status/s2"),
-        pull_uri.clone(),
-        1_777_593_800_000_000,
-        PullStatusKind::Merged,
-    );
+    h.set_ticket_state(&pull_uri, TicketStateKind::Completed);
 
     let app = router(h.state.clone());
     let (status, body) = json_response(
@@ -2595,7 +2231,7 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let item = &body["items"][0];
-    assert_eq!(item["state"], json!("merged"));
+    assert_eq!(item["state"], json!("completed"));
     assert_eq!(item["commentCount"], json!(1));
 }
 
@@ -2604,13 +2240,13 @@ async fn list_issues_state_filter_open_includes_records_without_state() {
     let h = Harness::new().await;
     let repo = did("did:plc:limpet");
     let subject = at(&format!("at://{}", repo.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
+    let issue_uri = at("at://did:plc:nel/org.tangled.track.ticket/i1");
+    h.add_edge(&nsid(TICKET_ISSUE_KIND), &subject, &issue_uri);
     h.mount(
         &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
+        &nsid("org.tangled.track.ticket"),
         &rkey("i1"),
-        issue_body(&repo, "fresh"),
+        ticket_body("fresh", "open"),
     )
     .await;
 
@@ -2641,17 +2277,18 @@ async fn count_issues_splits_open_from_total() {
     let subject = at(&format!("at://{}", repo.as_ref()));
     for rk in ["i1", "i2", "i3"] {
         h.add_edge(
-            &nsid("sh.tangled.repo.issue"),
+            &nsid(TICKET_ISSUE_KIND),
             &subject,
-            &at(&format!("at://did:plc:nel/sh.tangled.repo.issue/{rk}")),
+            &at(&format!("at://did:plc:nel/org.tangled.track.ticket/{rk}")),
         );
     }
-    // the repo owner closing it counts. with no record at all it is open
-    h.upsert_issue_state(
-        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-        at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
-        1_777_593_600_000_000,
-        IssueStateKind::Closed,
+    h.set_ticket_state(
+        &at("at://did:plc:nel/org.tangled.track.ticket/i1"),
+        TicketStateKind::Closed,
+    );
+    h.set_ticket_state(
+        &at("at://did:plc:nel/org.tangled.track.ticket/i2"),
+        TicketStateKind::Completed,
     );
 
     let app = router(h.state.clone());
@@ -2675,118 +2312,9 @@ async fn count_issues_splits_open_from_total() {
     };
 
     assert_eq!(counts(&[]).await, 3, "no filter is every issue");
-    assert_eq!(counts(&[("state", "open")]).await, 2);
+    assert_eq!(counts(&[("state", "open")]).await, 1);
     assert_eq!(counts(&[("state", "closed")]).await, 1);
-}
-
-#[tokio::test]
-async fn count_issues_open_ignores_third_party_state_source() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
-    h.upsert_issue_state(
-        at("at://did:plc:nautilus/sh.tangled.repo.issue.state/spoof"),
-        issue_uri,
-        1_777_593_800_000_000,
-        IssueStateKind::Closed,
-    );
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.countIssues",
-            subject.as_ref(),
-            &[("state", "open")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        body["count"],
-        json!(1),
-        "a stranger closing an issue must not take it out of the open count",
-    );
-}
-
-#[tokio::test]
-async fn filtered_count_follows_state_changes_and_repo_rekeying() {
-    let h = Harness::new().await;
-    let old_repo = did("did:plc:limpet");
-    let new_repo = did("did:plc:scallop");
-    let old_subject = at(&format!("at://{}", old_repo.as_ref()));
-    let new_subject = at(&format!("at://{}", new_repo.as_ref()));
-    let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    let kind = nsid("sh.tangled.repo.issue");
-    h.edges.upsert_source(
-        &issue,
-        vec![Edge {
-            kind: kind.clone(),
-            subject: SubjectRef::Did(old_repo),
-            source: issue.clone(),
-            sort_micros: next_sort_micros(),
-        }],
-    );
-    h.edges.refresh_issue_counts(&h.state.issue_states, &issue);
-
-    let app = router(h.state.clone());
-    let count_open = |subject: AtUri<DefaultStr>| {
-        let app = app.clone();
-        async move {
-            let (status, body) = json_response(
-                app.oneshot(list_request(
-                    "sh.tangled.repo.countIssues",
-                    subject.as_ref(),
-                    &[("state", "open")],
-                ))
-                .await
-                .unwrap(),
-            )
-            .await;
-            assert_eq!(status, StatusCode::OK);
-            body["count"].as_u64().expect("count")
-        }
-    };
-
-    assert_eq!(count_open(old_subject.clone()).await, 1);
-    assert_eq!(count_open(old_subject.clone()).await, 1, "repeated read");
-    assert_eq!(
-        count_open(new_subject.clone()).await,
-        0,
-        "the issue does not belong to the destination yet",
-    );
-
-    h.upsert_issue_state(
-        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-        issue.clone(),
-        1_777_593_600_000_000,
-        IssueStateKind::Closed,
-    );
-    assert_eq!(
-        count_open(old_subject.clone()).await,
-        0,
-        "state changes are visible without cached classification",
-    );
-
-    h.edges.upsert_source(
-        &issue,
-        vec![Edge {
-            kind,
-            subject: SubjectRef::Did(new_repo),
-            source: issue.clone(),
-            sort_micros: next_sort_micros(),
-        }],
-    );
-    h.edges.refresh_issue_counts(&h.state.issue_states, &issue);
-    assert_eq!(count_open(old_subject).await, 0);
-    assert_eq!(
-        count_open(new_subject).await,
-        1,
-        "re-keying reprojects acceptance against the new repo owner",
-    );
+    assert_eq!(counts(&[("state", "completed")]).await, 1);
 }
 
 #[tokio::test]
@@ -2796,22 +2324,18 @@ async fn count_pulls_splits_by_status() {
     let subject = at(&format!("at://{}", repo.as_ref()));
     for rk in ["p1", "p2", "p3"] {
         h.add_edge(
-            &nsid("sh.tangled.repo.pull"),
+            &nsid(TICKET_PULL_KIND),
             &subject,
-            &at(&format!("at://did:plc:nel/sh.tangled.repo.pull/{rk}")),
+            &at(&format!("at://did:plc:nel/org.tangled.track.ticket/{rk}")),
         );
     }
-    h.upsert_pull_status(
-        at("at://did:plc:limpet/sh.tangled.repo.pull.status/s1"),
-        at("at://did:plc:nel/sh.tangled.repo.pull/p1"),
-        1_777_593_600_000_000,
-        PullStatusKind::Merged,
+    h.set_ticket_state(
+        &at("at://did:plc:nel/org.tangled.track.ticket/p1"),
+        TicketStateKind::Completed,
     );
-    h.upsert_pull_status(
-        at("at://did:plc:limpet/sh.tangled.repo.pull.status/s2"),
-        at("at://did:plc:nel/sh.tangled.repo.pull/p2"),
-        1_777_593_600_000_000,
-        PullStatusKind::Closed,
+    h.set_ticket_state(
+        &at("at://did:plc:nel/org.tangled.track.ticket/p2"),
+        TicketStateKind::Closed,
     );
 
     let app = router(h.state.clone());
@@ -2836,197 +2360,7 @@ async fn count_pulls_splits_by_status() {
     assert_eq!(counts(&[]).await, 3);
     assert_eq!(counts(&[("status", "open")]).await, 1);
     assert_eq!(counts(&[("status", "closed")]).await, 1);
-    assert_eq!(counts(&[("status", "merged")]).await, 1);
-}
-
-#[tokio::test]
-async fn count_issues_distinct_authors_follows_the_filter() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    h.add_edge(
-        &nsid("sh.tangled.repo.issue"),
-        &subject,
-        &at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
-    );
-    h.add_edge(
-        &nsid("sh.tangled.repo.issue"),
-        &subject,
-        &at("at://did:plc:olaren/sh.tangled.repo.issue/i2"),
-    );
-    h.upsert_issue_state(
-        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-        at("at://did:plc:olaren/sh.tangled.repo.issue/i2"),
-        1_777_593_600_000_000,
-        IssueStateKind::Closed,
-    );
-
-    let app = router(h.state.clone());
-    let (_, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.countIssues",
-            subject.as_ref(),
-            &[("state", "open")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(body["count"], json!(1));
-    assert_eq!(
-        body["distinctAuthors"],
-        json!(1),
-        "authors of filtered-out issues must not be counted",
-    );
-
-    for (args, count, distinct) in [
-        (&[("author", "did:plc:nel")][..], 1, 1),
-        (&[("author", "did:plc:nel"), ("state", "open")][..], 1, 1),
-        (&[("author", "did:plc:olaren"), ("state", "open")][..], 0, 0),
-    ] {
-        let (_, body) = json_response(
-            router(h.state.clone())
-                .oneshot(list_request(
-                    "sh.tangled.repo.countIssues",
-                    subject.as_ref(),
-                    args,
-                ))
-                .await
-                .unwrap(),
-        )
-        .await;
-        assert_eq!(body["count"], json!(count));
-        assert_eq!(body["distinctAuthors"], json!(distinct));
-    }
-}
-
-#[tokio::test]
-async fn list_issues_state_filter_ignores_third_party_state_source() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i1"),
-        issue_body(&repo, "open issue"),
-    )
-    .await;
-    h.upsert_issue_state(
-        at("at://did:plc:nautilus/sh.tangled.repo.issue.state/spoof"),
-        issue_uri.clone(),
-        1_777_593_800_000_000,
-        IssueStateKind::Closed,
-    );
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            subject.as_ref(),
-            &[("state", "open")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(
-        items.len(),
-        1,
-        "third-party Closed record must not flip filter result for state=open",
-    );
-    assert_eq!(items[0]["state"], json!("open"));
-    assert!(
-        items[0].get("stateUpdatedAt").is_none(),
-        "third-party state source must not surface stateUpdatedAt",
-    );
-}
-
-#[tokio::test]
-async fn list_pulls_status_filter_ignores_third_party_status_source() {
-    let h = Harness::new().await;
-    let repo = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo.as_ref()));
-    let pull_uri = at("at://did:plc:nel/sh.tangled.repo.pull/p1");
-    h.add_edge(&nsid("sh.tangled.repo.pull"), &subject, &pull_uri);
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.pull"),
-        &rkey("p1"),
-        pull_body(&repo, "wip"),
-    )
-    .await;
-    h.upsert_pull_status(
-        at("at://did:plc:nautilus/sh.tangled.repo.pull.status/spoof"),
-        pull_uri.clone(),
-        1_777_593_800_000_000,
-        PullStatusKind::Merged,
-    );
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listPulls",
-            subject.as_ref(),
-            &[("status", "merged")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(
-        items.len(),
-        0,
-        "third-party Merged record must not satisfy status=merged"
-    );
-}
-
-#[tokio::test]
-async fn list_issues_state_filter_accepts_repo_owner_state_source() {
-    let h = Harness::new().await;
-    let repo_owner = did("did:plc:limpet");
-    let subject = at(&format!("at://{}", repo_owner.as_ref()));
-    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i1"),
-        issue_body(&repo_owner, "owner closed"),
-    )
-    .await;
-    h.upsert_issue_state(
-        at("at://did:plc:limpet/sh.tangled.repo.issue.state/legit"),
-        issue_uri.clone(),
-        1_777_593_800_000_000,
-        IssueStateKind::Closed,
-    );
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
-            subject.as_ref(),
-            &[("state", "closed")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(
-        items.len(),
-        1,
-        "repo-owner state record must satisfy state=closed"
-    );
-    assert_eq!(items[0]["state"], json!("closed"));
+    assert_eq!(counts(&[("status", "completed")]).await, 1);
 }
 
 #[tokio::test]
@@ -3039,19 +2373,18 @@ async fn list_issues_order_asc_returns_oldest_first() {
         .for_each(|r| {
             let h = &h;
             let subject = subject.clone();
-            let repo = repo.clone();
             async move {
                 let rk = rkey(r);
                 let issue_uri = at(&format!(
-                    "at://did:plc:nel/sh.tangled.repo.issue/{}",
+                    "at://did:plc:nel/org.tangled.track.ticket/{}",
                     rk.as_ref()
                 ));
-                h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
+                h.add_edge(&nsid(TICKET_ISSUE_KIND), &subject, &issue_uri);
                 h.mount(
                     &did("did:plc:nel"),
-                    &nsid("sh.tangled.repo.issue"),
+                    &nsid("org.tangled.track.ticket"),
                     &rk,
-                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                    ticket_body(&format!("issue-{}", rk.as_ref()), "open"),
                 )
                 .await;
             }
@@ -3099,68 +2432,6 @@ async fn list_issues_order_asc_returns_oldest_first() {
 }
 
 #[tokio::test]
-async fn list_issues_by_state_filter_narrows_results() {
-    let h = Harness::new().await;
-    let author = did("did:plc:nel");
-    let repo = did("did:plc:limpet");
-    let open_uri = at("at://did:plc:nel/sh.tangled.repo.issue/open1");
-    let closed_uri = at("at://did:plc:nel/sh.tangled.repo.issue/closed1");
-    let author_subject = at(&format!("at://{}", author.as_ref()));
-    h.edges.add(Edge {
-        kind: nsid("sh.tangled.repo.issue.by"),
-        subject: SubjectRef::Did(author.clone()),
-        source: open_uri.clone(),
-        sort_micros: next_sort_micros(),
-    });
-    h.edges.add(Edge {
-        kind: nsid("sh.tangled.repo.issue.by"),
-        subject: SubjectRef::Did(author.clone()),
-        source: closed_uri.clone(),
-        sort_micros: next_sort_micros(),
-    });
-    h.mount(
-        &author,
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("open1"),
-        issue_body(&repo, "still open"),
-    )
-    .await;
-    h.mount(
-        &author,
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("closed1"),
-        issue_body(&repo, "shut"),
-    )
-    .await;
-    h.upsert_issue_state(
-        at("at://did:plc:nel/sh.tangled.repo.issue.state/s1"),
-        closed_uri.clone(),
-        1_777_593_800_000_000,
-        IssueStateKind::Closed,
-    );
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.repo.listIssuesBy",
-            author_subject.as_ref(),
-            &[("state", "closed")],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(
-        items.len(),
-        1,
-        "only the closed issue survives state=closed"
-    );
-    assert_eq!(items[0]["uri"], json!(closed_uri.as_ref()));
-}
-
-#[tokio::test]
 async fn collaborator_lists_by_repo_and_by_subject() {
     let h = Harness::new().await;
     let repo = did("did:plc:scallop");
@@ -3205,7 +2476,7 @@ async fn collaborator_lists_by_repo_and_by_subject() {
 #[tokio::test]
 async fn list_recipients_entity_subject_returns_subscriber_dids() {
     let h = Harness::new().await;
-    let entity = at("at://did:plc:repo/sh.tangled.repo.issue/abc");
+    let entity = at("at://did:plc:repo/org.tangled.track.ticket/abc");
     let sub = at("at://did:plc:bob/org.tangled.feed.subscription/rkey1");
     h.edges.add(Edge {
         kind: nsid("org.tangled.feed.subscription"),
@@ -3216,7 +2487,7 @@ async fn list_recipients_entity_subject_returns_subscriber_dids() {
     let resp = router(h.state.clone())
         .oneshot(
             Request::builder()
-                .uri("/xrpc/org.tangled.temp.notification.listRecipients?subject=at://did:plc:repo/sh.tangled.repo.issue/abc")
+                .uri("/xrpc/org.tangled.temp.notification.listRecipients?subject=at://did:plc:repo/org.tangled.track.ticket/abc")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -3261,7 +2532,7 @@ async fn list_recipients_empty_for_unknown_subject() {
     let resp = router(h.state.clone())
         .oneshot(
             Request::builder()
-                .uri("/xrpc/org.tangled.temp.notification.listRecipients?subject=at://did:plc:repo/sh.tangled.repo.issue/nonexistent")
+                .uri("/xrpc/org.tangled.temp.notification.listRecipients?subject=at://did:plc:repo/org.tangled.track.ticket/nonexistent")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -3402,4 +2673,48 @@ async fn flood_of_offers_is_limited_and_says_so() {
         body["items"][0]["createdAt"], "2026-06-04T00:00:00.000199Z",
         "newest offers are kept, since those are the ones somebody might still answer"
     );
+}
+
+#[tokio::test]
+async fn ticket_view_names_the_last_editor_as_author() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    h.mount(
+        &repo,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": "did:plc:nel", "slug": "core" },
+            "createdAt": "2026-05-01T00:00:00Z",
+        }),
+    )
+    .await;
+    let mut ticket = pull_body("ship", "completed");
+    ticket["x-tngl-editor"] = json!("did:plc:teq");
+    h.mount(
+        &repo,
+        &nsid("org.tangled.track.ticket"),
+        &rkey("t1"),
+        ticket,
+    )
+    .await;
+
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/xrpc/org.tangled.track.getTicketView?uri=at://did:plc:limpet/org.tangled.track.ticket/t1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["author"]["did"], "did:plc:teq");
+    assert_eq!(body["repo"]["did"], "did:plc:limpet");
+    assert_eq!(body["state"], "completed");
+    assert_eq!(body["targetBranch"], "main");
 }

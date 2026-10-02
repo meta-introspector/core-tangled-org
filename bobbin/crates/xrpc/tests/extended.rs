@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -64,8 +64,6 @@ impl Harness {
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             edges.clone(),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
             coverage,
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),

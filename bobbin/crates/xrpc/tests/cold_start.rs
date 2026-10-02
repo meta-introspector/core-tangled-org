@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -52,8 +52,6 @@ async fn fresh_app(server_uri: &Url) -> AppState {
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(server_uri.clone()).unwrap(),
         Arc::new(EdgeStore::new(RuntimeHasher::default())),
-        Arc::new(StateIndex::new(RuntimeHasher::default())),
-        Arc::new(StateIndex::new(RuntimeHasher::default())),
         Arc::new(CoverageWatch::new()),
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap())
             as Arc<dyn SearchReader>,
@@ -152,12 +150,12 @@ async fn cold_start_serves_all_four_point_lookups() {
     mount_record(
         &server,
         &clam,
-        &nsid("sh.tangled.repo.issue"),
+        &nsid("org.tangled.track.ticket"),
         &rkey("i1"),
         json!({
-            "$type": "sh.tangled.repo.issue",
-            "repo": "did:plc:limpet",
-            "title": "broken",
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": "broken" },
+            "state": "open",
             "createdAt": "2026-05-01T00:00:00Z"
         }),
     )
@@ -166,14 +164,14 @@ async fn cold_start_serves_all_four_point_lookups() {
     mount_record(
         &server,
         &clam,
-        &nsid("sh.tangled.repo.pull"),
+        &nsid("org.tangled.track.ticket"),
         &rkey("p1"),
         json!({
-            "$type": "sh.tangled.repo.pull",
-            "title": "ship",
-            "createdAt": "2026-05-01T00:00:00Z",
-            "rounds": [],
-            "target": {"repo": "did:plc:limpet", "branch": "main"}
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": "ship" },
+            "state": "open",
+            "targetBranch": "main",
+            "createdAt": "2026-05-01T00:00:00Z"
         }),
     )
     .await;
@@ -197,18 +195,18 @@ async fn cold_start_serves_all_four_point_lookups() {
             json!("clam shell"),
         ),
         (
-            "sh.tangled.repo.getIssue",
-            "issue",
-            format!("at://{}/sh.tangled.repo.issue/i1", clam.as_ref()),
+            "org.tangled.track.getTicket",
+            "uri",
+            format!("at://{}/org.tangled.track.ticket/i1", clam.as_ref()),
             "title",
-            json!("broken"),
+            json!({ "$type": "org.tangled.markup.markdown#inline", "text": "broken" }),
         ),
         (
-            "sh.tangled.repo.getPull",
-            "pull",
-            format!("at://{}/sh.tangled.repo.pull/p1", clam.as_ref()),
-            "title",
-            json!("ship"),
+            "org.tangled.track.getTicket",
+            "uri",
+            format!("at://{}/org.tangled.track.ticket/p1", clam.as_ref()),
+            "targetBranch",
+            json!("main"),
         ),
     ];
 

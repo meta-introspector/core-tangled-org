@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
-use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind, StateIndex};
+use bobbin_edge_index::EdgeStore;
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::IdentityResolver;
 use bobbin_search::SearchIndex;
@@ -17,8 +17,6 @@ pub struct MemProbe {
     pub search: Arc<SearchIndex>,
     pub records: Arc<dyn RecordStore>,
     pub identity: Arc<IdentityResolver>,
-    pub issue_states: Arc<StateIndex<IssueStateKind>>,
-    pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
 }
 
 pub fn debug_router(probe: MemProbe) -> Router {
@@ -70,14 +68,6 @@ struct Edges {
 }
 
 #[derive(Serialize)]
-struct StateIdx {
-    issue_entities: u64,
-    issue_sources: u64,
-    pull_entities: u64,
-    pull_sources: u64,
-}
-
-#[derive(Serialize)]
 struct Lru {
     weight: u64,
     len: u64,
@@ -107,7 +97,6 @@ struct MemSnapshot {
     jemalloc: Jemalloc,
     tantivy: Tantivy,
     edges: Edges,
-    state: StateIdx,
     lru: Lru,
     identity: Identity,
     derived: Derived,
@@ -167,12 +156,6 @@ async fn mem_report(State(p): State<MemProbe>) -> Json<MemSnapshot> {
                 .bucket_histogram()
                 .map(|(le, count)| HistBin { le, count })
                 .collect(),
-        },
-        state: StateIdx {
-            issue_entities: p.issue_states.entity_count() as u64,
-            issue_sources: p.issue_states.source_count() as u64,
-            pull_entities: p.pull_statuses.entity_count() as u64,
-            pull_sources: p.pull_statuses.source_count() as u64,
         },
         lru: Lru {
             weight: lru.weight,

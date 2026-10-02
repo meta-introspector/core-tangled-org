@@ -12,10 +12,9 @@ use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::repo::manifest::Manifest;
+use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
-use crate::sh_tangled::repo::issue::Issue;
-use crate::sh_tangled::repo::pull::Pull;
 use crate::sh_tangled::string::TangledString;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -46,8 +45,7 @@ impl SearchSink for NoopSearchSink {
 pub enum SearchableRecord {
     Profile(Profile<DefaultStr>),
     Repo(Manifest<DefaultStr>),
-    Issue(Issue<DefaultStr>),
-    Pull(Pull<DefaultStr>),
+    Ticket(Ticket<DefaultStr>),
     FeedComment(FeedCommentRecord<DefaultStr>),
     TangledString(TangledString<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
@@ -58,8 +56,7 @@ impl SearchableRecord {
         match record {
             Record::Profile(r) => Some(Self::Profile(r)),
             Record::Repo(r) => Some(Self::Repo(r)),
-            Record::Issue(r) => Some(Self::Issue(r)),
-            Record::Pull(r) => Some(Self::Pull(r)),
+            Record::Ticket(r) => Some(Self::Ticket(r)),
             Record::FeedComment(r) => Some(Self::FeedComment(r)),
             Record::TangledString(r) => Some(Self::TangledString(r)),
             Record::LabelDefinition(r) => Some(Self::LabelDefinition(r)),
@@ -72,9 +69,7 @@ impl SearchableRecord {
             | Record::SshKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)
-            | Record::Declaration(_)
-            | Record::IssueState(_)
-            | Record::PullStatus(_) => None,
+            | Record::Declaration(_) => None,
         }
     }
 
@@ -91,8 +86,7 @@ impl SearchableRecord {
         let s: &'static str = match self {
             Self::Profile(_) => "org.tangled.actor.profile",
             Self::Repo(_) => "org.tangled.repo.manifest",
-            Self::Issue(_) => "sh.tangled.repo.issue",
-            Self::Pull(_) => "sh.tangled.repo.pull",
+            Self::Ticket(_) => "org.tangled.track.ticket",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
             Self::TangledString(_) => "sh.tangled.string",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
@@ -104,8 +98,7 @@ impl SearchableRecord {
         match self {
             Self::Profile(r) => profile_doc(source, r),
             Self::Repo(r) => repo_doc(source, r),
-            Self::Issue(r) => issue_doc(source, r),
-            Self::Pull(r) => pull_doc(source, r),
+            Self::Ticket(r) => ticket_doc(source, r),
             Self::FeedComment(r) => feed_comment_doc(source, r),
             Self::TangledString(r) => string_doc(source, r),
             Self::LabelDefinition(r) => label_definition_doc(source, r),
@@ -186,19 +179,19 @@ fn repo_doc(source: &AtUri<DefaultStr>, r: &Manifest<DefaultStr>) -> SearchDoc {
     }
 }
 
-fn issue_doc(source: &AtUri<DefaultStr>, r: &Issue<DefaultStr>) -> SearchDoc {
+fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
     let body = r
         .body
         .as_ref()
-        .map(|b| Vec::from([b.as_str().to_owned()]))
+        .map(|b| Vec::from([b.text.as_str().to_owned()]))
         .unwrap_or_default();
     doc(
         source,
-        "sh.tangled.repo.issue",
-        r.title.as_str(),
+        "org.tangled.track.ticket",
+        r.title.text.as_str(),
         body,
         Some(r.created_at.timestamp()),
-        Some(r.repo.clone()),
+        author_of(source),
     )
 }
 
@@ -210,22 +203,6 @@ fn feed_comment_doc(source: &AtUri<DefaultStr>, r: &FeedCommentRecord<DefaultStr
         Vec::from([r.body.text.as_str().to_owned()]),
         Some(r.created_at.timestamp()),
         None,
-    )
-}
-
-fn pull_doc(source: &AtUri<DefaultStr>, r: &Pull<DefaultStr>) -> SearchDoc {
-    let body = r
-        .body
-        .as_ref()
-        .map(|b| Vec::from([b.as_str().to_owned()]))
-        .unwrap_or_default();
-    doc(
-        source,
-        "sh.tangled.repo.pull",
-        r.title.as_str(),
-        body,
-        Some(r.created_at.timestamp()),
-        Some(r.target.repo.clone()),
     )
 }
 
@@ -282,32 +259,33 @@ mod tests {
     }
 
     #[test]
-    fn issue_titles_and_body_indexable() {
+    fn ticket_titles_and_body_indexable() {
         let doc = extract(
-            &nsid("sh.tangled.repo.issue"),
-            &at("at://did:plc:nel/sh.tangled.repo.issue/abcabcabcabcz"),
+            &nsid("org.tangled.track.ticket"),
+            &at("at://did:plc:squid/org.tangled.track.ticket/1"),
             json!({
-                "$type": "sh.tangled.repo.issue",
-                "repo": "did:plc:squid",
-                "title": "barnacle pagination overflow",
-                "body": "scrolling resets when the cursor wraps",
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "barnacle pagination overflow" },
+                "body": { "$type": "org.tangled.markup.markdown", "text": "scrolling resets when the cursor wraps" },
+                "state": "open",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(doc.title, "barnacle pagination overflow");
         assert_eq!(doc.body, "scrolling resets when the cursor wraps");
-        assert_eq!(doc.nsid, nsid("sh.tangled.repo.issue"));
+        assert_eq!(doc.nsid, nsid("org.tangled.track.ticket"));
+        assert_eq!(doc.repo.as_ref().map(|d| d.as_str()), Some("did:plc:squid"));
     }
 
     #[test]
-    fn issue_without_body_yields_empty_body() {
+    fn ticket_without_body_yields_empty_body() {
         let doc = extract(
-            &nsid("sh.tangled.repo.issue"),
-            &at("at://did:plc:nel/sh.tangled.repo.issue/abcabcabcabcz"),
+            &nsid("org.tangled.track.ticket"),
+            &at("at://did:plc:squid/org.tangled.track.ticket/1"),
             json!({
-                "$type": "sh.tangled.repo.issue",
-                "repo": "did:plc:squid",
-                "title": "kelp ate my newline",
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "kelp ate my newline" },
+                "state": "open",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
@@ -377,18 +355,18 @@ mod tests {
     #[test]
     fn from_json_bytes_round_trips_via_serialize() {
         let body = json!({
-            "$type": "sh.tangled.repo.issue",
-            "repo": "did:plc:squid",
-            "title": "uni shell",
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": "uni shell" },
+            "state": "open",
             "createdAt": "2026-05-01T00:00:00Z"
         });
         let bytes = serde_json::to_vec(&body).unwrap();
         let view =
-            SearchableRecord::from_json_bytes(&nsid("sh.tangled.repo.issue"), &bytes).unwrap();
-        assert_eq!(view.nsid(), nsid("sh.tangled.repo.issue"));
+            SearchableRecord::from_json_bytes(&nsid("org.tangled.track.ticket"), &bytes).unwrap();
+        assert_eq!(view.nsid(), nsid("org.tangled.track.ticket"));
         let serialized = serde_json::to_value(&view).unwrap();
-        assert_eq!(serialized["title"], json!("uni shell"));
-        assert_eq!(serialized["$type"], json!("sh.tangled.repo.issue"));
+        assert_eq!(serialized["title"]["text"], json!("uni shell"));
+        assert_eq!(serialized["$type"], json!("org.tangled.track.ticket"));
     }
 
     #[test]

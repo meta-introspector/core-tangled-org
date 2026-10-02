@@ -96,14 +96,11 @@ use bobbin_types::org_tangled::graph::vouch::Vouch;
 use bobbin_types::org_tangled::key::ssh_key::SshKey;
 use bobbin_types::org_tangled::repo::declaration::Declaration;
 use bobbin_types::org_tangled::repo::manifest::Manifest;
+use bobbin_types::org_tangled::track::ticket::Ticket;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;
-use bobbin_types::sh_tangled::repo::issue::Issue;
-use bobbin_types::sh_tangled::repo::issue::state::State as IssueState;
-use bobbin_types::sh_tangled::repo::pull::Pull;
-use bobbin_types::sh_tangled::repo::pull::status::Status as PullStatus;
 use bobbin_types::sh_tangled::string::TangledString;
 
 identity_normalize!(
@@ -119,9 +116,6 @@ identity_normalize!(
     Manifest<DefaultStr>,
     Declaration<DefaultStr>,
     Collaborator<DefaultStr>,
-    Issue<DefaultStr>,
-    IssueState<DefaultStr>,
-    Pull<DefaultStr>,
-    PullStatus<DefaultStr>,
+    Ticket<DefaultStr>,
     TangledString<DefaultStr>,
 );

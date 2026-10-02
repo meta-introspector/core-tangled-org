@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{
-    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex, StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, Settlements, StreamHealth,
 };
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run as run_ingest};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
@@ -84,16 +84,12 @@ async fn a_record_off_the_stream_answers_an_await() {
     let settlements = Arc::new(Settlements::new());
     let records = Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024)));
     let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
-    let issue_states = Arc::new(StateIndex::new(RuntimeHasher::default()));
-    let pull_statuses = Arc::new(StateIndex::new(RuntimeHasher::default()));
     let coverage = Arc::new(CoverageWatch::new());
     let resolver = Arc::new(RepoIdResolver::detached(RuntimeHasher::default()));
     let cancel = CancellationToken::new();
 
     let ingest: IngestRuntime<NoopSearchSink> = IngestRuntime {
         store: edges.clone(),
-        issue_states: issue_states.clone(),
-        pull_statuses: pull_statuses.clone(),
         claims: Arc::new(ClaimIndex::new()),
         coverage: coverage.clone(),
         search: Arc::new(NoopSearchSink),
@@ -119,8 +115,6 @@ async fn a_record_off_the_stream_answers_an_await() {
         records as Arc<dyn RecordStore>,
         slingshot,
         edges,
-        issue_states,
-        pull_statuses,
         coverage,
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap())
             as Arc<dyn SearchReader>,

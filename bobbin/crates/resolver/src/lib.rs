@@ -1,15 +1,14 @@
+mod decode;
 mod hydrant;
 mod identity;
-mod legacy_upgrade;
 mod normalize;
 
+pub use decode::{
+    decode_record, normalize_record_fields, scrub_record_bytes, synthesize_created_at,
+};
 pub use hydrant::{HydrantClient, HydrantError, RepoIdentity};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,
-};
-pub use legacy_upgrade::{
-    DecodedRecord, decode_canon_or_upgrade, decode_canon_or_upgrade_bytes, normalize_record_fields,
-    scrub_record_bytes, synthesize_created_at, upgrade, upgrade_wire_bytes,
 };
 pub use normalize::NormalizeRepoRefs;
 

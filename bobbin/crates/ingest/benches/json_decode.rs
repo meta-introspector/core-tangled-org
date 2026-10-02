@@ -118,26 +118,17 @@ fn issue_text() -> &'static str {
         "type": "record",
         "record": {
             "live": false,
-            "did": "did:plc:teq",
+            "did": "did:plc:limpet",
             "rev": "3lq2zk5wqsh2m",
-            "collection": "sh.tangled.repo.issue",
+            "collection": "org.tangled.track.ticket",
             "rkey": "3lq2zk5wq0100",
             "action": "create",
             "record": {
-                "$type": "sh.tangled.repo.issue",
+                "$type": "org.tangled.track.ticket",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "title": "ingest: single-pass JSON decode follow-up corpus entry",
-                "body": "Long body to give the bench a realistic decode cost. Repeats: blahhhhh meow meow aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                "repo": "did:plc:limpet",
-                "mentions": [
-                    "did:plc:nel",
-                    "did:plc:olaren",
-                    "did:plc:bailey"
-                ],
-                "references": [
-                    "at://did:plc:limpet/sh.tangled.repo.issue/3lq2zk5wq0099",
-                    "at://did:plc:limpet/sh.tangled.repo.pull/3lq2zk5wq0098"
-                ]
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "ingest: single-pass JSON decode follow-up corpus entry" },
+                "body": { "$type": "org.tangled.markup.markdown", "text": "Long body to give the bench a realistic decode cost. Repeats: blahhhhh meow meow aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+                "state": "open"
             }
         }
     }"#

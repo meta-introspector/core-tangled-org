@@ -9,6 +9,61 @@
         "closed",
         "completed"
       ]
+    },
+    "ticketViewDetailed": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid",
+        "author",
+        "repo",
+        "title",
+        "state",
+        "createdAt"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "repo": {
+          "type": "ref",
+          "ref": "sh.tangled.repo.defs#repoViewBasic"
+        },
+        "author": {
+          "type": "ref",
+          "description": "Last editor of the ticket record (`x-tngl-editor`).",
+          "ref": "sh.tangled.actor.defs#profileViewBasic"
+        },
+        "title": {
+          "type": "union",
+          "refs": [
+            "org.tangled.markup.markdown#inline"
+          ]
+        },
+        "body": {
+          "type": "union",
+          "refs": [
+            "org.tangled.markup.markdown"
+          ]
+        },
+        "state": {
+          "type": "ref",
+          "ref": "#ticketState"
+        },
+        "targetBranch": {
+          "type": "string",
+          "description": "Present when the ticket is a pull request."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
     }
   }
 }

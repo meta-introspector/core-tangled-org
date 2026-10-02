@@ -2,13 +2,13 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, IssueStateKind, PullStatusKind, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore, TicketStateKind};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_types::edges::Edge;
+use bobbin_types::edges::{Edge, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
@@ -71,8 +71,6 @@ impl Harness {
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             edges.clone(),
-            Arc::new(StateIndex::<IssueStateKind>::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::<PullStatusKind>::new(RuntimeHasher::default())),
             Arc::new(CoverageWatch::new()),
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
@@ -230,41 +228,19 @@ async fn trending_repos_count_open_issues_open_pulls_and_forks() {
         now,
     );
 
-    let open_issue = at("at://did:plc:a/sh.tangled.repo.issue/i1");
-    let closed_issue = at("at://did:plc:b/sh.tangled.repo.issue/i2");
-    for issue in [&open_issue, &closed_issue] {
-        harness.add_edge("sh.tangled.repo.issue", reef.clone(), issue.as_ref(), now);
-        harness
-            .edges
-            .refresh_issue_counts(&harness.state.issue_states, issue);
+    for (rkey, kind, state) in [
+        ("i1", TICKET_ISSUE_KIND, TicketStateKind::Open),
+        ("i2", TICKET_ISSUE_KIND, TicketStateKind::Closed),
+        ("p1", TICKET_PULL_KIND, TicketStateKind::Open),
+        ("p2", TICKET_PULL_KIND, TicketStateKind::Completed),
+    ] {
+        let ticket = at(&format!(
+            "at://{}/org.tangled.track.ticket/{rkey}",
+            reef.as_ref()
+        ));
+        harness.add_edge(kind, reef.clone(), ticket.as_ref(), now);
+        harness.edges.refresh_ticket_counts(&ticket, state);
     }
-    harness.state.issue_states.upsert(
-        at("at://did:plc:b/sh.tangled.repo.issue.state/c1"),
-        closed_issue.clone(),
-        now,
-        IssueStateKind::Closed,
-    );
-    harness
-        .edges
-        .refresh_issue_counts(&harness.state.issue_states, &closed_issue);
-
-    let open_pull = at("at://did:plc:a/sh.tangled.repo.pull/p1");
-    let merged_pull = at("at://did:plc:b/sh.tangled.repo.pull/p2");
-    for pull in [&open_pull, &merged_pull] {
-        harness.add_edge("sh.tangled.repo.pull", reef.clone(), pull.as_ref(), now);
-        harness
-            .edges
-            .refresh_pull_counts(&harness.state.pull_statuses, pull);
-    }
-    harness.state.pull_statuses.upsert(
-        at("at://did:plc:b/sh.tangled.repo.pull.status/m1"),
-        merged_pull.clone(),
-        now,
-        PullStatusKind::Merged,
-    );
-    harness
-        .edges
-        .refresh_pull_counts(&harness.state.pull_statuses, &merged_pull);
 
     harness.add_edge(
         "sh.tangled.repo.source",

@@ -6,6 +6,5 @@ pub use lexicons::*;
 pub mod edges;
 pub mod identity;
 pub mod ids;
-pub mod legacy;
 pub mod record;
 pub mod search;

@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bobbin_edge_index::{
-    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StateIndex,
-    StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StreamHealth,
 };
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
@@ -243,8 +242,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let edges = Arc::new(EdgeStore::new(hasher.clone()));
     let invites = Arc::new(InviteIndex::new());
     let claims = Arc::new(ClaimIndex::new());
-    let issue_states = Arc::new(StateIndex::new(hasher.clone()));
-    let pull_statuses = Arc::new(StateIndex::new(hasher.clone()));
     let coverage = Arc::new(CoverageWatch::new());
     let stream_health = Arc::new(StreamHealth::new());
     let settlements = Arc::new(Settlements::new());
@@ -362,8 +359,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
 
     let ingest_runtime = IngestRuntime {
         store: edges.clone(),
-        issue_states: issue_states.clone(),
-        pull_statuses: pull_statuses.clone(),
         claims: claims.clone(),
         coverage: coverage.clone(),
         search: search.clone(),
@@ -416,15 +411,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         search: search.clone(),
         records: records.clone(),
         identity: identity.clone(),
-        issue_states: issue_states.clone(),
-        pull_statuses: pull_statuses.clone(),
     });
     let state = AppState::new(
         records,
         slingshot,
         edges,
-        issue_states,
-        pull_statuses,
         coverage,
         search as Arc<dyn SearchReader>,
         resolver,

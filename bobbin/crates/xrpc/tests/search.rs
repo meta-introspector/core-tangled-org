@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{Coverage, CoverageWatch, EdgeStore, HydrantCursor, StateIndex};
+use bobbin_edge_index::{Coverage, CoverageWatch, EdgeStore, HydrantCursor};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -67,8 +67,6 @@ impl Harness {
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             Arc::new(EdgeStore::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
             coverage.clone(),
             search.clone() as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
@@ -106,14 +104,14 @@ impl Harness {
         repo: Option<&Did<DefaultStr>>,
     ) {
         let uri = format!(
-            "at://{}/sh.tangled.repo.issue/{}",
+            "at://{}/org.tangled.track.ticket/{}",
             did.as_ref(),
             rkey.as_ref()
         );
         self.search
             .upsert(SearchDoc {
                 uri: at(&uri),
-                nsid: nsid("sh.tangled.repo.issue"),
+                nsid: nsid("org.tangled.track.ticket"),
                 title: title.to_owned(),
                 body: body.to_owned(),
                 author: Some(did.clone()),
@@ -156,21 +154,21 @@ impl Harness {
         body: &str,
     ) {
         let uri = format!(
-            "at://{}/sh.tangled.repo.issue/{}",
+            "at://{}/org.tangled.track.ticket/{}",
             did.as_ref(),
             rkey.as_ref()
         );
         let value = json!({
-            "$type": "sh.tangled.repo.issue",
-            "repo": "did:plc:abalone",
-            "title": title,
-            "body": body,
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": title },
+            "body": { "$type": "org.tangled.markup.markdown", "text": body },
+            "state": "open",
             "createdAt": "2026-05-01T00:00:00Z"
         });
         Mock::given(method("GET"))
             .and(path("/xrpc/com.atproto.repo.getRecord"))
             .and(query_param("repo", did.as_ref()))
-            .and(query_param("collection", "sh.tangled.repo.issue"))
+            .and(query_param("collection", "org.tangled.track.ticket"))
             .and(query_param("rkey", rkey.as_ref()))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "uri": uri,
@@ -188,7 +186,7 @@ impl Harness {
         raw_value: &str,
     ) {
         let uri = format!(
-            "at://{}/sh.tangled.repo.issue/{}",
+            "at://{}/org.tangled.track.ticket/{}",
             did.as_ref(),
             rkey.as_ref()
         );
@@ -196,7 +194,7 @@ impl Harness {
         Mock::given(method("GET"))
             .and(path("/xrpc/com.atproto.repo.getRecord"))
             .and(query_param("repo", did.as_ref()))
-            .and(query_param("collection", "sh.tangled.repo.issue"))
+            .and(query_param("collection", "org.tangled.track.ticket"))
             .and(query_param("rkey", rkey.as_ref()))
             .respond_with(
                 ResponseTemplate::new(200)
@@ -317,20 +315,19 @@ async fn indexed_issue_hydrates_typed_value() {
     assert_eq!(hits.len(), 1);
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/abcabcabcabcz",
+        "at://did:plc:nel/org.tangled.track.ticket/abcabcabcabcz",
     );
-    assert_eq!(hits[0]["nsid"], json!("sh.tangled.repo.issue"));
+    assert_eq!(hits[0]["nsid"], json!("org.tangled.track.ticket"));
     assert_eq!(hits[0]["cid"], CID);
     assert_eq!(
         hits[0]["value"]["$type"],
-        json!("sh.tangled.repo.issue"),
+        json!("org.tangled.track.ticket"),
         "hit value is typed via SearchableRecord serialization",
     );
     assert_eq!(
-        hits[0]["value"]["title"],
+        hits[0]["value"]["title"]["text"],
         json!("barnacle pagination overflow"),
     );
-    assert_eq!(hits[0]["value"]["repo"], json!("did:plc:abalone"));
     assert!(hits[0]["score"].as_f64().unwrap() > 0.0);
 }
 
@@ -568,8 +565,8 @@ async fn tombstoned_hit_silently_dropped_from_results() {
     let h = Harness::new().await;
     h.search
         .upsert(SearchDoc {
-            uri: at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
-            nsid: nsid("sh.tangled.repo.issue"),
+            uri: at("at://did:plc:nel/org.tangled.track.ticket/i1"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "kelp".to_owned(),
             body: "ocean".to_owned(),
             author: None,
@@ -593,7 +590,7 @@ async fn tombstoned_hit_silently_dropped_from_results() {
     assert_eq!(hits.len(), 1, "tombstoned hit dropped, sibling kept");
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
-        "at://did:plc:teq/sh.tangled.repo.issue/i2",
+        "at://did:plc:teq/org.tangled.track.ticket/i2",
     );
 }
 
@@ -609,8 +606,8 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
     .await;
     h.search
         .upsert(SearchDoc {
-            uri: at("at://did:plc:teq/sh.tangled.repo.issue/i2"),
-            nsid: nsid("sh.tangled.repo.issue"),
+            uri: at("at://did:plc:teq/org.tangled.track.ticket/i2"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "kelp drift".to_owned(),
             body: "upstream is flaky".to_owned(),
             author: Some(did("did:plc:teq")),
@@ -622,7 +619,7 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "i2"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&h.server)
@@ -635,7 +632,7 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
     assert_eq!(hits.len(), 1, "flaky hit dropped, healthy sibling kept");
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/i1",
+        "at://did:plc:nel/org.tangled.track.ticket/i1",
     );
 }
 
@@ -644,8 +641,8 @@ async fn second_query_short_circuits_via_lru_without_re_querying_slingshot() {
     let h = Harness::new().await;
     h.search
         .upsert(SearchDoc {
-            uri: at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
-            nsid: nsid("sh.tangled.repo.issue"),
+            uri: at("at://did:plc:nel/org.tangled.track.ticket/i1"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "kelp".to_owned(),
             body: "ocean".to_owned(),
             author: None,
@@ -657,16 +654,16 @@ async fn second_query_short_circuits_via_lru_without_re_querying_slingshot() {
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:nel"))
-        .and(query_param("collection", "sh.tangled.repo.issue"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
         .and(query_param("rkey", "i1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": "at://did:plc:nel/sh.tangled.repo.issue/i1",
+            "uri": "at://did:plc:nel/org.tangled.track.ticket/i1",
             "cid": CID,
             "value": {
-                "$type": "sh.tangled.repo.issue",
-                "repo": "did:plc:abalone",
-                "title": "kelp",
-                "body": "ocean",
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "kelp" },
+                "body": { "$type": "org.tangled.markup.markdown", "text": "ocean" },
+                "state": "open",
                 "createdAt": "2026-05-01T00:00:00Z"
             }
         })))
@@ -756,7 +753,7 @@ async fn since_until_window_filters_by_created_at() {
     assert_eq!(hits.len(), 1, "only the mid record falls in [2025, 2027)");
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/i2"
+        "at://did:plc:nel/org.tangled.track.ticket/i2"
     );
 }
 
@@ -794,7 +791,7 @@ async fn repo_filter_scopes_to_owning_repo() {
     assert_eq!(hits.len(), 1);
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
-        "at://did:plc:nel/sh.tangled.repo.issue/i1"
+        "at://did:plc:nel/org.tangled.track.ticket/i1"
     );
 }
 
@@ -843,11 +840,11 @@ async fn search_recovers_hit_with_duplicate_dollar_type() {
     h.search
         .upsert(SearchDoc {
             uri: at(&format!(
-                "at://{}/sh.tangled.repo.issue/{}",
+                "at://{}/org.tangled.track.ticket/{}",
                 owner.as_ref(),
                 key.as_ref()
             )),
-            nsid: nsid("sh.tangled.repo.issue"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "meow regression".to_owned(),
             body: "dup type field at end of object".to_owned(),
             author: Some(owner.clone()),
@@ -856,7 +853,7 @@ async fn search_recovers_hit_with_duplicate_dollar_type() {
         })
         .await;
     h.search.flush().await;
-    let raw = r#"{"$type":"sh.tangled.repo.issue","repo":"did:plc:scallop","title":"meow regression","createdAt":"2026-05-01T00:00:00Z","$type":"sh.tangled.repo.issue"}"#;
+    let raw = r#"{"$type":"org.tangled.track.ticket","title":{"text":"meow regression"},"state":"open","createdAt":"2026-05-01T00:00:00Z","$type":"org.tangled.track.ticket"}"#;
     h.mount_issue_with_raw_value(&owner, &key, raw).await;
     let app = router(h.state.clone());
     let resp = app.oneshot(search_request(&[("q", "meow")])).await.unwrap();
@@ -864,8 +861,7 @@ async fn search_recovers_hit_with_duplicate_dollar_type() {
     assert_eq!(status, StatusCode::OK);
     let hits = body["hits"].as_array().expect("hits array");
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["value"]["title"], json!("meow regression"));
-    assert_eq!(hits[0]["value"]["repo"], json!("did:plc:scallop"));
+    assert_eq!(hits[0]["value"]["title"]["text"], json!("meow regression"));
 }
 
 #[tokio::test]
@@ -880,11 +876,11 @@ async fn search_drops_undecodable_hit_and_returns_others() {
     h.search
         .upsert(SearchDoc {
             uri: at(&format!(
-                "at://{}/sh.tangled.repo.issue/{}",
+                "at://{}/org.tangled.track.ticket/{}",
                 bad_owner.as_ref(),
                 bad_key.as_ref()
             )),
-            nsid: nsid("sh.tangled.repo.issue"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "kelp drift".to_owned(),
             body: "missing required fields".to_owned(),
             author: Some(bad_owner.clone()),
@@ -893,7 +889,7 @@ async fn search_drops_undecodable_hit_and_returns_others() {
         })
         .await;
     h.search.flush().await;
-    let unrecoverable = r#"{"$type":"sh.tangled.repo.issue"}"#;
+    let unrecoverable = r#"{"$type":"org.tangled.track.ticket"}"#;
     h.mount_issue_with_raw_value(&bad_owner, &bad_key, unrecoverable)
         .await;
     let app = router(h.state.clone());
@@ -905,7 +901,7 @@ async fn search_drops_undecodable_hit_and_returns_others() {
     assert_eq!(
         hits[0]["uri"].as_str().unwrap(),
         format!(
-            "at://{}/sh.tangled.repo.issue/{}",
+            "at://{}/org.tangled.track.ticket/{}",
             good_owner.as_ref(),
             good_key.as_ref()
         ),
@@ -923,8 +919,8 @@ async fn actor_typeahead_matches_handles_without_hydration() {
     }
     h.search
         .upsert(SearchDoc {
-            uri: at("at://did:plc:issue/sh.tangled.repo.issue/i1"),
-            nsid: nsid("sh.tangled.repo.issue"),
+            uri: at("at://did:plc:issue/org.tangled.track.ticket/i1"),
+            nsid: nsid("org.tangled.track.ticket"),
             title: "dawn breaks search".to_owned(),
             body: String::new(),
             author: Some(did("did:plc:issue")),

@@ -1,97 +1,44 @@
-#![allow(unused)]
 use crate::{
-    AppState, SubjectQuery, TypedListQuery, XrpcError, accept_state_source, fetch,
-    filter::ListFilter,
-    record_edge_page,
+    AppState, XrpcError, fetch,
     view::{build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
-use bobbin_edge_index::{EdgeItem, StateKind};
 use bobbin_types::{
+    edges::ticket_editor,
     ids::owner_did_from_aturi,
-    sh_tangled::{
-        markup::markdown::Markdown,
-        pull::{self, PatchViewBuilder, PullView, get_pull_view, list_pull_views},
-        repo::pull::{Pull, PullRecord},
+    org_tangled::track::{
+        TicketViewDetailed, get_ticket_view,
+        ticket::{Ticket, TicketRecord},
     },
 };
-use futures::{StreamExt as _, stream};
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 
-const HYDRATE_CONCURRENCY: usize = 8;
-
-// impl ListFilter for list_pull_views::ListPullViews {
-//     fn predicate(
-//         &self,
-//         state: &AppState,
-//         subject: &bobbin_types::ids::SubjectRef,
-//     ) -> crate::filter::FilterPredicate {
-//         // compose_state_filter::<PullStatusKind>(
-//         //     self.author.clone(),
-//         //     self.status.map(Into::into),
-//         //     state.pull_statuses.clone(),
-//         //     subject.as_did().cloned(),
-//         // )
-//         todo!()
-//     }
-//
-//     fn is_identity(&self) -> bool {
-//         self.state.is_none()
-//     }
-// }
-
-pub(crate) async fn get_pull_view(
+pub(crate) async fn get_ticket_view(
     State(state): State<AppState>,
-    ExtractXrpc(params): ExtractXrpc<get_pull_view::GetPullViewRequest>,
-) -> Result<XrpcResponse<get_pull_view::GetPullViewRequest>, XrpcError> {
-    let (body, pull) = fetch::<PullRecord, Pull>(&state, &params.uri).await?;
+    ExtractXrpc(params): ExtractXrpc<get_ticket_view::GetTicketViewRequest>,
+) -> Result<XrpcResponse<get_ticket_view::GetTicketViewRequest>, XrpcError> {
+    let (body, ticket) = fetch::<TicketRecord, Ticket>(&state, &params.uri).await?;
 
     let viewer = None;
 
-    let author_did = owner_did_from_aturi(&params.uri)
-        .ok_or_else(|| XrpcError::InvalidParams("pull uri authority must be a did".into()))?;
+    let repo_did = owner_did_from_aturi(&params.uri)
+        .ok_or_else(|| XrpcError::InvalidParams("ticket uri authority must be a did".into()))?;
+    let repo = build_repo_view_basic(&state, viewer, &repo_did).await?;
+
+    let author_did = ticket_editor(&ticket).unwrap_or_else(|| repo_did.clone());
     let author = build_profile_basic(&state, viewer, &author_did).await;
 
-    let repo = build_repo_view_basic(&state, viewer, &pull.target.repo).await?;
-
-    // TODO(cob): state will be embedded to ticket record.
-    let pull_state = state
-        .pull_statuses
-        .latest_by(&params.uri, |src| {
-            accept_state_source(src, Some(&author_did), &pull.target.repo)
-        })
-        .map(|(kind, _)| kind.wire().into());
-
-    Ok(XrpcResponse(get_pull_view::GetPullViewOutput {
-        value: pull::PullViewDetailed {
+    Ok(XrpcResponse(get_ticket_view::GetTicketViewOutput {
+        value: TicketViewDetailed {
             uri: body.uri.clone(),
             cid: body.cid.clone(),
             repo,
             author,
-            title: pull.title,
-            body: pull.body.map(|body| Markdown {
-                text: body,
-                ..Default::default()
-            }),
-            created_at: pull.created_at,
-            source: pull.source.map(|source| pull::Source {
-                branch: source.branch,
-                repo: None,
-                extra_data: Default::default(),
-            }),
-            target_branch: pull.target.branch,
-            versions: pull
-                .versions
-                .into_iter()
-                .map(|version| {
-                    PatchViewBuilder::new()
-                        .base(version.base)
-                        .head(version.head)
-                        .created_at(version.created_at)
-                        .build()
-                })
-                .collect(),
-            state: pull_state,
+            title: ticket.title,
+            body: ticket.body,
+            state: ticket.state,
+            target_branch: ticket.target_branch,
+            created_at: ticket.created_at,
             extra_data: Default::default(),
         },
         extra_data: Default::default(),

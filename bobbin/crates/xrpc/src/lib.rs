@@ -2,8 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use bobbin_resolver::{
-    NormalizeRepoRefs, decode_canon_or_upgrade, normalize_record_fields, scrub_record_bytes,
-    upgrade_wire_bytes,
+    NormalizeRepoRefs, decode_record, normalize_record_fields, scrub_record_bytes,
 };
 
 use axum::{
@@ -26,9 +25,9 @@ use axum::{
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
     ClaimIndex, Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore,
-    InviteIndex, InviteScope, IssueStateKind, Offer, PageCursor, PageLimit, PageOffset, PageStart,
-    PageToken, ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex,
-    StateKind, StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
+    InviteIndex, InviteScope, Offer, PageCursor, PageLimit, PageOffset, PageStart, PageToken,
+    ParsedCid, Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth,
+    StreamHealthSnapshot, TicketStateKind, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{KnotProxyError, MirrorProxy, ProxyResponse};
 use bobbin_record_lru::RecordStore;
@@ -40,6 +39,7 @@ use bobbin_search::{
 };
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
+use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord};
@@ -51,6 +51,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
+use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::feed::comment::{
@@ -62,14 +63,6 @@ use bobbin_types::sh_tangled::label::definition::{
 };
 use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
-use bobbin_types::sh_tangled::repo::issue::state::{
-    State as IssueState, StateRecord as IssueStateRecord,
-};
-use bobbin_types::sh_tangled::repo::issue::{Issue, IssueGetRecordOutput, IssueRecord};
-use bobbin_types::sh_tangled::repo::pull::status::{
-    Status as PullStatus, StatusRecord as PullStatusRecord,
-};
-use bobbin_types::sh_tangled::repo::pull::{Pull, PullGetRecordOutput, PullRecord};
 use bobbin_types::sh_tangled::string::{
     TangledString, TangledStringGetRecordOutput, TangledStringRecord,
 };
@@ -205,8 +198,6 @@ pub struct AppState {
     pub records: Arc<dyn RecordStore>,
     pub slingshot: SlingshotClient,
     pub edges: Arc<EdgeStore>,
-    pub issue_states: Arc<StateIndex<IssueStateKind>>,
-    pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
     pub coverage: Arc<CoverageWatch>,
     pub mirror: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
@@ -241,8 +232,6 @@ impl AppState {
         records: Arc<dyn RecordStore>,
         slingshot: SlingshotClient,
         edges: Arc<EdgeStore>,
-        issue_states: Arc<StateIndex<IssueStateKind>>,
-        pull_statuses: Arc<StateIndex<PullStatusKind>>,
         coverage: Arc<CoverageWatch>,
         search: Arc<dyn SearchReader>,
         resolver: Arc<RepoIdResolver>,
@@ -257,8 +246,6 @@ impl AppState {
             records,
             slingshot,
             edges,
-            issue_states,
-            pull_statuses,
             coverage,
             mirror: None,
             search,
@@ -441,10 +428,12 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.actor.getTrending",
             get(actor::get_trending),
         )
-        .route("/xrpc/sh.tangled.repo.getIssue", get(get_issue))
-        .route("/xrpc/sh.tangled.repo.getIssues", get(get_issues))
-        .route("/xrpc/sh.tangled.repo.getPull", get(get_pull))
-        .route("/xrpc/sh.tangled.repo.getPulls", get(get_pulls))
+        .route("/xrpc/org.tangled.track.getTicket", get(get_ticket))
+        .route("/xrpc/org.tangled.track.getTickets", get(get_tickets))
+        .route(
+            "/xrpc/org.tangled.track.getTicketView",
+            get(repo::get_ticket_view),
+        )
         .route("/xrpc/sh.tangled.feed.listStars", get(list_stars))
         .route("/xrpc/sh.tangled.feed.countStars", get(count_stars))
         .route("/xrpc/sh.tangled.feed.getStar", get(get_star))
@@ -472,22 +461,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/sh.tangled.repo.countCollaborators",
             get(count_collaborators),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.issue.listStates",
-            get(list_issue_states),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.issue.countStates",
-            get(count_issue_states),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.pull.listStatuses",
-            get(list_pull_statuses),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.pull.countStatuses",
-            get(count_pull_statuses),
         )
         .route("/xrpc/sh.tangled.repo.listRepos", get(list_repos))
         .route("/xrpc/sh.tangled.repo.countRepos", get(count_repos))
@@ -543,8 +516,6 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.countCollaboratorsBy",
             get(count_collaborators_by),
         )
-        .route("/xrpc/sh.tangled.repo.listIssuesBy", get(list_issues_by))
-        .route("/xrpc/sh.tangled.repo.countIssuesBy", get(count_issues_by))
         .route(
             "/xrpc/sh.tangled.feed.listCommentsBy",
             get(list_feed_comments_by),
@@ -553,29 +524,6 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.feed.countCommentsBy",
             get(count_feed_comments_by),
         )
-        .route(
-            "/xrpc/sh.tangled.repo.issue.listStatesBy",
-            get(list_issue_states_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.issue.countStatesBy",
-            get(count_issue_states_by),
-        )
-        .route("/xrpc/sh.tangled.repo.listPullsBy", get(list_pulls_by))
-        .route("/xrpc/sh.tangled.repo.countPullsBy", get(count_pulls_by))
-        .route(
-            "/xrpc/sh.tangled.repo.pull.listStatusesBy",
-            get(list_pull_statuses_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.repo.pull.countStatusesBy",
-            get(count_pull_statuses_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.pull.getPullView",
-            get(repo::get_pull_view),
-        )
-        // .route("/xrpc/sh.tangled.pull.listPullViews", get(repo::list_pull_views))
         .route(
             "/xrpc/sh.tangled.label.listDefinitions",
             get(list_label_definitions),
@@ -787,34 +735,15 @@ impl<'de> Deserialize<'de> for SubjectQuery {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExpectedNsid {
     canon: Nsid<DefaultStr>,
-    aliases: &'static [&'static str],
-}
-
-const FEED_COMMENT_LEGACY_ALIASES: &[&str] = &[
-    "sh.tangled.repo.issue.comment",
-    "sh.tangled.repo.pull.comment",
-];
-
-fn aliases_for(nsid: &str) -> &'static [&'static str] {
-    match nsid {
-        "sh.tangled.feed.comment" => FEED_COMMENT_LEGACY_ALIASES,
-        _ => &[],
-    }
 }
 
 impl ExpectedNsid {
-    pub fn new(nsid: Nsid<DefaultStr>) -> Self {
-        let aliases = aliases_for(nsid.as_ref());
-        Self {
-            canon: nsid,
-            aliases,
-        }
+    pub fn new(canon: Nsid<DefaultStr>) -> Self {
+        Self { canon }
     }
 
     pub fn from_static(s: &'static str) -> Self {
-        let canon = nsid_static(s);
-        let aliases = aliases_for(s);
-        Self { canon, aliases }
+        Self::new(nsid_static(s))
     }
 
     pub fn as_nsid(&self) -> &Nsid<DefaultStr> {
@@ -826,7 +755,7 @@ impl ExpectedNsid {
     }
 
     fn accepts(&self, other: &str) -> bool {
-        other == self.canon.as_ref() || self.aliases.contains(&other)
+        other == self.canon.as_ref()
     }
 }
 
@@ -853,13 +782,8 @@ struct GetProfileQuery {
 }
 
 #[derive(Debug, Deserialize)]
-struct GetIssueQuery {
-    issue: AtUri<DefaultStr>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GetPullQuery {
-    pull: AtUri<DefaultStr>,
+struct GetTicketQuery {
+    uri: AtUri<DefaultStr>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1124,17 +1048,7 @@ struct StatefulItem<V> {
     #[serde(flatten)]
     view: RecordView<V>,
     state: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    state_updated_at: Option<String>,
     comment_count: u64,
-}
-
-fn format_micros(micros: u64) -> String {
-    let signed = i64::try_from(micros).ok();
-    let rfc = signed
-        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_micros)
-        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true));
-    rfc.unwrap_or_else(|| micros.to_string())
 }
 
 pub(crate) fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> {
@@ -1144,71 +1058,18 @@ pub(crate) fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<Did<Def
     }
 }
 
-fn enrich_issue_view(
+fn enrich_ticket_view(
     state: &AppState,
-    view: RecordView<Issue<DefaultStr>>,
-) -> StatefulItem<Issue<DefaultStr>> {
-    let issue_author = source_authority_did(&view.uri);
-    let repo_did = view.value.repo.clone();
-    enrich_view(
-        &state.edges,
+    view: RecordView<Ticket<DefaultStr>>,
+) -> StatefulItem<Ticket<DefaultStr>> {
+    let comment_count = state.edges.count(&EdgeKey::new(
         nsid_static("sh.tangled.feed.comment"),
-        &state.issue_states,
-        view,
-        move |src| accept_state_source(src, issue_author.as_ref(), &repo_did),
-    )
-}
-
-fn enrich_pull_view(
-    state: &AppState,
-    view: RecordView<Pull<DefaultStr>>,
-) -> StatefulItem<Pull<DefaultStr>> {
-    let pull_author = source_authority_did(&view.uri);
-    let target_repo = view.value.target.repo.clone();
-    enrich_view(
-        &state.edges,
-        nsid_static("sh.tangled.feed.comment"),
-        &state.pull_statuses,
-        view,
-        move |src| accept_state_source(src, pull_author.as_ref(), &target_repo),
-    )
-}
-
-pub(crate) fn accept_state_source(
-    source: &AtUri<DefaultStr>,
-    entity_author: Option<&Did<DefaultStr>>,
-    repo_owner: &Did<DefaultStr>,
-) -> bool {
-    let Some(src) = source_authority_did(source) else {
-        return false;
-    };
-    Some(&src) == entity_author || &src == repo_owner
-}
-
-fn enrich_view<V, K, F>(
-    edges: &EdgeStore,
-    comment_nsid: Nsid<DefaultStr>,
-    states: &StateIndex<K>,
-    view: RecordView<V>,
-    accept: F,
-) -> StatefulItem<V>
-where
-    K: StateKind + Default,
-    F: Fn(&AtUri<DefaultStr>) -> bool,
-{
-    let comment_count = edges.count(&EdgeKey::new(
-        comment_nsid,
         SubjectRef::Uri(view.uri.clone()),
     ));
-    let (state, state_updated_at) = states
-        .latest_by(&view.uri, accept)
-        .map_or((K::default().wire(), None), |(kind, micros)| {
-            (kind.wire(), Some(format_micros(micros)))
-        });
+    let kind = TicketStateKind::from_ticket(view.value.state.as_ref()).unwrap_or_default();
     StatefulItem {
         view,
-        state,
-        state_updated_at,
+        state: kind.wire(),
         comment_count,
     }
 }
@@ -1307,6 +1168,8 @@ macro_rules! edge_kinds {
         pub(crate) fn subject_shape(collection: &str) -> Option<(&'static str, SubjectShape)> {
             Some(match collection {
                 $($collection => ($collection, <$record as HasSubject>::SHAPE),)*
+                TICKET_ISSUE_KIND => (TICKET_ISSUE_KIND, <TicketRecord as HasSubject>::SHAPE),
+                TICKET_PULL_KIND => (TICKET_PULL_KIND, <TicketRecord as HasSubject>::SHAPE),
                 _ => return None,
             })
         }
@@ -1332,12 +1195,13 @@ edge_kinds! {
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
-    "sh.tangled.repo.issue" => IssueRecord, SubjectShape::BareDid, mirror IssueBy;
-    "sh.tangled.repo.issue.state" => IssueStateRecord, SubjectShape::Collection("sh.tangled.repo.issue"), mirror IssueStateBy;
-    "sh.tangled.repo.pull" => PullRecord, SubjectShape::BareDid, mirror PullBy;
-    "sh.tangled.repo.pull.status" => PullStatusRecord, SubjectShape::Collection("sh.tangled.repo.pull"), mirror PullStatusBy;
     "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
+}
+
+// tickets index under two kinds split by `targetBranch`, so they sit outside `edge_kinds!`
+impl HasSubject for TicketRecord {
+    const SHAPE: SubjectShape = SubjectShape::BareDid;
 }
 
 const FORK_SUBJECT_SHAPE: SubjectShape = SubjectShape::BareDid;
@@ -1531,44 +1395,22 @@ fn verify_type_tag(body: &RecordBody, expected: &ExpectedNsid) -> Result<(), Xrp
     Ok(())
 }
 
-fn wire_type_nsid(bytes: &[u8]) -> Option<Nsid<DefaultStr>> {
-    let ty = serde_json::from_slice::<TypeTag>(bytes).ok()?.ty;
-    Nsid::<DefaultStr>::new_owned(ty).ok()
-}
-
-async fn deserialize_or_upgrade<V>(
-    state: &AppState,
-    nsid: &Nsid<DefaultStr>,
-    bytes: &[u8],
-) -> Result<V, XrpcError>
+fn deserialize_record<V>(nsid: &Nsid<DefaultStr>, bytes: &[u8]) -> Result<V, XrpcError>
 where
     V: serde::de::DeserializeOwned,
 {
-    match serde_json::from_slice::<V>(bytes) {
-        Ok(v) => Ok(v),
-        Err(canon_err) => {
-            let normalized = normalize_record_fields(bytes);
-            let working: &[u8] = normalized.as_deref().unwrap_or(bytes);
-            if normalized.is_some()
-                && let Ok(v) = serde_json::from_slice::<V>(working)
-            {
-                return Ok(v);
-            }
-            let scrubbed = scrub_record_bytes(nsid, working);
-            let retry_bytes: &[u8] = scrubbed.as_deref().unwrap_or(working);
-            if scrubbed.is_some()
-                && let Ok(v) = serde_json::from_slice::<V>(retry_bytes)
-            {
-                return Ok(v);
-            }
-            let wire_nsid = wire_type_nsid(retry_bytes).unwrap_or_else(|| nsid.clone());
-            match upgrade_wire_bytes(&wire_nsid, retry_bytes, &state.resolver).await {
-                Ok(canon_bytes) => serde_json::from_slice(&canon_bytes)
-                    .map_err(|e| XrpcError::InvalidRecord(e.to_string())),
-                Err(_) => Err(XrpcError::InvalidRecord(canon_err.to_string())),
-            }
+    serde_json::from_slice::<V>(bytes).or_else(|canon_err| {
+        let normalized = normalize_record_fields(bytes);
+        let working: &[u8] = normalized.as_deref().unwrap_or(bytes);
+        if normalized.is_some()
+            && let Ok(v) = serde_json::from_slice::<V>(working)
+        {
+            return Ok(v);
         }
-    }
+        scrub_record_bytes(nsid, working)
+            .and_then(|scrubbed| serde_json::from_slice::<V>(&scrubbed).ok())
+            .ok_or_else(|| XrpcError::InvalidRecord(canon_err.to_string()))
+    })
 }
 
 async fn fetch_from_uri<R, V>(
@@ -1582,7 +1424,7 @@ where
     let raw = uri.as_str().to_owned();
     let nsid = nsid_static(R::NSID);
     let (body, _did) = resolve(state, ExpectedNsid::new(nsid.clone()), uri).await?;
-    let value: V = deserialize_or_upgrade(state, &nsid, &body.value).await?;
+    let value: V = deserialize_record(&nsid, &body.value)?;
     let value = value
         .normalize(&state.resolver)
         .await
@@ -1651,24 +1493,12 @@ async fn get_profile(
     })))
 }
 
-async fn get_issue(
+async fn get_ticket(
     State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<GetIssueQuery>,
-) -> Result<Json<Deduped<IssueGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) = fetch::<IssueRecord, Issue<DefaultStr>>(&state, &q.issue).await?;
-    Ok(Json(Deduped(IssueGetRecordOutput {
-        cid: Some(body.cid.clone()),
-        uri: body.uri.clone(),
-        value,
-    })))
-}
-
-async fn get_pull(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<GetPullQuery>,
-) -> Result<Json<Deduped<PullGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) = fetch::<PullRecord, Pull<DefaultStr>>(&state, &q.pull).await?;
-    Ok(Json(Deduped(PullGetRecordOutput {
+    XrpcQuery(q): XrpcQuery<GetTicketQuery>,
+) -> Result<Json<Deduped<TicketGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let (body, value) = fetch::<TicketRecord, Ticket<DefaultStr>>(&state, &q.uri).await?;
+    Ok(Json(Deduped(TicketGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
@@ -1740,27 +1570,18 @@ async fn get_profiles(
     bulk_fetch::<ProfileRecord, Profile<DefaultStr>>(&state, uris).await
 }
 
-async fn get_issues(
+async fn get_tickets(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
-    let uris = collect_repeated(query.as_deref(), BULK_ISSUES_KEY);
-    bulk_fetch::<IssueRecord, Issue<DefaultStr>>(&state, uris).await
-}
-
-async fn get_pulls(
-    State(state): State<AppState>,
-    RawQuery(query): RawQuery,
-) -> Result<Response, XrpcError> {
-    let uris = collect_repeated(query.as_deref(), BULK_PULLS_KEY);
-    bulk_fetch::<PullRecord, Pull<DefaultStr>>(&state, uris).await
+    let uris = collect_repeated(query.as_deref(), BULK_TICKETS_KEY);
+    bulk_fetch::<TicketRecord, Ticket<DefaultStr>>(&state, uris).await
 }
 
 const BULK_REPOS_KEY: &str = "repos";
 const BULK_REPO_DIDS_KEY: &str = "dids";
 const BULK_PROFILES_KEY: &str = "actors";
-const BULK_ISSUES_KEY: &str = "issues";
-const BULK_PULLS_KEY: &str = "pulls";
+const BULK_TICKETS_KEY: &str = "uris";
 const BULK_LIMIT: usize = 50;
 
 fn collect_repeated(query: Option<&str>, key: &str) -> Vec<String> {
@@ -1781,7 +1602,7 @@ where
     V: serde::de::DeserializeOwned + NormalizeRepoRefs,
 {
     let body = resolve_for_view(state, nsid, uri).await?;
-    let value: V = deserialize_or_upgrade::<V>(state, nsid, &body.value).await?;
+    let value: V = deserialize_record::<V>(nsid, &body.value)?;
     let Some(value) = value.normalize(&state.resolver).await else {
         return Ok(None);
     };
@@ -2093,27 +1914,29 @@ where
     R: XrpcResp + HasSubject,
     F: ListFilter,
 {
+    record_edge_page_of::<R, F>(state, q, R::NSID)
+}
+
+/// `kind` is the edge kind to page, hydrated as `R`
+fn record_edge_page_of<R, F>(
+    state: &AppState,
+    q: &TypedListQuery<F>,
+    kind: &'static str,
+) -> Result<(EdgePage, Nsid<DefaultStr>), XrpcError>
+where
+    R: XrpcResp + HasSubject,
+    F: ListFilter,
+{
     let subject = parse_subject(&q.subject, R::SHAPE)?;
     let start = parse_start(q.cursor.as_deref(), q.offset)?;
     let limit = parse_limit(q.limit)?;
     let dir = q.dir();
+    let key = EdgeKey::new(nsid_static(kind), subject);
     let nsid = nsid_static(R::NSID);
     let page = match (q.filter.is_identity(), q.filter.state_view()) {
-        (true, _) => {
-            let key = EdgeKey::new(nsid.clone(), subject);
-            state.edges.list(&key, start, limit, dir)
-        }
-        (_, Some(StateViewQuery::Issue { kind, author })) => {
-            let key = EdgeKey::new(nsid.clone(), subject);
-            state
-                .edges
-                .page_issue_state(&key, kind, start, limit, dir, author.as_ref())
-        }
-        (_, Some(StateViewQuery::Pull { kind, author })) => {
-            let key = EdgeKey::new(nsid.clone(), subject);
-            state
-                .edges
-                .page_pull_status(&key, kind, start, limit, dir, author.as_ref())
+        (true, _) => state.edges.list(&key, start, limit, dir),
+        (_, Some(StateViewQuery { kind })) => {
+            state.edges.page_ticket_state(&key, kind, start, limit, dir)
         }
         (_, None) => {
             return Err(XrpcError::Internal(
@@ -2231,16 +2054,17 @@ fn count_for<R: XrpcResp + HasSubject>(
     })
 }
 
-fn count_typed_for<R, F>(
+fn count_typed_of<R, F>(
     state: &AppState,
     q: TypedCountQuery<F>,
+    kind: &'static str,
 ) -> Result<CountResponse, XrpcError>
 where
     R: XrpcResp + HasSubject,
     F: CountFilter,
 {
     let subject = parse_subject(&q.subject, R::SHAPE)?;
-    let key = EdgeKey::new(nsid_static(R::NSID), subject);
+    let key = EdgeKey::new(nsid_static(kind), subject);
     let counted = q.filter.count(state, &key);
     Ok(CountResponse {
         count: counted.count.get(),
@@ -2280,17 +2104,9 @@ where
             let key = EdgeKey::new(edge_nsid, subject);
             state.edges.list(&key, start, limit, dir)
         }
-        (_, Some(StateViewQuery::Issue { kind, author })) => {
+        (_, Some(StateViewQuery { kind })) => {
             let key = EdgeKey::new(edge_nsid, subject);
-            state
-                .edges
-                .page_issue_state(&key, kind, start, limit, dir, author.as_ref())
-        }
-        (_, Some(StateViewQuery::Pull { kind, author })) => {
-            let key = EdgeKey::new(edge_nsid, subject);
-            state
-                .edges
-                .page_pull_status(&key, kind, start, limit, dir, author.as_ref())
+            state.edges.page_ticket_state(&key, kind, start, limit, dir)
         }
         (_, None) => {
             return Err(XrpcError::Internal(
@@ -2380,54 +2196,51 @@ async fn list_issues(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
 ) -> Result<Response, XrpcError> {
-    let (page, nsid) = record_edge_page::<IssueRecord, _>(&state, &q)?;
-    let permit = state.heavy_permit()?;
-    let owned = state.clone();
-    let items = hydrate_record_stream::<Issue<DefaultStr>>(
-        &state,
-        nsid,
-        page.items,
-        HitProvenance::Indexed,
-    )
-    .map(move |view| view.map(|v| enrich_issue_view(&owned, v)));
-    Ok(json_stream::<StatefulItem<Issue<DefaultStr>>, _>(
-        "items",
-        items,
-        paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
-    ))
+    list_tickets(&state, &q, TICKET_ISSUE_KIND)
 }
 
 async fn count_issues(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_typed_for::<IssueRecord, _>(&state, q).map(Json)
+    count_typed_of::<TicketRecord, _>(&state, q, TICKET_ISSUE_KIND).map(Json)
 }
 
 async fn list_pulls(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
 ) -> Result<Response, XrpcError> {
-    let (page, nsid) = record_edge_page::<PullRecord, _>(&state, &q)?;
-    let permit = state.heavy_permit()?;
-    let owned = state.clone();
-    let items =
-        hydrate_record_stream::<Pull<DefaultStr>>(&state, nsid, page.items, HitProvenance::Indexed)
-            .map(move |view| view.map(|v| enrich_pull_view(&owned, v)));
-    Ok(json_stream::<StatefulItem<Pull<DefaultStr>>, _>(
-        "items",
-        items,
-        paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
-    ))
+    list_tickets(&state, &q, TICKET_PULL_KIND)
 }
 
 async fn count_pulls(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_typed_for::<PullRecord, _>(&state, q).map(Json)
+    count_typed_of::<TicketRecord, _>(&state, q, TICKET_PULL_KIND).map(Json)
+}
+
+fn list_tickets<F: ListFilter>(
+    state: &AppState,
+    q: &TypedListQuery<F>,
+    kind: &'static str,
+) -> Result<Response, XrpcError> {
+    let (page, nsid) = record_edge_page_of::<TicketRecord, _>(state, q, kind)?;
+    let permit = state.heavy_permit()?;
+    let owned = state.clone();
+    let items = hydrate_record_stream::<Ticket<DefaultStr>>(
+        state,
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .map(move |view| view.map(|v| enrich_ticket_view(&owned, v)));
+    Ok(json_stream::<StatefulItem<Ticket<DefaultStr>>, _>(
+        "items",
+        items,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
 }
 
 #[allow(dead_code)]
@@ -2472,34 +2285,6 @@ async fn count_collaborators(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<CollaboratorRecord>(&state, q).map(Json)
-}
-
-async fn list_issue_states(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<IssueStateRecord, IssueState<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_issue_states(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<IssueStateRecord>(&state, q).map(Json)
-}
-
-async fn list_pull_statuses(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<PullStatusRecord, PullStatus<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_pull_statuses(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<PullStatusRecord>(&state, q).map(Json)
 }
 
 async fn list_repos(
@@ -3093,8 +2878,6 @@ mod vouch_pagination_tests {
             SlingshotClient::with_default_http(url::Url::parse("http://127.0.0.1:1").unwrap())
                 .unwrap(),
             edges,
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(CoverageWatch::new()),
             Arc::new(
                 bobbin_search::SearchIndex::new(
@@ -3366,34 +3149,6 @@ async fn count_collaborators_by(
     count_mirror::<CollaboratorBy>(&state, q).map(Json)
 }
 
-async fn list_issues_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
-) -> Result<Response, XrpcError> {
-    let (page, nsid) = mirror_edge_page::<IssueBy, _>(&state, &q)?;
-    let permit = state.heavy_permit()?;
-    let owned = state.clone();
-    let items = hydrate_record_stream::<Issue<DefaultStr>>(
-        &state,
-        nsid,
-        page.items,
-        HitProvenance::Indexed,
-    )
-    .map(move |view| view.map(|v| enrich_issue_view(&owned, v)));
-    Ok(json_stream::<StatefulItem<Issue<DefaultStr>>, _>(
-        "items",
-        items,
-        paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
-    ))
-}
-async fn count_issues_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<IssueBy>(&state, q).map(Json)
-}
-
 async fn list_feed_comments_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3405,56 +3160,6 @@ async fn count_feed_comments_by(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<FeedCommentBy>(&state, q).map(Json)
-}
-
-async fn list_issue_states_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<IssueStateBy, IssueState<DefaultStr>, _>(&state, q).await
-}
-async fn count_issue_states_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<IssueStateBy>(&state, q).map(Json)
-}
-
-async fn list_pulls_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
-) -> Result<Response, XrpcError> {
-    let (page, nsid) = mirror_edge_page::<PullBy, _>(&state, &q)?;
-    let permit = state.heavy_permit()?;
-    let owned = state.clone();
-    let items =
-        hydrate_record_stream::<Pull<DefaultStr>>(&state, nsid, page.items, HitProvenance::Indexed)
-            .map(move |view| view.map(|v| enrich_pull_view(&owned, v)));
-    Ok(json_stream::<StatefulItem<Pull<DefaultStr>>, _>(
-        "items",
-        items,
-        paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
-    ))
-}
-async fn count_pulls_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<PullBy>(&state, q).map(Json)
-}
-
-async fn list_pull_statuses_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<PullStatusBy, PullStatus<DefaultStr>, _>(&state, q).await
-}
-async fn count_pull_statuses_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<PullStatusBy>(&state, q).map(Json)
 }
 
 async fn list_label_definitions(
@@ -3800,8 +3505,7 @@ async fn hydrate_search_hit(
 ) -> Result<Option<SearchHitView>, XrpcError> {
     let SearchHit { uri, nsid, score } = hit;
     let body = resolve_for_view(state, &nsid, uri).await?;
-    let record = decode_canon_or_upgrade(&nsid, &body.value, &state.resolver)
-        .await
+    let record = decode_record(&nsid, &body.value)
         .map_err(|err| XrpcError::InvalidRecord(err.to_string()))?;
     let Some(value) = SearchableRecord::try_from_record(record) else {
         return Ok(None);

@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use axum::{extract::State, response::Json};
 use bobbin_edge_index::{EdgeItem, EdgeStore, PageCursor, PageLimit, SortDir};
+use bobbin_types::edges::{TICKET_PULL_KIND, ticket_kind};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
+use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord};
 use bobbin_types::sh_tangled::actor::get_profile_activity::{
-    ActivityMonth, GetProfileActivityOutput, IssueActivity, IssueActivityState, PullActivity,
-    PullActivityState, RepoActivity, RepoActivityKind, RepoRef,
+    ActivityMonth, GetProfileActivityOutput, IssueActivity, PullActivity, RepoActivity,
+    RepoActivityKind, RepoRef,
 };
-use bobbin_types::sh_tangled::repo::issue::{Issue, IssueRecord};
-use bobbin_types::sh_tangled::repo::pull::{Pull, PullRecord};
 use chrono::{DateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
 use jacquard_common::DefaultStr;
@@ -18,7 +18,7 @@ use jacquard_common::xrpc::XrpcResp;
 use serde::Deserialize;
 
 use crate::{
-    AppState, XrpcError, XrpcQuery, accept_state_source,
+    AppState, XrpcError, XrpcQuery,
     commit_stats::month_number,
     fetch, source_authority_did,
     view::{build_profile_basic, manifest_uri},
@@ -30,6 +30,7 @@ const PAGE_SIZE: u32 = 1_000;
 const MAX_ACTIVITY_ITEMS: usize = 1_000;
 const HYDRATE_CONCURRENCY: usize = 8;
 
+// TODO: update index names
 const ISSUE_BY_NSID: &str = "sh.tangled.repo.issue.by";
 const PULL_BY_NSID: &str = "sh.tangled.repo.pull.by";
 
@@ -55,14 +56,14 @@ enum RawActivity {
         months_ago: usize,
         uri: AtUri<DefaultStr>,
         title: DefaultStr,
-        state: IssueActivityState<DefaultStr>,
+        state: DefaultStr,
         repo_did: Did<DefaultStr>,
     },
     Pull {
         months_ago: usize,
         uri: AtUri<DefaultStr>,
         title: DefaultStr,
-        state: PullActivityState<DefaultStr>,
+        state: DefaultStr,
         repo_did: Did<DefaultStr>,
     },
 }
@@ -195,26 +196,28 @@ async fn hydrate_activity(
                     kind,
                 })
             }
-            Some(IssueRecord::NSID) => {
-                let (_, record) = fetch::<IssueRecord, Issue<DefaultStr>>(state, &uri).await?;
-                let state_value = issue_state(state, &uri, &record);
-                Ok(RawActivity::Issue {
-                    months_ago: item.months_ago,
-                    uri: uri.clone(),
-                    title: record.title,
-                    state: state_value,
-                    repo_did: record.repo,
-                })
-            }
-            Some(PullRecord::NSID) => {
-                let (_, record) = fetch::<PullRecord, Pull<DefaultStr>>(state, &uri).await?;
-                let state_value = pull_state(state, &uri, &record);
-                Ok(RawActivity::Pull {
-                    months_ago: item.months_ago,
-                    uri: uri.clone(),
-                    title: record.title,
-                    state: state_value,
-                    repo_did: record.target.repo,
+            Some(TicketRecord::NSID) => {
+                let (_, record) = fetch::<TicketRecord, Ticket<DefaultStr>>(state, &uri).await?;
+                let repo_did = source_authority_did(&uri).ok_or_else(|| {
+                    XrpcError::InvalidRecord("ticket uri has no did authority".into())
+                })?;
+                let title = record.title.text.clone();
+                Ok(if ticket_kind(&record) == TICKET_PULL_KIND {
+                    RawActivity::Pull {
+                        months_ago: item.months_ago,
+                        uri: uri.clone(),
+                        title,
+                        state: record.state.clone(),
+                        repo_did,
+                    }
+                } else {
+                    RawActivity::Issue {
+                        months_ago: item.months_ago,
+                        uri: uri.clone(),
+                        title,
+                        state: record.state.clone(),
+                        repo_did,
+                    }
                 })
             }
             Some(other) => Err(XrpcError::InvalidRecord(format!(
@@ -370,41 +373,6 @@ async fn repo_ref_from_record(
     })
 }
 
-fn issue_state(
-    state: &AppState,
-    uri: &AtUri<DefaultStr>,
-    issue: &Issue<DefaultStr>,
-) -> IssueActivityState<DefaultStr> {
-    let author = source_authority_did(uri);
-    state
-        .issue_states
-        .latest_by(uri, |source| {
-            accept_state_source(source, author.as_ref(), &issue.repo)
-        })
-        .map_or(IssueActivityState::Open, |(kind, _)| match kind {
-            bobbin_edge_index::IssueStateKind::Open => IssueActivityState::Open,
-            bobbin_edge_index::IssueStateKind::Closed => IssueActivityState::Closed,
-        })
-}
-
-fn pull_state(
-    state: &AppState,
-    uri: &AtUri<DefaultStr>,
-    pull: &Pull<DefaultStr>,
-) -> PullActivityState<DefaultStr> {
-    let author = source_authority_did(uri);
-    state
-        .pull_statuses
-        .latest_by(uri, |source| {
-            accept_state_source(source, author.as_ref(), &pull.target.repo)
-        })
-        .map_or(PullActivityState::Open, |(kind, _)| match kind {
-            bobbin_edge_index::PullStatusKind::Open => PullActivityState::Open,
-            bobbin_edge_index::PullStatusKind::Closed => PullActivityState::Closed,
-            bobbin_edge_index::PullStatusKind::Merged => PullActivityState::Merged,
-        })
-}
-
 fn month_start(value: i32) -> DateTime<Utc> {
     let year = value.div_euclid(12);
     let month = value.rem_euclid(12) as u32 + 1;
@@ -436,10 +404,14 @@ mod tests {
             ),
             (
                 ISSUE_BY_NSID,
-                "sh.tangled.repo.issue",
+                "org.tangled.track.ticket",
                 "2026-08-01T00:00:00Z",
             ),
-            (PULL_BY_NSID, "sh.tangled.repo.pull", "2026-03-01T00:00:00Z"),
+            (
+                PULL_BY_NSID,
+                "org.tangled.track.ticket",
+                "2026-03-01T00:00:00Z",
+            ),
         ];
         for (index, (kind, collection, at)) in samples.into_iter().enumerate() {
             let timestamp = DateTime::parse_from_rfc3339(at).unwrap().timestamp_micros() as u64;

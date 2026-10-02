@@ -110,8 +110,6 @@ impl Sim {
 
         let ingest_runtime: IngestRuntime<NoopSearchSink> = IngestRuntime {
             store: store.clone(),
-            issue_states: Arc::new(bobbin_edge_index::StateIndex::new(hasher.clone())),
-            pull_statuses: Arc::new(bobbin_edge_index::StateIndex::new(hasher.clone())),
             claims: Arc::new(ClaimIndex::new()),
             coverage: coverage.clone(),
             search: Arc::new(NoopSearchSink),

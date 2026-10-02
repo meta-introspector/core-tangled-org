@@ -1,16 +1,13 @@
-use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind};
+use bobbin_edge_index::{EdgeStore, TicketStateKind};
 use bobbin_types::{
-    edges::REPO_SOURCE_EDGE_KIND,
+    edges::{REPO_SOURCE_EDGE_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND},
     ids::{EdgeKey, SubjectRef, nsid_static},
     org_tangled::{
         feed::star::StarRecord,
         graph::follow::FollowRecord,
         repo::manifest::{Manifest, ManifestRecord},
     },
-    sh_tangled::{
-        actor,
-        repo::{self, issue::IssueRecord, pull::PullRecord},
-    },
+    sh_tangled::{actor, repo},
 };
 use jacquard_common::{
     DefaultStr,
@@ -115,24 +112,18 @@ pub(crate) async fn build_repo_view_basic_from_record(
         nsid_static(REPO_SOURCE_EDGE_KIND),
         subject.clone(),
     )) as i64;
-    let open_issue_count = state
-        .edges
-        .count_issue_state(
-            &EdgeKey::new(nsid_static(IssueRecord::NSID), subject.clone()),
-            IssueStateKind::Open,
-            None,
-        )
-        .count
-        .get() as i64;
-    let open_pull_count = state
-        .edges
-        .count_pull_status(
-            &EdgeKey::new(nsid_static(PullRecord::NSID), subject),
-            PullStatusKind::Open,
-            None,
-        )
-        .count
-        .get() as i64;
+    let open_count = |kind| {
+        state
+            .edges
+            .count_ticket_state(
+                &EdgeKey::new(nsid_static(kind), subject.clone()),
+                TicketStateKind::Open,
+            )
+            .count
+            .get() as i64
+    };
+    let open_issue_count = open_count(TICKET_ISSUE_KIND);
+    let open_pull_count = open_count(TICKET_PULL_KIND);
     let viewer = viewer.map(|v| {
         let mut viewer = repo::ViewerState::default();
         viewer.star = state.edges.viewer_source(&star_key, v.as_str());

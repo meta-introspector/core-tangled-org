@@ -1,24 +1,14 @@
 use std::collections::HashSet;
 
-use bobbin_edge_index::{EdgeItem, FilteredCount, IssueStateKind, PullStatusKind};
+use bobbin_edge_index::{EdgeItem, FilteredCount, TicketStateKind};
 use bobbin_types::ids::EdgeKey;
-use jacquard_common::DefaultStr;
-use jacquard_common::types::did::Did;
 use serde::Deserialize;
 
 use crate::AppState;
 
-// kind is None for author-only queries which hit the any-kind view
-#[derive(Clone, Debug)]
-pub enum StateViewQuery {
-    Issue {
-        kind: Option<IssueStateKind>,
-        author: Option<Did<DefaultStr>>,
-    },
-    Pull {
-        kind: Option<PullStatusKind>,
-        author: Option<Did<DefaultStr>>,
-    },
+#[derive(Clone, Copy, Debug)]
+pub struct StateViewQuery {
+    pub kind: TicketStateKind,
 }
 
 pub trait ListFilter: serde::de::DeserializeOwned + Send + Sync + 'static {
@@ -47,108 +37,68 @@ impl ListFilter for NoFilter {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum IssueState {
+pub enum TicketState {
     Open,
     Closed,
+    Completed,
 }
 
-impl From<IssueState> for IssueStateKind {
-    fn from(s: IssueState) -> Self {
+impl From<TicketState> for TicketStateKind {
+    fn from(s: TicketState) -> Self {
         match s {
-            IssueState::Open => IssueStateKind::Open,
-            IssueState::Closed => IssueStateKind::Closed,
+            TicketState::Open => TicketStateKind::Open,
+            TicketState::Closed => TicketStateKind::Closed,
+            TicketState::Completed => TicketStateKind::Completed,
         }
     }
 }
 
+// tickets are repo-owned, so there is no author filter
 #[derive(Debug, Default, Deserialize)]
 pub struct IssueFilter {
-    pub author: Option<Did<DefaultStr>>,
-    pub state: Option<IssueState>,
+    pub state: Option<TicketState>,
 }
 
 impl ListFilter for IssueFilter {
     fn is_identity(&self) -> bool {
-        self.author.is_none() && self.state.is_none()
+        self.state.is_none()
     }
 
     fn state_view(&self) -> Option<StateViewQuery> {
-        (!self.is_identity()).then(|| StateViewQuery::Issue {
-            kind: self.state.map(Into::into),
-            author: self.author.clone(),
-        })
+        self.state.map(|s| StateViewQuery { kind: s.into() })
     }
 }
 
 impl CountFilter for IssueFilter {
     fn count(&self, state: &AppState, key: &EdgeKey) -> FilteredCount {
-        match self.state {
-            Some(wanted) => state
-                .edges
-                .count_issue_state(key, wanted.into(), self.author.as_ref()),
-            None => count_by_author(state, key, self.author.as_ref()),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum PullStatus {
-    Open,
-    Closed,
-    Merged,
-}
-
-impl From<PullStatus> for PullStatusKind {
-    fn from(s: PullStatus) -> Self {
-        match s {
-            PullStatus::Open => PullStatusKind::Open,
-            PullStatus::Closed => PullStatusKind::Closed,
-            PullStatus::Merged => PullStatusKind::Merged,
-        }
+        count_by_state(state, key, self.state.map(Into::into))
     }
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct PullFilter {
-    pub author: Option<Did<DefaultStr>>,
-    pub status: Option<PullStatus>,
+    pub status: Option<TicketState>,
 }
 
 impl ListFilter for PullFilter {
     fn is_identity(&self) -> bool {
-        self.author.is_none() && self.status.is_none()
+        self.status.is_none()
     }
 
     fn state_view(&self) -> Option<StateViewQuery> {
-        (!self.is_identity()).then(|| StateViewQuery::Pull {
-            kind: self.status.map(Into::into),
-            author: self.author.clone(),
-        })
+        self.status.map(|s| StateViewQuery { kind: s.into() })
     }
 }
 
 impl CountFilter for PullFilter {
     fn count(&self, state: &AppState, key: &EdgeKey) -> FilteredCount {
-        match self.status {
-            Some(wanted) => state
-                .edges
-                .count_pull_status(key, wanted.into(), self.author.as_ref()),
-            None => count_by_author(state, key, self.author.as_ref()),
-        }
+        count_by_state(state, key, self.status.map(Into::into))
     }
 }
 
-fn count_by_author(
-    state: &AppState,
-    key: &EdgeKey,
-    author: Option<&Did<DefaultStr>>,
-) -> FilteredCount {
-    match author {
-        Some(author) => {
-            let count = state.edges.count_by_author(key, author);
-            FilteredCount::new(count, u64::from(count != 0))
-        }
+fn count_by_state(state: &AppState, key: &EdgeKey, kind: Option<TicketStateKind>) -> FilteredCount {
+    match kind {
+        Some(kind) => state.edges.count_ticket_state(key, kind),
         None => FilteredCount::new(
             state.edges.count(key),
             state.edges.count_distinct_authors(key),

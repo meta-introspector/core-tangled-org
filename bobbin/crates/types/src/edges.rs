@@ -17,15 +17,12 @@ use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
+use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
-use crate::sh_tangled::repo::issue::Issue;
-use crate::sh_tangled::repo::issue::state::State as IssueStateRecord;
-use crate::sh_tangled::repo::pull::Pull;
-use crate::sh_tangled::repo::pull::status::Status as PullStatusRecord;
 use crate::sh_tangled::string::TangledString;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -44,8 +41,6 @@ pub enum ExtractError {
     InvalidAtUri(#[from] AtStrError),
     #[error("unknown collection NSID: {0}")]
     UnknownCollection(alloc::string::String),
-    #[error("legacy record could not be upgraded: {0}")]
-    UpgradeFailed(alloc::string::String),
 }
 
 #[derive(Debug)]
@@ -64,10 +59,7 @@ pub enum Record {
     Declaration(Declaration<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
-    Issue(Issue<DefaultStr>),
-    IssueState(IssueStateRecord<DefaultStr>),
-    Pull(Pull<DefaultStr>),
-    PullStatus(PullStatusRecord<DefaultStr>),
+    Ticket(Ticket<DefaultStr>),
     TangledString(TangledString<DefaultStr>),
 }
 
@@ -104,10 +96,7 @@ impl Record {
             "org.tangled.repo.declaration" => parse!(Declaration),
             "org.tangled.graph.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.artifact" => parse!(Artifact),
-            "sh.tangled.repo.issue" => parse!(Issue),
-            "sh.tangled.repo.issue.state" => parse!(IssueState),
-            "sh.tangled.repo.pull" => parse!(Pull),
-            "sh.tangled.repo.pull.status" => parse!(PullStatus),
+            "org.tangled.track.ticket" => parse!(Ticket),
             "sh.tangled.string" => parse!(TangledString),
             other => Err(ExtractError::UnknownCollection(other.into())),
         }
@@ -129,10 +118,7 @@ impl Record {
             Self::Declaration(_) => "org.tangled.repo.declaration",
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
-            Self::Issue(_) => "sh.tangled.repo.issue",
-            Self::IssueState(_) => "sh.tangled.repo.issue.state",
-            Self::Pull(_) => "sh.tangled.repo.pull",
-            Self::PullStatus(_) => "sh.tangled.repo.pull.status",
+            Self::Ticket(_) => "org.tangled.track.ticket",
             Self::TangledString(_) => "sh.tangled.string",
         };
         nsid_static(s)
@@ -179,10 +165,7 @@ impl Record {
             Self::Declaration(r) => Some(&r.created_at),
             Self::Artifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
-            Self::Issue(r) => Some(&r.created_at),
-            Self::IssueState(_) => None,
-            Self::Pull(r) => Some(&r.created_at),
-            Self::PullStatus(_) => None,
+            Self::Ticket(r) => Some(&r.created_at),
             Self::TangledString(r) => Some(&r.created_at),
         }
     }
@@ -197,10 +180,8 @@ impl Record {
             Self::LabelOp(r) => label_op_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
-            Self::Issue(r) => issue_edges(source, r),
-            Self::IssueState(r) => issue_state_edges(source, r),
-            Self::Pull(r) => pull_edges(source, r),
-            Self::PullStatus(r) => pull_status_edges(source, r),
+            // owned by the repo, so the repo is the authority
+            Self::Ticket(r) => Ok(owner_self_edges(ticket_kind(r), source)),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::SshKey(_) => Ok(owner_self_edges("org.tangled.key.sshKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
@@ -287,16 +268,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     (
         "org.tangled.graph.collaborator",
         "org.tangled.graph.collaborator.by",
-    ),
-    ("sh.tangled.repo.issue", "sh.tangled.repo.issue.by"),
-    (
-        "sh.tangled.repo.issue.state",
-        "sh.tangled.repo.issue.state.by",
-    ),
-    ("sh.tangled.repo.pull", "sh.tangled.repo.pull.by"),
-    (
-        "sh.tangled.repo.pull.status",
-        "sh.tangled.repo.pull.status.by",
     ),
 ];
 
@@ -445,17 +416,6 @@ fn collaborator_edges(source: &AtUri<DefaultStr>) -> Vec<Edge> {
     subject_keyed_mirror(primary, SubjectRef::Did(subject))
 }
 
-fn issue_edges(
-    source: &AtUri<DefaultStr>,
-    record: &Issue<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    Ok(one_edge(
-        "sh.tangled.repo.issue",
-        SubjectRef::Did(record.repo.clone()),
-        source,
-    ))
-}
-
 fn feed_comment_edges(
     source: &AtUri<DefaultStr>,
     record: &FeedCommentRecord<DefaultStr>,
@@ -464,37 +424,6 @@ fn feed_comment_edges(
         return Ok(Vec::new());
     };
     Ok(one_edge("sh.tangled.feed.comment", subject, source))
-}
-
-fn issue_state_edges(
-    source: &AtUri<DefaultStr>,
-    record: &IssueStateRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.issue) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge("sh.tangled.repo.issue.state", subject, source))
-}
-
-fn pull_edges(
-    source: &AtUri<DefaultStr>,
-    record: &Pull<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    Ok(one_edge(
-        "sh.tangled.repo.pull",
-        SubjectRef::Did(record.target.repo.clone()),
-        source,
-    ))
-}
-
-fn pull_status_edges(
-    source: &AtUri<DefaultStr>,
-    record: &PullStatusRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.pull) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge("sh.tangled.repo.pull.status", subject, source))
 }
 
 fn vouch_edges(
@@ -512,6 +441,26 @@ fn vouch_edges(
         SubjectRef::Did(vouchee),
         source,
     ))
+}
+
+pub const TICKET_ISSUE_KIND: &str = "org.tangled.track.ticket.issue";
+pub const TICKET_PULL_KIND: &str = "org.tangled.track.ticket.pull";
+
+/// a ticket with a target branch is considered as a pull request
+pub fn ticket_kind(ticket: &Ticket<DefaultStr>) -> &'static str {
+    if ticket.target_branch.is_some() {
+        TICKET_PULL_KIND
+    } else {
+        TICKET_ISSUE_KIND
+    }
+}
+
+/// `x-tngl-editor`: the did that wrote this version of a repo-owned record
+pub fn ticket_editor(ticket: &Ticket<DefaultStr>) -> Option<Did<DefaultStr>> {
+    match ticket.extra_data.as_ref()?.get("x-tngl-editor")? {
+        jacquard_common::types::value::Data::String(s) => Did::new_owned(s.as_str()).ok(),
+        _ => None,
+    }
 }
 
 fn owner_self_edges(kind: &'static str, source: &AtUri<DefaultStr>) -> Vec<Edge> {
@@ -697,12 +646,12 @@ mod tests {
     #[test]
     fn no_global_edge_for_non_allowlisted_kind() {
         let edges = extract_full(
-            "sh.tangled.repo.issue",
-            "at://did:plc:nel/sh.tangled.repo.issue/abcabcabcabcz",
+            "org.tangled.track.ticket",
+            "at://did:plc:abalone/org.tangled.track.ticket/1",
             json!({
-                "$type": "sh.tangled.repo.issue",
-                "repo": "did:plc:abalone",
-                "title": "bug",
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "bug" },
+                "state": "open",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
@@ -788,18 +737,19 @@ mod tests {
     }
 
     #[test]
-    fn issue_keys_on_repo_did() {
+    fn ticket_keys_on_owning_repo() {
         let edges = extract(
-            "sh.tangled.repo.issue",
-            "at://did:plc:nel/sh.tangled.repo.issue/abcabcabcabcz",
+            "org.tangled.track.ticket",
+            "at://did:plc:abalone/org.tangled.track.ticket/1",
             json!({
-                "$type": "sh.tangled.repo.issue",
-                "repo": "did:plc:abalone",
-                "title": "bug",
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "bug" },
+                "state": "open",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].kind, nsid(TICKET_ISSUE_KIND));
         assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
     }
 
@@ -849,21 +799,37 @@ mod tests {
     }
 
     #[test]
-    fn pull_keys_on_target_repo_did() {
+    fn ticket_with_target_branch_is_a_pull() {
         let edges = extract(
-            "sh.tangled.repo.pull",
-            "at://did:plc:nel/sh.tangled.repo.pull/abcabcabcabcz",
+            "org.tangled.track.ticket",
+            "at://did:plc:abalone/org.tangled.track.ticket/2",
             json!({
-                "$type": "sh.tangled.repo.pull",
-                "title": "feature",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "rounds": [],
-                "versions": [],
-                "target": {"repo": "did:plc:abalone", "branch": "main"}
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "feature" },
+                "state": "open",
+                "targetBranch": "main",
+                "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].kind, nsid(TICKET_PULL_KIND));
         assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
+    }
+
+    #[test]
+    fn ticket_editor_reads_the_extra_field() {
+        let record = Record::from_json_bytes(
+            &nsid("org.tangled.track.ticket"),
+            br#"{"$type":"org.tangled.track.ticket","title":{"text":"t"},"state":"open","createdAt":"2026-05-01T00:00:00Z","x-tngl-editor":"did:plc:nel"}"#,
+        )
+        .unwrap();
+        let Record::Ticket(t) = record else {
+            panic!("expected ticket")
+        };
+        assert_eq!(
+            ticket_editor(&t),
+            Some(Did::new_owned("did:plc:nel").unwrap())
+        );
     }
 
     fn artifact_body(

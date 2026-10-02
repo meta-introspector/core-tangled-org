@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bobbin_runtime::RuntimeHasher;
-use bobbin_types::edges::{Edge, Record};
+use bobbin_types::edges::{Edge, Record, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::{EdgeKey, SubjectRef};
 use either::Either;
 use itertools::Itertools;
@@ -77,9 +77,7 @@ pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
 pub use invites::{InviteIndex, InviteScope, Offer};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
 use sorted_blocks::{PageKey, SortedBlocks};
-pub use state_index::{
-    ApplyOutcome, IssueStateKind, PullStatusKind, StateIndex, StateKind, apply_record_state,
-};
+pub use state_index::{StateKind, TicketStateKind};
 use state_view::{ProjectedState, StateViewIndex};
 pub use stream::{StreamHealth, StreamHealthSnapshot, StreamState};
 
@@ -862,8 +860,7 @@ pub struct EdgeStore {
     forward: SccMap<EdgeKeyId, Sources, RuntimeHasher>,
     reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
-    issue_counts: StateViewIndex<IssueStateKind>,
-    pull_counts: StateViewIndex<PullStatusKind>,
+    ticket_states: StateViewIndex<TicketStateKind>,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -880,8 +877,7 @@ impl EdgeStore {
             forward: SccMap::with_hasher(hasher.clone()),
             reverse: SccMap::with_hasher(hasher.clone()),
             source_collections: SccMap::with_hasher(hasher.clone()),
-            issue_counts: StateViewIndex::new(hasher.clone()),
-            pull_counts: StateViewIndex::new(hasher.clone()),
+            ticket_states: StateViewIndex::new(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
@@ -1230,145 +1226,60 @@ impl EdgeStore {
             .unwrap_or(0)
     }
 
-    fn current_state_projection<K>(
-        &self,
-        states: &StateIndex<K>,
-        entity: &AtUri<DefaultStr>,
-        edge_kinds: &[&str],
-    ) -> (SourceId, SmallVec<[ProjectedState<K>; 1]>)
-    where
-        K: StateKind + Default,
-    {
+    pub fn refresh_ticket_counts(&self, entity: &AtUri<DefaultStr>, kind: TicketStateKind) {
+        // compute under the write lock so concurrent updates dont write a stale projection
+        let mut inner = self.ticket_states.write_inner();
         let source = self.intern_source(entity);
         let author = self.author_of(source);
-        let entity_author = source_authority_did(entity);
         let reverse = self
             .reverse
             .read_sync(&source, |_, entries| entries.clone())
             .unwrap_or_default();
-        let projected = reverse
+        let current = reverse
             .into_iter()
             .filter_map(|entry| {
                 let key = self.keys.read_sync(&entry.key_id, |_, key| key.clone())?;
-                // repo buckets accept owner or issue author while by-buckets accept only issue author
-                if !edge_kinds.contains(&key.kind.as_ref()) {
-                    return None;
-                }
-                let repo_owner = key.subject.as_did()?;
-                let kind = states
-                    .latest_by(entity, |state_source| {
-                        let state_author = source_authority_did(state_source);
-                        state_author == entity_author || state_author == Some(repo_owner.as_ref())
+                [TICKET_ISSUE_KIND, TICKET_PULL_KIND]
+                    .contains(&key.kind.as_ref())
+                    .then(|| ProjectedState {
+                        key: entry.key_id,
+                        kind,
+                        author,
+                        micros: entry.sort_micros.get(),
+                        // tickets are authored by the repo, so author sub-views would mirror the bucket
+                        by_bucket: true,
                     })
-                    .map(|(kind, _)| kind)
-                    .unwrap_or_default();
-                Some(ProjectedState {
-                    key: entry.key_id,
-                    kind,
-                    author,
-                    micros: entry.sort_micros.get(),
-                    by_bucket: edge_kinds[1..].contains(&key.kind.as_ref()),
-                })
             })
             .collect();
-        (source, projected)
-    }
-
-    fn refresh_state_counts<K>(
-        &self,
-        index: &StateViewIndex<K>,
-        states: &StateIndex<K>,
-        entity: &AtUri<DefaultStr>,
-        edge_kinds: &[&str],
-    ) where
-        K: StateKind + Default,
-    {
-        // compute under the write lock so concurrent updates dont write a stale projection
-        let mut inner = index.write_inner();
-        let (source, current) = self.current_state_projection(states, entity, edge_kinds);
         StateViewIndex::apply_projection(&mut inner, source, &current);
     }
 
-    pub fn refresh_issue_counts(
-        &self,
-        states: &StateIndex<IssueStateKind>,
-        entity: &AtUri<DefaultStr>,
-    ) {
-        self.refresh_state_counts(
-            &self.issue_counts,
-            states,
-            entity,
-            &["sh.tangled.repo.issue", "sh.tangled.repo.issue.by"],
-        );
-    }
-
-    pub fn refresh_pull_counts(
-        &self,
-        states: &StateIndex<PullStatusKind>,
-        entity: &AtUri<DefaultStr>,
-    ) {
-        self.refresh_state_counts(
-            &self.pull_counts,
-            states,
-            entity,
-            &["sh.tangled.repo.pull", "sh.tangled.repo.pull.by"],
-        );
-    }
-
-    fn count_state<K>(
-        &self,
-        index: &StateViewIndex<K>,
-        key: &EdgeKey,
-        kind: K,
-        author: Option<&Did<DefaultStr>>,
-    ) -> FilteredCount
-    where
-        K: StateKind,
-    {
+    pub fn count_ticket_state(&self, key: &EdgeKey, kind: TicketStateKind) -> FilteredCount {
         let Some(key) = self.lookup_key(key) else {
             return FilteredCount::default();
         };
-        let author = match author {
-            Some(author) => match self.did_interner.get(author).map(AuthorId::from_spur) {
-                Some(author) => Some(author),
-                None => return FilteredCount::default(),
-            },
-            None => None,
-        };
-        let (count, distinct) = index.counts(key, kind, author);
+        let (count, distinct) = self.ticket_states.counts(key, kind, None);
         FilteredCount::new(count, distinct)
     }
 
-    fn page_state<K>(
+    pub fn page_ticket_state(
         &self,
-        index: &StateViewIndex<K>,
         key: &EdgeKey,
-        kind: Option<K>,
+        kind: TicketStateKind,
         start: impl Into<PageStart>,
         limit: PageLimit,
         dir: SortDir,
-        author: Option<&Did<DefaultStr>>,
-    ) -> EdgePage
-    where
-        K: StateKind,
-    {
-        let empty = |total: u64| EdgePage {
-            items: Vec::new(),
-            next: None,
-            total: Some(TotalCount::from(total)),
-        };
-        let Some(key_id) = self.lookup_key(key) else {
-            return empty(0);
-        };
-        let author_id = match author {
-            Some(a) => match self.did_interner.get(a.as_ref()).map(AuthorId::from_spur) {
-                Some(id) => Some(id),
-                None => return empty(0),
-            },
-            None => None,
-        };
-        let Some(page) = index.page(key_id, kind, start.into(), limit, dir, author_id) else {
-            return empty(0);
+    ) -> EdgePage {
+        let page = self.lookup_key(key).and_then(|key_id| {
+            self.ticket_states
+                .page(key_id, Some(kind), start.into(), limit, dir, None)
+        });
+        let Some(page) = page else {
+            return EdgePage {
+                items: Vec::new(),
+                next: None,
+                total: Some(TotalCount::ZERO),
+            };
         };
         let items = page
             .keys
@@ -1380,48 +1291,6 @@ impl EdgeStore {
             next: page.next,
             total: Some(page.total),
         }
-    }
-
-    pub fn page_issue_state(
-        &self,
-        key: &EdgeKey,
-        kind: Option<IssueStateKind>,
-        start: impl Into<PageStart>,
-        limit: PageLimit,
-        dir: SortDir,
-        author: Option<&Did<DefaultStr>>,
-    ) -> EdgePage {
-        self.page_state(&self.issue_counts, key, kind, start, limit, dir, author)
-    }
-
-    pub fn page_pull_status(
-        &self,
-        key: &EdgeKey,
-        kind: Option<PullStatusKind>,
-        start: impl Into<PageStart>,
-        limit: PageLimit,
-        dir: SortDir,
-        author: Option<&Did<DefaultStr>>,
-    ) -> EdgePage {
-        self.page_state(&self.pull_counts, key, kind, start, limit, dir, author)
-    }
-
-    pub fn count_issue_state(
-        &self,
-        key: &EdgeKey,
-        kind: IssueStateKind,
-        author: Option<&Did<DefaultStr>>,
-    ) -> FilteredCount {
-        self.count_state(&self.issue_counts, key, kind, author)
-    }
-
-    pub fn count_pull_status(
-        &self,
-        key: &EdgeKey,
-        kind: PullStatusKind,
-        author: Option<&Did<DefaultStr>>,
-    ) -> FilteredCount {
-        self.count_state(&self.pull_counts, key, kind, author)
     }
 
     /// answers "did the viewer star/follow/etc. this subject, and with what rkey"
@@ -1619,8 +1488,7 @@ impl EdgeStore {
 
         let mut edges_total = 0u64;
         let mut author_refs_total = 0u64;
-        let mut forward_struct_bytes =
-            self.issue_counts.heap_bytes() + self.pull_counts.heap_bytes();
+        let mut forward_struct_bytes = self.ticket_states.heap_bytes();
         let mut max_bucket = 0u64;
         let mut bucket_size_classes = [0u64; BUCKET_CLASS_COUNT];
         self.forward.iter_sync(|_, sources| {
@@ -1673,18 +1541,11 @@ impl EdgeStore {
 
 pub fn upsert_record_indexes(
     edges: &EdgeStore,
-    issue_states: &StateIndex<IssueStateKind>,
-    pull_statuses: &StateIndex<PullStatusKind>,
     claims: &ClaimIndex,
     source: &AtUri<DefaultStr>,
     record_edges: Vec<Edge>,
     record: &Record,
-) -> (ApplyOutcome, Vec<RepoTransition>) {
-    let previous_state_entity = match record {
-        Record::IssueState(_) => issue_states.entity_for_source(source),
-        Record::PullStatus(_) => pull_statuses.entity_for_source(source),
-        _ => None,
-    };
+) -> Vec<RepoTransition> {
     // manifests only get their edges once claimed, and a declaration can flip a manifest it points at
     let transitions = match record {
         Record::Repo(m) => apply_claims(
@@ -1704,30 +1565,14 @@ pub fn upsert_record_indexes(
             Vec::new()
         }
     };
-    let outcome = apply_record_state(issue_states, pull_statuses, source, record);
-
-    match record {
-        Record::Issue(_) => edges.refresh_issue_counts(issue_states, source),
-        Record::Pull(_) => edges.refresh_pull_counts(pull_statuses, source),
-        Record::IssueState(state) => {
-            if let Some(previous) = previous_state_entity.as_ref()
-                && previous != &state.issue
-            {
-                edges.refresh_issue_counts(issue_states, previous);
-            }
-            edges.refresh_issue_counts(issue_states, &state.issue);
-        }
-        Record::PullStatus(status) => {
-            if let Some(previous) = previous_state_entity.as_ref()
-                && previous != &status.pull
-            {
-                edges.refresh_pull_counts(pull_statuses, previous);
-            }
-            edges.refresh_pull_counts(pull_statuses, &status.pull);
-        }
-        _ => {}
+    if let Record::Ticket(t) = record {
+        // an unknown ticket state counts as open
+        edges.refresh_ticket_counts(
+            source,
+            TicketStateKind::from_ticket(t.state.as_ref()).unwrap_or_default(),
+        );
     }
-    (outcome, transitions)
+    transitions
 }
 
 fn apply_claims(edges: &EdgeStore, delta: ClaimDelta) -> Vec<RepoTransition> {
@@ -1739,8 +1584,6 @@ fn apply_claims(edges: &EdgeStore, delta: ClaimDelta) -> Vec<RepoTransition> {
 
 pub fn delete_record_indexes(
     edges: &EdgeStore,
-    issue_states: &StateIndex<IssueStateKind>,
-    pull_statuses: &StateIndex<PullStatusKind>,
     claims: &ClaimIndex,
     source: &AtUri<DefaultStr>,
     nsid: &Nsid<DefaultStr>,
@@ -1750,24 +1593,7 @@ pub fn delete_record_indexes(
         "org.tangled.repo.manifest" | "org.tangled.repo.declaration" => {
             apply_claims(edges, claims.delete(source));
         }
-        "sh.tangled.repo.issue" => {
-            issue_states.remove_entity(source);
-            edges.refresh_issue_counts(issue_states, source);
-        }
-        "sh.tangled.repo.pull" => {
-            pull_statuses.remove_entity(source);
-            edges.refresh_pull_counts(pull_statuses, source);
-        }
-        "sh.tangled.repo.issue.state" => {
-            if let Some(entity) = issue_states.remove_source(source) {
-                edges.refresh_issue_counts(issue_states, &entity);
-            }
-        }
-        "sh.tangled.repo.pull.status" => {
-            if let Some(entity) = pull_statuses.remove_source(source) {
-                edges.refresh_pull_counts(pull_statuses, &entity);
-            }
-        }
+        "org.tangled.track.ticket" => edges.refresh_ticket_counts(source, TicketStateKind::Open),
         _ => {}
     }
 }
@@ -2717,83 +2543,23 @@ mod tests {
         assert_eq!(store.count(&EdgeKey::new(kind, new_subject)), 1);
     }
 
-    #[test]
-    fn state_counts_reproject_after_state_first_ingest_and_rekey() {
-        let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
-        let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-        let old_repo = did("did:plc:limpet");
-        let new_repo = did("did:plc:scallop");
-        let kind = nsid("sh.tangled.repo.issue");
-        let old_key = EdgeKey::new(kind.clone(), SubjectRef::Did(old_repo.clone()));
-        let new_key = EdgeKey::new(kind.clone(), SubjectRef::Did(new_repo.clone()));
-
-        states.upsert(
-            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-            issue.clone(),
-            100,
-            IssueStateKind::Closed,
-        );
-        store.upsert_source(
-            &issue,
-            vec![Edge {
-                kind: kind.clone(),
-                subject: SubjectRef::Did(old_repo),
-                source: issue.clone(),
-                sort_micros: 1,
-            }],
-        );
-        store.refresh_issue_counts(&states, &issue);
-        assert_eq!(
-            store.count_issue_state(&old_key, IssueStateKind::Closed, None),
-            FilteredCount::new(1, 1)
-        );
-
-        store.upsert_source(
-            &issue,
-            vec![Edge {
-                kind,
-                subject: SubjectRef::Did(new_repo),
-                source: issue.clone(),
-                sort_micros: 2,
-            }],
-        );
-        store.refresh_issue_counts(&states, &issue);
-        assert_eq!(
-            store.count_issue_state(&old_key, IssueStateKind::Closed, None),
-            FilteredCount::default()
-        );
-        assert_eq!(
-            store.count_issue_state(&new_key, IssueStateKind::Open, Some(&did("did:plc:nel")),),
-            FilteredCount::new(1, 1),
-            "the old repo owner's state stops being accepted after the rekey",
-        );
-    }
-
-    fn seed_issues(
-        store: &EdgeStore,
-        states: &StateIndex<IssueStateKind>,
-        repo: &str,
-        specs: &[(u64, &str)],
-    ) -> Vec<AtUri<DefaultStr>> {
-        let kind = nsid("sh.tangled.repo.issue");
-        specs
+    fn seed_tickets(store: &EdgeStore, repo: &str, micros: &[u64]) -> Vec<AtUri<DefaultStr>> {
+        let kind = nsid(TICKET_ISSUE_KIND);
+        micros
             .iter()
-            .map(|(micros, name)| {
-                let issue = at(&format!(
-                    "at://did:plc:{name}/sh.tangled.repo.issue/{name}{micros}"
-                ));
+            .map(|micros| {
+                let ticket = at(&format!("at://{repo}/org.tangled.track.ticket/{micros}"));
                 store.upsert_source(
-                    &issue,
+                    &ticket,
                     vec![Edge {
                         kind: kind.clone(),
                         subject: SubjectRef::Did(did(repo)),
-                        source: issue.clone(),
+                        source: ticket.clone(),
                         sort_micros: *micros,
                     }],
                 );
-                store.refresh_issue_counts(states, &issue);
-                issue
+                store.refresh_ticket_counts(&ticket, TicketStateKind::Open);
+                ticket
             })
             .collect()
     }
@@ -2801,31 +2567,18 @@ mod tests {
     #[test]
     fn state_view_pages_default_open_by_rank_with_total() {
         let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
         let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
+            nsid(TICKET_ISSUE_KIND),
             SubjectRef::Did(did("did:plc:limpet")),
         );
-        let issues = seed_issues(
-            &store,
-            &states,
-            "did:plc:limpet",
-            &[
-                (1, "nel"),
-                (2, "wren"),
-                (3, "otis"),
-                (4, "moss"),
-                (5, "fern"),
-            ],
-        );
+        let issues = seed_tickets(&store, "did:plc:limpet", &[1, 2, 3, 4, 5]);
 
-        let page = store.page_issue_state(
+        let page = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Open),
+            TicketStateKind::Open,
             PageStart::Offset(PageOffset::new(2)),
             limit(2),
             SortDir::Asc,
-            None,
         );
         assert_eq!(page.total, Some(TotalCount::new(5)),);
         assert_eq!(
@@ -2835,13 +2588,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![issues[2].as_ref(), issues[3].as_ref()],
         );
-        let follow = store.page_issue_state(
+        let follow = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Open),
+            TicketStateKind::Open,
             PageStart::Cursor(PageCursor::After(page.next.unwrap())),
             limit(2),
             SortDir::Asc,
-            None,
         );
         assert_eq!(follow.items.len(), 1);
         assert_eq!(follow.items[0].uri, issues[4]);
@@ -2850,68 +2602,38 @@ mod tests {
     #[test]
     fn state_view_transitions_repage_across_kinds() {
         let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
         let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
+            nsid(TICKET_ISSUE_KIND),
             SubjectRef::Did(did("did:plc:limpet")),
         );
-        let issues = seed_issues(
-            &store,
-            &states,
-            "did:plc:limpet",
-            &[(1, "nel"), (2, "wren")],
-        );
+        let issues = seed_tickets(&store, "did:plc:limpet", &[1, 2]);
 
-        states.upsert(
-            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-            issues[0].clone(),
-            100,
-            IssueStateKind::Closed,
-        );
-        store.refresh_issue_counts(&states, &issues[0]);
+        store.refresh_ticket_counts(&issues[0], TicketStateKind::Closed);
 
-        let open = store.page_issue_state(
+        let open = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Open),
+            TicketStateKind::Open,
             PageStart::Offset(PageOffset::ZERO),
             limit(10),
             SortDir::Asc,
-            None,
         );
         assert_eq!(open.total, Some(TotalCount::new(1)));
         assert_eq!(open.items[0].uri, issues[1]);
-        let closed = store.page_issue_state(
+        let closed = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Closed),
+            TicketStateKind::Closed,
             PageStart::Offset(PageOffset::ZERO),
             limit(10),
             SortDir::Asc,
-            None,
         );
         assert_eq!(closed.total, Some(TotalCount::new(1)));
         assert_eq!(closed.items[0].uri, issues[0]);
 
-        // unauthorized state records cannot move the view
-        states.upsert(
-            at("at://did:plc:rando/sh.tangled.repo.issue.state/s2"),
-            issues[1].clone(),
-            200,
-            IssueStateKind::Closed,
-        );
-        store.refresh_issue_counts(&states, &issues[1]);
-        let open = store.page_issue_state(
-            &key,
-            Some(IssueStateKind::Open),
-            PageStart::Offset(PageOffset::ZERO),
-            limit(10),
-            SortDir::Asc,
-            None,
-        );
-        assert_eq!(
-            open.total,
-            Some(TotalCount::new(1)),
-            "untrusted state record leaves the view alone"
-        );
+        store.refresh_ticket_counts(&issues[1], TicketStateKind::Completed);
+        let completed = store.count_ticket_state(&key, TicketStateKind::Completed);
+        assert_eq!(completed.count.get(), 1);
+        let open = store.count_ticket_state(&key, TicketStateKind::Open);
+        assert_eq!(open.count.get(), 0);
     }
 
     #[test]
@@ -2920,25 +2642,18 @@ mod tests {
         // issues i1..i5 ascending page as i5 i4 i3 i2 i1 descending, offset 2
         // starts at i3
         let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
         let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
+            nsid(TICKET_ISSUE_KIND),
             SubjectRef::Did(did("did:plc:limpet")),
         );
-        let issues = seed_issues(
-            &store,
-            &states,
-            "did:plc:limpet",
-            &[(1, "nel"), (2, "nel"), (3, "nel"), (4, "nel"), (5, "nel")],
-        );
+        let issues = seed_tickets(&store, "did:plc:limpet", &[1, 2, 3, 4, 5]);
 
-        let page = store.page_issue_state(
+        let page = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Open),
+            TicketStateKind::Open,
             PageStart::Offset(PageOffset::new(2)),
             limit(2),
             SortDir::Desc,
-            None,
         );
         assert_eq!(page.total, Some(TotalCount::new(5)));
         assert_eq!(
@@ -2950,13 +2665,12 @@ mod tests {
             "desc offset starts at the third-newest",
         );
 
-        let tail = store.page_issue_state(
+        let tail = store.page_ticket_state(
             &key,
-            Some(IssueStateKind::Open),
+            TicketStateKind::Open,
             PageCursor::After(page.next.unwrap()),
             limit(5),
             SortDir::Desc,
-            None,
         );
         assert_eq!(
             tail.items
@@ -2970,171 +2684,36 @@ mod tests {
     }
 
     #[test]
-    fn state_view_author_filter_rank_selects_exactly() {
-        let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
-        let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
-            SubjectRef::Did(did("did:plc:limpet")),
-        );
-        let issues = seed_issues(
-            &store,
-            &states,
-            "did:plc:limpet",
-            &[(1, "nel"), (2, "wren"), (3, "nel"), (4, "wren"), (5, "nel")],
-        );
-        let nel = did("did:plc:nel");
-
-        let page = store.page_issue_state(
-            &key,
-            Some(IssueStateKind::Open),
-            PageStart::Offset(PageOffset::new(1)),
-            limit(2),
-            SortDir::Asc,
-            Some(&nel),
-        );
-        assert_eq!(
-            page.total,
-            Some(TotalCount::new(3)),
-            "author totals come from the author view"
-        );
-        assert_eq!(
-            page.items
-                .iter()
-                .map(|i| i.uri.as_ref())
-                .collect::<Vec<_>>(),
-            vec![issues[2].as_ref(), issues[4].as_ref()],
-            "offset rank-selects inside the author view",
-        );
-
-        // a cursor from an offset page continues keyset-style within the
-        // author view
-        let page = store.page_issue_state(
-            &key,
-            Some(IssueStateKind::Open),
-            PageStart::Offset(PageOffset::new(2)),
-            limit(1),
-            SortDir::Asc,
-            Some(&nel),
-        );
-        assert!(page.next.is_none(), "third nel issue is the last");
-        assert_eq!(page.items[0].uri, issues[4]);
-    }
-
-    #[test]
-    fn state_view_any_kind_author_view_ignores_state() {
-        let store = store();
-        let states = StateIndex::new(RuntimeHasher::default());
-        let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
-            SubjectRef::Did(did("did:plc:limpet")),
-        );
-        let issues = seed_issues(
-            &store,
-            &states,
-            "did:plc:limpet",
-            &[(1, "nel"), (2, "wren"), (3, "nel"), (4, "wren"), (5, "nel")],
-        );
-        let nel = did("did:plc:nel");
-        // close one of nel's issues: the any-kind view still contains it
-        states.upsert(
-            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
-            issues[2].clone(),
-            42,
-            IssueStateKind::Closed,
-        );
-        store.refresh_issue_counts(&states, &issues[2]);
-
-        let page = store.page_issue_state(
-            &key,
-            None,
-            PageStart::Offset(PageOffset::ZERO),
-            limit(10),
-            SortDir::Asc,
-            Some(&nel),
-        );
-        assert_eq!(page.total, Some(TotalCount::new(3)));
-        assert_eq!(
-            page.items
-                .iter()
-                .map(|i| i.uri.as_ref())
-                .collect::<Vec<_>>(),
-            vec![issues[0].as_ref(), issues[2].as_ref(), issues[4].as_ref()],
-            "any-kind author view spans open and closed",
-        );
-
-        // the kind-scoped author view does not
-        let page = store.page_issue_state(
-            &key,
-            Some(IssueStateKind::Open),
-            PageStart::Offset(PageOffset::ZERO),
-            limit(10),
-            SortDir::Asc,
-            Some(&nel),
-        );
-        assert_eq!(page.total, Some(TotalCount::new(2)));
-    }
-
-    #[test]
     fn record_index_mutations_move_materialized_state_counts() {
-        use bobbin_types::sh_tangled::repo::issue::state::{State as IssueStateRecord, StateState};
-
         let store = store();
-        let issue_states = StateIndex::new(RuntimeHasher::default());
-        let pull_statuses = StateIndex::new(RuntimeHasher::default());
-        let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
-        let repo = did("did:plc:limpet");
-        let key = EdgeKey::new(nsid("sh.tangled.repo.issue"), SubjectRef::Did(repo.clone()));
-        store.upsert_source(
-            &issue,
-            vec![Edge {
-                kind: nsid("sh.tangled.repo.issue"),
-                subject: SubjectRef::Did(repo),
-                source: issue.clone(),
-                sort_micros: 1,
-            }],
-        );
-        store.refresh_issue_counts(&issue_states, &issue);
+        let ticket = at("at://did:plc:limpet/org.tangled.track.ticket/1");
+        let nsid_ticket = nsid("org.tangled.track.ticket");
+        let repo = || SubjectRef::Did(did("did:plc:limpet"));
+        let issues = EdgeKey::new(nsid(TICKET_ISSUE_KIND), repo());
+        let pulls = EdgeKey::new(nsid(TICKET_PULL_KIND), repo());
+        let upsert = |state: &str, target: &str| {
+            let body = format!(
+                r#"{{"$type":"org.tangled.track.ticket","title":{{"text":"bug"}},"state":"{state}",{target}"createdAt":"2026-05-01T00:00:00Z"}}"#
+            );
+            let record = Record::from_json_bytes(&nsid_ticket, body.as_bytes()).unwrap();
+            let edges = record.extract_edges(&ticket).unwrap();
+            upsert_record_indexes(&store, &ClaimIndex::new(), &ticket, edges, &record);
+        };
+        let count = |key, kind| store.count_ticket_state(key, kind).count.get();
+        use TicketStateKind::{Closed, Completed, Open};
 
-        let state_source = at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1");
-        let state_record = Record::IssueState(IssueStateRecord {
-            issue: issue.clone(),
-            created_at: jacquard_common::types::string::Datetime::raw_str("2026-05-01T00:00:00Z"),
-            state: StateState::ShTangledRepoIssueStateClosed,
-            extra_data: None,
-        });
-        upsert_record_indexes(
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &ClaimIndex::new(),
-            &state_source,
-            Vec::new(),
-            &state_record,
-        );
-        assert_eq!(
-            store
-                .count_issue_state(&key, IssueStateKind::Closed, None)
-                .count
-                .get(),
-            1,
-        );
+        upsert("closed", "");
+        assert_eq!((count(&issues, Open), count(&issues, Closed)), (0, 1));
+        upsert("open", "");
+        assert_eq!((count(&issues, Open), count(&issues, Closed)), (1, 0));
 
-        delete_record_indexes(
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &ClaimIndex::new(),
-            &state_source,
-            &nsid("sh.tangled.repo.issue.state"),
-        );
-        assert_eq!(
-            store
-                .count_issue_state(&key, IssueStateKind::Open, None)
-                .count
-                .get(),
-            1,
-        );
+        // gaining a target branch moves the ticket from issues to pulls
+        upsert("completed", r#""targetBranch":"main","#);
+        assert_eq!(count(&issues, Open), 0);
+        assert_eq!(count(&pulls, Completed), 1);
+
+        delete_record_indexes(&store, &ClaimIndex::new(), &ticket, &nsid_ticket);
+        assert_eq!(count(&pulls, Completed), 0);
     }
 
     #[test]

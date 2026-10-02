@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -64,8 +64,6 @@ impl Harness {
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             Arc::new(EdgeStore::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
             coverage,
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
@@ -161,25 +159,12 @@ async fn json_response(resp: axum::response::Response) -> (StatusCode, Value) {
     (status, parsed)
 }
 
-fn issue_body(repo_did: &Did<DefaultStr>, title: &str) -> Value {
+fn ticket_body(title: &str) -> Value {
     json!({
-        "$type": "sh.tangled.repo.issue",
-        "repo": repo_did.as_ref(),
-        "title": title,
+        "$type": "org.tangled.track.ticket",
+        "title": { "$type": "org.tangled.markup.markdown#inline", "text": title },
+        "state": "open",
         "createdAt": "2026-05-01T00:00:00Z"
-    })
-}
-
-fn pull_body(target_repo: &Did<DefaultStr>, title: &str) -> Value {
-    json!({
-        "$type": "sh.tangled.repo.pull",
-        "title": title,
-        "createdAt": "2026-05-01T00:00:00Z",
-        "rounds": [],
-        "target": {
-            "branch": "main",
-            "repo": target_repo.as_ref()
-        }
     })
 }
 
@@ -338,31 +323,23 @@ async fn get_profiles_accepts_percent_escaped_at_uris() {
 }
 
 #[tokio::test]
-async fn get_issues_returns_all_resolved_issues() {
+async fn get_tickets_returns_issues_and_pulls() {
     let h = Harness::new().await;
     let repo = did("did:plc:abalone");
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i1"),
-        issue_body(&repo, "first"),
-    )
-    .await;
-    h.mount(
-        &did("did:plc:olaren"),
-        &nsid("sh.tangled.repo.issue"),
-        &rkey("i2"),
-        issue_body(&repo, "second"),
-    )
-    .await;
+    let mut pull = ticket_body("second");
+    pull["targetBranch"] = json!("main");
+    for (rk, body) in [("i1", ticket_body("first")), ("i2", pull)] {
+        h.mount(&repo, &nsid("org.tangled.track.ticket"), &rkey(rk), body)
+            .await;
+    }
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getIssues",
-            "issues",
+            "org.tangled.track.getTickets",
+            "uris",
             &[
-                "at://did:plc:nel/sh.tangled.repo.issue/i1",
-                "at://did:plc:olaren/sh.tangled.repo.issue/i2",
+                "at://did:plc:abalone/org.tangled.track.ticket/i1",
+                "at://did:plc:abalone/org.tangled.track.ticket/i2",
             ],
         ))
         .await
@@ -372,34 +349,6 @@ async fn get_issues_returns_all_resolved_issues() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
-}
-
-#[tokio::test]
-async fn get_pulls_returns_all_resolved_pulls() {
-    let h = Harness::new().await;
-    let target = did("did:plc:abalone");
-    h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo.pull"),
-        &rkey("p1"),
-        pull_body(&target, "patch one"),
-    )
-    .await;
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(bulk_request(
-            "sh.tangled.repo.getPulls",
-            "pulls",
-            &["at://did:plc:nel/sh.tangled.repo.pull/p1"],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["title"], json!("patch one"));
 }
 
 #[tokio::test]

@@ -243,52 +243,22 @@ fn upsert_event(source: &AtUri, record: &Record, records: &dyn RecordStore) -> O
             name: "edit_profile",
             properties: Map::new(),
         }),
-        Record::Issue(issue) => Some(Mapped {
-            name: "new_issue",
-            properties: props([
-                prop("repo_did", issue.repo.as_ref()),
-                prop("issue_at", source.as_ref()),
-                prop(
-                    "mentions",
-                    serde_json::to_value(&issue.mentions).unwrap_or(Value::Null),
-                ),
-            ]),
-        }),
-        Record::IssueState(state) => {
-            use bobbin_types::sh_tangled::repo::issue::state::StateState;
-            let name = match state.state {
-                StateState::ShTangledRepoIssueStateClosed => "issue_closed",
-                StateState::ShTangledRepoIssueStateOpen => "issue_reopen",
-                StateState::Other(_) => return None,
+        Record::Ticket(ticket) => {
+            let kind = if ticket.target_branch.is_some() {
+                "pull"
+            } else {
+                "issue"
             };
             Some(Mapped {
-                name,
+                name: if existed(source) {
+                    "update_ticket"
+                } else {
+                    "new_ticket"
+                },
                 properties: props([
-                    prop("issue_at", state.issue.as_ref()),
-                    prop("actor", source.as_ref()),
-                ]),
-            })
-        }
-        Record::Pull(pull) => Some(Mapped {
-            name: "new_pull",
-            properties: props([
-                prop("repo_did", pull.target.repo.as_ref()),
-                prop("pull_at", source.as_ref()),
-            ]),
-        }),
-        Record::PullStatus(status) => {
-            use bobbin_types::sh_tangled::repo::pull::status::StatusStatus;
-            let name = match status.status {
-                StatusStatus::ShTangledRepoPullStatusClosed => "pull_closed",
-                StatusStatus::ShTangledRepoPullStatusOpen => "pull_reopen",
-                StatusStatus::ShTangledRepoPullStatusMerged => "pull_merged",
-                StatusStatus::Other(_) => return None,
-            };
-            Some(Mapped {
-                name,
-                properties: props([
-                    prop("pull_at", status.pull.as_ref()),
-                    prop("actor", source.as_ref()),
+                    prop("repo", source.authority().as_ref()),
+                    prop("uri", source.as_ref()),
+                    prop("kind", kind),
                 ]),
             })
         }

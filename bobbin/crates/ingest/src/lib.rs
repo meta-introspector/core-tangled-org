@@ -5,15 +5,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bobbin_edge_index::{
-    ApplyOutcome, ClaimIndex, Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind,
-    ParsedCid, PromotionSignal, PullStatusKind, RecordOutcome, Rejection, RepoTransition,
-    Settlement, Settlements, StateIndex, StreamHealth, delete_record_indexes,
-    upsert_record_indexes,
+    ClaimIndex, Coverage, CoverageWatch, EdgeStore, HydrantCursor, ParsedCid, PromotionSignal,
+    RecordOutcome, Rejection, RepoTransition, Settlement, Settlements, StreamHealth,
+    delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{
-    HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_canon_or_upgrade_bytes,
-    synthesize_created_at,
+    HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_record, synthesize_created_at,
 };
 use bobbin_runtime::{
     Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
@@ -243,8 +241,6 @@ struct SessionEnd {
 
 pub struct IngestRuntime<S: SearchSink + 'static> {
     pub store: Arc<EdgeStore>,
-    pub issue_states: Arc<StateIndex<IssueStateKind>>,
-    pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
     pub claims: Arc<ClaimIndex>,
     pub coverage: Arc<CoverageWatch>,
     pub search: Arc<S>,
@@ -268,8 +264,6 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
     fn clone(&self) -> Self {
         Self {
             store: self.store.clone(),
-            issue_states: self.issue_states.clone(),
-            pull_statuses: self.pull_statuses.clone(),
             claims: self.claims.clone(),
             coverage: self.coverage.clone(),
             search: self.search.clone(),
@@ -297,8 +291,6 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             resolver: &self.resolver,
             identity: &self.identity,
             store: &self.store,
-            issue_states: &self.issue_states,
-            pull_statuses: &self.pull_statuses,
             claims: &self.claims,
             coverage: &self.coverage,
             records: &*self.records,
@@ -315,8 +307,6 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     resolver: &'a RepoIdResolver,
     identity: &'a IdentityResolver,
     store: &'a EdgeStore,
-    issue_states: &'a StateIndex<IssueStateKind>,
-    pull_statuses: &'a StateIndex<PullStatusKind>,
     claims: &'a ClaimIndex,
     coverage: &'a CoverageWatch,
     records: &'a dyn RecordStore,
@@ -1257,34 +1247,17 @@ async fn prepare_record<S: SearchSink + 'static>(
                 return rejected(source, cid, Rejection::MissingBody, None);
             };
             let raw_bytes = Bytes::copy_from_slice(raw.get().as_bytes());
-            let wire_bytes = match fallback_rfc3339(&record.rkey, &record.rev)
+            let bytes = match fallback_rfc3339(&record.rkey, &record.rev)
                 .and_then(|fallback| synthesize_created_at(&raw_bytes, &fallback))
             {
                 Some(patched) => Bytes::from(patched),
                 None => raw_bytes,
             };
-            let (parsed, bytes) = match decode_canon_or_upgrade_bytes(
-                &record.collection,
-                &wire_bytes,
-                ctx.resolver,
-            )
-            .await
-            {
-                Ok((parsed, canon_bytes)) => {
-                    let bytes = match canon_bytes {
-                        std::borrow::Cow::Borrowed(_) => wire_bytes,
-                        std::borrow::Cow::Owned(v) => Bytes::from(v),
-                    };
-                    (parsed, bytes)
-                }
+            let parsed = match decode_record(&record.collection, &bytes) {
+                Ok(parsed) => parsed,
                 Err(ExtractError::UnknownCollection(name)) => {
                     debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
                     return rejected(source, cid, Rejection::UnknownCollection, Some(&name));
-                }
-                Err(ExtractError::UpgradeFailed(name)) => {
-                    debug!(collection = %name, "legacy record could not be upgraded, clearing cache");
-                    let detail = format!("no upgrade path from the legacy {name} shape");
-                    return rejected(source, cid, Rejection::Undecodable, Some(&detail));
                 }
                 Err(e) => {
                     warn!(?e, collection = %record.collection, "record decode failed, clearing cache");
@@ -1516,16 +1489,7 @@ async fn finalize_drained<S: SearchSink + 'static>(
         let settled_cid = settle_cid(cid.as_ref());
         cache_body(ctx.records, &source, cid, bytes);
         // parked records wait on legacy repo at-uris, so they are never manifests or declarations
-        let (outcome, _) = upsert_record_indexes(
-            ctx.store,
-            ctx.issue_states,
-            ctx.pull_statuses,
-            ctx.claims,
-            &source,
-            edges,
-            &parsed,
-        );
-        log_unknown_state_variant(outcome, &source);
+        upsert_record_indexes(ctx.store, ctx.claims, &source, edges, &parsed);
         index_search(ctx.search, ctx.resolver, &source, parsed).await;
         let settled = Settlement {
             source,
@@ -1553,7 +1517,7 @@ async fn commit_pending<S: SearchSink + 'static>(
     pending: Pending,
     ctx: &PipelineCtx<'_, S>,
 ) -> (Option<Settlement>, Vec<RepoTransition>) {
-    let (store, issue_states, pull_statuses) = (ctx.store, ctx.issue_states, ctx.pull_statuses);
+    let store = ctx.store;
     let claims = ctx.claims;
     let mut transitions = Vec::new();
     let (coverage, search, records) = (ctx.coverage, ctx.search, ctx.records);
@@ -1609,17 +1573,7 @@ async fn commit_pending<S: SearchSink + 'static>(
             } = *pieces;
             let settled_cid = settle_cid(cid.as_ref());
             cache_body(records, &source, cid, bytes);
-            let outcome;
-            (outcome, transitions) = upsert_record_indexes(
-                store,
-                issue_states,
-                pull_statuses,
-                claims,
-                &source,
-                edges,
-                &parsed,
-            );
-            log_unknown_state_variant(outcome, &source);
+            transitions = upsert_record_indexes(store, claims, &source, edges, &parsed);
             index_search(search, resolver, &source, parsed).await;
             Some(Settlement {
                 source,
@@ -1628,7 +1582,7 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
         PendingOp::Delete { source, nsid, .. } => {
-            delete_record_indexes(store, issue_states, pull_statuses, claims, &source, &nsid);
+            delete_record_indexes(store, claims, &source, &nsid);
             records.remove(&source);
             search.remove(&source).await;
             Some(Settlement {
@@ -1662,8 +1616,6 @@ async fn index_search<S: SearchSink>(
 async fn handle_frame<S: SearchSink + 'static>(
     frame: HydrantFrame,
     store: &EdgeStore,
-    issue_states: &StateIndex<IssueStateKind>,
-    pull_statuses: &StateIndex<PullStatusKind>,
     claims: &ClaimIndex,
     coverage: &CoverageWatch,
     search: &S,
@@ -1678,8 +1630,6 @@ async fn handle_frame<S: SearchSink + 'static>(
         resolver,
         identity: &identity,
         store,
-        issue_states,
-        pull_statuses,
         claims,
         coverage,
         records,
@@ -1692,16 +1642,6 @@ async fn handle_frame<S: SearchSink + 'static>(
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx, None).await;
     commit_pending(pending, &ctx).await;
-}
-
-fn log_unknown_state_variant(outcome: ApplyOutcome, source: &AtUri<DefaultStr>) {
-    if matches!(outcome, ApplyOutcome::UnknownVariant) {
-        warn!(
-            target: "bobbin_ingest::state_index",
-            %source,
-            "state record has unknown wire variant, skipping index update",
-        );
-    }
 }
 
 fn promotion_signal(record: Option<&RecordFrame>, now: UnixMicros) -> PromotionSignal {
@@ -1814,7 +1754,7 @@ fn build_source_uri(r: &RecordFrame) -> Result<AtUri<DefaultStr>, IngestError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bobbin_edge_index::Coverage;
+    use bobbin_edge_index::{Coverage, TicketStateKind};
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_slingshot_client::SlingshotClient;
@@ -1891,10 +1831,6 @@ mod tests {
         SubjectRef::Did(Did::new_owned(s).unwrap())
     }
 
-    fn uri_subj(s: &str) -> SubjectRef {
-        SubjectRef::Uri(AtUri::new_owned(s).unwrap())
-    }
-
     fn rkey(s: &str) -> Rkey<DefaultStr> {
         Rkey::new_owned(s).unwrap()
     }
@@ -1902,16 +1838,12 @@ mod tests {
     #[allow(clippy::type_complexity)]
     fn fresh() -> (
         Arc<EdgeStore>,
-        Arc<StateIndex<IssueStateKind>>,
-        Arc<StateIndex<PullStatusKind>>,
         Arc<ClaimIndex>,
         Arc<CoverageWatch>,
         Arc<RepoIdResolver>,
     ) {
         (
             Arc::new(EdgeStore::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::new(RuntimeHasher::default())),
             Arc::new(ClaimIndex::new()),
             Arc::new(CoverageWatch::new()),
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
@@ -1956,7 +1888,7 @@ mod tests {
 
     #[tokio::test]
     async fn ignores_non_tangled_collections() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let frame: HydrantFrame = parse_frame(json!({
             "id": 1,
             "type": "record",
@@ -1973,8 +1905,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -1990,7 +1920,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_then_delete_round_trips_a_star() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let create: HydrantFrame = parse_frame(json!({
             "id": 10,
             "type": "record",
@@ -2011,8 +1941,6 @@ mod tests {
         handle_frame(
             create,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2044,8 +1972,6 @@ mod tests {
         handle_frame(
             delete,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2060,7 +1986,7 @@ mod tests {
 
     #[tokio::test]
     async fn update_replaces_prior_edges() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let mk = |subject_did: &Did<DefaultStr>, id: u64| -> HydrantFrame {
             parse_frame(json!({
                 "id": id,
@@ -2083,8 +2009,6 @@ mod tests {
         handle_frame(
             mk(&Did::new_owned("did:plc:abalone").unwrap(), 1),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2097,8 +2021,6 @@ mod tests {
         handle_frame(
             mk(&Did::new_owned("did:plc:uni").unwrap(), 2),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2142,7 +2064,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepare_frame_tags_regime_from_live_flag() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let search = NoopSearchSink;
         let records = NoopRecordStore;
         let identity = detached_identity();
@@ -2150,8 +2072,6 @@ mod tests {
             resolver: &resolver,
             identity: &identity,
             store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
             claims: &claims,
             coverage: &cov,
             records: &records,
@@ -2195,7 +2115,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_with_cid_warms_record_lru() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let lru = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
         let frame: HydrantFrame = parse_frame(json!({
             "id": 1,
@@ -2220,8 +2140,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2239,7 +2157,7 @@ mod tests {
 
     #[tokio::test]
     async fn create_without_cid_clears_record_lru() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let lru = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
         let source =
             AtUri::new_owned("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz").unwrap();
@@ -2272,8 +2190,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2291,7 +2207,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_evicts_record_lru() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let lru = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
         let source =
             AtUri::new_owned("at://did:plc:olaren/org.tangled.feed.star/abcabcabcabcz").unwrap();
@@ -2320,8 +2236,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2336,7 +2250,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_recent_event_promotes_coverage_to_ready() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         assert!(!cov.snapshot().is_ready());
         let frame: HydrantFrame = parse_frame(json!({
             "id": 99,
@@ -2358,8 +2272,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2375,7 +2287,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_but_stale_rev_does_not_promote() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let stale_tid = Tid::from_time(1_000_000, 0);
         let frame: HydrantFrame = parse_frame(json!({
             "id": 7,
@@ -2397,8 +2309,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2769,7 +2679,7 @@ mod tests {
 
     #[tokio::test]
     async fn identity_frame_advances_cursor_only() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let frame: HydrantFrame = parse_frame(json!({
             "id": 5,
             "type": "identity",
@@ -2783,8 +2693,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -2825,7 +2733,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let (store, issue_states, pull_statuses, claims, coverage, resolver) = fresh();
+        let (store, claims, coverage, resolver) = fresh();
         let identity = Arc::new(IdentityResolver::with_slingshot(
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             Arc::new(SystemClock::new()),
@@ -2837,8 +2745,6 @@ mod tests {
             resolver: &resolver,
             identity: &identity,
             store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
             claims: &claims,
             coverage: &coverage,
             records: &records,
@@ -2894,7 +2800,7 @@ mod tests {
 
     #[tokio::test]
     async fn identity_and_account_frames_drive_the_identity_resolver() {
-        let (store, issue_states, pull_statuses, claims, coverage, resolver) = fresh();
+        let (store, claims, coverage, resolver) = fresh();
         let identity = detached_identity();
         let records = NoopRecordStore;
         let search = NoopSearchSink;
@@ -2902,8 +2808,6 @@ mod tests {
             resolver: &resolver,
             identity: &identity,
             store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
             claims: &claims,
             coverage: &coverage,
             records: &records,
@@ -2963,7 +2867,7 @@ mod tests {
 
     #[tokio::test]
     async fn replayed_records_warm_their_author_once() {
-        let (store, issue_states, pull_statuses, claims, coverage, resolver) = fresh();
+        let (store, claims, coverage, resolver) = fresh();
         // a real clock, so the warm queue is live instead of inert
         let identity = IdentityResolver::with_slingshot(
             bobbin_slingshot_client::SlingshotClient::with_default_http(
@@ -2979,8 +2883,6 @@ mod tests {
             resolver: &resolver,
             identity: &identity,
             store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
             claims: &claims,
             coverage: &coverage,
             records: &records,
@@ -3033,7 +2935,7 @@ mod tests {
 
     #[tokio::test]
     async fn records_from_known_authors_queue_no_warm() {
-        let (store, issue_states, pull_statuses, claims, coverage, resolver) = fresh();
+        let (store, claims, coverage, resolver) = fresh();
         let identity = IdentityResolver::with_slingshot(
             bobbin_slingshot_client::SlingshotClient::with_default_http(
                 url::Url::parse("http://127.0.0.1:1/").unwrap(),
@@ -3052,8 +2954,6 @@ mod tests {
             resolver: &resolver,
             identity: &identity,
             store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
             claims: &claims,
             coverage: &coverage,
             records: &records,
@@ -3092,7 +2992,7 @@ mod tests {
 
     #[tokio::test]
     async fn account_frame_advances_cursor_only() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let frame: HydrantFrame = parse_frame(json!({
             "id": 6,
             "type": "account",
@@ -3101,8 +3001,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3118,14 +3016,12 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_frame_kind_advances_cursor_without_panic() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let frame: HydrantFrame = parse_frame(json!({"id": 8, "type": "future_event"}));
         assert_eq!(frame.kind, FrameKind::Other);
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3141,8 +3037,6 @@ mod tests {
     fn fresh_runtime(cancel: CancellationToken) -> IngestRuntime<NoopSearchSink> {
         IngestRuntime {
             store: Arc::new(EdgeStore::new(RuntimeHasher::default())),
-            issue_states: Arc::new(StateIndex::new(RuntimeHasher::default())),
-            pull_statuses: Arc::new(StateIndex::new(RuntimeHasher::default())),
             claims: Arc::new(ClaimIndex::new()),
             coverage: Arc::new(CoverageWatch::new()),
             search: Arc::new(NoopSearchSink),
@@ -3479,62 +3373,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unresolvable_repo_subject_drops_edge() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
-        let star: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo.issue",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo.issue",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "title": "bug",
-                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
-                }
-            }
-        }));
-        handle_frame(
-            star,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &claims,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-
-        let nsid = Nsid::new_static("sh.tangled.repo.issue").unwrap();
-        let owner_keyed = bobbin_types::ids::EdgeKey::new(nsid.clone(), did_subj("did:plc:nel"));
-        let uri_keyed = bobbin_types::ids::EdgeKey::new(
-            nsid,
-            uri_subj("at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"),
-        );
-        assert_eq!(
-            store.count(&owner_keyed),
-            0,
-            "must not silently misfile under the authoring DID",
-        );
-        assert_eq!(
-            store.count(&uri_keyed),
-            0,
-            "unresolvable rkey-form subject must drop the edge; keeping it would index against a key that never matches bare-DID queries",
-        );
-    }
-
-    #[tokio::test]
     async fn explicit_subject_did_skips_normalization() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let star: HydrantFrame = parse_frame(json!({
             "id": 1,
             "type": "record",
@@ -3555,8 +3395,6 @@ mod tests {
         handle_frame(
             star,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3573,41 +3411,33 @@ mod tests {
         assert_eq!(store.count(&key), 1);
     }
 
-    #[tokio::test]
-    async fn issue_with_repo_uri_resolves_to_repo_did() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
-        resolver
-            .observe(
-                Did::new_owned("did:plc:nel").unwrap(),
-                Rkey::new_owned("abcabcabcabcz").unwrap(),
-                Some(Did::new_owned("did:plc:abalone").unwrap()),
-                None,
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
-        let issue: HydrantFrame = parse_frame(json!({
+    fn ticket_frame(repo: &str, rkey: &str) -> HydrantFrame {
+        parse_frame(json!({
             "id": 1,
             "type": "record",
             "record": {
                 "live": false,
-                "did": "did:plc:olaren",
+                "did": repo,
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo.issue",
-                "rkey": "abcabcabcabcz",
+                "collection": "org.tangled.track.ticket",
+                "rkey": rkey,
                 "action": "create",
                 "record": {
-                    "$type": "sh.tangled.repo.issue",
+                    "$type": "org.tangled.track.ticket",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "title": "bug",
-                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
+                    "title": { "$type": "org.tangled.markup.markdown#inline", "text": "bug" },
+                    "state": "open"
                 }
             }
-        }));
+        }))
+    }
+
+    #[tokio::test]
+    async fn ticket_keys_on_its_repo_with_its_own_state() {
+        let (store, claims, cov, resolver) = fresh();
         handle_frame(
-            issue,
+            ticket_frame("did:plc:abalone", "1"),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3618,17 +3448,17 @@ mod tests {
         )
         .await;
         let key = bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static("sh.tangled.repo.issue").unwrap(),
+            Nsid::new_static(bobbin_types::edges::TICKET_ISSUE_KIND).unwrap(),
             did_subj("did:plc:abalone"),
         );
         assert_eq!(store.count(&key), 1);
         assert_eq!(
             store
-                .count_issue_state(&key, IssueStateKind::Open, None)
+                .count_ticket_state(&key, TicketStateKind::Open)
                 .count
                 .get(),
             1,
-            "hydrant ingest materializes the default state count",
+            "hydrant ingest materializes the ticket's state",
         );
     }
 
@@ -3645,41 +3475,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn search_index_hydrates_repo_did_via_resolver() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
-        resolver
-            .observe(
-                Did::new_owned("did:plc:nel").unwrap(),
-                Rkey::new_owned("abcabcabcabcz").unwrap(),
-                Some(Did::new_owned("did:plc:abalone").unwrap()),
-                None,
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
+    async fn search_index_keys_tickets_on_their_repo() {
+        let (store, claims, cov, resolver) = fresh();
         let search = RecordingSearchSink::default();
-        let issue: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo.issue",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo.issue",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "title": "bug",
-                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
-                }
-            }
-        }));
         handle_frame(
-            issue,
+            ticket_frame("did:plc:abalone", "1"),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &search,
@@ -3690,17 +3491,16 @@ mod tests {
         )
         .await;
         let docs = search.docs.lock().await;
-        assert_eq!(docs.len(), 1, "issue should produce one search doc");
+        assert_eq!(docs.len(), 1, "ticket should produce one search doc");
         assert_eq!(
             docs[0].repo,
-            Some(Did::new_owned("did:plc:abalone").unwrap()),
-            "search doc repo field must be resolved from the observed repo, not left as None",
+            Some(Did::new_owned("did:plc:abalone").unwrap())
         );
     }
 
     #[tokio::test]
     async fn manifest_lists_under_its_owner_once_declared() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let key = bobbin_types::ids::EdgeKey::new(
             Nsid::new_static("org.tangled.repo.manifest").unwrap(),
             did_subj("did:plc:nel"),
@@ -3708,8 +3508,6 @@ mod tests {
         handle_frame(
             manifest_frame("did:plc:abalone", json!({})),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3726,8 +3524,6 @@ mod tests {
         handle_frame(
             declaration_frame("did:plc:nel", "abalone", "did:plc:abalone"),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3779,7 +3575,7 @@ mod tests {
 
     #[tokio::test]
     async fn renamed_manifest_hides_until_the_new_owner_declares_it() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         macro_rules! feed {
             ($id:expr, $frame:expr) => {{
                 let mut frame = $frame;
@@ -3787,8 +3583,6 @@ mod tests {
                 handle_frame(
                     frame,
                     &store,
-                    &issue_states,
-                    &pull_statuses,
                     &claims,
                     &cov,
                     &NoopSearchSink,
@@ -3861,7 +3655,7 @@ mod tests {
 
     #[tokio::test]
     async fn org_collaborator_indexes_without_attestation() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let frame = parse_frame(json!({
             "id": 1,
             "type": "record",
@@ -3881,8 +3675,6 @@ mod tests {
         handle_frame(
             frame,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3926,15 +3718,13 @@ mod tests {
 
     #[tokio::test]
     async fn fork_record_edges_against_its_source() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         handle_frame(
             manifest_frame(
                 "did:plc:olaren",
                 json!({ "upstream": { "$type": "org.tangled.repo.defs#sourceTangled", "did": "did:plc:abalone" } }),
             ),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3947,8 +3737,6 @@ mod tests {
         handle_frame(
             declaration_frame("did:plc:nel", "abalone", "did:plc:olaren"),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -3967,14 +3755,12 @@ mod tests {
 
     #[tokio::test]
     async fn delete_repo_record_evicts_resolver_cache() {
-        let (store, issue_states, pull_statuses, claims, cov, resolver) = fresh();
+        let (store, claims, cov, resolver) = fresh();
         let owner = Did::new_owned("did:plc:nel").unwrap();
         let rkey = Rkey::new_owned("abalone").unwrap();
         handle_frame(
             manifest_frame("did:plc:abalone", json!({})),
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -4003,8 +3789,6 @@ mod tests {
         handle_frame(
             delete,
             &store,
-            &issue_states,
-            &pull_statuses,
             &claims,
             &cov,
             &NoopSearchSink,
@@ -4182,8 +3966,6 @@ mod tests {
 
         let runtime: IngestRuntime<NoopSearchSink> = IngestRuntime {
             store: Arc::new(EdgeStore::new(RuntimeHasher::default())),
-            issue_states: Arc::new(StateIndex::new(RuntimeHasher::default())),
-            pull_statuses: Arc::new(StateIndex::new(RuntimeHasher::default())),
             claims: Arc::new(ClaimIndex::new()),
             coverage: Arc::new(CoverageWatch::new()),
             search: Arc::new(NoopSearchSink),

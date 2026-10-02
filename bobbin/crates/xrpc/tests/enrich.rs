@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, IssueStateKind, PullStatusKind, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore, TicketStateKind};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
@@ -78,8 +78,6 @@ impl Harness {
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
             edges.clone(),
-            Arc::new(StateIndex::<IssueStateKind>::new(RuntimeHasher::default())),
-            Arc::new(StateIndex::<PullStatusKind>::new(RuntimeHasher::default())),
             coverage.clone(),
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
@@ -177,10 +175,17 @@ async fn repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<Defau
         );
     }
     h.add_edge(
-        "sh.tangled.repo.issue",
+        "org.tangled.track.ticket.issue",
         SubjectRef::Did(repo_did.clone()),
-        &at("at://did:plc:a/sh.tangled.repo.issue/i0"),
+        &ticket_uri(repo_did),
     );
+}
+
+fn ticket_uri(repo_did: &Did<DefaultStr>) -> AtUri<DefaultStr> {
+    at(&format!(
+        "at://{}/org.tangled.track.ticket/i0",
+        repo_did.as_ref()
+    ))
 }
 
 #[tokio::test]
@@ -198,7 +203,7 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
             "enrich": [
               { "source": "org.tangled.feed.star:subject", "type": COUNT },
               { "source": "org.tangled.feed.star:subject", "type": DISTINCT_AUTHORS },
-              { "source": "sh.tangled.repo.issue:subject", "type": COUNT }
+              { "source": "org.tangled.track.ticket.issue:subject", "type": COUNT }
             ]
         })))
         .await
@@ -218,7 +223,7 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
         json!(2)
     );
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.repo.issue:subject"][COUNT],
+        stats["did:plc:limpet"]["org.tangled.track.ticket.issue:subject"][COUNT],
         json!(1)
     );
     assert!(stats["at://did:plc:limpet/org.tangled.repo.manifest/self"].is_null());
@@ -356,7 +361,7 @@ async fn targets_scope_each_payload_independently() {
                     "targets": ["items[].uri"]
                 },
                 {
-                    "source": "sh.tangled.repo.issue:subject",
+                    "source": "org.tangled.track.ticket.issue:subject",
                     "type": COUNT,
                     "targets": ["items[].value.declaration.owner"]
                 }
@@ -374,11 +379,11 @@ async fn targets_scope_each_payload_independently() {
     );
     assert_eq!(stats.as_object().unwrap().len(), 2, "{body}");
     assert_eq!(
-        stats[owner.as_str()]["sh.tangled.repo.issue:subject"][COUNT],
+        stats[owner.as_str()]["org.tangled.track.ticket.issue:subject"][COUNT],
         json!(0)
     );
     assert!(
-        stats[repo_did.as_str()]["sh.tangled.repo.issue:subject"].is_null(),
+        stats[repo_did.as_str()]["org.tangled.track.ticket.issue:subject"].is_null(),
         "{body}"
     );
     assert!(
@@ -672,10 +677,8 @@ async fn minidoc_repo_sources_skip_the_author_index() {
 /// repo_fixture plus the issue counted as open, which views also need
 async fn viewable_repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<DefaultStr>) {
     repo_fixture(h, owner, repo_did).await;
-    h.edges.refresh_issue_counts(
-        &h.state.issue_states,
-        &at("at://did:plc:a/sh.tangled.repo.issue/i0"),
-    );
+    h.edges
+        .refresh_ticket_counts(&ticket_uri(repo_did), TicketStateKind::Open);
 }
 
 #[tokio::test]
