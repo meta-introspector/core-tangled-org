@@ -61,21 +61,21 @@ describe("fetchStarredPage", () => {
 		const body = requestBody(fetchMock, 1);
 		expect(body.enrich).toEqual([
 			{
-				source: "sh.tangled.repo:.",
+				source: "org.tangled.repo.manifest:.",
 				type: TYPE_REPO_VIEW,
-				targets: ["items[].value.repoDid"]
+				targets: ["items[].uri"]
 			},
 			{
-				source: "sh.tangled.repo:.repo",
+				source: "org.tangled.repo.manifest:.repo",
 				type: "blue.microcosm.identity.resolveMiniDoc",
-				targets: ["items[].uri"]
+				targets: ["items[].value.declaration.owner"]
 			}
 		]);
 	});
 
 	it.each([
-		[undefined, "items[].value.repoDid"],
-		["needle", "hits[].value.repoDid"]
+		[undefined, "items[].uri"],
+		["needle", "hits[].uri"]
 	])("targets repo views for list/search results", async (q, expectedTarget) => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
@@ -89,7 +89,11 @@ describe("fetchStarredPage", () => {
 
 		const body = requestBody(fetchMock);
 		expect(body.enrich).toEqual([
-			{ source: "sh.tangled.repo:.", type: TYPE_REPO_VIEW, targets: [expectedTarget] }
+			{
+				source: "org.tangled.repo.manifest:.",
+				type: TYPE_REPO_VIEW,
+				targets: [expectedTarget]
+			}
 		]);
 	});
 
@@ -103,18 +107,17 @@ describe("fetchStarredPage", () => {
 				output: {
 					items: [
 						{
-							uri: "at://did:plc:alice/sh.tangled.repo/reef",
+							uri: "at://did:plc:reef/org.tangled.repo.manifest/self",
 							value: {
-								repoDid: "did:plc:reef",
-								name: "reef",
+								declaration: { owner: "did:plc:alice", slug: "reef" },
 								createdAt: "2026-08-01T00:00:00Z"
 							}
 						}
 					]
 				},
 				data: {
-					"did:plc:reef": {
-						"sh.tangled.repo:.": {
+					"at://did:plc:reef/org.tangled.repo.manifest/self": {
+						"org.tangled.repo.manifest:.": {
 							[TYPE_REPO_VIEW]: {
 								did: "did:plc:reef",
 								slug: "reef",
@@ -213,8 +216,8 @@ describe("fetchStarredPage", () => {
 			bodies.every((body) =>
 				body.enrich.every((descriptor) =>
 					descriptor.type === TYPE_MINIDOC
-						? descriptor.targets?.[0] === "items[].uri"
-						: descriptor.targets?.[0] === "items[].value.repoDid"
+						? descriptor.targets?.[0] === "items[].value.declaration.owner"
+						: descriptor.targets?.[0] === "items[].uri"
 				)
 			)
 		).toBe(true);
@@ -226,26 +229,23 @@ describe("fetchStarredPage", () => {
 				output: {
 					items: [
 						{
-							uri: "at://did:plc:alice/sh.tangled.repo/repo-one",
+							uri: "at://did:plc:repo-one/org.tangled.repo.manifest/self",
 							value: {
-								repoDid: "did:plc:repo-one",
-								name: "repo-one",
+								declaration: { owner: "did:plc:alice", slug: "repo-one" },
 								createdAt: "2026-08-01T00:00:00Z"
 							}
 						},
 						{
-							uri: "at://did:plc:alice/sh.tangled.repo/repo-one-dup",
+							uri: "at://did:plc:repo-one/org.tangled.repo.manifest/self",
 							value: {
-								repoDid: "did:plc:repo-one",
-								name: "repo-one-dup",
+								declaration: { owner: "did:plc:alice", slug: "repo-one-dup" },
 								createdAt: "2026-08-02T00:00:00Z"
 							}
 						},
 						{
-							uri: "at://did:plc:alice/sh.tangled.repo/repo-two",
+							uri: "at://did:plc:repo-two/org.tangled.repo.manifest/self",
 							value: {
-								repoDid: "did:plc:repo-two",
-								name: "repo-two",
+								declaration: { owner: "did:plc:alice", slug: "repo-two" },
 								createdAt: "2026-08-03T00:00:00Z"
 							}
 						}

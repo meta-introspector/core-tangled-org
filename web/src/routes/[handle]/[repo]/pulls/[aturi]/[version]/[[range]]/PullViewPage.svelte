@@ -34,7 +34,7 @@
 	import { gitTarget } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
-	import { getRepoByRepoDid } from "$lib/api/records";
+	import { resolveRepoKnot } from "$lib/api/repo";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
@@ -536,7 +536,9 @@
 		const sourceKnot = await (async () => {
 			if (!isForkBased) return data.repo.knot;
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			return (await getRepoByRepoDid(ctx, data.sourceRepoDid)).value.knot;
+			const knot = await resolveRepoKnot(ctx, data.sourceRepoDid);
+			if (!knot) throw new Error("Could not find the source repository's knot.");
+			return knot;
 		})();
 		await deleteBranch(agent, data.publicConfig.bobbinUrl, sourceKnot, {
 			repo: data.sourceRepoDid,

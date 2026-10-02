@@ -4,7 +4,7 @@ import { resolveMiniDoc } from "$lib/api/identity";
 import { getReposByRepoDids } from "$lib/api/records";
 import { getIssues } from "$lib/api/issue";
 import { getPulls } from "$lib/api/records";
-import { repoNameOf } from "$lib/api/repo";
+import { resolveRepoKnot } from "$lib/api/repo";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { parseDidRkey, type NotificationOffer } from "$lib/components/notifications/types";
@@ -153,10 +153,11 @@ export const hydrateNotifications = async (
 			? getPulls(ctx, pullUris).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] })
 	]);
-	const ownerDids = [...new Set(repoList.items.map((r) => didFromUri(r.uri)))];
-	const ownerDocs = await Promise.all(
-		ownerDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))
-	);
+	const ownerDids = [...new Set(repoList.items.map((r) => r.value.declaration.owner))];
+	const [ownerDocs, knots] = await Promise.all([
+		Promise.all(ownerDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))),
+		Promise.all(repoList.items.map((r) => resolveRepoKnot(ctx, didFromUri(r.uri))))
+	]);
 	const ownerMap = new Map<string, string>();
 	for (const doc of ownerDocs) {
 		if (doc) ownerMap.set(doc.did, doc.handle);
@@ -169,17 +170,16 @@ export const hydrateNotifications = async (
 
 	const repoMap = new Map<string, NotificationRepo>();
 	const knotOfRepo = new Map<Did, URL>();
-	for (const record of repoList.items) {
-		const repoDid = record.value.repoDid;
-		if (!repoDid) continue;
-		const ownerDid = didFromUri(record.uri);
+	for (const [index, record] of repoList.items.entries()) {
+		const repoDid = didFromUri(record.uri);
+		const ownerDid = record.value.declaration.owner;
 		const ownerHandle = ownerMap.get(ownerDid) ?? ownerDid;
 		repoMap.set(repoDid, {
 			ownerHandle,
-			name: repoNameOf(record)
+			name: record.value.declaration.slug,
 		});
 		if (isDid(repoDid)) {
-			const knot = asKnot(record.value.knot);
+			const knot = asKnot(knots[index]);
 			if (knot) knotOfRepo.set(repoDid, knot);
 		}
 	}

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "$lib/api/client";
-import type { RecordView, RepoRecord } from "$lib/api/records";
+import type { RecordView, LegacyRepoRecord as RepoRecord } from "$lib/api/records";
 
 const putRecord = vi.fn(async () => ({
 	uri: "at://did:plc:owner/sh.tangled.repo/core",
@@ -17,7 +17,12 @@ const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
 const pingIndexNow = vi.fn();
 
-vi.mock("./write", () => ({ createRecord, putRecord, deleteRecord }));
+const readRecord = vi.fn(async () => ({
+	value: view.value,
+	written: { uri: view.uri, cid: view.cid }
+}));
+
+vi.mock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
 vi.mock("$lib/api/indexnow", () => ({ pingIndexNow }));
 
@@ -73,7 +78,7 @@ describe("editedRepoRecord", () => {
 
 describe("saveRepoRecord", () => {
 	it("swaps on the cid it read and waits for the appview", async () => {
-		await api.saveRepoRecord(agent, bobbin, view, { description: "a forge for git" });
+		await api.saveRepoRecord(agent, bobbin, "core", { description: "a forge for git" });
 
 		expect(putRecord).toHaveBeenCalledWith(
 			agent,

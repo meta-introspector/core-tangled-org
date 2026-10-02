@@ -44,7 +44,7 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, data.record, {
+		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, repo.rkey, {
 			spindle: chosen || undefined
 		});
 		await invalidateAll();

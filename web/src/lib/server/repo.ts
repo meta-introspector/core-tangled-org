@@ -6,6 +6,7 @@ import { resolveMiniDoc, type MiniDoc } from "$lib/api/identity";
 import { toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { resolveRepoByName } from "$lib/api/repo";
+import { didFromUri } from "$lib/api/uri";
 import { getConfig } from "$lib/server/config";
 
 export interface ResolvedRepo {
@@ -40,7 +41,7 @@ export const resolveRepoFromParams = async (event: {
 	);
 	if (!view) error(404, `${doc.handle}/${name} does not exist`);
 
-	const git = gitTarget(config, { uri: view.uri, repoDid: view.value.repoDid }, event.fetch);
+	const git = gitTarget(config, { uri: view.uri, repoDid: didFromUri(view.uri) }, event.fetch);
 
 	return { ctx, git, doc, view };
 };

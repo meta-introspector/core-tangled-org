@@ -4,7 +4,6 @@
 	import { createAction } from "$lib/action.svelte";
 	import { validateRepoName } from "$lib/api/repoCreate";
 	import { saveRepoRecord } from "$lib/api/repoSettings";
-	import { rkeyFromUri } from "$lib/api/uri";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
@@ -32,8 +31,8 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		const next = validateRepoName(name.trim());
-		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, data.record, {
-			name: next === rkeyFromUri(data.record.uri) ? undefined : next
+		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, repo.rkey, {
+			name: next === repo.rkey ? undefined : next
 		});
 		await goto(resolve(`/${repo.ownerHandle}/${next}/settings` as "/"), {
 			invalidateAll: true

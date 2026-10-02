@@ -12,26 +12,33 @@ const collaborationOffer: NotificationItem = {
 	repoDid: "did:plc:scallop"
 };
 
+// the knot is the pds hosting the repo did
 const repoRecord = (knot: string) => ({
-	$type: "sh.tangled.repo",
-	name: "shoal",
-	knot,
-	repoDid: "did:plc:scallop",
-	createdAt: "2026-05-01T00:00:00.000Z"
+	$type: "org.tangled.repo.manifest",
+	declaration: { owner: "did:plc:akshay", slug: "shoal" },
+	createdAt: "2026-05-01T00:00:00.000Z",
+	pds: `https://${knot}`
 });
 
-const ctxWithRepo = (value: Record<string, unknown>) =>
+const ctxWithRepo = ({ pds, ...value }: ReturnType<typeof repoRecord>) =>
 	createBobbinClient({
 		serviceUrl: "https://bobbin.oyster.cafe",
-		fetch: vi.fn<typeof globalThis.fetch>(async (input) =>
-			String(input).includes("sh.tangled.repo.getReposByRepoDids")
-				? Response.json({
-						items: [
-							{ uri: "at://did:plc:akshay/sh.tangled.repo/3lk", cid: "bafy", value }
-						]
-					})
-				: new Response(null, { status: 404 })
-		)
+		fetch: vi.fn<typeof globalThis.fetch>(async (input) => {
+			const url = String(input);
+			if (url.includes("sh.tangled.repo.getReposByRepoDids"))
+				return Response.json({
+					items: [
+						{
+							uri: "at://did:plc:scallop/org.tangled.repo.manifest/self",
+							cid: "bafy",
+							value
+						}
+					]
+				});
+			if (url.includes("identifier=did%3Aplc%3Ascallop"))
+				return Response.json({ did: "did:plc:scallop", handle: "handle.invalid", pds });
+			return new Response(null, { status: 404 });
+		})
 	});
 
 const ctxWithoutBobbin = () => ({ xrpc: { call: vi.fn() } }) as unknown as BobbinContext;

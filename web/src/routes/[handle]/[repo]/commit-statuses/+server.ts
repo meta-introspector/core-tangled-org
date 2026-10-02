@@ -1,19 +1,22 @@
 import { json } from "@sveltejs/kit";
 import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+import { didOf } from "$lib/api/syntax";
 import { resolveRepoFromParams } from "$lib/server/repo";
 import type { CommitStatuses } from "$lib/api/commitStatuses";
 import type { RequestHandler } from "./$types";
+import { didFromUri } from "$lib/api";
 
 export const GET: RequestHandler = async (event) => {
 	const { view } = await resolveRepoFromParams(event);
-	const { spindle, repoDid } = view.value;
+	const repoDid = didFromUri(view.uri);
+	const spindle = view.value.spindle;
 
 	const shas = [...new Set(event.url.searchParams.getAll("sha"))].slice(0, 250);
 	if (!spindle || !repoDid || shas.length === 0) return json({});
 
 	const ctx = createSpindleClient(spindle, event.fetch);
 	const page = await queryPipelines(ctx, {
-		repo: repoDid,
+		repo: didOf(repoDid),
 		commits: shas,
 		limit: shas.length
 	}).catch(() => null);

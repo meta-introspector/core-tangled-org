@@ -54,7 +54,7 @@
 		description: record.value.description ?? "",
 		website: record.value.website ?? "",
 		topics: record.value.topics ?? [],
-		labels: record.value.labels ?? [],
+		labels: [] as string[],
 		defaultBranch
 	});
 
@@ -109,11 +109,10 @@
 		if (!agent) return;
 		try {
 			if (recordChanged) {
-				await saveRepoRecord(agent, bobbinUrl, record, {
+				await saveRepoRecord(agent, bobbinUrl, repo.rkey, {
 					description: form.description.trim() || undefined,
 					website: form.website.trim() || undefined,
-					topics: topicList,
-					labels: [...form.labels]
+					topics: topicList
 				});
 			}
 			if (branchChanged) {
@@ -135,7 +134,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		try {
-			await deleteRepoLabel(agent, bobbinUrl, record, label.uri);
+			await deleteRepoLabel(agent, bobbinUrl, label.uri);
 			form.labels.delete(label.uri);
 		} finally {
 			await invalidateAll();

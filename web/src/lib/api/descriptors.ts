@@ -11,7 +11,7 @@ import {
 
 // author docs come back keyed by the author's did
 export const REPO_OWNER_DOCS: DocDescriptor = {
-	source: "sh.tangled.repo:.repo",
+	source: "org.tangled.repo.manifest:.repo",
 	type: TYPE_MINIDOC
 };
 export const ISSUE_AUTHOR_DOCS: DocDescriptor = {
@@ -32,9 +32,15 @@ export const REACTION_AUTHOR_DOCS: DocDescriptor = {
 };
 
 // without a viewer the view has no star state, so cards can't tell starred from unknown
-export const REPO_VIEW: RepoViewDescriptor = { source: "sh.tangled.repo:.", type: TYPE_REPO_VIEW };
+export const REPO_VIEW: RepoViewDescriptor = {
+	source: "org.tangled.repo.manifest:.",
+	type: TYPE_REPO_VIEW
+};
 
-export const REPO_COUNT: CountDescriptor = { source: "sh.tangled.repo:subject", type: TYPE_COUNT };
+export const REPO_COUNT: CountDescriptor = {
+	source: "org.tangled.repo.manifest:subject",
+	type: TYPE_COUNT
+};
 export const STRING_COUNT: CountDescriptor = {
 	source: "sh.tangled.string:subject",
 	type: TYPE_COUNT

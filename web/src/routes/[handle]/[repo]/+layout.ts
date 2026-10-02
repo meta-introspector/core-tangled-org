@@ -1,18 +1,16 @@
 import { browser } from "$app/environment";
-import { isDid, isHandle, isResourceUri } from "@atcute/lexicons/syntax";
+import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, target } from "$lib/api/enrich";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
-import type { RecordView, RepoRecord } from "$lib/api/records";
-import { repoNameOf, resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
-import { rkeyFromUri } from "$lib/api/uri";
+import type { RepoRecord } from "$lib/api/records";
+import { resolveRepoByName, resolveRepoByRepoDid, resolveRepoKnot } from "$lib/api/repo";
+import { didFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
 import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 import type { LayoutLoad } from "./$types";
@@ -21,24 +19,12 @@ const FALLBACK_BRANCH = "main";
 
 const resolveSource = async (
 	ctx: BobbinContext,
-	uri: string | undefined
+	upstream: RepoRecord["source"]
 ): Promise<RepoSource | null> => {
-	if (!uri || !isResourceUri(uri)) return null;
-	try {
-		const page = await enrich<RecordView<RepoRecord>>(ctx, {
-			xrpc: "sh.tangled.repo.getRepo",
-			params: { repo: uri },
-			enrich: [target(REPO_OWNER_DOCS, ["uri"])]
-		});
-		const view = page.output;
-		return {
-			ownerHandle: authorOf(page.data, view.uri, REPO_OWNER_DOCS).handle,
-			name: repoNameOf(view)
-		};
-	} catch {
-		// a fork whose source is gone still renders, just without the attribution
-		return null;
-	}
+	if (!upstream || !("did" in upstream)) return null;
+	// a fork whose source is gone still renders, just without the attribution
+	const source = await resolveRepoByRepoDid(ctx, upstream.did);
+	return source && { ownerHandle: source.owner, name: source.name };
 };
 
 // the layout reset also cuts us off from `[handle]/+layout.ts`, so identity gets
@@ -80,25 +66,24 @@ export const load: LayoutLoad = async (event) => {
 		if (!view) error(404, `${doc.handle}/${name} does not exist`);
 
 		const record = view.value;
-		const repoDid = record.repoDid;
+		const repoDid = didFromUri(view.uri);
+		const knot = (await resolveRepoKnot(ctx, repoDid)) ?? "";
 		const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
 
 		const repo: RepoInfo = {
 			uri: view.uri,
-			rkey: rkeyFromUri(view.uri),
-			name: repoNameOf(view),
+			rkey: record.declaration.slug,
+			name: record.declaration.slug,
 			ownerDid: doc.did,
 			ownerHandle: doc.handle,
 			repoDid,
-			knot: record.knot,
+			knot,
 			spindle: record.spindle,
 			description: record.description,
 			createdAt: record.createdAt,
 			website: record.website,
 			topics: record.topics,
-			importSource:
-				record.source && !isResourceUri(record.source) ? record.source : undefined,
-			labels: record.labels,
+			importSource: record.source && "uri" in record.source ? record.source.uri : undefined,
 			defaultBranch: stream(
 				resolveDefaultBranch(git)
 					.then((branch) => branch ?? FALLBACK_BRANCH)

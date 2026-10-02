@@ -83,8 +83,8 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		const label = await getRepo(createBobbinClient({ serviceUrl: auth.bobbinUrl }), repoUri)
-			.then((repo) =>
-				createRepoLabel(agent, auth.bobbinUrl, repo, {
+			.then(() =>
+				createRepoLabel(agent, auth.bobbinUrl, {
 					name,
 					color,
 					issues: true,

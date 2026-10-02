@@ -30,11 +30,10 @@ const makeMockFetch = () =>
 		if (bodyStr.includes("getRepoByRepoDid")) {
 			return jsonResponse({
 				output: {
-					uri: `at://${OWNER_DID}/sh.tangled.repo/core`,
+					uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 					value: {
-						$type: "sh.tangled.repo",
-						name: "core",
-						repoDid: REPO_DID
+						$type: "org.tangled.repo.manifest",
+						declaration: { owner: OWNER_DID, slug: "core" }
 					}
 				},
 				data: {

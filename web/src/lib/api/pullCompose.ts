@@ -6,7 +6,13 @@ import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib
 import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { getMergeBase } from "$lib/api/knotmirror";
 import { listRepos } from "$lib/api/records";
-import { repoNameOf, branchSummaries, type BranchSummary, type CommitSummary } from "$lib/api/repo";
+import {
+	resolveRepoKnot,
+	branchSummaries,
+	type BranchSummary,
+	type CommitSummary
+} from "$lib/api/repo";
+import { didFromUri } from "$lib/api/uri";
 
 export type PullSource = "patch" | "branch" | "fork";
 
@@ -132,23 +138,23 @@ export const loadCompose = async (args: {
 			.catch(() => [] as BranchSummary[]),
 		viewer
 			? listRepos(ctx, viewer.did, { limit: 100 })
-					.then((page) =>
+				.then((page) =>
+					Promise.all(
 						page.items
-							.filter(
-								(item) =>
-									(item.value.source === repoDid ||
-										item.value.source === repo.uri) &&
-									item.value.repoDid
-							)
-							.map((item): ForkOption => ({
+							.filter((item) => {
+								const source = item.value.source;
+								return !!source && "did" in source && source.did === repoDid;
+							})
+							.map(async (item): Promise<ForkOption> => ({
 								uri: item.uri,
-								repoDid: item.value.repoDid as string,
+								repoDid: didFromUri(item.uri),
 								owner: viewer.handle,
-								name: repoNameOf(item),
-								knot: item.value.knot
+								name: item.value.declaration.slug,
+								knot: (await resolveRepoKnot(ctx, didFromUri(item.uri))) ?? ""
 							}))
 					)
-					.catch(() => [] as ForkOption[])
+				)
+				.catch(() => [] as ForkOption[])
 			: Promise.resolve([] as ForkOption[])
 	]);
 

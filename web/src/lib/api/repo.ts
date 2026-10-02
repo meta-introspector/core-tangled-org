@@ -2,7 +2,8 @@ import { isDid } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
 import type { LineStat } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, target } from "$lib/api/enrich";
+import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
+import { resolveMiniDoc } from "$lib/api/identity";
 import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
 import { ok } from "@atcute/client";
 import {
@@ -11,7 +12,7 @@ import {
 	type $params as DescribeRepoParams
 } from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
 import { httpStatusFor } from "$lib/api/load";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { didFromUri } from "$lib/api/uri";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 import type * as ListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
 import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
@@ -35,9 +36,23 @@ export const parseRawCommit = (spec: string): { ref: string; format: "patch" | "
 	return FULL_HASH_RE.test(ref) ? { ref, format } : null;
 };
 
-// newer repos get tid rkeys and keep their display name in the record
-export const repoNameOf = (view: RecordView<RepoRecord>): string =>
-	view.value.name ?? rkeyFromUri(view.uri);
+export const repoOwnerOf = (
+	data: Sidecar,
+	view: RecordView<RepoRecord>
+): { did: string; handle: string } => {
+	const did = view.value.declaration.owner;
+	return { did, handle: handleOf(data, did, REPO_OWNER_DOCS) };
+};
+
+// TODO(pre-1.0): resolve knot from #tangled_knot service. Don't do PDS fallback.
+export const resolveRepoKnot = async (
+	ctx: BobbinContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<string | undefined> => {
+	const doc = await resolveMiniDoc(ctx, repoDid, init).catch(() => null);
+	return (doc?.pds && URL.parse(doc.pds)?.host) || undefined;
+};
 
 // a repo bobbin has never indexed is a miss, not an error
 export const resolveRepoByName = async (
@@ -67,15 +82,15 @@ export const resolveForkRepoLabels = async (
 		{
 			xrpc: "sh.tangled.repo.getReposByRepoDids",
 			params: { dids: repoDids },
-			enrich: [target(REPO_OWNER_DOCS, ["items[].uri"])]
+			enrich: [target(REPO_OWNER_DOCS, ["items[].value.declaration.owner"])]
 		},
 		init
 	);
 	const labels: Record<string, string> = {};
 	for (const item of page.output.items ?? []) {
-		if (!item.value.repoDid) continue;
-		const owner = authorOf(page.data, item.uri, REPO_OWNER_DOCS);
-		labels[item.value.repoDid] = `${owner.handle}/${repoNameOf(item)}`;
+		const owner = repoOwnerOf(page.data, item);
+		const slug = item.value.declaration.slug.toLowerCase();
+		labels[didFromUri(item.uri)] = `${owner.handle}/${slug}`;
 	}
 	return labels;
 };
@@ -97,20 +112,18 @@ export const resolveRepoByRepoDid = async (
 			{
 				xrpc: "sh.tangled.repo.getRepoByRepoDid",
 				params: { repoDid },
-				enrich: [target(REPO_OWNER_DOCS, ["uri"])]
+				enrich: [target(REPO_OWNER_DOCS, ["value.declaration.owner"])]
 			},
 			init
 		);
 		const view = page.output;
 		if (!view?.uri) return null;
-		const owner = authorOf(page.data, view.uri, REPO_OWNER_DOCS);
+		const owner = repoOwnerOf(page.data, view);
 		const ownerIdentifier =
-			owner.handle && !owner.handle.endsWith(".invalid")
-				? owner.handle
-				: didFromUri(view.uri);
+			owner.handle && !owner.handle.endsWith(".invalid") ? owner.handle : owner.did;
 		return {
 			owner: ownerIdentifier,
-			name: repoNameOf(view)
+			name: view.value.declaration.slug,
 		};
 	} catch (cause) {
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;

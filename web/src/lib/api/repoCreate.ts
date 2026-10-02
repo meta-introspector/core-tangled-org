@@ -8,7 +8,7 @@ import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 import { DEFAULT_LABELS } from "$lib/api/labels";
 import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
-import type { RepoRecord } from "$lib/api/records";
+import type { LegacyRepoRecord as RepoRecord } from "$lib/api/records";
 import {
 	createRecord,
 	deleteRecord,

@@ -162,19 +162,17 @@ describe("pipelines load", () => {
 					output: {
 						items: [
 							{
-								uri: "at://did:plc:forkowner/sh.tangled.repo/core",
+								uri: "at://did:plc:forkrepo/org.tangled.repo.manifest/self",
 								value: {
-									$type: "sh.tangled.repo",
-									knot: "knot.test",
-									name: "core",
-									repoDid: "did:plc:forkrepo"
+									$type: "org.tangled.repo.manifest",
+									declaration: { owner: "did:plc:forkowner", slug: "core" }
 								}
 							}
 						]
 					},
 					data: {
 						"did:plc:forkowner": {
-							"sh.tangled.repo:.repo": {
+							"org.tangled.repo.manifest:.repo": {
 								"blue.microcosm.identity.resolveMiniDoc": { handle: "fork.example" }
 							}
 						}

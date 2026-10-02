@@ -12,9 +12,9 @@ import {
 } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
 import { mainSchema as removeCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/removeCollaborator";
 import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh/tangled/repo/setDefaultBranch";
-import type { RecordView, RepoRecord } from "$lib/api/records";
+import type { LegacyRepoRecord as RepoRecord } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
-import { deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
+import { deleteRecord, putRecord, readRecord, type WrittenRecord } from "$lib/api/write";
 import { didOf, recordKeyOf } from "$lib/api/syntax";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
@@ -41,15 +41,17 @@ export const editedRepoRecord = (record: RepoRecord, edit: RepoRecordEdit): Repo
 export const saveRepoRecord = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	view: RecordView<RepoRecord>,
+	rkey: string,
 	edit: RepoRecordEdit
 ): Promise<WrittenRecord> => {
+	const current = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
+	if (!current) throw new Error("This repository has no record in your account to edit.");
 	const written = await putRecord(
 		agent,
 		REPO_COLLECTION,
-		rkeyFromUri(view.uri),
-		editedRepoRecord(view.value, edit),
-		view.cid
+		rkey,
+		editedRepoRecord(current.value, edit),
+		current.written?.cid
 	);
 	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	return written;

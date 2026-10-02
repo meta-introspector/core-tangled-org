@@ -6,8 +6,6 @@ import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$l
 import type * as ShTangledLabelDefinition from "$lib/api/lexicons/types/sh/tangled/label/definition";
 import type * as ShTangledLabelOp from "$lib/api/lexicons/types/sh/tangled/label/op";
 import { collect } from "$lib/api/pagination";
-import type { RecordView, RepoRecord } from "$lib/api/records";
-import { saveRepoRecord } from "$lib/api/repoSettings";
 import { createRecord, deleteRecord, type WrittenRecord } from "$lib/api/write";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 
@@ -64,9 +62,9 @@ export interface CustomLabelInput {
 export const createRepoLabel = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	repo: RecordView<RepoRecord>,
 	input: CustomLabelInput
 ): Promise<LabelView> => {
+	// TODO: create label under repository's authority
 	const value: LabelDefinition = {
 		$type: "sh.tangled.label.definition",
 		name: input.name,
@@ -84,15 +82,6 @@ export const createRepoLabel = async (
 		tidNow()
 	);
 	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), written);
-	try {
-		await saveRepoRecord(agent, bobbinUrl, repo, {
-			labels: [...(repo.value.labels ?? []), written.uri]
-		});
-	} catch (cause) {
-		// roll back the orphaned definition; an unsubscribed label is invisible
-		await deleteLabelDefinition(agent, written.uri).catch(() => {});
-		throw cause;
-	}
 	return { uri: written.uri, value };
 };
 
@@ -102,15 +91,8 @@ export const deleteLabelDefinition = (agent: OAuthUserAgent, uri: string): Promi
 export const deleteRepoLabel = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	repo: RecordView<RepoRecord>,
 	uri: string
 ): Promise<void> => {
-	const labels: readonly string[] = repo.value.labels ?? [];
-	if (labels.includes(uri)) {
-		await saveRepoRecord(agent, bobbinUrl, repo, {
-			labels: labels.filter((candidate) => candidate !== uri)
-		});
-	}
 	await deleteLabelDefinition(agent, uri);
 	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), uri as ResourceUri);
 };

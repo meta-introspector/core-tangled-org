@@ -1,6 +1,7 @@
 import { createBobbinClient, type BobbinContext, type QueryValue } from "$lib/api/client";
 import type { XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
+import { hostForServiceDid } from "$lib/auth/agent";
 import type * as GetPipeline from "$lib/api/lexicons/types/sh/tangled/ci/getPipeline";
 import type * as Pipeline from "$lib/api/lexicons/types/sh/tangled/ci/pipeline";
 import type * as QueryPipelines from "$lib/api/lexicons/types/sh/tangled/ci/queryPipelines";
@@ -10,7 +11,7 @@ const asParams = (params: object): Record<string, QueryValue> =>
 	params as unknown as Record<string, QueryValue>;
 
 export const spindleUrl = (host: string): string => {
-	const raw = host.trim().replace(/\/+$/, "");
+	const raw = (hostForServiceDid(host.trim()) ?? host.trim()).replace(/\/+$/, "");
 	if (raw.includes("://")) return raw;
 	return raw.startsWith("localhost:") ? `http://${raw}` : `https://${raw}`;
 };

@@ -44,7 +44,7 @@
 	const create = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !valid) return;
-		await createRepoLabel(agent, data.publicConfig.bobbinUrl, data.record, {
+		await createRepoLabel(agent, data.publicConfig.bobbinUrl, {
 			name: name.trim(),
 			color,
 			issues,
