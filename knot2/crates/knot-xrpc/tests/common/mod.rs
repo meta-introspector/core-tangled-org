@@ -136,8 +136,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AuthorName, Email, KnotHostname, KnotId, ObjectFormat, Oid, OwnerDid, RepoDid,
-    RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AuthorName, Email, KnotHostname, KnotId, ObjectFormat, Oid, OwnerDid, RecordRkey,
+    RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -146,6 +146,8 @@ use knot_xrpc::{
 
 pub const KNOT_HOST: &str = "knot.nel.pet";
 pub const FIXTURE_COLLECTION: &str = "sh.tangled.test.record";
+pub const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
+pub const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 
 pub fn fixture_collection() -> knot_types::RecordCollection {
     knot_types::RecordCollection::new(FIXTURE_COLLECTION).unwrap()
@@ -172,6 +174,83 @@ pub fn commit_rev_of(response: &serde_json::Value) -> jacquard_common::types::ti
     )
     .expect("the rev parses as a TID")
 }
+
+pub fn rkey_of(response: &serde_json::Value) -> RecordRkey {
+    RecordRkey::new(
+        response["uri"]
+            .as_str()
+            .expect("the write response has a URI")
+            .rsplit('/')
+            .next()
+            .expect("a URI ends in the rkey"),
+    )
+    .expect("a URI's tail is an rkey")
+}
+
+pub async fn create_ticket(
+    world: &World,
+    repo: &RepoDid,
+    title: &str,
+    body: &str,
+) -> (RecordRkey, String) {
+    let (status, written) = post_as(
+        world,
+        "/xrpc/com.atproto.repo.createRecord",
+        OWNER,
+        repo.as_str(),
+        serde_json::json!({
+            "repo": repo.as_str(),
+            "collection": TICKET_COLLECTION,
+            "record": {
+                "$type": TICKET_COLLECTION,
+                "repo": repo.as_str(),
+                "title": title,
+                "body": body,
+                "state": "open",
+                "createdAt": "2026-09-11T00:00:00Z"
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{written}");
+    (
+        rkey_of(&written),
+        written["cid"].as_str().unwrap().to_owned(),
+    )
+}
+
+pub async fn create_patch(
+    world: &World,
+    repo: &RepoDid,
+    ticket: &RecordRkey,
+    base: &Oid,
+    head: &Oid,
+) -> (RecordRkey, String) {
+    let (status, written) = post_as(
+        world,
+        "/xrpc/com.atproto.repo.createRecord",
+        OWNER,
+        repo.as_str(),
+        serde_json::json!({
+            "repo": repo.as_str(),
+            "collection": PATCH_COLLECTION,
+            "record": {
+                "$type": PATCH_COLLECTION,
+                "ticket": ticket,
+                "base": { "oid": base.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "createdAt": "2026-09-11T00:00:00Z"
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{written}");
+    (
+        rkey_of(&written),
+        written["cid"].as_str().unwrap().to_owned(),
+    )
+}
+
 #[derive(serde::Serialize)]
 struct FixtureRecord {
     #[serde(rename = "$type")]

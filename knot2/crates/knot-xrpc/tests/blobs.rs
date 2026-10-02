@@ -80,12 +80,20 @@ async fn create_with_blob(
 ) -> (StatusCode, serde_json::Value) {
     let record = json!({
         "repo": repo.as_str(),
-        "collection": "sh.tangled.repo.issue",
+        "collection": "org.tangled.track.ticket",
         "record": {
-            "$type": "sh.tangled.repo.issue",
+            "$type": "org.tangled.track.ticket",
             "repo": repo.as_str(),
             "title": "kelp with a picture",
-            "blobs": [blob],
+            "body": {
+                "$type": "org.tangled.markup.markdown",
+                "text": "a forest",
+                "blobs": [json!({
+                    "$type": "org.tangled.markup.embed.image",
+                    "image": blob
+                })],
+            },
+            "state": "open",
             "createdAt": "2026-09-30T00:00:00Z",
         },
     });
@@ -139,7 +147,7 @@ async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
 
     let (status, _headers, _bytes) = get(
         &world,
-        &format!("/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=sh.tangled.repo.issue&rkey={rkey}"),
+        &format!("/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=org.tangled.track.ticket&rkey={rkey}"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -559,7 +567,7 @@ async fn listblobs_keeps_shared_blob_at_latest_referencing_record() {
 }
 
 #[tokio::test]
-async fn pull_lists_blobs_as_issues_do() {
+async fn pull_attachments_live_on_the_ticket_not_the_patch() {
     let world = World::new();
     let (did, base, head) = seeded_feature_branch(&world, "whelk");
     enable_chain(&world, &did);
@@ -567,44 +575,37 @@ async fn pull_lists_blobs_as_issues_do() {
     let (status, uploaded) = upload(&world, &did, PNG).await;
     assert_eq!(status, StatusCode::OK, "{uploaded}");
 
-    let (status, written) = post_as(
-        &world,
-        "/xrpc/com.atproto.repo.createRecord",
-        OWNER,
-        &repo,
-        json!({
-            "repo": repo,
-            "collection": "sh.tangled.repo.pull",
-            "record": {
-                "$type": "sh.tangled.repo.pull",
-                "target": { "repo": repo, "branch": "main" },
-                "title": "kelp with a picture",
-                "rounds": [],
-                "versions": [{ "base": base.to_hex(), "head": head.to_hex() }],
-                "blobs": [uploaded["blob"].clone()],
-                "createdAt": "2026-10-01T00:00:00Z",
-            },
-        }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{written}");
-    let rkey = written["uri"]
-        .as_str()
-        .unwrap()
-        .rsplit('/')
-        .next()
-        .unwrap()
-        .to_owned();
+    let (status, ticket) =
+        create_with_blob(&world, Some(OWNER), &did, uploaded["blob"].clone()).await;
+    assert_eq!(status, StatusCode::OK, "{ticket}");
+    let ticket_rkey = common::rkey_of(&ticket);
 
-    let (status, record) = get_json(
+    common::create_patch(&world, &did, &ticket_rkey, &base, &head).await;
+
+    let (status, listed) = get_json(
         &world,
-        &format!("/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=sh.tangled.repo.pull&rkey={rkey}"),
+        &format!("/xrpc/com.atproto.sync.listBlobs?did={repo}"),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(
-        common::blob_cid_of(&record["value"]["blobs"][0]["ref"]["$link"]),
+        common::listed_cids(&listed)
+            .into_iter()
+            .filter(|cid| *cid == blob_cid_link(PNG))
+            .count(),
+        1,
+        "The ticket that fronts the pull lists its blob: {listed}"
+    );
+
+    let (status, served) = get_json(
+        &world,
+        &format!("/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=org.tangled.track.ticket&rkey={ticket_rkey}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{served}");
+    assert_eq!(
+        common::blob_cid_of(&served["value"]["body"]["blobs"][0]["image"]["ref"]["$link"]),
         blob_cid_link(PNG),
-        "The served pull: {record}"
+        "The ticket record lists the exact blob it was written with: {served}"
     );
 }

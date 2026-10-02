@@ -48,18 +48,6 @@ fn blob_cid(bytes: &[u8]) -> BlobCid {
     BlobCid::from_digest(Sha256Digest::hash(bytes))
 }
 
-fn rkey_of(response: &serde_json::Value) -> RecordRkey {
-    RecordRkey::new(
-        response["uri"]
-            .as_str()
-            .expect("the write response has a URI")
-            .rsplit('/')
-            .next()
-            .expect("a URI ends in the rkey"),
-    )
-    .expect("a URI's tail is an rkey")
-}
-
 fn commit_cid_of(response: &serde_json::Value) -> cid::Cid {
     cid::Cid::try_from(
         response["cid"]
@@ -102,12 +90,49 @@ struct Model {
 
 impl Model {
     fn blob_json(&self, token: u16) -> serde_json::Value {
-        json!({
-            "$type": "blob",
+        let blob = json!({
             "ref": { "$link": blob_cid(&self.uploaded[&token]).to_string() },
             "mimeType": mime_of(token),
             "size": self.uploaded[&token].len(),
+        });
+        match mime_of(token) {
+            "video/mp4" => json!({
+                "$type": "org.tangled.markup.embed.video",
+                "video": blob
+            }),
+            _ => json!({
+                "$type": "org.tangled.markup.embed.image",
+                "image": blob
+            }),
+        }
+    }
+
+    fn ticket_json(&self, repo: &str, title: &str, token: u16) -> serde_json::Value {
+        json!({
+            "$type": "org.tangled.track.ticket",
+            "repo": repo,
+            "title": title,
+            "body": {
+                "$type": "org.tangled.markup.markdown",
+                "text": title,
+                "blobs": [self.blob_json(token)],
+            },
+            "createdAt": "2026-10-01T00:00:00Z",
         })
+    }
+
+    fn embed_cid(blob: &serde_json::Value) -> BlobCid {
+        let inner = if blob["image"].is_null() {
+            &blob["video"]
+        } else {
+            &blob["image"]
+        };
+        common::blob_cid_of(&inner["ref"]["$link"])
+    }
+
+    fn embeddable(token: u16) -> bool {
+        let mime = mime_of(token);
+        mime == "video/mp4" || mime.starts_with("image/")
     }
 
     fn at(&self, index: usize) -> Option<(&RecordRkey, &LiveRecord)> {
@@ -182,7 +207,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                         model.uploaded.entry(token).or_insert(body);
                     }
                     Op::Create(token) => {
-                        if !model.uploaded.contains_key(&token) {
+                        if !model.uploaded.contains_key(&token) || !Model::embeddable(token) {
                             return Ok(model);
                         }
                         let (status, written) = post_as(
@@ -192,20 +217,14 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                             repo,
                             json!({
                                 "repo": repo,
-                                "collection": "sh.tangled.repo.issue",
-                                "record": {
-                                    "$type": "sh.tangled.repo.issue",
-                                    "repo": repo,
-                                    "title": "kelp under test",
-                                    "blobs": [model.blob_json(token)],
-                                    "createdAt": "2026-10-01T00:00:00Z",
-                                },
+                                "collection": "org.tangled.track.ticket",
+                                "record": model.ticket_json(repo, "kelp under test", token),
                             }),
                         )
                         .await;
                         prop_assert_eq!(status, StatusCode::OK, "{}", written);
                         model.live.push((
-                            rkey_of(&written),
+                            common::rkey_of(&written),
                             LiveRecord {
                                 swap: commit_cid_of(&written),
                                 rev: common::commit_rev_of(&written),
@@ -215,10 +234,10 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                     }
                     Op::Edit(index, token) => {
                         let (rkey, swap) = match model.at(index as usize) {
-                            Some((rkey, record)) => (rkey.clone(), record.swap.clone()),
+                            Some((rkey, record)) => (rkey.clone(), record.swap),
                             None => return Ok(model),
                         };
-                        if !model.uploaded.contains_key(&token) {
+                        if !model.uploaded.contains_key(&token) || !Model::embeddable(token) {
                             return Ok(model);
                         }
                         let (status, written) = post_as(
@@ -228,21 +247,15 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                             repo,
                             json!({
                                 "repo": repo,
-                                "collection": "sh.tangled.repo.issue",
+                                "collection": "org.tangled.track.ticket",
                                 "rkey": rkey.to_string(),
                                 "swapRecord": swap.to_string(),
-                                "record": {
-                                    "$type": "sh.tangled.repo.issue",
-                                    "repo": repo,
-                                    "title": "kelp under test, again",
-                                    "blobs": [model.blob_json(token)],
-                                    "createdAt": "2026-10-01T00:00:00Z",
-                                },
+                                "record": model.ticket_json(repo, "kelp under test, again", token),
                             }),
                         )
                         .await;
                         prop_assert_eq!(status, StatusCode::OK, "{}", written);
-                        let replaced = rkey_of(&written);
+                        let replaced = common::rkey_of(&written);
                         if let Some((_, record)) =
                             model.live.iter_mut().find(|(rkey, _)| *rkey == replaced)
                         {
@@ -253,7 +266,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                     }
                     Op::Delete(index) => {
                         let (rkey, swap) = match model.at(index as usize) {
-                            Some((rkey, record)) => (rkey.clone(), record.swap.clone()),
+                            Some((rkey, record)) => (rkey.clone(), record.swap),
                             None => return Ok(model),
                         };
                         let (status, response) = post_as(
@@ -263,7 +276,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                             repo,
                             json!({
                                 "repo": repo,
-                                "collection": "sh.tangled.repo.issue",
+                                "collection": "org.tangled.track.ticket",
                                 "rkey": rkey.to_string(),
                                 "swapRecord": swap.to_string(),
                             }),
@@ -319,12 +332,12 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
     futures::stream::iter(&model.live)
         .map(Ok)
         .try_for_each(|(rkey, record)| {
-            let (world, repo) = (&world, repo);
+            let (world, repo, uploaded) = (&world, &repo, &model.uploaded);
             async move {
                 let (status, _headers, response) = get(
                     world,
                     &format!(
-                        "/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=sh.tangled.repo.issue&rkey={rkey}"
+                        "/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=org.tangled.track.ticket&rkey={rkey}"
                     ),
                 )
                 .await;
@@ -332,10 +345,10 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                     serde_json::from_slice(&response).unwrap_or_default();
                 prop_assert_eq!(status, StatusCode::OK, "{}", response);
                 prop_assert_eq!(
-                    response["value"]["blobs"]
+                    response["value"]["body"]["blobs"]
                         .as_array()
-                        .map(|blobs| blobs.len()),
-                    Some(1),
+                        .map(|blobs| blobs.iter().map(Model::embed_cid).collect::<Vec<_>>()),
+                    Some(vec![blob_cid(&uploaded[&record.blob])]),
                     "{} has blob {} until it is deleted.",
                     rkey,
                     record.blob

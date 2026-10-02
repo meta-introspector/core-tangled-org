@@ -2013,9 +2013,11 @@ async fn repo_error_outranks_paging_in_any_param_order() {
 #[tokio::test]
 async fn service_metadata_endpoints_answer() {
     let world = World::new();
-    let wire = get_json(&world, "/xrpc/sh.tangled.knot.version").await;
+    let wire = get_json(&world, "/xrpc/org.tangled.knot.describeKnot").await;
     assert_eq!(wire["version"], "v1.15.0");
+    assert_eq!(wire["did"], world.state.knot_did.as_str());
     let served = [
+        Capability::Tangled1,
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,

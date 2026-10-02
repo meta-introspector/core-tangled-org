@@ -7,17 +7,20 @@ use knot_cob::{
     KnotAuthored, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    CollaboratorsChange, Creation, Editing, Erasure, Grant, IssueChange, IssueCob,
-    IssueStateChange, MembersChange, Registration, RegistryChange, Removal, Transition,
+    CollaboratorsChange, Creation, Editing, Erasure, Grant, MembersChange, Registration,
+    RegistryChange, Removal, TicketChange, TicketCob,
 };
 use knot_git::{Layout, Repo};
 use knot_index::{Index, KeyBudget};
-use knot_record::issue::IssueState;
+use knot_record::comment::CommentRef;
+use knot_record::pull::PatchRecord;
+use knot_record::reaction::ReactionRecord;
+use knot_record::ticket::TicketState;
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, OwnerDid,
-    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName,
-    RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
+    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
+    OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid,
+    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -51,6 +54,12 @@ fn num(number: u32) -> SubjectNumber {
     SubjectNumber::new(number).expect("Subject is numbered from one")
 }
 
+pub fn label_set(keys: &[&str]) -> Vec<LabelKey> {
+    keys.iter()
+        .map(|key| LabelKey::new(*key).unwrap())
+        .collect()
+}
+
 pub fn meta_home() -> CobHome {
     CobHome::from(&KnotId::new("did:web:knot.nel.pet").unwrap())
 }
@@ -74,7 +83,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
     }
 }
 
-pub fn named_registration(
+pub fn registration_with_name(
     owner_id: &str,
     key: &str,
     display: &str,
@@ -306,28 +315,49 @@ impl World {
             .unwrap();
     }
 
-    pub fn open_issue(
+    pub fn open_ticket(
         &self,
         repo: &RepoDid,
-        change: &IssueChange,
+        change: &TicketChange,
         record: Record,
         seconds: i64,
     ) -> CobId {
-        self.open_cob::<IssueCob>(repo, change, record, seconds)
+        self.open_cob::<TicketCob>(repo, change, record, seconds)
     }
 
-    pub fn append_issue(
+    pub fn append_ticket(
         &self,
         repo: &RepoDid,
         object: CobId,
-        change: &IssueChange,
+        change: &TicketChange,
         record: Record,
         seconds: i64,
     ) {
-        self.append_cob::<IssueCob>(repo, object, change, record, seconds);
+        self.append_cob::<TicketCob>(repo, object, change, record, seconds);
     }
 
-    pub fn issue(
+    #[allow(clippy::too_many_arguments)]
+    pub fn edit_ticket(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        author: &AccountDid,
+        from: RecordCid,
+        text: &str,
+        tangled_labels: Option<Vec<LabelKey>>,
+        seconds: i64,
+    ) {
+        let (record, _) = note_record(text);
+        self.append_ticket(
+            repo,
+            object,
+            &ticket_editing(author, from, text, tangled_labels, seconds),
+            Record::version(record),
+            seconds,
+        );
+    }
+
+    pub fn ticket(
         &self,
         repo: &RepoDid,
         key: &str,
@@ -342,21 +372,24 @@ impl World {
             author,
             number,
             None,
-            knot_cobs::Issue,
+            knot_cobs::Ticket {
+                state: TicketState::Open,
+                tangled_labels: None,
+            },
             text,
             seconds,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn transition(
+    pub fn labeled_ticket(
         &self,
         repo: &RepoDid,
         key: &str,
         author: &AccountDid,
         number: u32,
-        parent: &RecordAddress,
-        state: IssueState,
+        labels: Vec<LabelKey>,
+        text: &str,
         seconds: i64,
     ) -> CobId {
         self.opened(
@@ -364,76 +397,13 @@ impl World {
             key,
             author,
             number,
-            Some(parent),
-            Transition { state },
-            key,
+            None,
+            knot_cobs::Ticket {
+                state: TicketState::Open,
+                tangled_labels: Some(labels),
+            },
+            text,
             seconds,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn opened_as<B: knot_cobs::SocialBody>(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: Option<&RecordAddress>,
-        body: B,
-        prose: &str,
-        seconds: i64,
-        role: RepoRole,
-    ) -> CobId {
-        let (change, record) =
-            contribution_of(key, author, number, parent, body, prose, at(seconds));
-        let git = self
-            .layout
-            .open(repo)
-            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
-        let cx = WriteContext::new(
-            author,
-            repo,
-            ContributionPermission::new(Blocked::No, role, ContributionPolicy::Anyone),
-        );
-        CobStore::new(&git)
-            .create_approved::<knot_cobs::SocialCob<B>>(
-                &CobHome::from(repo),
-                &Approved::signed_by(
-                    &cx,
-                    Materialized {
-                        change: change.clone(),
-                        record: Record::version(record),
-                    },
-                )
-                .unwrap(),
-                &self.signer,
-                at(seconds),
-            )
-            .unwrap()
-            .object
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn label_op(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: &RecordAddress,
-        body: knot_cobs::LabelOp,
-        seconds: i64,
-    ) -> CobId {
-        self.opened_as(
-            repo,
-            key,
-            author,
-            number,
-            Some(parent),
-            body,
-            key,
-            seconds,
-            RepoRole::Collaborator,
         )
     }
 
@@ -491,7 +461,6 @@ impl World {
             knot_cobs::Comment {
                 subject: RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
                 reply: None,
-                round: None,
             },
             text,
             seconds,
@@ -509,16 +478,70 @@ impl World {
         kind: knot_cobs::ReactionKind,
         seconds: i64,
     ) -> CobId {
-        self.opened(
-            repo,
-            key,
+        let subject = CommentRef::new(
+            parent.clone(),
+            RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
+        );
+        let bytes = ReactionRecord::new(
+            repo.clone(),
+            subject.clone(),
+            kind,
+            at(seconds),
+            author.clone(),
+        )
+        .unwrap()
+        .body()
+        .unwrap();
+        let change = contribution(
+            reaction_address(&tid(key)),
             author,
             number,
-            Some(parent),
-            knot_cobs::Reaction { kind },
-            key,
-            seconds,
+            Some(parent.clone()),
+            bytes.cid(),
+            knot_cobs::Reaction {
+                subject: subject.cid(),
+                kind,
+            },
+            at(seconds),
+        );
+        self.open_cob::<knot_cobs::ReactionCob>(repo, &change, Record::version(bytes), seconds)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn patch(
+        &self,
+        repo: &RepoDid,
+        key: &str,
+        author: &AccountDid,
+        number: u32,
+        parent: &RecordAddress,
+        seconds: i64,
+    ) -> CobId {
+        let knot_types::RecordRkey::Minted(ticket) = parent.rkey() else {
+            panic!("a patch's parent is a ticket, keyed by a TID");
+        };
+        let record = PatchRecord::new(
+            ticket.clone(),
+            knot_git::CommitRange {
+                base: Oid::from_hex(&"1".repeat(40)).unwrap(),
+                head: Oid::from_hex(&"2".repeat(40)).unwrap(),
+            },
+            at(seconds),
+            author.clone(),
         )
+        .unwrap()
+        .body()
+        .unwrap();
+        let change = contribution(
+            patch_address(&tid(key)),
+            author,
+            number,
+            Some(parent.clone()),
+            record.cid(),
+            knot_cobs::Patch,
+            at(seconds),
+        );
+        self.open_cob::<knot_cobs::PatchCob>(repo, &change, Record::version(record), seconds)
     }
 }
 
@@ -563,32 +586,30 @@ macro_rules! addressed {
     )+};
 }
 
-pub fn issue_at(key: &str) -> RecordAddress {
-    issue_address(&tid(key))
-}
-
-pub fn state_at(key: &str) -> RecordAddress {
-    state_address(&tid(key))
+pub fn ticket_at(key: &str) -> RecordAddress {
+    ticket_address(&tid(key))
 }
 
 pub fn comment_at(key: &str) -> RecordAddress {
     comment_address(&tid(key))
 }
 
+pub fn patch_at(key: &str) -> RecordAddress {
+    patch_address(&tid(key))
+}
+
 addressed! {
     note_collection of NoteCob::collection(), note_address
-    issue_collection of knot_record::issue::issue_collection(), issue_address,
-        issue_type_name of IssueChange
-    state_collection of knot_record::issue::issue_state_collection(), state_address,
-        state_type_name of IssueStateChange
+    ticket_collection of knot_record::ticket::ticket_collection(), ticket_address,
+        ticket_type_name of TicketChange
     comment_collection of knot_record::comment::comment_collection(), comment_address,
         comment_type_name of knot_cobs::CommentChange
     reaction_collection of knot_record::reaction::reaction_collection(), reaction_address,
         reaction_type_name of knot_cobs::ReactionChange
     label_def_collection of knot_record::label::label_def_collection(),
         label_def_address
-    label_op_collection of knot_record::label::label_op_collection(), label_op_address,
-        label_op_type_name of knot_cobs::LabelOpChange
+    patch_collection of knot_record::pull::patch_collection(), patch_address,
+        patch_type_name of knot_cobs::PatchChange
 }
 
 pub fn note_record(text: &str) -> (RecordBody, RecordCid) {
@@ -663,19 +684,23 @@ pub fn contribution_of<B: knot_cobs::SocialBody>(
     )
 }
 
-pub fn issue_editing(
+pub fn ticket_editing(
     author: &AccountDid,
     from: RecordCid,
     text: &str,
+    tangled_labels: Option<Vec<LabelKey>>,
     seconds: i64,
-) -> IssueChange {
-    IssueChange::Edit {
+) -> TicketChange {
+    TicketChange::Edit {
         editing: Editing {
             author: author.clone(),
             from,
             produces: note_record(text).1,
             edited_at: at(seconds),
         },
-        body: knot_cobs::Issue,
+        body: knot_cobs::Ticket {
+            state: TicketState::Open,
+            tangled_labels,
+        },
     }
 }
