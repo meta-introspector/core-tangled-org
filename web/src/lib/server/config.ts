@@ -29,6 +29,7 @@ export type WebConfig = {
 	deliberiUrl: string;
 	delegationUrl: string;
 	delegationDid: string;
+	delegationHandleDomain: string;
 	/** the domain user sites are served under, e.g. "tngl.io" */
 	sitesDomain: string;
 	camoUrl: string;
@@ -59,6 +60,7 @@ export type PublicWebConfig = Pick<
 	| "deliberiUrl"
 	| "delegationUrl"
 	| "delegationDid"
+	| "delegationHandleDomain"
 	| "sitesDomain"
 	| "moderationServiceDid"
 	| "primaryKnotHostname"
@@ -80,6 +82,7 @@ type WebConfigEnv = {
 	DELIBERI_URL?: string;
 	DELEGATION_URL?: string;
 	DELEGATION_DID?: string;
+	DELEGATION_HANDLE_DOMAIN?: string;
 	KNOT_RESOLVER_URL?: string;
 	SITES_DOMAIN?: string;
 	CAMO_URL?: string;
@@ -107,6 +110,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	deliberiUrl: cleanUrl(values.DELIBERI_URL, "https://notifs-dev.tangled.network"),
 	delegationUrl: cleanUrl(values.DELEGATION_URL, ""),
 	delegationDid: values.DELEGATION_DID?.trim() ?? "",
+	delegationHandleDomain: values.DELEGATION_HANDLE_DOMAIN?.trim().toLowerCase() ?? "",
 	sitesDomain: values.SITES_DOMAIN?.trim() || "tngl.io",
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
@@ -142,6 +146,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		deliberiUrl: config.deliberiUrl,
 		delegationUrl: config.delegationUrl,
 		delegationDid: config.delegationDid,
+		delegationHandleDomain: config.delegationHandleDomain,
 		sitesDomain: config.sitesDomain,
 		moderationServiceDid: config.moderationServiceDid,
 		primaryKnotHostname: config.primaryKnotHostname,

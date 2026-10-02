@@ -6,8 +6,6 @@ import { ensureProfile, PROFILE_COLLECTION } from "$lib/api/profile";
 import type { ProfileRecord } from "$lib/api/records";
 import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "$lib/subdomain";
 
-export const ORG_HANDLE_SUFFIX = ".tranquil.tngl.boltless.dev";
-
 export const ORG_PROFILE_MARKER: ProfileRecord = {
 	$type: PROFILE_COLLECTION,
 	bluesky: false,
@@ -23,7 +21,8 @@ export interface CreatedOrg extends OrgAccount {
 	warnings: string[];
 }
 
-const validateOrgHandle = (raw: string): string => {
+const validateOrgHandle = (raw: string, handleDomain: string | undefined): string => {
+	if (!handleDomain) throw new Error("Organization creation is not configured.");
 	const label = raw.trim().toLowerCase();
 	if (label.length < SUBDOMAIN_MIN_LENGTH || label.length > SUBDOMAIN_MAX_LENGTH) {
 		throw new Error(
@@ -35,7 +34,7 @@ const validateOrgHandle = (raw: string): string => {
 			"Organization name can only contain lowercase letters, digits, and hyphens, and cannot start or end with a hyphen."
 		);
 	}
-	return `${label}${ORG_HANDLE_SUFFIX}`;
+	return `${label}.${handleDomain}`;
 };
 
 export const createOrgAccount = async (
@@ -43,7 +42,7 @@ export const createOrgAccount = async (
 	rawHandle: string,
 	service: DelegationService
 ): Promise<OrgAccount> => {
-	const handle = validateOrgHandle(rawHandle);
+	const handle = validateOrgHandle(rawHandle, service.handleDomain);
 
 	const account = await provisionDelegate(agent, handle, service);
 	return { did: account.did, handle: account.handle };

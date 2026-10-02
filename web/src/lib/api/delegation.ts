@@ -26,6 +26,7 @@ export const GATE_CREATE_DELEGATE_NSID = "sh.tangled.delegation.createAccount";
 export interface DelegationService {
 	serviceUrl: string;
 	serviceDid?: string;
+	handleDomain?: string;
 	fetch?: typeof globalThis.fetch;
 }
 

@@ -712,6 +712,7 @@ services:
       PRIMARY_SPINDLE: spindle.tngl.boltless.dev
       DELEGATION_URL: https://delegates.tngl.boltless.dev
       DELEGATION_DID: did:web:tranquil.tngl.boltless.dev
+      DELEGATION_HANDLE_DOMAIN: tranquil.tngl.boltless.dev
       CAMO_URL: https://camo.tngl.boltless.dev
       CAMO_SHARED_SECRET: localinfra-camo-secret
       AVATAR_URL: https://avatar.tngl.boltless.dev
