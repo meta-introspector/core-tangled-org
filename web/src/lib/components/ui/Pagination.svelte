@@ -116,6 +116,7 @@
 >
 	<Button
 		variant="ghost"
+		square={!labels}
 		icon={ChevronLeft}
 		aria-disabled={spent(current > 1)}
 		aria-label="Previous page"
@@ -162,6 +163,7 @@
 
 	<Button
 		variant="ghost"
+		square={!labels}
 		icon={ChevronRight}
 		iconSide="right"
 		aria-disabled={spent(current < count)}

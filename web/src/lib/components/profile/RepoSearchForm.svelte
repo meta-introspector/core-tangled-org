@@ -31,7 +31,7 @@
 	</div>
 	<button
 		type="submit"
-		class="rounded-r border border-l-0 border-border-default bg-background-default p-xs text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
+		class="flex size-8 items-center justify-center rounded-r-md border border-l-0 border-border-default bg-background-default text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
 	>
 		<Search class={buttonIcon({ size: "regular" })} />
 	</button>

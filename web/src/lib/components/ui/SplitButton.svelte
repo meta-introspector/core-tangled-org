@@ -65,7 +65,7 @@
 		</Button>
 		<!-- the menu stays open even when the armed option is disabled, so a caller
 		     can gate one option (a conflicting merge, say) without trapping the user -->
-		<Dropdown variant="button" buttonVariant={variant} {size} {align} label={menuLabel}>
+		<Dropdown variant="button" square buttonVariant={variant} {size} {align} label={menuLabel}>
 			{#snippet trigger()}
 				<ChevronDown class={buttonIcon({ size })} />
 			{/snippet}

@@ -177,7 +177,7 @@
 									variant="ghost"
 									size="small"
 									icon={X}
-									class="ml-auto h-9 w-9.5 text-foreground-muted"
+									class="ml-auto size-9 text-foreground-muted"
 									aria-label="Remove {reference.path}"
 									{disabled}
 									onclick={() => onremovereference?.(reference)}

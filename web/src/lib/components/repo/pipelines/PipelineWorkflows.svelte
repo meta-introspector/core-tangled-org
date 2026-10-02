@@ -4,7 +4,7 @@
 	export const pipelineWorkflows = tv({
 		slots: {
 			waitingWrap: "inline-flex",
-			waiting: "pl-2.5",
+			waiting: "",
 			waitingSymbol: "animate-spin-step",
 			trigger: "flex items-center",
 			item: "[&>span]:w-full",
@@ -16,7 +16,7 @@
 		},
 		variants: {
 			variant: {
-				count: { trigger: "gap-xs" },
+				count: { trigger: "gap-xs", waiting: "pl-2.5" },
 				symbol: { trigger: "gap-1.5" }
 			}
 		},
@@ -107,6 +107,7 @@
 			<Button
 				variant="ghost"
 				disabled
+				square={variant === "symbol"}
 				class={classes.waiting()}
 				title={variant === "symbol" ? "Waiting for a spindle" : undefined}
 				{size}

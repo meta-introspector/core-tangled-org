@@ -68,9 +68,17 @@
 			insetShadow: {
 				true: "",
 				false: ""
+			},
+			square: {
+				true: "min-w-0 px-0",
+				false: ""
 			}
 		},
 		compoundVariants: [
+			{ square: true, size: "mini", class: "w-[calc(1.5rem-var(--seg-inset,0px))]" },
+			{ square: true, size: "small", class: "w-[calc(1.75rem-var(--seg-inset,0px))]" },
+			{ square: true, size: "regular", class: "w-[calc(2rem-var(--seg-inset,0px))]" },
+			{ square: true, size: "large", class: "w-[calc(2.25rem-var(--seg-inset,0px))]" },
 			{ size: "mini", iconSide: "left", class: "pl-1" },
 			{ size: "mini", iconSide: "right", class: "pr-1" },
 			{ size: "small", iconSide: "left", class: "pl-1.75" },
@@ -84,7 +92,8 @@
 			variant: "default",
 			size: "regular",
 			iconSide: "none",
-			insetShadow: false
+			insetShadow: false,
+			square: false
 		}
 	});
 
@@ -133,6 +142,7 @@
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		insetShadow?: boolean;
+		square?: boolean;
 		href?: ResolvedPathname;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
@@ -151,6 +161,7 @@
 		variant = "default",
 		size = "regular",
 		insetShadow = false,
+		square,
 		href,
 		type = "button",
 		disabled = false,
@@ -171,6 +182,7 @@
 			variant,
 			size,
 			insetShadow,
+			square: square ?? Boolean(icon && !children),
 			iconSide: icon && children ? iconSide : "none",
 			class: className
 		})

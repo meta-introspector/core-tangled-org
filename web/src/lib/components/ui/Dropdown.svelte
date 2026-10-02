@@ -32,6 +32,7 @@
 		buttonVariant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		insetShadow?: ButtonVariants["insetShadow"];
+		square?: boolean;
 		align?: DropdownVariants["align"];
 		label?: string;
 		disabled?: boolean;
@@ -84,6 +85,7 @@
 		variant = "plain",
 		buttonVariant = "default",
 		insetShadow = false,
+		square,
 		size,
 		align = "left",
 		label,
@@ -210,6 +212,7 @@
 		aria-controls={menuId}
 		aria-label={label}
 		{insetShadow}
+		{square}
 		{disabled}
 	>
 		{@render trigger()}

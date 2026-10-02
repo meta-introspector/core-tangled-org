@@ -1,4 +1,6 @@
 <script lang="ts">
+	const iconOnlyNarrow =
+		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
 	import FileDown from "$icon/file-down";
@@ -251,6 +253,7 @@
 							onclick={() => setAllOpen(!allOpen)}
 							variant="ghost"
 							size="small"
+							class={iconOnlyNarrow}
 						>
 							<span class="hidden @min-[42rem]/toolbar:inline"
 								>{allOpen ? "Collapse" : "Expand"}</span
@@ -264,6 +267,7 @@
 								align="right"
 								label="Download commit"
 								title="Download commit"
+								triggerClass={iconOnlyNarrow}
 							>
 								{#snippet trigger()}
 									<FileDown
@@ -307,7 +311,7 @@
 									onclick={styleHref ? undefined : () => (localStyle = style)}
 									size="small"
 									{...segment}
-									class={segment.class}
+									class="{segment.class} {iconOnlyNarrow}"
 								>
 									<span class="hidden @min-[42rem]/toolbar:inline"
 										>{style === "split" ? "Split" : "Unified"}</span

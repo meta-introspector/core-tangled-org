@@ -93,6 +93,7 @@
 
 <div class="relative hidden md:flex">
 	<Dropdown
+		square
 		id="notifications-menu"
 		group="topbar"
 		variant="button"

@@ -79,6 +79,7 @@
 </script>
 
 <Dropdown
+	square
 	variant="button"
 	buttonVariant="ghost"
 	size="small"

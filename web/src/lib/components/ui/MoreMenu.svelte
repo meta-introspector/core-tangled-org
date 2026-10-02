@@ -16,7 +16,7 @@
 	}: Props = $props();
 </script>
 
-<Dropdown variant="button" {label} {align} {buttonVariant} {menuClass} {size} {...rest}>
+<Dropdown variant="button" square {label} {align} {buttonVariant} {menuClass} {size} {...rest}>
 	{#snippet trigger()}
 		<EllipsisVertical class={buttonIcon({ size })} />
 	{/snippet}
