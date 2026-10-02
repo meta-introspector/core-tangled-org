@@ -29,7 +29,7 @@
 				<!-- connector bridging the gap up to the previous card -->
 				{#if i !== 0}
 					<div
-						class="absolute -top-4 left-5.75 h-4 w-px bg-border-default"
+						class="absolute -top-4 left-6.5 h-4 w-px bg-border-default"
 						aria-hidden="true"
 					></div>
 				{/if}

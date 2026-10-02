@@ -1,21 +1,23 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
+	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
 
 	let {
 		header,
 		children,
+		footer,
 		padded = true
-	}: { header: Snippet; children: Snippet; padded?: boolean } = $props();
+	}: { header: Snippet; children: Snippet; footer?: Snippet; padded?: boolean } = $props();
 </script>
 
-<Card border background padding="none">
-	<div
-		class="flex flex-wrap items-center gap-1.25 border-b border-border-default px-sm py-xs text-foreground-muted"
-	>
+<LayerCard>
+	<LayerCardSecondary class="flex-wrap gap-1.25 px-[calc(var(--spacing-sm)+1px)]">
 		{@render header()}
-	</div>
-	<div class={padded ? "p-md pt-sm" : undefined}>
+	</LayerCardSecondary>
+	<LayerCardPrimary padding={padded ? "small" : "none"}>
 		{@render children()}
-	</div>
-</Card>
+	</LayerCardPrimary>
+	{@render footer?.()}
+</LayerCard>

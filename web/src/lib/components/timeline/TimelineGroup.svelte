@@ -55,18 +55,19 @@
 
 	<div class="divide-y divide-border-default">
 		{#each visible as item (item.event.uri)}
-			<div class="p-md pt-sm">
+			<div class="p-sm">
 				{@render row(item.event)}
 			</div>
 		{/each}
 	</div>
-	{#if hidden > 0}
-		<div
-			class="flex justify-center border-t border-border-default bg-background-subtle p-xs dark:bg-background-canvas"
-		>
-			<Button icon={ArrowDown} onclick={() => (expanded = true)}>
-				Show {hidden} more {hidden === 1 ? singular : plural}
-			</Button>
-		</div>
-	{/if}
+
+	{#snippet footer()}
+		{#if hidden > 0}
+			<div class="flex justify-center py-2xs">
+				<Button icon={ArrowDown} onclick={() => (expanded = true)}>
+					Show {hidden} more {hidden === 1 ? singular : plural}
+				</Button>
+			</div>
+		{/if}
+	{/snippet}
 </TimelineCard>

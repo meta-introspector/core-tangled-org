@@ -2,7 +2,9 @@
 	import { resolve } from "$app/paths";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import Card from "$lib/components/ui/Card.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
+	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
 
 	interface Props {
 		title: string;
@@ -27,25 +29,23 @@
 	</h3>
 {/snippet}
 
-<Card border padding="none" class="divide-y divide-border-default">
-	<div
-		class="flex items-center justify-between rounded-t bg-background-subtle min-h-3xl px-2xs dark:bg-background-canvas"
-	>
-		<span class="px-xs">
-			{#if href}
-				<!-- 
+<LayerCard>
+	<LayerCardSecondary class="min-h-[calc(2.5rem-2*var(--layer-gap))] justify-between py-0 pr-0">
+		{#if href}
+			<!-- 
 			<a
 				href={resolve(href as "/")}
 				class="flex flex-1 items-center px-sm py-xs no-underline hover:no-underline"
 			>
 			</a> 
 			-->
-				{@render heading()}
-			{:else}
-				{@render heading()}
-			{/if}
-		</span>
+			{@render heading()}
+		{:else}
+			{@render heading()}
+		{/if}
 		{@render action?.()}
-	</div>
-	{@render children()}
-</Card>
+	</LayerCardSecondary>
+	<LayerCardPrimary padding="none">
+		{@render children()}
+	</LayerCardPrimary>
+</LayerCard>
