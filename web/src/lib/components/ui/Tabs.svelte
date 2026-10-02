@@ -33,7 +33,7 @@
 				},
 				false: {
 					nav: "relative z-10 flex w-full overflow-x-auto overflow-y-hidden pl-md",
-					plate: "rounded-t-md border border-b-0 border-border-default bg-background-default",
+					plate: "rounded-t-md border border-b-0 border-border-default",
 					item: "mr-2xs rounded-t-md border border-b-0 border-transparent px-md pt-2xs pb-1.25 whitespace-nowrap text-foreground-default",
 					icon: "mr-xs",
 					label: "flex flex-col",
@@ -48,6 +48,7 @@
 					count: "bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
 				}
 			},
+			layered: { true: {}, false: {} },
 			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } },
 			overlapBottom: { true: { nav: "-mb-px" }, false: {} }
 		},
@@ -69,7 +70,31 @@
 				vertical: false,
 				selected: true,
 				ready: false,
-				class: { item: "border-border-default bg-background-default" }
+				class: { item: "border-border-default" }
+			},
+			{
+				vertical: false,
+				layered: false,
+				class: { plate: "bg-background-default" }
+			},
+			{
+				vertical: false,
+				layered: true,
+				class: { plate: "bg-background-subtle dark:bg-background-canvas" }
+			},
+			{
+				vertical: false,
+				selected: true,
+				ready: false,
+				layered: false,
+				class: { item: "bg-background-default" }
+			},
+			{
+				vertical: false,
+				selected: true,
+				ready: false,
+				layered: true,
+				class: { item: "bg-background-subtle dark:bg-background-canvas" }
 			},
 			{
 				vertical: false,
@@ -81,6 +106,7 @@
 			vertical: false,
 			selected: false,
 			ready: false,
+			layered: false,
 			overlapBottom: false
 		}
 	});
@@ -105,6 +131,7 @@
 		label?: string;
 		vertical?: boolean;
 		overlapBottom?: boolean;
+		layered?: boolean;
 		class?: string;
 	}
 
@@ -114,6 +141,7 @@
 		label,
 		vertical = false,
 		overlapBottom = false,
+		layered = false,
 		class: navClass
 	}: Props = $props();
 
@@ -192,7 +220,7 @@
 		ready = true;
 	});
 
-	const style = $derived(tabs({ vertical, ready, overlapBottom }));
+	const style = $derived(tabs({ vertical, ready, overlapBottom, layered }));
 
 	const plateStyle = $derived(
 		vertical

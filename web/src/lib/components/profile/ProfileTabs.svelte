@@ -16,9 +16,17 @@
 		counts: ProfileCounts;
 		organization?: boolean;
 		settings?: boolean;
+		layered?: boolean;
 	}
 
-	let { handle, active, counts, organization = false, settings = false }: Props = $props();
+	let {
+		handle,
+		active,
+		counts,
+		organization = false,
+		settings = false,
+		layered = false
+	}: Props = $props();
 
 	const hrefFor = (id: string) => {
 		const query = new URLSearchParams([
@@ -90,4 +98,4 @@
 	);
 </script>
 
-<Tabs {tabs} {active} overlapBottom={true} label="profile sections" />
+<Tabs {tabs} {active} overlapBottom={true} {layered} label="profile sections" />

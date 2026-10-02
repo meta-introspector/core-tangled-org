@@ -16,6 +16,8 @@
 	import { avatarUrl } from "$lib/avatar.ts";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
 	import { lightbox } from "$lib/lightbox.svelte";
 
 	interface Props {
@@ -47,16 +49,19 @@
 	const shown = $derived(saved ?? profile);
 </script>
 
-<ProfileTabs handle={identity.handle} active={activeTab} {counts} />
-<Card padding="none" class="overflow-hidden">
-	{#if activeTab === "overview"}
-		<section class="relative text-foreground-default">
-			<div
-				class="h-22.25 border-b border-border-default bg-linear-to-b from-background-default to-background-subtle dark:bg-background-default dark:bg-none"
-			></div>
+<ProfileTabs
+	handle={identity.handle}
+	active={activeTab}
+	{counts}
+	layered={activeTab === "overview"}
+/>
+{#if activeTab === "overview"}
+	<LayerCard as="section" class="relative text-foreground-default">
+		<div class="h-[calc(5.5625rem-var(--layer-gap)-1px)]"></div>
+		<LayerCardPrimary padding="none" class="static overflow-visible">
 			<button
 				type="button"
-				class="absolute top-6 left-1/2 size-32 -translate-x-1/2 cursor-zoom-in rounded-full bg-background-default sm:left-6 sm:translate-x-0"
+				class="absolute top-5.25 left-1/2 size-32 -translate-x-1/2 cursor-zoom-in rounded-full bg-background-default sm:left-6 sm:translate-x-0"
 				aria-label="View {identity.handle}'s avatar"
 				onclick={(event) =>
 					lightbox.show(
@@ -74,7 +79,7 @@
 				<Avatar did={identity.did} handle={identity.handle} size="full" />
 			</button>
 			<div
-				class="absolute inset-x-4 top-40 flex items-center justify-between gap-xs sm:top-9.25 sm:left-auto sm:justify-end"
+				class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-xs sm:top-8.5 sm:left-auto sm:justify-end"
 			>
 				<div class="flex items-center gap-xs">
 					{#if isSelf}
@@ -104,7 +109,7 @@
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-none sm:pt-none"
+				class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:absolute sm:top-9.25 sm:right-4 sm:left-43 sm:w-fit sm:px-none sm:pt-none"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
@@ -154,9 +159,11 @@
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
-		</section>
+			<div class="p-md">{@render content()}</div>
+		</LayerCardPrimary>
+	</LayerCard>
+{:else}
+	<Card padding="none" class="overflow-hidden">
 		<div class="p-md">{@render content()}</div>
-	{:else}
-		<div class="p-md">{@render content()}</div>
-	{/if}
-</Card>
+	</Card>
+{/if}

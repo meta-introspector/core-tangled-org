@@ -16,6 +16,8 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -62,39 +64,38 @@
 	{counts}
 	organization
 	settings={controls.data === true}
+	layered={activeTab === "overview"}
 />
-<Card padding="none" class="overflow-hidden">
-	{#if activeTab === "overview"}
-		<section class="relative text-foreground-default">
+{#if activeTab === "overview"}
+	<LayerCard as="section" class="relative text-foreground-default">
+		<div class="relative h-[calc(9.5rem-var(--layer-gap)-1px)]">
 			<div
-				class="relative h-38 border-b border-border-default bg-linear-to-b from-background-default to-background-muted dark:bg-background-default dark:bg-none"
+				class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[linear-gradient(to_bottom,transparent_0%,black_100%)] opacity-35"
+				aria-hidden="true"
 			>
-				<div
-					class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[linear-gradient(to_bottom,transparent_0%,black_100%)] opacity-35"
-					aria-hidden="true"
-				>
-					{#each Array(160) as _, index (index)}
-						<Avatar did={identity.did} size="regular" />
-					{/each}
-				</div>
-
-				<div class="absolute inset-x-0 bottom-0 h-20 max-sm:hidden" aria-hidden="true">
-					{#each blurLayers as strength, index (strength)}
-						<div
-							class="absolute inset-0"
-							style={`backdrop-filter:blur(${strength}px);mask-image:linear-gradient(to bottom, transparent ${index * 25}%, black ${(index + 1) * 25}%)`}
-						></div>
-					{/each}
-				</div>
-
-				<Avatar
-					did={identity.did}
-					handle={identity.handle}
-					size="full"
-					class="absolute top-20.75 left-1/2 size-34 -translate-x-1/2 bg-background-default sm:top-15"
-				/>
+				{#each Array(160) as _, index (index)}
+					<Avatar did={identity.did} size="regular" />
+				{/each}
 			</div>
 
+			<div class="absolute inset-x-0 bottom-0 h-20 max-sm:hidden" aria-hidden="true">
+				{#each blurLayers as strength, index (strength)}
+					<div
+						class="absolute inset-0"
+						style={`backdrop-filter:blur(${strength}px);mask-image:linear-gradient(to bottom, transparent ${index * 25}%, black ${(index + 1) * 25}%)`}
+					></div>
+				{/each}
+			</div>
+
+			<Avatar
+				did={identity.did}
+				handle={identity.handle}
+				size="full"
+				class="absolute top-20 left-1/2 z-10 size-34 -translate-x-1/2 bg-background-default sm:top-14.25"
+			/>
+		</div>
+
+		<LayerCardPrimary padding="none" class="static overflow-visible">
 			<div
 				class="flex flex-col items-center gap-md px-md pt-14 pb-2xl text-center max-sm:gap-2xl max-sm:pt-20.75 max-sm:pb-xl"
 			>
@@ -113,7 +114,7 @@
 				</div>
 
 				<div
-					class="flex w-full items-center justify-between gap-xs sm:absolute sm:top-25 sm:right-4 sm:w-auto"
+					class="flex w-full items-center justify-between gap-xs sm:absolute sm:top-24.25 sm:right-4 sm:w-auto"
 				>
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
@@ -131,11 +132,15 @@
 			</div>
 
 			<Separator class="sm:hidden" />
-		</section>
-		{@render content()}
-	{:else if activeTab === "settings"}
-		{@render content()}
-	{:else}
-		<div class="p-md">{@render content()}</div>
-	{/if}
-</Card>
+			{@render content()}
+		</LayerCardPrimary>
+	</LayerCard>
+{:else}
+	<Card padding="none" class="overflow-hidden">
+		{#if activeTab === "settings"}
+			{@render content()}
+		{:else}
+			<div class="p-md">{@render content()}</div>
+		{/if}
+	</Card>
+{/if}
