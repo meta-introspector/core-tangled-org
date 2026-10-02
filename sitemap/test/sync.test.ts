@@ -50,7 +50,7 @@ class MockR2Bucket {
 }
 
 function deps(subscribe: SyncDeps['subscribe']): SyncDeps {
-  return { subscribe, idleMs: 5 };
+  return { subscribe, idleMs: 5, closeMs: 5 };
 }
 
 function shardOf(db: TestD1, url: string): number | undefined {

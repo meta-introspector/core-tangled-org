@@ -39,47 +39,50 @@ export const subscribeJetstream: Subscribe = (url, cursor, collections, onClose)
     for (const collection of collections) endpoint.searchParams.append('wantedCollections', collection);
 
     const queue: JetstreamEvent[] = [];
-    let closed = false;
+    let ended = false;
     let wake: (() => void) | undefined;
     let socket: WebSocket | undefined;
 
-    const finish = () => {
-      if (closed) return;
-      closed = true;
-      onClose();
+    const end = () => {
+      ended = true;
       wake?.();
+    };
+    // onClose means the socket is really gone, so it fires after return() too
+    const gone = () => {
+      end();
+      onClose();
     };
 
     const opened = connect(endpoint).then(
       (ws) => {
         socket = ws;
         ws.addEventListener('message', (msg) => {
+          if (ended) return;
           const evt = parseEvent(msg.data);
           if (!evt) return;
           queue.push(evt);
           wake?.();
         });
-        ws.addEventListener('close', finish);
-        ws.addEventListener('error', finish);
+        ws.addEventListener('close', gone);
+        ws.addEventListener('error', gone);
       },
       (err) => {
         console.warn('[sitemap] jetstream connect failed:', err);
-        finish();
+        gone();
       },
     );
 
     return {
       async next(): Promise<IteratorResult<JetstreamEvent>> {
         await opened;
-        while (queue.length === 0 && !closed) {
+        while (queue.length === 0 && !ended) {
           await new Promise<void>((resolve) => (wake = resolve));
         }
         const evt = queue.shift();
         return evt ? { value: evt, done: false } : { value: undefined, done: true };
       },
       async return(): Promise<IteratorResult<JetstreamEvent>> {
-        closed = true;
-        wake?.();
+        end();
         socket?.close(1000, 'done');
         return { value: undefined, done: true };
       },
@@ -96,6 +99,8 @@ export interface ReadOptions {
   idleMs: number;
   // anything newer happened after the run started, so the backlog is done
   untilUs: number;
+  // how long to wait for a closed socket to actually go
+  closeMs: number;
   maxReconnects: number;
   seen: Set<string>;
 }
@@ -134,6 +139,10 @@ export async function readJetstream(opts: ReadOptions, subscribe = subscribeJets
     }
 
     if (outcome !== 'dropped') {
+      // a worker gets six open connections, and a socket we closed holds one
+      // until the server's close frame lands behind all the backlog it already
+      // sent. so wait, or the d1 queries after a few batches queue up forever
+      await Promise.race([drop, new Promise((resolve) => setTimeout(resolve, opts.closeMs))]);
       return { events, cursor, full: outcome === 'full' };
     }
     if (++drops > opts.maxReconnects) {

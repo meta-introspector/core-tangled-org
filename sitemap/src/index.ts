@@ -15,11 +15,13 @@ function hydrantUrl(env: Env): string {
 export interface SyncDeps {
   subscribe: Subscribe;
   idleMs: number;
+  closeMs: number;
 }
 
 const defaultDeps: SyncDeps = {
   subscribe: subscribeJetstream,
   idleMs: 3000,
+  closeMs: 10_000,
 };
 
 export function parseConfigLimits(env: Env): { maxUrls: number; maxBytes: number } {
@@ -136,6 +138,7 @@ export async function syncFromHydrant(
           collections: Object.keys(COLLECTION_SPECS),
           maxEvents: batchSize,
           idleMs: deps.idleMs,
+          closeMs: deps.closeMs,
           untilUs: now.getTime() * 1000,
           maxReconnects: 3,
           seen,

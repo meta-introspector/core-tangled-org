@@ -11,6 +11,7 @@ function options(overrides: Partial<ReadOptions> = {}): ReadOptions {
     collections: ['sh.tangled.repo'],
     maxEvents: 1000,
     idleMs: 5,
+    closeMs: 5,
     untilUs: Number.MAX_SAFE_INTEGER,
     maxReconnects: 3,
     seen: new Set(),
