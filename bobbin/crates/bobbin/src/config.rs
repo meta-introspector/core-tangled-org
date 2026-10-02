@@ -1,16 +1,18 @@
 use std::collections::HashSet;
+use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Context, anyhow};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as Base64;
 use bobbin_xrpc::Cors;
 use confique::Config;
 use jacquard_common::types::did::Did;
+use serde::Deserialize;
 use trusted_proxies::{ProxyNetError, TrustedProxies};
 use url::Url;
-
-use crate::otlp::OtlpAuth;
 
 const SYSTEM_CONFIG_PATH: &str = "/etc/bobbin/config.toml";
 const ENV_PREFIX: &str = "BOBBIN_";
@@ -35,6 +37,7 @@ const KNOWN_KEYS: &[&str] = &[
     "record_cache.lru_bytes",
     "search.heap_bytes",
     "codesearch.zoekt_url",
+    "codesearch.zoekt_auth",
     "mirror.url",
     "pocket.url",
     "log.format",
@@ -68,6 +71,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_CODESEARCH_ZOEKT_URL",
+    "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
     "BOBBIN_POCKET_URL",
     "BOBBIN_LOG_FORMAT",
@@ -302,6 +306,11 @@ pub struct CodeSearchConfig {
     /// Unset disables `org.tangled.temp.search.searchCode`.
     #[config(env = "BOBBIN_CODESEARCH_ZOEKT_URL")]
     pub zoekt_url: Option<Url>,
+
+    /// basic auth credentials in `user:pass` format for the zoekt origin.
+    /// unset sends requests without authorization.
+    #[config(env = "BOBBIN_CODESEARCH_ZOEKT_AUTH")]
+    pub zoekt_auth: Option<BasicAuth>,
 }
 
 #[derive(Debug, Config)]
@@ -359,7 +368,7 @@ pub struct OtlpConfig {
     /// basic auth credentials in `user:pass` format for the collector.
     /// unset sends requests without authorization.
     #[config(env = "BOBBIN_OTLP_AUTH")]
-    pub auth: Option<OtlpAuth>,
+    pub auth: Option<BasicAuth>,
 
     /// service name reported in otlp resource attributes.
     #[config(
@@ -368,6 +377,36 @@ pub struct OtlpConfig {
         validate = non_empty
     )]
     pub service_name: String,
+}
+
+/// `user:pass` credentials, held as the `Authorization` header value they encode to.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+pub struct BasicAuth(String);
+
+impl TryFrom<String> for BasicAuth {
+    type Error = &'static str;
+
+    fn try_from(credentials: String) -> Result<Self, Self::Error> {
+        match credentials.split_once(':') {
+            Some((user, _)) if !user.is_empty() => {
+                Ok(Self(format!("Basic {}", Base64.encode(credentials))))
+            }
+            _ => Err("credentials must be `user:pass`"),
+        }
+    }
+}
+
+impl fmt::Debug for BasicAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("BasicAuth(<redacted>)")
+    }
+}
+
+impl BasicAuth {
+    pub fn authorization(&self) -> &str {
+        &self.0
+    }
 }
 
 #[allow(clippy::ptr_arg)]
@@ -541,6 +580,15 @@ mod tests {
         assert!(matches!(Cors::parse_env("*"), Ok(Cors::Any)));
         assert!(Cors::parse_env("*,https://x").is_err());
         assert!(Cors::parse_env("https://x,*").is_err());
+    }
+
+    #[test]
+    fn basic_auth_is_validated_encoded_and_redacted() {
+        let auth = BasicAuth::try_from("user:secretpass".to_owned()).unwrap();
+        assert_eq!(auth.authorization(), "Basic dXNlcjpzZWNyZXRwYXNz");
+        assert_eq!(format!("{auth:?}"), "BasicAuth(<redacted>)");
+        assert!(BasicAuth::try_from("no-colon".to_owned()).is_err());
+        assert!(BasicAuth::try_from(":pass".to_owned()).is_err());
     }
 
     #[test]

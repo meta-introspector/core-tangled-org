@@ -1,14 +1,14 @@
-import type { HydrantEvent, HydrantRecordValue, UrlEntry } from './types';
+import type { JetstreamEvent } from '@atcute/jetstream';
+import type { RecordValue, UrlEntry } from './types';
 import { sanitizeLastmod } from './xml';
 
-export interface ExtractedAction {
-  type: 'upsert' | 'delete';
-  url: string;
-  entry?: UrlEntry;
-}
+// uri is the record's at-uri, deletes carry no record so it's what finds their url
+export type ExtractedAction =
+  | { type: 'delete'; uri: string; url: string }
+  | { type: 'upsert'; uri: string; url: string; entry: UrlEntry };
 
 interface CollectionSpec {
-  buildPath: (owner: string, rkey: string, record?: HydrantRecordValue) => string;
+  buildPath: (owner: string, rkey: string, record?: RecordValue) => string;
   changefreq: UrlEntry['changefreq'];
   priority: number;
 }
@@ -25,59 +25,43 @@ export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
     priority: 0.8,
   },
   'sh.tangled.string': {
-    buildPath: (owner, rkey) => `${owner}/strings/${rkey}`,
+    buildPath: (owner, rkey) => `strings/${owner}/${rkey}`,
     changefreq: 'weekly',
     priority: 0.6,
   },
 };
 
-export function resolveIdentity(
-  did: string,
-  explicitHandle?: string,
-  identityMap?: Map<string, string>,
-): string {
-  if (explicitHandle && explicitHandle.trim().length > 0) {
-    if (identityMap) identityMap.set(did, explicitHandle);
-    return explicitHandle;
-  }
-  return identityMap?.get(did) || did;
-}
-
+// owners are dids rather than handles, so a url never moves when someone
+// changes handle, and the web redirects it to the handle anyway
 export function extractUrlAction(
-  event: HydrantEvent,
+  event: JetstreamEvent,
   baseUrl: string,
-  identityMap: Map<string, string>,
   now = new Date(),
 ): ExtractedAction | null {
-  if (event.type === 'identity' && event.identity) {
-    if (event.identity.handle) {
-      identityMap.set(event.identity.did, event.identity.handle);
-    }
+  if (event.kind !== 'commit') {
     return null;
   }
 
-  if (event.type !== 'record' || !event.record) {
-    return null;
-  }
-
-  const { collection, rkey, action, did, handle, record } = event.record;
+  const { collection, rkey, operation } = event.commit;
   const spec = COLLECTION_SPECS[collection];
   if (!spec) {
     return null;
   }
 
-  const owner = resolveIdentity(did, handle, identityMap);
+  const record = event.commit.operation === 'delete' ? undefined : (event.commit.record as RecordValue);
+  const uri = `at://${event.did}/${collection}/${rkey}`;
   const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const path = spec.buildPath(owner, rkey, record);
+  const path = spec.buildPath(event.did, rkey, record);
   const url = `${normalizedBase}/${path}`;
 
-  if (action === 'delete') {
-    return { type: 'delete', url };
+  if (operation === 'delete') {
+    return { type: 'delete', uri, url };
   }
 
   const lastmod = sanitizeLastmod(record?.createdAt as string | undefined, now);
   return {
     type: 'upsert',
+    uri,
     url,
     entry: {
       loc: url,

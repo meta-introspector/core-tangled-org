@@ -4,16 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --config wrangler.dev.jsonc",
     "deploy": "wrangler deploy",
+    "deploy:dev": "wrangler deploy --config wrangler.dev.jsonc",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "deploy:dev": "wrangler deploy --config wrangler.dev.jsonc"
+    "test": "vitest run"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260317.1",
     "typescript": "^5.9.3",
     "vitest": "~3.0.7",
     "wrangler": "^4.75.0"
+  },
+  "dependencies": {
+    "@atcute/jetstream": "^2.2.0",
+    "valibot": "^1.5.0"
   }
 }

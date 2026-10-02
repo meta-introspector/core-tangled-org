@@ -2,17 +2,26 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sitemap",
   "main": "src/index.ts",
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-03-07",
   "observability": {
     "enabled": true,
   },
-  "triggers": {
-    "crons": ["0 0 * * *"],
-  },
-  "kv_namespaces": [
+  "workflows": [
     {
-      "binding": "SITEMAP_KV",
-      "id": "sitemap-kv",
+      "binding": "SYNC",
+      "name": "sitemap-sync",
+      "class_name": "SyncWorkflow",
+      "schedules": ["0 0 * * *"],
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "SITEMAP_DB",
+      "database_name": "sitemap",
+      "database_id": "2654f6f7-aaf3-4d9b-83ce-c1734da59ab2",
+      "migrations_dir": "migrations",
     },
   ],
   "r2_buckets": [
@@ -21,15 +30,9 @@
       "bucket_name": "tangled-sitemaps",
     },
   ],
-  "vpc_services": [
-    {
-      "binding": "HYDRANT",
-      "service_id": "01a05715-1857-7561-abab-104563fe3970",
-    },
-  ],
   "vars": {
     "BASE_URL": "https://tangled.org",
-    "HYDRANT_URL": "https://api.tangled.org",
+    "HYDRANT_URL": "https://index.tangled.network",
     "SHARD_MAX_URLS": "50000",
   },
 }

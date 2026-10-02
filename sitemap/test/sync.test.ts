@@ -1,21 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseConfigLimits, syncFromHydrant } from '../src/index';
-import type { Env, HydrantEvent } from '../src/types';
+import type { JetstreamEvent } from '@atcute/jetstream';
+import { parseConfigLimits, syncFromHydrant, type SyncDeps } from '../src/index';
+import type { Env } from '../src/types';
+import { TestD1 } from './d1';
+import { commit, deadJetstream, fakeJetstream, identity } from './events';
 import { gzipDecompress } from '../src/xml';
-
-class MockKV {
-  store = new Map<string, string>();
-  putCount = 0;
-
-  async get(key: string): Promise<string | null> {
-    return this.store.get(key) ?? null;
-  }
-
-  async put(key: string, value: string): Promise<void> {
-    this.putCount++;
-    this.store.set(key, value);
-  }
-}
 
 class MockR2Object {
   constructor(private buffer: ArrayBuffer, public httpMetadata?: any) {}
@@ -50,245 +39,244 @@ class MockR2Bucket {
     }
     this.store.set(key, { buffer, httpMetadata: options?.httpMetadata });
   }
+
+  async list(): Promise<{ objects: { key: string }[]; truncated: false }> {
+    return { objects: [...this.store.keys()].map((key) => ({ key })), truncated: false };
+  }
+
+  async delete(keys: string[]): Promise<void> {
+    for (const key of keys) this.store.delete(key);
+  }
+}
+
+function deps(subscribe: SyncDeps['subscribe']): SyncDeps {
+  return { subscribe, idleMs: 5, closeMs: 5 };
+}
+
+function shardOf(db: TestD1, url: string): number | undefined {
+  return db.query<{ shard: number }>('SELECT shard FROM urls WHERE url = ?', url)[0]?.shard;
+}
+
+function recordUrl(db: TestD1, uri: string): string | undefined {
+  return db.query<{ url: string }>('SELECT url FROM records WHERE uri = ?', uri)[0]?.url;
+}
+
+function shardCounts(db: TestD1): number[] {
+  return db.query<{ n: number }>('SELECT count(*) AS n FROM urls GROUP BY shard ORDER BY shard').map((row) => row.n);
 }
 
 describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
-  it('handles multi-sync, preserves identity, updates historical shards in-place, and enforces caps', async () => {
-    const kv = new MockKV();
+  it('handles multi-sync, updates historical shards in-place, and enforces caps', async () => {
+    const db = new TestD1();
     const bucket = new MockR2Bucket();
 
     // ==========================================
     // SYNC 1: Initial creation + multi-shard rollover
     // ==========================================
-    const sync1Events: HydrantEvent[] = [
-      {
-        id: 1,
-        type: 'identity',
-        identity: { did: 'did:plc:dawn', handle: 'dawn' },
-      },
-      {
-        id: 2,
-        type: 'record',
-        record: {
-          did: 'did:plc:dawn',
-          collection: 'sh.tangled.actor.profile',
-          rkey: 'self',
-          action: 'create',
-          record: { createdAt: '2026-08-01T00:00:00Z' },
-        },
-      },
+    const sync1Events: JetstreamEvent[] = [
+      identity(1, 'did:plc:dawn', 'dawn.tngl.sh'),
+      commit(2, 'did:plc:dawn', 'sh.tangled.actor.profile', 'self', 'create', { createdAt: '2026-08-01T00:00:00Z' }),
     ];
 
     // 58 repo events -> 61 total URLs (2 static + 1 profile + 58 repos)
     for (let i = 1; i <= 58; i++) {
-      sync1Events.push({
-        id: 10 + i,
-        type: 'record',
-        record: {
-          did: 'did:plc:dawn',
-          collection: 'sh.tangled.repo',
-          rkey: `repo-${i}`,
-          action: 'create',
-          record: {
-            name: `repo-${i}`,
-            createdAt: '2026-08-15T00:00:00Z',
-          },
-        },
-      });
+      sync1Events.push(
+        commit(10 + i, 'did:plc:dawn', 'sh.tangled.repo', `repo-${i}`, 'create', {
+          name: `repo-${i}`,
+          createdAt: '2026-08-15T00:00:00Z',
+        }),
+      );
     }
 
     let currentMockEvents = sync1Events;
-    const mockHydrantFetcher = {
-      fetch: async (url: string | Request) => {
-        const reqUrl = typeof url === 'string' ? url : url.url;
-        const u = new URL(reqUrl);
-        const cursor = Number(u.searchParams.get('cursor') || '0');
-        const filtered = currentMockEvents.filter((e) => e.id > cursor);
-        return new Response(JSON.stringify(filtered), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      },
-    };
+    const jetstream = fakeJetstream(() => currentMockEvents);
 
     const env: Env = {
-      SITEMAP_KV: kv as any,
+      SITEMAP_DB: db.asD1(),
       SITEMAP_BUCKET: bucket as any,
-      HYDRANT: mockHydrantFetcher as any,
       BASE_URL: 'https://tangled.org',
       SHARD_MAX_URLS: '25', // 25 max per shard
     };
 
-    const res1 = await syncFromHydrant(env);
-    expect(res1.success).toBe(true);
+    const res1 = await syncFromHydrant(env, deps(jetstream.subscribe));
     expect(res1.syncedEvents).toBe(60);
     expect(res1.totalUrls).toBe(61);
-    expect(res1.newCursor).toBe('68');
+    expect(res1.newCursor).toBe('68000000');
 
-    // Verify identity was persisted in KV
-    const identityRaw = await kv.get('identity_cache');
-    expect(identityRaw).toContain('"did:plc:dawn":"dawn"');
-
-    // Shards: 25 + 25 + 11 = 61
-    const state1Raw = await kv.get('worker_state');
-    const state1 = JSON.parse(state1Raw!);
-    expect(state1.shards).toHaveLength(3);
-    expect(state1.shards[0].count).toBe(25);
-    expect(state1.shards[0].sealed).toBe(true);
-    expect(state1.shards[1].count).toBe(25);
-    expect(state1.shards[1].sealed).toBe(true);
-    expect(state1.shards[2].count).toBe(11);
-    expect(state1.shards[2].sealed).toBe(false);
-
-    // Assert that repo-1 landed in shard 1
-    expect(state1.urlLocator['https://tangled.org/dawn/repo-1']).toBe(1);
+    expect(shardCounts(db)).toEqual([25, 25, 11]);
+    expect(shardOf(db, 'https://tangled.org/did:plc:dawn/repo-1')).toBe(1);
 
     // ==========================================
-    // SYNC 2: Second sync without identity event
-    // - Asserts no did: URLs are generated (proves handle persistence)
+    // SYNC 2:
     // - Asserts in-place update in historical shard 1 (repo-2)
     // - Asserts delete against historical sealed shard 1 (repo-1)
     // ==========================================
-    const sync2Events: HydrantEvent[] = [
-      // New repo from same user
-      {
-        id: 100,
-        type: 'record',
-        record: {
-          did: 'did:plc:dawn',
-          collection: 'sh.tangled.repo',
-          rkey: 'new-tool',
-          action: 'create',
-          record: { createdAt: '2026-09-01T00:00:00Z' },
-        },
-      },
-      // Delete repo-1 which is inside sealed shard 1
-      {
-        id: 101,
-        type: 'record',
-        record: {
-          did: 'did:plc:dawn',
-          collection: 'sh.tangled.repo',
-          rkey: 'repo-1',
-          action: 'delete',
-        },
-      },
-      // In-place update for repo-2 inside shard 1
-      {
-        id: 102,
-        type: 'record',
-        record: {
-          did: 'did:plc:dawn',
-          collection: 'sh.tangled.repo',
-          rkey: 'repo-2',
-          action: 'update',
-          record: { createdAt: '2026-09-05T00:00:00Z' },
-        },
-      },
+    currentMockEvents = [
+      commit(100, 'did:plc:dawn', 'sh.tangled.repo', 'new-tool', 'create', { createdAt: '2026-09-01T00:00:00Z' }),
+      commit(101, 'did:plc:dawn', 'sh.tangled.repo', 'repo-1', 'delete'),
+      commit(102, 'did:plc:dawn', 'sh.tangled.repo', 'repo-2', 'update', { createdAt: '2026-09-05T00:00:00Z' }),
     ];
-
-    currentMockEvents = sync2Events;
-    const res2 = await syncFromHydrant(env);
-    expect(res2.success).toBe(true);
+    const r2PutsBeforeSync2 = bucket.putCount;
+    const res2 = await syncFromHydrant(env, deps(jetstream.subscribe));
     expect(res2.syncedEvents).toBe(3);
     expect(res2.mutatedUrls).toBe(3);
-    expect(res2.newCursor).toBe('102');
+    expect(res2.newCursor).toBe('102000000');
     expect(res2.totalUrls).toBe(61); // -1 deleted, +1 in-place updated, +1 new in active shard
 
-    const state2Raw = await kv.get('worker_state');
-    const state2 = JSON.parse(state2Raw!);
+    // shard 1 for the update and delete, shard 3 for new-tool, and the index
+    expect(bucket.putCount - r2PutsBeforeSync2).toBe(3);
 
-    // New URL has resolved handle dawn, NOT did:plc:dawn!
-    expect(state2.urlLocator['https://tangled.org/dawn/new-tool']).toBe(3);
-    expect(state2.urlLocator['https://tangled.org/did:plc:dawn/new-tool']).toBeUndefined();
+    // the second run picked up 10s before where the first one stopped
+    expect(jetstream.cursors).toEqual([0, 58000000]);
 
-    // repo-2 remains in shard 1 (in-place update)
-    expect(state2.urlLocator['https://tangled.org/dawn/repo-2']).toBe(1);
+    expect(shardOf(db, 'https://tangled.org/did:plc:dawn/new-tool')).toBe(3);
+    // repo-2 is updated where it is, in the full shard 1
+    expect(shardOf(db, 'https://tangled.org/did:plc:dawn/repo-2')).toBe(1);
+    expect(shardOf(db, 'https://tangled.org/did:plc:dawn/repo-1')).toBeUndefined();
+    expect(shardCounts(db)).toEqual([24, 25, 12]);
 
-    // Deleted URL is completely gone from locator!
-    expect(state2.urlLocator['https://tangled.org/dawn/repo-1']).toBeUndefined();
-
-    // Shard 1 in R2 was updated to 24 items and contains updated repo-2 but NO repo-1
-    expect(state2.shards[0].count).toBe(24);
     const shard1Obj = await bucket.get('sitemaps/sitemap-0001.xml.gz');
     const shard1Xml = await gzipDecompress(await shard1Obj!.arrayBuffer());
-    expect(shard1Xml).not.toContain('<loc>https://tangled.org/dawn/repo-1</loc>');
-    expect(shard1Xml).toContain('<loc>https://tangled.org/dawn/repo-2</loc>');
+    expect(shard1Xml.match(/<url>/g)).toHaveLength(24);
+    expect(shard1Xml).not.toContain('<loc>https://tangled.org/did:plc:dawn/repo-1</loc>');
+    expect(shard1Xml).toContain('<loc>https://tangled.org/did:plc:dawn/repo-2</loc>');
     expect(shard1Xml).toContain('<lastmod>2026-09-05</lastmod>');
 
     // ==========================================
-    // SYNC 3: No-op sync pins zero R2 / KV puts!
+    // SYNC 3: a sync with nothing new writes nothing
     // ==========================================
     const r2PutsBefore = bucket.putCount;
-    const kvPutsBefore = kv.putCount;
+    const dbWritesBefore = db.writes;
 
     currentMockEvents = [];
-    const res3 = await syncFromHydrant(env);
-    expect(res3.success).toBe(true);
+    const res3 = await syncFromHydrant(env, deps(jetstream.subscribe));
     expect(res3.syncedEvents).toBe(0);
     expect(res3.mutatedUrls).toBe(0);
 
-    // Explicitly assert zero R2 and KV puts occurred
     expect(bucket.putCount).toBe(r2PutsBefore);
-    expect(kv.putCount).toBe(kvPutsBefore);
+    expect(db.writes).toBe(dbWritesBefore);
 
     // ==========================================
-    // SYNC 4: Fetch failure propagation
+    // SYNC 4: Connection failure propagation
     // ==========================================
-    mockHydrantFetcher.fetch = async () => new Response('Internal error', { status: 500 });
-    const res4 = await syncFromHydrant(env);
-    expect(res4.success).toBe(false);
-    expect(res4.error).toContain('HTTP 500');
-    expect(res4.newCursor).toBe('102'); // Cursor not falsely advanced
+    // throwing is what makes the workflow retry the step
+    await expect(syncFromHydrant(env, deps(deadJetstream))).rejects.toThrow('disconnected');
+    expect(db.query<{ value: string }>("SELECT value FROM state WHERE key = 'cursor'")[0].value).toBe('102000000');
+  });
+
+  it('finds deleted and renamed repos through their record uri', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [
+      commit(1, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'create', { name: 'old-name' }),
+      commit(2, 'did:plc:alice', 'sh.tangled.repo', '3mtid2', 'create', { name: 'doomed' }),
+    ];
+    const jetstream = fakeJetstream(() => events);
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org' };
+
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(recordUrl(db, 'at://did:plc:alice/sh.tangled.repo/3mtid2')).toBe('https://tangled.org/did:plc:alice/doomed');
+
+    events = [
+      commit(20, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'update', { name: 'new-name' }),
+      commit(21, 'did:plc:alice', 'sh.tangled.repo', '3mtid2', 'delete'),
+    ];
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+
+    const shard = await gzipDecompress(await (await bucket.get('sitemaps/sitemap-0001.xml.gz'))!.arrayBuffer());
+    expect(shard).toContain('<loc>https://tangled.org/did:plc:alice/new-name</loc>');
+    expect(shard).not.toContain('old-name');
+    expect(shard).not.toContain('doomed');
+    expect(shardOf(db, 'https://tangled.org/did:plc:alice/old-name')).toBeUndefined();
+    expect(shardOf(db, 'https://tangled.org/did:plc:alice/doomed')).toBeUndefined();
+    expect(recordUrl(db, 'at://did:plc:alice/sh.tangled.repo/3mtid2')).toBeUndefined();
+  });
+
+  it('paginates across multiple batches to catch up in a single sync run', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+
+    const allEvents = [
+      identity(0, 'did:plc:multi', 'multi-user'),
+      ...Array.from({ length: 15 }, (_, i) =>
+        commit(i + 1, 'did:plc:multi', 'sh.tangled.repo', `repo-${i + 1}`, 'create', {
+          createdAt: '2026-08-01T00:00:00Z',
+        }),
+      ),
+    ];
+    const jetstream = fakeJetstream(() => allEvents);
+
+    const env: Env = {
+      SITEMAP_DB: db.asD1(),
+      SITEMAP_BUCKET: bucket as any,
+      BASE_URL: 'https://tangled.org',
+      SYNC_BATCH_SIZE: '4',
+    };
+
+    const res = await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(res.syncedEvents).toBe(16);
+    expect(res.newCursor).toBe('15000000');
+    expect(jetstream.cursors).toHaveLength(5); // 4 full pages of 4, then a quiet one
+
+    for (let i = 1; i <= 15; i++) {
+      expect(shardOf(db, `https://tangled.org/did:plc:multi/repo-${i}`)).toBe(1);
+    }
   });
 
   it('enforces byte-size cap rollover', async () => {
-    const kv = new MockKV();
+    const db = new TestD1();
     const bucket = new MockR2Bucket();
+    const jetstream = fakeJetstream(() => [
+      identity(1, 'did:plc:alice', 'alice'),
+      commit(2, 'did:plc:alice', 'sh.tangled.repo', 'long-repository-name-to-consume-bytes'),
+    ]);
 
     // Tiny 350-byte max cap -> will force rollover after ~2 URLs
     const env: Env = {
-      SITEMAP_KV: kv as any,
+      SITEMAP_DB: db.asD1(),
       SITEMAP_BUCKET: bucket as any,
-      HYDRANT: {
-        fetch: async () => new Response(JSON.stringify([
-          {
-            id: 1,
-            type: 'record',
-            record: {
-              did: 'did:plc:alice',
-              handle: 'alice',
-              collection: 'sh.tangled.repo',
-              rkey: 'long-repository-name-to-consume-bytes',
-              action: 'create',
-            },
-          },
-        ])),
-      } as any,
       BASE_URL: 'https://tangled.org',
       SHARD_MAX_BYTES: '350', // very low byte limit
     };
 
-    const res = await syncFromHydrant(env);
-    expect(res.success).toBe(true);
+    const res = await syncFromHydrant(env, deps(jetstream.subscribe));
 
-    const stateRaw = await kv.get('worker_state');
-    const state = JSON.parse(stateRaw!);
-    // Shard 1 sealed due to byte cap, shard 2 opened
-    expect(state.shards.length).toBeGreaterThanOrEqual(2);
-    expect(state.shards[0].sealed).toBe(true);
+    expect(shardCounts(db).length).toBeGreaterThanOrEqual(2);
+    for (const { shard } of db.query<{ shard: number }>('SELECT DISTINCT shard FROM urls')) {
+      const obj = await bucket.get(`sitemaps/sitemap-${String(shard).padStart(4, '0')}.xml.gz`);
+      expect(new TextEncoder().encode(await gzipDecompress(await obj!.arrayBuffer())).byteLength).toBeLessThanOrEqual(350);
+    }
+  });
+
+  it('starts over from an empty sitemap on reset', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [1, 2, 3].map((i) => commit(i, 'did:plc:alice', 'sh.tangled.repo', `old-repo-${i}`));
+    const jetstream = fakeJetstream(() => events);
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org', SHARD_MAX_URLS: '2' };
+
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(bucket.store.has('sitemaps/sitemap-0003.xml.gz')).toBe(true);
+
+    events = [commit(5, 'did:plc:alice', 'sh.tangled.repo', 'new-repo')];
+    const res = await syncFromHydrant(env, deps(jetstream.subscribe), undefined, { reset: true });
+    expect(jetstream.cursors.at(-1)).toBe(0);
+    expect(res.totalUrls).toBe(3);
+    expect(db.query("SELECT url FROM urls WHERE url LIKE '%old-repo%'")).toEqual([]);
+    expect(shardOf(db, 'https://tangled.org/did:plc:alice/new-repo')).toBe(2);
+    expect([...bucket.store.keys()].sort()).toEqual(['sitemap.xml', 'sitemaps/sitemap-0001.xml.gz', 'sitemaps/sitemap-0002.xml.gz']);
   });
 
   it('validates config limits and handles NaN safely', () => {
-    expect(parseConfigLimits({ SITEMAP_KV: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: 'abc' })).toEqual({
+    expect(parseConfigLimits({ SITEMAP_DB: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: 'abc' })).toEqual({
       maxUrls: 50000,
       maxBytes: 52428800,
     });
-    expect(parseConfigLimits({ SITEMAP_KV: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: '-5' })).toEqual({
+    expect(parseConfigLimits({ SITEMAP_DB: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: '-5' })).toEqual({
       maxUrls: 50000,
       maxBytes: 52428800,
     });
-    expect(parseConfigLimits({ SITEMAP_KV: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: '1000' })).toEqual({
+    expect(parseConfigLimits({ SITEMAP_DB: {} as any, SITEMAP_BUCKET: {} as any, SHARD_MAX_URLS: '1000' })).toEqual({
       maxUrls: 1000,
       maxBytes: 52428800,
     });

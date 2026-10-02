@@ -276,7 +276,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         .codesearch
         .zoekt_url
         .as_ref()
-        .map(|url| CodeSearch::new(url).map(Arc::new))
+        .map(|url| -> anyhow::Result<_> {
+            let search = CodeSearch::new(url)?;
+            Ok(Arc::new(match cfg.codesearch.zoekt_auth.as_ref() {
+                Some(auth) => search.with_authorization(auth.authorization())?,
+                None => search,
+            }))
+        })
         .transpose()
         .context("codesearch.zoekt_url")?;
     match cfg.codesearch.zoekt_url.as_ref() {

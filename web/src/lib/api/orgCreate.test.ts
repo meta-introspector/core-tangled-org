@@ -3,12 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "$lib/api/actAs";
 import { provisionDelegate } from "$lib/api/delegation";
-import {
-	createOrg,
-	createOrgAccount,
-	ORG_HANDLE_SUFFIX,
-	ORG_PROFILE_MARKER
-} from "$lib/api/orgCreate";
+import { createOrg, createOrgAccount, ORG_PROFILE_MARKER } from "$lib/api/orgCreate";
 import { ensureProfile } from "$lib/api/profile";
 
 vi.mock("$lib/api/delegation", () => ({ provisionDelegate: vi.fn() }));
@@ -18,13 +13,13 @@ vi.mock("$lib/api/profile", () => ({
 	ensureProfile: vi.fn()
 }));
 
-const service = { serviceUrl: "https://gate.example" };
+const service = { serviceUrl: "https://gate.example", handleDomain: "orgs.example" };
 const controllerDid = "did:plc:controller" as Did;
 const controller = { sub: controllerDid } as OAuthUserAgent;
 const orgAgent = {} as OAuthUserAgent;
 const orgDid = "did:plc:org" as Did;
 const orgLabel = "acme";
-const fullHandle = `${orgLabel}${ORG_HANDLE_SUFFIX}`;
+const fullHandle = `${orgLabel}.orgs.example`;
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -46,6 +41,13 @@ describe("createOrgAccount", () => {
 
 	it("rejects a name that is not a valid subdomain label", async () => {
 		await expect(createOrgAccount(controller, "-bad", service)).rejects.toThrow(/name/);
+		expect(provisionDelegate).not.toHaveBeenCalled();
+	});
+
+	it("refuses to guess a handle domain the deployment does not set", async () => {
+		await expect(
+			createOrgAccount(controller, orgLabel, { serviceUrl: "https://gate.example" })
+		).rejects.toThrow(/not configured/);
 		expect(provisionDelegate).not.toHaveBeenCalled();
 	});
 

@@ -8,6 +8,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use http::StatusCode;
+use http::header::{AUTHORIZATION, HeaderValue};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ const MAX_ERROR_BODY: usize = 4096;
 pub enum CodeSearchError {
     #[error("invalid zoekt url scheme: {0}")]
     BadScheme(String),
+    #[error("authorization is not a valid header value")]
+    BadAuthorization,
     #[error("http client build: {0}")]
     Build(String),
     #[error("network: {0}")]
@@ -41,6 +44,7 @@ pub enum CodeSearchError {
 pub struct CodeSearch {
     http: reqwest::Client,
     search_url: Url,
+    authorization: Option<HeaderValue>,
 }
 
 impl std::fmt::Debug for CodeSearch {
@@ -75,7 +79,20 @@ impl CodeSearch {
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .map_err(|e| CodeSearchError::Build(e.to_string()))?;
-        Ok(Self { http, search_url })
+        Ok(Self {
+            http,
+            search_url,
+            authorization: None,
+        })
+    }
+
+    /// Sends `value` as the `Authorization` header on every search.
+    pub fn with_authorization(mut self, value: &str) -> Result<Self, CodeSearchError> {
+        let mut value =
+            HeaderValue::from_str(value).map_err(|_| CodeSearchError::BadAuthorization)?;
+        value.set_sensitive(true);
+        self.authorization = Some(value);
+        Ok(self)
     }
 
     pub async fn search(
@@ -94,10 +111,11 @@ impl CodeSearch {
             },
         };
 
-        let resp = self
-            .http
-            .post(self.search_url.clone())
-            .json(&args)
+        let mut request = self.http.post(self.search_url.clone()).json(&args);
+        if let Some(authorization) = &self.authorization {
+            request = request.header(AUTHORIZATION, authorization.clone());
+        }
+        let resp = request
             .send()
             .await
             .map_err(|e| CodeSearchError::Network(e.to_string()))?;
@@ -265,6 +283,15 @@ mod tests {
         let result = reply.result.unwrap();
         assert!(result.files.unwrap_or_default().is_empty());
         assert!(result.repo_urls.unwrap_or_default().is_empty());
+    }
+
+    #[test]
+    fn rejects_an_authorization_that_is_not_a_header_value() {
+        let search = CodeSearch::new(&Url::parse("http://127.0.0.1:1").unwrap()).unwrap();
+        assert!(matches!(
+            search.with_authorization("Basic\nabc"),
+            Err(CodeSearchError::BadAuthorization),
+        ));
     }
 
     #[test]

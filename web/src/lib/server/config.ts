@@ -1,5 +1,15 @@
 import { env } from "$env/dynamic/private";
 
+// accepts comma-separated entries, ignoring empties
+const list = (value: string | undefined): string[] => {
+	const raw = value?.trim();
+	if (!raw) return [];
+	return raw
+		.split(",")
+		.map((v) => v.trim())
+		.filter(Boolean);
+};
+
 // accepts "0" to disable a limit; non-numeric values fall back
 const bytes = (value: string | undefined, fallback: number) => {
 	const raw = value?.trim();
@@ -19,6 +29,7 @@ export type WebConfig = {
 	deliberiUrl: string;
 	delegationUrl: string;
 	delegationDid: string;
+	delegationHandleDomain: string;
 	/** the domain user sites are served under, e.g. "tngl.io" */
 	sitesDomain: string;
 	camoUrl: string;
@@ -39,6 +50,7 @@ export type WebConfig = {
 	/** see SSR_DIFF_MAX_BYTES */
 	ssrDiffMaxBytes: number;
 	migratorUrl: string;
+	googleSiteVerification: string[];
 };
 
 export type PublicWebConfig = Pick<
@@ -48,6 +60,7 @@ export type PublicWebConfig = Pick<
 	| "deliberiUrl"
 	| "delegationUrl"
 	| "delegationDid"
+	| "delegationHandleDomain"
 	| "sitesDomain"
 	| "moderationServiceDid"
 	| "primaryKnotHostname"
@@ -56,6 +69,7 @@ export type PublicWebConfig = Pick<
 	| "ssrDiffMaxBytes"
 	| "ogreUrl"
 	| "migratorUrl"
+	| "googleSiteVerification"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -68,6 +82,7 @@ type WebConfigEnv = {
 	DELIBERI_URL?: string;
 	DELEGATION_URL?: string;
 	DELEGATION_DID?: string;
+	DELEGATION_HANDLE_DOMAIN?: string;
 	KNOT_RESOLVER_URL?: string;
 	SITES_DOMAIN?: string;
 	CAMO_URL?: string;
@@ -83,6 +98,7 @@ type WebConfigEnv = {
 	PRIMARY_SPINDLE?: string;
 	TURNSTILE_SITE_KEY?: string;
 	MIGRATOR_URL?: string;
+	GOOGLE_SITE_VERIFICATION?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -94,6 +110,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	deliberiUrl: cleanUrl(values.DELIBERI_URL, "https://notifs-dev.tangled.network"),
 	delegationUrl: cleanUrl(values.DELEGATION_URL, ""),
 	delegationDid: values.DELEGATION_DID?.trim() ?? "",
+	delegationHandleDomain: values.DELEGATION_HANDLE_DOMAIN?.trim().toLowerCase() ?? "",
 	sitesDomain: values.SITES_DOMAIN?.trim() || "tngl.io",
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
@@ -108,7 +125,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
-	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024)
+	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
+	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION)
 });
 
 // process env takes precedence over platform bindings in dev
@@ -128,6 +146,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		deliberiUrl: config.deliberiUrl,
 		delegationUrl: config.delegationUrl,
 		delegationDid: config.delegationDid,
+		delegationHandleDomain: config.delegationHandleDomain,
 		sitesDomain: config.sitesDomain,
 		moderationServiceDid: config.moderationServiceDid,
 		primaryKnotHostname: config.primaryKnotHostname,
@@ -136,6 +155,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
 		ogreUrl: config.ogreUrl,
 		migratorUrl: config.migratorUrl,
+		googleSiteVerification: config.googleSiteVerification,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

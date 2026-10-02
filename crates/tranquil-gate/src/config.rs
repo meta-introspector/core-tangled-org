@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use confique::Config as _;
-use jacquard_common::types::string::Did;
+use jacquard_common::types::string::{Did, Handle};
 use k256::ecdsa::SigningKey;
 
 #[derive(confique::Config)]
@@ -21,6 +21,10 @@ pub struct Config {
     pub tranquil_url: String,
     #[config(env = "GATE_TRANQUIL_DID")]
     pub tranquil_did: String,
+    #[config(env = "GATE_HANDLE_DOMAIN")]
+    pub handle_domain: String,
+    #[config(env = "GATE_HANDLE_PEERS", parse_env = confique::env::parse::list_by_comma, default = [])]
+    pub handle_peers: Vec<String>,
     #[config(env = "GATE_DELIBERI_URL")]
     pub deliberi_url: String,
     #[config(env = "GATE_DELIBERI_DID")]
@@ -65,11 +69,17 @@ impl Config {
         ] {
             Did::new(value.as_str()).with_context(|| format!("invalid {name}"))?;
         }
+        Handle::new(format!("label.{}", self.handle_domain).as_str())
+            .context("handle_domain must be a domain that handles can be made under")?;
+        let peers = self.handle_peers.iter().map(|peer| ("handle_peers", peer));
         for (name, value) in [
             ("tranquil_url", &self.tranquil_url),
             ("deliberi_url", &self.deliberi_url),
             ("plc_url", &self.plc_url),
-        ] {
+        ]
+        .into_iter()
+        .chain(peers)
+        {
             let url = reqwest::Url::parse(value).with_context(|| format!("invalid {name}"))?;
             ensure!(
                 matches!(url.scheme(), "http" | "https")

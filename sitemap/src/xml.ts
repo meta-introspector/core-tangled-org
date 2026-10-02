@@ -16,15 +16,6 @@ export function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
-export function unescapeXml(str: string): string {
-  return str
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&gt;/g, '>')
-    .replace(/&lt;/g, '<')
-    .replace(/&amp;/g, '&');
-}
-
 export function sanitizeLastmod(rawDate?: string, referenceTime = new Date()): string {
   if (!rawDate) {
     return referenceTime.toISOString().split('T')[0];

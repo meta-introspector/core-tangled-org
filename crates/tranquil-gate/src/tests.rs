@@ -5,7 +5,7 @@ use k256::ecdsa::{Signature, signature::Signer};
 use tower::ServiceExt;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_json, header, method, path},
+    matchers::{body_json, header, method, path, query_param},
 };
 
 const ACTOR: &str = "did:plc:abcdefghijklmnopqrstuvwx";
@@ -15,6 +15,10 @@ const LIST: &str = "farm.tranquil.delegation.listControlledAccounts";
 const RESOLVE: &str = "sh.tangled.identity.resolveCommitters";
 
 async fn setup() -> (App, MockServer) {
+    setup_with_peers(&[]).await
+}
+
+async fn setup_with_peers(peers: &[&MockServer]) -> (App, MockServer) {
     let server = MockServer::start().await;
     let http = reqwest::Client::new();
     let directory = Arc::new(
@@ -40,6 +44,11 @@ async fn setup() -> (App, MockServer) {
             did: GATE.into(),
             tranquil_url: server.uri(),
             signing_key,
+            handle_domain: "example".into(),
+            handle_hosts: std::iter::once(server.uri())
+                .chain(peers.iter().map(|peer| peer.uri()))
+                .collect(),
+            reserved_handles: vec!["gate.example".into()],
         }),
         http,
         auth: ServiceAuthConfig::new(Did::new_owned(GATE).unwrap(), directory),
@@ -87,6 +96,19 @@ async fn request(app: App, token: Option<&str>) -> Response {
         )
         .await
         .unwrap()
+}
+
+async fn describe_repo(server: &MockServer, status: u16, body: Value) {
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.repo.describeRepo"))
+        .and(query_param("repo", "org.example"))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .mount(server)
+        .await;
+}
+
+async fn handle_free(server: &MockServer) {
+    describe_repo(server, 400, json!({"error": "RepoNotFound"})).await;
 }
 
 async fn email(server: &MockServer, values: Vec<&str>) {
@@ -176,6 +198,7 @@ async fn upstream_client_errors_pass_through_and_server_errors_fail_closed() {
     assert_eq!(error.status, StatusCode::NOT_FOUND);
     assert_eq!(error.error, "UpstreamRejected");
     email(&server, vec!["person@example.com"]).await;
+    handle_free(&server).await;
     // Tranquil rejecting the creation is relayed with Tranquil's own status,
     // error code, and message, so a taken handle is distinguishable from the
     // per-controller cap.
@@ -222,6 +245,7 @@ async fn forwards_the_create_token_without_controller_overrides() {
     let (app, server) = setup().await;
     let create = token(&app, GATE, CREATE, now() + 60, None);
     email(&server, vec!["person@example.com"]).await;
+    handle_free(&server).await;
     Mock::given(method("POST"))
         .and(path("/xrpc/_delegation.createDelegatedAccount"))
         .and(header("authorization", format!("Bearer {create}")))
@@ -244,8 +268,102 @@ async fn forwards_the_create_token_without_controller_overrides() {
     assert_eq!(account.controller_did, ACTOR);
     // The gate never enumerates delegates or opens a session of its own.
     assert!(server.received_requests().await.unwrap().iter().all(|r| {
-        r.url.query().is_none()
+        (r.url.query().is_none() || r.url.path().ends_with("describeRepo"))
             && !r.url.path().contains("createSession")
             && !r.url.path().contains("listControlledAccounts")
     }));
+}
+
+#[test]
+fn qualifies_only_single_labels_under_the_handle_domain() {
+    assert_eq!(
+        qualify("Acme.Example", "example").as_deref(),
+        Some("acme.example")
+    );
+    assert_eq!(
+        qualify("a-1.example", "example").as_deref(),
+        Some("a-1.example")
+    );
+    for handle in [
+        "example",
+        ".example",
+        "acme.other",
+        "acme.notexample",
+        "a.b.example",
+        "-acme.example",
+        "acme-.example",
+        "ac_me.example",
+        "acme.example.evil",
+    ] {
+        assert_eq!(qualify(handle, "example"), None, "{handle}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_handles_outside_the_domain_or_reserved_before_checking_email() {
+    let (app, server) = setup().await;
+    for (handle, code) in [
+        ("org.elsewhere", "InvalidHandle"),
+        ("gate.example", "HandleNotAvailable"),
+    ] {
+        let error = app
+            .create(
+                ACTOR,
+                "create-token",
+                CreateInput {
+                    handle: handle.into(),
+                },
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.error, code, "{handle}");
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn refuses_a_handle_any_pds_in_the_domain_already_holds() {
+    let input = || CreateInput {
+        handle: "org.example".into(),
+    };
+    for (status, body) in [
+        (
+            200,
+            json!({"did": "did:plc:someone", "handle": "org.example"}),
+        ),
+        (400, json!({"error": "RepoDeactivated"})),
+    ] {
+        let peer = MockServer::start().await;
+        describe_repo(&peer, status, body).await;
+        let (app, server) = setup_with_peers(&[&peer]).await;
+        email(&server, vec!["person@example.com"]).await;
+        handle_free(&server).await;
+        let error = app
+            .create(ACTOR, "create-token", input())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.error, "HandleNotAvailable");
+        assert!(
+            server
+                .received_requests()
+                .await
+                .unwrap()
+                .iter()
+                .all(|r| !r.url.path().contains("createDelegatedAccount"))
+        );
+    }
+
+    let peer = MockServer::start().await;
+    describe_repo(&peer, 503, json!({})).await;
+    let (app, server) = setup_with_peers(&[&peer]).await;
+    email(&server, vec!["person@example.com"]).await;
+    handle_free(&server).await;
+    let error = app
+        .create(ACTOR, "create-token", input())
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.error, "UpstreamUnavailable");
 }

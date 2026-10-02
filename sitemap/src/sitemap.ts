@@ -1,43 +1,9 @@
+import { allShards, clearDb, dirtyShards, markRendered, shardEntries } from './db';
 import type { ShardInfo, UrlEntry } from './types';
-import {
-  buildSitemapIndexXml,
-  buildUrlsetXml,
-  gzipCompress,
-  gzipDecompress,
-  measureXmlBytes,
-  sanitizeLastmod,
-  unescapeXml,
-} from './xml';
+import { buildSitemapIndexXml, buildUrlsetXml, gzipCompress, sanitizeLastmod } from './xml';
 
 export function formatShardFilename(index: number): string {
   return `sitemap-${String(index).padStart(4, '0')}.xml.gz`;
-}
-
-export function parseUrlsetXml(xml: string): UrlEntry[] {
-  const entries: UrlEntry[] = [];
-  const urlRegex = /<url>([\s\S]*?)<\/url>/g;
-  const locRegex = /<loc>(.*?)<\/loc>/;
-  const lastmodRegex = /<lastmod>(.*?)<\/lastmod>/;
-  const changefreqRegex = /<changefreq>(.*?)<\/changefreq>/;
-  const priorityRegex = /<priority>(.*?)<\/priority>/;
-
-  let match: RegExpExecArray | null;
-  while ((match = urlRegex.exec(xml)) !== null) {
-    const block = match[1];
-    const locMatch = locRegex.exec(block);
-    if (!locMatch) continue;
-
-    const loc = unescapeXml(locMatch[1]);
-    const rawLastmod = lastmodRegex.exec(block)?.[1];
-    const lastmod = rawLastmod ? unescapeXml(rawLastmod) : undefined;
-    const changefreq = changefreqRegex.exec(block)?.[1] as UrlEntry['changefreq'];
-    const priorityStr = priorityRegex.exec(block)?.[1];
-    const priority = priorityStr ? parseFloat(priorityStr) : undefined;
-
-    entries.push({ loc, lastmod, changefreq, priority });
-  }
-
-  return entries;
 }
 
 export function getStaticUrls(baseUrl: string, now = new Date()): UrlEntry[] {
@@ -60,44 +26,15 @@ export function getStaticUrls(baseUrl: string, now = new Date()): UrlEntry[] {
   ];
 }
 
-export async function loadShardEntries(
-  bucket: R2Bucket,
-  filename: string,
-): Promise<Map<string, UrlEntry>> {
-  const existing = await bucket.get(`sitemaps/${filename}`);
-  if (!existing) {
-    return new Map();
-  }
-
-  const arrayBuffer = await existing.arrayBuffer();
-  const xml = await gzipDecompress(arrayBuffer);
-  const parsed = parseUrlsetXml(xml);
-
-  const map = new Map<string, UrlEntry>();
-  for (const entry of parsed) {
-    map.set(entry.loc, entry);
-  }
-  return map;
-}
-
-export async function flushShardToR2(
-  bucket: R2Bucket,
-  filename: string,
-  entries: UrlEntry[],
-): Promise<number> {
-  const xml = buildUrlsetXml(entries);
-  const byteLength = measureXmlBytes(xml);
-  const compressed = await gzipCompress(xml);
+export async function flushShardToR2(bucket: R2Bucket, filename: string, entries: UrlEntry[]): Promise<void> {
+  const compressed = await gzipCompress(buildUrlsetXml(entries));
 
   await bucket.put(`sitemaps/${filename}`, compressed, {
     httpMetadata: {
-      contentType: 'application/x-gzip',
-      contentEncoding: 'gzip',
+      contentType: 'application/gzip',
       cacheControl: 'public, max-age=3600, stale-while-revalidate=86400',
     },
   });
-
-  return byteLength;
 }
 
 export async function updateSitemapIndex(
@@ -114,34 +51,27 @@ export async function updateSitemapIndex(
   });
 }
 
-/**
- * Splits an array of entries into a chunk that satisfies both maxUrls AND maxBytes,
- * and a remainder array.
- */
-export function splitEntriesByLimits(
-  entries: UrlEntry[],
-  maxUrls: number,
-  maxBytes: number,
-): { chunk: UrlEntry[]; remainder: UrlEntry[] } {
-  if (entries.length === 0) {
-    return { chunk: [], remainder: [] };
+// rebuilds only the shards a sync touched, and the index when any did
+export async function renderShards(db: D1Database, bucket: R2Bucket, baseUrl: string, now: Date): Promise<number> {
+  const dirty = await dirtyShards(db);
+  const lastmod = sanitizeLastmod(undefined, now);
+  for (const { shard, dirty: seen } of dirty) {
+    await flushShardToR2(bucket, formatShardFilename(shard), await shardEntries(db, shard));
+    await markRendered(db, shard, seen, lastmod);
   }
-
-  // Binary search or linear take up to bounds
-  let count = Math.min(entries.length, maxUrls);
-  let xml = buildUrlsetXml(entries.slice(0, count));
-  let bytes = measureXmlBytes(xml);
-
-  while (bytes > maxBytes && count > 1) {
-    // Step down proportionally
-    const ratio = maxBytes / bytes;
-    count = Math.max(1, Math.min(count - 1, Math.floor(count * ratio)));
-    xml = buildUrlsetXml(entries.slice(0, count));
-    bytes = measureXmlBytes(xml);
+  if (dirty.length > 0) {
+    const shards = (await allShards(db)).map((s) => ({ filename: formatShardFilename(s.shard), lastmod: s.lastmod }));
+    await updateSitemapIndex(bucket, shards, baseUrl);
   }
+  return dirty.length;
+}
 
-  return {
-    chunk: entries.slice(0, count),
-    remainder: entries.slice(count),
-  };
+export async function resetSitemap(db: D1Database, bucket: R2Bucket): Promise<void> {
+  await clearDb(db);
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ cursor });
+    if (listed.objects.length > 0) await bucket.delete(listed.objects.map((obj) => obj.key));
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
 }

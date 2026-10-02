@@ -16,6 +16,7 @@ declare global {
 				deliberiUrl: string;
 				delegationUrl: string;
 				delegationDid: string;
+				delegationHandleDomain: string;
 				sitesDomain: string;
 				moderationServiceDid: string;
 				primaryKnotHostname: string;

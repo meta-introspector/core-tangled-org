@@ -8,7 +8,7 @@
 	import X from "$icon/x";
 	import { createAction } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
-	import { createOrg, ORG_HANDLE_SUFFIX, type CreatedOrg } from "$lib/api/orgCreate";
+	import { createOrg, type CreatedOrg } from "$lib/api/orgCreate";
 	import { isValidSubdomain } from "$lib/subdomain";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -56,7 +56,8 @@
 
 	const delegation = $derived({
 		serviceUrl: (page.data.publicConfig?.delegationUrl as string | undefined) ?? "",
-		serviceDid: page.data.publicConfig?.delegationDid as string | undefined
+		serviceDid: page.data.publicConfig?.delegationDid as string | undefined,
+		handleDomain: page.data.publicConfig?.delegationHandleDomain as string | undefined
 	});
 
 	let created = $state<CreatedOrg>();
@@ -98,14 +99,16 @@
 			disabled={action.loading || created !== undefined}
 			class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-within:ring-0"
 		/>
-		<Tooltip content={SUFFIX_EXPLANATION} class="shrink-0">
-			<button
-				type="button"
-				class="flex items-center border-l border-border-default px-xs text-foreground-muted"
-			>
-				<span class="truncate">{ORG_HANDLE_SUFFIX}</span>
-			</button>
-		</Tooltip>
+		{#if delegation.handleDomain}
+			<Tooltip content={SUFFIX_EXPLANATION} class="shrink-0">
+				<button
+					type="button"
+					class="flex items-center border-l border-border-default px-xs text-foreground-muted"
+				>
+					<span class="truncate">.{delegation.handleDomain}</span>
+				</button>
+			</Tooltip>
+		{/if}
 	</div>
 {/snippet}
 

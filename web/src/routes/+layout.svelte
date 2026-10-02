@@ -88,6 +88,9 @@
 	<title>Tangled</title>
 	<meta property="og:site_name" content="Tangled" />
 	<meta name="twitter:card" content="summary" />
+	{#each data.publicConfig.googleSiteVerification as token (token)}
+		<meta name="google-site-verification" content={token} />
+	{/each}
 </svelte:head>
 
 <div
