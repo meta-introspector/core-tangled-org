@@ -53,7 +53,6 @@ use bobbin_types::sh_tangled::feed::comment::{
     Comment as FeedComment, CommentRecord as FeedCommentRecord,
 };
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
-use bobbin_types::sh_tangled::knot::{Knot, KnotRecord};
 use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
@@ -70,10 +69,6 @@ use bobbin_types::sh_tangled::repo::pull::status::{
 };
 use bobbin_types::sh_tangled::repo::pull::{Pull, PullGetRecordOutput, PullRecord};
 use bobbin_types::sh_tangled::repo::{Repo, RepoGetRecordOutput, RepoRecord};
-use bobbin_types::sh_tangled::spindle::member::{
-    Member as SpindleMember, MemberRecord as SpindleMemberRecord,
-};
-use bobbin_types::sh_tangled::spindle::{Spindle, SpindleRecord};
 use bobbin_types::sh_tangled::string::{
     TangledString, TangledStringGetRecordOutput, TangledStringRecord,
 };
@@ -489,13 +484,6 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.listRepos", get(list_repos))
         .route("/xrpc/sh.tangled.repo.countRepos", get(count_repos))
         .route("/xrpc/sh.tangled.repo.countForks", get(count_forks))
-        .route("/xrpc/sh.tangled.knot.listKnots", get(list_knots))
-        .route("/xrpc/sh.tangled.knot.countKnots", get(count_knots))
-        .route("/xrpc/sh.tangled.spindle.listSpindles", get(list_spindles))
-        .route(
-            "/xrpc/sh.tangled.spindle.countSpindles",
-            get(count_spindles),
-        )
         .route(
             "/xrpc/sh.tangled.publicKey.getPublicKey",
             get(get_public_key),
@@ -581,14 +569,6 @@ pub fn router(state: AppState) -> Router {
         )
         // .route("/xrpc/sh.tangled.pull.listPullViews", get(repo::list_pull_views))
         .route(
-            "/xrpc/sh.tangled.spindle.listMembersBy",
-            get(list_spindle_members_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.spindle.countMembersBy",
-            get(count_spindle_members_by),
-        )
-        .route(
             "/xrpc/sh.tangled.label.listDefinitions",
             get(list_label_definitions),
         )
@@ -600,14 +580,6 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.label.countOps", get(count_label_ops))
         .route("/xrpc/sh.tangled.repo.listArtifacts", get(list_artifacts))
         .route("/xrpc/sh.tangled.repo.countArtifacts", get(count_artifacts))
-        .route(
-            "/xrpc/sh.tangled.spindle.listMembers",
-            get(list_spindle_members),
-        )
-        .route(
-            "/xrpc/sh.tangled.spindle.countMembers",
-            get(count_spindle_members),
-        )
         .route("/xrpc/sh.tangled.string.getString", get(get_string))
         .route("/xrpc/sh.tangled.string.listStrings", get(list_strings))
         .route("/xrpc/sh.tangled.string.countStrings", get(count_strings))
@@ -1346,7 +1318,6 @@ edge_kinds! {
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
-    "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
     "sh.tangled.publicKey" => PublicKeyRecord, SubjectShape::BareDid;
@@ -1357,8 +1328,6 @@ edge_kinds! {
     "sh.tangled.repo.issue.state" => IssueStateRecord, SubjectShape::Collection("sh.tangled.repo.issue"), mirror IssueStateBy;
     "sh.tangled.repo.pull" => PullRecord, SubjectShape::BareDid, mirror PullBy;
     "sh.tangled.repo.pull.status" => PullStatusRecord, SubjectShape::Collection("sh.tangled.repo.pull"), mirror PullStatusBy;
-    "sh.tangled.spindle" => SpindleRecord, SubjectShape::BareDid;
-    "sh.tangled.spindle.member" => SpindleMemberRecord, SubjectShape::BareDid, mirror SpindleMemberBy;
     "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
 }
@@ -2617,34 +2586,6 @@ async fn count_forks(
     }))
 }
 
-async fn list_knots(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<KnotRecord, Knot<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_knots(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<KnotRecord>(&state, q).map(Json)
-}
-
-async fn list_spindles(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<SpindleRecord, Spindle<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_spindles(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<SpindleRecord>(&state, q).map(Json)
-}
-
 async fn list_public_keys(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3572,19 +3513,6 @@ async fn count_pull_statuses_by(
     count_mirror::<PullStatusBy>(&state, q).map(Json)
 }
 
-async fn list_spindle_members_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<SpindleMemberBy, SpindleMember<DefaultStr>, _>(&state, q).await
-}
-async fn count_spindle_members_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<SpindleMemberBy>(&state, q).map(Json)
-}
-
 async fn list_label_definitions(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3625,20 +3553,6 @@ async fn count_artifacts(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ArtifactRecord>(&state, q).map(Json)
-}
-
-async fn list_spindle_members(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<SpindleMemberRecord, SpindleMember<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_spindle_members(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<SpindleMemberRecord>(&state, q).map(Json)
 }
 
 async fn list_strings(

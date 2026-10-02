@@ -375,8 +375,7 @@ async fn wrong_record_type_is_502() {
         &nsid("sh.tangled.repo"),
         &rkey("r1"),
         json!({
-            "$type": "sh.tangled.knot",
-            "knot": "oyster.cafe",
+            "$type": "org.tangled.graph.follow",
             "createdAt": "2026-05-01T00:00:00Z"
         }),
     )
@@ -406,8 +405,7 @@ async fn wrong_type_does_not_poison_cache() {
             "uri": "at://did:plc:clam/sh.tangled.repo/r1",
             "cid": CID,
             "value": {
-                "$type": "sh.tangled.knot",
-                "knot": "oyster.cafe",
+                "$type": "org.tangled.graph.follow",
                 "createdAt": "2026-05-01T00:00:00Z"
             }
         })))

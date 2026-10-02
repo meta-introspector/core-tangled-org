@@ -15,7 +15,6 @@ use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
-use crate::sh_tangled::knot::Knot;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::public_key::PublicKey;
@@ -26,8 +25,6 @@ use crate::sh_tangled::repo::issue::Issue;
 use crate::sh_tangled::repo::issue::state::State as IssueStateRecord;
 use crate::sh_tangled::repo::pull::Pull;
 use crate::sh_tangled::repo::pull::status::Status as PullStatusRecord;
-use crate::sh_tangled::spindle::Spindle;
-use crate::sh_tangled::spindle::member::Member as SpindleMemberRecord;
 use crate::sh_tangled::string::TangledString;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -59,7 +56,6 @@ pub enum Record {
     Subscription(Subscription<DefaultStr>),
     Follow(Follow<DefaultStr>),
     Vouch(Vouch<DefaultStr>),
-    Knot(Knot<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
     LabelOp(LabelOpRecord<DefaultStr>),
     PublicKey(PublicKey<DefaultStr>),
@@ -70,8 +66,6 @@ pub enum Record {
     IssueState(IssueStateRecord<DefaultStr>),
     Pull(Pull<DefaultStr>),
     PullStatus(PullStatusRecord<DefaultStr>),
-    Spindle(Spindle<DefaultStr>),
-    SpindleMember(SpindleMemberRecord<DefaultStr>),
     TangledString(TangledString<DefaultStr>),
 }
 
@@ -101,7 +95,6 @@ impl Record {
             "org.tangled.feed.subscription" => parse!(Subscription),
             "org.tangled.graph.follow" => parse!(Follow),
             "org.tangled.graph.vouch" => parse!(Vouch),
-            "sh.tangled.knot" => parse!(Knot),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
             "sh.tangled.publicKey" => parse!(PublicKey),
@@ -112,8 +105,6 @@ impl Record {
             "sh.tangled.repo.issue.state" => parse!(IssueState),
             "sh.tangled.repo.pull" => parse!(Pull),
             "sh.tangled.repo.pull.status" => parse!(PullStatus),
-            "sh.tangled.spindle" => parse!(Spindle),
-            "sh.tangled.spindle.member" => parse!(SpindleMember),
             "sh.tangled.string" => parse!(TangledString),
             other => Err(ExtractError::UnknownCollection(other.into())),
         }
@@ -128,7 +119,6 @@ impl Record {
             Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::Follow(_) => "org.tangled.graph.follow",
             Self::Vouch(_) => "org.tangled.graph.vouch",
-            Self::Knot(_) => "sh.tangled.knot",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
             Self::PublicKey(_) => "sh.tangled.publicKey",
@@ -139,8 +129,6 @@ impl Record {
             Self::IssueState(_) => "sh.tangled.repo.issue.state",
             Self::Pull(_) => "sh.tangled.repo.pull",
             Self::PullStatus(_) => "sh.tangled.repo.pull.status",
-            Self::Spindle(_) => "sh.tangled.spindle",
-            Self::SpindleMember(_) => "sh.tangled.spindle.member",
             Self::TangledString(_) => "sh.tangled.string",
         };
         nsid_static(s)
@@ -180,7 +168,6 @@ impl Record {
             Self::Subscription(r) => Some(&r.created_at),
             Self::Follow(r) => Some(&r.created_at),
             Self::Vouch(r) => Some(&r.created_at),
-            Self::Knot(r) => Some(&r.created_at),
             Self::LabelDefinition(r) => Some(&r.created_at),
             Self::LabelOp(r) => Some(&r.performed_at),
             Self::PublicKey(r) => Some(&r.created_at),
@@ -191,8 +178,6 @@ impl Record {
             Self::IssueState(_) => None,
             Self::Pull(r) => Some(&r.created_at),
             Self::PullStatus(_) => None,
-            Self::Spindle(r) => Some(&r.created_at),
-            Self::SpindleMember(r) => Some(&r.created_at),
             Self::TangledString(r) => Some(&r.created_at),
         }
     }
@@ -211,12 +196,9 @@ impl Record {
             Self::IssueState(r) => issue_state_edges(source, r),
             Self::Pull(r) => pull_edges(source, r),
             Self::PullStatus(r) => pull_status_edges(source, r),
-            Self::SpindleMember(r) => spindle_member_edges(source, r),
-            Self::Knot(_) => Ok(owner_self_edges("sh.tangled.knot", source)),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::PublicKey(_) => Ok(owner_self_edges("sh.tangled.publicKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
-            Self::Spindle(_) => Ok(owner_self_edges("sh.tangled.spindle", source)),
             Self::TangledString(_) => Ok(owner_self_edges("sh.tangled.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
             Self::Profile(_) => Ok(Vec::new()),
@@ -315,7 +297,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
         "sh.tangled.repo.pull.status",
         "sh.tangled.repo.pull.status.by",
     ),
-    ("sh.tangled.spindle.member", "sh.tangled.spindle.member.by"),
 ];
 
 fn mirror_kind_for(kind: &str) -> Option<&'static str> {
@@ -527,17 +508,6 @@ fn vouch_edges(
     Ok(one_edge(
         "org.tangled.graph.vouch",
         SubjectRef::Did(vouchee),
-        source,
-    ))
-}
-
-fn spindle_member_edges(
-    source: &AtUri<DefaultStr>,
-    record: &SpindleMemberRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    Ok(one_edge(
-        "sh.tangled.spindle.member",
-        SubjectRef::Did(record.subject.clone()),
         source,
     ))
 }
@@ -1042,23 +1012,6 @@ mod tests {
     }
 
     #[test]
-    fn spindle_member_keys_on_subject_did() {
-        let edges = extract(
-            "sh.tangled.spindle.member",
-            "at://did:plc:teq/sh.tangled.spindle.member/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.spindle.member",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:olaren",
-                "instance": "spin.nel.pet"
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.spindle.member"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:olaren"));
-    }
-
-    #[test]
     fn repo_self_edge_keys_on_owner_did() {
         let edges = extract(
             "sh.tangled.repo",
@@ -1082,16 +1035,8 @@ mod tests {
     }
 
     #[test]
-    fn knot_spindle_publickey_string_label_all_self_edge_to_owner() {
+    fn publickey_string_label_all_self_edge_to_owner() {
         let cases = [
-            (
-                "sh.tangled.knot",
-                json!({"$type": "sh.tangled.knot", "createdAt": "2026-05-01T00:00:00Z"}),
-            ),
-            (
-                "sh.tangled.spindle",
-                json!({"$type": "sh.tangled.spindle", "createdAt": "2026-05-01T00:00:00Z"}),
-            ),
             (
                 "sh.tangled.publicKey",
                 json!({"$type": "sh.tangled.publicKey", "createdAt": "2026-05-01T00:00:00Z", "key": "ssh-ed25519 AAA", "name": "laptop"}),

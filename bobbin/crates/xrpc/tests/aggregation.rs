@@ -2007,7 +2007,7 @@ async fn star_endpoints_reject_unrelated_collection() {
                 let resp = app
                     .oneshot(list_request(
                         endpoint,
-                        "at://did:plc:abalone/sh.tangled.knot/k1",
+                        "at://did:plc:abalone/org.tangled.graph.follow/did:plc:limpet",
                         &[],
                     ))
                     .await

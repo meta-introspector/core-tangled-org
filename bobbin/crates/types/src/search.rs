@@ -68,15 +68,12 @@ impl SearchableRecord {
             | Record::Subscription(_)
             | Record::Follow(_)
             | Record::Vouch(_)
-            | Record::Knot(_)
             | Record::LabelOp(_)
             | Record::PublicKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)
             | Record::IssueState(_)
-            | Record::PullStatus(_)
-            | Record::Spindle(_)
-            | Record::SpindleMember(_) => None,
+            | Record::PullStatus(_) => None,
         }
     }
 
