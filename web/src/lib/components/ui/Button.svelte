@@ -28,6 +28,7 @@
 					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: ["[--btn-brand:var(--color-background-info-emphasis)]", ...emphasis],
+				destructive: ["[--btn-brand:oklch(50.5%_0.213_27.518)]", ...emphasis],
 				ghost: [
 					"border border-transparent bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
@@ -471,6 +472,11 @@
 	.hold-button[data-variant="danger"] .hold-fill {
 		background: var(--color-background-danger-emphasis);
 		color: var(--color-foreground-on-emphasis);
+	}
+
+	.hold-button[data-variant="destructive"] .hold-fill {
+		background: color-mix(in oklch, var(--btn-brand), black 25%);
+		color: white;
 	}
 
 	.hold-button[data-variant="primary"] .hold-fill {

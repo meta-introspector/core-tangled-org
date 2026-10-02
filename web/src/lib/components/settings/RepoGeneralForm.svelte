@@ -262,7 +262,7 @@
 	{#snippet footer()}
 		<Button icon={X} onclick={() => (confirmDelete = false)}>Cancel</Button>
 		<Button
-			variant="danger"
+			variant="destructive"
 			icon={Trash}
 			disabled={confirmName.trim() !== repo.name}
 			loading={destroy.loading}

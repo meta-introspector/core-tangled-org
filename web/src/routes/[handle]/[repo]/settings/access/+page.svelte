@@ -84,6 +84,7 @@
 					{/snippet}
 					{#if person.standing !== "owner"}
 						<Button
+							variant="destructive"
 							icon={UserRoundMinus}
 							loading={remove.loading && remove.args?.[0] === person.did}
 							onclick={() => remove.run(person.did)}

@@ -18,7 +18,7 @@
 		title,
 		description,
 		confirmLabel,
-		variant = "danger",
+		variant = "destructive",
 		cancelLabel = "Cancel",
 		loading = false,
 		onconfirm

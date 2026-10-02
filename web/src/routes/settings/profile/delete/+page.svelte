@@ -31,6 +31,6 @@
 	<FormActions>
 		<Button href="/settings" icon={X}>Cancel</Button>
 		<!-- mocked — account lifecycle is backed by G4 -->
-		<Button variant="danger" icon={Mail} disabled={!valid}>Send deletion code</Button>
+		<Button variant="destructive" icon={Mail} disabled={!valid}>Send deletion code</Button>
 	</FormActions>
 </DrillDown>

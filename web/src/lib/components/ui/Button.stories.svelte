@@ -13,7 +13,15 @@
 		argTypes: {
 			variant: {
 				control: { type: "select" },
-				options: ["default", "primary", "ghost", "danger", "success", "warning"]
+				options: [
+					"default",
+					"primary",
+					"ghost",
+					"danger",
+					"destructive",
+					"success",
+					"warning"
+				]
 			},
 			size: {
 				control: { type: "inline-radio" },
@@ -44,6 +52,8 @@
 <Story name="Primary" args={{ variant: "primary" }}>Save</Story>
 <Story name="Ghost" args={{ variant: "ghost" }}>Cancel</Story>
 <Story name="Danger" args={{ variant: "danger" }}>Delete</Story>
+<Story name="Destructive" args={{ variant: "destructive" }}>Delete</Story>
+<Story name="Destructive hold" args={{ variant: "destructive", holdToConfirm: true }}>Delete</Story>
 <Story name="Success" args={{ variant: "success" }}>Confirm</Story>
 <Story name="Warning" args={{ variant: "warning" }}>Careful</Story>
 <Story name="Loading" args={{ variant: "primary", loading: true }}>Saving</Story>

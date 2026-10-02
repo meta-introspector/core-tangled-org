@@ -129,7 +129,7 @@
 									>Edit</Button
 								>
 								<Button
-									variant="danger"
+									variant="destructive"
 									icon={Trash}
 									loading={remove.loading && remove.args?.[0] === hook.id}
 									onclick={() => confirmDelete(hook)}>Delete</Button

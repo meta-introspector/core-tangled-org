@@ -183,7 +183,7 @@
 							</span>
 						{/snippet}
 						<Button
-							variant="danger"
+							variant="destructive"
 							icon={Trash}
 							loading={drop.loading && drop.args?.[0] === secret.key}
 							onclick={() => drop.run(secret.key)}>Delete</Button

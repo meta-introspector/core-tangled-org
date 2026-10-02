@@ -64,7 +64,7 @@
 			{#each loaded.data as spindle (spindle)}
 				<SettingsRow icon={Spool} title={spindle} stack>
 					<Button
-						variant="danger"
+						variant="destructive"
 						icon={Trash}
 						loading={remove.loading && remove.args?.[0] === spindle}
 						onclick={() => remove.run(spindle)}

@@ -91,7 +91,13 @@
 			</Button>
 		{/if}
 		{#if canDeleteBranch}
-			<Button class="flex-1" icon={Trash2} {loading} onclick={onDeleteBranch}>
+			<Button
+				variant="destructive"
+				class="flex-1"
+				icon={Trash2}
+				{loading}
+				onclick={onDeleteBranch}
+			>
 				Delete Branch
 			</Button>
 		{/if}

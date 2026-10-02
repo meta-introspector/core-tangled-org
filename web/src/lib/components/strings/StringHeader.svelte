@@ -80,7 +80,7 @@
 				Edit
 			</Button>
 			<Button
-				variant="danger"
+				variant="destructive"
 				size="small"
 				icon={Trash2}
 				onclick={ondelete}

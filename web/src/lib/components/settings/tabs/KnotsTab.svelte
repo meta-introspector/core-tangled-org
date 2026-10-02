@@ -64,7 +64,7 @@
 			{#each loaded.data as knot (knot)}
 				<SettingsRow icon={Server} title={knot} stack>
 					<Button
-						variant="danger"
+						variant="destructive"
 						icon={Trash}
 						loading={remove.loading && remove.args?.[0] === knot}
 						onclick={() => remove.run(knot)}

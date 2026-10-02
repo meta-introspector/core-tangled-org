@@ -158,7 +158,7 @@
 			Cancel
 		</Button>
 		<Button
-			variant="danger"
+			variant="destructive"
 			icon={Trash}
 			class="flex-1"
 			loading={!!deleting}
