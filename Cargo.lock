@@ -4897,7 +4897,6 @@ dependencies = [
  "flate2",
  "gix",
  "gix-archive",
- "gix-bitmap",
  "gix-hash",
  "gix-pack",
  "knot-cache",

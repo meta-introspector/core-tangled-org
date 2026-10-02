@@ -1,4 +1,5 @@
 use super::bitset::Bitset;
+use super::ewah::Ewah;
 use super::{BitmapEntryOffset, IndexPosition};
 use crate::error::GitError;
 
@@ -7,23 +8,43 @@ const TRIPLET_LEN: usize = 16;
 
 pub(crate) struct Bitmaps<'a> {
     body: &'a [u8],
-    table: Vec<(IndexPosition, BitmapEntryOffset)>,
+    table: Vec<(IndexPosition, BitmapEntryOffset, u32)>,
     num_objects: usize,
 }
 
 impl Bitmaps<'_> {
     pub(crate) fn bitmap(&self, position: IndexPosition) -> Result<Option<Bitset>, GitError> {
-        match self.table.binary_search_by_key(&position, |(pos, _)| *pos) {
-            Ok(index) => self.decode_at(position, self.table[index].1).map(Some),
+        match self
+            .table
+            .binary_search_by_key(&position, |(pos, _, _)| *pos)
+        {
+            Ok(row) => self.decode_chain(row).map(Some),
             Err(_) => Ok(None),
         }
+    }
+
+    fn decode_chain(&self, mut row: usize) -> Result<Bitset, GitError> {
+        let mut bits = Bitset::zeros(self.num_objects);
+        for _ in 0..self.table.len() {
+            let (commit_pos, offset, xor_row) = self.table[row];
+            let (xor_offset, vector) = self.decode_at(commit_pos, offset)?;
+            bits.xor_ewah(&vector, self.num_objects)?;
+            if xor_offset == 0 {
+                return Ok(bits);
+            }
+            row = usize::try_from(xor_row)
+                .ok()
+                .filter(|row| *row < self.table.len())
+                .ok_or_else(|| GitError::Backend("bitmap xor row out of range".to_string()))?;
+        }
+        Err(GitError::Backend("bitmap xor chain loops".to_string()))
     }
 
     fn decode_at(
         &self,
         commit_pos: IndexPosition,
         offset: BitmapEntryOffset,
-    ) -> Result<Bitset, GitError> {
+    ) -> Result<(u8, Ewah), GitError> {
         let start = usize::try_from(offset.get())
             .ok()
             .filter(|start| *start <= self.body.len())
@@ -39,13 +60,8 @@ impl Bitmaps<'_> {
                 "bitmap lookup points at the wrong commit".to_string(),
             ));
         }
-        if entry[4] != 0 {
-            return Err(GitError::Backend(
-                "xor-compressed bitmap entries are unsupported".to_string(),
-            ));
-        }
-        let (vector, _) = decode(&entry[6..])?;
-        Bitset::from_ewah(&vector, self.num_objects)
+        let (vector, _) = Ewah::decode(&entry[6..])?;
+        Ok((entry[4], vector))
     }
 }
 
@@ -88,27 +104,28 @@ pub(crate) fn parse(
         .filter(|len| header_len + len <= body.len())
         .ok_or_else(|| GitError::Backend("bitmap lookup table overflows the file".to_string()))?;
     let region = &body[body.len() - table_len..];
-    let mut table: Vec<(IndexPosition, BitmapEntryOffset)> = (0..entry_count)
+    let table: Vec<(IndexPosition, BitmapEntryOffset, u32)> = (0..entry_count)
         .map(|index| {
             let base = index * TRIPLET_LEN;
             let commit_pos = u32::from_be_bytes(region[base..base + 4].try_into().unwrap());
             let offset = u64::from_be_bytes(region[base + 4..base + 12].try_into().unwrap());
+            let xor_row = u32::from_be_bytes(region[base + 12..base + 16].try_into().unwrap());
             (
                 IndexPosition::new(commit_pos),
                 BitmapEntryOffset::new(offset),
+                xor_row,
             )
         })
         .collect();
-    table.sort_unstable_by_key(|(commit_pos, _)| *commit_pos);
+    if !table.is_sorted_by_key(|(commit_pos, _, _)| *commit_pos) {
+        return Err(GitError::Backend(
+            "bitmap lookup table isn't sorted".to_string(),
+        ));
+    }
 
     Ok(Bitmaps {
         body,
         table,
         num_objects,
     })
-}
-
-fn decode(data: &[u8]) -> Result<(gix_bitmap::ewah::Vec, &[u8]), GitError> {
-    gix_bitmap::ewah::decode(data)
-        .map_err(|error| GitError::Backend(format!("ewah decode: {error:?}")))
 }

@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
-use gix_bitmap::ewah::Vec as Ewah;
 use knot_types::{Oid, UnixSeconds};
 
 use super::Bitset;
+use super::ewah::Ewah;
 use super::revindex::{Order, OrderTable};
 use super::{BitPosition, BitmapEntryOffset, IndexPosition};
 use crate::error::GitError;
@@ -19,6 +19,8 @@ const CAT_TREE: u8 = 1;
 const CAT_BLOB: u8 = 2;
 const CAT_TAG: u8 = 3;
 
+const MAX_XOR_OFFSET_SEARCH: usize = 10;
+
 pub(super) struct TypeBits {
     commits: Ewah,
     trees: Ewah,
@@ -28,6 +30,7 @@ pub(super) struct TypeBits {
 
 pub(super) struct Selected {
     commit_pos: IndexPosition,
+    xor_offset: u8,
     bits: Ewah,
 }
 
@@ -60,12 +63,13 @@ pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
 pub(super) fn type_index_bits<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<TypeBits, GitError> {
     let categories = categories_in_bit_order(repo, rev)?;
     let select = |target: u8| {
-        ewah(
-            &categories
-                .iter()
-                .map(|value| *value == target)
-                .collect::<Vec<bool>>(),
-        )
+        let mut bits = Bitset::zeros(rev.len());
+        categories
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| **value == target)
+            .for_each(|(bit, _)| bits.set(BitPosition::new(bit as u32)));
+        bits.to_ewah(rev.len())
     };
     Ok(TypeBits {
         commits: select(CAT_COMMIT)?,
@@ -113,13 +117,34 @@ pub(super) fn selected_entries<R: Order>(repo: &Repo, rev: &R) -> Result<Vec<Sel
         .collect::<Result<_, GitError>>()?;
     tips.sort_by_key(|(time, _, _)| *time);
 
-    let mut built: HashMap<Oid, Selected> = HashMap::new();
+    let mut built: HashMap<Oid, Ewah> = HashMap::new();
+    let mut recent: VecDeque<Bitset> = VecDeque::new();
+    let mut entries = Vec::new();
     for (_, commit_pos, commit) in tips {
-        let bits = ewah(&closure_bits(repo, rev, commit, &built)?.to_bools(rev.len()))?;
-        built.insert(commit, Selected { commit_pos, bits });
+        let bits = closure_bits(repo, rev, commit, &built)?;
+        let full = bits.to_ewah(rev.len())?;
+        let (xor_offset, write_as) = recent.iter().rev().zip(1u8..).try_fold(
+            (0, full.clone()),
+            |best, (base, offset)| {
+                let candidate = bits.xor(base).to_ewah(rev.len())?;
+                Ok::<_, GitError>(if candidate.word_count() < best.1.word_count() {
+                    (offset, candidate)
+                } else {
+                    best
+                })
+            },
+        )?;
+        entries.push(Selected {
+            commit_pos,
+            xor_offset,
+            bits: write_as,
+        });
+        built.insert(commit, full);
+        recent.push_back(bits);
+        if recent.len() > MAX_XOR_OFFSET_SEARCH {
+            recent.pop_front();
+        }
     }
-    let mut entries: Vec<Selected> = built.into_values().collect();
-    entries.sort_by_key(|entry| entry.commit_pos);
     Ok(entries)
 }
 
@@ -139,7 +164,7 @@ fn closure_bits<R: Order>(
     repo: &Repo,
     rev: &R,
     tip: Oid,
-    built: &HashMap<Oid, Selected>,
+    built: &HashMap<Oid, Ewah>,
 ) -> Result<Bitset, GitError> {
     let mut bits = Bitset::zeros(rev.len());
     let mut commits = vec![tip];
@@ -150,7 +175,7 @@ fn closure_bits<R: Order>(
             continue;
         }
         if let Some(ancestor) = built.get(&commit) {
-            bits.union_ewah(&ancestor.bits)?;
+            bits.union_ewah(ancestor, rev.len())?;
             continue;
         }
         bits.set(bit);
@@ -229,27 +254,37 @@ pub(super) fn assemble(
     out.extend_from_slice(&(selected.len() as u32).to_be_bytes());
     out.extend_from_slice(checksum.as_slice());
 
-    write_ewah(&mut out, &types.commits)?;
-    write_ewah(&mut out, &types.trees)?;
-    write_ewah(&mut out, &types.blobs)?;
-    write_ewah(&mut out, &types.tags)?;
+    [&types.commits, &types.trees, &types.blobs, &types.tags]
+        .into_iter()
+        .for_each(|bits| bits.write_to(&mut out));
 
-    let offsets: Vec<(IndexPosition, BitmapEntryOffset)> = selected
+    let offsets: Vec<BitmapEntryOffset> = selected
         .iter()
         .map(|entry| {
             let at = BitmapEntryOffset::new(out.len() as u64);
             out.extend_from_slice(&entry.commit_pos.get().to_be_bytes());
+            out.push(entry.xor_offset);
             out.push(0);
-            out.push(0);
-            write_ewah(&mut out, &entry.bits)?;
-            Ok::<_, GitError>((entry.commit_pos, at))
+            entry.bits.write_to(&mut out);
+            at
         })
-        .collect::<Result<_, _>>()?;
+        .collect();
 
-    offsets.iter().for_each(|(commit_pos, offset)| {
-        out.extend_from_slice(&commit_pos.get().to_be_bytes());
-        out.extend_from_slice(&offset.get().to_be_bytes());
-        out.extend_from_slice(&0xffff_ffffu32.to_be_bytes());
+    let mut rows: Vec<usize> = (0..selected.len()).collect();
+    rows.sort_by_key(|index| selected[*index].commit_pos);
+    let mut row_of = vec![0u32; selected.len()];
+    rows.iter()
+        .enumerate()
+        .for_each(|(row, index)| row_of[*index] = row as u32);
+    rows.iter().for_each(|index| {
+        let entry = &selected[*index];
+        let xor_row = match entry.xor_offset {
+            0 => u32::MAX,
+            offset => row_of[index - offset as usize],
+        };
+        out.extend_from_slice(&entry.commit_pos.get().to_be_bytes());
+        out.extend_from_slice(&offsets[*index].get().to_be_bytes());
+        out.extend_from_slice(&xor_row.to_be_bytes());
     });
 
     let mut hasher = gix_hash::hasher(kind);
@@ -259,16 +294,6 @@ pub(super) fn assemble(
         .map_err(|error| GitError::Backend(format!("bitmap checksum: {error}")))?;
     out.extend_from_slice(digest.as_slice());
     Ok(out)
-}
-
-fn ewah(bits: &[bool]) -> Result<Ewah, GitError> {
-    Ewah::from_bits(bits).ok_or_else(|| GitError::Backend("ewah bit count exceeds u32".to_string()))
-}
-
-fn write_ewah(out: &mut Vec<u8>, vector: &Ewah) -> Result<(), GitError> {
-    vector
-        .write_to(out)
-        .map_err(|error| GitError::Backend(format!("ewah write: {error}")))
 }
 
 pub(super) fn install(path: &Path, bytes: &[u8]) -> Result<(), GitError> {
