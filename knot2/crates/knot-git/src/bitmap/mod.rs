@@ -7,6 +7,7 @@ use crate::objects::{Haves, Wants};
 use crate::repo::Repo;
 
 mod bitset;
+mod ewah;
 mod midx;
 mod reader;
 mod revindex;

@@ -13,7 +13,6 @@ knot-types = { workspace = true }
 knot-resource = { workspace = true }
 gix = { workspace = true }
 gix-archive = { workspace = true }
-gix-bitmap = "0.3.2"
 gix-pack = { workspace = true }
 gix-odb = { workspace = true }
 gix-hash = { workspace = true }

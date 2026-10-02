@@ -1,4 +1,5 @@
 use super::BitPosition;
+use super::ewah::Ewah;
 use crate::error::GitError;
 
 #[derive(Clone)]
@@ -13,25 +14,6 @@ impl Bitset {
         }
     }
 
-    pub(crate) fn from_ewah(
-        vector: &gix_bitmap::ewah::Vec,
-        num_bits: usize,
-    ) -> Result<Self, GitError> {
-        if vector.num_bits() > num_bits {
-            return Err(GitError::Backend(
-                "bitmap entry is wider than the object count".to_string(),
-            ));
-        }
-        let mut bits = Self::zeros(num_bits);
-        let complete = vector.for_each_set_bit(|index| {
-            (index < num_bits).then(|| bits.set(BitPosition::new(index as u32)))
-        });
-        match complete {
-            Some(()) => Ok(bits),
-            None => Err(GitError::Backend("malformed ewah bitmap".to_string())),
-        }
-    }
-
     pub(crate) fn set(&mut self, index: BitPosition) {
         let index = index.get() as usize;
         self.words[index / 64] |= 1u64 << (index % 64);
@@ -42,19 +24,52 @@ impl Bitset {
         self.words[index / 64] & (1u64 << (index % 64)) != 0
     }
 
-    pub(crate) fn union_ewah(&mut self, vector: &gix_bitmap::ewah::Vec) -> Result<(), GitError> {
-        let len = self.words.len() * 64;
-        vector
-            .for_each_set_bit(|index| {
-                (index < len).then(|| self.set(BitPosition::new(index as u32)))
-            })
-            .ok_or_else(|| GitError::Backend("malformed ewah bitmap".to_string()))
+    pub(crate) fn union_ewah(&mut self, vector: &Ewah, num_bits: usize) -> Result<(), GitError> {
+        self.apply_ewah(vector, num_bits, |word, mask| *word |= mask)
     }
 
-    pub(crate) fn to_bools(&self, num_bits: usize) -> Vec<bool> {
-        (0..num_bits)
-            .map(|index| self.get(BitPosition::new(index as u32)))
-            .collect()
+    pub(crate) fn xor_ewah(&mut self, vector: &Ewah, num_bits: usize) -> Result<(), GitError> {
+        self.apply_ewah(vector, num_bits, |word, mask| *word ^= mask)
+    }
+
+    fn apply_ewah(
+        &mut self,
+        vector: &Ewah,
+        num_bits: usize,
+        op: impl Fn(&mut u64, u64),
+    ) -> Result<(), GitError> {
+        vector.for_each_word(|index, word| {
+            if word == 0 {
+                return Ok(());
+            }
+            let valid = match index.cmp(&(num_bits / 64)) {
+                std::cmp::Ordering::Less => !0,
+                std::cmp::Ordering::Equal => (1u64 << (num_bits % 64)) - 1,
+                std::cmp::Ordering::Greater => 0,
+            };
+            if word & !valid != 0 {
+                return Err(GitError::Backend(
+                    "bitmap entry is wider than the object count".to_string(),
+                ));
+            }
+            op(&mut self.words[index], word);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn xor(&self, other: &Bitset) -> Bitset {
+        Bitset {
+            words: self
+                .words
+                .iter()
+                .zip(&other.words)
+                .map(|(a, b)| a ^ b)
+                .collect(),
+        }
+    }
+
+    pub(crate) fn to_ewah(&self, num_bits: usize) -> Result<Ewah, GitError> {
+        Ewah::compress(&self.words, num_bits)
     }
 
     pub(crate) fn union_with(&mut self, other: &Bitset) {
@@ -129,5 +144,27 @@ mod tests {
         acc.union_with(&other);
         let empty = Bitset::zeros(70);
         assert_eq!(set_bits(&acc, &empty), vec![3, 69]);
+    }
+
+    #[test]
+    fn ewah_round_trips_runs_literals_and_a_partial_tail() {
+        let num_bits = 64 * 200 + 10;
+        let mut bits = Bitset::zeros(num_bits);
+        (64 * 50..64 * 120)
+            .chain([3, 64 * 130 + 7, num_bits - 1])
+            .for_each(|bit| bits.set(BitPosition::new(bit as u32)));
+        let mut encoded = Vec::new();
+        bits.to_ewah(num_bits).unwrap().write_to(&mut encoded);
+        assert!(
+            encoded.len() < 100,
+            "runs collapse: {} bytes",
+            encoded.len()
+        );
+        let (vector, rest) = Ewah::decode(&encoded).unwrap();
+        assert!(rest.is_empty());
+        let mut decoded = Bitset::zeros(num_bits);
+        decoded.xor_ewah(&vector, num_bits).unwrap();
+        let empty = Bitset::zeros(num_bits);
+        assert_eq!(set_bits(&decoded, &empty), set_bits(&bits, &empty));
     }
 }
