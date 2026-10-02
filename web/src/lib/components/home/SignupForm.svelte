@@ -14,7 +14,7 @@
 <form
 	method="get"
 	action="/signup"
-	class="flex w-full items-center gap-2xs rounded-lg border border-border-default bg-background-default p-1 shadow-small transition-[border-color] duration-200 focus-within:border-border-strong {className}"
+	class="flex w-full items-center gap-2xs rounded-[calc(var(--radius-md)+var(--spacing)+1px)] border border-border-default bg-background-default p-1 shadow-small transition-[border-color] duration-200 focus-within:border-border-strong {className}"
 >
 	<Input
 		type="email"

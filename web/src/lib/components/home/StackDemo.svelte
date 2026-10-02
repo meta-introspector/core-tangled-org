@@ -85,7 +85,10 @@
 </script>
 
 <div bind:this={root} class="w-full {className}">
-	<Card padding="small" class="space-y-xs shadow-regular">
+	<Card
+		padding="small"
+		class="space-y-xs rounded-[calc(var(--radius-md)+var(--spacing-xs)+1px)] shadow-regular"
+	>
 		<PullCommitListHeader
 			versions={stampedVersions}
 			commits={rows}

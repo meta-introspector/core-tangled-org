@@ -3,12 +3,12 @@
 
 	export const featureCard = tv({
 		slots: {
-			root: "relative grid h-[calc(100svh-2*var(--spacing-md))] w-full origin-top grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-xl overflow-hidden rounded-3xl border p-lg text-foreground-default md:h-136 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1 md:gap-2xl md:rounded-4xl md:p-2xl",
+			root: "relative grid h-[calc(100svh-2*var(--spacing-md))] w-full origin-top grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-xl overflow-hidden rounded-[calc(var(--radius-xl)+var(--card-pad)+1px)] border p-(--card-pad) text-foreground-default [--card-pad:var(--spacing-lg)] md:h-136 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1 md:gap-2xl md:[--card-pad:var(--spacing-2xl)]",
 			title: "text-3xl font-bold whitespace-pre-line md:text-4xl",
 			body: "typography-paragraph-large text-foreground-muted",
 			link: "inline-flex w-fit items-center gap-2xs font-medium text-foreground-default hover:underline",
 			badge: "flex size-12 items-center justify-center rounded-xl text-foreground-link-info",
-			stage: "relative flex min-h-0 items-center justify-center overflow-hidden rounded-2xl p-md md:rounded-3xl"
+			stage: "relative flex min-h-0 items-center justify-center overflow-hidden rounded-xl p-md"
 		},
 		variants: {
 			tone: {
