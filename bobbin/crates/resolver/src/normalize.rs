@@ -92,11 +92,11 @@ use bobbin_types::org_tangled::actor::profile::Profile;
 use bobbin_types::org_tangled::feed::star::Star;
 use bobbin_types::org_tangled::graph::follow::Follow;
 use bobbin_types::org_tangled::graph::vouch::Vouch;
+use bobbin_types::org_tangled::key::ssh_key::SshKey;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;
-use bobbin_types::sh_tangled::public_key::PublicKey;
 use bobbin_types::sh_tangled::repo::Repo;
 use bobbin_types::sh_tangled::repo::collaborator::Collaborator;
 use bobbin_types::sh_tangled::repo::issue::Issue;
@@ -114,7 +114,7 @@ identity_normalize!(
     Vouch<DefaultStr>,
     LabelDefinition<DefaultStr>,
     LabelOp<DefaultStr>,
-    PublicKey<DefaultStr>,
+    SshKey<DefaultStr>,
     Repo<DefaultStr>,
     Collaborator<DefaultStr>,
     Issue<DefaultStr>,

@@ -69,7 +69,7 @@ impl SearchableRecord {
             | Record::Follow(_)
             | Record::Vouch(_)
             | Record::LabelOp(_)
-            | Record::PublicKey(_)
+            | Record::SshKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)
             | Record::IssueState(_)

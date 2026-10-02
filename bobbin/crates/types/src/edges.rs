@@ -13,11 +13,11 @@ use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
+use crate::org_tangled::key::ssh_key::SshKey;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
-use crate::sh_tangled::public_key::PublicKey;
 use crate::sh_tangled::repo::Repo as RepoRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
 use crate::sh_tangled::repo::collaborator::Collaborator;
@@ -58,7 +58,7 @@ pub enum Record {
     Vouch(Vouch<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
     LabelOp(LabelOpRecord<DefaultStr>),
-    PublicKey(PublicKey<DefaultStr>),
+    SshKey(SshKey<DefaultStr>),
     Repo(RepoRecord<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
@@ -97,7 +97,7 @@ impl Record {
             "org.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
-            "sh.tangled.publicKey" => parse!(PublicKey),
+            "org.tangled.key.sshKey" => parse!(SshKey),
             "sh.tangled.repo" => parse!(Repo),
             "sh.tangled.repo.artifact" => parse!(Artifact),
             "sh.tangled.repo.collaborator" => parse!(Collaborator),
@@ -121,7 +121,7 @@ impl Record {
             Self::Vouch(_) => "org.tangled.graph.vouch",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
-            Self::PublicKey(_) => "sh.tangled.publicKey",
+            Self::SshKey(_) => "org.tangled.key.sshKey",
             Self::Repo(_) => "sh.tangled.repo",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::Collaborator(_) => "sh.tangled.repo.collaborator",
@@ -170,7 +170,7 @@ impl Record {
             Self::Vouch(r) => Some(&r.created_at),
             Self::LabelDefinition(r) => Some(&r.created_at),
             Self::LabelOp(r) => Some(&r.performed_at),
-            Self::PublicKey(r) => Some(&r.created_at),
+            Self::SshKey(r) => Some(&r.created_at),
             Self::Repo(r) => Some(&r.created_at),
             Self::Artifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
@@ -197,7 +197,7 @@ impl Record {
             Self::Pull(r) => pull_edges(source, r),
             Self::PullStatus(r) => pull_status_edges(source, r),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
-            Self::PublicKey(_) => Ok(owner_self_edges("sh.tangled.publicKey", source)),
+            Self::SshKey(_) => Ok(owner_self_edges("org.tangled.key.sshKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::TangledString(_) => Ok(owner_self_edges("sh.tangled.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
@@ -1035,11 +1035,11 @@ mod tests {
     }
 
     #[test]
-    fn publickey_string_label_all_self_edge_to_owner() {
+    fn ssh_key_string_label_all_self_edge_to_owner() {
         let cases = [
             (
-                "sh.tangled.publicKey",
-                json!({"$type": "sh.tangled.publicKey", "createdAt": "2026-05-01T00:00:00Z", "key": "ssh-ed25519 AAA", "name": "laptop"}),
+                "org.tangled.key.sshKey",
+                json!({"$type": "org.tangled.key.sshKey", "createdAt": "2026-05-01T00:00:00Z", "payload": "ssh-ed25519 AAA", "name": "laptop"}),
             ),
             (
                 "sh.tangled.string",

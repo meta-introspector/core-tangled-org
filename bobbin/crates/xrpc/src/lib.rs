@@ -47,6 +47,7 @@ use bobbin_types::org_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
+use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, SshKeyRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::feed::comment::{
@@ -57,7 +58,6 @@ use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
 use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
-use bobbin_types::sh_tangled::public_key::{PublicKey, PublicKeyGetRecordOutput, PublicKeyRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::sh_tangled::repo::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::sh_tangled::repo::issue::state::{
@@ -1320,7 +1320,7 @@ edge_kinds! {
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
-    "sh.tangled.publicKey" => PublicKeyRecord, SubjectShape::BareDid;
+    "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
     "sh.tangled.repo" => RepoRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "sh.tangled.repo.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
@@ -1699,10 +1699,9 @@ async fn get_string(
 async fn get_public_key(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetPublicKeyQuery>,
-) -> Result<Json<Deduped<PublicKeyGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) =
-        fetch::<PublicKeyRecord, PublicKey<DefaultStr>>(&state, &q.public_key).await?;
-    Ok(Json(Deduped(PublicKeyGetRecordOutput {
+) -> Result<Json<Deduped<SshKeyGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let (body, value) = fetch::<SshKeyRecord, SshKey<DefaultStr>>(&state, &q.public_key).await?;
+    Ok(Json(Deduped(SshKeyGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
@@ -2590,14 +2589,14 @@ async fn list_public_keys(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<PublicKeyRecord, PublicKey<DefaultStr>, _>(&state, q).await
+    list_records::<SshKeyRecord, SshKey<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_public_keys(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<PublicKeyRecord>(&state, q).map(Json)
+    count_for::<SshKeyRecord>(&state, q).map(Json)
 }
 
 struct NetworkVouchQuery {

@@ -2,13 +2,11 @@ use alloc::collections::BTreeMap;
 use bobbin_types::com_atproto::repo::strong_ref::StrongRef;
 use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
-    LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment,
-    LegacyPublicKey, LegacyPull, LegacyPullComment, LegacyRecord, LegacyRepo, LegacySource,
-    LegacyTarget,
+    LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment, LegacyPull,
+    LegacyPullComment, LegacyRecord, LegacyRepo, LegacySource, LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
-use bobbin_types::sh_tangled::public_key::PublicKey;
 use bobbin_types::sh_tangled::repo::Repo;
 use bobbin_types::sh_tangled::repo::collaborator::Collaborator;
 use bobbin_types::sh_tangled::repo::issue::Issue;
@@ -201,10 +199,9 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::Issue(r) => serde_json::to_vec(r),
         Record::Pull(r) => serde_json::to_vec(r),
         Record::Collaborator(r) => serde_json::to_vec(r),
-        Record::PublicKey(r) => serde_json::to_vec(r),
         Record::Repo(r) => serde_json::to_vec(r),
         _ => {
-            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator/PublicKey/Repo")
+            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator/Repo")
         }
     }
 }
@@ -218,7 +215,6 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
         LegacyRecord::Collaborator(l) => upgrade_collaborator(l, resolver)
             .await
             .map(Record::Collaborator),
-        LegacyRecord::PublicKey(l) => Some(Record::PublicKey(upgrade_public_key(l))),
         LegacyRecord::Repo(l) => Some(Record::Repo(upgrade_repo(l))),
     }
 }
@@ -375,15 +371,6 @@ async fn upgrade_pull(
         title: l.title,
         extra_data: l.extra_data,
     })
-}
-
-fn upgrade_public_key(l: LegacyPublicKey<DefaultStr>) -> PublicKey<DefaultStr> {
-    PublicKey {
-        created_at: l.created,
-        key: l.key,
-        name: l.name,
-        extra_data: l.extra_data,
-    }
 }
 
 fn upgrade_repo(l: LegacyRepo<DefaultStr>) -> Repo<DefaultStr> {
@@ -767,23 +754,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upgrade_public_key_renames_created_to_created_at() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.publicKey","created":"2025-04-15T18:35:38Z","key":"ssh-ed25519 AAAA","name":"laptop"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.publicKey"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::PublicKey(k) => {
-                assert_eq!(k.created_at.as_str(), "2025-04-15T18:35:38Z");
-                assert_eq!(k.key.as_str(), "ssh-ed25519 AAAA");
-                assert_eq!(k.name.as_str(), "laptop");
-            }
-            other => panic!("expected canon publicKey, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn upgrade_repo_renames_added_at_and_drops_owner() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         let json = br#"{"$type":"sh.tangled.repo","addedAt":"2025-03-21T10:18:58Z","description":"hi","knot":"knot1.tangled.sh","name":"site","owner":"did:plc:nel"}"#;
@@ -821,17 +791,6 @@ mod tests {
             Record::Pull(p) => assert_eq!(p.target.repo, did("did:plc:scallop")),
             other => panic!("expected canon pull, got {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn try_decode_recovers_publickey_with_created_field() {
-        let json = br#"{"$type":"sh.tangled.publicKey","created":"2025-04-15T18:35:38Z","key":"k","name":"n"}"#;
-        let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.publicKey"), json)
-            .expect("legacy publicKey must decode");
-        assert!(matches!(
-            decoded,
-            DecodedRecord::Legacy(l) if matches!(*l, LegacyRecord::PublicKey(_))
-        ));
     }
 
     #[tokio::test]
