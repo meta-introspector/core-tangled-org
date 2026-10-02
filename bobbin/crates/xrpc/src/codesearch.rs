@@ -214,6 +214,8 @@ mod tests {
     use bobbin_runtime::{RuntimeHasher, SystemClock};
     use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
     use bobbin_slingshot_client::SlingshotClient;
+    use jacquard_common::DefaultStr;
+    use jacquard_common::types::string::AtUri;
     use serde_json::{Value, json};
     use std::sync::Arc;
     use url::Url;
@@ -321,6 +323,15 @@ mod tests {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(crate::default_directory()),
         );
+        if hydratable {
+            let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
+            let manifest = uri(format!("at://{REPO}/org.tangled.repo.manifest/self"));
+            state
+                .claims
+                .upsert_manifest(&manifest, OWNER, "core", Vec::new());
+            let declaration = uri(format!("at://{OWNER}/org.tangled.repo.declaration/core"));
+            state.claims.upsert_declaration(&declaration, REPO);
+        }
         state.with_codesearch(Some(Arc::new(CodeSearch::new(&base).unwrap())))
     }
 

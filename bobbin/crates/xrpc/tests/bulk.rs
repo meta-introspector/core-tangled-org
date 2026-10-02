@@ -21,6 +21,18 @@ use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+// fixtures stand in for repos their owner has declared
+fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
+    use jacquard_common::types::string::AtUri;
+    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
+    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
+    state
+        .claims
+        .upsert_manifest(&manifest, owner, slug, Vec::new());
+    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
+    state.claims.upsert_declaration(&declaration, repo);
+}
+
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
 fn did(s: &str) -> Did<DefaultStr> {
@@ -89,6 +101,9 @@ impl Harness {
             })))
             .mount(&self.server)
             .await;
+        if collection.as_ref() == "org.tangled.repo.manifest" {
+            claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
+        }
     }
 
     async fn mount_404(
@@ -223,6 +238,42 @@ async fn get_repos_returns_all_resolved_records() {
         .collect();
     assert!(names.contains(&"abalone"));
     assert!(names.contains(&"limpet"));
+}
+
+#[tokio::test]
+async fn get_repos_drops_unclaimed_repos() {
+    let h = Harness::new().await;
+    for (repo, slug) in [("did:plc:abalone", "abalone"), ("did:plc:limpet", "limpet")] {
+        h.mount(
+            &did(repo),
+            &nsid("org.tangled.repo.manifest"),
+            &rkey("self"),
+            repo_body(slug),
+        )
+        .await;
+    }
+    let limpet = "at://did:plc:limpet/org.tangled.repo.manifest/self";
+    h.state
+        .claims
+        .delete(&jacquard_common::types::string::AtUri::new_owned(limpet).unwrap());
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(bulk_request(
+                "sh.tangled.repo.getRepos",
+                "repos",
+                &[
+                    "at://did:plc:abalone/org.tangled.repo.manifest/self",
+                    limpet,
+                ],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["value"]["declaration"]["slug"], "abalone");
 }
 
 #[tokio::test]

@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bobbin_edge_index::{
-    CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StateIndex, StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StateIndex,
+    StreamHealth,
 };
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
@@ -241,6 +242,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     ));
     let edges = Arc::new(EdgeStore::new(hasher.clone()));
     let invites = Arc::new(InviteIndex::new());
+    let claims = Arc::new(ClaimIndex::new());
     let issue_states = Arc::new(StateIndex::new(hasher.clone()));
     let pull_statuses = Arc::new(StateIndex::new(hasher.clone()));
     let coverage = Arc::new(CoverageWatch::new());
@@ -362,6 +364,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         store: edges.clone(),
         issue_states: issue_states.clone(),
         pull_statuses: pull_statuses.clone(),
+        claims: claims.clone(),
         coverage: coverage.clone(),
         search: search.clone(),
         records: records.clone(),
@@ -438,6 +441,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_service_did(cfg.service_auth.did.clone())
     .with_settlements(settlements)
     .with_invites(invites)
+    .with_claims(claims)
     .with_stream_health(stream_health);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 

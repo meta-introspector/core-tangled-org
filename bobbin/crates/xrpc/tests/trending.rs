@@ -22,6 +22,18 @@ use url::Url;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+// fixtures stand in for repos their owner has declared
+fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
+    use jacquard_common::types::string::AtUri;
+    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
+    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
+    state
+        .claims
+        .upsert_manifest(&manifest, owner, slug, Vec::new());
+    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
+    state.claims.upsert_declaration(&declaration, repo);
+}
+
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
 fn at(value: &str) -> AtUri<DefaultStr> {
@@ -101,6 +113,12 @@ impl Harness {
             })))
             .mount(&self.server)
             .await;
+        claim(
+            &self.state,
+            repo_did.as_ref(),
+            "did:plc:fixture",
+            repo_did.as_ref(),
+        );
     }
 }
 

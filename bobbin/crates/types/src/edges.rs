@@ -11,16 +11,17 @@ use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
+use crate::org_tangled::graph::collaborator::Collaborator;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
+use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestUpstream};
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
-use crate::sh_tangled::repo::collaborator::Collaborator;
 use crate::sh_tangled::repo::issue::Issue;
 use crate::sh_tangled::repo::issue::state::State as IssueStateRecord;
 use crate::sh_tangled::repo::pull::Pull;
@@ -60,6 +61,7 @@ pub enum Record {
     LabelOp(LabelOpRecord<DefaultStr>),
     SshKey(SshKey<DefaultStr>),
     Repo(Manifest<DefaultStr>),
+    Declaration(Declaration<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Issue(Issue<DefaultStr>),
@@ -99,8 +101,9 @@ impl Record {
             "sh.tangled.label.op" => parse!(LabelOp),
             "org.tangled.key.sshKey" => parse!(SshKey),
             "org.tangled.repo.manifest" => parse!(Repo),
+            "org.tangled.repo.declaration" => parse!(Declaration),
+            "org.tangled.graph.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.artifact" => parse!(Artifact),
-            "sh.tangled.repo.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.issue" => parse!(Issue),
             "sh.tangled.repo.issue.state" => parse!(IssueState),
             "sh.tangled.repo.pull" => parse!(Pull),
@@ -123,8 +126,9 @@ impl Record {
             Self::LabelOp(_) => "sh.tangled.label.op",
             Self::SshKey(_) => "org.tangled.key.sshKey",
             Self::Repo(_) => "org.tangled.repo.manifest",
+            Self::Declaration(_) => "org.tangled.repo.declaration",
+            Self::Collaborator(_) => "org.tangled.graph.collaborator",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
-            Self::Collaborator(_) => "sh.tangled.repo.collaborator",
             Self::Issue(_) => "sh.tangled.repo.issue",
             Self::IssueState(_) => "sh.tangled.repo.issue.state",
             Self::Pull(_) => "sh.tangled.repo.pull",
@@ -172,6 +176,7 @@ impl Record {
             Self::LabelOp(r) => Some(&r.performed_at),
             Self::SshKey(r) => Some(&r.created_at),
             Self::Repo(r) => Some(&r.created_at),
+            Self::Declaration(r) => Some(&r.created_at),
             Self::Artifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
             Self::Issue(r) => Some(&r.created_at),
@@ -191,7 +196,7 @@ impl Record {
             Self::Follow(r) => follow_edges(source, r),
             Self::LabelOp(r) => label_op_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
-            Self::Collaborator(r) => collaborator_edges(source, r),
+            Self::Collaborator(_) => Ok(collaborator_edges(source)),
             Self::Issue(r) => issue_edges(source, r),
             Self::IssueState(r) => issue_state_edges(source, r),
             Self::Pull(r) => pull_edges(source, r),
@@ -201,7 +206,7 @@ impl Record {
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::TangledString(_) => Ok(owner_self_edges("sh.tangled.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
-            Self::Profile(_) => Ok(Vec::new()),
+            Self::Profile(_) | Self::Declaration(_) => Ok(Vec::new()),
         }
     }
 }
@@ -280,8 +285,8 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
     (
-        "sh.tangled.repo.collaborator",
-        "sh.tangled.repo.collaborator.by",
+        "org.tangled.graph.collaborator",
+        "org.tangled.graph.collaborator.by",
     ),
     ("sh.tangled.repo.issue", "sh.tangled.repo.issue.by"),
     (
@@ -423,20 +428,21 @@ fn artifact_edges(
     Ok(one_edge("sh.tangled.repo.artifact", subject, source))
 }
 
-fn collaborator_edges(
-    source: &AtUri<DefaultStr>,
-    record: &Collaborator<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
+// owned by the repo, keyed by the collaborator's did
+fn collaborator_edges(source: &AtUri<DefaultStr>) -> Vec<Edge> {
+    let (Some(repo), Some(rkey)) = (crate::ids::owner_did_from_aturi(source), source.rkey()) else {
+        return Vec::new();
+    };
+    let Ok(subject) = Did::<DefaultStr>::new_owned(rkey.as_ref()) else {
+        return Vec::new();
+    };
     let primary = Edge {
-        kind: nsid_static("sh.tangled.repo.collaborator"),
-        subject: SubjectRef::Did(record.repo.clone()),
+        kind: nsid_static("org.tangled.graph.collaborator"),
+        subject: SubjectRef::Did(repo),
         source: source.clone(),
         sort_micros: 0,
     };
-    Ok(subject_keyed_mirror(
-        primary,
-        SubjectRef::Did(record.subject.clone()),
-    ))
+    subject_keyed_mirror(primary, SubjectRef::Did(subject))
 }
 
 fn issue_edges(
@@ -560,6 +566,47 @@ mod tests {
             body["upstream"] = upstream;
         }
         body
+    }
+
+    #[test]
+    fn collaborator_keys_on_repo_and_mirrors_on_rkey() {
+        let source = "at://did:plc:abalone/org.tangled.graph.collaborator/did:plc:nel";
+        let edges = extract_full(
+            "org.tangled.graph.collaborator",
+            source,
+            json!({ "$type": "org.tangled.graph.collaborator", "createdAt": "2026-05-01T00:00:00Z" }),
+        );
+        let keys: Vec<(&str, &SubjectRef)> = edges
+            .iter()
+            .map(|e| (e.kind.as_ref(), &e.subject))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                (
+                    "org.tangled.graph.collaborator",
+                    &did_subj("did:plc:abalone")
+                ),
+                (
+                    "org.tangled.graph.collaborator.by",
+                    &did_subj("did:plc:nel")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn declaration_makes_no_edges() {
+        let edges = extract_full(
+            "org.tangled.repo.declaration",
+            "at://did:plc:nel/org.tangled.repo.declaration/abalone",
+            json!({
+                "$type": "org.tangled.repo.declaration",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "repo": "did:plc:abalone"
+            }),
+        );
+        assert!(edges.is_empty());
     }
 
     #[test]
@@ -902,50 +949,6 @@ mod tests {
             artifact_body(Some(&at("at://oyster.cafe/sh.tangled.repo/r1")), None),
         );
         assert!(edges.is_empty());
-    }
-
-    #[test]
-    fn collaborator_edges_index_repo_and_collaborator() {
-        let edges = extract(
-            "sh.tangled.repo.collaborator",
-            "at://did:plc:nel/sh.tangled.repo.collaborator/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.repo.collaborator",
-                "repo": "did:plc:abalone",
-                "subject": "did:plc:lyna",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }),
-        );
-        assert_eq!(edges.len(), 2);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.repo.collaborator"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
-        assert_eq!(edges[1].kind, nsid("sh.tangled.repo.collaborator.by"));
-        assert_eq!(edges[1].subject, did_subj("did:plc:lyna"));
-    }
-
-    #[test]
-    fn collaborator_by_keys_on_collaborator_not_author() {
-        let parsed = Record::from_json_value(
-            &nsid("sh.tangled.repo.collaborator"),
-            json!({
-                "$type": "sh.tangled.repo.collaborator",
-                "repo": "did:plc:abalone",
-                "subject": "did:plc:lyna",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }),
-        )
-        .expect("parse");
-        let edges = parsed
-            .extract_edges(&at(
-                "at://did:plc:nel/sh.tangled.repo.collaborator/abcabcabcabcz",
-            ))
-            .expect("extract");
-        assert_eq!(edges.len(), 2);
-        let mirror = edges
-            .iter()
-            .find(|e| e.kind == nsid("sh.tangled.repo.collaborator.by"))
-            .expect("collaborator.by mirror present");
-        assert_eq!(mirror.subject, did_subj("did:plc:lyna"));
     }
 
     #[test]

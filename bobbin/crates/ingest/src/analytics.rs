@@ -4,9 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use bobbin_edge_index::RepoTransition;
 use bobbin_record_lru::RecordStore;
 use bobbin_types::edges::Record;
-use bobbin_types::ids::{RepoIdent, owner_did_from_aturi};
+use bobbin_types::ids::owner_did_from_aturi;
 use bobbin_types::org_tangled::feed::star::StarSubject;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
@@ -108,7 +109,6 @@ impl Analytics {
         parsed: &Record,
         cid: Option<&Cid>,
         rev: &Tid,
-        supersedes: Option<&RepoIdent>,
         records: &dyn RecordStore,
     ) {
         let Some(distinct_id) = did_str(source) else {
@@ -119,7 +119,7 @@ impl Analytics {
             );
             return;
         };
-        if let Some(mapped) = upsert_event(source, parsed, supersedes, records) {
+        if let Some(mapped) = upsert_event(source, parsed, records) {
             let version = cid.map_or(source.as_ref(), |cid| cid.as_ref());
             self.capture(mapped.name, &distinct_id, mapped.properties, version, rev);
         } else {
@@ -127,6 +127,19 @@ impl Analytics {
                 target: "bobbin_ingest::posthog",
                 %source,
                 "upsert maps to no event, skipping",
+            );
+        }
+    }
+
+    /// `version` is the triggering record's cid, which keys the event uuid
+    pub(crate) fn observe_repo(&self, transition: &RepoTransition, version: &str, rev: &Tid) {
+        if let Some(mapped) = repo_event(transition) {
+            self.capture(
+                mapped.name,
+                &transition.owner,
+                mapped.properties,
+                version,
+                rev,
             );
         }
     }
@@ -179,38 +192,34 @@ fn props(entries: impl IntoIterator<Item = Option<(String, Value)>>) -> Map<Stri
     entries.into_iter().flatten().collect()
 }
 
-fn upsert_event(
-    source: &AtUri,
-    record: &Record,
-    supersedes: Option<&RepoIdent>,
-    records: &dyn RecordStore,
-) -> Option<Mapped> {
+// a repo exists once claimed, so new/renamed come from claim transitions rather than the manifest frame
+fn repo_event(transition: &RepoTransition) -> Option<Mapped> {
+    let repo_at = format!("at://{}/org.tangled.repo.manifest/self", transition.repo);
+    match &transition.previous {
+        None => Some(Mapped {
+            name: "new_repo",
+            properties: props([
+                prop("repo", transition.slug.as_str()),
+                prop("repo_at", repo_at),
+            ]),
+        }),
+        Some((_, old_slug)) if *old_slug != transition.slug => Some(Mapped {
+            name: "repo_renamed",
+            properties: props([
+                prop("repo_at", repo_at),
+                prop("owner", transition.owner.as_str()),
+                prop("new_name", transition.slug.as_str()),
+                prop("old_name", old_slug.as_str()),
+            ]),
+        }),
+        Some(_) => None,
+    }
+}
+
+fn upsert_event(source: &AtUri, record: &Record, records: &dyn RecordStore) -> Option<Mapped> {
     // observation runs before the commit, so presence in the cache distinguishes edits from creates
     let existed = |source: &AtUri| records.get(source).is_some();
     match record {
-        Record::Repo(repo) => {
-            if let Some(old) = supersedes {
-                Some(Mapped {
-                    name: "repo_renamed",
-                    properties: props([
-                        prop("repo_at", source.as_ref()),
-                        prop("owner", old.owner.as_ref()),
-                        prop("new_name", repo.declaration.slug.0.as_str()),
-                        prop("old_name", old.rkey.as_ref()),
-                    ]),
-                })
-            } else if existed(source) {
-                None
-            } else {
-                Some(Mapped {
-                    name: "new_repo",
-                    properties: props([
-                        prop("repo", repo.declaration.slug.0.as_str()),
-                        prop("repo_at", source.as_ref()),
-                    ]),
-                })
-            }
-        }
         Record::Star(star) => {
             let (kind, subject) = star_subject(&star.subject);
             Some(Mapped {
@@ -456,10 +465,8 @@ async fn flush(client: &reqwest::Client, url: &Url, api_key: &str, batch: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bobbin_types::ids::RepoIdent;
     use bobbin_types::record::RecordBody;
     use bytes::Bytes;
-    use jacquard_common::types::did::Did;
     use std::collections::HashMap;
     use std::sync::Mutex;
     use std::time::Duration;
@@ -505,7 +512,6 @@ mod tests {
     struct UpsertFixture {
         source: AtUri<DefaultStr>,
         parsed: Record,
-        supersedes: Option<RepoIdent>,
     }
 
     fn upsert(source: &str, nsid: &str, body: serde_json::Value) -> UpsertFixture {
@@ -514,13 +520,11 @@ mod tests {
         UpsertFixture {
             source: uri(source),
             parsed: Record::from_json_bytes(&collection, &bytes).unwrap(),
-            supersedes: None,
         }
     }
 
     fn mapped(f: &UpsertFixture, store: &MapStore) -> Option<(&'static str, Map<String, Value>)> {
-        upsert_event(&f.source, &f.parsed, f.supersedes.as_ref(), store)
-            .map(|m| (m.name, m.properties))
+        upsert_event(&f.source, &f.parsed, store).map(|m| (m.name, m.properties))
     }
 
     fn mapped_delete(
@@ -538,27 +542,61 @@ mod tests {
             .to_owned()
     }
 
+    fn transition(previous: Option<(&str, &str)>, owner: &str, slug: &str) -> RepoTransition {
+        RepoTransition {
+            repo: "did:plc:abalone".to_owned(),
+            owner: owner.to_owned(),
+            slug: slug.to_owned(),
+            previous: previous.map(|(o, s)| (o.to_owned(), s.to_owned())),
+        }
+    }
+
     #[test]
-    fn rename_fires_with_displaced_slug() {
-        let mut op = upsert(
+    fn repo_events_follow_claim_transitions() {
+        let Some(m) = repo_event(&transition(None, DAWN, "abalone")) else {
+            panic!()
+        };
+        assert_eq!(m.name, "new_repo");
+        assert_eq!(prop_str(&m.properties, "repo"), "abalone");
+        assert_eq!(
+            prop_str(&m.properties, "repo_at"),
+            "at://did:plc:abalone/org.tangled.repo.manifest/self"
+        );
+
+        let Some(m) = repo_event(&transition(
+            Some(("did:plc:old", "old-name")),
+            DAWN,
+            "new-name",
+        )) else {
+            panic!()
+        };
+        assert_eq!(m.name, "repo_renamed");
+        assert_eq!(prop_str(&m.properties, "old_name"), "old-name");
+        assert_eq!(prop_str(&m.properties, "new_name"), "new-name");
+        assert_eq!(prop_str(&m.properties, "owner"), DAWN);
+
+        // a transfer that keeps the slug is not a rename
+        assert!(
+            repo_event(&transition(
+                Some(("did:plc:old", "abalone")),
+                DAWN,
+                "abalone"
+            ))
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn manifest_frames_map_to_no_event() {
+        let op = upsert(
             "at://did:plc:abalone/org.tangled.repo.manifest/self",
             "org.tangled.repo.manifest",
             json!({
                 "$type": "org.tangled.repo.manifest", "createdAt": "2026-05-01T00:00:00Z",
-                "declaration": {"owner": DAWN, "slug": "new-name"},
+                "declaration": {"owner": DAWN, "slug": "abalone"},
             }),
         );
-        op.supersedes = Some(RepoIdent::new(
-            Did::new_static(DAWN).unwrap(),
-            "old-name".parse().unwrap(),
-        ));
-        let Some((name, props)) = mapped(&op, &MapStore::default()) else {
-            panic!()
-        };
-        assert_eq!(name, "repo_renamed");
-        assert_eq!(prop_str(&props, "old_name"), "old-name");
-        assert_eq!(prop_str(&props, "new_name"), "new-name");
-        assert_eq!(prop_str(&props, "owner"), DAWN);
+        assert!(mapped(&op, &MapStore::default()).is_none());
     }
 
     #[test]
@@ -638,7 +676,7 @@ mod tests {
                 "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:other"},
             }),
         );
-        analytics.observe_upsert(&star.source, &star.parsed, None, &rev(), None, &store);
+        analytics.observe_upsert(&star.source, &star.parsed, None, &rev(), &store);
         cancel.cancel();
         for _ in 0..100 {
             if !server.received_requests().await.unwrap().is_empty() {
@@ -687,14 +725,7 @@ mod tests {
             }),
         );
         let cid: Cid = FOLLOW_CID.parse().unwrap();
-        analytics.observe_upsert(
-            &follow.source,
-            &follow.parsed,
-            Some(&cid),
-            &rev(),
-            None,
-            &store,
-        );
+        analytics.observe_upsert(&follow.source, &follow.parsed, Some(&cid), &rev(), &store);
         cancel.cancel();
         for _ in 0..100 {
             if !server.received_requests().await.unwrap().is_empty() {
@@ -738,7 +769,7 @@ mod tests {
                 "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
             }),
         );
-        analytics.observe_upsert(&follow.source, &follow.parsed, None, &rev(), None, &store);
+        analytics.observe_upsert(&follow.source, &follow.parsed, None, &rev(), &store);
         cancel.cancel();
         for _ in 0..100 {
             if !server.received_requests().await.unwrap().is_empty() {

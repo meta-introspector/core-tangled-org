@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{
-    CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex, StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex, StreamHealth,
 };
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run as run_ingest};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
@@ -94,6 +94,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         store: edges.clone(),
         issue_states: issue_states.clone(),
         pull_statuses: pull_statuses.clone(),
+        claims: Arc::new(ClaimIndex::new()),
         coverage: coverage.clone(),
         search: Arc::new(NoopSearchSink),
         records: records.clone() as Arc<dyn RecordStore>,

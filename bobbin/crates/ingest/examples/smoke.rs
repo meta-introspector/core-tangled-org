@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex, StreamHealth};
+use bobbin_edge_index::{ClaimIndex, CoverageWatch, EdgeStore, StateIndex, StreamHealth};
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run};
 use bobbin_record_lru::{NoopRecordStore, RecordStore};
 use bobbin_resolver::IdentityResolver;
@@ -36,6 +36,7 @@ async fn main() {
         store: store.clone(),
         issue_states: Arc::new(StateIndex::new(hasher.clone())),
         pull_statuses: Arc::new(StateIndex::new(hasher.clone())),
+        claims: Arc::new(ClaimIndex::new()),
         coverage: coverage.clone(),
         search: Arc::new(NoopSearchSink),
         records: Arc::new(NoopRecordStore) as Arc<dyn RecordStore>,

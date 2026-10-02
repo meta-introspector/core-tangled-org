@@ -1675,16 +1675,35 @@ pub fn upsert_record_indexes(
     edges: &EdgeStore,
     issue_states: &StateIndex<IssueStateKind>,
     pull_statuses: &StateIndex<PullStatusKind>,
+    claims: &ClaimIndex,
     source: &AtUri<DefaultStr>,
     record_edges: Vec<Edge>,
     record: &Record,
-) -> ApplyOutcome {
+) -> (ApplyOutcome, Vec<RepoTransition>) {
     let previous_state_entity = match record {
         Record::IssueState(_) => issue_states.entity_for_source(source),
         Record::PullStatus(_) => pull_statuses.entity_for_source(source),
         _ => None,
     };
-    edges.upsert_source(source, record_edges);
+    // manifests only get their edges once claimed, and a declaration can flip a manifest it points at
+    let transitions = match record {
+        Record::Repo(m) => apply_claims(
+            edges,
+            claims.upsert_manifest(
+                source,
+                m.declaration.owner.as_ref(),
+                m.declaration.slug.0.as_str(),
+                record_edges,
+            ),
+        ),
+        Record::Declaration(d) => {
+            apply_claims(edges, claims.upsert_declaration(source, d.repo.as_ref()))
+        }
+        _ => {
+            edges.upsert_source(source, record_edges);
+            Vec::new()
+        }
+    };
     let outcome = apply_record_state(issue_states, pull_statuses, source, record);
 
     match record {
@@ -1708,18 +1727,29 @@ pub fn upsert_record_indexes(
         }
         _ => {}
     }
-    outcome
+    (outcome, transitions)
+}
+
+fn apply_claims(edges: &EdgeStore, delta: ClaimDelta) -> Vec<RepoTransition> {
+    for rewrite in delta.rewrites {
+        edges.upsert_source(&rewrite.source, rewrite.edges);
+    }
+    delta.transitions
 }
 
 pub fn delete_record_indexes(
     edges: &EdgeStore,
     issue_states: &StateIndex<IssueStateKind>,
     pull_statuses: &StateIndex<PullStatusKind>,
+    claims: &ClaimIndex,
     source: &AtUri<DefaultStr>,
     nsid: &Nsid<DefaultStr>,
 ) {
     edges.remove_source(source);
     match nsid.as_ref() {
+        "org.tangled.repo.manifest" | "org.tangled.repo.declaration" => {
+            apply_claims(edges, claims.delete(source));
+        }
         "sh.tangled.repo.issue" => {
             issue_states.remove_entity(source);
             edges.refresh_issue_counts(issue_states, source);
@@ -3077,6 +3107,7 @@ mod tests {
             &store,
             &issue_states,
             &pull_statuses,
+            &ClaimIndex::new(),
             &state_source,
             Vec::new(),
             &state_record,
@@ -3093,6 +3124,7 @@ mod tests {
             &store,
             &issue_states,
             &pull_statuses,
+            &ClaimIndex::new(),
             &state_source,
             &nsid("sh.tangled.repo.issue.state"),
         );

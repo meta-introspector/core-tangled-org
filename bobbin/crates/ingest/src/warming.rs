@@ -27,7 +27,6 @@ pub struct ParkedUpsert {
     pub cid: Option<Cid<DefaultStr>>,
     pub rev: Tid,
     pub edges: Vec<Edge>,
-    pub supersedes: Option<RepoIdent>,
 }
 
 struct EntryState {
@@ -345,7 +344,6 @@ mod tests {
             cid: None,
             rev: Tid::from_time(1_000_000, 0),
             edges: Vec::new(),
-            supersedes: None,
         }
     }
 

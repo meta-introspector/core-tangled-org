@@ -139,22 +139,39 @@ fn build_frame_log(replay: usize, live: usize) -> Vec<(bool, String)> {
         .map(|i| {
             let id = (i + 1) as u64;
             let is_live = i >= replay;
-            let owner = format!("did:plc:owner-{i}");
+            // even frames carry a manifest, odd ones the owner's declaration that claims it
+            let n = i / 2;
+            let (owner, repo, slug) = (
+                format!("did:plc:owner-{n}"),
+                format!("did:plc:repo-{n}"),
+                format!("repo-{n}"),
+            );
+            let (did, collection, rkey, record) = if i % 2 == 0 {
+                let record = serde_json::json!({
+                    "$type": "org.tangled.repo.manifest",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "declaration": { "owner": owner, "slug": slug }
+                });
+                (repo, "org.tangled.repo.manifest", "self".to_owned(), record)
+            } else {
+                let record = serde_json::json!({
+                    "$type": "org.tangled.repo.declaration",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "repo": repo
+                });
+                (owner, "org.tangled.repo.declaration", slug, record)
+            };
             let body = serde_json::json!({
                 "id": id,
                 "type": "record",
                 "record": {
                     "live": is_live,
-                    "did": format!("did:plc:repo-{i}"),
+                    "did": did,
                     "rev": format_tid(i),
-                    "collection": "org.tangled.repo.manifest",
-                    "rkey": "self",
+                    "collection": collection,
+                    "rkey": rkey,
                     "action": "create",
-                    "record": {
-                        "$type": "org.tangled.repo.manifest",
-                        "createdAt": "2026-05-01T00:00:00Z",
-                        "declaration": { "owner": owner, "slug": format!("repo-{i}") }
-                    }
+                    "record": record
                 }
             })
             .to_string();

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StreamHealth};
+use bobbin_edge_index::{ClaimIndex, CoverageWatch, EdgeStore, StreamHealth};
 use bobbin_ingest::{
     DEFAULT_IDLE_PROMOTE_MIN_EVENTS, DEFAULT_INGEST_PARALLELISM, DisconnectSink, IngestConfig,
     IngestRuntime, RepoIdResolver, WarmingBuffer, WarmingShadowBuffer, run as run_ingest,
@@ -112,6 +112,7 @@ impl Sim {
             store: store.clone(),
             issue_states: Arc::new(bobbin_edge_index::StateIndex::new(hasher.clone())),
             pull_statuses: Arc::new(bobbin_edge_index::StateIndex::new(hasher.clone())),
+            claims: Arc::new(ClaimIndex::new()),
             coverage: coverage.clone(),
             search: Arc::new(NoopSearchSink),
             records: records.clone() as Arc<dyn bobbin_record_lru::RecordStore>,

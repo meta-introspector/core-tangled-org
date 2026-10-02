@@ -29,6 +29,18 @@ use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+// fixtures stand in for repos their owner has declared
+fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
+    use jacquard_common::types::string::AtUri;
+    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
+    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
+    state
+        .claims
+        .upsert_manifest(&manifest, owner, slug, Vec::new());
+    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
+    state.claims.upsert_declaration(&declaration, repo);
+}
+
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
@@ -171,6 +183,9 @@ impl Harness {
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(&self.server)
             .await;
+        if collection.as_ref() == "org.tangled.repo.manifest" {
+            claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
+        }
     }
 
     fn promote_ready(&self, events: u64, cursor: u64) {
@@ -3146,81 +3161,45 @@ async fn list_issues_by_state_filter_narrows_results() {
 }
 
 #[tokio::test]
-async fn knot_owned_collaborator_is_synthesized_without_slingshot() {
-    let harness = Harness::new().await;
+async fn collaborator_lists_by_repo_and_by_subject() {
+    let h = Harness::new().await;
     let repo = did("did:plc:scallop");
     let subject = did("did:plc:olaren");
-    let created = chrono::DateTime::parse_from_rfc3339("2026-06-03T12:00:00Z").unwrap();
-    let micros = created.timestamp_micros() as u64;
-    let (source, edges) =
-        bobbin_types::knot_acl::collaborator_upsert(&repo, &subject, micros).unwrap();
-    harness.edges.upsert_source(&source, edges);
-    harness.promote_ready(1, 1);
+    let collection = nsid("org.tangled.graph.collaborator");
+    let source = at("at://did:plc:scallop/org.tangled.graph.collaborator/did:plc:olaren");
+    let value = json!({
+        "$type": "org.tangled.graph.collaborator",
+        "createdAt": "2026-06-03T12:00:00Z"
+    });
+    let edges = bobbin_types::edges::Record::from_json_value(&collection, value.clone())
+        .unwrap()
+        .extract_edges(&source)
+        .unwrap();
+    h.edges.upsert_source(&source, edges);
+    h.mount(&repo, &collection, &rkey(subject.as_ref()), value)
+        .await;
+    h.promote_ready(1, 1);
 
-    let (status, body) = json_response(
-        router(harness.state.clone())
-            .oneshot(list_request(
-                "sh.tangled.repo.listCollaborators",
-                repo.as_ref(),
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["subject"], json!("did:plc:olaren"));
-    assert_eq!(items[0]["addedBy"], json!("did:plc:scallop"));
-    assert_eq!(items[0]["createdAt"], items[0]["effectiveSince"]);
-    assert!(
-        items[0]["effectiveSince"]
-            .as_str()
-            .is_some_and(|at| at.starts_with("2026-06-03T12:00"))
-    );
-}
-
-#[tokio::test]
-async fn knot_owned_collaborator_lists_by_subject_did() {
-    let harness = Harness::new().await;
-    let repo = did("did:plc:scallop");
-    let subject = did("did:plc:olaren");
-    let created = chrono::DateTime::parse_from_rfc3339("2026-06-03T12:00:00Z").unwrap();
-    let micros = created.timestamp_micros() as u64;
-    let (source, edges) =
-        bobbin_types::knot_acl::collaborator_upsert(&repo, &subject, micros).unwrap();
-    harness.edges.upsert_source(&source, edges);
-    harness.promote_ready(1, 1);
-
-    let (status, body) = json_response(
-        router(harness.state.clone())
-            .oneshot(list_request(
-                "sh.tangled.repo.listCollaboratorsBy",
-                subject.as_ref(),
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["subject"], json!("did:plc:olaren"));
-    assert_eq!(items[0]["addedBy"], json!("did:plc:scallop"));
-    assert_eq!(items[0]["createdAt"], items[0]["effectiveSince"]);
-    assert!(
-        items[0]["effectiveSince"]
-            .as_str()
-            .is_some_and(|at| at.starts_with("2026-06-03T12:00"))
-    );
+    for (endpoint, key) in [
+        ("sh.tangled.repo.listCollaborators", &repo),
+        ("sh.tangled.repo.listCollaboratorsBy", &subject),
+    ] {
+        let (status, body) = json_response(
+            router(h.state.clone())
+                .oneshot(list_request(endpoint, key.as_ref(), &[]))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{endpoint}");
+        let items = body["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 1, "{endpoint}");
+        assert_eq!(items[0]["uri"], json!(source.as_ref()));
+        assert_eq!(items[0]["cid"], CID);
+        assert_eq!(items[0]["subject"], json!("did:plc:olaren"));
+        assert_eq!(items[0]["addedBy"], json!("did:plc:scallop"));
+        assert_eq!(items[0]["createdAt"], json!("2026-06-03T12:00:00Z"));
+    }
 }
 
 #[tokio::test]

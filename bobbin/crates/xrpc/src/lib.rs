@@ -25,10 +25,10 @@ use axum::{
 };
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
-    Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, InviteIndex,
-    InviteScope, IssueStateKind, Offer, PageCursor, PageLimit, PageOffset, PageStart, PageToken,
-    ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex, StateKind,
-    StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
+    ClaimIndex, Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore,
+    InviteIndex, InviteScope, IssueStateKind, Offer, PageCursor, PageLimit, PageOffset, PageStart,
+    PageToken, ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex,
+    StateKind, StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{KnotProxyError, MirrorProxy, ProxyResponse};
 use bobbin_record_lru::RecordStore;
@@ -41,10 +41,10 @@ use bobbin_search::{
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
-use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
+use bobbin_types::org_tangled::graph::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, SshKeyRecord};
@@ -62,7 +62,6 @@ use bobbin_types::sh_tangled::label::definition::{
 };
 use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
-use bobbin_types::sh_tangled::repo::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::sh_tangled::repo::issue::state::{
     State as IssueState, StateRecord as IssueStateRecord,
 };
@@ -225,6 +224,7 @@ pub struct AppState {
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
     pub invites: Arc<InviteIndex>,
+    pub claims: Arc<ClaimIndex>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
     cors: Cors,
@@ -273,6 +273,7 @@ impl AppState {
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
+            claims: Arc::new(ClaimIndex::new()),
             stream_health: None,
             cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
@@ -332,6 +333,11 @@ impl AppState {
 
     pub fn with_invites(mut self, invites: Arc<InviteIndex>) -> Self {
         self.invites = invites;
+        self
+    }
+
+    pub fn with_claims(mut self, claims: Arc<ClaimIndex>) -> Self {
+        self.claims = claims;
         self
     }
 
@@ -1325,7 +1331,7 @@ edge_kinds! {
     "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
-    "sh.tangled.repo.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
+    "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
     "sh.tangled.repo.issue" => IssueRecord, SubjectShape::BareDid, mirror IssueBy;
     "sh.tangled.repo.issue.state" => IssueStateRecord, SubjectShape::Collection("sh.tangled.repo.issue"), mirror IssueStateBy;
     "sh.tangled.repo.pull" => PullRecord, SubjectShape::BareDid, mirror PullBy;
@@ -1477,6 +1483,10 @@ async fn resolve(
     };
     let did: Did<DefaultStr> = did_ref.clone().into_static();
 
+    // unclaimed repos don't exist as far as xrpc is concerned
+    if expected.as_str() == ManifestRecord::NSID && !state.claims.is_claimed(&uri) {
+        return Err(XrpcError::NotFound);
+    }
     if let Some(hit) = state.records.get(&uri) {
         return Ok((hit, did));
     }
@@ -1609,18 +1619,11 @@ async fn get_repo_by_name(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
 ) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let ident = state
-        .resolver
-        .lookup_by_name(&q.owner, &q.name)
-        .await
+    let repo_did = state
+        .claims
+        .repo_by_name(q.owner.as_str(), &q.name)
+        .and_then(|r| Did::<DefaultStr>::new_owned(r).ok())
         .ok_or(XrpcError::NotFound)?;
-    let Some(bobbin_resolver::Resolution::Mapped(repo_did)) = state
-        .resolver
-        .cached_resolution(&ident.owner, &ident.rkey)
-        .await
-    else {
-        return Err(XrpcError::NotFound);
-    };
     get_manifest(&state, view::manifest_uri(&repo_did)).await
 }
 
@@ -1773,14 +1776,10 @@ async fn hydrate_record_view<V>(
     state: &AppState,
     nsid: &Nsid<DefaultStr>,
     uri: AtUri<DefaultStr>,
-    sort_micros: u64,
 ) -> Result<Option<RecordView<V>>, XrpcError>
 where
     V: serde::de::DeserializeOwned + NormalizeRepoRefs,
 {
-    if let Some(source) = decode_knot_owned_source(&uri) {
-        return synthesize_knot_owned_view::<V>(state, uri, source, sort_micros).await;
-    }
     let body = resolve_for_view(state, nsid, uri).await?;
     let value: V = deserialize_or_upgrade::<V>(state, nsid, &body.value).await?;
     let Some(value) = value.normalize(&state.resolver).await else {
@@ -1791,42 +1790,6 @@ where
         cid: Some(body.cid.clone()),
         value,
     }))
-}
-
-async fn synthesize_knot_owned_view<V>(
-    state: &AppState,
-    uri: AtUri<DefaultStr>,
-    source: KnotOwnedSource,
-    sort_micros: u64,
-) -> Result<Option<RecordView<V>>, XrpcError>
-where
-    V: serde::de::DeserializeOwned + NormalizeRepoRefs,
-{
-    let Some(body) = synth_knot_owned_value(source, sort_micros) else {
-        return Ok(None);
-    };
-    let Ok(value) = serde_json::from_value::<V>(body) else {
-        return Ok(None);
-    };
-    let Some(value) = value.normalize(&state.resolver).await else {
-        return Ok(None);
-    };
-    Ok(Some(RecordView {
-        uri,
-        cid: None,
-        value,
-    }))
-}
-
-fn synth_knot_owned_value(source: KnotOwnedSource, sort_micros: u64) -> Option<serde_json::Value> {
-    let created_at = datetime_of(UnixMicros::new(sort_micros))?;
-    match source {
-        KnotOwnedSource::Collaborator { repo, subject } => Some(serde_json::json!({
-            "repo": repo.as_ref(),
-            "subject": subject.as_ref(),
-            "createdAt": created_at,
-        })),
-    }
 }
 
 fn datetime_of(at: UnixMicros) -> Option<Datetime> {
@@ -1936,10 +1899,8 @@ where
         let owned = owned.clone();
         let nsid = nsid.clone();
         async move {
-            let EdgeItem {
-                uri, sort_micros, ..
-            } = item;
-            let result = hydrate_record_view::<V>(&owned, &nsid, uri.clone(), sort_micros).await;
+            let EdgeItem { uri, .. } = item;
+            let result = hydrate_record_view::<V>(&owned, &nsid, uri.clone()).await;
             if matches!(provenance, HitProvenance::Indexed)
                 && let Err(err) = &result
                 && is_index_evictable(err)
@@ -2185,11 +2146,18 @@ fn collaborator_list_item(
     view: RecordView<Collaborator<DefaultStr>>,
 ) -> Result<Option<CollaboratorListItem>, XrpcError> {
     let RecordView { uri, cid, value } = view;
+    // the repo owns the record and keys it on the collaborator's did
     let Some(added_by) = source_authority_did(&uri) else {
         return Ok(None);
     };
+    let Some(subject) = uri
+        .rkey()
+        .and_then(|rkey| Did::new_owned(rkey.as_ref()).ok())
+    else {
+        return Ok(None);
+    };
     Ok(Some(CollaboratorListItem {
-        subject: value.subject,
+        subject,
         added_by,
         created_at: value.created_at.clone(),
         effective_since: value.created_at,
@@ -2660,7 +2628,7 @@ async fn vouch_network(
             let nsid = nsid.clone();
             async move {
                 let subject = uri.rkey().map(|rkey| rkey.as_ref().to_owned())?;
-                let view = hydrate_record_view::<Vouch<DefaultStr>>(state, &nsid, uri, 0)
+                let view = hydrate_record_view::<Vouch<DefaultStr>>(state, &nsid, uri)
                     .await
                     .ok()??;
                 (AsRef::<str>::as_ref(&view.value.kind) == VOUCH_KIND_VOUCH).then_some(subject)

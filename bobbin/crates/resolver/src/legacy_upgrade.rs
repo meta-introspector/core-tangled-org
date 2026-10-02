@@ -2,12 +2,11 @@ use alloc::collections::BTreeMap;
 use bobbin_types::com_atproto::repo::strong_ref::StrongRef;
 use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
-    LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment, LegacyPull,
-    LegacyPullComment, LegacyRecord, LegacySource, LegacyTarget,
+    LEGACY_COMMENT_SENTINEL_CID, LegacyIssue, LegacyIssueComment, LegacyPull, LegacyPullComment,
+    LegacyRecord, LegacySource, LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
-use bobbin_types::sh_tangled::repo::collaborator::Collaborator;
 use bobbin_types::sh_tangled::repo::issue::Issue;
 use bobbin_types::sh_tangled::repo::pull::{Pull, Round, Source, Target};
 use jacquard_common::deps::smol_str::SmolStr;
@@ -197,9 +196,8 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::FeedComment(r) => serde_json::to_vec(r),
         Record::Issue(r) => serde_json::to_vec(r),
         Record::Pull(r) => serde_json::to_vec(r),
-        Record::Collaborator(r) => serde_json::to_vec(r),
         _ => {
-            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator")
+            unreachable!("upgrade only produces FeedComment/Issue/Pull")
         }
     }
 }
@@ -210,9 +208,6 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
         LegacyRecord::IssueComment(l) => Some(Record::FeedComment(upgrade_issue_comment(l))),
         LegacyRecord::Pull(l) => upgrade_pull(*l, resolver).await.map(Record::Pull),
         LegacyRecord::PullComment(l) => Some(Record::FeedComment(upgrade_pull_comment(l))),
-        LegacyRecord::Collaborator(l) => upgrade_collaborator(l, resolver)
-            .await
-            .map(Record::Collaborator),
     }
 }
 
@@ -366,19 +361,6 @@ async fn upgrade_pull(
         source,
         target,
         title: l.title,
-        extra_data: l.extra_data,
-    })
-}
-
-async fn upgrade_collaborator(
-    l: LegacyCollaborator<DefaultStr>,
-    resolver: &RepoIdResolver,
-) -> Option<Collaborator<DefaultStr>> {
-    let repo = upgrade_repo_did(resolver, l.repo, l.repo_did).await?;
-    Some(Collaborator {
-        created_at: l.created_at,
-        repo,
-        subject: l.subject,
         extra_data: l.extra_data,
     })
 }
@@ -774,28 +756,5 @@ mod tests {
             }
             other => panic!("expected canon pull, got {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn upgrade_collaborator_requires_repo_did() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let with_did = br#"{"$type":"sh.tangled.repo.collaborator","createdAt":"2026-05-01T00:00:00Z","subject":"did:plc:lyna","repoDid":"did:plc:scallop"}"#;
-        let canon = upgrade(
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.repo.collaborator"), with_did)
-                .expect("decode"),
-            &resolver,
-        )
-        .await
-        .expect("upgrade");
-        match canon {
-            Record::Collaborator(c) => assert_eq!(c.repo, did("did:plc:scallop")),
-            other => panic!("expected canon collaborator, got {other:?}"),
-        }
-
-        let no_resolution = br#"{"$type":"sh.tangled.repo.collaborator","createdAt":"2026-05-01T00:00:00Z","subject":"did:plc:lyna","repo":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.repo.collaborator"), no_resolution)
-                .expect("decode");
-        assert!(upgrade(legacy, &resolver).await.is_none());
     }
 }

@@ -11,7 +11,6 @@ use bobbin_xrpc::{AppState, router};
 use futures::stream::{self, StreamExt};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -21,6 +20,18 @@ use url::Url;
 use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+
+// fixtures stand in for repos their owner has declared
+fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
+    use jacquard_common::types::string::AtUri;
+    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
+    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
+    state
+        .claims
+        .upsert_manifest(&manifest, owner, slug, Vec::new());
+    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
+    state.claims.upsert_declaration(&declaration, repo);
+}
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
@@ -37,7 +48,7 @@ fn nsid(s: &'static str) -> Nsid<DefaultStr> {
 }
 
 async fn fresh_app(server_uri: &Url) -> AppState {
-    AppState::new(
+    let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(server_uri.clone()).unwrap(),
         Arc::new(EdgeStore::new(RuntimeHasher::default())),
@@ -48,7 +59,11 @@ async fn fresh_app(server_uri: &Url) -> AppState {
             as Arc<dyn SearchReader>,
         Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
         Arc::new(bobbin_xrpc::default_directory()),
-    )
+    );
+    for repo in ["clam", "uni", "limpet", "teq"] {
+        claim(&state, &format!("did:plc:{repo}"), "did:plc:scallop", repo);
+    }
+    state
 }
 
 async fn mount_record(
@@ -629,26 +644,19 @@ async fn get_repo_by_name_returns_observed_record() {
     .await;
 
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
-    state
-        .resolver
-        .observe(
-            owner_did.clone(),
-            rk.clone(),
-            Some(repo_did.clone()),
-            None,
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
-        )
-        .await;
-
-    let app = router(state);
-    let resp = app
-        .oneshot(xrpc_request2(
+    let by_name = || {
+        xrpc_request2(
             "sh.tangled.repo.getRepoByName",
             ("owner", owner_did.as_ref()),
             ("name", rk.as_ref()),
-        ))
-        .await
-        .unwrap();
+        )
+    };
+    let app = router(state.clone());
+    let resp = app.clone().oneshot(by_name()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    claim(&state, repo_did.as_ref(), owner_did.as_ref(), rk.as_ref());
+    let resp = app.oneshot(by_name()).await.unwrap();
     let (status, body) = json_response(resp).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -656,6 +664,39 @@ async fn get_repo_by_name_returns_observed_record() {
         format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref())
     );
     assert_eq!(body["value"]["declaration"]["slug"], "core");
+}
+
+#[tokio::test]
+async fn get_repo_404_until_declared() {
+    let server = MockServer::start().await;
+    let whelk = did("did:plc:whelk");
+    mount_record(
+        &server,
+        &whelk,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "whelk" }
+        }),
+    )
+    .await;
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    let app = router(state.clone());
+    let get = || {
+        xrpc_request(
+            "sh.tangled.repo.getRepoByRepoDid",
+            "repoDid",
+            whelk.as_ref(),
+        )
+    };
+    let resp = app.clone().oneshot(get()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    claim(&state, whelk.as_ref(), "did:plc:scallop", "whelk");
+    let resp = app.oneshot(get()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]

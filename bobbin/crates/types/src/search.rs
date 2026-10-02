@@ -72,6 +72,7 @@ impl SearchableRecord {
             | Record::SshKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)
+            | Record::Declaration(_)
             | Record::IssueState(_)
             | Record::PullStatus(_) => None,
         }
