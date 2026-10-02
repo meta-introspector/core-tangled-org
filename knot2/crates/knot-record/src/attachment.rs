@@ -1,5 +1,14 @@
 use knot_types::BlobCid;
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
+
+pub const IMAGE_EMBED: &str = "org.tangled.markup.embed.image";
+
+pub const VIDEO_EMBED: &str = "org.tangled.markup.embed.video";
+
+pub const MAX_IMAGE_BYTES: u64 = 1_000_000;
+
+pub const MAX_VIDEO_BYTES: u64 = 5_000_000;
 
 pub const MAX_UPLOAD_BYTES: u64 = 200_000_000;
 
@@ -31,9 +40,7 @@ impl AttachmentMime {
     pub fn new(mime: &str) -> Result<Self, MimeRefused> {
         match mime {
             "" => Err(MimeRefused::Empty),
-            mime if mime.starts_with("text/html") || mime.starts_with("application/xhtml") => {
-                Err(MimeRefused::Html(mime.to_owned()))
-            }
+            mime if html(mime) => Err(MimeRefused::Html(mime.to_owned())),
             other => Ok(Self(other.to_owned())),
         }
     }
@@ -44,11 +51,7 @@ impl AttachmentMime {
                 Some(mime) => mime,
                 None => match hint {
                     "" | "*/*" => OCTET_STREAM,
-                    hint if hint.starts_with("text/html")
-                        || hint.starts_with("application/xhtml") =>
-                    {
-                        OCTET_STREAM
-                    }
+                    hint if html(hint) => OCTET_STREAM,
                     other => other,
                 },
             }
@@ -65,6 +68,10 @@ impl std::fmt::Display for AttachmentMime {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
     }
+}
+
+fn html(mime: &str) -> bool {
+    mime.starts_with("text/html") || mime.starts_with("application/xhtml")
 }
 
 pub fn sniffed(bytes: &[u8]) -> Option<&'static str> {
@@ -153,30 +160,120 @@ impl Attachment {
     }
 }
 
-#[derive(Serialize)]
-struct AttachmentEncoding {
-    #[serde(rename = "$type")]
-    kind: &'static str,
-    r#ref: BlobCid,
-    #[serde(rename = "mimeType")]
-    mime: String,
-    size: AttachmentSize,
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum EmbedRefused {
+    #[error("A markup embed's `mimeType` is image/* or video/mp4, and this one is {0}.")]
+    Mime(String),
+    #[error(
+        "A {kind} markup embed takes {takes} attachments, and this one's `mimeType` is {mime}."
+    )]
+    Wrapped {
+        kind: &'static str,
+        takes: &'static str,
+        mime: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmbedKind {
+    Image,
+    Video,
+}
+
+#[derive(Clone, Copy)]
+struct EmbedSpec {
+    kind: EmbedKind,
+    r#type: &'static str,
+    field: &'static str,
+    takes: &'static str,
+    max_bytes: u64,
+}
+
+const EMBED_SPECS: [EmbedSpec; 2] = [
+    EmbedSpec {
+        kind: EmbedKind::Image,
+        r#type: IMAGE_EMBED,
+        field: "image",
+        takes: "image/*",
+        max_bytes: MAX_IMAGE_BYTES,
+    },
+    EmbedSpec {
+        kind: EmbedKind::Video,
+        r#type: VIDEO_EMBED,
+        field: "video",
+        takes: "video/mp4",
+        max_bytes: MAX_VIDEO_BYTES,
+    },
+];
+
+impl EmbedKind {
+    const fn spec(self) -> EmbedSpec {
+        EMBED_SPECS[self as usize]
+    }
+
+    pub const fn r#type(self) -> &'static str {
+        self.spec().r#type
+    }
+
+    const fn field(self) -> &'static str {
+        self.spec().field
+    }
+
+    pub const fn max_bytes(self) -> u64 {
+        self.spec().max_bytes
+    }
+
+    pub fn takes(self) -> &'static str {
+        self.spec().takes
+    }
+
+    pub fn accepts(self, mime: &str) -> bool {
+        let takes = self.spec().takes;
+        match takes.strip_suffix('*') {
+            Some(prefix) => mime.starts_with(prefix),
+            None => mime == takes,
+        }
+    }
+
+    fn of(mime: &str) -> Result<Self, EmbedRefused> {
+        EMBED_SPECS
+            .iter()
+            .find(|spec| spec.kind.accepts(mime))
+            .map(|spec| spec.kind)
+            .ok_or_else(|| EmbedRefused::Mime(mime.to_owned()))
+    }
 }
 
 #[derive(Deserialize)]
-struct AttachmentInput {
-    #[serde(rename = "$type", default)]
-    kind: Option<String>,
+struct EmbedInput {
+    #[serde(rename = "$type")]
+    kind: String,
+    image: Option<BlobInput>,
+    video: Option<BlobInput>,
+}
+
+#[derive(Deserialize)]
+struct BlobInput {
     r#ref: BlobCid,
     #[serde(rename = "mimeType")]
     mime: String,
     size: u64,
 }
 
+#[derive(Serialize)]
+struct AttachmentEncoding {
+    #[serde(rename = "$type", skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+    r#ref: BlobCid,
+    #[serde(rename = "mimeType")]
+    mime: String,
+    size: AttachmentSize,
+}
+
 impl Serialize for Attachment {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         AttachmentEncoding {
-            kind: "blob",
+            kind: Some("blob"),
             r#ref: self.cid,
             mime: self.mime.as_str().to_owned(),
             size: self.size,
@@ -185,21 +282,68 @@ impl Serialize for Attachment {
     }
 }
 
+pub struct EmbedRef<'a>(pub &'a Attachment);
+
+impl Serialize for EmbedRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let kind = EmbedKind::of(self.0.mime.as_str())
+            .map_err(|refused| serde::ser::Error::custom(refused.to_string()))?;
+        let mut map = serializer.serialize_map(Some(2))?;
+        map.serialize_entry("$type", kind.r#type())?;
+        map.serialize_entry(
+            kind.field(),
+            &AttachmentEncoding {
+                kind: None,
+                r#ref: self.0.cid,
+                mime: self.0.mime.as_str().to_owned(),
+                size: self.0.size,
+            },
+        )?;
+        map.end()
+    }
+}
+
+pub fn embeds<S: Serializer>(
+    list: &Option<Vec<Attachment>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(list.iter().flatten().map(EmbedRef))
+}
+
 impl<'de> Deserialize<'de> for Attachment {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let sent = AttachmentInput::deserialize(deserializer)?;
-        match sent.kind.as_deref() {
-            Some("blob") | None => (),
-            Some(other) => {
-                return Err(serde::de::Error::custom(format!(
-                    "An attachment's `$type` is `blob`, and this one is `{other}`."
-                )));
-            }
-        }
-        let mime = AttachmentMime::new(&sent.mime)
+        let sent = EmbedInput::deserialize(deserializer)?;
+        let (kind, blob) = match (sent.kind.as_str(), sent.image, sent.video) {
+            (IMAGE_EMBED, Some(blob), None) => Ok((EmbedKind::Image, blob)),
+            (VIDEO_EMBED, None, Some(blob)) => Ok((EmbedKind::Video, blob)),
+            (other, _, _) => Err(serde::de::Error::custom(format!(
+                "A markup embed's `$type` is {IMAGE_EMBED} or {VIDEO_EMBED}, and this one is \
+                 `{other}`."
+            ))),
+        }?;
+        let mime = AttachmentMime::new(&blob.mime)
             .map_err(|refused| serde::de::Error::custom(refused.to_string()))?;
-        let size = AttachmentSize::new(sent.size).map_err(serde::de::Error::custom)?;
-        Ok(Self::new(sent.r#ref, mime, size))
+        if !kind.accepts(mime.as_str()) {
+            return Err(serde::de::Error::custom(
+                EmbedRefused::Wrapped {
+                    kind: kind.r#type(),
+                    takes: kind.takes(),
+                    mime: mime.as_str().to_owned(),
+                }
+                .to_string(),
+            ));
+        }
+        if blob.size > kind.max_bytes() {
+            return Err(serde::de::Error::custom(
+                AttachmentTooBig {
+                    sent: blob.size,
+                    max_bytes: kind.max_bytes(),
+                }
+                .to_string(),
+            ));
+        }
+        let size = AttachmentSize::new(blob.size).map_err(serde::de::Error::custom)?;
+        Ok(Self::new(blob.r#ref, mime, size))
     }
 }
 
@@ -220,42 +364,100 @@ mod tests {
     }
 
     #[test]
-    fn blob_ref_round_trips_through_json_stock_style() {
-        let json = serde_json::to_value(sample()).unwrap();
-        assert_eq!(json["$type"], "blob");
-        assert_eq!(json["mimeType"], "image/png");
-        assert_eq!(json["size"], 1_000_000);
-        assert_eq!(json["ref"]["$link"], SAMPLE_CID);
+    fn embeds_round_trip_through_json_stock_style() {
+        let json = serde_json::to_value(EmbedRef(&sample())).unwrap();
+        assert_eq!(json["$type"], IMAGE_EMBED);
+        assert_eq!(json["image"]["mimeType"], "image/png");
+        assert_eq!(json["image"]["size"], 1_000_000);
+        assert_eq!(json["image"]["ref"]["$link"], SAMPLE_CID);
         let back: Attachment = serde_json::from_value(json).unwrap();
         assert_eq!(back, sample());
+        assert_eq!(
+            serde_json::to_value(&back).unwrap()["$type"],
+            "blob",
+            "An attachment on its own stays the flat upload receipt."
+        );
 
-        let custom: Attachment = serde_json::from_value(serde_json::json!({
-            "$type": "blob",
-            "ref": { "$link": SAMPLE_CID },
-            "mimeType": "application/x-whelk-report",
-            "size": 9,
+        let video = serde_json::from_value::<Attachment>(serde_json::json!({
+            "$type": VIDEO_EMBED,
+            "video": {
+                "ref": { "$link": SAMPLE_CID },
+                "mimeType": "video/mp4",
+                "size": MAX_VIDEO_BYTES
+            }
         }))
         .unwrap();
-        assert_eq!(custom.mime().as_str(), "application/x-whelk-report");
-
-        let refused = serde_json::from_value::<Attachment>(serde_json::json!({
-            "$type": "blob",
-            "ref": { "$link": SAMPLE_CID },
-            "mimeType": "text/html",
-            "size": 9,
-        }))
-        .unwrap_err();
-        assert!(
-            refused
-                .to_string()
-                .contains("An attachment's `mimeType` is never html"),
-            "{refused}"
+        assert_eq!(video.mime().as_str(), "video/mp4");
+        assert_eq!(
+            serde_json::to_value(EmbedRef(&video)).unwrap()["$type"],
+            VIDEO_EMBED
         );
+
+        let bad_embeds: [(serde_json::Value, &str); 5] = [
+            (
+                serde_json::json!({
+                    "$type": IMAGE_EMBED,
+                    "image": {
+                        "ref": { "$link": SAMPLE_CID },
+                        "mimeType": "application/pdf",
+                        "size": 9
+                    }
+                }),
+                "takes image/* attachments",
+            ),
+            (
+                serde_json::json!({
+                    "$type": IMAGE_EMBED,
+                    "image": {
+                        "ref": { "$link": SAMPLE_CID },
+                        "mimeType": "image/png",
+                        "size": MAX_IMAGE_BYTES + 1
+                    }
+                }),
+                "over the 1000000-byte limit",
+            ),
+            (
+                serde_json::json!({
+                    "$type": VIDEO_EMBED,
+                    "video": {
+                        "ref": { "$link": SAMPLE_CID },
+                        "mimeType": "video/mp4",
+                        "size": MAX_VIDEO_BYTES + 1
+                    }
+                }),
+                "over the 5000000-byte limit",
+            ),
+            (
+                serde_json::json!({
+                    "$type": "blob",
+                    "ref": { "$link": SAMPLE_CID },
+                    "mimeType": "image/png",
+                    "size": 9
+                }),
+                "A markup embed's `$type` is",
+            ),
+            (
+                serde_json::json!({
+                    "$type": IMAGE_EMBED,
+                    "image": {
+                        "ref": { "$link": SAMPLE_CID },
+                        "mimeType": "text/html",
+                        "size": 9
+                    }
+                }),
+                "An attachment's `mimeType` is never html",
+            ),
+        ];
+        bad_embeds.into_iter().for_each(|(sent, message)| {
+            let refused = serde_json::from_value::<Attachment>(sent)
+                .expect_err("Each of these embeds is refused");
+            assert!(refused.to_string().contains(message), "{refused}");
+        });
     }
 
     #[test]
-    fn blob_ref_round_trips_through_dag_cbor() {
-        let bytes = crate::dag_cbor(&sample());
+    fn embed_round_trips_through_dag_cbor() {
+        let bytes = crate::dag_cbor(&EmbedRef(&sample()));
         let back: Attachment = serde_ipld_dagcbor::from_slice(&bytes).unwrap();
         assert_eq!(back, sample());
     }
@@ -344,6 +546,16 @@ mod tests {
         assert!(
             AttachmentSize::new(MAX_UPLOAD_BYTES + 1).is_err(),
             "One byte past the budget fails as `AttachmentTooBig`, whatever the bytes."
+        );
+    }
+
+    #[test]
+    fn an_embed_kind_accepts_by_prefix_and_rejects_what_it_never_takes() {
+        assert_eq!(EmbedKind::of("image/svg+xml"), Ok(EmbedKind::Image));
+        assert_eq!(
+            EmbedKind::of("application/pdf"),
+            Err(EmbedRefused::Mime("application/pdf".to_owned())),
+            "The lexicon has no embed a pdf can ride."
         );
     }
 }
