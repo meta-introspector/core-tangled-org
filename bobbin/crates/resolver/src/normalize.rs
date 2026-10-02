@@ -70,22 +70,6 @@ impl NormalizeRepoRefs for Artifact<DefaultStr> {
     }
 }
 
-impl NormalizeRepoRefs for bobbin_types::sh_tangled::pipeline::Pipeline<DefaultStr> {
-    async fn normalize(mut self, resolver: &RepoIdResolver) -> Option<Self> {
-        let trig = &mut self.trigger_metadata.repo;
-        if trig.repo_did.is_some() {
-            trig.repo = None;
-            return Some(self);
-        }
-        let raw = trig.repo.as_deref()?;
-        let parsed = AtUri::<DefaultStr>::new_owned(raw).ok()?;
-        let did = resolve_repo_uri(resolver, &parsed).await?;
-        trig.repo_did = Some(did);
-        trig.repo = None;
-        Some(self)
-    }
-}
-
 impl NormalizeRepoRefs for SearchableRecord {
     async fn normalize(self, _resolver: &RepoIdResolver) -> Option<Self> {
         Some(self)
@@ -113,7 +97,6 @@ use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::knot::Knot;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;
-use bobbin_types::sh_tangled::pipeline::status::Status as PipelineStatus;
 use bobbin_types::sh_tangled::public_key::PublicKey;
 use bobbin_types::sh_tangled::repo::Repo;
 use bobbin_types::sh_tangled::repo::collaborator::Collaborator;
@@ -135,7 +118,6 @@ identity_normalize!(
     Knot<DefaultStr>,
     LabelDefinition<DefaultStr>,
     LabelOp<DefaultStr>,
-    PipelineStatus<DefaultStr>,
     PublicKey<DefaultStr>,
     Repo<DefaultStr>,
     Collaborator<DefaultStr>,

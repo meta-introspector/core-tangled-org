@@ -70,8 +70,6 @@ impl SearchableRecord {
             | Record::Vouch(_)
             | Record::Knot(_)
             | Record::LabelOp(_)
-            | Record::Pipeline(_)
-            | Record::PipelineStatus(_)
             | Record::PublicKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)

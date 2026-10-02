@@ -18,8 +18,6 @@ use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::knot::Knot;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
-use crate::sh_tangled::pipeline::Pipeline;
-use crate::sh_tangled::pipeline::status::Status as PipelineStatusRecord;
 use crate::sh_tangled::public_key::PublicKey;
 use crate::sh_tangled::repo::Repo as RepoRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
@@ -64,8 +62,6 @@ pub enum Record {
     Knot(Knot<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
     LabelOp(LabelOpRecord<DefaultStr>),
-    Pipeline(Pipeline<DefaultStr>),
-    PipelineStatus(PipelineStatusRecord<DefaultStr>),
     PublicKey(PublicKey<DefaultStr>),
     Repo(RepoRecord<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
@@ -108,8 +104,6 @@ impl Record {
             "sh.tangled.knot" => parse!(Knot),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
-            "sh.tangled.pipeline" => parse!(Pipeline),
-            "sh.tangled.pipeline.status" => parse!(PipelineStatus),
             "sh.tangled.publicKey" => parse!(PublicKey),
             "sh.tangled.repo" => parse!(Repo),
             "sh.tangled.repo.artifact" => parse!(Artifact),
@@ -137,8 +131,6 @@ impl Record {
             Self::Knot(_) => "sh.tangled.knot",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
-            Self::Pipeline(_) => "sh.tangled.pipeline",
-            Self::PipelineStatus(_) => "sh.tangled.pipeline.status",
             Self::PublicKey(_) => "sh.tangled.publicKey",
             Self::Repo(_) => "sh.tangled.repo",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
@@ -191,8 +183,6 @@ impl Record {
             Self::Knot(r) => Some(&r.created_at),
             Self::LabelDefinition(r) => Some(&r.created_at),
             Self::LabelOp(r) => Some(&r.performed_at),
-            Self::Pipeline(_) => None,
-            Self::PipelineStatus(r) => Some(&r.created_at),
             Self::PublicKey(r) => Some(&r.created_at),
             Self::Repo(r) => Some(&r.created_at),
             Self::Artifact(r) => Some(&r.created_at),
@@ -215,7 +205,6 @@ impl Record {
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
             Self::LabelOp(r) => label_op_edges(source, r),
-            Self::PipelineStatus(r) => pipeline_status_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
             Self::Collaborator(r) => collaborator_edges(source, r),
             Self::Issue(r) => issue_edges(source, r),
@@ -223,7 +212,6 @@ impl Record {
             Self::Pull(r) => pull_edges(source, r),
             Self::PullStatus(r) => pull_status_edges(source, r),
             Self::SpindleMember(r) => spindle_member_edges(source, r),
-            Self::Pipeline(r) => pipeline_edges(source, r),
             Self::Knot(_) => Ok(owner_self_edges("sh.tangled.knot", source)),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::PublicKey(_) => Ok(owner_self_edges("sh.tangled.publicKey", source)),
@@ -312,11 +300,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
-    ("sh.tangled.pipeline", "sh.tangled.pipeline.by"),
-    (
-        "sh.tangled.pipeline.status",
-        "sh.tangled.pipeline.status.by",
-    ),
     ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
     (
         "sh.tangled.repo.collaborator",
@@ -453,16 +436,6 @@ fn label_op_edges(
     Ok(one_edge("sh.tangled.label.op", subject, source))
 }
 
-fn pipeline_status_edges(
-    source: &AtUri<DefaultStr>,
-    record: &PipelineStatusRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.pipeline) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge("sh.tangled.pipeline.status", subject, source))
-}
-
 fn artifact_edges(
     source: &AtUri<DefaultStr>,
     record: &Artifact<DefaultStr>,
@@ -565,23 +538,6 @@ fn spindle_member_edges(
     Ok(one_edge(
         "sh.tangled.spindle.member",
         SubjectRef::Did(record.subject.clone()),
-        source,
-    ))
-}
-
-fn pipeline_edges(
-    source: &AtUri<DefaultStr>,
-    record: &Pipeline<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let trigger_repo = &record.trigger_metadata.repo;
-    let repo_did = trigger_repo
-        .repo_did
-        .as_ref()
-        .unwrap_or(&trigger_repo.did)
-        .clone();
-    Ok(one_edge(
-        "sh.tangled.pipeline",
-        SubjectRef::Did(repo_did),
         source,
     ))
 }
@@ -1083,72 +1039,6 @@ mod tests {
         );
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].subject, uri_subj(pull_uri));
-    }
-
-    #[test]
-    fn pipeline_keys_on_repo_did_when_present() {
-        let edges = extract(
-            "sh.tangled.pipeline",
-            "at://did:plc:lyna/sh.tangled.pipeline/pl1",
-            json!({
-                "$type": "sh.tangled.pipeline",
-                "workflows": [],
-                "triggerMetadata": {
-                    "kind": "manual",
-                    "repo": {
-                        "did": "did:plc:nel",
-                        "repoDid": "did:plc:abalone",
-                        "knot": "oyster.cafe",
-                        "defaultBranch": "main"
-                    }
-                }
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.pipeline"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
-    }
-
-    #[test]
-    fn pipeline_falls_back_to_owner_did_when_repo_did_absent() {
-        let edges = extract(
-            "sh.tangled.pipeline",
-            "at://did:plc:lyna/sh.tangled.pipeline/pl1",
-            json!({
-                "$type": "sh.tangled.pipeline",
-                "workflows": [],
-                "triggerMetadata": {
-                    "kind": "manual",
-                    "repo": {
-                        "did": "did:plc:nel",
-                        "knot": "oyster.cafe",
-                        "defaultBranch": "main"
-                    }
-                }
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.pipeline"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:nel"));
-    }
-
-    #[test]
-    fn pipeline_status_keys_on_pipeline_at_uri() {
-        let pipeline_uri = "at://did:plc:lyna/sh.tangled.pipeline/pl1";
-        let edges = extract(
-            "sh.tangled.pipeline.status",
-            "at://did:plc:bailey/sh.tangled.pipeline.status/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.pipeline.status",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "pipeline": pipeline_uri,
-                "workflow": pipeline_uri,
-                "status": "success"
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.pipeline.status"));
-        assert_eq!(edges[0].subject, uri_subj(pipeline_uri));
     }
 
     #[test]

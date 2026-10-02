@@ -58,10 +58,6 @@ use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
 use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
-use bobbin_types::sh_tangled::pipeline::status::{
-    Status as PipelineStatus, StatusRecord as PipelineStatusRecord,
-};
-use bobbin_types::sh_tangled::pipeline::{Pipeline, PipelineRecord};
 use bobbin_types::sh_tangled::public_key::{PublicKey, PublicKeyGetRecordOutput, PublicKeyRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::sh_tangled::repo::collaborator::{Collaborator, CollaboratorRecord};
@@ -536,22 +532,6 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.label.listOpsBy", get(list_label_ops_by))
         .route("/xrpc/sh.tangled.label.countOpsBy", get(count_label_ops_by))
         .route(
-            "/xrpc/sh.tangled.pipeline.listPipelinesBy",
-            get(list_pipelines_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.countPipelinesBy",
-            get(count_pipelines_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.listStatusesBy",
-            get(list_pipeline_statuses_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.countStatusesBy",
-            get(count_pipeline_statuses_by),
-        )
-        .route(
             "/xrpc/sh.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
         )
@@ -618,22 +598,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.label.listOps", get(list_label_ops))
         .route("/xrpc/sh.tangled.label.countOps", get(count_label_ops))
-        .route(
-            "/xrpc/sh.tangled.pipeline.listPipelines",
-            get(list_pipelines),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.countPipelines",
-            get(count_pipelines),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.listStatuses",
-            get(list_pipeline_statuses),
-        )
-        .route(
-            "/xrpc/sh.tangled.pipeline.countStatuses",
-            get(count_pipeline_statuses),
-        )
         .route("/xrpc/sh.tangled.repo.listArtifacts", get(list_artifacts))
         .route("/xrpc/sh.tangled.repo.countArtifacts", get(count_artifacts))
         .route(
@@ -1385,8 +1349,6 @@ edge_kinds! {
     "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
-    "sh.tangled.pipeline" => PipelineRecord, SubjectShape::BareDid, mirror PipelineBy;
-    "sh.tangled.pipeline.status" => PipelineStatusRecord, SubjectShape::Collection("sh.tangled.pipeline"), mirror PipelineStatusBy;
     "sh.tangled.publicKey" => PublicKeyRecord, SubjectShape::BareDid;
     "sh.tangled.repo" => RepoRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
@@ -3492,32 +3454,6 @@ async fn count_label_ops_by(
     count_mirror::<LabelOpBy>(&state, q).map(Json)
 }
 
-async fn list_pipelines_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<PipelineBy, Pipeline<DefaultStr>, _>(&state, q).await
-}
-async fn count_pipelines_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<PipelineBy>(&state, q).map(Json)
-}
-
-async fn list_pipeline_statuses_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<PipelineStatusBy, PipelineStatus<DefaultStr>, _>(&state, q).await
-}
-async fn count_pipeline_statuses_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<PipelineStatusBy>(&state, q).map(Json)
-}
-
 async fn list_artifacts_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3675,34 +3611,6 @@ async fn count_label_ops(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<LabelOpRecord>(&state, q).map(Json)
-}
-
-async fn list_pipelines(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<PipelineRecord, Pipeline<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_pipelines(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<PipelineRecord>(&state, q).map(Json)
-}
-
-async fn list_pipeline_statuses(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<PipelineStatusRecord, PipelineStatus<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_pipeline_statuses(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<PipelineStatusRecord>(&state, q).map(Json)
 }
 
 async fn list_artifacts(
