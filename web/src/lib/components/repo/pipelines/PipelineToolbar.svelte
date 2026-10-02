@@ -42,7 +42,7 @@
 	{/snippet}
 
 	{#snippet filters()}
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			<Button href={segmentHref("all")} {...segmentProps(filter === "all")} icon={Layers2}>
 				All
 			</Button>

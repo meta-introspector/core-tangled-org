@@ -7,7 +7,26 @@
 		variants: {
 			spaced: {
 				true: "gap-xs",
-				false: [
+				false: ""
+			},
+			segmented: {
+				true: [
+					"items-stretch rounded-md bg-[oklch(96%_0_0)] p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
+					"[--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
+					"[&>*:focus-visible]:-outline-offset-2"
+				],
+				false: ""
+			},
+			direction: {
+				horizontal: [""],
+				vertical: ["flex-col"]
+			}
+		},
+		compoundVariants: [
+			{
+				spaced: false,
+				segmented: false,
+				class: [
 					"relative items-stretch gap-none overflow-hidden rounded-md bg-background-subtle dark:bg-background-canvas",
 					"after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-md after:border after:border-border-default after:content-['']",
 					"*:relative *:border-y-transparent",
@@ -22,14 +41,11 @@
 					"[&>*:not([data-variant=ghost])]:z-10",
 					"[&>*:focus-visible]:-outline-offset-2"
 				]
-			},
-			direction: {
-				horizontal: [""],
-				vertical: ["flex-col"]
 			}
-		},
+		],
 		defaultVariants: {
 			spaced: false,
+			segmented: false,
 			direction: "horizontal"
 		}
 	});
@@ -42,8 +58,16 @@
 		class?: string;
 	} {
 		return selected
-			? { variant: "default", insetShadow: true }
-			: { variant: "ghost", insetShadow: false, class: "text-foreground-default" };
+			? {
+					variant: "default",
+					insetShadow: true,
+					class: "border-[oklch(14.5%_0_0/0.1)] shadow-sm hover:bg-background-default dark:border-alpha-dark-10"
+				}
+			: {
+					variant: "ghost",
+					insetShadow: false,
+					class: "text-foreground-muted hover:bg-transparent hover:text-foreground-default"
+				};
 	}
 </script>
 
@@ -52,6 +76,7 @@
 
 	interface Props {
 		spaced?: ButtonGroupVariants["spaced"];
+		segmented?: ButtonGroupVariants["segmented"];
 		direction?: ButtonGroupVariants["direction"];
 		class?: string;
 		children: Snippet;
@@ -59,13 +84,14 @@
 
 	let {
 		spaced = false,
+		segmented = false,
 		direction = "horizontal",
 		class: className,
 		children,
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(buttonGroup({ spaced, direction, class: className }));
+	const classes = $derived(buttonGroup({ spaced, segmented, direction, class: className }));
 </script>
 
 <div class={classes} {...rest}>

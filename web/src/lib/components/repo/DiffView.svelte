@@ -293,8 +293,9 @@
 						>
 							Wrap
 						</Toggle>
-						<ButtonGroup>
+						<ButtonGroup segmented>
 							{#each ["unified", "split"] as const as style (style)}
+								{@const segment = segmentProps(diffStyle === style)}
 								<Button
 									icon={style === "split"
 										? SquareSplitHorizontal
@@ -305,7 +306,8 @@
 									data-sveltekit-noscroll
 									onclick={styleHref ? undefined : () => (localStyle = style)}
 									size="small"
-									{...segmentProps(diffStyle === style)}
+									{...segment}
+									class={segment.class}
 								>
 									<span class="hidden @min-[42rem]/toolbar:inline"
 										>{style === "split" ? "Split" : "Unified"}</span

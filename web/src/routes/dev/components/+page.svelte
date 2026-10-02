@@ -240,7 +240,7 @@
 {/snippet}
 
 {#snippet buttonGroup()}
-	<ButtonGroup>
+	<ButtonGroup segmented>
 		<Button {...segmentProps(false)}>All</Button>
 		<Button {...segmentProps(true)}>Push</Button>
 		<Button {...segmentProps(false)}>Pull request</Button>

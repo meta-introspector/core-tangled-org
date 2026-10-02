@@ -56,13 +56,13 @@
 -->
 <Story name="Tab Switcher">
 	<div class="flex flex-col items-start gap-md">
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			<Button {...segmentProps(true)}>Open</Button>
 			<Button {...segmentProps(false)}>Closed</Button>
 		</ButtonGroup>
 		<!-- selected in the middle: hovering either neighbour used to rub out the border on the
 		     edge they share, so this is the case to check when touching the group's layering -->
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			<Button {...segmentProps(false)}>All</Button>
 			<Button {...segmentProps(true)}>Push</Button>
 			<Button {...segmentProps(false)}>Pull request</Button>
@@ -73,7 +73,7 @@
 <Story name="Vertical">
 	{#snippet template()}
 		<div class="">
-			<ButtonGroup direction="vertical">
+			<ButtonGroup segmented direction="vertical">
 				<Button {...segmentProps(true)}>Open</Button>
 				<Button {...segmentProps(true)}>Closed</Button>
 			</ButtonGroup>

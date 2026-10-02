@@ -158,7 +158,7 @@
 							</Checkbox>
 						{/if}
 						{#if hasRenderedView(kind)}
-							<ButtonGroup>
+							<ButtonGroup segmented>
 								<Button
 									size="small"
 									icon={CodeXml}

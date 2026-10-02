@@ -56,7 +56,7 @@
 
 <div class="flex flex-wrap items-center justify-between gap-xs">
 	<div class="flex flex-wrap items-center gap-xs">
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			{@render readSegment("inbox", "Inbox", Inbox)}
 			{@render readSegment("unread", "Unread", Glasses)}
 		</ButtonGroup>
@@ -74,7 +74,7 @@
 	</div>
 
 	{#if onCategoryFilter}
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			{#each categories as category (category)}
 				{@const segment = segmentProps(categoryFilter === category)}
 				<Button

@@ -44,7 +44,7 @@
 	{/snippet}
 
 	{#snippet filters()}
-		<ButtonGroup>
+		<ButtonGroup segmented>
 			<Button
 				href={resolve(`${base}?state=open` as "/")}
 				{...segmentProps(state === "open")}
