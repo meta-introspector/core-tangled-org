@@ -94,10 +94,11 @@
 		<SmilePlus class="size-3.5" />
 	{/snippet}
 
-	<div class="grid grid-cols-4 p-2xs">
+	<div class="grid grid-cols-4">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
 			<Button
 				variant="ghost"
+				class="[--btn-radius:0.25rem]"
 				aria-label={`React with ${kind}`}
 				aria-pressed={reacted?.has(kind) ?? false}
 				disabled={pick.loading}

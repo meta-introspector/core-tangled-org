@@ -60,8 +60,8 @@
 	onpointercancel={release}
 	onpointerleave={release}
 	class={reaction.isReacted
-		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover dark:bg-background-subtle dark:hover:bg-background-inset"
-		: undefined}
+		? "border-background-info-emphasis/10 bg-background-info-subtle shadow-none hover:bg-background-info-subtle-hover dark:border-background-info-emphasis/30"
+		: "shadow-none"}
 >
 	<span class="typography-paragraph-large leading-none">{reaction.kind}</span>
 	<span class="typography-paragraph-small leading-none">{formatCount(reaction.count)}</span>
