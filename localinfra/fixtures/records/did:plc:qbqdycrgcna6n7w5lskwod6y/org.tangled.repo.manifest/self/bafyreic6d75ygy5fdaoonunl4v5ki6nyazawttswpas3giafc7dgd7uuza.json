@@ -5,9 +5,9 @@
     "owner": "did:plc:xbserj4jfuhzkbl3mszkvvrb",
     "slug": "core-fork"
   },
-  "spindle": "did:web:spindle.tngl.boltless.dev",
-  "upstream": {
+  "source": {
     "$type": "org.tangled.repo.defs#sourceTangled",
     "did": "did:plc:i3cuazypmjja73m3ahwrsh2z"
-  }
+  },
+  "spindle": "did:web:spindle.tngl.boltless.dev"
 }

@@ -5,9 +5,9 @@
     "owner": "did:plc:igzuueb63dytyy3tpaweofuu",
     "slug": "core"
   },
-  "spindle": "did:web:spindle.tngl.boltless.dev",
-  "upstream": {
+  "source": {
     "$type": "org.tangled.repo.defs#sourceExternal",
     "uri": "https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia"
-  }
+  },
+  "spindle": "did:web:spindle.tngl.boltless.dev"
 }

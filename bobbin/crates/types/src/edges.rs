@@ -16,7 +16,7 @@ use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::repo::declaration::Declaration;
-use crate::org_tangled::repo::manifest::{Manifest, ManifestUpstream};
+use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
@@ -219,7 +219,7 @@ fn repo_edges(source: &AtUri<DefaultStr>, record: &Manifest<DefaultStr>) -> Vec<
         SubjectRef::Did(record.declaration.owner.clone()),
         source,
     );
-    if let Some(ManifestUpstream::SourceTangled(upstream)) = &record.upstream {
+    if let Some(ManifestSource::SourceTangled(upstream)) = &record.source {
         edges.push(Edge {
             kind: nsid_static(REPO_SOURCE_EDGE_KIND),
             subject: SubjectRef::Did(upstream.did.clone()),

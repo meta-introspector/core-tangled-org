@@ -40,7 +40,7 @@
             },
             "maxLength": 50
           },
-          "upstream": {
+          "source": {
             "type": "union",
             "description": "source of the repo",
             "refs": [

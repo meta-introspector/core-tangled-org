@@ -183,7 +183,7 @@ async fn hydrate_activity(
             Some(ManifestRecord::NSID) => {
                 let (_, record) =
                     fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &uri).await?;
-                let kind = if record.upstream.is_some() {
+                let kind = if record.source.is_some() {
                     RepoActivityKind::Forked
                 } else {
                     RepoActivityKind::Created

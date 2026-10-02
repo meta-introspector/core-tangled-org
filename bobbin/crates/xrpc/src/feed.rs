@@ -11,7 +11,7 @@ use bobbin_edge_index::{
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
-use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestUpstream};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::sh_tangled::feed::CommentView;
@@ -258,8 +258,8 @@ async fn hydrate_repo_event(
     let repo_did = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
     let view = build_repo_view_basic_from_record(state, viewer, &repo, repo_did).await?;
-    let source = match &repo.upstream {
-        Some(ManifestUpstream::SourceTangled(upstream)) => {
+    let source = match &repo.source {
+        Some(ManifestSource::SourceTangled(upstream)) => {
             build_repo_view_basic(state, viewer, &upstream.did)
                 .await
                 .ok()
