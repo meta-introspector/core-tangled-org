@@ -14,7 +14,7 @@ const GLOBAL_ACTOR_COUNT: usize = 250_000;
 const PAGE_SIZE: u32 = 1_000;
 const RECENT_COUNT: usize = 1_000;
 const KINDS: [(&str, &str); 3] = [
-    ("sh.tangled.repo", "sh.tangled.repo"),
+    ("org.tangled.repo.manifest", "org.tangled.repo.manifest"),
     ("sh.tangled.repo.issue.by", "sh.tangled.repo.issue"),
     ("sh.tangled.repo.pull.by", "sh.tangled.repo.pull"),
 ];
@@ -52,10 +52,13 @@ fn globally_populated_store() -> (EdgeStore, Vec<EdgeKey>) {
     for index in 0..GLOBAL_ACTOR_COUNT {
         let actor = did(&format!("did:plc:actor{index}"));
         store.add(Edge {
-            kind: nsid_static("sh.tangled.repo"),
+            kind: nsid_static("org.tangled.repo.manifest"),
             subject: SubjectRef::Did(actor.clone()),
-            source: AtUri::new_owned(format!("at://{}/sh.tangled.repo/repo", actor.as_ref(),))
-                .expect("valid at-uri"),
+            source: AtUri::new_owned(format!(
+                "at://{}/org.tangled.repo.manifest/self",
+                actor.as_ref(),
+            ))
+            .expect("valid at-uri"),
             sort_micros: index as u64,
         });
     }

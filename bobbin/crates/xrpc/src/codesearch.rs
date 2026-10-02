@@ -214,8 +214,6 @@ mod tests {
     use bobbin_runtime::{RuntimeHasher, SystemClock};
     use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
     use bobbin_slingshot_client::SlingshotClient;
-    use jacquard_common::types::datetime::Datetime;
-    use jacquard_common::types::recordkey::Rkey;
     use serde_json::{Value, json};
     use std::sync::Arc;
     use url::Url;
@@ -289,24 +287,22 @@ mod tests {
     }
 
     /// Slingshot and zoekt both point at `server`. When `hydratable`, the repo record is
-    /// mounted and observed so `build_repo_view_basic` resolves.
+    /// mounted so `build_repo_view_basic` resolves.
     async fn app(server: &MockServer, hydratable: bool) -> AppState {
         let base = Url::parse(&server.uri()).unwrap();
         if hydratable {
             Mock::given(method("GET"))
                 .and(path("/xrpc/com.atproto.repo.getRecord"))
-                .and(query_param("repo", OWNER))
-                .and(query_param("collection", "sh.tangled.repo"))
-                .and(query_param("rkey", "r1"))
+                .and(query_param("repo", REPO))
+                .and(query_param("collection", "org.tangled.repo.manifest"))
+                .and(query_param("rkey", "self"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "uri": format!("at://{OWNER}/sh.tangled.repo/r1"),
+                    "uri": format!("at://{REPO}/org.tangled.repo.manifest/self"),
                     "cid": CID,
                     "value": {
-                        "$type": "sh.tangled.repo",
-                        "name": "core",
-                        "knot": "oyster.cafe",
+                        "$type": "org.tangled.repo.manifest",
+                        "declaration": { "owner": OWNER, "slug": "core" },
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "repoDid": REPO,
                     },
                 })))
                 .mount(server)
@@ -325,18 +321,6 @@ mod tests {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(crate::default_directory()),
         );
-        if hydratable {
-            state
-                .resolver
-                .observe(
-                    did(OWNER),
-                    Rkey::new_owned("r1").unwrap(),
-                    Some(did(REPO)),
-                    None,
-                    &Datetime::raw_str("2026-05-01T00:00:00Z"),
-                )
-                .await;
-        }
         state.with_codesearch(Some(Arc::new(CodeSearch::new(&base).unwrap())))
     }
 

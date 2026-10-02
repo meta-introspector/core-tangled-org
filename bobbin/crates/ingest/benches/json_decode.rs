@@ -96,23 +96,17 @@ fn repo_text() -> &'static str {
         "type": "record",
         "record": {
             "live": false,
-            "did": "did:plc:nel",
+            "did": "did:plc:limpet",
             "rev": "3lq2zk5wqsh2l",
-            "collection": "sh.tangled.repo",
-            "rkey": "3lq2zk5wq0001",
+            "collection": "org.tangled.repo.manifest",
+            "rkey": "self",
             "action": "create",
             "record": {
-                "$type": "sh.tangled.repo",
+                "$type": "org.tangled.repo.manifest",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "knot": "knot.witchcraft.systems",
-                "name": "limpet",
+                "declaration": { "owner": "did:plc:nel", "slug": "limpet" },
                 "description": "demonstration repository for the bench corpus",
-                "owner": "did:plc:nel",
-                "repoDid": "did:plc:limpet",
-                "labels": [
-                    "at://did:plc:periwinkle/sh.tangled.label.definition/3lq2zk5wq0010",
-                    "at://did:plc:periwinkle/sh.tangled.label.definition/3lq2zk5wq0011"
-                ]
+                "topics": ["bench", "corpus"]
             }
         }
     }"#

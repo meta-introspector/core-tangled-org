@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::{AtStrError, AtUri, Datetime, UriValue};
+use jacquard_common::types::string::{AtStrError, AtUri, Datetime};
 use jacquard_common::types::tid::Tid;
 use jacquard_common::{BosStr, DefaultStr};
 
@@ -14,11 +14,11 @@ use crate::org_tangled::feed::subscription::Subscription;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
+use crate::org_tangled::repo::manifest::{Manifest, ManifestUpstream};
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
-use crate::sh_tangled::repo::Repo as RepoRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
 use crate::sh_tangled::repo::collaborator::Collaborator;
 use crate::sh_tangled::repo::issue::Issue;
@@ -59,7 +59,7 @@ pub enum Record {
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
     LabelOp(LabelOpRecord<DefaultStr>),
     SshKey(SshKey<DefaultStr>),
-    Repo(RepoRecord<DefaultStr>),
+    Repo(Manifest<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Issue(Issue<DefaultStr>),
@@ -98,7 +98,7 @@ impl Record {
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
             "org.tangled.key.sshKey" => parse!(SshKey),
-            "sh.tangled.repo" => parse!(Repo),
+            "org.tangled.repo.manifest" => parse!(Repo),
             "sh.tangled.repo.artifact" => parse!(Artifact),
             "sh.tangled.repo.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.issue" => parse!(Issue),
@@ -122,7 +122,7 @@ impl Record {
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
             Self::SshKey(_) => "org.tangled.key.sshKey",
-            Self::Repo(_) => "sh.tangled.repo",
+            Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::Collaborator(_) => "sh.tangled.repo.collaborator",
             Self::Issue(_) => "sh.tangled.repo.issue",
@@ -208,25 +208,21 @@ impl Record {
 
 pub const REPO_SOURCE_EDGE_KIND: &str = "sh.tangled.repo.source";
 
-fn repo_edges(source: &AtUri<DefaultStr>, record: &RepoRecord<DefaultStr>) -> Vec<Edge> {
-    let mut edges = owner_self_edges("sh.tangled.repo", source);
-    if let Some(subject) = fork_source_subject(record) {
+fn repo_edges(source: &AtUri<DefaultStr>, record: &Manifest<DefaultStr>) -> Vec<Edge> {
+    let mut edges = one_edge(
+        "org.tangled.repo.manifest",
+        SubjectRef::Did(record.declaration.owner.clone()),
+        source,
+    );
+    if let Some(ManifestUpstream::SourceTangled(upstream)) = &record.upstream {
         edges.push(Edge {
             kind: nsid_static(REPO_SOURCE_EDGE_KIND),
-            subject,
+            subject: SubjectRef::Did(upstream.did.clone()),
             source: source.clone(),
             sort_micros: 0,
         });
     }
     edges
-}
-
-fn fork_source_subject(record: &RepoRecord<DefaultStr>) -> Option<SubjectRef> {
-    match record.source.as_ref()? {
-        UriValue::Did(did) => Some(SubjectRef::Did(did.clone())),
-        UriValue::At(uri) => uri_subject_for_record(uri),
-        _ => None,
-    }
 }
 
 fn repo_subject(
@@ -256,7 +252,7 @@ fn one_edge(kind: &'static str, subject: SubjectRef, source: &AtUri<DefaultStr>)
 const GLOBAL_KINDS: &[&str] = &[
     "org.tangled.feed.star",
     "org.tangled.graph.follow",
-    "sh.tangled.repo",
+    "org.tangled.repo.manifest",
 ];
 
 /// One `(kind, Global)` edge per allowlisted primary kind, sharing the primary's
@@ -554,15 +550,14 @@ mod tests {
         parsed.extract_edges(&at(source)).expect("extract")
     }
 
-    fn repo_body(source: Option<&str>) -> serde_json::Value {
+    fn repo_body(upstream: Option<serde_json::Value>) -> serde_json::Value {
         let mut body = json!({
-            "$type": "sh.tangled.repo",
+            "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "knot": "oyster.cafe",
-            "name": "abalone"
+            "declaration": { "owner": "did:plc:nel", "slug": "abalone" }
         });
-        if let Some(source) = source {
-            body["source"] = json!(source);
+        if let Some(upstream) = upstream {
+            body["upstream"] = upstream;
         }
         body
     }
@@ -570,54 +565,41 @@ mod tests {
     #[test]
     fn plain_repo_only_makes_its_owner_edge() {
         let edges = extract(
-            "sh.tangled.repo",
-            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
+            "org.tangled.repo.manifest",
+            "at://did:plc:abalone/org.tangled.repo.manifest/self",
             repo_body(None),
         );
         assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.repo"));
+        assert_eq!(edges[0].kind, nsid("org.tangled.repo.manifest"));
         assert_eq!(edges[0].subject, did_subj("did:plc:nel"));
     }
 
     #[test]
-    fn fork_of_a_repo_did_keys_on_the_did() {
+    fn fork_of_a_tangled_repo_keys_on_the_did() {
         let edges = extract(
-            "sh.tangled.repo",
-            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
-            repo_body(Some("did:plc:abalone")),
+            "org.tangled.repo.manifest",
+            "at://did:plc:abalone/org.tangled.repo.manifest/self",
+            repo_body(Some(
+                json!({ "$type": "org.tangled.repo.defs#sourceTangled", "did": "did:plc:clam" }),
+            )),
         );
         let fork: Vec<&Edge> = edges
             .iter()
             .filter(|e| e.kind.as_ref() == REPO_SOURCE_EDGE_KIND)
             .collect();
         assert_eq!(fork.len(), 1);
-        assert_eq!(fork[0].subject, did_subj("did:plc:abalone"));
-    }
-
-    #[test]
-    fn fork_of_a_repo_without_a_did_keys_on_the_record() {
-        let edges = extract(
-            "sh.tangled.repo",
-            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
-            repo_body(Some("at://did:plc:olaren/sh.tangled.repo/core")),
-        );
-        let fork: Vec<&Edge> = edges
-            .iter()
-            .filter(|e| e.kind.as_ref() == REPO_SOURCE_EDGE_KIND)
-            .collect();
-        assert_eq!(fork.len(), 1);
-        assert_eq!(
-            fork[0].subject,
-            uri_subj("at://did:plc:olaren/sh.tangled.repo/core")
-        );
+        assert_eq!(fork[0].subject, did_subj("did:plc:clam"));
     }
 
     #[test]
     fn fork_of_something_off_network_makes_no_fork_edge() {
         let edges = extract(
-            "sh.tangled.repo",
-            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
-            repo_body(Some("https://github.com/90-008/awawa")),
+            "org.tangled.repo.manifest",
+            "at://did:plc:abalone/org.tangled.repo.manifest/self",
+            repo_body(Some(json!({
+                "$type": "org.tangled.repo.defs#sourceExternal",
+                "uri": "https://github.com/90-008/awawa"
+            }))),
         );
         assert!(
             edges
@@ -648,14 +630,9 @@ mod tests {
                 }),
             ),
             (
-                "sh.tangled.repo",
-                "at://did:plc:olaren/sh.tangled.repo/abcabcabcabcz",
-                json!({
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "knot.example.com",
-                    "name": "myrepo"
-                }),
+                "org.tangled.repo.manifest",
+                "at://did:plc:abalone/org.tangled.repo.manifest/self",
+                repo_body(None),
             ),
         ];
         for (collection, source, body) in cases {
@@ -1009,29 +986,6 @@ mod tests {
         );
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].subject, uri_subj(pull_uri));
-    }
-
-    #[test]
-    fn repo_self_edge_keys_on_owner_did() {
-        let edges = extract(
-            "sh.tangled.repo",
-            "at://did:plc:teq/sh.tangled.repo/r1",
-            json!({
-                "$type": "sh.tangled.repo",
-                "name": "abalone",
-                "knot": "oyster.cafe",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }),
-        );
-        assert_eq!(
-            edges,
-            vec![Edge {
-                kind: nsid("sh.tangled.repo"),
-                subject: did_subj("did:plc:teq"),
-                source: at("at://did:plc:teq/sh.tangled.repo/r1"),
-                sort_micros: 0,
-            }]
-        );
     }
 
     #[test]

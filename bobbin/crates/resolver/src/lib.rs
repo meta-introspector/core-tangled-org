@@ -21,7 +21,6 @@ use tokio::time::Instant;
 
 use bobbin_runtime::{Clock, RuntimeHasher};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::ids::{RepoIdent, nsid_static};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::datetime::Datetime;
@@ -435,7 +434,7 @@ impl RepoIdResolver {
         let started = probe.clock.now_instant();
         let nsid: Nsid<DefaultStr> = nsid_static(REPO_COLLECTION);
         let provisional = match probe.client.get_record(owner, &nsid, rkey).await {
-            Ok(body) => match repo_did_from_body(&nsid, &body.value) {
+            Ok(body) => match repo_did_from_body(&body.value) {
                 Ok(Some(did)) => Resolution::Mapped(did),
                 Ok(None) => Resolution::NoRepoDid,
                 Err(e) => {
@@ -503,17 +502,14 @@ fn is_garbage_response(err: &SlingshotError) -> bool {
     )
 }
 
-fn repo_did_from_body(
-    nsid: &Nsid<DefaultStr>,
-    body: &[u8],
-) -> Result<Option<Did<DefaultStr>>, ExtractError> {
-    match DecodedRecord::try_decode(nsid, body)? {
-        DecodedRecord::Canon(record) => match *record {
-            Record::Repo(repo) => Ok(repo.repo_did),
-            _ => Ok(None),
-        },
-        DecodedRecord::Legacy(_) => Ok(None),
+// legacy at-uri refs still point at sh.tangled.repo, and only its repoDid matters here
+fn repo_did_from_body(body: &[u8]) -> Result<Option<Did<DefaultStr>>, serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    struct RepoDid {
+        #[serde(rename = "repoDid")]
+        repo_did: Option<Did<DefaultStr>>,
     }
+    serde_json::from_slice::<RepoDid>(body).map(|r| r.repo_did)
 }
 
 #[cfg(test)]
@@ -1114,38 +1110,6 @@ mod tests {
             Resolution::NoRepoDid,
             "legacy repo wires without a repo_did parse via legacy upgrade and resolve as NoRepoDid, not Unresolvable",
         );
-    }
-
-    #[tokio::test]
-    async fn slingshot_unparseable_repo_value_caches_as_unresolvable() {
-        let server = wiremock::MockServer::start().await;
-        let body = serde_json::json!({
-            "uri": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
-            "cid": "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i",
-            "value": {"$type": "sh.tangled.repo"}
-        });
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
-
-        let owner = did("did:plc:nel");
-        let key = rkey("abcabcabcabcz");
-        let first = resolver.resolve(&owner, &key).await;
-        let second = resolver.resolve(&owner, &key).await;
-        assert_eq!(
-            first,
-            Resolution::Unresolvable,
-            "a repo body that fails lexicon validation must not be conflated with NoRepoDid",
-        );
-        assert_eq!(second, Resolution::Unresolvable);
     }
 
     #[tokio::test]

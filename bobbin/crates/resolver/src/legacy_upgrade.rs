@@ -3,11 +3,10 @@ use bobbin_types::com_atproto::repo::strong_ref::StrongRef;
 use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
     LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment, LegacyPull,
-    LegacyPullComment, LegacyRecord, LegacyRepo, LegacySource, LegacyTarget,
+    LegacyPullComment, LegacyRecord, LegacySource, LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
-use bobbin_types::sh_tangled::repo::Repo;
 use bobbin_types::sh_tangled::repo::collaborator::Collaborator;
 use bobbin_types::sh_tangled::repo::issue::Issue;
 use bobbin_types::sh_tangled::repo::pull::{Pull, Round, Source, Target};
@@ -199,9 +198,8 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::Issue(r) => serde_json::to_vec(r),
         Record::Pull(r) => serde_json::to_vec(r),
         Record::Collaborator(r) => serde_json::to_vec(r),
-        Record::Repo(r) => serde_json::to_vec(r),
         _ => {
-            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator/Repo")
+            unreachable!("upgrade only produces FeedComment/Issue/Pull/Collaborator")
         }
     }
 }
@@ -215,7 +213,6 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
         LegacyRecord::Collaborator(l) => upgrade_collaborator(l, resolver)
             .await
             .map(Record::Collaborator),
-        LegacyRecord::Repo(l) => Some(Record::Repo(upgrade_repo(l))),
     }
 }
 
@@ -371,23 +368,6 @@ async fn upgrade_pull(
         title: l.title,
         extra_data: l.extra_data,
     })
-}
-
-fn upgrade_repo(l: LegacyRepo<DefaultStr>) -> Repo<DefaultStr> {
-    let _ = l.owner;
-    Repo {
-        created_at: l.added_at,
-        description: l.description,
-        knot: l.knot,
-        labels: None,
-        name: l.name,
-        repo_did: None,
-        source: None,
-        spindle: None,
-        topics: None,
-        website: None,
-        extra_data: l.extra_data,
-    }
 }
 
 async fn upgrade_collaborator(
@@ -754,24 +734,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upgrade_repo_renames_added_at_and_drops_owner() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.repo","addedAt":"2025-03-21T10:18:58Z","description":"hi","knot":"knot1.tangled.sh","name":"site","owner":"did:plc:nel"}"#;
-        let legacy = LegacyRecord::from_json_bytes(&nsid("sh.tangled.repo"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::Repo(r) => {
-                assert_eq!(r.created_at.as_str(), "2025-03-21T10:18:58Z");
-                assert_eq!(r.description.as_deref(), Some("hi"));
-                assert_eq!(r.knot.as_str(), "knot1.tangled.sh");
-                assert_eq!(r.name.as_deref(), Some("site"));
-                assert!(r.repo_did.is_none(), "legacy repos have no repo_did");
-            }
-            other => panic!("expected canon repo, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn legacy_pull_target_with_empty_repo_did_treats_as_none() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         resolver
@@ -791,17 +753,6 @@ mod tests {
             Record::Pull(p) => assert_eq!(p.target.repo, did("did:plc:scallop")),
             other => panic!("expected canon pull, got {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn try_decode_recovers_repo_with_added_at_field() {
-        let json = br#"{"$type":"sh.tangled.repo","addedAt":"2025-03-21T10:18:58Z","knot":"knot1.tangled.sh","owner":"did:plc:nel"}"#;
-        let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.repo"), json)
-            .expect("legacy repo must decode");
-        assert!(matches!(
-            decoded,
-            DecodedRecord::Legacy(l) if matches!(*l, LegacyRecord::Repo(_))
-        ));
     }
 
     #[tokio::test]

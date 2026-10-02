@@ -190,17 +190,14 @@ fn upsert_event(
     match record {
         Record::Repo(repo) => {
             if let Some(old) = supersedes {
-                let mut entries = vec![
-                    prop("repo_at", source.as_ref()),
-                    prop("owner", old.owner.as_ref()),
-                    prop("new_name", repo.name.as_deref().unwrap_or_default()),
-                ];
-                if let Some(old_name) = renamed_from_name(old, records) {
-                    entries.push(prop("old_name", old_name));
-                }
                 Some(Mapped {
                     name: "repo_renamed",
-                    properties: props(entries),
+                    properties: props([
+                        prop("repo_at", source.as_ref()),
+                        prop("owner", old.owner.as_ref()),
+                        prop("new_name", repo.declaration.slug.0.as_str()),
+                        prop("old_name", old.rkey.as_ref()),
+                    ]),
                 })
             } else if existed(source) {
                 None
@@ -208,7 +205,7 @@ fn upsert_event(
                 Some(Mapped {
                     name: "new_repo",
                     properties: props([
-                        prop("repo", repo.name.as_deref().unwrap_or_default()),
+                        prop("repo", repo.declaration.slug.0.as_str()),
                         prop("repo_at", source.as_ref()),
                     ]),
                 })
@@ -346,21 +343,6 @@ fn cached_record(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Optio
         })
         .ok()?;
     Some(decoded)
-}
-
-fn renamed_from_name(old: &RepoIdent, records: &dyn RecordStore) -> Option<String> {
-    let old_source =
-        AtUri::from_parts_owned(old.owner.as_ref(), "sh.tangled.repo", old.rkey.as_ref()).ok()?;
-    let body = records.get(&old_source)?;
-    let decoded = Record::from_json_bytes(
-        &Nsid::<DefaultStr>::new_static("sh.tangled.repo").expect("literal nsid"),
-        &body.value,
-    )
-    .ok()?;
-    match decoded {
-        Record::Repo(repo) => repo.name.as_deref().map(str::to_owned),
-        _ => None,
-    }
 }
 
 fn rkey_str(source: &AtUri) -> String {
@@ -557,42 +539,26 @@ mod tests {
     }
 
     #[test]
-    fn rename_fires_with_displaced_name_from_cache() {
-        let store = MapStore::default();
-        seed(
-            &store,
-            "at://did:plc:dawn/sh.tangled.repo/oldrkeyabcde",
-            json!({
-                "$type": "sh.tangled.repo", "createdAt": "2026-05-01T00:00:00Z",
-                "name": "old-name", "knot": "knot.example",
-            }),
-        );
+    fn rename_fires_with_displaced_slug() {
         let mut op = upsert(
-            "at://did:plc:dawn/sh.tangled.repo/newrkeyabcde",
-            "sh.tangled.repo",
+            "at://did:plc:abalone/org.tangled.repo.manifest/self",
+            "org.tangled.repo.manifest",
             json!({
-                "$type": "sh.tangled.repo", "createdAt": "2026-05-02T00:00:00Z",
-                "name": "new-name", "knot": "knot.example",
+                "$type": "org.tangled.repo.manifest", "createdAt": "2026-05-01T00:00:00Z",
+                "declaration": {"owner": DAWN, "slug": "new-name"},
             }),
         );
         op.supersedes = Some(RepoIdent::new(
             Did::new_static(DAWN).unwrap(),
-            "oldrkeyabcde".parse().unwrap(),
+            "old-name".parse().unwrap(),
         ));
-        let Some((name, props)) = mapped(&op, &store) else {
+        let Some((name, props)) = mapped(&op, &MapStore::default()) else {
             panic!()
         };
         assert_eq!(name, "repo_renamed");
         assert_eq!(prop_str(&props, "old_name"), "old-name");
         assert_eq!(prop_str(&props, "new_name"), "new-name");
         assert_eq!(prop_str(&props, "owner"), DAWN);
-
-        let store = MapStore::default();
-        let Some((name, props)) = mapped(&op, &store) else {
-            panic!()
-        };
-        assert_eq!(name, "repo_renamed");
-        assert!(props.get("old_name").is_none());
     }
 
     #[test]

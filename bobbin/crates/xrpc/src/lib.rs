@@ -48,6 +48,9 @@ use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, SshKeyRecord};
+use bobbin_types::org_tangled::repo::manifest::{
+    Manifest, ManifestGetRecordOutput, ManifestRecord,
+};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::feed::comment::{
@@ -68,7 +71,6 @@ use bobbin_types::sh_tangled::repo::pull::status::{
     Status as PullStatus, StatusRecord as PullStatusRecord,
 };
 use bobbin_types::sh_tangled::repo::pull::{Pull, PullGetRecordOutput, PullRecord};
-use bobbin_types::sh_tangled::repo::{Repo, RepoGetRecordOutput, RepoRecord};
 use bobbin_types::sh_tangled::string::{
     TangledString, TangledStringGetRecordOutput, TangledStringRecord,
 };
@@ -1321,7 +1323,7 @@ edge_kinds! {
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
     "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
-    "sh.tangled.repo" => RepoRecord, SubjectShape::BareDid;
+    "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "sh.tangled.repo.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
     "sh.tangled.repo.issue" => IssueRecord, SubjectShape::BareDid, mirror IssueBy;
@@ -1592,55 +1594,42 @@ where
 async fn get_repo(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoQuery>,
-) -> Result<Json<Deduped<RepoGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) = fetch::<RepoRecord, Repo<DefaultStr>>(&state, &q.repo).await?;
-    Ok(Json(Deduped(RepoGetRecordOutput {
-        cid: Some(body.cid.clone()),
-        uri: body.uri.clone(),
-        value,
-    })))
+) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+    get_manifest(&state, q.repo).await
 }
 
 async fn get_repo_by_repo_did(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoByRepoDidQuery>,
-) -> Result<Json<Deduped<RepoGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let ident = state
-        .resolver
-        .lookup_by_repo_did(&q.repo_did)
-        .await
-        .ok_or(XrpcError::NotFound)?;
-    let uri = AtUri::<DefaultStr>::from_parts_owned(
-        ident.owner.as_str(),
-        RepoRecord::NSID,
-        ident.rkey.as_str(),
-    )
-    .expect("Did and Rkey newtypes already validated, at-uri assembly cannot fail");
-    let (body, value) = fetch_from_uri::<RepoRecord, Repo<DefaultStr>>(&state, uri).await?;
-    Ok(Json(Deduped(RepoGetRecordOutput {
-        cid: Some(body.cid.clone()),
-        uri: body.uri.clone(),
-        value,
-    })))
+) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+    get_manifest(&state, view::manifest_uri(&q.repo_did)).await
 }
 
 async fn get_repo_by_name(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
-) -> Result<Json<Deduped<RepoGetRecordOutput<DefaultStr>>>, XrpcError> {
+) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
     let ident = state
         .resolver
         .lookup_by_name(&q.owner, &q.name)
         .await
         .ok_or(XrpcError::NotFound)?;
-    let uri = AtUri::<DefaultStr>::from_parts_owned(
-        ident.owner.as_str(),
-        RepoRecord::NSID,
-        ident.rkey.as_str(),
-    )
-    .expect("Did and Rkey newtypes already validated, at-uri assembly cannot fail");
-    let (body, value) = fetch_from_uri::<RepoRecord, Repo<DefaultStr>>(&state, uri).await?;
-    Ok(Json(Deduped(RepoGetRecordOutput {
+    let Some(bobbin_resolver::Resolution::Mapped(repo_did)) = state
+        .resolver
+        .cached_resolution(&ident.owner, &ident.rkey)
+        .await
+    else {
+        return Err(XrpcError::NotFound);
+    };
+    get_manifest(&state, view::manifest_uri(&repo_did)).await
+}
+
+async fn get_manifest(
+    state: &AppState,
+    uri: AtUri<DefaultStr>,
+) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let (body, value) = fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri).await?;
+    Ok(Json(Deduped(ManifestGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
@@ -1713,7 +1702,7 @@ async fn get_repos(
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let uris = collect_repeated(query.as_deref(), BULK_REPOS_KEY);
-    bulk_fetch::<RepoRecord, Repo<DefaultStr>>(&state, uris).await
+    bulk_fetch::<ManifestRecord, Manifest<DefaultStr>>(&state, uris).await
 }
 
 async fn get_repos_by_repo_dids(
@@ -1736,20 +1725,8 @@ async fn get_repos_by_repo_dids(
                 .map_err(|_| XrpcError::InvalidParams(format!("invalid did: {s}")))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut uris: Vec<AtUri<DefaultStr>> = Vec::new();
-    for did in &dids {
-        if let Some(ident) = state.resolver.lookup_by_repo_did(did).await {
-            uris.push(
-                AtUri::<DefaultStr>::from_parts_owned(
-                    ident.owner.as_str(),
-                    RepoRecord::NSID,
-                    ident.rkey.as_str(),
-                )
-                .expect("Did and Rkey newtypes already validated, at-uri assembly cannot fail"),
-            );
-        }
-    }
-    bulk_stream::<RepoRecord, Repo<DefaultStr>>(&state, uris)
+    let uris = dids.iter().map(view::manifest_uri).collect();
+    bulk_stream::<ManifestRecord, Manifest<DefaultStr>>(&state, uris)
 }
 
 async fn get_profiles(
@@ -2561,14 +2538,14 @@ async fn list_repos(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<RepoRecord, Repo<DefaultStr>, _>(&state, q).await
+    list_records::<ManifestRecord, Manifest<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_repos(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<RepoRecord>(&state, q).map(Json)
+    count_for::<ManifestRecord>(&state, q).map(Json)
 }
 
 // forks are repo records pointing back at a repo, so they get their own edge

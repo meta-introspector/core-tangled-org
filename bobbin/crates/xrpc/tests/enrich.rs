@@ -12,10 +12,8 @@ use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Handle};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -123,12 +121,10 @@ async fn json_response(resp: axum::response::Response) -> (StatusCode, Value) {
     (status, parsed)
 }
 
-fn repo_body(name: &str, repo_did: &Did<DefaultStr>) -> Value {
+fn repo_body(slug: &str, owner: &Did<DefaultStr>) -> Value {
     json!({
-        "$type": "sh.tangled.repo",
-        "name": name,
-        "knot": "oyster.cafe",
-        "repoDid": repo_did.as_ref(),
+        "$type": "org.tangled.repo.manifest",
+        "declaration": { "owner": owner.as_ref(), "slug": slug },
         "createdAt": "2026-05-01T00:00:00Z"
     })
 }
@@ -142,13 +138,20 @@ fn follow_body() -> Value {
 
 /// one repo owned by `owner`, with `stars`/`issues` counts against its repo did
 async fn repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<DefaultStr>) {
-    let repo_uri = at(&format!("at://{}/sh.tangled.repo/reef", owner.as_ref()));
-    h.add_edge("sh.tangled.repo", SubjectRef::Did(owner.clone()), &repo_uri);
+    let repo_uri = at(&format!(
+        "at://{}/org.tangled.repo.manifest/self",
+        repo_did.as_ref()
+    ));
+    h.add_edge(
+        "org.tangled.repo.manifest",
+        SubjectRef::Did(owner.clone()),
+        &repo_uri,
+    );
     h.mount(
-        owner,
-        "sh.tangled.repo",
-        "reef",
-        repo_body("reef", repo_did),
+        repo_did,
+        "org.tangled.repo.manifest",
+        "self",
+        repo_body("reef", owner),
     )
     .await;
     for (i, stargazer) in ["did:plc:a", "did:plc:b", "did:plc:a"].iter().enumerate() {
@@ -203,7 +206,7 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
         stats["did:plc:limpet"]["sh.tangled.repo.issue:subject"][COUNT],
         json!(1)
     );
-    assert!(stats["at://did:plc:nel/sh.tangled.repo/reef"].is_null());
+    assert!(stats["at://did:plc:limpet/org.tangled.repo.manifest/self"].is_null());
 }
 
 #[tokio::test]
@@ -335,12 +338,12 @@ async fn targets_scope_each_payload_independently() {
                 {
                     "source": "org.tangled.feed.star:subject",
                     "type": COUNT,
-                    "targets": ["items[].value.repoDid"]
+                    "targets": ["items[].uri"]
                 },
                 {
                     "source": "sh.tangled.repo.issue:subject",
                     "type": COUNT,
-                    "targets": ["items[].uri"]
+                    "targets": ["items[].value.declaration.owner"]
                 }
             ]
         })))
@@ -395,7 +398,7 @@ async fn inner_record_miss_passes_through_as_404() {
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.getRepo",
-            "params": { "repo": "at://did:plc:nel/sh.tangled.repo/absent" },
+            "params": { "repo": "at://did:plc:absent/org.tangled.repo.manifest/self" },
             "enrich": [{ "source": "org.tangled.feed.star:subject", "type": COUNT }]
         })))
         .await
@@ -440,7 +443,7 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.repo:.", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.repo.manifest:.", "type": COUNT }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
@@ -619,12 +622,12 @@ async fn minidoc_repo_sources_skip_the_author_index() {
         .observe(owner.clone(), handle("nel.example.com"));
 
     let app = router(h.state.clone());
-    // sh.tangled.repo has no author mirror; stats would 400, minidocs must not
+    // manifests have no author mirror; stats would 400, minidocs must not
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.repo:.repo", "type": MINIDOC }]
+            "enrich": [{ "source": "org.tangled.repo.manifest:.repo", "type": MINIDOC }]
         })))
         .await
         .unwrap(),
@@ -633,7 +636,7 @@ async fn minidoc_repo_sources_skip_the_author_index() {
 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
-        body["data"]["did:plc:nel"]["sh.tangled.repo:.repo"][MINIDOC]["handle"],
+        body["data"]["did:plc:nel"]["org.tangled.repo.manifest:.repo"][MINIDOC]["handle"],
         json!("nel.example.com")
     );
 
@@ -642,7 +645,7 @@ async fn minidoc_repo_sources_skip_the_author_index() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.repo:.repo", "type": COUNT }]
+            "enrich": [{ "source": "org.tangled.repo.manifest:.repo", "type": COUNT }]
         })))
         .await
         .unwrap(),
@@ -651,20 +654,9 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
-/// repo_fixture plus what views also need, the resolver knowing the repo did
-/// and the issue counted as open
+/// repo_fixture plus the issue counted as open, which views also need
 async fn viewable_repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<DefaultStr>) {
     repo_fixture(h, owner, repo_did).await;
-    h.state
-        .resolver
-        .observe(
-            owner.clone(),
-            Rkey::new_owned("reef").unwrap(),
-            Some(repo_did.clone()),
-            Some("reef".into()),
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
-        )
-        .await;
     h.edges.refresh_issue_counts(
         &h.state.issue_states,
         &at("at://did:plc:a/sh.tangled.repo.issue/i0"),
@@ -684,9 +676,10 @@ async fn hydrates_repo_views_by_repo_did() {
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
-                "source": "sh.tangled.repo:.",
+                "source": "org.tangled.repo.manifest:.",
                 "type": REPO_VIEW,
-                "targets": ["items[].value.repoDid"]
+                // the manifest uri's authority is the repo did
+                "targets": ["items[].uri"]
             }],
             "viewer": "did:plc:b"
         })))
@@ -696,7 +689,7 @@ async fn hydrates_repo_views_by_repo_did() {
     .await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    let view = &body["data"][repo_did.as_str()]["sh.tangled.repo:."][REPO_VIEW];
+    let view = &body["data"][repo_did.as_str()]["org.tangled.repo.manifest:."][REPO_VIEW];
     assert_eq!(view["did"], json!(repo_did.as_str()), "{body}");
     assert_eq!(view["slug"], json!("reef"));
     assert_eq!(view["owner"]["did"], json!(owner.as_str()));
@@ -722,7 +715,7 @@ async fn hydrates_repo_views_by_record_uri() {
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
-                "source": "sh.tangled.repo:.",
+                "source": "org.tangled.repo.manifest:.",
                 "type": REPO_VIEW,
                 "targets": ["items[].uri"]
             }]
@@ -733,12 +726,12 @@ async fn hydrates_repo_views_by_record_uri() {
     .await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    let uri = "at://did:plc:nel/sh.tangled.repo/reef";
+    let uri = "at://did:plc:limpet/org.tangled.repo.manifest/self";
     assert_eq!(
-        body["data"][uri]["sh.tangled.repo:."][REPO_VIEW]["did"],
+        body["data"][uri]["org.tangled.repo.manifest:."][REPO_VIEW]["did"],
         json!(repo_did.as_str()),
         "{body}"
     );
-    // the owner did rides along as the uri's authority but names no repo
+    // the owner did is not targeted, so it gets no view
     assert!(body["data"][owner.as_str()].is_null(), "{body}");
 }

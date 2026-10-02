@@ -3,13 +3,13 @@ use std::collections::{BTreeMap, HashMap};
 use axum::{extract::State, response::Json};
 use bobbin_edge_index::{EdgeItem, EdgeStore, PageCursor, PageLimit, SortDir};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
 use bobbin_types::sh_tangled::actor::get_profile_activity::{
     ActivityMonth, GetProfileActivityOutput, IssueActivity, IssueActivityState, PullActivity,
     PullActivityState, RepoActivity, RepoActivityKind, RepoRef,
 };
 use bobbin_types::sh_tangled::repo::issue::{Issue, IssueRecord};
 use bobbin_types::sh_tangled::repo::pull::{Pull, PullRecord};
-use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
 use chrono::{DateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
 use jacquard_common::DefaultStr;
@@ -18,8 +18,10 @@ use jacquard_common::xrpc::XrpcResp;
 use serde::Deserialize;
 
 use crate::{
-    AppState, XrpcError, XrpcQuery, accept_state_source, commit_stats::month_number, fetch,
-    source_authority_did, view::build_profile_basic,
+    AppState, XrpcError, XrpcQuery, accept_state_source,
+    commit_stats::month_number,
+    fetch, source_authority_did,
+    view::{build_profile_basic, manifest_uri},
 };
 
 const DEFAULT_MONTHS: u32 = 7;
@@ -111,7 +113,7 @@ pub(crate) async fn get_profile_activity(
 fn activity_keys(subject: &Did<DefaultStr>) -> [EdgeKey; 3] {
     [
         EdgeKey::new(
-            nsid_static(RepoRecord::NSID),
+            nsid_static(ManifestRecord::NSID),
             SubjectRef::Did(subject.clone()),
         ),
         EdgeKey::new(nsid_static(ISSUE_BY_NSID), SubjectRef::Did(subject.clone())),
@@ -178,9 +180,10 @@ async fn hydrate_activity(
     let collection = uri.collection();
     let result: Result<RawActivity, XrpcError> = async {
         match collection.as_ref().map(|value| value.as_ref()) {
-            Some(RepoRecord::NSID) => {
-                let (_, record) = fetch::<RepoRecord, Repo<DefaultStr>>(state, &uri).await?;
-                let kind = if record.source.is_some() {
+            Some(ManifestRecord::NSID) => {
+                let (_, record) =
+                    fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &uri).await?;
+                let kind = if record.upstream.is_some() {
                     RepoActivityKind::Forked
                 } else {
                     RepoActivityKind::Created
@@ -346,36 +349,23 @@ async fn repo_ref_by_did(
     state: &AppState,
     did: &Did<DefaultStr>,
 ) -> Result<RepoRef<DefaultStr>, XrpcError> {
-    let ident = state
-        .resolver
-        .lookup_by_repo_did(did)
-        .await
-        .ok_or(XrpcError::NotFound)?;
-    let uri = AtUri::from_parts_owned(ident.owner.as_str(), RepoRecord::NSID, ident.rkey.as_str())
-        .map_err(|error| XrpcError::InvalidRecord(format!("repo uri assembly: {error}")))?;
-    let (_, record) = fetch::<RepoRecord, Repo<DefaultStr>>(state, &uri).await?;
+    let uri = manifest_uri(did);
+    let (_, record) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &uri).await?;
     repo_ref_from_record(state, &uri, &record).await
 }
 
 async fn repo_ref_from_record(
     state: &AppState,
     uri: &AtUri<DefaultStr>,
-    record: &Repo<DefaultStr>,
+    record: &Manifest<DefaultStr>,
 ) -> Result<RepoRef<DefaultStr>, XrpcError> {
-    let owner_did = owner_did_from_aturi(uri)
-        .ok_or_else(|| XrpcError::InvalidRecord("repo uri authority must be a did".into()))?;
-    let owner = build_profile_basic(state, None, &owner_did).await;
-    let name = record.name.clone().unwrap_or_else(|| {
-        uri.rkey()
-            .map(|rkey| DefaultStr::from(rkey.as_ref()))
-            .unwrap_or_default()
-    });
+    let owner = build_profile_basic(state, None, &record.declaration.owner).await;
     Ok(RepoRef {
         uri: uri.clone(),
-        did: record.repo_did.clone(),
+        did: owner_did_from_aturi(uri),
         owner_did: owner.did,
         owner_handle: owner.handle,
-        name,
+        name: DefaultStr::from(record.declaration.slug.0.as_str()),
         extra_data: None,
     })
 }
@@ -439,7 +429,11 @@ mod tests {
         let actor = did("did:plc:profileactor");
         let now = Utc.with_ymd_and_hms(2026, 9, 15, 0, 0, 0).single().unwrap();
         let samples = [
-            ("sh.tangled.repo", "sh.tangled.repo", "2026-09-01T00:00:00Z"),
+            (
+                ManifestRecord::NSID,
+                ManifestRecord::NSID,
+                "2026-09-01T00:00:00Z",
+            ),
             (
                 ISSUE_BY_NSID,
                 "sh.tangled.repo.issue",
@@ -481,10 +475,10 @@ mod tests {
             let store = EdgeStore::new(RuntimeHasher::default());
             for index in 0..item_count {
                 store.add(Edge {
-                    kind: nsid_static("sh.tangled.repo"),
+                    kind: nsid_static(ManifestRecord::NSID),
                     subject: SubjectRef::Did(actor.clone()),
                     source: AtUri::new_owned(format!(
-                        "at://did:plc:owner/sh.tangled.repo/item{index}",
+                        "at://did:plc:owner/org.tangled.repo.manifest/item{index}",
                     ))
                     .unwrap(),
                     sort_micros: base + index as u64,

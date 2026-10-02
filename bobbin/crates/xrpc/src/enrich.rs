@@ -7,8 +7,7 @@ use axum::{
     http::{Request, StatusCode},
     response::Response,
 };
-use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
-use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
+use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
@@ -21,10 +20,8 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
 use crate::recordpath::{RecordPath, walk_path};
-use crate::view::{build_repo_view_basic, build_repo_view_basic_from_record};
-use crate::{
-    AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, fetch, mirror_kind, subject_shape,
-};
+use crate::view::build_repo_view_basic;
+use crate::{AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, subject_shape};
 
 pub const TYPE_COUNT: &str = "sh.tangled.query.enrichResponse#count";
 pub const TYPE_DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
@@ -400,15 +397,12 @@ async fn hydrate_repo_view(
 ) -> Option<Value> {
     let view = match subject {
         SubjectRef::Did(did) => build_repo_view_basic(state, viewer, did).await.ok()?,
-        SubjectRef::Uri(uri) => {
-            let (_, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, uri)
-                .await
-                .ok()?;
-            let repo_did = repo.repo_did.clone()?;
-            build_repo_view_basic_from_record(state, viewer, uri, &repo, repo_did)
+        SubjectRef::Uri(uri) if view_type(uri.collection()?.as_ref()).is_some() => {
+            build_repo_view_basic(state, viewer, &owner_did_from_aturi(uri)?)
                 .await
                 .ok()?
         }
+        SubjectRef::Uri(_) => return None,
         SubjectRef::Global => return None,
     };
     serde_json::to_value(view).ok()
@@ -417,7 +411,7 @@ async fn hydrate_repo_view(
 /// the only place enrich knows which collections have views
 fn view_type(collection: &str) -> Option<&'static str> {
     match collection {
-        "sh.tangled.repo" => Some(TYPE_REPO_VIEW_BASIC),
+        "org.tangled.repo.manifest" => Some(TYPE_REPO_VIEW_BASIC),
         _ => None,
     }
 }

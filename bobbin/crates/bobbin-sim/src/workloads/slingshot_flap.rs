@@ -221,17 +221,15 @@ fn build_frame_script(cfg: &SlingshotFlapConfig, started_unix: UnixMicros) -> Ve
                 "type": "record",
                 "record": {
                     "live": false,
-                    "did": owner,
+                    "did": repo_did,
                     "rev": format_tid(cfg.cross_did_stars + i),
-                    "collection": REPO_COLLECTION,
-                    "rkey": format_rkey(i),
+                    "collection": "org.tangled.repo.manifest",
+                    "rkey": "self",
                     "action": "create",
                     "record": {
-                        "$type": REPO_COLLECTION,
+                        "$type": "org.tangled.repo.manifest",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "knot": "oyster.cafe",
-                        "name": format!("repo-{i}"),
-                        "repoDid": repo_did,
+                        "declaration": { "owner": owner, "slug": format_rkey(i) },
                     }
                 }
             })
@@ -258,15 +256,13 @@ fn build_frame_script(cfg: &SlingshotFlapConfig, started_unix: UnixMicros) -> Ve
                 "live": true,
                 "did": promoter_did,
                 "rev": live_rev.as_str(),
-                "collection": REPO_COLLECTION,
-                "rkey": promoter_rkey,
+                "collection": "org.tangled.repo.manifest",
+                "rkey": "self",
                 "action": "create",
                 "record": {
-                    "$type": REPO_COLLECTION,
+                    "$type": "org.tangled.repo.manifest",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": promoter_name,
-                    "repoDid": promoter_did,
+                    "declaration": { "owner": promoter_did, "slug": promoter_rkey },
                 }
             }
         })

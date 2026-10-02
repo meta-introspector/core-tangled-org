@@ -112,13 +112,12 @@ async fn cold_start_serves_all_four_point_lookups() {
     mount_record(
         &server,
         &clam,
-        &nsid("sh.tangled.repo"),
-        &rkey("r1"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         json!({
-            "$type": "sh.tangled.repo",
-            "name": "clam",
-            "knot": "oyster.cafe",
-            "createdAt": "2026-05-01T00:00:00Z"
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
         }),
     )
     .await;
@@ -171,9 +170,9 @@ async fn cold_start_serves_all_four_point_lookups() {
         (
             "sh.tangled.repo.getRepo",
             "repo",
-            format!("at://{}/sh.tangled.repo/r1", clam.as_ref()),
-            "knot",
-            json!("oyster.cafe"),
+            format!("at://{}/org.tangled.repo.manifest/self", clam.as_ref()),
+            "createdAt",
+            json!("2026-05-01T00:00:00Z"),
         ),
         (
             "sh.tangled.actor.getProfile",
@@ -279,14 +278,13 @@ async fn second_call_is_served_from_lru() {
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", uni.as_ref()))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": format!("at://{}/sh.tangled.repo/r1", uni.as_ref()),
+            "uri": format!("at://{}/org.tangled.repo.manifest/self", uni.as_ref()),
             "cid": CID,
             "value": {
-                "$type": "sh.tangled.repo",
-                "name": "uni",
-                "knot": "witchcraft.systems",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }
+                "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+        }
         })))
         .expect(1)
         .mount_as_scoped(&server)
@@ -294,7 +292,7 @@ async fn second_call_is_served_from_lru() {
 
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let app = router(state);
-    let req_uri = format!("at://{}/sh.tangled.repo/r1", uni.as_ref());
+    let req_uri = format!("at://{}/org.tangled.repo.manifest/self", uni.as_ref());
 
     stream::iter(0..3)
         .for_each(|_| {
@@ -338,7 +336,7 @@ async fn handle_authority_is_400() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://witchcraft.systems/sh.tangled.repo/r1",
+            "at://witchcraft.systems/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -359,7 +357,7 @@ async fn slingshot_404_propagates_as_404() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/missing",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -372,8 +370,8 @@ async fn wrong_record_type_is_502() {
     mount_record(
         &server,
         &did("did:plc:clam"),
-        &nsid("sh.tangled.repo"),
-        &rkey("r1"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         json!({
             "$type": "org.tangled.graph.follow",
             "createdAt": "2026-05-01T00:00:00Z"
@@ -386,7 +384,7 @@ async fn wrong_record_type_is_502() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -402,7 +400,7 @@ async fn wrong_type_does_not_poison_cache() {
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:clam"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": "at://did:plc:clam/sh.tangled.repo/r1",
+            "uri": "at://did:plc:clam/org.tangled.repo.manifest/self",
             "cid": CID,
             "value": {
                 "$type": "org.tangled.graph.follow",
@@ -418,7 +416,7 @@ async fn wrong_type_does_not_poison_cache() {
         xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         )
     };
     let first = app.clone().oneshot(req()).await.unwrap();
@@ -469,13 +467,13 @@ async fn upstream_uri_mismatch_routes_to_invalid_record() {
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:clam"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": "at://did:plc:limpet/sh.tangled.repo/elsewhere",
+            "uri": "at://did:plc:limpet/org.tangled.repo.manifest/self",
             "cid": CID,
             "value": {
-                "$type": "sh.tangled.repo",
-                "knot": "oyster.cafe",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }
+                "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+        }
         })))
         .mount(&server)
         .await;
@@ -485,7 +483,7 @@ async fn upstream_uri_mismatch_routes_to_invalid_record() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -500,13 +498,13 @@ async fn upstream_garbage_cid_routes_to_invalid_record() {
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "uri": "at://did:plc:clam/sh.tangled.repo/r1",
+            "uri": "at://did:plc:clam/org.tangled.repo.manifest/self",
             "cid": "not-a-real-cid",
             "value": {
-                "$type": "sh.tangled.repo",
-                "knot": "oyster.cafe",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }
+                "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+        }
         })))
         .mount(&server)
         .await;
@@ -516,7 +514,7 @@ async fn upstream_garbage_cid_routes_to_invalid_record() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -544,7 +542,7 @@ async fn oversize_upstream_body_routes_to_upstream_failed() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -567,7 +565,7 @@ async fn upstream_503_routes_to_upstream_failed() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:clam/sh.tangled.repo/r1",
+            "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -577,22 +575,55 @@ async fn upstream_503_routes_to_upstream_failed() {
 }
 
 #[tokio::test]
-async fn get_repo_by_repo_did_returns_observed_record() {
+async fn get_repo_by_repo_did_returns_the_manifest() {
     let server = MockServer::start().await;
-    let owner_did = did("did:plc:scallop");
-    let rk = rkey("r1");
     let repo_did = did("did:plc:limpet");
     mount_record(
         &server,
-        &owner_did,
-        &nsid("sh.tangled.repo"),
-        &rk,
+        &repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         json!({
-            "$type": "sh.tangled.repo",
-            "name": "scallop",
-            "knot": "oyster.cafe",
+            "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "repoDid": repo_did.as_ref(),
+            "declaration": { "owner": "did:plc:scallop", "slug": "scallop" }
+        }),
+    )
+    .await;
+
+    let app = router(fresh_app(&Url::parse(&server.uri()).unwrap()).await);
+    let resp = app
+        .oneshot(xrpc_request(
+            "sh.tangled.repo.getRepoByRepoDid",
+            "repoDid",
+            repo_did.as_ref(),
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["uri"],
+        format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref())
+    );
+    assert_eq!(body["value"]["declaration"]["slug"], "scallop");
+}
+
+#[tokio::test]
+async fn get_repo_by_name_returns_observed_record() {
+    let server = MockServer::start().await;
+    let owner_did = did("did:plc:scallop");
+    let repo_did = did("did:plc:limpet");
+    let rk = rkey("core");
+    mount_record(
+        &server,
+        &repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": owner_did.as_ref(), "slug": "core" }
         }),
     )
     .await;
@@ -611,58 +642,9 @@ async fn get_repo_by_repo_did_returns_observed_record() {
 
     let app = router(state);
     let resp = app
-        .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepoByRepoDid",
-            "repoDid",
-            repo_did.as_ref(),
-        ))
-        .await
-        .unwrap();
-    let (status, body) = json_response(resp).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        body["uri"],
-        format!(
-            "at://{}/sh.tangled.repo/{}",
-            owner_did.as_ref(),
-            rk.as_ref()
-        )
-    );
-    assert_eq!(body["value"]["name"], "scallop");
-    assert_eq!(body["value"]["repoDid"], repo_did.as_ref());
-}
-
-#[tokio::test]
-async fn get_repo_by_name_returns_observed_record() {
-    let server = MockServer::start().await;
-    let owner_did = did("did:plc:scallop");
-    let rk = rkey("core");
-    mount_record(
-        &server,
-        &owner_did,
-        &nsid("sh.tangled.repo"),
-        &rk,
-        json!({
-            "$type": "sh.tangled.repo",
-            "name": "core",
-            "knot": "oyster.cafe",
-            "createdAt": "2026-05-01T00:00:00Z",
-        }),
-    )
-    .await;
-
-    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
-    state
-        .resolver
-        .observe_rkey(owner_did.clone(), rk.clone())
-        .await;
-
-    let app = router(state);
-    let resp = app
         .oneshot(xrpc_request2(
             "sh.tangled.repo.getRepoByName",
             ("owner", owner_did.as_ref()),
-            // the query name is the url rkey; the record's `name` is cosmetic
             ("name", rk.as_ref()),
         ))
         .await
@@ -671,13 +653,9 @@ async fn get_repo_by_name_returns_observed_record() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["uri"],
-        format!(
-            "at://{}/sh.tangled.repo/{}",
-            owner_did.as_ref(),
-            rk.as_ref()
-        )
+        format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref())
     );
-    assert_eq!(body["value"]["name"], "core");
+    assert_eq!(body["value"]["declaration"]["slug"], "core");
 }
 
 #[tokio::test]
@@ -733,7 +711,7 @@ async fn get_repo_by_name_400_on_invalid_owner() {
 }
 
 #[tokio::test]
-async fn get_repo_by_repo_did_404_when_unobserved() {
+async fn get_repo_by_repo_did_404_when_manifest_missing() {
     let server = MockServer::start().await;
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let app = router(state);
@@ -771,13 +749,12 @@ async fn record_values_serialize_a_single_type_key() {
     mount_record(
         &server,
         &did("did:plc:teq"),
-        &nsid("sh.tangled.repo"),
-        &rkey("r1"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         json!({
-            "$type": "sh.tangled.repo",
-            "name": "clam",
-            "knot": "oyster.cafe",
-            "createdAt": "2026-05-01T00:00:00Z"
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
         }),
     )
     .await;
@@ -787,7 +764,7 @@ async fn record_values_serialize_a_single_type_key() {
         .oneshot(xrpc_request(
             "sh.tangled.repo.getRepo",
             "repo",
-            "at://did:plc:teq/sh.tangled.repo/r1",
+            "at://did:plc:teq/org.tangled.repo.manifest/self",
         ))
         .await
         .unwrap();
@@ -795,5 +772,8 @@ async fn record_values_serialize_a_single_type_key() {
     let bytes = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
     let raw = String::from_utf8(bytes.to_vec()).unwrap();
     assert_eq!(raw.matches("\"$type\"").count(), 1, "body: {raw}");
-    assert!(raw.contains("\"$type\":\"sh.tangled.repo\""), "body: {raw}");
+    assert!(
+        raw.contains("\"$type\":\"org.tangled.repo.manifest\""),
+        "body: {raw}"
+    );
 }

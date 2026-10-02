@@ -8,7 +8,7 @@ use url::Url;
 
 use crate::report::{SimOutcome, SimReport};
 use crate::workload::{Workload, WorkloadCtx, WorkloadHooks};
-use crate::workloads::util::{AssertNoSlingshot, format_rkey, format_tid};
+use crate::workloads::util::{AssertNoSlingshot, format_tid};
 
 const NAME: &str = "cold-start-under-live-load";
 
@@ -145,17 +145,15 @@ fn build_frame_log(replay: usize, live: usize) -> Vec<(bool, String)> {
                 "type": "record",
                 "record": {
                     "live": is_live,
-                    "did": owner,
+                    "did": format!("did:plc:repo-{i}"),
                     "rev": format_tid(i),
-                    "collection": "sh.tangled.repo",
-                    "rkey": format_rkey(i),
+                    "collection": "org.tangled.repo.manifest",
+                    "rkey": "self",
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.repo",
+                        "$type": "org.tangled.repo.manifest",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "knot": "oyster.cafe",
-                        "name": format!("repo-{i}"),
-                        "repoDid": format!("did:plc:repo-{i}")
+                        "declaration": { "owner": owner, "slug": format!("repo-{i}") }
                     }
                 }
             })

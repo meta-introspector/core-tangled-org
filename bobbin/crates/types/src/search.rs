@@ -11,9 +11,9 @@ use serde::Serialize;
 use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
+use crate::org_tangled::repo::manifest::Manifest;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
-use crate::sh_tangled::repo::Repo as RepoRecord;
 use crate::sh_tangled::repo::issue::Issue;
 use crate::sh_tangled::repo::pull::Pull;
 use crate::sh_tangled::string::TangledString;
@@ -45,7 +45,7 @@ impl SearchSink for NoopSearchSink {
 #[serde(untagged)]
 pub enum SearchableRecord {
     Profile(Profile<DefaultStr>),
-    Repo(RepoRecord<DefaultStr>),
+    Repo(Manifest<DefaultStr>),
     Issue(Issue<DefaultStr>),
     Pull(Pull<DefaultStr>),
     FeedComment(FeedCommentRecord<DefaultStr>),
@@ -89,7 +89,7 @@ impl SearchableRecord {
     pub fn nsid(&self) -> Nsid<DefaultStr> {
         let s: &'static str = match self {
             Self::Profile(_) => "org.tangled.actor.profile",
-            Self::Repo(_) => "sh.tangled.repo",
+            Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Issue(_) => "sh.tangled.repo.issue",
             Self::Pull(_) => "sh.tangled.repo.pull",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
@@ -164,7 +164,7 @@ fn profile_doc(source: &AtUri<DefaultStr>, r: &Profile<DefaultStr>) -> SearchDoc
     )
 }
 
-fn repo_doc(source: &AtUri<DefaultStr>, r: &RepoRecord<DefaultStr>) -> SearchDoc {
+fn repo_doc(source: &AtUri<DefaultStr>, r: &Manifest<DefaultStr>) -> SearchDoc {
     let mut parts: Vec<String> = Vec::new();
     if let Some(d) = &r.description {
         parts.push(d.as_str().to_owned());
@@ -172,20 +172,17 @@ fn repo_doc(source: &AtUri<DefaultStr>, r: &RepoRecord<DefaultStr>) -> SearchDoc
     if let Some(topics) = &r.topics {
         parts.extend(topics.iter().map(|t| t.as_str().to_owned()));
     }
-    let rkey = source.rkey();
-    let title = r
-        .name
-        .as_deref()
-        .or_else(|| rkey.as_ref().map(|k| k.as_str()))
-        .unwrap_or("");
-    doc(
-        source,
-        "sh.tangled.repo",
-        title,
-        parts,
-        Some(r.created_at.timestamp()),
-        r.repo_did.clone(),
-    )
+    SearchDoc {
+        author: Some(r.declaration.owner.clone()),
+        ..doc(
+            source,
+            "org.tangled.repo.manifest",
+            r.declaration.slug.0.as_str(),
+            parts,
+            Some(r.created_at.timestamp()),
+            author_of(source),
+        )
+    }
 }
 
 fn issue_doc(source: &AtUri<DefaultStr>, r: &Issue<DefaultStr>) -> SearchDoc {
@@ -318,37 +315,27 @@ mod tests {
     }
 
     #[test]
-    fn repo_indexes_name_description_topics() {
+    fn repo_indexes_slug_description_topics() {
         let doc = extract(
-            &nsid("sh.tangled.repo"),
-            &at("at://did:plc:teq/sh.tangled.repo/r1"),
+            &nsid("org.tangled.repo.manifest"),
+            &at("at://did:plc:scallop/org.tangled.repo.manifest/self"),
             json!({
-                "$type": "sh.tangled.repo",
-                "name": "scallop",
-                "knot": "oyster.cafe",
+                "$type": "org.tangled.repo.manifest",
+                "declaration": { "owner": "did:plc:teq", "slug": "scallop" },
                 "description": "shell index for tide pools",
                 "topics": ["intertidal", "molluscs"],
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(doc.title, "scallop");
+        assert_eq!(doc.author.as_ref().map(|d| d.as_str()), Some("did:plc:teq"));
+        assert_eq!(
+            doc.repo.as_ref().map(|d| d.as_str()),
+            Some("did:plc:scallop")
+        );
         assert!(doc.body.contains("shell index"));
         assert!(doc.body.contains("intertidal"));
         assert!(doc.body.contains("molluscs"));
-    }
-
-    #[test]
-    fn repo_without_name_field_falls_back_to_rkey() {
-        let doc = extract(
-            &nsid("sh.tangled.repo"),
-            &at("at://did:plc:teq/sh.tangled.repo/limpet"),
-            json!({
-                "$type": "sh.tangled.repo",
-                "knot": "oyster.cafe",
-                "createdAt": "2026-05-01T00:00:00Z"
-            }),
-        );
-        assert_eq!(doc.title, "limpet");
     }
 
     #[test]

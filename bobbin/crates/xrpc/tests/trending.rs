@@ -13,10 +13,8 @@ use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -38,10 +36,6 @@ fn nsid(value: &'static str) -> Nsid<DefaultStr> {
     Nsid::new_static(value).unwrap()
 }
 
-fn rkey(value: &str) -> Rkey<DefaultStr> {
-    Rkey::new_owned(value).unwrap()
-}
-
 fn now_micros() -> u64 {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     elapsed
@@ -53,7 +47,6 @@ fn now_micros() -> u64 {
 struct Harness {
     server: MockServer,
     edges: Arc<EdgeStore>,
-    resolver: Arc<RepoIdResolver>,
     state: AppState,
 }
 
@@ -72,13 +65,12 @@ impl Harness {
             Arc::new(
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
             ) as Arc<dyn SearchReader>,
-            resolver.clone(),
+            resolver,
             Arc::new(bobbin_xrpc::default_directory()),
         );
         Self {
             server,
             edges,
-            resolver,
             state,
         }
     }
@@ -92,40 +84,18 @@ impl Harness {
         });
     }
 
-    async fn mount_repo(
-        &self,
-        owner: Did<DefaultStr>,
-        record_key: Rkey<DefaultStr>,
-        repo_did: Did<DefaultStr>,
-        name: &str,
-    ) {
-        self.resolver
-            .observe(
-                owner.clone(),
-                record_key.clone(),
-                Some(repo_did.clone()),
-                Some(name.into()),
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
-        let uri = format!(
-            "at://{}/sh.tangled.repo/{}",
-            owner.as_ref(),
-            record_key.as_ref()
-        );
+    async fn mount_repo(&self, owner: Did<DefaultStr>, repo_did: Did<DefaultStr>, slug: &str) {
         Mock::given(method("GET"))
             .and(path("/xrpc/com.atproto.repo.getRecord"))
-            .and(query_param("repo", owner.as_ref()))
-            .and(query_param("collection", "sh.tangled.repo"))
-            .and(query_param("rkey", record_key.as_ref()))
+            .and(query_param("repo", repo_did.as_ref()))
+            .and(query_param("collection", "org.tangled.repo.manifest"))
+            .and(query_param("rkey", "self"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "uri": uri,
+                "uri": format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref()),
                 "cid": CID,
                 "value": {
-                    "$type": "sh.tangled.repo",
-                    "name": name,
-                    "knot": "knot.example.com",
-                    "repoDid": repo_did.as_ref(),
+                    "$type": "org.tangled.repo.manifest",
+                    "declaration": { "owner": owner.as_ref(), "slug": slug },
                     "createdAt": "2026-08-01T00:00:00Z"
                 }
             })))
@@ -188,20 +158,10 @@ async fn get_trending_returns_fixed_viewer_neutral_candidates() {
     });
 
     harness
-        .mount_repo(
-            did("did:plc:owner"),
-            rkey("compiler"),
-            compiler.clone(),
-            "compiler",
-        )
+        .mount_repo(did("did:plc:owner"), compiler.clone(), "compiler")
         .await;
     harness
-        .mount_repo(
-            did("did:plc:maker"),
-            rkey("editor"),
-            editor.clone(),
-            "editor",
-        )
+        .mount_repo(did("did:plc:maker"), editor.clone(), "editor")
         .await;
 
     let response = router(harness.state)
@@ -291,11 +251,11 @@ async fn trending_repos_count_open_issues_open_pulls_and_forks() {
     harness.add_edge(
         "sh.tangled.repo.source",
         reef.clone(),
-        "at://did:plc:c/sh.tangled.repo/fork",
+        "at://did:plc:c/org.tangled.repo.manifest/self",
         now,
     );
     harness
-        .mount_repo(did("did:plc:owner"), rkey("reef"), reef.clone(), "reef")
+        .mount_repo(did("did:plc:owner"), reef.clone(), "reef")
         .await;
 
     let response = router(harness.state.clone())

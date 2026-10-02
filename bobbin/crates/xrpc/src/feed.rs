@@ -11,6 +11,7 @@ use bobbin_edge_index::{
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestUpstream};
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::sh_tangled::feed::CommentView;
@@ -18,9 +19,8 @@ use bobbin_types::sh_tangled::feed::comment::{Comment, CommentRecord};
 use bobbin_types::sh_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
-use bobbin_types::sh_tangled::repo::{Repo, RepoRecord};
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
-use jacquard_common::types::string::{AtUri, Datetime, Did, Handle, UriValue};
+use jacquard_common::types::string::{AtUri, Datetime, Did, Handle};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
@@ -31,7 +31,7 @@ use crate::{
     parse_subject,
 };
 
-const REPO_NSID: &str = "sh.tangled.repo";
+const REPO_NSID: &str = "org.tangled.repo.manifest";
 const STAR_NSID: &str = "org.tangled.feed.star";
 const FOLLOW_NSID: &str = "org.tangled.graph.follow";
 const STAR_BY_NSID: &str = "org.tangled.feed.star.by";
@@ -254,14 +254,16 @@ async fn hydrate_repo_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, uri).await?;
-    let repo_did = repo.repo_did.clone().ok_or_else(|| {
-        XrpcError::InvalidRecord("repo has no repo_did; cannot build repoViewBasic".into())
-    })?;
-    let view = build_repo_view_basic_from_record(state, viewer, uri, &repo, repo_did).await?;
-    let source = match &repo.source {
-        Some(UriValue::Did(did)) => build_repo_view_basic(state, viewer, did).await.ok(),
-        Some(UriValue::At(_aturi)) => None, // we drop the legacy support
+    let (body, repo) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, uri).await?;
+    let repo_did = owner_did_from_aturi(uri)
+        .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
+    let view = build_repo_view_basic_from_record(state, viewer, &repo, repo_did).await?;
+    let source = match &repo.upstream {
+        Some(ManifestUpstream::SourceTangled(upstream)) => {
+            build_repo_view_basic(state, viewer, &upstream.did)
+                .await
+                .ok()
+        }
         _ => None,
     };
     let event_at = repo.created_at.clone();

@@ -10,7 +10,6 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;
 use jacquard_common::types::nsid::Nsid;
@@ -169,12 +168,11 @@ fn pull_body(target_repo: &Did<DefaultStr>, title: &str) -> Value {
     })
 }
 
-fn repo_body(name: &str) -> Value {
+fn repo_body(slug: &str) -> Value {
     json!({
-        "$type": "sh.tangled.repo",
-        "name": name,
-        "knot": "oyster.cafe",
-        "createdAt": "2026-05-01T00:00:00Z"
+        "$type": "org.tangled.repo.manifest",
+        "createdAt": "2026-05-01T00:00:00Z",
+        "declaration": { "owner": "did:plc:nel", "slug": slug }
     })
 }
 
@@ -189,16 +187,16 @@ fn profile_body(handle: &Handle<DefaultStr>) -> Value {
 async fn get_repos_returns_all_resolved_records() {
     let h = Harness::new().await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("abalone"),
+        &did("did:plc:abalone"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("abalone"),
     )
     .await;
     h.mount(
-        &did("did:plc:teq"),
-        &nsid("sh.tangled.repo"),
-        &rkey("limpet"),
+        &did("did:plc:limpet"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("limpet"),
     )
     .await;
@@ -208,8 +206,8 @@ async fn get_repos_returns_all_resolved_records() {
             "sh.tangled.repo.getRepos",
             "repos",
             &[
-                "at://did:plc:nel/sh.tangled.repo/abalone",
-                "at://did:plc:teq/sh.tangled.repo/limpet",
+                "at://did:plc:abalone/org.tangled.repo.manifest/self",
+                "at://did:plc:limpet/org.tangled.repo.manifest/self",
             ],
         ))
         .await
@@ -221,7 +219,7 @@ async fn get_repos_returns_all_resolved_records() {
     assert_eq!(items.len(), 2);
     let names: Vec<&str> = items
         .iter()
-        .map(|v| v["value"]["name"].as_str().unwrap())
+        .map(|v| v["value"]["declaration"]["slug"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"abalone"));
     assert!(names.contains(&"limpet"));
@@ -357,16 +355,16 @@ async fn get_pulls_returns_all_resolved_pulls() {
 async fn missing_records_are_dropped_silently() {
     let h = Harness::new().await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("abalone"),
+        &did("did:plc:abalone"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("abalone"),
     )
     .await;
     h.mount_404(
-        &did("did:plc:teq"),
-        &nsid("sh.tangled.repo"),
-        &rkey("ghost"),
+        &did("did:plc:ghost"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
     )
     .await;
     let app = router(h.state.clone());
@@ -375,8 +373,8 @@ async fn missing_records_are_dropped_silently() {
             "sh.tangled.repo.getRepos",
             "repos",
             &[
-                "at://did:plc:nel/sh.tangled.repo/abalone",
-                "at://did:plc:teq/sh.tangled.repo/ghost",
+                "at://did:plc:abalone/org.tangled.repo.manifest/self",
+                "at://did:plc:ghost/org.tangled.repo.manifest/self",
             ],
         ))
         .await
@@ -390,24 +388,24 @@ async fn missing_records_are_dropped_silently() {
         1,
         "missing records must be dropped not fail the bulk call"
     );
-    assert_eq!(items[0]["value"]["name"], json!("abalone"));
+    assert_eq!(items[0]["value"]["declaration"]["slug"], json!("abalone"));
 }
 
 #[tokio::test]
 async fn transient_failure_drops_only_that_record() {
     let h = Harness::new().await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("conch"),
+        &did("did:plc:conch"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("conch"),
     )
     .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
-        .and(query_param("repo", "did:plc:teq"))
-        .and(query_param("collection", "sh.tangled.repo"))
-        .and(query_param("rkey", "flaky"))
+        .and(query_param("repo", "did:plc:flaky"))
+        .and(query_param("collection", "org.tangled.repo.manifest"))
+        .and(query_param("rkey", "self"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&h.server)
         .await;
@@ -417,8 +415,8 @@ async fn transient_failure_drops_only_that_record() {
             "sh.tangled.repo.getRepos",
             "repos",
             &[
-                "at://did:plc:nel/sh.tangled.repo/conch",
-                "at://did:plc:teq/sh.tangled.repo/flaky",
+                "at://did:plc:conch/org.tangled.repo.manifest/self",
+                "at://did:plc:flaky/org.tangled.repo.manifest/self",
             ],
         ))
         .await
@@ -432,16 +430,16 @@ async fn transient_failure_drops_only_that_record() {
         1,
         "transient upstream failure drops that record, it must not fail the bulk call"
     );
-    assert_eq!(items[0]["value"]["name"], json!("conch"));
+    assert_eq!(items[0]["value"]["declaration"]["slug"], json!("conch"));
 }
 
 #[tokio::test]
 async fn wrong_collection_uri_fails_bulk_request() {
     let h = Harness::new().await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("conch"),
+        &did("did:plc:conch"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("conch"),
     )
     .await;
@@ -451,7 +449,7 @@ async fn wrong_collection_uri_fails_bulk_request() {
             "sh.tangled.repo.getRepos",
             "repos",
             &[
-                "at://did:plc:nel/sh.tangled.repo/conch",
+                "at://did:plc:conch/org.tangled.repo.manifest/self",
                 "at://did:plc:teq/sh.tangled.repo.issue/whelk",
             ],
         ))
@@ -487,7 +485,7 @@ async fn empty_uri_list_is_rejected() {
 async fn over_limit_uri_list_is_rejected() {
     let h = Harness::new().await;
     let uris: Vec<String> = (0..51)
-        .map(|i| format!("at://did:plc:nel/sh.tangled.repo/r{i}"))
+        .map(|i| format!("at://did:plc:r{i}/org.tangled.repo.manifest/self"))
         .collect();
     let refs: Vec<&str> = uris.iter().map(|s| s.as_str()).collect();
     let app = router(h.state.clone());
@@ -517,9 +515,9 @@ async fn malformed_uri_in_list_returns_400() {
 async fn bulk_items_serialize_a_single_type_key() {
     let h = Harness::new().await;
     h.mount(
-        &did("did:plc:teq"),
-        &nsid("sh.tangled.repo"),
-        &rkey("abalone"),
+        &did("did:plc:abalone"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("abalone"),
     )
     .await;
@@ -528,7 +526,7 @@ async fn bulk_items_serialize_a_single_type_key() {
         .oneshot(bulk_request(
             "sh.tangled.repo.getRepos",
             "repos",
-            &["at://did:plc:teq/sh.tangled.repo/abalone"],
+            &["at://did:plc:abalone/org.tangled.repo.manifest/self"],
         ))
         .await
         .unwrap();
@@ -541,37 +539,17 @@ async fn bulk_items_serialize_a_single_type_key() {
 #[tokio::test]
 async fn get_repos_by_repo_dids_returns_resolved_repos() {
     let h = Harness::new().await;
-    h.state
-        .resolver
-        .observe(
-            did("did:plc:nel"),
-            rkey("abalone"),
-            Some(did("did:plc:limpet")),
-            None,
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
-        )
-        .await;
-    h.state
-        .resolver
-        .observe(
-            did("did:plc:teq"),
-            rkey("coral"),
-            Some(did("did:plc:coral")),
-            None,
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
-        )
-        .await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("abalone"),
+        &did("did:plc:limpet"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("abalone"),
     )
     .await;
     h.mount(
-        &did("did:plc:teq"),
-        &nsid("sh.tangled.repo"),
-        &rkey("coral"),
+        &did("did:plc:coral"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("coral"),
     )
     .await;
@@ -591,29 +569,19 @@ async fn get_repos_by_repo_dids_returns_resolved_repos() {
     assert_eq!(items.len(), 2, "{body}");
     let names: Vec<&str> = items
         .iter()
-        .map(|v| v["value"]["name"].as_str().unwrap())
+        .map(|v| v["value"]["declaration"]["slug"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"abalone"));
     assert!(names.contains(&"coral"));
 }
 
 #[tokio::test]
-async fn get_repos_by_repo_dids_skips_unobserved_dids() {
+async fn get_repos_by_repo_dids_skips_dids_without_a_manifest() {
     let h = Harness::new().await;
-    h.state
-        .resolver
-        .observe(
-            did("did:plc:nel"),
-            rkey("abalone"),
-            Some(did("did:plc:limpet")),
-            None,
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
-        )
-        .await;
     h.mount(
-        &did("did:plc:nel"),
-        &nsid("sh.tangled.repo"),
-        &rkey("abalone"),
+        &did("did:plc:limpet"),
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
         repo_body("abalone"),
     )
     .await;
@@ -628,11 +596,11 @@ async fn get_repos_by_repo_dids_skips_unobserved_dids() {
         .unwrap(),
     )
     .await;
-    // unknown dids are skipped, same as missing bulk records
+    // dids without a manifest are skipped, same as missing bulk records
     assert_eq!(status, StatusCode::OK, "{body}");
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "{body}");
-    assert_eq!(items[0]["value"]["name"], "abalone");
+    assert_eq!(items[0]["value"]["declaration"]["slug"], "abalone");
 }
 
 #[tokio::test]

@@ -18,7 +18,6 @@ use chrono::Utc;
 use futures::stream::{self, StreamExt};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -2221,8 +2220,10 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     let actor = did("did:plc:lyna");
     let created_repo_did = did("did:plc:freshrepo");
     let target_repo_did = did("did:plc:limpet");
-    let target_rkey = rkey("target");
-    let created_repo_uri = at(&format!("at://{}/sh.tangled.repo/fresh", actor.as_ref(),));
+    let created_repo_uri = at(&format!(
+        "at://{}/org.tangled.repo.manifest/self",
+        created_repo_did.as_ref(),
+    ));
     let issue_uri = at(&format!("at://{}/sh.tangled.repo.issue/i1", actor.as_ref(),));
     let pull_uri = at(&format!("at://{}/sh.tangled.repo.pull/p1", actor.as_ref(),));
     let event_micros = Utc::now().timestamp_micros() as u64;
@@ -2249,7 +2250,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     )));
 
     for (kind, source) in [
-        ("sh.tangled.repo", &created_repo_uri),
+        ("org.tangled.repo.manifest", &created_repo_uri),
         ("sh.tangled.repo.issue.by", &issue_uri),
         ("sh.tangled.repo.pull.by", &pull_uri),
     ] {
@@ -2261,42 +2262,22 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         });
     }
 
-    h.mount(
-        &actor,
-        &nsid("sh.tangled.repo"),
-        &rkey("fresh"),
-        json!({
-            "$type": "sh.tangled.repo",
-            "name": "fresh",
-            "knot": "oyster.cafe",
-            "repoDid": created_repo_did.as_ref(),
-            "createdAt": Utc::now().to_rfc3339(),
-        }),
-    )
-    .await;
-    h.mount(
-        &actor,
-        &nsid("sh.tangled.repo"),
-        &target_rkey,
-        json!({
-            "$type": "sh.tangled.repo",
-            "name": "core",
-            "knot": "oyster.cafe",
-            "repoDid": target_repo_did.as_ref(),
-            "createdAt": "2025-01-01T00:00:00Z",
-        }),
-    )
-    .await;
-    h.state
-        .resolver
-        .observe(
-            actor.clone(),
-            target_rkey,
-            Some(target_repo_did.clone()),
-            Some(DefaultStr::from("core")),
-            &Datetime::raw_str("2026-05-01T00:00:00Z"),
+    for (repo_did, slug, created_at) in [
+        (&created_repo_did, "fresh", Utc::now().to_rfc3339()),
+        (&target_repo_did, "core", "2025-01-01T00:00:00Z".to_owned()),
+    ] {
+        h.mount(
+            repo_did,
+            &nsid("org.tangled.repo.manifest"),
+            &rkey("self"),
+            json!({
+                "$type": "org.tangled.repo.manifest",
+                "declaration": { "owner": actor.as_ref(), "slug": slug },
+                "createdAt": created_at,
+            }),
         )
         .await;
+    }
     h.mount(
         &actor,
         &nsid("sh.tangled.repo.issue"),

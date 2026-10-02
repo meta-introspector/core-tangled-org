@@ -11,7 +11,7 @@ use url::Url;
 
 use crate::report::{SimOutcome, SimReport};
 use crate::workload::{Workload, WorkloadCtx, WorkloadHooks};
-use crate::workloads::util::{AssertNoSlingshot, format_rkey, format_tid};
+use crate::workloads::util::{AssertNoSlingshot, format_tid};
 
 const NAME: &str = "hydrant-disconnect-barrage";
 
@@ -159,17 +159,15 @@ fn build_frame_log(count: usize) -> Vec<(u64, String)> {
                 "type": "record",
                 "record": {
                     "live": false,
-                    "did": authority.as_ref(),
+                    "did": repo_did.as_ref(),
                     "rev": format_tid(i),
-                    "collection": "sh.tangled.repo",
-                    "rkey": format_rkey(i),
+                    "collection": "org.tangled.repo.manifest",
+                    "rkey": "self",
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.repo",
+                        "$type": "org.tangled.repo.manifest",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "knot": "oyster.cafe",
-                        "name": format!("repo-{i}"),
-                        "repoDid": repo_did.as_ref()
+                        "declaration": { "owner": authority.as_ref(), "slug": format!("repo-{i}") }
                     }
                 }
             })

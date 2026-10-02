@@ -1,11 +1,15 @@
 use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind};
 use bobbin_types::{
     edges::REPO_SOURCE_EDGE_KIND,
-    ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi},
-    org_tangled::{feed::star::StarRecord, graph::follow::FollowRecord},
+    ids::{EdgeKey, SubjectRef, nsid_static},
+    org_tangled::{
+        feed::star::StarRecord,
+        graph::follow::FollowRecord,
+        repo::manifest::{Manifest, ManifestRecord},
+    },
     sh_tangled::{
         actor,
-        repo::{self, Repo, RepoRecord, issue::IssueRecord, pull::PullRecord},
+        repo::{self, issue::IssueRecord, pull::PullRecord},
     },
 };
 use jacquard_common::{
@@ -81,42 +85,29 @@ fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> a
     }
 }
 
+pub(crate) fn manifest_uri(repo_did: &Did) -> AtUri<DefaultStr> {
+    AtUri::from_parts_owned(repo_did.as_str(), ManifestRecord::NSID, "self")
+        .expect("a did and a literal rkey always assemble")
+}
+
 pub(crate) async fn build_repo_view_basic(
     state: &AppState,
     viewer: Option<&Did>,
     did: &Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
-    let ident = state
-        .resolver
-        .lookup_by_repo_did(did)
-        .await
-        .ok_or(XrpcError::NotFound)?;
-    let uri = AtUri::<DefaultStr>::from_parts_owned(
-        ident.owner.as_str(),
-        RepoRecord::NSID,
-        ident.rkey.as_str(),
-    )
-    .map_err(|e| XrpcError::InvalidRecord(format!("repo uri assembly: {e}")))?;
-    let (_, repo) = fetch::<RepoRecord, Repo<DefaultStr>>(state, &uri).await?;
-    build_repo_view_basic_from_record(state, viewer, &uri, &repo, did.clone()).await
+    let (_, repo) =
+        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &manifest_uri(did)).await?;
+    build_repo_view_basic_from_record(state, viewer, &repo, did.clone()).await
 }
 
 pub(crate) async fn build_repo_view_basic_from_record(
     state: &AppState,
     viewer: Option<&Did>,
-    repo_uri: &AtUri,
-    repo_record: &Repo,
+    repo_record: &Manifest,
     repo_did: Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
-    let owner_did = owner_did_from_aturi(repo_uri)
-        .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
-    let owner = build_profile_basic(state, viewer, &owner_did).await;
-    let slug = repo_record.name.clone().unwrap_or_else(|| {
-        repo_uri
-            .rkey()
-            .map(|r| DefaultStr::from(r.as_ref()))
-            .unwrap_or_default()
-    });
+    let owner = build_profile_basic(state, viewer, &repo_record.declaration.owner).await;
+    let slug = DefaultStr::from(repo_record.declaration.slug.0.as_str());
     let subject = SubjectRef::Did(repo_did.clone());
     let star_key = EdgeKey::new(nsid_static(StarRecord::NSID), subject.clone());
     let star_count = state.edges.count(&star_key) as i64;

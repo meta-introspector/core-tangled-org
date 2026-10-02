@@ -19,10 +19,10 @@ use bobbin_runtime::{
     WsTransport,
 };
 use bobbin_types::edges::{Edge, ExtractError, Record};
-use bobbin_types::ids::{RepoIdent, SubjectRef};
+use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
+use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::{SearchSink, SearchableRecord};
-use bobbin_types::sh_tangled::repo::Repo as RepoRecord;
 use bytes::Bytes;
 use futures::StreamExt;
 use jacquard_common::DefaultStr;
@@ -976,7 +976,7 @@ enum PendingOp {
     },
 }
 
-const STALE_RENAME_ALIAS: &str = "a newer sh.tangled.repo record owns this repoDid";
+const STALE_RENAME_ALIAS: &str = "a newer org.tangled.repo.manifest owns this repoDid";
 
 struct Prepared {
     pending: Pending,
@@ -1068,8 +1068,9 @@ async fn claim_pending<S: SearchSink + 'static>(
         PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Delete { source, nsid, .. } => {
             evict_from_buffer(ctx.buffer, source).await;
-            if nsid.as_ref() == "sh.tangled.repo"
-                && let Some(ident) = repo_ident_of(source)
+            if nsid.as_ref() == "org.tangled.repo.manifest"
+                && let Some(repo_did) = owner_did_from_aturi(source)
+                && let Some(ident) = ctx.resolver.lookup_by_repo_did(&repo_did).await
             {
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
@@ -1088,12 +1089,16 @@ async fn claim_pending<S: SearchSink + 'static>(
 
 async fn claim_repo<S: SearchSink + 'static>(
     source: &AtUri<DefaultStr>,
-    repo: &RepoRecord<DefaultStr>,
+    repo: &Manifest<DefaultStr>,
     ctx: &PipelineCtx<'_, S>,
 ) -> RepoClaim {
-    let Some(ident) = repo_ident_of(source) else {
+    let Some(repo_did) = owner_did_from_aturi(source) else {
         return RepoClaim::Current { displaced: None };
     };
+    let ident = RepoIdent::new(
+        repo.declaration.owner.clone(),
+        repo.declaration.slug.0.clone(),
+    );
     if let Some(shadow) = ctx.shadow {
         shadow.note_observed(&ident.owner, &ident.rkey).await;
     }
@@ -1102,18 +1107,11 @@ async fn claim_repo<S: SearchSink + 'static>(
         .observe(
             ident.owner.clone(),
             ident.rkey.clone(),
-            repo.repo_did.clone(),
-            repo.name.clone(),
+            Some(repo_did),
+            None,
             &repo.created_at,
         )
         .await;
-    if let RepoClaim::Current {
-        displaced: Some(prior),
-    } = &claim
-        && let Some(prior_uri) = repo_ident_uri(prior)
-    {
-        evict_from_buffer(ctx.buffer, &prior_uri).await;
-    }
     finalize_drained(ctx, take_observed(ctx.buffer, &ident).await).await;
     claim
 }
@@ -1506,20 +1504,6 @@ async fn collect_unresolved_deps(edges: &[Edge], resolver: &RepoIdResolver) -> V
         .await
 }
 
-async fn remove_superseded_source<S: SearchSink>(
-    store: &EdgeStore,
-    records: &dyn RecordStore,
-    search: &S,
-    prior: Option<&RepoIdent>,
-) {
-    let Some(prior_uri) = prior.and_then(repo_ident_uri) else {
-        return;
-    };
-    store.remove_source(&prior_uri);
-    records.remove(&prior_uri);
-    search.remove(&prior_uri).await;
-}
-
 async fn finalize_drained<S: SearchSink + 'static>(
     ctx: &PipelineCtx<'_, S>,
     drained: Vec<ParkedUpsert>,
@@ -1549,7 +1533,6 @@ async fn finalize_drained<S: SearchSink + 'static>(
             );
         }
         let edges = normalize_subjects(edges, ctx.resolver, ctx.coverage, None).await;
-        remove_superseded_source(ctx.store, ctx.records, ctx.search, supersedes.as_ref()).await;
         let settled_cid = settle_cid(cid.as_ref());
         cache_body(ctx.records, &source, cid, bytes);
         let outcome = upsert_record_indexes(
@@ -1639,9 +1622,8 @@ async fn commit_pending<S: SearchSink + 'static>(
                 cid,
                 rev: _,
                 edges,
-                supersedes,
+                supersedes: _,
             } = *pieces;
-            remove_superseded_source(store, records, search, supersedes.as_ref()).await;
             let settled_cid = settle_cid(cid.as_ref());
             cache_body(records, &source, cid, bytes);
             let outcome =
@@ -1841,14 +1823,6 @@ fn parse_repo_subject_uri(uri: &AtUri<DefaultStr>) -> Option<(Did<DefaultStr>, R
     let owner = Did::new_owned(authority.as_ref()).ok()?;
     let rkey = Rkey::new_owned(rkey.as_ref()).ok()?;
     Some((owner, rkey))
-}
-
-fn repo_ident_uri(ident: &RepoIdent) -> Option<AtUri<DefaultStr>> {
-    AtUri::from_parts_owned(ident.owner.as_ref(), "sh.tangled.repo", ident.rkey.as_ref()).ok()
-}
-
-fn repo_ident_of(uri: &AtUri<DefaultStr>) -> Option<RepoIdent> {
-    parse_repo_subject_uri(uri).map(|(owner, rkey)| RepoIdent::new(owner, rkey))
 }
 
 fn build_source_uri(r: &RecordFrame) -> Result<AtUri<DefaultStr>, IngestError> {
@@ -3506,161 +3480,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn out_of_order_repo_preps_cannot_steal_a_rename() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let identity = detached_identity();
-        let search = NoopSearchSink;
-        let records = NoopRecordStore;
-        let ctx = PipelineCtx {
-            resolver: &resolver,
-            identity: &identity,
-            store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
-            coverage: &cov,
-            records: &records,
-            search: &search,
-            shadow: None,
-            buffer: None,
-            settlements: None,
-            analytics: None,
-        };
-        let repo_frame = |id: u64, rkey: &str| {
-            parse_frame(json!({
-                "id": id,
-                "type": "record",
-                "record": {
-                    "live": false,
-                    "did": "did:plc:bnuy",
-                    "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.repo",
-                    "rkey": rkey,
-                    "action": "create",
-                    "record": {
-                        "$type": "sh.tangled.repo",
-                        "createdAt": "2026-05-01T00:00:00Z",
-                        "knot": "oyster.cafe",
-                        "repoDid": "did:plc:abalone"
-                    }
-                }
-            }))
-        };
-        // prepped out of order on purpose to replicate, cursor 2 will finish before 1
-        let new_pending = prepare_frame(repo_frame(2, "newrename"), &ctx, now()).await;
-        let old_pending = prepare_frame(repo_frame(1, "oldrename"), &ctx, now()).await;
-        let old_pending = claim_pending(old_pending, &ctx).await;
-        let new_pending = claim_pending(new_pending, &ctx).await;
-        let old_pending = resolve_pending(old_pending, &ctx, None).await;
-        commit_pending(old_pending, &ctx).await;
-        let new_pending = resolve_pending(new_pending, &ctx, None).await;
-        commit_pending(new_pending, &ctx).await;
-
-        let owner = Did::new_owned("did:plc:bnuy").unwrap();
-        assert_eq!(
-            resolver
-                .lookup_by_repo_did(&Did::new_owned("did:plc:abalone").unwrap())
-                .await,
-            Some(RepoIdent::new(owner.clone(), rkey("newrename"))),
-            "newrename has the higher cursor so it owns the repoDid. oldrename prepped \
-             second, it would win if prep order decided this",
-        );
-        let key = bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static("sh.tangled.repo").unwrap(),
-            did_subj("did:plc:bnuy"),
-        );
-        assert_eq!(
-            store.sources_for(&key),
-            vec![AtUri::new_owned("at://did:plc:bnuy/sh.tangled.repo/newrename").unwrap(),],
-            "the retained old alias must be evicted when the renamed record commits",
-        );
-    }
-
-    #[tokio::test]
-    async fn a_backfilled_rename_alias_cannot_steal_the_repo_did() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let identity = detached_identity();
-        let search = NoopSearchSink;
-        let records = NoopRecordStore;
-        let ctx = PipelineCtx {
-            resolver: &resolver,
-            identity: &identity,
-            store: &store,
-            issue_states: &issue_states,
-            pull_statuses: &pull_statuses,
-            coverage: &cov,
-            records: &records,
-            search: &search,
-            shadow: None,
-            buffer: None,
-            settlements: None,
-            analytics: None,
-        };
-        let repo_frame = |id: u64, rkey: &str, created_at: &str| {
-            parse_frame(json!({
-                "id": id,
-                "type": "record",
-                "record": {
-                    "live": false,
-                    "did": "did:plc:oppi",
-                    "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.repo",
-                    "rkey": rkey,
-                    "action": "create",
-                    "record": {
-                        "$type": "sh.tangled.repo",
-                        "createdAt": created_at,
-                        "knot": "knot1.tangled.sh",
-                        "repoDid": "did:plc:abalone"
-                    }
-                }
-            }))
-        };
-        // a backfill replays a repo in rkey order, so the alias trails what replaced it
-        let mut settled = Vec::new();
-        for frame in [
-            repo_frame(1, "stinkpot", "2026-07-24T14:33:33Z"),
-            repo_frame(2, "tortu", "2026-07-20T19:26:39Z"),
-        ] {
-            let pending = prepare_frame(frame, &ctx, now()).await;
-            let pending = claim_pending(pending, &ctx).await;
-            let pending = resolve_pending(pending, &ctx, None).await;
-            settled.push(commit_pending(pending, &ctx).await);
-        }
-
-        let owner = Did::new_owned("did:plc:oppi").unwrap();
-        let stinkpot = RepoIdent::new(owner.clone(), rkey("stinkpot"));
-        assert_eq!(
-            resolver
-                .lookup_by_repo_did(&Did::new_owned("did:plc:abalone").unwrap())
-                .await,
-            Some(stinkpot.clone()),
-            "the newest record owns the repoDid, whichever rkey the replay ends on",
-        );
-        assert_eq!(
-            resolver.lookup_by_name(&owner, "tortu").await,
-            Some(stinkpot),
-            "the old name has to answer with the repo as it stands now",
-        );
-        let key = bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static("sh.tangled.repo").unwrap(),
-            did_subj("did:plc:oppi"),
-        );
-        assert_eq!(
-            store.sources_for(&key),
-            vec![AtUri::new_owned("at://did:plc:oppi/sh.tangled.repo/stinkpot").unwrap()],
-            "only the renamed repo belongs in the owner's index",
-        );
-        assert_eq!(
-            settled.pop().flatten().map(|s| s.outcome),
-            Some(RecordOutcome::rejected(
-                Rejection::NotIndexed,
-                Some(STALE_RENAME_ALIAS)
-            )),
-            "the alias is refused on purpose, so a writer polling for it is told",
-        );
-    }
-
-    #[tokio::test]
     async fn unresolvable_repo_subject_drops_edge() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let star: HydrantFrame = parse_frame(json!({
@@ -3710,91 +3529,6 @@ mod tests {
             store.count(&uri_keyed),
             0,
             "unresolvable rkey-form subject must drop the edge; keeping it would index against a key that never matches bare-DID queries",
-        );
-    }
-
-    #[tokio::test]
-    async fn repo_without_repo_did_drops_edge() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let repo: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:nel",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": "abalone"
-                }
-            }
-        }));
-        handle_frame(
-            repo,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-
-        let star: HydrantFrame = parse_frame(json!({
-            "id": 2,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo.issue",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo.issue",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "title": "bug",
-                    "repo": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"
-                }
-            }
-        }));
-        handle_frame(
-            star,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-
-        let nsid = Nsid::new_static("sh.tangled.repo.issue").unwrap();
-        let uri_keyed = bobbin_types::ids::EdgeKey::new(
-            nsid.clone(),
-            uri_subj("at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"),
-        );
-        let owner_keyed = bobbin_types::ids::EdgeKey::new(nsid, did_subj("did:plc:nel"));
-        assert_eq!(
-            store.count(&uri_keyed),
-            0,
-            "no canonical DID exists for a repo without repoDID, so the edge must be dropped",
-        );
-        assert_eq!(
-            store.count(&owner_keyed),
-            0,
-            "the authoring DID is not the canonical repo identity",
         );
     }
 
@@ -3962,28 +3696,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repo_record_indexes_its_rkey_and_name() {
+    async fn manifest_indexes_its_owner_and_slug() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let repo: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:nel",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": "abalone"
-                }
-            }
-        }));
         handle_frame(
-            repo,
+            manifest_frame("did:plc:abalone", json!({})),
             &store,
             &issue_states,
             &pull_statuses,
@@ -3996,47 +3712,62 @@ mod tests {
         )
         .await;
         let owner = Did::new_owned("did:plc:nel").unwrap();
-        assert_eq!(
-            resolver.lookup_by_name(&owner, "abcabcabcabcz").await,
-            Some(bobbin_types::ids::RepoIdent::new(
-                owner.clone(),
-                Rkey::new_owned("abcabcabcabcz").unwrap()
-            )),
-        );
+        let ident =
+            bobbin_types::ids::RepoIdent::new(owner.clone(), Rkey::new_owned("abalone").unwrap());
         assert_eq!(
             resolver.lookup_by_name(&owner, "abalone").await,
-            Some(bobbin_types::ids::RepoIdent::new(
-                owner.clone(),
-                Rkey::new_owned("abcabcabcabcz").unwrap()
-            )),
-            "the record's cosmetic name resolves to its rkey ident",
+            Some(ident.clone())
         );
+        assert_eq!(
+            resolver
+                .lookup_by_repo_did(&Did::new_owned("did:plc:abalone").unwrap())
+                .await,
+            Some(ident),
+        );
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static("org.tangled.repo.manifest").unwrap(),
+            did_subj("did:plc:nel"),
+        );
+        assert_eq!(
+            store.sources_for(&key),
+            vec![AtUri::new_owned("at://did:plc:abalone/org.tangled.repo.manifest/self").unwrap()],
+            "the repo lists under its declared owner, not the repo account",
+        );
+    }
+
+    fn manifest_frame(repo: &str, extra: serde_json::Value) -> HydrantFrame {
+        let mut record = json!({
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:nel", "slug": "abalone" }
+        });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": repo,
+                "rev": fresh_tid().as_str(),
+                "collection": "org.tangled.repo.manifest",
+                "rkey": "self",
+                "action": "create",
+                "record": record
+            }
+        }))
     }
 
     #[tokio::test]
     async fn fork_record_edges_against_its_source() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let fork: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": "abalone",
-                    "source": "did:plc:abalone"
-                }
-            }
-        }));
         handle_frame(
-            fork,
+            manifest_frame(
+                "did:plc:olaren",
+                json!({ "upstream": { "$type": "org.tangled.repo.defs#sourceTangled", "did": "did:plc:abalone" } }),
+            ),
             &store,
             &issue_states,
             &pull_statuses,
@@ -4055,166 +3786,37 @@ mod tests {
         assert_eq!(store.count(&key), 1);
     }
 
-    fn fork_frame(source: &str) -> HydrantFrame {
-        parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:olaren",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abcabcabcabcz",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe",
-                    "name": "abalone",
-                    "source": source
-                }
-            }
-        }))
-    }
-
-    fn fork_edge_key(subject: SubjectRef) -> bobbin_types::ids::EdgeKey {
-        bobbin_types::ids::EdgeKey::new(
-            Nsid::new_static(bobbin_types::edges::REPO_SOURCE_EDGE_KIND).unwrap(),
-            subject,
-        )
-    }
-
-    #[tokio::test]
-    async fn fork_by_at_uri_edges_against_the_source_did() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        resolver
-            .observe(
-                Did::new_owned("did:plc:nel").unwrap(),
-                Rkey::new_owned("core").unwrap(),
-                Some(Did::new_owned("did:plc:abalone").unwrap()),
-                None,
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
-        handle_frame(
-            fork_frame("at://did:plc:nel/sh.tangled.repo/core"),
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-        assert_eq!(store.count(&fork_edge_key(did_subj("did:plc:abalone"))), 1);
-        assert_eq!(
-            store.count(&fork_edge_key(uri_subj(
-                "at://did:plc:nel/sh.tangled.repo/core"
-            ))),
-            0,
-            "the rkey form would never match a bare-DID query",
-        );
-    }
-
-    #[tokio::test]
-    async fn fork_of_a_repo_without_a_did_has_nothing_to_count_against() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        handle_frame(
-            fork_frame("at://did:plc:nel/sh.tangled.repo/core"),
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-        assert_eq!(
-            store.count(&fork_edge_key(uri_subj(
-                "at://did:plc:nel/sh.tangled.repo/core"
-            ))),
-            0,
-        );
-    }
-
-    #[tokio::test]
-    async fn repo_record_without_a_name_indexes_its_rkey() {
-        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
-        let repo: HydrantFrame = parse_frame(json!({
-            "id": 1,
-            "type": "record",
-            "record": {
-                "live": false,
-                "did": "did:plc:nel",
-                "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "abalone",
-                "action": "create",
-                "record": {
-                    "$type": "sh.tangled.repo",
-                    "createdAt": "2026-05-01T00:00:00Z",
-                    "knot": "oyster.cafe"
-                }
-            }
-        }));
-        handle_frame(
-            repo,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &cov,
-            &NoopSearchSink,
-            &NoopRecordStore,
-            &resolver,
-            &sys_clock(),
-            now(),
-        )
-        .await;
-        let owner = Did::new_owned("did:plc:nel").unwrap();
-        assert_eq!(
-            resolver.lookup_by_name(&owner, "abalone").await,
-            Some(bobbin_types::ids::RepoIdent::new(
-                owner,
-                Rkey::new_owned("abalone").unwrap()
-            )),
-            "repos made before the name field are only reachable by rkey",
-        );
-    }
-
     #[tokio::test]
     async fn delete_repo_record_evicts_resolver_cache() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let owner = Did::new_owned("did:plc:nel").unwrap();
-        let rkey = Rkey::new_owned("abcabcabcabcz").unwrap();
-        resolver
-            .observe(
-                owner.clone(),
-                rkey.clone(),
-                Some(Did::new_owned("did:plc:abalone").unwrap()),
-                None,
-                &Datetime::raw_str("2026-05-01T00:00:00Z"),
-            )
-            .await;
-        resolver.observe_rkey(owner.clone(), rkey.clone()).await;
+        let rkey = Rkey::new_owned("abalone").unwrap();
+        handle_frame(
+            manifest_frame("did:plc:abalone", json!({})),
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
         assert!(
             resolver.cached_resolution(&owner, &rkey).await.is_some(),
             "observe must seed the cache",
         );
         let delete: HydrantFrame = parse_frame(json!({
-            "id": 1,
+            "id": 2,
             "type": "record",
             "record": {
                 "live": false,
-                "did": owner.as_ref(),
+                "did": "did:plc:abalone",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": rkey.as_ref(),
+                "collection": "org.tangled.repo.manifest",
+                "rkey": "self",
                 "action": "delete"
             }
         }));
@@ -4233,10 +3835,10 @@ mod tests {
         .await;
         assert!(
             resolver.cached_resolution(&owner, &rkey).await.is_none(),
-            "deleting the repo record must clear the resolver cache so future observes are not blocked by a stale Authoritative entry",
+            "deleting the manifest must clear the resolver cache so future observes are not blocked by a stale Authoritative entry",
         );
         assert_eq!(
-            resolver.lookup_by_name(&owner, "abcabcabcabcz").await,
+            resolver.lookup_by_name(&owner, "abalone").await,
             None,
             "a deleted repo must stop answering on its url",
         );
@@ -4639,18 +4241,16 @@ mod tests {
             "type": "record",
             "record": {
                 "live": true,
-                "did": "did:plc:olaren",
+                "did": "did:plc:hydrant",
                 "rev": fresh_tid().as_str(),
-                "collection": "sh.tangled.repo",
-                "rkey": "reporkeyabcde",
+                "collection": "org.tangled.repo.manifest",
+                "rkey": "self",
                 "action": "create",
                 "cid": VALID_CID,
                 "record": {
-                    "$type": "sh.tangled.repo",
+                    "$type": "org.tangled.repo.manifest",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "name": "hydrant",
-                    "knot": "knot.example",
-                    "owner": "did:plc:olaren",
+                    "declaration": { "owner": "did:plc:olaren", "slug": "reporkeyabcde" },
                 }
             }
         }));
