@@ -2,11 +2,17 @@
 	import { tv } from "tailwind-variants";
 
 	export const chatBubble = tv({
-		base: "max-w-[80%] rounded-3xl px-md py-sm typography-paragraph-large",
+		base: "max-w-[80%] rounded-3xl bg-linear-to-b px-md py-sm typography-paragraph-large",
 		variants: {
 			side: {
-				sent: "bg-background-info-emphasis text-foreground-on-emphasis",
-				received: "bg-background-muted text-foreground-default"
+				sent: [
+					"from-background-info-emphasis to-background-info-emphasis-hover text-foreground-on-emphasis dark:from-background-info-emphasis-hover dark:to-background-info-emphasis",
+					"shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25),inset_0_1px_0_0_var(--color-alpha-light-20)] dark:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25),inset_0_1px_0_0_var(--color-alpha-dark-20)]"
+				],
+				received: [
+					"from-background-inset to-background-muted text-foreground-default dark:from-background-strong dark:to-background-muted",
+					"shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-10)] dark:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong)]"
+				]
 			},
 			tail: { true: "", false: "" }
 		},
