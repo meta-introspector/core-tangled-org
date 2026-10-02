@@ -2,6 +2,9 @@ export * as ComBadExamplePocketDefs from "./types/com/bad-example/pocket/defs.js
 export * as ComBadExamplePocketGetPreferences from "./types/com/bad-example/pocket/getPreferences.js";
 export * as ComBadExamplePocketPutPreferences from "./types/com/bad-example/pocket/putPreferences.js";
 export * as OrgTangledFeedSubscription from "./types/org/tangled/feed/subscription.js";
+export * as OrgTangledRepoDeclaration from "./types/org/tangled/repo/declaration.js";
+export * as OrgTangledRepoDefs from "./types/org/tangled/repo/defs.js";
+export * as OrgTangledRepoManifest from "./types/org/tangled/repo/manifest.js";
 export * as OrgTangledTempAccountAddEmail from "./types/org/tangled/temp/account/addEmail.js";
 export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/account/beginSignup.js";
 export * as OrgTangledTempAccountCompleteSignup from "./types/org/tangled/temp/account/completeSignup.js";
@@ -270,6 +273,7 @@ export * as ShTangledRepoPullCountStatuses from "./types/sh/tangled/repo/pull/co
 export * as ShTangledRepoPullCountStatusesBy from "./types/sh/tangled/repo/pull/countStatusesBy.js";
 export * as ShTangledRepoPullListStatuses from "./types/sh/tangled/repo/pull/listStatuses.js";
 export * as ShTangledRepoPullListStatusesBy from "./types/sh/tangled/repo/pull/listStatusesBy.js";
+export * as ShTangledRepoPullMerge from "./types/sh/tangled/repo/pull/merge.js";
 export * as ShTangledRepoPullStatus from "./types/sh/tangled/repo/pull/status.js";
 export * as ShTangledRepoPullStatusClosed from "./types/sh/tangled/repo/pull/status/closed.js";
 export * as ShTangledRepoPullStatusMerged from "./types/sh/tangled/repo/pull/status/merged.js";

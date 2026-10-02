@@ -16,7 +16,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.create", {
        */
       name: /*#__PURE__*/ v.string(),
       /**
-       * Optional user-provided did:web to use as the repo identity instead of minting a did:plc.
+       * Optional user-provided DID to use as the repo identity instead of minting one.
        */
       repoDid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
       /**

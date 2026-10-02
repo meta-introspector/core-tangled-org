@@ -35,7 +35,7 @@ const _issueActivitySchema = /*#__PURE__*/ v.object({
   get repo() {
     return repoRefSchema;
   },
-  state: /*#__PURE__*/ v.string<"closed" | "open" | (string & {})>(),
+  state: /*#__PURE__*/ v.literalEnum(["closed", "completed", "open"]),
   title: /*#__PURE__*/ v.string(),
   uri: /*#__PURE__*/ v.resourceUriString(),
 });
@@ -81,7 +81,7 @@ const _pullActivitySchema = /*#__PURE__*/ v.object({
   get repo() {
     return repoRefSchema;
   },
-  state: /*#__PURE__*/ v.string<"closed" | "merged" | "open" | (string & {})>(),
+  state: /*#__PURE__*/ v.literalEnum(["closed", "completed", "open"]),
   title: /*#__PURE__*/ v.string(),
   uri: /*#__PURE__*/ v.resourceUriString(),
 });

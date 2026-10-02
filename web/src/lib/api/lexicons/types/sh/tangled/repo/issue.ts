@@ -9,8 +9,7 @@ const _mainSchema = /*#__PURE__*/ v.record(
     blobs: /*#__PURE__*/ v.optional(
       /*#__PURE__*/ v.array(
         /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.blob(), [
-          /*#__PURE__*/ v.blobSize(1000000),
-          /*#__PURE__*/ v.blobAccept(["image/*"]),
+          /*#__PURE__*/ v.blobSize(200000000),
         ]),
       ),
     ),

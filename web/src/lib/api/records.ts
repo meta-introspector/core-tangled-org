@@ -5,7 +5,7 @@ import type * as ShTangledActorProfile from "$lib/api/lexicons/types/sh/tangled/
 import type * as ShTangledPullGetPullView from "$lib/api/lexicons/types/sh/tangled/pull/getPullView";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
 import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
-import type * as ShTangledRepo from "$lib/api/lexicons/types/sh/tangled/repo";
+import type * as OrgTangledRepoManifest from "$lib/api/lexicons/types/org/tangled/repo/manifest";
 import type * as ShTangledRepoPull from "$lib/api/lexicons/types/sh/tangled/repo/pull";
 import type * as ShTangledRepoPullStatus from "$lib/api/lexicons/types/sh/tangled/repo/pull/status";
 import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
@@ -19,7 +19,7 @@ export interface RecordList<V> {
 	items: RecordView<V>[];
 }
 
-export type RepoRecord = ShTangledRepo.Main;
+export type RepoRecord = OrgTangledRepoManifest.Main;
 export type ProfileRecord = ShTangledActorProfile.Main;
 export type PullRecord = ShTangledRepoPull.Main;
 export type PullStatusRecord = ShTangledRepoPullStatus.Main;

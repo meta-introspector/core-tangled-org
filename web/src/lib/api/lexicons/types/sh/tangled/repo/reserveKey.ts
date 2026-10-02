@@ -8,7 +8,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.reserveKey", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * The did:web identity the repository will use.
+       * The DID this repository will use.
        */
       repoDid: /*#__PURE__*/ v.didString(),
     }),
@@ -17,7 +17,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.reserveKey", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * Multibase-encoded public key to publish in the did:web document.
+       * Multibase-encoded public key to publish in the DID document.
        */
       key: /*#__PURE__*/ v.string(),
       repoDid: /*#__PURE__*/ v.didString(),

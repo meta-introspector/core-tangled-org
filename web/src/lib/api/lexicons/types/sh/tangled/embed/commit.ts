@@ -7,7 +7,7 @@ const _mainSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("sh.tangled.embed.commit"),
   ),
   get commit() {
-    return /*#__PURE__*/ v.variant([ShTangledGitOid.mainSchema]);
+    return ShTangledGitOid.mainSchema;
   },
   repo: /*#__PURE__*/ v.didString(),
 });
