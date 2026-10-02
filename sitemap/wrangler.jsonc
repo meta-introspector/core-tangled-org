@@ -6,17 +6,15 @@
   "observability": {
     "enabled": true,
   },
-  // a backfill reads and writes kv for every url and record, way past the default 10k
-  "limits": {
-    "subrequests": 500000,
-  },
   "triggers": {
     "crons": ["0 0 * * *"],
   },
-  "kv_namespaces": [
+  "d1_databases": [
     {
-      "binding": "SITEMAP_KV",
-      "id": "sitemap-kv",
+      "binding": "SITEMAP_DB",
+      "database_name": "sitemap",
+      "database_id": "sitemap",
+      "migrations_dir": "migrations",
     },
   ],
   "r2_buckets": [

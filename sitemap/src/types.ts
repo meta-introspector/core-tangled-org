@@ -1,5 +1,5 @@
 export interface Env {
-  SITEMAP_KV: KVNamespace;
+  SITEMAP_DB: D1Database;
   SITEMAP_BUCKET: R2Bucket;
   BASE_URL?: string;
   HYDRANT_URL?: string;
@@ -22,17 +22,6 @@ export interface UrlEntry {
 }
 
 export interface ShardInfo {
-  index: number;
   filename: string;
-  count: number;
-  uncompressedBytes: number;
-  sealed: boolean;
   lastmod: string;
-}
-
-export interface WorkerState {
-  cursor: string;
-  lastSyncAt: string;
-  totalUrls: number;
-  shards: ShardInfo[];
 }

@@ -1,11 +1,7 @@
 import type { JetstreamEvent } from '@atcute/jetstream';
 import { describe, expect, it } from 'vitest';
 import { extractUrlAction } from '../src/hydrant';
-import {
-  formatShardFilename,
-  getStaticUrls,
-  parseUrlsetXml,
-} from '../src/sitemap';
+import { formatShardFilename, getStaticUrls } from '../src/sitemap';
 import type { ShardInfo, UrlEntry } from '../src/types';
 import { commit, identity } from './events';
 import {
@@ -16,15 +12,13 @@ import {
   gzipDecompress,
   measureXmlBytes,
   sanitizeLastmod,
-  unescapeXml,
 } from '../src/xml';
 
 describe('XML & Compression', () => {
-  it('escapes and unescapes XML entities safely', () => {
+  it('escapes XML entities safely', () => {
     const raw = '<script>alert("xss" & \'test\')</script>';
     const escaped = escapeXml(raw);
     expect(escaped).toBe('&lt;script&gt;alert(&quot;xss&quot; &amp; &apos;test&apos;)&lt;/script&gt;');
-    expect(unescapeXml(escaped)).toBe(raw);
   });
 
   it('clamps future or ancient dates in sanitizeLastmod', () => {
@@ -35,7 +29,7 @@ describe('XML & Compression', () => {
     expect(sanitizeLastmod('2026-05-10T15:30:00Z', now)).toBe('2026-05-10');
   });
 
-  it('builds standard urlset XML and roundtrips with parseUrlsetXml including entities', () => {
+  it('builds standard urlset XML with escaped entities', () => {
     const urls: UrlEntry[] = [
       { loc: 'https://tangled.org/', lastmod: '2026-09-08', changefreq: 'daily', priority: 1.0 },
       { loc: 'https://tangled.org/about', lastmod: '2026-09-08', changefreq: 'monthly', priority: 0.8 },
@@ -45,11 +39,7 @@ describe('XML & Compression', () => {
     const xml = buildUrlsetXml(urls);
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect(xml).toContain('<loc>https://tangled.org/alice/repo?foo=1&amp;bar=2</loc>');
-
-    const parsed = parseUrlsetXml(xml);
-    expect(parsed).toHaveLength(3);
-    expect(parsed[0].loc).toBe('https://tangled.org/');
-    expect(parsed[2].loc).toBe('https://tangled.org/alice/repo?foo=1&bar=2');
+    expect(xml.match(/<url>/g)).toHaveLength(3);
   });
 
   it('measures uncompressed XML byte length accurately', () => {
@@ -59,8 +49,8 @@ describe('XML & Compression', () => {
 
   it('builds valid sitemapindex XML referencing shards', () => {
     const shards: ShardInfo[] = [
-      { index: 1, filename: 'sitemap-0001.xml.gz', count: 50000, uncompressedBytes: 4500000, sealed: true, lastmod: '2026-08-01' },
-      { index: 2, filename: 'sitemap-0002.xml.gz', count: 1200, uncompressedBytes: 120000, sealed: false, lastmod: '2026-09-08' },
+      { filename: 'sitemap-0001.xml.gz', lastmod: '2026-08-01' },
+      { filename: 'sitemap-0002.xml.gz', lastmod: '2026-09-08' },
     ];
 
     const xml = buildSitemapIndexXml(shards, 'https://tangled.org');
@@ -174,7 +164,7 @@ describe('Shard Management', () => {
     const worker = (await import('../src/index')).default;
     const res = await worker.fetch(
       new Request('https://next.tangled.org/sitemaps/sitemap-0001.xml.gz'),
-      { SITEMAP_BUCKET: mockBucket as any, SITEMAP_KV: {} as any },
+      { SITEMAP_BUCKET: mockBucket as any, SITEMAP_DB: {} as any },
       {} as any,
     );
 
