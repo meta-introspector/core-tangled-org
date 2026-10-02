@@ -14,7 +14,6 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
@@ -42,7 +41,7 @@
 		submitIcon: Component<SvelteHTMLElements["svg"]>;
 		autofocus?: boolean;
 		compact?: boolean;
-		inset?: boolean;
+		layered?: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		oncancel?: () => void;
 	}
@@ -65,7 +64,7 @@
 		submitIcon,
 		autofocus = false,
 		compact = false,
-		inset = false,
+		layered = false,
 		onsubmitted,
 		oncancel
 	}: Props = $props();
@@ -153,7 +152,7 @@
 	</Button>
 {/snippet}
 
-<form onsubmit={publish.run} class={["flex flex-col", !inset && "gap-xs"]}>
+<form onsubmit={publish.run} class="flex flex-col gap-xs">
 	<MarkdownEditor
 		name="body"
 		{rows}
@@ -161,19 +160,15 @@
 		{markup}
 		{autofocus}
 		transparent
+		{layered}
 		bind:value={body}
 		bind:preview
 		disabled={publish.loading}
 		{compact}
-		{inset}
 		trailing={compact && body.trim() !== "" ? submit : undefined}
 	/>
 
-	{#if inset}
-		<Separator />
-	{/if}
-
-	<div class={["flex flex-col gap-xs", inset && "p-xs", compact && !publish.error && "hidden"]}>
+	<div class={["flex flex-col gap-xs", compact && !publish.error && "hidden"]}>
 		<ErrorAlert label={publish.error} />
 
 		{#if !compact}

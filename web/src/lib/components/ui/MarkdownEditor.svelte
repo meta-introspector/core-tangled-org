@@ -1,5 +1,7 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
+	import { layerCard } from "$lib/components/ui/LayerCard.svelte";
+	import { layerCardPrimary } from "$lib/components/ui/LayerCardPrimary.svelte";
 
 	export const markdownEditor = tv({
 		slots: {
@@ -25,8 +27,15 @@
 					field: "typography-paragraph-body"
 				}
 			},
-			inset: {
-				true: "",
+			layered: {
+				true: {
+					root: layerCard(),
+					toolbar: "border-b-0 bg-transparent p-px",
+					body: layerCardPrimary({
+						padding: "none",
+						class: "focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+					})
+				},
 				false: ""
 			},
 			disabled: {
@@ -35,12 +44,7 @@
 			}
 		},
 		compoundVariants: [
-			{ compact: false, inset: false, class: { root: "rounded-md border" } },
-			{
-				compact: false,
-				inset: true,
-				class: { root: "relative z-1 rounded-t-[calc(var(--radius-md)-1px)]" }
-			},
+			{ compact: false, layered: false, class: { root: "rounded-md border" } },
 			{
 				compact: false,
 				disabled: true,
@@ -49,25 +53,17 @@
 			{ compact: false, disabled: false, class: { root: "border-border-default" } },
 			{
 				compact: false,
-				inset: false,
+				layered: false,
 				disabled: false,
 				class: {
 					root: "focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
-				}
-			},
-			{
-				compact: false,
-				inset: true,
-				disabled: false,
-				class: {
-					root: "outline-2 outline-transparent focus-within:outline-border-strong"
 				}
 			}
 		],
 		defaultVariants: {
 			transparent: false,
 			compact: false,
-			inset: false,
+			layered: false,
 			disabled: false
 		}
 	});
@@ -173,7 +169,7 @@
 		autofocus?: boolean;
 		transparent?: boolean;
 		compact?: boolean;
-		inset?: boolean;
+		layered?: boolean;
 		trailing?: Snippet;
 	}
 
@@ -189,7 +185,7 @@
 		autofocus = false,
 		transparent = false,
 		compact = false,
-		inset = false,
+		layered = false,
 		trailing
 	}: Props = $props();
 
@@ -197,7 +193,7 @@
 	const textareaId = $derived(id ?? `${uid}-textarea`);
 	const previewId = `${uid}-preview`;
 	const listId = `${uid}-suggestions`;
-	const classes = $derived(markdownEditor({ transparent, compact, inset, disabled }));
+	const classes = $derived(markdownEditor({ transparent, compact, layered, disabled }));
 
 	let textareaEl = $state<HTMLTextAreaElement>();
 	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();

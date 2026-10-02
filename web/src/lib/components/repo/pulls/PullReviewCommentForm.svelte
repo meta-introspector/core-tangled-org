@@ -23,6 +23,8 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 
 	interface Props {
@@ -66,7 +68,7 @@
 			container: "flex",
 			textarea: "min-w-0 flex-1",
 			button: "",
-			frame: "rounded-md border bg-background-subtle p-2xs"
+			frame: ""
 		},
 		variants: {
 			grown: {
@@ -83,7 +85,7 @@
 			},
 			disabled: {
 				true: { frame: "border-border-disabled" },
-				false: { frame: "border-border-default" }
+				false: { frame: "" }
 			}
 		}
 	});
@@ -156,7 +158,7 @@
 
 <form onsubmit={publish.run} class="flex flex-col gap-xs">
 	{#if framed}
-		<div class={composerClasses.frame()}>
+		<LayerCard class={composerClasses.frame()}>
 			{#if references.length > 0}
 				<ul>
 					{#each references as reference (reference.key)}
@@ -187,17 +189,19 @@
 					{/each}
 				</ul>
 			{:else}
-				<Checkbox bind:checked={pinToCommit} {disabled} class="h-xl px-3xs pb-2xs">
-					<span class="typography-paragraph-small">
-						Comment on <span class="typography-monospace-small"
-							>{short(currentCommit)}</span
-						>
-					</span>
-				</Checkbox>
+				<LayerCardSecondary class="px-1.5 py-0.5">
+					<Checkbox bind:checked={pinToCommit} {disabled} class="h-xl">
+						<span class="typography-paragraph-small">
+							Comment on <span class="typography-monospace-small"
+								>{short(currentCommit)}</span
+							>
+						</span>
+					</Checkbox>
+				</LayerCardSecondary>
 			{/if}
 
 			{@render composer()}
-		</div>
+		</LayerCard>
 	{:else}
 		{@render composer()}
 	{/if}

@@ -2,7 +2,6 @@
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "$lib/markup";
-	import Card from "$lib/components/ui/Card.svelte";
 	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
 	import type { ThreadInput } from "$lib/components/comment/comments";
 
@@ -49,7 +48,7 @@
 		submitLabel={isThread ? "Reply" : "Comment"}
 		submitIcon={isThread ? Reply : MessageSquarePlus}
 		compact={isThread}
-		inset={!isThread}
+		layered={!isThread}
 		{onsubmitted}
 	/>
 {/snippet}
@@ -61,7 +60,5 @@
 		{@render editor()}
 	</div>
 {:else}
-	<Card padding="none" class="overflow-visible">
-		{@render editor()}
-	</Card>
+	{@render editor()}
 {/if}
