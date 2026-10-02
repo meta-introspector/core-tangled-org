@@ -103,6 +103,7 @@
 	}: DropdownProps = $props();
 
 	let open = $state(false);
+	let fixedTrigger = $state(false);
 	const classes = $derived(dropdown({ align }));
 	let triggerElement = $state<HTMLAnchorElement | HTMLButtonElement>();
 	let menuElement = $state<HTMLElement>();
@@ -128,10 +129,17 @@
 		closeGroupExcept(group, close);
 	};
 
+	const inFixedAncestor = (el: Element | undefined) => {
+		for (let node = el?.parentElement; node; node = node.parentElement) {
+			if (getComputedStyle(node).position === "fixed") return true;
+		}
+		return false;
+	};
+
 	const focusItem = (index: number) => {
 		if (items.length === 0) return;
 		const wrapped = ((index % items.length) + items.length) % items.length;
-		items[wrapped]?.focus();
+		items[wrapped]?.focus({ preventScroll: true });
 	};
 
 	const onTriggerKeydown = (event: KeyboardEvent) => {
@@ -173,7 +181,7 @@
 
 	$effect(() => {
 		if (open) {
-			tick().then(() => items[0]?.focus());
+			tick().then(() => items[0]?.focus({ preventScroll: true }));
 		}
 	});
 
@@ -223,7 +231,11 @@
 		id={menuId}
 		data-align={align}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
+		data-fixed={fixedTrigger ? "" : undefined}
 		popover="auto"
+		onbeforetoggle={(event) => {
+			if (event.newState === "open") fixedTrigger = inFixedAncestor(triggerElement);
+		}}
 		ontoggle={onToggle}
 		class={classes.menu({ class: menuClass })}
 		role="menu"
@@ -246,6 +258,10 @@
 			position: absolute;
 			margin-top: 0.5rem;
 			position-try: flip-block;
+		}
+
+		.dropdown-menu[data-fixed] {
+			position: fixed;
 		}
 
 		.dropdown-menu[data-align="left"] {
