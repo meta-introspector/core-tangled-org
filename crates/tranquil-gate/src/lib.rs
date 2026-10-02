@@ -30,6 +30,9 @@ struct RuntimeConfig {
     did: String,
     tranquil_url: String,
     signing_key: SigningKey,
+    handle_domain: String,
+    handle_hosts: Vec<String>,
+    reserved_handles: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -75,6 +78,16 @@ impl App {
                 did: config.did.clone(),
                 tranquil_url: config.tranquil_url.trim_end_matches('/').into(),
                 signing_key,
+                handle_domain: config.handle_domain.to_ascii_lowercase(),
+                handle_hosts: std::iter::once(&config.tranquil_url)
+                    .chain(&config.handle_peers)
+                    .map(|url| url.trim_end_matches('/').to_owned())
+                    .collect(),
+                reserved_handles: [&config.did, &config.tranquil_did]
+                    .into_iter()
+                    .filter_map(|did| did.strip_prefix("did:web:"))
+                    .map(str::to_ascii_lowercase)
+                    .collect(),
             }),
             http,
             auth: ServiceAuthConfig::new(Did::new_owned(config.tranquil_did.clone())?, directory),
@@ -191,11 +204,64 @@ struct Account {
     controller_did: String,
 }
 
+// tranquil gives a delegated account whatever handle it's asked for without
+// resolving it, so the gate pins the domain
+fn qualify(handle: &str, domain: &str) -> Option<String> {
+    let handle = handle.to_ascii_lowercase();
+    let label = handle.strip_suffix(domain)?.strip_suffix('.')?;
+    let valid = !label.is_empty()
+        && label.len() <= 63
+        && !label.starts_with('-')
+        && !label.ends_with('-')
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    valid.then_some(handle)
+}
+
+// worded like tranquil's own refusal, since the web shows it as is
+fn handle_not_available() -> Error {
+    Error {
+        message: Some("Handle already taken".into()),
+        ..Error::code(StatusCode::BAD_REQUEST, "HandleNotAvailable")
+    }
+}
+
 impl App {
+    // pdses only answer describeRepo for their own accounts, so anything but
+    // RepoNotFound counts as taken, and an unreachable host fails closed
+    async fn ensure_available(&self, handle: &str) -> Result<(), Error> {
+        for host in &self.config.handle_hosts {
+            let response = self
+                .http
+                .get(format!("{host}/xrpc/com.atproto.repo.describeRepo"))
+                .query(&[("repo", handle)])
+                .send()
+                .await?;
+            match response.status() {
+                status if status.is_success() => return Err(handle_not_available()),
+                StatusCode::BAD_REQUEST => {
+                    let payload: UpstreamError = response.json().await.unwrap_or_default();
+                    if payload.error.as_deref() != Some("RepoNotFound") {
+                        return Err(handle_not_available());
+                    }
+                }
+                status => return Err(upstream(format!("{host} responded {status}"))),
+            }
+        }
+        Ok(())
+    }
+
     async fn create(&self, actor: &str, token: &str, input: CreateInput) -> Result<Account, Error> {
         let cfg = &self.config;
 
+        let handle = qualify(&input.handle, &cfg.handle_domain)
+            .ok_or_else(|| Error::code(StatusCode::BAD_REQUEST, "InvalidHandle"))?;
+        if cfg.reserved_handles.contains(&handle) {
+            return Err(handle_not_available());
+        }
         self.gate.check(actor).await?;
+        self.ensure_available(&handle).await?;
 
         let response = self
             .http
@@ -204,7 +270,7 @@ impl App {
                 cfg.tranquil_url
             ))
             .bearer_auth(token)
-            .json(&json!({"handle": input.handle, "controllerScopes": OWNER}))
+            .json(&json!({"handle": handle, "controllerScopes": OWNER}))
             .send()
             .await?;
         let mut account: Account = relay(response).await?.json().await?;

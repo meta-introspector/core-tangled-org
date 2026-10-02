@@ -36,6 +36,17 @@ in
         description = "service DID of the tranquil PDS";
       };
 
+      handleDomain = mkOption {
+        type = types.str;
+        description = "domain every created account's handle sits directly under";
+      };
+
+      handlePeers = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "base urls of other PDSes issuing handles under handleDomain";
+      };
+
       deliberiUrl = mkOption {
         type = types.str;
         description = "base url of deliberi, used to check email verification";
@@ -96,6 +107,7 @@ in
               "GATE_DID=${cfg.did}"
               "GATE_TRANQUIL_URL=${cfg.tranquilUrl}"
               "GATE_TRANQUIL_DID=${cfg.tranquilDid}"
+              "GATE_HANDLE_DOMAIN=${cfg.handleDomain}"
               "GATE_DELIBERI_URL=${cfg.deliberiUrl}"
               "GATE_DELIBERI_DID=${cfg.deliberiDid}"
               "GATE_PLC_URL=${cfg.plcUrl}"
@@ -103,6 +115,7 @@ in
               "GATE_LOG_FORMAT=${cfg.logFormat}"
               "RUST_LOG=${cfg.logFilter}"
             ]
+            ++ optional (cfg.handlePeers != []) "GATE_HANDLE_PEERS=${concatStringsSep "," cfg.handlePeers}"
             ++ optional (cfg.extraCaFile != null) "GATE_EXTRA_CA_FILE=${cfg.extraCaFile}";
           ExecStart = getExe cfg.package;
           Restart = "always";

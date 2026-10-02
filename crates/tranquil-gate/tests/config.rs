@@ -5,6 +5,7 @@ did = "did:web:gate.example"
 signing_key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 tranquil_url = "https://tranquil.example"
 tranquil_did = "did:web:tranquil.example"
+handle_domain = "orgs.test"
 deliberi_url = "https://deliberi.example"
 deliberi_did = "did:web:deliberi.example"
 plc_url = "https://plc.directory"
@@ -72,6 +73,12 @@ fn invalid_configuration_fails_before_listening() {
             "tranquil_url",
         ),
         ("GATE_SIGNING_KEY", "AAAA", "signing_key"),
+        ("GATE_HANDLE_DOMAIN", "not a domain", "handle_domain"),
+        (
+            "GATE_HANDLE_PEERS",
+            "https://pds.test,https://example.com?query",
+            "handle_peers",
+        ),
         ("GATE_LOG_FORMAT", "invalid", "log.format"),
         ("RUST_LOG", "[invalid", "log.filter"),
         (
@@ -111,6 +118,11 @@ fn existing_environment_only_configuration_works() {
             ),
             ("GATE_TRANQUIL_URL", "https://tranquil.example"),
             ("GATE_TRANQUIL_DID", "did:web:tranquil.example"),
+            ("GATE_HANDLE_DOMAIN", "orgs.test"),
+            (
+                "GATE_HANDLE_PEERS",
+                "https://pds.test,http://127.0.0.1:3001",
+            ),
             ("GATE_DELIBERI_URL", "https://deliberi.example"),
             ("GATE_DELIBERI_DID", "did:web:deliberi.example"),
             ("GATE_PLC_URL", "https://plc.directory"),

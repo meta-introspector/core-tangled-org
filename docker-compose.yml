@@ -108,6 +108,7 @@ services:
       GATE_DID: did:web:delegates.tngl.boltless.dev
       GATE_TRANQUIL_DID: did:web:tranquil.tngl.boltless.dev
       GATE_TRANQUIL_URL: http://tranquil:3000
+      GATE_HANDLE_DOMAIN: tranquil.tngl.boltless.dev
       GATE_DELIBERI_URL: http://deliberi:6565
       GATE_DELIBERI_DID: did:web:deliberi.tngl.boltless.dev
       GATE_PLC_URL: http://plc:8080
