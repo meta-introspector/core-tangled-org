@@ -39,6 +39,14 @@ class MockR2Bucket {
     }
     this.store.set(key, { buffer, httpMetadata: options?.httpMetadata });
   }
+
+  async list(): Promise<{ objects: { key: string }[]; truncated: false }> {
+    return { objects: [...this.store.keys()].map((key) => ({ key })), truncated: false };
+  }
+
+  async delete(keys: string[]): Promise<void> {
+    for (const key of keys) this.store.delete(key);
+  }
 }
 
 function deps(subscribe: SyncDeps['subscribe']): SyncDeps {
@@ -91,7 +99,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     };
 
     const res1 = await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(res1.success).toBe(true);
     expect(res1.syncedEvents).toBe(60);
     expect(res1.totalUrls).toBe(61);
     expect(res1.newCursor).toBe('68000000');
@@ -111,7 +118,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     ];
     const r2PutsBeforeSync2 = bucket.putCount;
     const res2 = await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(res2.success).toBe(true);
     expect(res2.syncedEvents).toBe(3);
     expect(res2.mutatedUrls).toBe(3);
     expect(res2.newCursor).toBe('102000000');
@@ -144,7 +150,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
 
     currentMockEvents = [];
     const res3 = await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(res3.success).toBe(true);
     expect(res3.syncedEvents).toBe(0);
     expect(res3.mutatedUrls).toBe(0);
 
@@ -154,10 +159,9 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     // ==========================================
     // SYNC 4: Connection failure propagation
     // ==========================================
-    const res4 = await syncFromHydrant(env, deps(deadJetstream));
-    expect(res4.success).toBe(false);
-    expect(res4.error).toContain('disconnected');
-    expect(res4.newCursor).toBe('102000000'); // Cursor not falsely advanced
+    // throwing is what makes the workflow retry the step
+    await expect(syncFromHydrant(env, deps(deadJetstream))).rejects.toThrow('disconnected');
+    expect(db.query<{ value: string }>("SELECT value FROM state WHERE key = 'cursor'")[0].value).toBe('102000000');
   });
 
   it('finds deleted and renamed repos through their record uri', async () => {
@@ -210,7 +214,6 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     };
 
     const res = await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(res.success).toBe(true);
     expect(res.syncedEvents).toBe(16);
     expect(res.newCursor).toBe('15000000');
     expect(jetstream.cursors).toHaveLength(5); // 4 full pages of 4, then a quiet one
@@ -237,13 +240,31 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     };
 
     const res = await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(res.success).toBe(true);
 
     expect(shardCounts(db).length).toBeGreaterThanOrEqual(2);
     for (const { shard } of db.query<{ shard: number }>('SELECT DISTINCT shard FROM urls')) {
       const obj = await bucket.get(`sitemaps/sitemap-${String(shard).padStart(4, '0')}.xml.gz`);
       expect(new TextEncoder().encode(await gzipDecompress(await obj!.arrayBuffer())).byteLength).toBeLessThanOrEqual(350);
     }
+  });
+
+  it('starts over from an empty sitemap on reset', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [1, 2, 3].map((i) => commit(i, 'did:plc:alice', 'sh.tangled.repo', `old-repo-${i}`));
+    const jetstream = fakeJetstream(() => events);
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org', SHARD_MAX_URLS: '2' };
+
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(bucket.store.has('sitemaps/sitemap-0003.xml.gz')).toBe(true);
+
+    events = [commit(5, 'did:plc:alice', 'sh.tangled.repo', 'new-repo')];
+    const res = await syncFromHydrant(env, deps(jetstream.subscribe), undefined, { reset: true });
+    expect(jetstream.cursors.at(-1)).toBe(0);
+    expect(res.totalUrls).toBe(3);
+    expect(db.query("SELECT url FROM urls WHERE url LIKE '%old-repo%'")).toEqual([]);
+    expect(shardOf(db, 'https://tangled.org/did:plc:alice/new-repo')).toBe(2);
+    expect([...bucket.store.keys()].sort()).toEqual(['sitemap.xml', 'sitemaps/sitemap-0001.xml.gz', 'sitemaps/sitemap-0002.xml.gz']);
   });
 
   it('validates config limits and handles NaN safely', () => {

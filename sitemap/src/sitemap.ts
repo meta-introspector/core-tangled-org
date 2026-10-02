@@ -1,4 +1,4 @@
-import { allShards, dirtyShards, markRendered, shardEntries } from './db';
+import { allShards, clearDb, dirtyShards, markRendered, shardEntries } from './db';
 import type { ShardInfo, UrlEntry } from './types';
 import { buildSitemapIndexXml, buildUrlsetXml, gzipCompress, sanitizeLastmod } from './xml';
 
@@ -64,4 +64,14 @@ export async function renderShards(db: D1Database, bucket: R2Bucket, baseUrl: st
     await updateSitemapIndex(bucket, shards, baseUrl);
   }
   return dirty.length;
+}
+
+export async function resetSitemap(db: D1Database, bucket: R2Bucket): Promise<void> {
+  await clearDb(db);
+  let cursor: string | undefined;
+  do {
+    const listed = await bucket.list({ cursor });
+    if (listed.objects.length > 0) await bucket.delete(listed.objects.map((obj) => obj.key));
+    cursor = listed.truncated ? listed.cursor : undefined;
+  } while (cursor);
 }

@@ -79,7 +79,7 @@ export async function applyChanges(
   db: D1Database,
   changes: Change[],
   limits: ShardLimits,
-  cursor: string,
+  cursor: string | undefined,
   now: Date,
 ): Promise<number> {
   const uris = changes.flatMap((change) => (change.uri ? [change.uri] : []));
@@ -184,9 +184,9 @@ export async function applyChanges(
         )
         .bind(json, now.toISOString().slice(0, 10)),
     ),
-    setState(db, 'cursor', cursor),
   ];
-  await db.batch(statements);
+  if (cursor !== undefined) statements.push(setState(db, 'cursor', cursor));
+  if (statements.length > 0) await db.batch(statements);
   return mutations;
 }
 
@@ -223,4 +223,8 @@ export async function allShards(db: D1Database): Promise<{ shard: number; lastmo
 
 export async function markSynced(db: D1Database, now: Date): Promise<void> {
   await setState(db, 'last_sync_at', now.toISOString()).run();
+}
+
+export async function clearDb(db: D1Database): Promise<void> {
+  await db.batch(['urls', 'records', 'shards', 'state'].map((table) => db.prepare(`DELETE FROM ${table}`)));
 }
