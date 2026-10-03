@@ -83,6 +83,21 @@ impl From<knot_resource::FsError> for GitError {
     }
 }
 
+impl From<knot_gitcore::CoreError> for GitError {
+    fn from(error: knot_gitcore::CoreError) -> Self {
+        use knot_gitcore::CoreError;
+        match error {
+            CoreError::DepthExceeded(what) => GitError::DepthExceeded(what),
+            CoreError::RevWalk(message) => GitError::RevWalk(message),
+            CoreError::ObjectNotFound(oid) => GitError::ObjectNotFound(oid),
+            CoreError::Corrupt { oid, message } => GitError::Corrupt { oid, message },
+            CoreError::ObjectType { oid, expected } => GitError::ObjectType { oid, expected },
+            CoreError::Decode(message) => GitError::Decode(message),
+            CoreError::Backend(message) => GitError::Backend(message),
+        }
+    }
+}
+
 pub(crate) fn backend(error: impl std::fmt::Display) -> GitError {
     GitError::Backend(error.to_string())
 }

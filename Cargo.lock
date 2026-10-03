@@ -4526,6 +4526,7 @@ dependencies = [
  "gix-pack",
  "knot-cache",
  "knot-fixtures",
+ "knot-gitcore",
  "knot-resource",
  "knot-types",
  "proptest",
@@ -4533,6 +4534,20 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "walkdir",
+]
+
+[[package]]
+name = "knot-gitcore"
+version = "2.0.0"
+dependencies = [
+ "flate2",
+ "gix-actor",
+ "gix-diff",
+ "gix-hash",
+ "gix-object",
+ "knot-types",
+ "proptest",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

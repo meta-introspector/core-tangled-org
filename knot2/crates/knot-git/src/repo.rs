@@ -11,15 +11,12 @@ use knot_types::{
 };
 
 use crate::error::GitError;
+pub use knot_gitcore::{is_branch, is_public_ref, is_reserved, screens_reserved};
+use knot_gitcore::{HEADS_PREFIX, TAGS_PREFIX, is_hidden};
 use crate::objects::{Haves, PackBudget, Walked, Wants};
 
-const RESERVED_PREFIX: &str = "refs/cobs/";
-const CHECKPOINT_PREFIX: &str = "refs/cob-checkpoints/";
-const HIDDEN_PREFIX: &str = "refs/hidden/";
 const REFLOG_COMMITTER_NAME: &str = "knot";
 const REFLOG_COMMITTER_EMAIL: &str = "noreply@knot";
-const HEADS_PREFIX: &str = "refs/heads/";
-const TAGS_PREFIX: &str = "refs/tags/";
 const MAX_SYMREF_DEPTH: usize = 5;
 const ADVERT_BYTES_PER_REF: u64 = 128;
 
@@ -405,26 +402,6 @@ impl RefUpdate {
             RefUpdate::Delete { old, .. } => RefTransition::Delete { old: *old },
         }
     }
-}
-
-pub fn is_reserved(name: &RefName) -> bool {
-    screens_reserved(name.as_str())
-}
-
-pub fn screens_reserved(raw: &str) -> bool {
-    raw.starts_with(RESERVED_PREFIX) || raw.starts_with(CHECKPOINT_PREFIX)
-}
-
-fn is_hidden(name: &RefName) -> bool {
-    name.as_str().starts_with(HIDDEN_PREFIX)
-}
-
-pub fn is_branch(name: &RefName) -> bool {
-    name.as_str().starts_with(HEADS_PREFIX)
-}
-
-pub fn is_public_ref(name: &RefName) -> bool {
-    !is_reserved(name) && !is_hidden(name)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

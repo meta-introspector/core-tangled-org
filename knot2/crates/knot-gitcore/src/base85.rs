@@ -17,7 +17,7 @@ static DIGITS: LazyLock<[Option<u8>; 256]> = LazyLock::new(|| {
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Malformed;
+pub struct Malformed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LineLength(u8);
@@ -46,7 +46,7 @@ impl LineLength {
     }
 }
 
-pub(crate) fn encode(packed: &[u8], out: &mut String) {
+pub fn encode(packed: &[u8], out: &mut String) {
     out.reserve(encoded_len(packed.len() as u64) as usize);
     packed.chunks(BYTES_PER_LINE).for_each(|chunk| {
         let length = LineLength::of(chunk.len())
@@ -66,11 +66,11 @@ pub(crate) fn encode(packed: &[u8], out: &mut String) {
     });
 }
 
-pub(crate) fn encoded_len(packed: u64) -> u64 {
+pub fn encoded_len(packed: u64) -> u64 {
     packed.div_ceil(4) * 5 + packed.div_ceil(BYTES_PER_LINE as u64) * 2
 }
 
-pub(crate) fn decode_line(line: &str, out: &mut Vec<u8>) -> Result<(), Malformed> {
+pub fn decode_line(line: &str, out: &mut Vec<u8>) -> Result<(), Malformed> {
     let (marker, data) = line.as_bytes().split_first().ok_or(Malformed)?;
     let length = LineLength::from_marker(*marker).ok_or(Malformed)?;
     if data.len() != length.get().div_ceil(4) * 5 {

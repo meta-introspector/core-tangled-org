@@ -3,7 +3,7 @@ use std::io::Read;
 use base64::Engine;
 use knot_types::{AuthorName, Email, Oid};
 
-use crate::base85;
+use knot_gitcore::base85;
 use crate::objects::{CommitChangeId, EntryKind};
 use crate::patch::{Hunk, HunkLine, LineCount, LineNumber, LineOp, MAX_DIFF_BLOB_BYTES};
 

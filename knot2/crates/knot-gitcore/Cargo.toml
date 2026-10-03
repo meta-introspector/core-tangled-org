@@ -1,0 +1,21 @@
+[package]
+name = "knot-gitcore"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# storage-free git model shared by knot-git and the worker;
+# keep this crate buildable for wasm32-unknown-unknown
+
+[dependencies]
+knot-types = { workspace = true }
+gix-object = { workspace = true }
+gix-hash = { workspace = true }
+gix-actor = { workspace = true }
+gix-diff = { workspace = true }
+flate2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

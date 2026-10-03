@@ -5,9 +5,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use knot_types::{AuthorName, Email, ObjectCount, Oid, ParseError, RepoPath, UnixSeconds};
+use knot_types::{ObjectCount, Oid, RepoPath, UnixSeconds};
 
 use crate::error::{GitError, SelectionLimit};
+pub use knot_gitcore::{
+    Commit, CommitChangeId, CommitRange, EntryKind, Identity, Tree, TreeEntry, map_kind,
+};
 use crate::repo::Repo;
 
 // why? idk. should we let this be deeper
@@ -59,125 +62,6 @@ enum Peeled {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identity {
-    pub name: AuthorName,
-    pub email: Email,
-    pub time: UnixSeconds,
-    pub offset_seconds: i32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Commit {
-    pub id: Oid,
-    pub tree: Oid,
-    pub parents: Vec<Oid>,
-    pub author: Identity,
-    pub committer: Identity,
-    pub message: String,
-    pub pgp_signature: Option<String>,
-    pub merge_tag: Option<String>,
-    pub extra_headers: Vec<(String, Vec<u8>)>,
-}
-
-impl Commit {
-    pub fn change_id(&self) -> Option<CommitChangeId> {
-        self.extra_headers
-            .iter()
-            .find(|(name, _)| name == "change-id")
-            .and_then(|(_, value)| std::str::from_utf8(value).ok())
-            .and_then(|value| CommitChangeId::new(value).ok())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommitChangeId(String);
-
-impl CommitChangeId {
-    pub fn new(value: impl Into<String>) -> Result<Self, ParseError> {
-        let value = value.into();
-        let valid =
-            !value.is_empty() && value.len() <= 100 && value.chars().all(|c| c.is_ascii_graphic());
-        match valid {
-            true => Ok(Self(value)),
-            false => Err(ParseError::Invalid {
-                kind: "commit change-id",
-                value,
-            }),
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for CommitChangeId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.pad(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryKind {
-    Tree,
-    Blob,
-    BlobExecutable,
-    Link,
-    Commit,
-}
-
-impl EntryKind {
-    pub fn mode_octal(self) -> &'static str {
-        match self {
-            EntryKind::Tree => "0040000",
-            EntryKind::Blob => "0100644",
-            EntryKind::BlobExecutable => "0100755",
-            EntryKind::Link => "0120000",
-            EntryKind::Commit => "0160000",
-        }
-    }
-
-    pub fn is_file(self) -> bool {
-        matches!(self, EntryKind::Blob | EntryKind::BlobExecutable)
-    }
-
-    pub fn from_git_mode(mode: &str) -> Option<EntryKind> {
-        match mode.trim() {
-            "100644" | "100664" => Some(EntryKind::Blob),
-            "100755" => Some(EntryKind::BlobExecutable),
-            "120000" => Some(EntryKind::Link),
-            "160000" => Some(EntryKind::Commit),
-            "040000" | "40000" => Some(EntryKind::Tree),
-            _ => None,
-        }
-    }
-}
-
-impl From<EntryKind> for gix::objs::tree::EntryKind {
-    fn from(kind: EntryKind) -> Self {
-        match kind {
-            EntryKind::Tree => Self::Tree,
-            EntryKind::Blob => Self::Blob,
-            EntryKind::BlobExecutable => Self::BlobExecutable,
-            EntryKind::Link => Self::Link,
-            EntryKind::Commit => Self::Commit,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TreeEntry {
-    pub name: String,
-    pub oid: Oid,
-    pub kind: EntryKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tree {
-    pub entries: Vec<TreeEntry>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileChange {
     Added {
         path: RepoPath,
@@ -204,12 +88,6 @@ pub enum FileChange {
 pub struct Comparison {
     pub commits: Vec<Oid>,
     pub changes: Vec<FileChange>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CommitRange {
-    pub base: Oid,
-    pub head: Oid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -396,18 +274,6 @@ fn skip_loose_header(reader: &mut impl std::io::BufRead, oid: Oid) -> Result<(),
     Ok(())
 }
 
-pub(crate) fn identity(signature: gix::actor::SignatureRef<'_>) -> Result<Identity, GitError> {
-    let time = signature
-        .time()
-        .map_err(|error| GitError::Decode(error.to_string()))?;
-    Ok(Identity {
-        name: AuthorName::new(signature.name.to_string()),
-        email: Email::new(signature.email.to_string()),
-        time: UnixSeconds::new(time.seconds),
-        offset_seconds: time.offset,
-    })
-}
-
 pub(crate) fn signature(identity: &Identity) -> gix::actor::Signature {
     let clean = |raw: &str| raw.replace(['<', '>'], "").trim().to_string();
     gix::actor::Signature {
@@ -417,17 +283,6 @@ pub(crate) fn signature(identity: &Identity) -> gix::actor::Signature {
             seconds: identity.time.get(),
             offset: identity.offset_seconds,
         },
-    }
-}
-
-pub(crate) fn map_kind(kind: gix::objs::tree::EntryKind) -> EntryKind {
-    use gix::objs::tree::EntryKind as Source;
-    match kind {
-        Source::Tree => EntryKind::Tree,
-        Source::Blob => EntryKind::Blob,
-        Source::BlobExecutable => EntryKind::BlobExecutable,
-        Source::Link => EntryKind::Link,
-        Source::Commit => EntryKind::Commit,
     }
 }
 
@@ -447,85 +302,24 @@ impl Repo {
 
     pub fn find_commit(&self, oid: Oid) -> Result<Commit, GitError> {
         let object = self.load_object(oid)?;
-        let commit = object.try_into_commit().map_err(|_| GitError::ObjectType {
-            oid,
-            expected: "commit",
-        })?;
-        let tree = Oid::from(
-            commit
-                .tree_id()
-                .map_err(|error| GitError::Decode(error.to_string()))?
-                .detach(),
-        );
-        let parents = commit
-            .parent_ids()
-            .map(|id| Oid::from(id.detach()))
-            .collect();
-        let author = identity(
-            commit
-                .author()
-                .map_err(|error| GitError::Decode(error.to_string()))?,
-        )?;
-        let committer = identity(
-            commit
-                .committer()
-                .map_err(|error| GitError::Decode(error.to_string()))?,
-        )?;
-        let message = commit
-            .message_raw()
-            .map_err(|error| GitError::Decode(error.to_string()))?
-            .to_string();
-        let decoded = commit
-            .decode()
-            .map_err(|error| GitError::Decode(error.to_string()))?;
-        let (mut pgp_signature, mut merge_tag) = (None, None);
-        let extra_headers = decoded
-            .extra_headers
-            .iter()
-            .filter_map(|(name, value)| match name.to_string().as_str() {
-                "gpgsig" => {
-                    pgp_signature = Some(value.to_string());
-                    None
-                }
-                "mergetag" => {
-                    merge_tag = Some(value.to_string());
-                    None
-                }
-                other => Some((other.to_string(), value.to_vec())),
-            })
-            .collect();
-        Ok(Commit {
-            id: oid,
-            tree,
-            parents,
-            author,
-            committer,
-            message,
-            pgp_signature,
-            merge_tag,
-            extra_headers,
-        })
+        if object.kind != gix::object::Kind::Commit {
+            return Err(GitError::ObjectType {
+                oid,
+                expected: "commit",
+            });
+        }
+        knot_gitcore::parse_commit(oid, &object.data).map_err(GitError::from)
     }
 
     pub fn find_tree(&self, oid: Oid) -> Result<Tree, GitError> {
         let object = self.load_object(oid)?;
-        let tree = object.try_into_tree().map_err(|_| GitError::ObjectType {
-            oid,
-            expected: "tree",
-        })?;
-        let decoded = tree
-            .decode()
-            .map_err(|error| GitError::Decode(error.to_string()))?;
-        let entries = decoded
-            .entries
-            .iter()
-            .map(|entry| TreeEntry {
-                name: entry.filename.to_string(),
-                oid: Oid::from(entry.oid.to_owned()),
-                kind: map_kind(entry.mode.kind()),
-            })
-            .collect();
-        Ok(Tree { entries })
+        if object.kind != gix::object::Kind::Tree {
+            return Err(GitError::ObjectType {
+                oid,
+                expected: "tree",
+            });
+        }
+        knot_gitcore::parse_tree(oid, &object.data).map_err(GitError::from)
     }
 
     pub fn blob_size(&self, oid: Oid) -> Result<u64, GitError> {

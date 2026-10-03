@@ -50,6 +50,8 @@ knot-resource = { path = "knot2/crates/knot-resource" }
 knot-config = { path = "knot2/crates/knot-config" }
 knot-runtime = { path = "knot2/crates/knot-runtime" }
 knot-git = { path = "knot2/crates/knot-git" }
+knot-gitcore = { path = "knot2/crates/knot-gitcore" }
+knot-wire = { path = "knot2/crates/knot-wire" }
 knot-langs = { path = "knot2/crates/knot-langs" }
 knot-lfs = { path = "knot2/crates/knot-lfs" }
 knot-workflow = { path = "knot2/crates/knot-workflow" }
@@ -83,6 +85,9 @@ gix-pack = { version = "0.71", default-features = false, features = ["generate",
 gix-packetline = { version = "0.21", features = ["blocking-io"] }
 gix-archive = "0.33"
 gix-hash = { version = "0.25", features = ["sha1", "sha256"] }
+gix-object = { version = "0.61", features = ["sha1", "sha256"] }
+gix-actor = "0.41"
+gix-diff = { version = "0.64", default-features = false, features = ["blob"] }
 flate2 = "1"
 
 anyhow = "1"

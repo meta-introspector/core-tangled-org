@@ -2,94 +2,16 @@ use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use gix::bstr::ByteSlice;
-use knot_types::{BranchName, Oid, RepoPath, TagName, UnixSeconds};
+use knot_types::{Oid, RepoPath, TagName};
 
 use crate::error::{GitError, backend};
-use crate::objects::{Commit, CommitRange, EntryKind, Identity, identity, map_kind};
+use crate::objects::{Commit, CommitRange, EntryKind, map_kind};
 use crate::repo::Repo;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SizedEntry {
-    pub name: String,
-    pub oid: Oid,
-    pub kind: EntryKind,
-    pub size: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PathEntry {
-    pub oid: Oid,
-    pub kind: EntryKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LastCommit {
-    pub id: Oid,
-    pub subject: String,
-    pub time: UnixSeconds,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BranchTip {
-    Commit(Box<Commit>),
-    Opaque {
-        id: Oid,
-        message: String,
-        created_at: UnixSeconds,
-    },
-}
-
-impl BranchTip {
-    pub fn created_at(&self) -> UnixSeconds {
-        match self {
-            BranchTip::Commit(commit) => commit.committer.time,
-            BranchTip::Opaque { created_at, .. } => *created_at,
-        }
-    }
-
-    pub fn id(&self) -> Oid {
-        match self {
-            BranchTip::Commit(commit) => commit.id,
-            BranchTip::Opaque { id, .. } => *id,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BranchInfo {
-    pub name: BranchName,
-    pub tip: BranchTip,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AnnotatedTag {
-    pub tagger: Option<Identity>,
-    pub pgp_signature: Option<String>,
-    pub target: Oid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TagInfo {
-    pub name: TagName,
-    pub id: Oid,
-    pub created_at: UnixSeconds,
-    pub message: String,
-    pub annotated: Option<AnnotatedTag>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Submodule {
-    pub name: String,
-    pub path: RepoPath,
-    pub url: String,
-    pub branch: Option<BranchName>,
-}
-
-knot_types::scalar_newtype! {
-    pub struct LogSkip(usize);
-    pub struct LogLimit(usize);
-}
+pub use knot_gitcore::{
+    AnnotatedTag, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry, SizedEntry,
+    Submodule, TagInfo,
+};
+use knot_gitcore::subject_line;
 
 impl Repo {
     pub fn resolve_revision(&self, spec: &str) -> Option<Oid> {
@@ -220,32 +142,7 @@ impl Repo {
             .git()
             .find_object(target.object_id())
             .map_err(backend)?;
-        match object.kind {
-            gix::object::Kind::Commit => self
-                .find_commit(target)
-                .map(|commit| BranchTip::Commit(Box::new(commit))),
-            gix::object::Kind::Tag => {
-                let tag = object.try_into_tag().map_err(backend)?;
-                let decoded = tag.decode().map_err(backend)?;
-                let created_at = decoded
-                    .tagger()
-                    .map_err(|error| GitError::Decode(error.to_string()))?
-                    .map(identity)
-                    .transpose()?
-                    .map(|tagger| tagger.time)
-                    .unwrap_or(UnixSeconds::new(0));
-                Ok(BranchTip::Opaque {
-                    id: target,
-                    message: decoded.message.to_string(),
-                    created_at,
-                })
-            }
-            _ => Ok(BranchTip::Opaque {
-                id: target,
-                message: String::new(),
-                created_at: UnixSeconds::new(0),
-            }),
-        }
+        knot_gitcore::branch_tip(target, object.kind.into(), &object.data).map_err(GitError::from)
     }
 
     pub fn tag_list(&self) -> Result<Vec<TagInfo>, GitError> {
@@ -261,49 +158,8 @@ impl Repo {
             .git()
             .find_object(target.object_id())
             .map_err(backend)?;
-        match object.kind {
-            gix::object::Kind::Tag => {
-                let tag = object.try_into_tag().map_err(backend)?;
-                let decoded = tag.decode().map_err(backend)?;
-                let tagger = decoded
-                    .tagger()
-                    .map_err(|error| GitError::Decode(error.to_string()))?
-                    .map(identity)
-                    .transpose()?;
-                let created_at = tagger
-                    .as_ref()
-                    .map(|tagger| tagger.time)
-                    .unwrap_or(UnixSeconds::new(0));
-                Ok(TagInfo {
-                    name,
-                    id: target,
-                    created_at,
-                    message: decoded.message.to_string(),
-                    annotated: Some(AnnotatedTag {
-                        tagger,
-                        pgp_signature: decoded.pgp_signature.map(|signature| signature.to_string()),
-                        target: Oid::from(decoded.target()),
-                    }),
-                })
-            }
-            gix::object::Kind::Commit => {
-                let commit = self.find_commit(target)?;
-                Ok(TagInfo {
-                    name,
-                    id: target,
-                    created_at: commit.committer.time,
-                    message: commit.message,
-                    annotated: None,
-                })
-            }
-            _ => Ok(TagInfo {
-                name,
-                id: target,
-                created_at: UnixSeconds::new(0),
-                message: String::new(),
-                annotated: None,
-            }),
-        }
+        knot_gitcore::tag_info(name, target, object.kind.into(), &object.data)
+            .map_err(GitError::from)
     }
 
     fn dir_tree_id(
@@ -495,124 +351,6 @@ impl Repo {
             return Ok(Vec::new());
         }
         let raw = self.read_blob(entry.oid)?;
-        Ok(parse_gitmodules(raw.as_bstr().to_str_lossy().as_ref()))
+        Ok(knot_gitcore::gitmodules(&raw))
     }
-}
-
-fn subject_line(message: &str) -> String {
-    message.lines().next().unwrap_or_default().to_string()
-}
-
-fn strip_config_comment(line: &str) -> String {
-    let flow = line.chars().try_fold(
-        (String::new(), false, false),
-        |(mut out, quoted, escaped), ch| match (escaped, quoted, ch) {
-            (false, false, '#' | ';') => ControlFlow::Break(out),
-            (false, _, '"') => {
-                out.push(ch);
-                ControlFlow::Continue((out, !quoted, false))
-            }
-            (false, _, '\\') => {
-                out.push(ch);
-                ControlFlow::Continue((out, quoted, true))
-            }
-            _ => {
-                out.push(ch);
-                ControlFlow::Continue((out, quoted, false))
-            }
-        },
-    );
-    match flow {
-        ControlFlow::Continue((out, _, _)) | ControlFlow::Break(out) => out,
-    }
-}
-
-fn unquote_config_value(raw: &str) -> String {
-    raw.trim()
-        .chars()
-        .fold((String::new(), false), |(mut out, escaped), ch| {
-            match (escaped, ch) {
-                (true, 'n') => {
-                    out.push('\n');
-                    (out, false)
-                }
-                (true, 't') => {
-                    out.push('\t');
-                    (out, false)
-                }
-                (true, 'b') => {
-                    out.push('\u{0008}');
-                    (out, false)
-                }
-                (true, other) => {
-                    out.push(other);
-                    (out, false)
-                }
-                (false, '\\') => (out, true),
-                (false, '"') => (out, false),
-                (false, other) => {
-                    out.push(other);
-                    (out, false)
-                }
-            }
-        })
-        .0
-}
-
-fn parse_gitmodules(content: &str) -> Vec<Submodule> {
-    struct Partial {
-        name: String,
-        path: Option<String>,
-        url: Option<String>,
-        branch: Option<String>,
-    }
-    let finish = |partial: Partial| -> Option<Submodule> {
-        Some(Submodule {
-            name: partial.name,
-            path: RepoPath::new(partial.path?).ok()?,
-            url: partial.url?,
-            branch: partial
-                .branch
-                .and_then(|branch| BranchName::new(branch).ok()),
-        })
-    };
-    let (mut sections, last) = content.lines().map(strip_config_comment).fold(
-        (Vec::new(), None::<Partial>),
-        |(mut done, current), line| {
-            let line = line.trim();
-            if let Some(rest) = line.strip_prefix("[submodule \"")
-                && let Some(name) = rest.strip_suffix("\"]")
-            {
-                done.extend(current.and_then(&finish));
-                return (
-                    done,
-                    Some(Partial {
-                        name: name.to_string(),
-                        path: None,
-                        url: None,
-                        branch: None,
-                    }),
-                );
-            }
-            if line.starts_with('[') {
-                done.extend(current.and_then(&finish));
-                return (done, None);
-            }
-            let current = current.map(|mut partial| {
-                if let Some((key, value)) = line.split_once('=') {
-                    let value = unquote_config_value(value);
-                    match key.trim() {
-                        "path" => partial.path = Some(value),
-                        "url" => partial.url = Some(value),
-                        "branch" => partial.branch = Some(value),
-                        _ => {}
-                    }
-                }
-                partial
-            });
-            (done, current)
-        },
-    );
-    sections.extend(last.and_then(&finish));
-    sections
 }

@@ -1,5 +1,4 @@
 mod archive;
-mod base85;
 mod bitmap;
 mod error;
 #[cfg(feature = "instrument")]
