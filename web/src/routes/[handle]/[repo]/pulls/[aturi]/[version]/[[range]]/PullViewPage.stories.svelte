@@ -23,7 +23,7 @@
 	import PullViewRoute from "./+page.svelte";
 	import { accessFor } from "$lib/api/access";
 	import { NO_SUBJECT_LABELS } from "$lib/api/labels";
-	import type { PullState } from "$lib/api/records";
+	import type { TicketState } from "$lib/api/records";
 	import type { PullView } from "$lib/api/pullRoute";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { PullCiApproval } from "$lib/components/repo/pulls/PullApproveCi.svelte";
@@ -64,7 +64,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		title: "web: wire up notifs ui",
 		body,
 		bodyHtml: bodyHtml as string | null,
-		state: "open" as PullState,
+		state: "open" as TicketState,
 		createdAt: "2026-08-16T09:00:00Z",
 		targetBranch,
 		author: pullAuthor,
@@ -342,7 +342,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Merged"
-	args={{ data: pageData({ pull: { state: "merged" } }) }}
+	args={{ data: pageData({ pull: { state: "completed" } }) }}
 	parameters={{ auth: asAuthor }}
 	play={async ({ canvas }) => {
 		await expect(canvas.getAllByText("Merged").at(-1)!).toBeVisible();

@@ -42,5 +42,5 @@
 <Story name="Issue No comments" args={{ ticket: { ...issue, commentCount: 0 } }} />
 <Story name="Issue Plain" args={{ border: false, background: false }} />
 <Story name="Pull Open" args={{ ticket: pull, isPull: true }} />
-<Story name="Pull Merged" args={{ ticket: { ...pull, state: "merged" }, isPull: true }} />
+<Story name="Pull Merged" args={{ ticket: { ...pull, state: "completed" }, isPull: true }} />
 <Story name="Pull Closed" args={{ ticket: { ...pull, state: "closed" }, isPull: true }} />

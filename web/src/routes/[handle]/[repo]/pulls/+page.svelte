@@ -32,7 +32,7 @@
 				state={data.state}
 				openCount={data.openCount}
 				closedCount={data.closedCount}
-				mergedCount={data.mergedCount}
+				completedCount={data.completedCount}
 			/>
 		{/snippet}
 

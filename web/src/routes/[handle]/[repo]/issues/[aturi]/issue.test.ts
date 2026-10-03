@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
-import { ISSUE_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { TYPE_MINIDOC } from "$lib/api/enrich";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
-const ISSUE_URI = `at://${AUTHOR_DID}/sh.tangled.repo.issue/3mgftgdw6ad22`;
+const ISSUE_URI = `at://${REPO_DID}/org.tangled.track.ticket/3mgftgdw6ad22`;
 
 const jsonResponse = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), {
@@ -15,22 +13,14 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 
 const issueResponse = () =>
 	jsonResponse({
-		output: {
-			uri: ISSUE_URI,
-			cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
-			value: {
-				title: "bug: login fails",
-				body: "steps to reproduce",
-				createdAt: "2026-08-04T09:00:00.000Z"
-			}
-		},
-		data: {
-			[AUTHOR_DID]: {
-				[ISSUE_AUTHOR_DOCS.source]: {
-					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "andrew.heiss.phd" }
-				}
-			}
-		}
+		uri: ISSUE_URI,
+		cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
+		repo: { did: REPO_DID },
+		author: { did: AUTHOR_DID, handle: "andrew.heiss.phd" },
+		title: { text: "bug: login fails" },
+		body: { text: "steps to reproduce" },
+		state: "open",
+		createdAt: "2026-08-04T09:00:00.000Z"
 	});
 
 const makeEvent = (fetchOverride?: typeof fetch) => {
@@ -39,8 +29,7 @@ const makeEvent = (fetchOverride?: typeof fetch) => {
 		vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
 			const str = String(input);
 			const bodyStr = init?.body ? String(init.body) : "";
-			if (bodyStr.includes("getIssue") || str.includes("getIssue")) return issueResponse();
-			if (str.includes("listIssueStates")) return jsonResponse({ items: [] });
+			if (str.includes("getTicketView")) return issueResponse();
 			if (bodyStr.includes("listComments") || str.includes("listComments"))
 				return jsonResponse({ output: { items: [] }, data: {} });
 			if (bodyStr.includes("listReactions") || str.includes("listReactions"))

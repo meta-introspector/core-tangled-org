@@ -19,10 +19,10 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SplitButton from "$lib/components/ui/SplitButton.svelte";
-	import type { PullState } from "$lib/api/records";
+	import type { TicketState } from "$lib/api/records";
 
 	interface Props {
-		pullState: PullState;
+		pullState: TicketState;
 		canChangeState?: boolean;
 		/** covers the manual merge too, which is a state change the repo side owns */
 		canMerge?: boolean;
@@ -30,7 +30,7 @@
 		conflicted?: boolean;
 		/** the viewer may push to the source repo and the branch is still there */
 		canDeleteBranch?: boolean;
-		onChangeState?: (state: PullState) => void;
+		onChangeState?: (state: TicketState) => void;
 		onMerge?: (style: MergeStyle) => void;
 		onDeleteBranch?: () => void;
 		loading?: boolean;

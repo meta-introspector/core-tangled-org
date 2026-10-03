@@ -9,11 +9,11 @@
 		argTypes: {
 			state: {
 				control: { type: "inline-radio" },
-				options: ["open", "merged", "closed"]
+				options: ["open", "completed", "closed"]
 			},
 			openCount: { control: "number" },
 			closedCount: { control: "number" },
-			mergedCount: { control: "number" }
+			completedCount: { control: "number" }
 		},
 		args: {
 			ownerHandle: "tangled.org",
@@ -29,13 +29,13 @@
 <Story name="Issues Closed" args={{ state: "closed" }} />
 <Story
 	name="Pulls Open"
-	args={{ isPull: true, state: "open", openCount: 42, closedCount: 17, mergedCount: 86 }}
+	args={{ isPull: true, state: "open", openCount: 42, closedCount: 17, completedCount: 86 }}
 />
 <Story
 	name="Pulls Merged"
-	args={{ isPull: true, state: "merged", openCount: 42, closedCount: 17, mergedCount: 86 }}
+	args={{ isPull: true, state: "completed", openCount: 42, closedCount: 17, completedCount: 86 }}
 />
 <Story
 	name="Pulls Closed"
-	args={{ isPull: true, state: "closed", openCount: 42, closedCount: 17, mergedCount: 86 }}
+	args={{ isPull: true, state: "closed", openCount: 42, closedCount: 17, completedCount: 86 }}
 />

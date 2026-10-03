@@ -30,7 +30,7 @@
 		open
 	});
 
-	const pull = (state: "open" | "merged" | "closed"): RecentItemData => ({
+	const pull = (state: "open" | "completed" | "closed"): RecentItemData => ({
 		kind: "pull",
 		visited,
 		ownerHandle: "alice.tngl.sh",
@@ -49,6 +49,6 @@
 
 <Story name="PullOpen" args={{ item: pull("open") }} />
 
-<Story name="PullMerged" args={{ item: pull("merged") }} />
+<Story name="PullMerged" args={{ item: pull("completed") }} />
 
 <Story name="PullClosed" args={{ item: pull("closed") }} />

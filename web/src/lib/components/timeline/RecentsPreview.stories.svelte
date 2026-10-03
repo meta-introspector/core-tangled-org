@@ -28,7 +28,7 @@
 			repoName: "spindle",
 			title: "Add a microvm engine to the pipeline runner",
 			pullId: 77,
-			state: "merged"
+			state: "completed"
 		},
 		{
 			kind: "issue",

@@ -3,7 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { deleteRecord, putRecord } from "$lib/api/write";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
-import type { RecordList, RecordView } from "$lib/api/records";
+import type { RecordList, RecordView, TicketRecord, TicketState } from "$lib/api/records";
 import type * as ShTangledRepoIssue from "$lib/api/lexicons/types/sh/tangled/repo/issue";
 import type * as ShTangledRepoIssueState from "$lib/api/lexicons/types/sh/tangled/repo/issue/state";
 
@@ -42,10 +42,10 @@ export type IssueState = "open" | "closed";
 export interface IssueListItem {
 	cid?: string;
 	commentCount: number;
-	state: string;
+	state: TicketState;
 	stateUpdatedAt?: string;
 	uri: string;
-	value: IssueRecord;
+	value: TicketRecord;
 }
 
 export interface IssueListPage {
@@ -55,7 +55,7 @@ export interface IssueListPage {
 }
 
 export interface ListIssuesFilter {
-	state?: IssueState;
+	state?: TicketState;
 	author?: string;
 	limit?: number;
 	cursor?: string;

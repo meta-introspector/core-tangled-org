@@ -32,7 +32,7 @@ export interface RepoCounts {
 	stars: number;
 	/** open only, same as the appview's tabs. drop the filter for the total */
 	issues: number;
-	/** open only, so neither merged nor closed */
+	/** open only, so neither completed nor closed */
 	pulls: number;
 	forks: number;
 }
@@ -47,14 +47,14 @@ export interface IssueSummary {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed";
+	state: "open" | "closed" | "completed";
 	authorHandle: string;
 	authorDid: string;
 	createdAt: string;
 	commentCount: number;
 }
 
-export type PullState = "open" | "closed" | "merged";
+export type PullState = "open" | "closed" | "completed";
 
 export interface PullSummary {
 	uri: string;

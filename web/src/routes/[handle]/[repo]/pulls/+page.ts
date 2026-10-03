@@ -1,11 +1,11 @@
 import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, target } from "$lib/api/enrich";
-import type { PullListPage, PullState } from "$lib/api/records";
+import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { enrich, handleOf, target } from "$lib/api/enrich";
+import type { PullListPage, TicketState } from "$lib/api/records";
 import { settle, stream } from "$lib/api/load";
-import { rkeyFromUri } from "$lib/api/uri";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { PullSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
@@ -16,7 +16,7 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const raw = event.url.searchParams.get("state");
-	const state: PullState = raw === "closed" || raw === "merged" ? raw : "open";
+	const state: TicketState = raw === "closed" || raw === "completed" ? raw : "open";
 	const page = pageParam(event.url);
 	const offset = offsetFor(page, PULL_LIMIT);
 	const viewerDid = parent.auth?.did;
@@ -32,21 +32,22 @@ export const load: PageLoad = async (event) => {
 			enrich<PullListPage>(ctx, {
 				xrpc: "sh.tangled.repo.listPulls",
 				params: { subject: repoDid, status: state, limit: PULL_LIMIT, offset },
-				enrich: [target(PULL_AUTHOR_DOCS, ["items[].uri"])]
+				enrich: [target(TICKET_AUTHOR_DOCS, ["items[].value.x-tngl-editor", "items[].uri"])]
 			})
 		);
 	});
 
 	const pulls = pullsResult.then((result) =>
 		(result?.output.items ?? []).map((item): PullSummary => {
-			const author = authorOf(result!.data, item.uri, PULL_AUTHOR_DOCS);
+			// TODO: get the OG author from x-tngl-editor field of OG record
+			const authorDid = didFromUri(item.uri);
 			return {
 				uri: item.uri,
 				rkey: rkeyFromUri(item.uri),
-				title: item.value.title,
-				state: item.state === "closed" || item.state === "merged" ? item.state : "open",
-				authorDid: author.did,
-				authorHandle: author.handle,
+				title: item.value.title.text,
+				state: item.state,
+				authorDid,
+				authorHandle: handleOf(result!.data, authorDid, TICKET_AUTHOR_DOCS),
 				createdAt: item.value.createdAt,
 				commentCount: item.commentCount
 			};
@@ -63,11 +64,11 @@ export const load: PageLoad = async (event) => {
 			.catch(() => 0);
 	});
 
-	const mergedCount = repo.then(async (r) => {
+	const completedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return cached(`countPulls:${repoDid}:merged`, 30_000, () =>
-			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "merged" })
+		return cached(`countPulls:${repoDid}:completed`, 30_000, () =>
+			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "completed" })
 		)
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
@@ -76,8 +77,8 @@ export const load: PageLoad = async (event) => {
 	const countPromise =
 		state === "open"
 			? Promise.resolve(parent.counts).then((c) => c.pulls)
-			: state === "merged"
-				? mergedCount
+			: state === "completed"
+				? completedCount
 				: closedCount;
 	const pages = pullsResult.then((res) => {
 		if (!res) return 1;
@@ -93,6 +94,6 @@ export const load: PageLoad = async (event) => {
 		pulls: stream(pulls),
 		openCount: stream(Promise.resolve(parent.counts).then((c) => c.pulls)),
 		closedCount: stream(closedCount),
-		mergedCount: stream(mergedCount)
+		completedCount: stream(completedCount)
 	});
 };

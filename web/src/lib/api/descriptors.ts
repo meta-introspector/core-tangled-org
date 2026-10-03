@@ -22,6 +22,10 @@ export const PULL_AUTHOR_DOCS: DocDescriptor = {
 	source: "sh.tangled.repo.pull:.repo",
 	type: TYPE_MINIDOC
 };
+export const TICKET_AUTHOR_DOCS: DocDescriptor = {
+	source: "org.tangled.track.ticket:.repo",
+	type: TYPE_MINIDOC
+};
 export const COMMENT_AUTHOR_DOCS: DocDescriptor = {
 	source: "sh.tangled.feed.comment:.repo",
 	type: TYPE_MINIDOC

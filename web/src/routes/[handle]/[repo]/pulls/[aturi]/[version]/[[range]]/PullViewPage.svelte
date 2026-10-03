@@ -50,7 +50,7 @@
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import type { PullState } from "$lib/api/records";
+	import type { TicketState } from "$lib/api/records";
 	import { commitEmbedRecord, type CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -104,7 +104,7 @@
 	const pullState = $derived(pull.state);
 	const head = $derived(pull.versions.at(-1)?.head);
 
-	const entityUri = $derived(`at://${pull.author.did}/sh.tangled.repo.pull/${pull.rkey}`);
+	const entityUri = $derived(pull.uri);
 
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
@@ -495,10 +495,14 @@
 		await goto(pullsBase);
 	};
 
-	const setStatus = createAction(async (state: PullState) => {
+	const setStatus = createAction(async (state: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await putPullStatus(agent, data.uri, state);
+		const saved = await putPullStatus(
+			agent,
+			data.uri,
+			state === "completed" ? "merged" : state
+		);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -527,7 +531,7 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		pull = { ...pull, state: "merged" };
+		pull = { ...pull, state: "completed" };
 	});
 
 	const deleteSourceBranch = createAction(async () => {
@@ -548,7 +552,7 @@
 	});
 
 	const runMerge = (style: MergeStyle) =>
-		style === "manual" ? setStatus.run("merged") : doMerge.run();
+		style === "manual" ? setStatus.run("completed") : doMerge.run();
 
 	let showHeader = $state(false);
 	let stickyHeaderHeight = $state(0);
@@ -564,7 +568,8 @@
 		return { destroy: () => io.disconnect() };
 	};
 
-	const sourceBranch = $derived(pull.source?.branch ?? "");
+	// TODO(boltless): wire source branch from latest patch
+	const sourceBranch = "";
 
 	const ciApproval = $derived(
 		canPush &&

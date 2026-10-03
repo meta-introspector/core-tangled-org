@@ -41,14 +41,14 @@
 			},
 			state: {
 				open: "",
-				merged: "",
+				completed: "",
 				closed: ""
 			}
 		},
 		compoundVariants: [
 			{ kind: "issue", open: true, class: "text-foreground-success" },
 			{ kind: "pull", state: "open", class: "text-foreground-success" },
-			{ kind: "pull", state: "merged", class: "text-foreground-info" },
+			{ kind: "pull", state: "completed", class: "text-foreground-info" },
 			{ kind: "pull", state: "closed", class: "text-foreground-muted" }
 		]
 	});
@@ -68,7 +68,7 @@
 					Icon:
 						item.state === "open"
 							? GitPullRequest
-							: item.state === "merged"
+							: item.state === "completed"
 								? GitMerge
 								: GitPullRequestClosed,
 					color: badgeColor({ kind: "pull", state: item.state })

@@ -8,7 +8,7 @@
 		title: string;
 		body: string;
 		bodyHtml: string | null;
-		state: "open" | "closed";
+		state: "open" | "closed" | "completed";
 		authorDid: string;
 		authorHandle: string;
 		createdAt: string;
@@ -82,7 +82,7 @@
 
 	setMentionPeople(() => participants);
 
-	const entityUri = $derived(`at://${issue.authorDid}/sh.tangled.repo.issue/${issue.rkey}`);
+	const entityUri = $derived(issue.uri);
 
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);

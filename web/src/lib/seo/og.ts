@@ -146,7 +146,7 @@ export function pullCard(
 	pull: {
 		title?: string;
 		rkey: string;
-		state?: "open" | "closed" | "merged";
+		state?: "open" | "closed" | "completed";
 		createdAt: string;
 		author?: { handle?: string; did?: string };
 	},
@@ -162,7 +162,7 @@ export function pullCard(
 			authorHandle: pull.author?.handle || "",
 			title: pull.title || "Pull Request",
 			pullRequestNumber: pull.rkey,
-			status: pull.state ?? "open",
+			status: pull.state === "completed" ? "merged" : (pull.state ?? "open"),
 			createdAt: pull.createdAt,
 			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
 			authorAvatarUrl: ogAvatarUrl(pull.author?.did, appUrl),

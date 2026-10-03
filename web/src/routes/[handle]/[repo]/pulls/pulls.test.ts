@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
-import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { TYPE_MINIDOC } from "$lib/api/enrich";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
@@ -17,20 +17,26 @@ const pullsResponse = () =>
 		output: {
 			items: [
 				{
-					uri: `at://${AUTHOR_DID}/sh.tangled.repo.pull/3mgftgdw6ad22`,
+					uri: `at://${REPO_DID}/org.tangled.track.ticket/3mgftgdw6ad22`,
 					cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
-					state: "open",
+					state: "completed",
 					commentCount: 2,
-					value: { title: "fix: cli failures", createdAt: "2026-08-04T09:00:00.000Z" }
+					value: {
+						title: { text: "fix: cli failures" },
+						state: "completed",
+						createdAt: "2026-08-04T09:00:00.000Z",
+						targetBranch: "main",
+						"x-tngl-editor": AUTHOR_DID
+					}
 				}
 			]
 		},
 		// docs come back under the source that was asked for, reading another one
 		// silently gives handle.invalid
 		data: {
-			[AUTHOR_DID]: {
-				[PULL_AUTHOR_DOCS.source]: {
-					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "andrew.heiss.phd" }
+			[REPO_DID]: {
+				[TICKET_AUTHOR_DOCS.source]: {
+					[TYPE_MINIDOC]: { did: REPO_DID, handle: "andrew.heiss.phd" }
 				}
 			}
 		}
@@ -62,22 +68,27 @@ const makeEvent = () => {
 };
 
 describe("pulls load", () => {
-	it("resolves pull authors from the pull sidecar", async () => {
+	it("resolves pull authors from the ticket repo", async () => {
 		const { event, fetchMock } = makeEvent();
 		const data = (await load(event))!;
 
 		const pulls = await data.pulls;
 		expect(pulls[0]).toMatchObject({
-			authorDid: AUTHOR_DID,
+			authorDid: REPO_DID,
 			authorHandle: "andrew.heiss.phd",
-			state: "open"
+			title: "fix: cli failures",
+			state: "completed"
 		});
 
 		const [, request] = fetchMock.mock.calls.find(([url]) =>
 			String(url).includes("enrichResponse")
 		)!;
 		expect(JSON.parse(String(request?.body)).enrich).toEqual([
-			{ source: "sh.tangled.repo.pull:.repo", type: TYPE_MINIDOC, targets: ["items[].uri"] }
+			{
+				source: "org.tangled.track.ticket:.repo",
+				type: TYPE_MINIDOC,
+				targets: ["items[].value.x-tngl-editor", "items[].uri"]
+			}
 		]);
 	});
 });

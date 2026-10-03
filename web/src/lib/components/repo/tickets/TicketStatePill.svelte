@@ -16,7 +16,7 @@
 			state: {
 				open: "bg-background-success-emphasis",
 				closed: "bg-background-emphasis dark:bg-background-subtle",
-				merged: "bg-background-info-emphasis"
+				completed: "bg-background-info-emphasis"
 			},
 			size: {
 				small: {
@@ -39,19 +39,19 @@
 		issue: {
 			open: CircleDot,
 			closed: CircleX,
-			merged: CircleCheck
+			completed: CircleCheck
 		},
 		pull: {
 			open: GitPullRequest,
 			closed: GitPullRequestClosed,
-			merged: GitMerge
+			completed: GitMerge
 		}
 	} as const;
 
 	const LABELS: Record<TicketState, string> = {
 		open: "Open",
 		closed: "Closed",
-		merged: "Merged"
+		completed: "Completed"
 	};
 </script>
 
@@ -67,7 +67,8 @@
 
 	const kind = $derived(isPull ? "pull" : "issue");
 	const Icon = $derived(TICKET_STATE_ICONS[kind][state]);
-	const label = $derived(LABELS[state]);
+	// a completed pull is a merged one
+	const label = $derived(isPull && state === "completed" ? "Merged" : LABELS[state]);
 	const style = $derived(statePill({ state, size }));
 </script>
 

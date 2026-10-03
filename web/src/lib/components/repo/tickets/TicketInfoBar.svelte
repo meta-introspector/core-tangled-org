@@ -18,7 +18,7 @@
 
 	interface Props {
 		isPull?: boolean;
-		state: "open" | "closed" | "merged";
+		state: "open" | "closed" | "completed";
 		authorHandle?: string;
 		authorDid: string;
 		createdAt: string;

@@ -2,10 +2,12 @@ import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import type * as ShTangledActorGetProfileActivity from "$lib/api/lexicons/types/sh/tangled/actor/getProfileActivity";
 import type * as ShTangledActorProfile from "$lib/api/lexicons/types/sh/tangled/actor/profile";
-import type * as ShTangledPullGetPullView from "$lib/api/lexicons/types/sh/tangled/pull/getPullView";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
 import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
 import type * as OrgTangledRepoManifest from "$lib/api/lexicons/types/org/tangled/repo/manifest";
+import type * as OrgTangledReviewPatch from "$lib/api/lexicons/types/org/tangled/review/patch";
+import type * as OrgTangledTrackGetTicketView from "$lib/api/lexicons/types/org/tangled/track/getTicketView";
+import type * as OrgTangledTrackTicket from "$lib/api/lexicons/types/org/tangled/track/ticket";
 import type * as ShTangledRepo from "$lib/api/lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoPull from "$lib/api/lexicons/types/sh/tangled/repo/pull";
 import type * as ShTangledRepoPullStatus from "$lib/api/lexicons/types/sh/tangled/repo/pull/status";
@@ -24,6 +26,9 @@ export type RepoRecord = OrgTangledRepoManifest.Main;
 export type LegacyRepoRecord = ShTangledRepo.Main;
 export type ProfileRecord = ShTangledActorProfile.Main;
 export type PullRecord = ShTangledRepoPull.Main;
+export type TicketRecord = OrgTangledTrackTicket.Main;
+export type TicketState = OrgTangledTrackTicket.Main["state"];
+
 export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = ShTangledString.Main;
 export type StarRecord = ShTangledFeedStar.Main;
@@ -69,20 +74,28 @@ export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestIn
 export const getPull = (ctx: BobbinContext, pull: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<PullRecord>>(ctx, "sh.tangled.repo.getPull", { pull }, init);
 
-export type PullViewDetailed = ShTangledPullGetPullView.$output;
+export type TicketViewDetailed = OrgTangledTrackGetTicketView.$output;
 
-export const getPullView = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
-	jsonGet<PullViewDetailed>(ctx, "sh.tangled.pull.getPullView", { uri }, init);
+export const getTicketView = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
+	jsonGet<TicketViewDetailed>(ctx, "org.tangled.track.getTicketView", { uri }, init);
 
-export type PullState = "open" | "closed" | "merged";
+export type PatchRecord = OrgTangledReviewPatch.Main;
+
+export const listPatches = (ctx: BobbinContext, ticket: string, init?: XrpcRequestInit) =>
+	jsonGet<RecordList<PatchRecord>>(
+		ctx,
+		"org.tangled.temp.review.listPatches",
+		{ ticket, order: "asc", limit: 500 },
+		init
+	);
 
 export interface PullListItem {
 	cid?: string;
 	commentCount: number;
-	state: string;
+	state: TicketState;
 	stateUpdatedAt?: string;
 	uri: string;
-	value: PullRecord;
+	value: TicketRecord;
 }
 
 export interface PullListPage {
@@ -92,7 +105,7 @@ export interface PullListPage {
 }
 
 export interface ListPullsFilter {
-	status?: PullState;
+	status?: TicketState;
 	author?: string;
 	limit?: number;
 	cursor?: string;

@@ -30,7 +30,7 @@
 			title: string;
 			body: string;
 			bodyHtml: string | null;
-			state: "open" | "closed" | "merged";
+			state: "open" | "closed" | "completed";
 			author: {
 				// profileViewBasic
 				did: string;

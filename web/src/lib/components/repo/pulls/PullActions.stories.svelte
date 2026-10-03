@@ -1,14 +1,14 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PullActions from "$lib/components/repo/pulls/PullActions.svelte";
-	import type { PullState } from "$lib/api/records";
+	import type { TicketState } from "$lib/api/records";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullActions",
 		component: PullActions,
 		tags: ["autodocs"],
 		args: {
-			pullState: "open" as PullState,
+			pullState: "open" as TicketState,
 			canChangeState: true,
 			canMerge: true
 		}
@@ -20,7 +20,7 @@
 
 	// the story is the owner: it holds the pull's state and only moves it when a
 	// callback fires, same shape as the real page's setStatus/doMerge actions
-	let pullState = $state<PullState>("open");
+	let pullState = $state<TicketState>("open");
 	let calls = $state<string[]>([]);
 </script>
 
@@ -41,19 +41,19 @@
 
 <Story name="Error" args={{ error: "Merge failed: 3 files conflict with the target branch." }} />
 
-<Story name="Closed, can reopen" args={{ pullState: "closed" as PullState, canMerge: false }} />
+<Story name="Closed, can reopen" args={{ pullState: "closed" as TicketState, canMerge: false }} />
 
 <!-- merged pulls show neither Close/Reopen nor the merge split button -->
 <Story
 	name="Merged"
-	args={{ pullState: "merged" as PullState, canChangeState: false, canMerge: false }}
+	args={{ pullState: "completed" as TicketState, canChangeState: false, canMerge: false }}
 />
 
 <!-- the source branch is still around and the viewer may push to it -->
 <Story
 	name="Merged, can delete branch"
 	args={{
-		pullState: "merged" as PullState,
+		pullState: "completed" as TicketState,
 		canChangeState: false,
 		canMerge: false,
 		canDeleteBranch: true
@@ -73,7 +73,7 @@
 					calls.push(`state -> ${next}`);
 				}}
 				onMerge={(style: MergeStyle) => {
-					pullState = "merged";
+					pullState = "completed";
 					calls.push(`merge (${style})`);
 				}}
 			/>

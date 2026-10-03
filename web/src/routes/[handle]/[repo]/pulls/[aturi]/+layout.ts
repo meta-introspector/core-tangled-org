@@ -5,7 +5,7 @@ import { createBobbinClient } from "$lib/api/client";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
-import { getPullView, type PullState } from "$lib/api/records";
+import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { settle, stream } from "$lib/api/load";
 import { renderMarkup, type MarkupContext } from "$lib/markup";
@@ -36,8 +36,9 @@ export const load: LayoutLoad = async (event) => {
 			camo: parent.publicConfig.camoEnabled
 		};
 
-		const [pullView, page] = await Promise.all([
-			getPullView(ctx, uri).catch(() => null),
+		const [ticket, patches, page] = await Promise.all([
+			getTicketView(ctx, uri).catch(() => null),
+			listPatches(ctx, uri).catch(() => null),
 			enrich<CommentListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
@@ -45,13 +46,11 @@ export const load: LayoutLoad = async (event) => {
 			}).catch(() => null)
 		]);
 
-		// TODO: fetch versions separately from PR(ticket) itself.
-		// const pullView = getTicketView(aturi)
-		// const pullVersions = listPullVersions(aturi)
+		// a ticket without a target branch is an issue
+		// TODO: redirect to issue page
+		if (!ticket?.targetBranch) error(404, "Pull request not found");
 
-		if (!pullView) error(404, "Pull request not found");
-
-		const body = pullView.body?.text ?? "";
+		const body = ticket.body?.text ?? "";
 		const bodyHtml = body ? await renderMarkup(body, markup).catch(() => null) : null;
 
 		const comments = await Promise.all(
@@ -76,11 +75,17 @@ export const load: LayoutLoad = async (event) => {
 			repo,
 			comments,
 			markup,
-			sourceRepoDid: pullView.source?.repo?.did ?? repoDid,
+			sourceRepoDid: repoDid,
 			pull: {
-				...pullView,
-				rkey: rkeyFromUri(pullView.uri),
-				state: (pullView.state ?? "open") as PullState,
+				...ticket,
+				rkey: rkeyFromUri(ticket.uri),
+				title: ticket.title.text,
+				targetBranch: ticket.targetBranch,
+				versions: (patches?.items ?? []).map(({ value }) => ({
+					base: value.base.oid,
+					head: value.head.oid,
+					createdAt: value.createdAt
+				})),
 				body,
 				bodyHtml
 			}

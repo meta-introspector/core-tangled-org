@@ -19,10 +19,10 @@
 		ownerHandle: string;
 		repoName: string;
 		isPull?: boolean;
-		state: "open" | "closed" | "merged";
+		state: "open" | "closed" | "completed";
 		openCount: number | Promise<number>;
 		closedCount: number | Promise<number>;
-		mergedCount?: number | Promise<number>;
+		completedCount?: number | Promise<number>;
 	}
 
 	let {
@@ -32,7 +32,7 @@
 		state,
 		openCount,
 		closedCount,
-		mergedCount
+		completedCount
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}/${isPull ? "pulls" : "issues"}`);
@@ -57,13 +57,13 @@
 			</Button>
 			{#if isPull}
 				<Button
-					href={resolve(`${base}?state=merged` as "/")}
-					{...segmentProps(state === "merged")}
+					href={resolve(`${base}?state=completed` as "/")}
+					{...segmentProps(state === "completed")}
 					icon={GitMerge}
 				>
 					<span>
 						<span class="hidden sm:inline"
-							>{@render pendingCount(mergedCount ?? 0)}</span
+							>{@render pendingCount(completedCount ?? 0)}</span
 						>
 						Merged
 					</span>

@@ -2,13 +2,12 @@ import { browser } from "$app/environment";
 import { isResourceUri } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
-import { ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, miniDocOf, target } from "$lib/api/enrich";
+import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { enrich, miniDocOf, target } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
-import { listIssueStates, type IssueRecord } from "$lib/api/issue";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
-import type { RecordView } from "$lib/api/records";
+import { getTicketView, type RecordView } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
 import { renderMarkup } from "$lib/markup";
@@ -50,11 +49,7 @@ const loadThread = async (
 	viewerDid: string | undefined
 ): Promise<IssueThreadResult> => {
 	try {
-		const issuePromise = enrich<RecordView<IssueRecord>>(ctx, {
-			xrpc: "sh.tangled.repo.getIssue",
-			params: { issue: uri },
-			enrich: [target(ISSUE_AUTHOR_DOCS, ["uri"])]
-		}).catch((cause: unknown) => {
+		const issuePromise = getTicketView(ctx, uri).catch((cause: unknown) => {
 			if (
 				cause instanceof ClientResponseError &&
 				(cause.status === 404 || httpStatusFor(cause) === 404)
@@ -64,8 +59,9 @@ const loadThread = async (
 			throw cause;
 		});
 
-		const [issuePage, resolvedRepo] = await Promise.all([issuePromise, repoPromise]);
-		if (!issuePage) return { kind: "not-found" };
+		const [record, resolvedRepo] = await Promise.all([issuePromise, repoPromise]);
+		// a ticket with a target branch is a PR
+		if (!record || record.targetBranch) return { kind: "not-found" };
 
 		const ref = (await resolvedRepo.defaultBranch) ?? "main";
 		const markupOpts: MarkupContext = {
@@ -74,17 +70,9 @@ const loadThread = async (
 			host,
 			camo
 		};
-		const record = issuePage.output;
-		const author = authorOf(issuePage.data, record.uri, ISSUE_AUTHOR_DOCS);
+		const commentPage = await listCommentItems(ctx, record.uri);
 
-		const [states, commentPage] = await Promise.all([
-			listIssueStates(ctx, record.uri, { limit: 1, order: "desc" }).catch(() => null),
-			listCommentItems(ctx, record.uri)
-		]);
-
-		const latest = states?.items?.[0]?.value?.state;
-		const state = latest?.endsWith(".closed") ? ("closed" as const) : ("open" as const);
-		const body = record.value.body ?? "";
+		const body = record.body?.text ?? "";
 		const bodyHtml = body ? await renderMarkup(body, markupOpts) : null;
 		const commentItems = commentPage.items;
 
@@ -138,13 +126,13 @@ const loadThread = async (
 				uri: record.uri,
 				cid: record.cid,
 				rkey: rkeyFromUri(record.uri),
-				title: record.value.title,
+				title: record.title.text,
 				body,
 				bodyHtml,
-				state,
-				authorDid: author.did,
-				authorHandle: author.handle ?? INVALID_HANDLE,
-				createdAt: record.value.createdAt,
+				state: record.state,
+				authorDid: record.author.did,
+				authorHandle: record.author.handle ?? INVALID_HANDLE,
+				createdAt: record.createdAt,
 				reactions: reactionsFor(record.uri)
 			},
 			comments: buildCommentThreads(threadInputs),

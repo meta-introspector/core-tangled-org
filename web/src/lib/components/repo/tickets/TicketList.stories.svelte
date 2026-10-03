@@ -33,7 +33,7 @@
 			"Preserve responsive card geometry",
 			"Remove handwritten loading placeholders"
 		][index % 3],
-		state: index % 5 === 0 ? "merged" : index % 7 === 0 ? "closed" : "open",
+		state: index % 5 === 0 ? "completed" : index % 7 === 0 ? "closed" : "open",
 		authorDid: `did:plc:author${index % 4}`,
 		authorHandle: ["dawn.tngl.sh", "alice.example", "bob.example", "carol.example"][index % 4],
 		createdAt: "2026-08-19T12:00:00Z",

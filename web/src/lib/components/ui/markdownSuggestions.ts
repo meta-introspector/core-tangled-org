@@ -88,17 +88,15 @@ export const recommendPeople = async (
 const ticket = (
 	repo: TicketRepo,
 	isPull: boolean,
-	item: { uri: string; state: string; value: { title: string; createdAt: string } }
+	item: { uri: string; state: TicketState; value: { title: { text: string }; createdAt: string } }
 ): TicketSuggestion => {
 	const rkey = rkeyFromUri(item.uri);
-	const state: TicketState =
-		item.state === "closed" || (isPull && item.state === "merged") ? item.state : "open";
 	return {
 		kind: "ticket",
 		key: item.uri,
 		isPull,
-		state,
-		title: item.value.title,
+		state: item.state,
+		title: item.value.title.text,
 		rkey,
 		createdAt: item.value.createdAt,
 		insert: `[#${rkey}](${repo.url}/${isPull ? "pulls" : "issues"}/${item.uri}) `

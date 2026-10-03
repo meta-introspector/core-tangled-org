@@ -7,7 +7,9 @@ import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agen
 import { deleteRecord, putRecord } from "$lib/api/write";
 import { recordKeyOf } from "$lib/api/syntax";
 import { buildUrl, toResponseError } from "$lib/api/_request";
-import type { PullRecord, PullState, PullStatusRecord, RecordView } from "$lib/api/records";
+import type { PullRecord, PullStatusRecord, RecordView } from "$lib/api/records";
+
+type LegacyPullStatus = "open" | "closed" | "merged";
 
 const PULL_COLLECTION = "sh.tangled.repo.pull" as Nsid;
 const PULL_STATUS_COLLECTION = "sh.tangled.repo.pull.status" as Nsid;
@@ -72,7 +74,7 @@ export const deletePull = async (
  * Build the status record for a pull transition. Statuses are append-only: every transition is
  * a fresh record at a new tid, and readers take the newest one they trust.
  */
-export const pullStatusRecord = (pull: string, status: PullState): PullStatusRecord => ({
+export const pullStatusRecord = (pull: string, status: LegacyPullStatus): PullStatusRecord => ({
 	$type: "sh.tangled.repo.pull.status",
 	pull: pull as PullStatusRecord["pull"],
 	status: `sh.tangled.repo.pull.status.${status}`,
@@ -83,7 +85,7 @@ export const pullStatusRecord = (pull: string, status: PullState): PullStatusRec
 export const putPullStatus = async (
 	agent: OAuthUserAgent,
 	pull: string,
-	status: PullState
+	status: LegacyPullStatus
 ): Promise<RecordView<PullStatusRecord>> => {
 	const record = pullStatusRecord(pull, status);
 	const { uri, cid } = await putRecord(agent, PULL_STATUS_COLLECTION, tidNow(), record);
