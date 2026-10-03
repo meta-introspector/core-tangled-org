@@ -24,8 +24,7 @@ pub use state::KnotState;
 
 use serde::Deserialize;
 use worker::{
-    Context, Env, MessageBatch, MessageExt, Method, Request, Response, Result, ScheduleContext,
-    ScheduledEvent, event,
+    Context, Env, MessageBatch, MessageExt, Method, Request, Response, Result, event,
 };
 
 use crate::knot::Knot;
@@ -86,8 +85,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
         "/.well-known/did.json" => respond(identity::did_document(&knot)),
         "/xrpc/_health" => respond(identity::health()),
         "/xrpc/sh.tangled.owner" => respond(identity::owner(&knot)),
-        "/xrpc/org.tangled.knot.describeKnot" => respond(identity::describe_knot(&knot)),
-        "/xrpc/com.atproto.server.describeServer" => respond(identity::describe_server(&knot)),
+        "/xrpc/sh.tangled.knot.version" => respond(identity::version()),
         "/events" => {
             let cursor = req
                 .url()?
@@ -110,14 +108,7 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
             let body = req.bytes().await?;
             match path.as_str() {
                 "/xrpc/sh.tangled.repo.create" => {
-                    let result = repos::create(&knot, authorization.as_deref(), &body).await;
-                    if result.is_ok() {
-                        let env = knot.env.clone();
-                        ctx.wait_until(async move {
-                            let _ = plc::sweep(&Knot::new(env)).await;
-                        });
-                    }
-                    respond(result)
+                    respond(repos::create(&knot, authorization.as_deref(), &body).await)
                 }
                 "/xrpc/sh.tangled.repo.delete" => {
                     respond(repos::delete(&knot, authorization.as_deref(), &body).await)
@@ -139,7 +130,6 @@ async fn fetch(mut req: Request, env: Env, ctx: Context) -> Result<Response> {
             let if_none_match: Vec<String> = req.headers().get("If-None-Match")?.into_iter().collect();
             read(reads::blob(&knot, &query, &if_none_match, &limits).await)
         }
-        "/xrpc/sh.tangled.repo.blame" => read(reads::blame(&knot, &query, &limits).await),
         "/xrpc/sh.tangled.repo.diff" => read(reads::diff(&knot, &query, &limits).await),
         "/xrpc/sh.tangled.repo.compare" => read(reads::compare(&knot, &query, &limits).await),
         "/xrpc/sh.tangled.repo.archive" => read(reads::archive(&knot, &query, &req, &limits).await),
@@ -215,7 +205,3 @@ async fn queue(batch: MessageBatch<serde_json::Value>, env: Env, _ctx: Context) 
     Ok(())
 }
 
-#[event(scheduled)]
-async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
-    let _ = plc::sweep(&Knot::new(env)).await;
-}

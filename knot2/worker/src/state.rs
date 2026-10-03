@@ -1,5 +1,5 @@
-// the one durable object behind a knot: repo registry, the legacy event log
-// with its websocket subscribers, replay protection, and cached artifacts tokens
+// the one durable object behind a knot: repo registry, the event log with its
+// websocket subscribers, replay protection, and cached artifacts tokens
 
 use serde::{Deserialize, Serialize};
 use worker::{
@@ -47,14 +47,6 @@ pub struct CachedToken {
     pub expires_millis: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PendingPlc {
-    pub did: String,
-    pub operation: serde_json::Value,
-    pub attempts: i64,
-    pub next_at_millis: i64,
-}
-
 // a legacy /events frame, field order as the go knot's eventstream.Event
 #[derive(Serialize)]
 struct Frame<'a> {
@@ -90,7 +82,6 @@ fn migrate(sql: &SqlStorage) -> Result<()> {
         "create table if not exists events (created integer primary key, rkey text not null, nsid text not null, event text not null)",
         "create table if not exists jti (issuer text not null, jti text not null, expires integer not null, primary key (issuer, jti))",
         "create table if not exists tokens (artifacts text primary key, token text not null, expires integer not null)",
-        "create table if not exists plc (did text primary key, operation text not null, attempts integer not null, next_at integer not null)",
         "create table if not exists seen (key text primary key, created integer not null)",
     ] {
         sql.exec(statement, None)?;
@@ -98,14 +89,12 @@ fn migrate(sql: &SqlStorage) -> Result<()> {
     Ok(())
 }
 
+// the event's rkey, a tid of its microsecond, as knot-events' log mints it
 fn tid_of(micros: i64) -> String {
-    // a TID: 53 bits of microseconds and a zero clock id, base32-sortable
-    const ALPHABET: &[u8] = b"234567abcdefghijklmnopqrstuvwxyz";
-    let value = ((micros as u64) & ((1 << 53) - 1)) << 10;
-    (0..13)
-        .rev()
-        .map(|index| ALPHABET[((value >> (index * 5)) & 31) as usize] as char)
-        .collect()
+    serde_json::to_value(knot_types::Tid::from_time(micros.max(0) as u64, 0))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 fn frame_of(row: &EventRow) -> Option<String> {
@@ -195,11 +184,13 @@ impl KnotState {
             .to_array::<serde_json::Value>()?
             .first()
             .and_then(|row| row.get("created")?.as_i64());
-        let now_nanos = (now_millis() * 1_000_000.0) as i64;
-        let created = now_nanos.max(last.unwrap_or(0) + 1);
+        // knot-events' cursor: one microsecond past the last, in nanoseconds
+        let now_micros = (now_millis() * 1000.0) as i64;
+        let micros = now_micros.max(last.unwrap_or(0) / 1000 + 1);
+        let created = micros * 1000;
         let row = EventRow {
             created,
-            rkey: tid_of(created / 1000),
+            rkey: tid_of(micros),
             nsid: appended.nsid,
             event: appended.event.to_string(),
         };
@@ -379,36 +370,6 @@ impl DurableObject for KnotState {
                         cached.expires_millis.into(),
                     ]),
                 )?;
-                Response::ok("")
-            }
-            (worker::Method::Post, "/plc/put") => {
-                let pending: PendingPlc = req.json().await?;
-                self.sql().exec(
-                    "insert or replace into plc (did, operation, attempts, next_at) values (?, ?, ?, ?)",
-                    Some(vec![
-                        pending.did.into(),
-                        pending.operation.to_string().into(),
-                        pending.attempts.into(),
-                        pending.next_at_millis.into(),
-                    ]),
-                )?;
-                Response::ok("")
-            }
-            (worker::Method::Get, "/plc/due") => {
-                let now = now_millis() as i64;
-                let due: Vec<serde_json::Value> = self
-                    .sql()
-                    .exec(
-                        "select did, operation, attempts, next_at as next_at_millis from plc where next_at <= ?",
-                        Some(vec![now.into()]),
-                    )?
-                    .to_array()?;
-                Response::from_json(&due)
-            }
-            (worker::Method::Post, "/plc/done") => {
-                let did: String = req.json().await?;
-                self.sql()
-                    .exec("delete from plc where did = ?", Some(vec![did.into()]))?;
                 Response::ok("")
             }
             _ => Response::error("not found", 404),

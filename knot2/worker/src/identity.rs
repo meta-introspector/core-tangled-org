@@ -1,6 +1,5 @@
 // the knot's own identity endpoints, as knot-server and knot-xrpc's service.rs serve them
 
-use knot_capability::Capability;
 use knot_runtime::Signer;
 use knot_types::{KnotId, KnotServiceUrl};
 use serde::Serialize;
@@ -14,9 +13,8 @@ const HOMEPAGE: &str = include_str!("../../crates/knot-server/src/homepage.html"
 
 #[derive(Serialize)]
 struct VersionWire {
-    did: String,
     version: &'static str,
-    capabilities: Vec<&'static str>,
+    capabilities: [&'static str; 2],
 }
 
 #[derive(Serialize)]
@@ -47,16 +45,10 @@ pub fn did_document(knot: &Knot) -> Result<Reply, KnotError> {
     ))
 }
 
-pub fn describe_knot(knot: &Knot) -> Result<Reply, KnotError> {
+pub fn version() -> Result<Reply, KnotError> {
     json(&VersionWire {
-        did: knot.config.knot_did(),
         version: WIRE_VERSION,
-        // ref updates go out on the legacy /events stream, not subscribeRepos
-        capabilities: Capability::SERVED
-            .iter()
-            .filter(|capability| **capability != Capability::AtprotoFirehose)
-            .map(|capability| capability.token())
-            .collect(),
+        capabilities: ["knot-acl", "repo-did-input"],
     })
 }
 
@@ -71,13 +63,6 @@ pub fn health() -> Result<Reply, KnotError> {
     json(&HealthWire {
         version: "knot 2.0.0".to_string(),
     })
-}
-
-pub fn describe_server(knot: &Knot) -> Result<Reply, KnotError> {
-    json(&serde_json::json!({
-        "availableUserDomains": [],
-        "did": knot.config.knot_did(),
-    }))
 }
 
 pub fn homepage() -> Reply {

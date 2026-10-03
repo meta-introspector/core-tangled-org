@@ -5,7 +5,7 @@ use knot_gitcore::{BinaryBudget, CommitRange, EntryKind, LogLimit, LogSkip, Patc
 use knot_types::{Oid, RepoPath};
 use knot_wire::WireError;
 use knot_wire::reads::{
-    self as wire_reads, ArchiveParams, BlameParams, BlobParams, BranchParams, BranchesParams,
+    self as wire_reads, ArchiveParams, BlobParams, BranchParams, BranchesParams,
     CompareParams, DefaultBranchParams, DescribeRepoOut, DescribeRepoParams, DiffParams,
     LanguagesParams, ListRefsOut, ListRefsParams, ListReposOut, ListReposParams, LogParams,
     MAX_COMPARE_COMMITS, ReadmeOut, TagParams, TagsParams, TreeParams,
@@ -274,22 +274,6 @@ pub async fn blob(
     )
 }
 
-pub async fn blame(knot: &Knot, query: &str, _limits: &Limits) -> Result<Reply, KnotError> {
-    let params: BlameParams = parse_query(query)?;
-    knot.resolve(&params.repo).await?;
-    if params.path.as_str().is_empty() {
-        return Err(wire_reads::missing_path().into());
-    }
-    // gix-blame needs a blocking object database walk with a wall-clock budget;
-    // not served from artifacts yet
-    Err(WireError::named(
-        http::StatusCode::NOT_IMPLEMENTED,
-        "MethodNotImplemented",
-        "blame isn't available on this knot yet",
-    )
-    .into())
-}
-
 pub async fn diff(knot: &Knot, query: &str, limits: &Limits) -> Result<Reply, KnotError> {
     let params: DiffParams = parse_query(query)?;
     let repo = knot.open(&params.repo).await?;
@@ -428,8 +412,6 @@ pub async fn describe_repo(knot: &Knot, query: &str, limits: &Limits) -> Result<
             repo_did: params.repo_did,
             owner_did: hosted.owner,
             rkey: hosted.rkey,
-            content: None,
-            reason: None,
         },
         limits.response,
     )
@@ -458,10 +440,7 @@ pub async fn list_repos(knot: &Knot, query: &str, limits: &Limits) -> Result<Rep
             .await
             .ok()
             .and_then(|snapshot| {
-                let name = snapshot
-                    .head_symref
-                    .filter(|name| knot_gitcore::RefClass::of(name).is_public())?;
-                Some((name, snapshot.head_target?))
+                Some((snapshot.head_symref?, snapshot.head_target?))
             });
         repos.push(wire_reads::repo_wire(
             did,

@@ -6,12 +6,11 @@ use knot_types::{ActorId, BranchName, OwnerDid, RepoDid, RepoName, RepoRkey};
 use knot_wire::WireError;
 use serde::{Deserialize, Serialize};
 
-use crate::clock::now_millis;
 use crate::error::KnotError;
 use crate::knot::Knot;
 use crate::plc;
 use crate::respond::{Reply, empty_json, json_reply};
-use crate::state::{Hosted, PendingPlc};
+use crate::state::Hosted;
 
 pub const CREATE_NSID: &str = "sh.tangled.repo.create";
 pub const DELETE_NSID: &str = "sh.tangled.repo.delete";
@@ -133,6 +132,11 @@ pub async fn create(knot: &Knot, authorization: Option<&str>, body: &[u8]) -> Re
             other => other,
         })?;
 
+    if let Err(error) = plc::submit(knot, &prepared).await {
+        let _ = knot.artifacts()?.delete(&created.name).await;
+        return Err(error);
+    }
+
     knot.register(&Hosted {
         did: repo_did.as_str().to_string(),
         owner: owner.as_str().to_string(),
@@ -142,13 +146,6 @@ pub async fn create(knot: &Knot, authorization: Option<&str>, body: &[u8]) -> Re
         remote: created.remote,
         created_at: crate::clock::now_seconds(),
         default_branch: None,
-    })
-    .await?;
-    knot.queue_plc(&PendingPlc {
-        did: repo_did.as_str().to_string(),
-        operation: prepared.operation().clone(),
-        attempts: 0,
-        next_at_millis: now_millis() as i64,
     })
     .await?;
 
@@ -210,7 +207,6 @@ pub async fn delete(knot: &Knot, authorization: Option<&str>, body: &[u8]) -> Re
     }
     knot.artifacts()?.delete(&hosted.artifacts).await?;
     knot.deregister(&input.repo).await?;
-    knot.plc_done(input.repo.as_str()).await?;
     crate::source::forget(&hosted.did);
     Ok(empty_json())
 }
@@ -244,5 +240,9 @@ pub async fn set_default_branch(
     knot.set_default_branch(&input.repo, input.default_branch.as_str())
         .await?;
     crate::source::forget(&hosted.did);
+    let update = knot_events::GitRefUpdate::new(input.repo.clone(), OwnerDid::new(hosted.owner.clone()).ok(), actor);
+    let payload = serde_json::to_value(&update).map_err(|error| KnotError::internal(error.to_string()))?;
+    knot.append_event(<knot_events::GitRefUpdate as knot_events::Publish>::NSID, payload, None)
+        .await?;
     Ok(empty_json())
 }

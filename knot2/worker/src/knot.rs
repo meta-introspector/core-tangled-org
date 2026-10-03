@@ -11,7 +11,7 @@ use crate::git::{RefSnapshot, Repo};
 use crate::odb::Odb;
 use crate::remote::Remote;
 use crate::source::{PackSource, cached_objects};
-use crate::state::{Hosted, PendingPlc};
+use crate::state::Hosted;
 
 pub type KnotRepo = Repo<PackSource>;
 
@@ -253,39 +253,6 @@ impl Knot {
             Err(KnotError::Wire(error)) if error.status == http::StatusCode::CONFLICT => Ok(false),
             Err(error) => Err(error),
         }
-    }
-
-    pub async fn queue_plc(&self, pending: &PendingPlc) -> Result<(), KnotError> {
-        let _: serde_json::Value = self
-            .call(
-                Method::Post,
-                "/plc/put",
-                Some(serde_json::to_value(pending).map_err(|error| KnotError::internal(error.to_string()))?),
-            )
-            .await?;
-        Ok(())
-    }
-
-    pub async fn due_plc(&self) -> Result<Vec<PendingPlc>, KnotError> {
-        let due: Vec<serde_json::Value> = self.call(Method::Get, "/plc/due", None).await?;
-        Ok(due
-            .into_iter()
-            .filter_map(|row| {
-                Some(PendingPlc {
-                    did: row.get("did")?.as_str()?.to_string(),
-                    operation: serde_json::from_str(row.get("operation")?.as_str()?).ok()?,
-                    attempts: row.get("attempts")?.as_i64()?,
-                    next_at_millis: row.get("next_at_millis")?.as_i64()?,
-                })
-            })
-            .collect())
-    }
-
-    pub async fn plc_done(&self, did: &str) -> Result<(), KnotError> {
-        let _: serde_json::Value = self
-            .call(Method::Post, "/plc/done", Some(serde_json::json!(did)))
-            .await?;
-        Ok(())
     }
 
     // the hosted repo a request names, or the errors knot-xrpc gives for it

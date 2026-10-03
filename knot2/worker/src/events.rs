@@ -1,65 +1,21 @@
-// sh.tangled.git.refUpdate on the legacy /events stream, in the go knot's json
-// shape (tangled.GitRefUpdate), which knotfeed's legacy decoder reads
+// sh.tangled.git.refUpdate on /events, built with knot-events' own types and
+// the meta knot-postreceive computes after a push
 
 use std::collections::BTreeMap;
 
-use knot_gitcore::{CommitRange, LogLimit};
-use knot_types::Oid;
-use serde::Serialize;
+use knot_events::{CommitCount, EmailCommitCount, GitRefUpdate, LanguageSize, Publish, RefUpdateMeta};
+use knot_gitcore::PatchRange;
+use knot_types::{
+    AccountDid, BranchName, ChangedFiles, Email, Oid, OwnerDid, PushOptions, RefName,
+    RefTransition, RepoDid,
+};
 
+use crate::clock::Deadline;
 use crate::error::KnotError;
-use crate::knot::Knot;
+use crate::knot::{Knot, KnotRepo};
 use crate::state::Hosted;
 
-pub const REF_UPDATE_NSID: &str = "sh.tangled.git.refUpdate";
-const MAX_COUNTED_COMMITS: usize = 1000;
-
-#[derive(Serialize)]
-struct EmailCount {
-    count: i64,
-    email: String,
-}
-
-#[derive(Serialize)]
-struct CommitCount {
-    #[serde(rename = "byEmail")]
-    by_email: Vec<EmailCount>,
-}
-
-#[derive(Serialize)]
-struct LangBreakdown {
-    inputs: Vec<serde_json::Value>,
-}
-
-#[derive(Serialize)]
-struct Meta {
-    #[serde(rename = "commitCount")]
-    commit_count: CommitCount,
-    #[serde(rename = "isDefaultRef")]
-    is_default_ref: bool,
-    #[serde(rename = "langBreakdown")]
-    lang_breakdown: LangBreakdown,
-}
-
-#[derive(Serialize)]
-struct RefUpdate {
-    #[serde(rename = "$type")]
-    record_type: &'static str,
-    #[serde(rename = "committerDid")]
-    committer_did: String,
-    meta: Option<Meta>,
-    #[serde(rename = "newSha")]
-    new_sha: String,
-    #[serde(rename = "oldSha")]
-    old_sha: String,
-    #[serde(rename = "ownerDid")]
-    owner_did: String,
-    #[serde(rename = "pushOptions", skip_serializing_if = "Vec::is_empty")]
-    push_options: Vec<String>,
-    #[serde(rename = "ref")]
-    ref_name: String,
-    repo: String,
-}
+const LANGUAGES_BUDGET_MS: u64 = 10_000;
 
 #[derive(Debug, Clone)]
 pub struct RefChange {
@@ -68,48 +24,90 @@ pub struct RefChange {
     pub new: String,
 }
 
-fn is_zero(sha: &str) -> bool {
-    sha.bytes().all(|byte| byte == b'0')
+fn oid_of(hex: &str) -> Option<Oid> {
+    match hex.bytes().all(|byte| byte == b'0') {
+        true => None,
+        false => Oid::from_hex(hex).ok(),
+    }
 }
 
-async fn meta_of(knot: &Knot, hosted: &Hosted, change: &RefChange) -> Option<Meta> {
-    if is_zero(&change.new) {
-        return None;
+fn transition_of(old: Option<Oid>, new: Option<Oid>) -> Option<RefTransition> {
+    match (old, new) {
+        (None, Some(new)) => Some(RefTransition::Create { new }),
+        (Some(old), Some(new)) => Some(RefTransition::Advance { old, new }),
+        (Some(old), None) => Some(RefTransition::Delete { old }),
+        (None, None) => None,
     }
-    let repo = knot.open_hosted(hosted).await.ok()?;
-    let new = Oid::from_hex(&change.new).ok()?;
-    let commits = match Oid::from_hex(&change.old).ok().filter(|_| !is_zero(&change.old)) {
-        Some(old) => repo
-            .commits_between(CommitRange { base: old, head: new }, LogLimit::new(MAX_COUNTED_COMMITS))
-            .await
-            .ok()?,
-        None => repo
-            .log_window(new, knot_gitcore::LogSkip::new(0), LogLimit::new(MAX_COUNTED_COMMITS))
-            .await
-            .ok()?
-            .0
-            .into_iter()
-            .map(|commit| commit.id)
-            .collect(),
+}
+
+fn branch_short(name: &RefName) -> Option<BranchName> {
+    name.as_str()
+        .strip_prefix("refs/heads/")
+        .and_then(|short| BranchName::new(short).ok())
+}
+
+fn is_default_branch(repo: &KnotRepo, name: &RefName) -> bool {
+    match (branch_short(name), repo.default_branch()) {
+        (Some(short), Some(default)) => branch_short(&default) == Some(short),
+        _ => false,
+    }
+}
+
+async fn commit_counts(repo: &KnotRepo, name: &RefName, old: Option<Oid>, new: Oid) -> Vec<EmailCommitCount> {
+    let Ok(tip) = repo.peel_to_commit(new).await else {
+        return Vec::new();
     };
-    let mut by_email: BTreeMap<String, i64> = BTreeMap::new();
-    for oid in commits {
+    let haves = match old {
+        Some(old) => match repo.peel_to_commit(old).await {
+            Ok(base) => vec![base],
+            Err(_) => return Vec::new(),
+        },
+        None => {
+            let mut tips = Vec::new();
+            for (other, target) in repo.references() {
+                if other.as_str() != name.as_str() && other.as_str().starts_with("refs/heads/")
+                    && let Ok(peeled) = repo.peel_to_commit(*target).await
+                {
+                    tips.push(peeled);
+                }
+            }
+            tips
+        }
+    };
+    let Ok(walked) = repo.walk_hiding(tip, &haves).await else {
+        return Vec::new();
+    };
+    let mut tallies = BTreeMap::<Email, CommitCount>::new();
+    for oid in walked {
         if let Ok(commit) = repo.find_commit(oid).await {
-            *by_email.entry(commit.committer.email.to_string()).or_default() += 1;
+            let slot = tallies.entry(commit.author.email).or_default();
+            *slot = slot.succ();
         }
     }
-    Some(Meta {
-        commit_count: CommitCount {
-            by_email: by_email
+    tallies
+        .into_iter()
+        .map(|(email, count)| EmailCommitCount::new(email, count))
+        .collect()
+}
+
+async fn ref_update_meta(repo: &KnotRepo, name: &RefName, old: Option<Oid>, new: Oid) -> RefUpdateMeta {
+    let is_default_ref = is_default_branch(repo, name);
+    let by_email = commit_counts(repo, name, old, new).await;
+    let languages = match is_default_ref {
+        true => match repo
+            .languages(new, Deadline::after_millis(LANGUAGES_BUDGET_MS))
+            .await
+        {
+            Ok(sizes) => sizes
                 .into_iter()
-                .map(|(email, count)| EmailCount { count, email })
+                .filter(|(_, size)| size.get() > 0)
+                .map(|(name, size)| LanguageSize::new(name, size))
                 .collect(),
+            Err(_) => Vec::new(),
         },
-        is_default_ref: repo
-            .default_branch()
-            .is_some_and(|name| name.as_str() == change.name),
-        lang_breakdown: LangBreakdown { inputs: Vec::new() },
-    })
+        false => Vec::new(),
+    };
+    RefUpdateMeta::new(is_default_ref, by_email, languages)
 }
 
 pub async fn emit_ref_updates(
@@ -118,21 +116,37 @@ pub async fn emit_ref_updates(
     committer: Option<&str>,
     changes: &[RefChange],
 ) -> Result<(), KnotError> {
+    let repo = knot.open_hosted(hosted).await?;
+    let repo_did = RepoDid::new(hosted.did.clone()).map_err(|error| KnotError::internal(error.to_string()))?;
+    let owner = OwnerDid::new(hosted.owner.clone()).ok();
+    let committer = AccountDid::new(committer.unwrap_or(&hosted.owner).to_string())
+        .map_err(|error| KnotError::internal(error.to_string()))?;
     for change in changes {
-        let update = RefUpdate {
-            record_type: "",
-            committer_did: committer.unwrap_or(&hosted.owner).to_string(),
-            meta: meta_of(knot, hosted, change).await,
-            new_sha: change.new.clone(),
-            old_sha: change.old.clone(),
-            owner_did: hosted.owner.clone(),
-            push_options: Vec::new(),
-            ref_name: change.name.clone(),
-            repo: hosted.did.clone(),
+        let Ok(name) = RefName::new(change.name.clone()) else {
+            continue;
         };
-        let event = serde_json::to_value(&update).map_err(|error| KnotError::internal(error.to_string()))?;
+        let (old, new) = (oid_of(&change.old), oid_of(&change.new));
+        let Some(transition) = transition_of(old, new) else {
+            continue;
+        };
+        let changed = match new {
+            Some(new) => repo
+                .changed_paths(PatchRange { base: old, head: new })
+                .await
+                .unwrap_or_else(|_| ChangedFiles::unknown()),
+            None => ChangedFiles::none(),
+        };
+        let event = GitRefUpdate::new(repo_did.clone(), owner.clone(), committer.clone())
+            .on_ref(name.clone(), transition, repo.object_format())
+            .with_push_options(&PushOptions::default())
+            .with_changed_files(changed);
+        let event = match new {
+            Some(new) => event.with_meta(ref_update_meta(&repo, &name, old, new).await),
+            None => event,
+        };
+        let payload = serde_json::to_value(&event).map_err(|error| KnotError::internal(error.to_string()))?;
         let dedup = format!("{}|{}|{}|{}", hosted.did, change.name, change.old, change.new);
-        knot.append_event(REF_UPDATE_NSID, event, Some(dedup)).await?;
+        knot.append_event(GitRefUpdate::NSID, payload, Some(dedup)).await?;
     }
     Ok(())
 }

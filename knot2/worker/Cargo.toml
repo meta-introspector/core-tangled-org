@@ -20,7 +20,7 @@ knot-wire = { path = "../crates/knot-wire" }
 knot-langs = { path = "../crates/knot-langs", default-features = false }
 knot-atproto = { path = "../crates/knot-atproto", default-features = false }
 knot-runtime = { path = "../crates/knot-runtime", default-features = false }
-knot-capability = { path = "../../crates/knot-capability" }
+knot-events = { path = "../crates/knot-events", default-features = false }
 
 gix-object = { version = "0.61", features = ["sha1", "sha256"] }
 gix-hash = { version = "0.25", features = ["sha1", "sha256"] }

@@ -14,7 +14,6 @@
   "queues": {
     "consumers": [{ "queue": "knot-artifacts-events", "max_batch_size": 50 }]
   },
-  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "KNOT_HOSTNAME": "knot.example.com",
     "KNOT_ADMINS": "",

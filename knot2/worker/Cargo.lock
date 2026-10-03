@@ -1932,10 +1932,8 @@ dependencies = [
  "base64",
  "bs58",
  "bytes",
- "cid",
  "futures",
  "http",
- "k256",
  "knot-runtime",
  "knot-types",
  "serde",
@@ -1947,8 +1945,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "knot-capability"
-version = "0.0.1"
+name = "knot-events"
+version = "2.0.0"
+dependencies = [
+ "knot-runtime",
+ "knot-types",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "knot-gitcore"
@@ -1991,15 +1995,11 @@ dependencies = [
 name = "knot-types"
 version = "2.0.0"
 dependencies = [
- "cid",
  "gix-hash",
  "http",
- "ipld-core",
  "jacquard-common",
  "serde",
- "serde_ipld_dagcbor",
  "serde_json",
- "sha2 0.11.0",
  "thiserror",
  "trusted-proxies",
  "url",
@@ -2011,10 +2011,8 @@ version = "2.0.0"
 dependencies = [
  "base64",
  "chrono",
- "cid",
  "form_urlencoded",
  "http",
- "jacquard-common",
  "knot-gitcore",
  "knot-types",
  "serde",
@@ -2046,7 +2044,7 @@ dependencies = [
  "js-sys",
  "k256",
  "knot-atproto",
- "knot-capability",
+ "knot-events",
  "knot-gitcore",
  "knot-langs",
  "knot-runtime",
@@ -3226,9 +3224,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.6"
+version = "3.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8593e8e72159ed2257d083c7a454a85cbf854f37a0966d8d483aff8c8a3ebcee"
+checksum = "53e9bae58849f64dfa4f5d5ae372c8341f7305f82a3868709269343628b659a3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3671,7 +3669,7 @@ dependencies = [
  "bumpalo",
  "proc-macro2",
  "quote",
- "syn 3.0.6",
+ "syn 3.0.3",
  "wasm-bindgen-shared",
 ]
 
@@ -3999,7 +3997,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "strum",
- "syn 3.0.6",
+ "syn 3.0.3",
  "wasm-bindgen",
  "wasm-bindgen-macro-support",
  "worker-sys",

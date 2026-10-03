@@ -11,10 +11,13 @@ use gix_hash::ObjectId;
 use gix_object::{Kind, TreeRefIter};
 use knot_gitcore::{
     BinaryBudget, BinaryDiff, BranchInfo, Commit, CommitRange, CoreError, EntryKind, FilePatch,
-    LastCommit, LogLimit, LogSkip, PatchBody, PatchRange, PatchStatus, PathEntry, RefClass, Side,
-    SizedEntry, Submodule, TagInfo,
+    LastCommit, LogLimit, LogSkip, PatchBody, PatchRange, PatchStatus, PathEntry, Side, SizedEntry,
+    Submodule, TagInfo, is_hidden, is_public_ref,
 };
-use knot_types::{LanguageBytes, LanguageName, ObjectFormat, Oid, RefName, RepoPath, TagName};
+use knot_types::{
+    ChangedFiles, ChangedFilesBudget, LanguageBytes, LanguageName, ObjectFormat, Oid, RefName,
+    RepoPath, TagName,
+};
 
 use crate::clock::Deadline;
 use crate::error::KnotError;
@@ -162,8 +165,12 @@ fn entry_oids_of_tree(objects: &Objects, tree: Oid) -> Result<HashMap<String, Oi
 }
 
 // gix's rev walk as knot-git configures it: newest commit time first, all parents
-fn walk(objects: &Objects, start: Oid, hidden: Option<Oid>) -> Result<Vec<Oid>, CoreError> {
-    let hidden = hidden.filter(|oid| objects.has(&oid.object_id()));
+fn walk(objects: &Objects, start: Oid, hidden: &[Oid]) -> Result<Vec<Oid>, CoreError> {
+    let hidden: Vec<Oid> = hidden
+        .iter()
+        .copied()
+        .filter(|oid| objects.has(&oid.object_id()))
+        .collect();
     let walk = gix_traverse::commit::Simple::filtered(Some(start.object_id()), objects, |_| true)
         .sorting(gix_traverse::commit::simple::Sorting::ByCommitTime(
             gix_traverse::commit::simple::CommitTimeOrder::NewestFirst,
@@ -171,7 +178,7 @@ fn walk(objects: &Objects, start: Oid, hidden: Option<Oid>) -> Result<Vec<Oid>, 
         .map_err(|error| CoreError::RevWalk(error.to_string()))?
         .parents(gix_traverse::commit::Parents::All)
         .commit_graph(None)
-        .hide(hidden.map(|oid| oid.object_id()))
+        .hide(hidden.iter().map(|oid| oid.object_id()))
         .map_err(|error| CoreError::RevWalk(error.to_string()))?;
     walk.map(|info| {
         info.map(|info| Oid::from(info.id))
@@ -199,10 +206,7 @@ impl<S: ObjectSource> Repo<S> {
     }
 
     pub fn default_branch(&self) -> Option<RefName> {
-        self.refs
-            .head_symref
-            .clone()
-            .filter(|name| RefClass::of(name).is_public())
+        self.refs.head_symref.clone()
     }
 
     pub fn head(&self) -> Option<(RefName, Oid)> {
@@ -221,7 +225,7 @@ impl<S: ObjectSource> Repo<S> {
         self.refs
             .refs
             .iter()
-            .filter(|(name, _)| RefClass::of(name).is_public())
+            .filter(|(name, _)| is_public_ref(name))
             .map(|(_, target)| *target)
             .collect()
     }
@@ -232,7 +236,7 @@ impl<S: ObjectSource> Repo<S> {
             false => RefName::new(format!("refs/{spec}")),
         }
         .ok()
-        .filter(|name| RefClass::of(name) == RefClass::Hidden)?;
+        .filter(is_hidden)?;
         self.find_ref(&name)
     }
 
@@ -357,7 +361,7 @@ impl<S: ObjectSource> Repo<S> {
     pub async fn commits_between(&self, range: CommitRange, limit: LogLimit) -> Result<Vec<Oid>, KnotError> {
         let walked = self
             .odb
-            .settle(|objects| walk(objects, range.head, Some(range.base)))
+            .settle(|objects| walk(objects, range.head, &[range.base]))
             .await??;
         Ok(walked.into_iter().take(limit.get()).collect())
     }
@@ -368,7 +372,7 @@ impl<S: ObjectSource> Repo<S> {
         skip: LogSkip,
         limit: LogLimit,
     ) -> Result<(Vec<Commit>, usize), KnotError> {
-        let walked = self.odb.settle(|objects| walk(objects, start, None)).await??;
+        let walked = self.odb.settle(|objects| walk(objects, start, &[])).await??;
         let total = walked.len();
         let window: Vec<Oid> = walked.into_iter().skip(skip.get()).take(limit.get()).collect();
         let commits = self
@@ -381,6 +385,39 @@ impl<S: ObjectSource> Repo<S> {
             })
             .await??;
         Ok((commits, total))
+    }
+
+    // commits reachable from `start` and from none of `hidden`, as knot-git's rev_walk
+    pub async fn walk_hiding(&self, start: Oid, hidden: &[Oid]) -> Result<Vec<Oid>, KnotError> {
+        Ok(self.odb.settle(|objects| walk(objects, start, hidden)).await??)
+    }
+
+    // the file paths a range touches, as knot-git's changed_paths lists them
+    pub async fn changed_paths(&self, range: PatchRange) -> Result<ChangedFiles, KnotError> {
+        let sides = self.changed_sides(range).await?;
+        let mut budget = ChangedFilesBudget::new();
+        for (_, path, old, new) in sides {
+            let is_tree = |side: &Side| {
+                matches!(
+                    side,
+                    Side::Present {
+                        kind: EntryKind::Tree,
+                        ..
+                    }
+                )
+            };
+            if is_tree(&old) || is_tree(&new) {
+                continue;
+            }
+            let flow = match RepoPath::new(path) {
+                Ok(path) => budget.admit(path),
+                Err(_) => budget.truncate(),
+            };
+            if flow.is_break() {
+                break;
+            }
+        }
+        Ok(budget.finish())
     }
 
     pub async fn entry_at(&self, commit: Oid, path: &RepoPath) -> Result<Option<PathEntry>, KnotError> {
@@ -472,7 +509,7 @@ impl<S: ObjectSource> Repo<S> {
         names: &[String],
         deadline: Deadline,
     ) -> Result<HashMap<String, LastCommit>, KnotError> {
-        let walked = self.odb.settle(|objects| walk(objects, start, None)).await??;
+        let walked = self.odb.settle(|objects| walk(objects, start, &[])).await??;
         let mut pending: HashSet<&str> = names.iter().map(String::as_str).collect();
         let mut attributed = HashMap::new();
         let mut dir_trees: HashMap<Oid, Option<Oid>> = HashMap::new();
