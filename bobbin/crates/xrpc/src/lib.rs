@@ -51,6 +51,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
+use bobbin_types::org_tangled::review::patch::{Patch, PatchRecord};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
@@ -433,6 +434,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/org.tangled.track.getTicketView",
             get(repo::get_ticket_view),
+        )
+        .route(
+            "/xrpc/org.tangled.temp.review.listPatches",
+            get(list_patches),
         )
         .route("/xrpc/sh.tangled.feed.listStars", get(list_stars))
         .route("/xrpc/sh.tangled.feed.countStars", get(count_stars))
@@ -1197,6 +1202,7 @@ edge_kinds! {
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
     "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
+    "org.tangled.review.patch" => PatchRecord, SubjectShape::Collection("org.tangled.track.ticket");
 }
 
 // tickets index under two kinds split by `targetBranch`, so they sit outside `edge_kinds!`
@@ -2270,6 +2276,31 @@ async fn count_reactions(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ReactionRecord>(&state, q).map(Json)
+}
+
+#[derive(Debug, Deserialize)]
+struct PatchListQuery {
+    ticket: AtUri<DefaultStr>,
+    cursor: Option<String>,
+    offset: Option<PageOffset>,
+    limit: Option<u32>,
+    #[serde(default)]
+    order: Order,
+}
+
+async fn list_patches(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<PatchListQuery>,
+) -> Result<Response, XrpcError> {
+    let q = TypedListQuery {
+        subject: SubjectQuery::Uri(q.ticket),
+        cursor: q.cursor,
+        offset: q.offset,
+        limit: q.limit,
+        order: q.order,
+        filter: NoFilter,
+    };
+    list_records::<PatchRecord, Patch<DefaultStr>, _>(&state, q).await
 }
 
 async fn list_collaborators(

@@ -17,6 +17,7 @@ use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
+use crate::org_tangled::review::patch::Patch;
 use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
@@ -60,6 +61,7 @@ pub enum Record {
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
+    Patch(Patch<DefaultStr>),
     TangledString(TangledString<DefaultStr>),
 }
 
@@ -97,6 +99,7 @@ impl Record {
             "org.tangled.graph.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.artifact" => parse!(Artifact),
             "org.tangled.track.ticket" => parse!(Ticket),
+            "org.tangled.review.patch" => parse!(Patch),
             "sh.tangled.string" => parse!(TangledString),
             other => Err(ExtractError::UnknownCollection(other.into())),
         }
@@ -119,6 +122,7 @@ impl Record {
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
+            Self::Patch(_) => "org.tangled.review.patch",
             Self::TangledString(_) => "sh.tangled.string",
         };
         nsid_static(s)
@@ -166,6 +170,7 @@ impl Record {
             Self::Artifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
             Self::Ticket(r) => Some(&r.created_at),
+            Self::Patch(r) => Some(&r.created_at),
             Self::TangledString(r) => Some(&r.created_at),
         }
     }
@@ -182,6 +187,7 @@ impl Record {
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
             // owned by the repo, so the repo is the authority
             Self::Ticket(r) => Ok(owner_self_edges(ticket_kind(r), source)),
+            Self::Patch(r) => patch_edges(source, r),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::SshKey(_) => Ok(owner_self_edges("org.tangled.key.sshKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
@@ -461,6 +467,24 @@ pub fn ticket_editor(ticket: &Ticket<DefaultStr>) -> Option<Did<DefaultStr>> {
         jacquard_common::types::value::Data::String(s) => Did::new_owned(s.as_str()).ok(),
         _ => None,
     }
+}
+
+pub const PATCH_KIND: &str = "org.tangled.review.patch";
+
+// lives next to its ticket in the repo's account, which names it by rkey
+fn patch_edges(
+    source: &AtUri<DefaultStr>,
+    record: &Patch<DefaultStr>,
+) -> Result<Vec<Edge>, ExtractError> {
+    let Some(repo) = crate::ids::owner_did_from_aturi(source) else {
+        return Ok(Vec::new());
+    };
+    let ticket = AtUri::from_parts_owned(
+        repo.as_str(),
+        "org.tangled.track.ticket",
+        record.ticket.0.as_ref(),
+    )?;
+    Ok(one_edge(PATCH_KIND, SubjectRef::Uri(ticket), source))
 }
 
 fn owner_self_edges(kind: &'static str, source: &AtUri<DefaultStr>) -> Vec<Edge> {
@@ -829,6 +853,28 @@ mod tests {
         assert_eq!(
             ticket_editor(&t),
             Some(Did::new_owned("did:plc:nel").unwrap())
+        );
+    }
+
+    #[test]
+    fn patch_keys_on_its_ticket_in_the_same_repo() {
+        let oid = json!({"oid": "0123456789abcdef0123456789abcdef01234567"});
+        let edges = extract(
+            "org.tangled.review.patch",
+            "at://did:plc:abalone/org.tangled.review.patch/bafyp",
+            json!({
+                "$type": "org.tangled.review.patch",
+                "ticket": "t1",
+                "base": oid,
+                "head": oid,
+                "createdAt": "2026-05-01T00:00:00Z"
+            }),
+        );
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].kind.as_ref(), PATCH_KIND);
+        assert_eq!(
+            edges[0].subject,
+            SubjectRef::Uri(at("at://did:plc:abalone/org.tangled.track.ticket/t1"))
         );
     }
 

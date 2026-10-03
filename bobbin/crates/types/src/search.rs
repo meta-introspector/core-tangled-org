@@ -69,7 +69,8 @@ impl SearchableRecord {
             | Record::SshKey(_)
             | Record::Artifact(_)
             | Record::Collaborator(_)
-            | Record::Declaration(_) => None,
+            | Record::Declaration(_)
+            | Record::Patch(_) => None,
         }
     }
 

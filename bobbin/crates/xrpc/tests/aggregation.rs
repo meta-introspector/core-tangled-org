@@ -2718,3 +2718,47 @@ async fn ticket_view_names_the_last_editor_as_author() {
     assert_eq!(body["state"], "completed");
     assert_eq!(body["targetBranch"], "main");
 }
+
+#[tokio::test]
+async fn list_patches_pages_by_ticket_uri() {
+    let h = Harness::new().await;
+    let ticket = "at://did:plc:abalone/org.tangled.track.ticket/t1";
+    let kind = nsid("org.tangled.review.patch");
+    h.add_edge(
+        &kind,
+        &at(ticket),
+        &at("at://did:plc:abalone/org.tangled.review.patch/p1"),
+    );
+    let oid = json!({"oid": "0123456789abcdef0123456789abcdef01234567"});
+    h.mount(
+        &did("did:plc:abalone"),
+        &kind,
+        &rkey("p1"),
+        json!({
+            "$type": "org.tangled.review.patch",
+            "ticket": "t1",
+            "base": oid,
+            "head": oid,
+            "createdAt": "2026-05-01T00:00:00Z"
+        }),
+    )
+    .await;
+
+    let app = router(h.state.clone());
+    let req = Request::builder()
+        .uri(format!(
+            "/xrpc/org.tangled.temp.review.listPatches?ticket={}",
+            encode(ticket)
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let (status, body) = json_response(app.oneshot(req).await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().expect("items array");
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0]["uri"],
+        "at://did:plc:abalone/org.tangled.review.patch/p1"
+    );
+    assert_eq!(items[0]["value"]["ticket"], "t1");
+}
