@@ -64,9 +64,6 @@ export const provisionDelegate = async (
 		const messages: Record<string, string> = {
 			VerifiedEmailRequired:
 				"Verify an email address in Settings → Emails before creating an organization.",
-			// Tranquil enforces the per-controller delegate cap and reports it as
-			// InvalidDelegation; the gate relays Tranquil's error code and message.
-			InvalidDelegation: "You have reached the limit on organizations you can create.",
 			UpstreamUnavailable:
 				"Organization creation is temporarily unavailable. Please try again later."
 		};
