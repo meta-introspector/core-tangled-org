@@ -1,9 +1,6 @@
 use std::collections::HashMap;
-use std::fmt;
 use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as Base64;
 use bobbin_runtime::{Entropy as _, OsEntropy};
 use opentelemetry::{KeyValue, global};
 use opentelemetry_appender_tracing::layer::{OpenTelemetryTracingBridge, TracingSpanAttributes};
@@ -13,7 +10,6 @@ use opentelemetry_otlp::{
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
-use serde::Deserialize;
 use tracing::Subscriber;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{LevelFilter, Targets};
@@ -27,35 +23,6 @@ const EXPORT_QUIET: [&str; 4] = ["h2", "hyper", "reqwest", "opentelemetry"];
 
 const METRICS_INTERVAL: Duration = Duration::from_secs(15);
 
-#[derive(Deserialize)]
-#[serde(try_from = "String")]
-pub struct OtlpAuth(String);
-
-impl TryFrom<String> for OtlpAuth {
-    type Error = &'static str;
-
-    fn try_from(credentials: String) -> Result<Self, Self::Error> {
-        match credentials.split_once(':') {
-            Some((user, _)) if !user.is_empty() => {
-                Ok(Self(format!("Basic {}", Base64.encode(credentials))))
-            }
-            _ => Err("otlp.auth must be `user:pass`"),
-        }
-    }
-}
-
-impl fmt::Debug for OtlpAuth {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("OtlpAuth(<redacted>)")
-    }
-}
-
-impl OtlpAuth {
-    fn headers(&self) -> HashMap<String, String> {
-        HashMap::from([("Authorization".to_owned(), self.0.clone())])
-    }
-}
-
 pub struct Export {
     logs: SdkLoggerProvider,
     metrics: SdkMeterProvider,
@@ -66,7 +33,13 @@ impl Export {
         let Some(base) = &cfg.endpoint else {
             return Ok(None);
         };
-        let headers = cfg.auth.as_ref().map(OtlpAuth::headers).unwrap_or_default();
+        let headers = cfg
+            .auth
+            .as_ref()
+            .map(|auth| {
+                HashMap::from([("Authorization".to_owned(), auth.authorization().to_owned())])
+            })
+            .unwrap_or_default();
         let logs = LogExporter::builder()
             .with_http()
             .with_protocol(Protocol::HttpBinary)
@@ -220,18 +193,6 @@ mod tests {
 
         export.flush();
         assert!(exporter.is_shutdown_called());
-    }
-
-    #[test]
-    fn auth_is_validated_encoded_and_redacted() {
-        let auth = OtlpAuth::try_from("user:secretpass".to_owned()).unwrap();
-        assert_eq!(
-            auth.headers().get("Authorization").map(String::as_str),
-            Some("Basic dXNlcjpzZWNyZXRwYXNz"),
-        );
-        assert_eq!(format!("{auth:?}"), "OtlpAuth(<redacted>)");
-        assert!(OtlpAuth::try_from("no-colon".to_owned()).is_err());
-        assert!(OtlpAuth::try_from(":pass".to_owned()).is_err());
     }
 
     #[tokio::test]

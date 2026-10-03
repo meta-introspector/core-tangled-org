@@ -175,6 +175,12 @@
 # Can also be specified via environment variable `BOBBIN_CODESEARCH_ZOEKT_URL`.
 #zoekt_url =
 
+# basic auth credentials in `user:pass` format for the zoekt origin.
+# unset sends requests without authorization.
+#
+# Can also be specified via environment variable `BOBBIN_CODESEARCH_ZOEKT_AUTH`.
+#zoekt_auth =
+
 [knot]
 # Whether to allow the knot proxy to dial private/loopback addresses. Off in
 # production - on for local testing against a knotserver on localhost.

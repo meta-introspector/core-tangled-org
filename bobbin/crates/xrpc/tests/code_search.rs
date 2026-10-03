@@ -11,6 +11,8 @@ use bobbin_xrpc::{AppState, CodeSearch, router};
 use http::{Request, StatusCode};
 use tower::ServiceExt;
 use url::Url;
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const NSID: &str = "org.tangled.temp.search.searchCode";
 
@@ -74,4 +76,23 @@ async fn the_nsid_is_a_query_not_a_procedure() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+/// The zoekt origin sits behind basic auth, so a configured credential must reach it.
+#[tokio::test]
+async fn zoekt_gets_the_configured_authorization() {
+    let zoekt = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/search"))
+        .and(header("authorization", "Basic dXNlcjpwYXNz"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"Result":null}"#))
+        .expect(1)
+        .mount(&zoekt)
+        .await;
+
+    let search = CodeSearch::new(&Url::parse(&zoekt.uri()).unwrap())
+        .unwrap()
+        .with_authorization("Basic dXNlcjpwYXNz")
+        .unwrap();
+    search.search("fn main", 0, 10).await.unwrap();
 }

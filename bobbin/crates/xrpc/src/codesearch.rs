@@ -200,7 +200,9 @@ fn map_codesearch_err(err: CodeSearchError) -> XrpcError {
             XrpcError::UpstreamUnavailable(format!("code search: {e}"))
         }
         e @ E::Decode(_) => XrpcError::InvalidRecord(format!("code search: {e}")),
-        e @ (E::BadScheme(_) | E::Build(_)) => XrpcError::Internal(format!("code search: {e}")),
+        e @ (E::BadScheme(_) | E::Build(_) | E::BadAuthorization) => {
+            XrpcError::Internal(format!("code search: {e}"))
+        }
     }
 }
 
