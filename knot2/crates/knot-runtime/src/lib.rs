@@ -5,18 +5,22 @@ mod http;
 mod signer;
 
 pub use clock::{Clock, ManualClock, SystemClock, UnixMicros};
-pub use dns::{DnsFuture, DnsTxtResolver, FakeDns, SystemDns};
+pub use dns::{DnsFuture, DnsTxtResolver, FakeDns};
+#[cfg(feature = "native")]
+pub use dns::SystemDns;
 pub use entropy::{Entropy, OsEntropy, SeededEntropy};
 pub use http::{
     ByteStream, FakeHttp, HttpFuture, HttpLimits, HttpRequest, HttpResponse, HttpTransport,
-    NetworkError, ReqwestHttp, StreamFuture, StreamedResponse, is_blocked_ip,
+    NetworkError, StreamFuture, StreamedResponse, is_blocked_ip,
 };
+#[cfg(feature = "native")]
+pub use http::ReqwestHttp;
 pub use signer::{
     K256Signer, MAX_SCALAR_ATTEMPTS, PublicKeyBytes, Signature, SignatureScheme, Signer,
     SignerError, verify,
 };
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod contract {
     use super::*;
 

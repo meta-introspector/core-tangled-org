@@ -48,7 +48,7 @@ knot-lexicons = { path = "knot2/crates/knot-lexicons" }
 knot-types = { path = "knot2/crates/knot-types" }
 knot-resource = { path = "knot2/crates/knot-resource" }
 knot-config = { path = "knot2/crates/knot-config" }
-knot-runtime = { path = "knot2/crates/knot-runtime" }
+knot-runtime = { path = "knot2/crates/knot-runtime", default-features = false }
 knot-git = { path = "knot2/crates/knot-git" }
 knot-gitcore = { path = "knot2/crates/knot-gitcore" }
 knot-wire = { path = "knot2/crates/knot-wire" }

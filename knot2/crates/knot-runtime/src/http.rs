@@ -81,8 +81,10 @@ fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
     None
 }
 
+#[cfg(feature = "native")]
 struct GuardedResolver;
 
+#[cfg(feature = "native")]
 impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
@@ -184,12 +186,14 @@ pub trait HttpTransport: Send + Sync + 'static {
     }
 }
 
+#[cfg(feature = "native")]
 pub struct ReqwestHttp {
     client: reqwest::Client,
     max_response_bytes: u64,
     block_private_addresses: bool,
 }
 
+#[cfg(feature = "native")]
 impl ReqwestHttp {
     pub fn new(limits: HttpLimits) -> Result<Self, NetworkError> {
         let mut builder = reqwest::Client::builder()
@@ -219,6 +223,7 @@ impl ReqwestHttp {
     }
 }
 
+#[cfg(feature = "native")]
 impl HttpTransport for ReqwestHttp {
     fn execute(&self, request: HttpRequest) -> HttpFuture {
         let client = self.client.clone();
@@ -281,6 +286,7 @@ impl HttpTransport for ReqwestHttp {
     }
 }
 
+#[cfg(feature = "native")]
 async fn bounded_body(response: reqwest::Response, limit: u64) -> Result<Bytes, NetworkError> {
     response
         .bytes_stream()
@@ -302,6 +308,7 @@ async fn bounded_body(response: reqwest::Response, limit: u64) -> Result<Bytes, 
         .map(Bytes::from)
 }
 
+#[cfg(feature = "native")]
 fn blocked_literal(url: &Url) -> Option<String> {
     match url.host()? {
         Host::Ipv4(ip) if is_blocked_ip(IpAddr::V4(ip)) => Some(ip.to_string()),
@@ -310,6 +317,7 @@ fn blocked_literal(url: &Url) -> Option<String> {
     }
 }
 
+#[cfg(feature = "native")]
 fn map_reqwest(error: reqwest::Error) -> NetworkError {
     if error.is_timeout() {
         NetworkError::Timeout(error.to_string())
@@ -343,7 +351,7 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use futures::StreamExt;

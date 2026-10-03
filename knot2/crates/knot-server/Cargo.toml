@@ -16,7 +16,7 @@ knot-cache = { workspace = true }
 knot-index = { workspace = true }
 knot-keyfill = { workspace = true }
 knot-atproto = { workspace = true }
-knot-runtime = { workspace = true }
+knot-runtime = { workspace = true, features = ["native"] }
 knot-ssh = { workspace = true }
 knot-edge = { workspace = true }
 knot-secrets = { workspace = true }

@@ -5,10 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["native"]
+native = ["dep:reqwest", "dep:tokio", "dep:hickory-resolver"]
+
 [dependencies]
 knot-types = { workspace = true }
 serde = { workspace = true }
-reqwest = { workspace = true }
+reqwest = { workspace = true, optional = true }
 http = { workspace = true }
 url = { workspace = true }
 bytes = { workspace = true }
@@ -16,8 +20,8 @@ getrandom = { workspace = true }
 k256 = { workspace = true }
 thiserror = { workspace = true }
 futures = { workspace = true }
-tokio = { workspace = true }
-hickory-resolver = { workspace = true }
+tokio = { workspace = true, optional = true }
+hickory-resolver = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures = { workspace = true }

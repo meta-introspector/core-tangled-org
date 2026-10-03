@@ -1,10 +1,12 @@
+#![cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
+
 mod auth;
 mod identity;
 mod jwt;
 mod pointer;
 mod pubkeys;
 mod resolve;
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod test_support;
 
 pub use auth::{OauthAuthorizer, PointerAuth, PointerAuthorizer, ServiceAuth};
@@ -52,13 +54,15 @@ use std::time::Duration;
 
 use futures::stream::{self, TryStreamExt};
 use http::StatusCode;
+#[cfg(feature = "native")]
 use knot_cache::{
     Admitted, AsyncCache, EntryCount, Expiring, GroupQuota, MokaFuture, Quotas, Rejected,
     TotalQuota, Weight,
 };
+#[cfg(feature = "native")]
+use knot_runtime::SystemDns;
 use knot_runtime::{
-    Clock, DnsTxtResolver, HttpRequest, HttpTransport, NetworkError, PublicKeyBytes, SystemDns,
-    UnixMicros,
+    Clock, DnsTxtResolver, HttpRequest, HttpTransport, NetworkError, PublicKeyBytes, UnixMicros,
 };
 use knot_types::{
     AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
@@ -161,6 +165,7 @@ impl AtprotoError {
     }
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone)]
 enum Resolution {
     Found(Identity),
@@ -168,6 +173,7 @@ enum Resolution {
     Transient(ResolveError),
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone)]
 enum HandleResolution {
     Bound(AccountDid),
@@ -175,18 +181,21 @@ enum HandleResolution {
     Transient(ResolveError),
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone)]
 struct Cached<R> {
     resolution: R,
     expires_at: UnixMicros,
 }
 
+#[cfg(feature = "native")]
 #[derive(Clone)]
 pub enum ClaimedKeys {
     Published(Vec<OfferedKey>),
     Unread(Arc<AtprotoError>),
 }
 
+#[cfg(feature = "native")]
 fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
     Weight::new(match &cached.resolution {
         ClaimedKeys::Published(keys) => keys
@@ -198,6 +207,7 @@ fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
     })
 }
 
+#[cfg(feature = "native")]
 pub struct Atproto<H, C> {
     http: H,
     clock: C,
@@ -210,6 +220,7 @@ pub struct Atproto<H, C> {
     seen_jti: Expiring<(AccountDid, JwtNonce), AccountDid, ()>,
 }
 
+#[cfg(feature = "native")]
 impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     pub fn new(http: H, clock: C, knot_did: KnotId, plc_directory: PlcDirectory) -> Self {
         Self {
@@ -420,24 +431,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     }
 
     async fn fetch_identity(&self, did: &AccountDid) -> Result<Identity, ResolveError> {
-        let url = resolve::document_url(did, &self.plc_directory)?;
-        resolve::guard_fetch_url(&url)?;
-        let response = self
-            .http
-            .execute(HttpRequest::get(url))
-            .await
-            .map_err(ResolveError::from)?;
-        if !response.status.is_success() {
-            let status = HttpStatus::from(response.status);
-            return match status.get() {
-                404 | 410 => Err(ResolveError::Gone {
-                    did: did.clone(),
-                    status,
-                }),
-                _ => Err(ResolveError::Status { status }),
-            };
-        }
-        resolve::identity_from_document(did, &response.body)
+        fetch_identity(&self.http, &self.plc_directory, did).await
     }
 
     pub fn document_url(&self, did: &AccountDid) -> Result<Url, ResolveError> {
@@ -555,47 +549,25 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         replay: ReplayGuard,
     ) -> Result<AccountDid, AtprotoError> {
-        let parsed = jwt::parse(token)?;
-        let issuer = jwt::issuer(&parsed)?;
         let now_micros = self.clock.now_unix_micros();
-        let now = UnixSeconds::new((now_micros.get() / 1_000_000) as i64);
-
-        jwt::check_claims(&parsed, &self.knot_did, method, now)?;
-        let jti = jwt::nonce(&parsed)?;
-
-        let identity = self.resolve_identity(&issuer).await?;
-        jwt::verify_signature(&parsed, &identity.signing_key)?;
+        let checked = check_service_jwt(token, &self.knot_did, method, now_micros)?;
+        let identity = self.resolve_identity(&checked.issuer).await?;
+        checked.verify(&identity)?;
 
         match replay {
             ReplayGuard::SingleUse => {
-                let exp = UnixSeconds::new(parsed.claims().exp);
-                self.record_jti(&issuer, jti, exp, now_micros)?;
+                self.record_jti(&checked.issuer, checked.jti, checked.exp, now_micros)?;
             }
-            ReplayGuard::ReusableUntilExpiry => drop(jti),
+            ReplayGuard::ReusableUntilExpiry => drop(checked.jti),
         }
-        Ok(issuer)
+        Ok(checked.issuer)
     }
 
     pub async fn submit_plc_operation(
         &self,
         prepared: &PreparedRepoDid,
     ) -> Result<(), AtprotoError> {
-        let account = AccountDid::from(prepared.did.clone());
-        let url = resolve::document_url(&account, &self.plc_directory)?;
-        resolve::guard_fetch_url(&url)?;
-        let request = json_post(
-            url,
-            bytes::Bytes::copy_from_slice(prepared.operation_json()),
-        );
-        let response = self.http.execute(request).await?;
-        if response.status.is_success() {
-            Ok(())
-        } else {
-            Err(AtprotoError::PlcSubmit {
-                did: prepared.did.clone(),
-                status: HttpStatus::from(response.status),
-            })
-        }
+        submit_plc_operation(&self.http, &self.plc_directory, prepared).await
     }
 
     pub async fn publish_pointer<R: Collection + Serialize>(
@@ -660,8 +632,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         exp: UnixSeconds,
         now: UnixMicros,
     ) -> Result<(), AtprotoError> {
-        let horizon = exp.saturating_add_secs(jwt::CLOCK_SKEW_SECS).get().max(0) as u64;
-        let expires_at = UnixMicros::new(horizon.saturating_mul(1_000_000));
+        let expires_at = jti_horizon(exp);
         match self.seen_jti.admit(
             (issuer.clone(), jti.clone()),
             issuer.clone(),
@@ -679,11 +650,100 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     }
 }
 
+// a service jwt whose claims passed, waiting on its issuer's key
+pub struct CheckedJwt {
+    parsed: knot_types::service_auth::ParsedJwt,
+    pub issuer: AccountDid,
+    pub jti: JwtNonce,
+    pub exp: UnixSeconds,
+}
+
+impl CheckedJwt {
+    pub fn verify(&self, issuer: &Identity) -> Result<(), AtprotoError> {
+        jwt::verify_signature(&self.parsed, &issuer.signing_key).map_err(AtprotoError::from)
+    }
+}
+
+pub fn check_service_jwt(
+    token: &ServiceJwt,
+    knot_did: &KnotId,
+    method: &Nsid,
+    now_micros: UnixMicros,
+) -> Result<CheckedJwt, AtprotoError> {
+    let parsed = jwt::parse(token)?;
+    let issuer = jwt::issuer(&parsed)?;
+    let now = UnixSeconds::new((now_micros.get() / 1_000_000) as i64);
+    jwt::check_claims(&parsed, knot_did, method, now)?;
+    let jti = jwt::nonce(&parsed)?;
+    let exp = UnixSeconds::new(parsed.claims().exp);
+    Ok(CheckedJwt {
+        parsed,
+        issuer,
+        jti,
+        exp,
+    })
+}
+
+// when a single-use nonce may be forgotten
+pub fn jti_horizon(exp: UnixSeconds) -> UnixMicros {
+    let horizon = exp.saturating_add_secs(jwt::CLOCK_SKEW_SECS).get().max(0) as u64;
+    UnixMicros::new(horizon.saturating_mul(1_000_000))
+}
+
+pub async fn fetch_identity<H: HttpTransport>(
+    http: &H,
+    plc_directory: &PlcDirectory,
+    did: &AccountDid,
+) -> Result<Identity, ResolveError> {
+    let url = resolve::document_url(did, plc_directory)?;
+    resolve::guard_fetch_url(&url)?;
+    let response = http
+        .execute(HttpRequest::get(url))
+        .await
+        .map_err(ResolveError::from)?;
+    if !response.status.is_success() {
+        let status = HttpStatus::from(response.status);
+        return match status.get() {
+            404 | 410 => Err(ResolveError::Gone {
+                did: did.clone(),
+                status,
+            }),
+            _ => Err(ResolveError::Status { status }),
+        };
+    }
+    resolve::identity_from_document(did, &response.body)
+}
+
+pub async fn submit_plc_operation<H: HttpTransport>(
+    http: &H,
+    plc_directory: &PlcDirectory,
+    prepared: &PreparedRepoDid,
+) -> Result<(), AtprotoError> {
+    let account = AccountDid::from(prepared.did.clone());
+    let url = resolve::document_url(&account, plc_directory)?;
+    resolve::guard_fetch_url(&url)?;
+    let request = json_post(
+        url,
+        bytes::Bytes::copy_from_slice(prepared.operation_json()),
+    );
+    let response = http.execute(request).await?;
+    if response.status.is_success() {
+        Ok(())
+    } else {
+        Err(AtprotoError::PlcSubmit {
+            did: prepared.did.clone(),
+            status: HttpStatus::from(response.status),
+        })
+    }
+}
+
+#[cfg(feature = "native")]
 fn expires(now: UnixMicros, ttl: Duration) -> UnixMicros {
     let micros = u64::try_from(ttl.as_micros()).unwrap_or(u64::MAX);
     UnixMicros::new(now.get().saturating_add(micros))
 }
 
+#[cfg(feature = "native")]
 fn warrants_negative_cache(error: &ResolveError) -> bool {
     match error {
         ResolveError::Status { status } => {
@@ -698,6 +758,7 @@ fn warrants_negative_cache(error: &ResolveError) -> bool {
     }
 }
 
+#[cfg(feature = "native")]
 enum Page {
     First(usize),
     Next(Cursor, usize),
@@ -768,7 +829,7 @@ fn get_record_url(
     Ok(url)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::test_support::*;

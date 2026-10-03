@@ -2,6 +2,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+#[cfg(feature = "native")]
 use tokio::sync::OnceCell;
 
 use crate::http::NetworkError;
@@ -12,10 +13,12 @@ pub trait DnsTxtResolver: Send + Sync + 'static {
     fn lookup_txt(&self, name: String) -> DnsFuture;
 }
 
+#[cfg(feature = "native")]
 pub struct SystemDns {
     resolver: Arc<OnceCell<hickory_resolver::TokioAsyncResolver>>,
 }
 
+#[cfg(feature = "native")]
 impl SystemDns {
     pub fn new() -> Self {
         Self {
@@ -24,12 +27,14 @@ impl SystemDns {
     }
 }
 
+#[cfg(feature = "native")]
 impl Default for SystemDns {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "native")]
 impl DnsTxtResolver for SystemDns {
     fn lookup_txt(&self, name: String) -> DnsFuture {
         let cell = self.resolver.clone();
@@ -53,6 +58,7 @@ impl DnsTxtResolver for SystemDns {
     }
 }
 
+#[cfg(feature = "native")]
 fn render_txt(record: &hickory_resolver::proto::rr::rdata::TXT) -> String {
     let bytes: Vec<u8> = record
         .txt_data()

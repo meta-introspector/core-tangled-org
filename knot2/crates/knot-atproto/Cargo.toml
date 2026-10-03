@@ -5,10 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["native"]
+native = ["knot-runtime/native", "dep:knot-cache"]
+
 [dependencies]
 knot-types = { workspace = true }
 knot-runtime = { workspace = true }
-knot-cache = { workspace = true }
+knot-cache = { workspace = true, optional = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
