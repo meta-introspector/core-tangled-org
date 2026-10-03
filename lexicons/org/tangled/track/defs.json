@@ -55,6 +55,13 @@
           "type": "ref",
           "ref": "#ticketState"
         },
+        "tangledLabels": {
+          "type": "array",
+          "items": {
+            "type": "union",
+            "refs": ["org.tangled.label.defs#labelToken"]
+          }
+        },
         "targetBranch": {
           "type": "string",
           "description": "Present when the ticket is a pull request."
