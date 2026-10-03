@@ -2,9 +2,16 @@ export * as ComBadExamplePocketDefs from "./types/com/bad-example/pocket/defs.js
 export * as ComBadExamplePocketGetPreferences from "./types/com/bad-example/pocket/getPreferences.js";
 export * as ComBadExamplePocketPutPreferences from "./types/com/bad-example/pocket/putPreferences.js";
 export * as OrgTangledFeedSubscription from "./types/org/tangled/feed/subscription.js";
+export * as OrgTangledGitOid from "./types/org/tangled/git/oid.js";
+export * as OrgTangledLabelDefs from "./types/org/tangled/label/defs.js";
+export * as OrgTangledMarkupEmbedImage from "./types/org/tangled/markup/embed/image.js";
+export * as OrgTangledMarkupEmbedVideo from "./types/org/tangled/markup/embed/video.js";
+export * as OrgTangledMarkupMarkdown from "./types/org/tangled/markup/markdown.js";
+export * as OrgTangledMarkupPlaintext from "./types/org/tangled/markup/plaintext.js";
 export * as OrgTangledRepoDeclaration from "./types/org/tangled/repo/declaration.js";
 export * as OrgTangledRepoDefs from "./types/org/tangled/repo/defs.js";
 export * as OrgTangledRepoManifest from "./types/org/tangled/repo/manifest.js";
+export * as OrgTangledReviewPatch from "./types/org/tangled/review/patch.js";
 export * as OrgTangledTempAccountAddEmail from "./types/org/tangled/temp/account/addEmail.js";
 export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/account/beginSignup.js";
 export * as OrgTangledTempAccountCompleteSignup from "./types/org/tangled/temp/account/completeSignup.js";
@@ -49,6 +56,7 @@ export * as OrgTangledTempNotificationUpdateSeen from "./types/org/tangled/temp/
 export * as OrgTangledTempRepoDisableSite from "./types/org/tangled/temp/repo/disableSite.js";
 export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/getSiteConfig.js";
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";
+export * as OrgTangledTempReviewListPatches from "./types/org/tangled/temp/review/listPatches.js";
 export * as OrgTangledTempSearchSearchCode from "./types/org/tangled/temp/search/searchCode.js";
 export * as OrgTangledTempServerAddMember from "./types/org/tangled/temp/server/addMember.js";
 export * as OrgTangledTempServerBanUser from "./types/org/tangled/temp/server/banUser.js";
@@ -77,6 +85,9 @@ export * as OrgTangledTempWebhookListWebhooks from "./types/org/tangled/temp/web
 export * as OrgTangledTempWebhookRetryDelivery from "./types/org/tangled/temp/webhook/retryDelivery.js";
 export * as OrgTangledTempWebhookToggleWebhook from "./types/org/tangled/temp/webhook/toggleWebhook.js";
 export * as OrgTangledTempWebhookUpdateWebhook from "./types/org/tangled/temp/webhook/updateWebhook.js";
+export * as OrgTangledTrackDefs from "./types/org/tangled/track/defs.js";
+export * as OrgTangledTrackGetTicketView from "./types/org/tangled/track/getTicketView.js";
+export * as OrgTangledTrackTicket from "./types/org/tangled/track/ticket.js";
 export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.js";
 export * as ShTangledActorGetProfileActivity from "./types/sh/tangled/actor/getProfileActivity.js";
