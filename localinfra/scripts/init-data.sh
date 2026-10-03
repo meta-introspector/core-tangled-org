@@ -131,15 +131,30 @@ keep_commit() {
 }
 
 # create_repo OWNER_DID TAG REPO_DID CREATE_JSON
+# → a repo DID the knot owns outright: records and git both live on the knot
 create_repo() {
   seed repo-genesis "$2" "$3" >/dev/null
+  knot_create "$1" "$3" "$4" repo-handover
+}
+
+# create_account_repo OWNER_DID USER REPO_DID CREATE_JSON
+# → a repo DID that stays a pds account: #atproto_pds is the pds, #tangled_knot the knot.
+# repo.create only takes a DID pointing at the knot, so the seed lends it for the call.
+create_account_repo() {
+  seed account "$2" "$3" >/dev/null
+  knot_create "$1" "$3" "$4" repo-lend
+  seed repo-return "$3"
+}
+
+# knot_create OWNER_DID REPO_DID CREATE_JSON HANDOVER
+knot_create() {
   cr_jwt=$(login "$1")
   cr_attempt=1
   while :; do
     cr_resp=$(curl -sS -w '\n%{http_code}' \
       -H "Content-Type: application/json" \
       -H "Authorization: Bearer $(service_token "$cr_jwt" sh.tangled.repo.reserveKey did:web:knot2.tngl.boltless.dev)" \
-      -d "{\"repoDid\":\"$3\"}" \
+      -d "{\"repoDid\":\"$2\"}" \
       "${KNOT_URL}/xrpc/sh.tangled.repo.reserveKey")
     cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
     [ "$cr_status" = 503 ] && [ "$cr_attempt" -lt 30 ] || break
@@ -151,22 +166,22 @@ create_repo() {
   case "$cr_status" in
     200) ;;
     409)
-      printf '[skip] repo %s: %s\n' "$3" "$cr_body" >&2
+      printf '[skip] repo %s: %s\n' "$2" "$cr_body" >&2
       return 0
       ;;
-    *) fail "reserveKey $3: HTTP $cr_status: $cr_body" ;;
+    *) fail "reserveKey $2: HTTP $cr_status: $cr_body" ;;
   esac
 
-  seed repo-handover "$3" "$(printf '%s\n' "$cr_body" | jq -er '.key')"
+  seed "$4" "$2" "$(printf '%s\n' "$cr_body" | jq -er '.key')"
 
   cr_resp=$(curl -sS -w '\n%{http_code}' \
     -H "Content-Type: application/json" \
     -H "Authorization: Bearer $(service_token "$cr_jwt" sh.tangled.repo.create did:web:knot2.tngl.boltless.dev)" \
-    -d "$4" \
+    -d "$3" \
     "${KNOT_URL}/xrpc/sh.tangled.repo.create")
   cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
-  [ "$cr_status" = 200 ] || fail "repo.create $3: HTTP $cr_status: $(printf '%s\n' "$cr_resp" | sed '$d')"
-  printf '[knot] repo %s\n' "$3" >&2
+  [ "$cr_status" = 200 ] || fail "repo.create $2: HTTP $cr_status: $(printf '%s\n' "$cr_resp" | sed '$d')"
+  printf '[knot] repo %s\n' "$2" >&2
 }
 
 # --- knot2 fixtures ---
@@ -273,15 +288,19 @@ put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:
 
 # === org.tangled.* fixtures ===
 
-seed account alice-core did:plc:i3cuazypmjja73m3ahwrsh2z >/dev/null
-seed account bob-core-fork did:plc:qbqdycrgcna6n7w5lskwod6y >/dev/null
-seed account bob-empty-repo did:plc:77uzwanh7ixsvttf6cvkoszj >/dev/null
+# knot rkeys are knot-local; core, core-fork and empty-repo are taken by the sh.tangled repos above
+create_account_repo did:plc:igzuueb63dytyy3tpaweofuu alice-core did:plc:i3cuazypmjja73m3ahwrsh2z '{"rkey":"org-core","name":"org-core","defaultBranch":"master","repoDid":"did:plc:i3cuazypmjja73m3ahwrsh2z","source":{"url":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia","kind":"fork"}}'
+create_account_repo did:plc:xbserj4jfuhzkbl3mszkvvrb bob-core-fork did:plc:qbqdycrgcna6n7w5lskwod6y '{"rkey":"org-core-fork","name":"org-core-fork","defaultBranch":"master","repoDid":"did:plc:qbqdycrgcna6n7w5lskwod6y","source":{"url":"https://knot2.tngl.boltless.dev/did:plc:i3cuazypmjja73m3ahwrsh2z","kind":"fork"}}'
+create_account_repo did:plc:xbserj4jfuhzkbl3mszkvvrb bob-empty-repo did:plc:77uzwanh7ixsvttf6cvkoszj '{"rkey":"org-empty-repo","name":"org-empty-repo","defaultBranch":"master","repoDid":"did:plc:77uzwanh7ixsvttf6cvkoszj"}'
 
 # --- org.tangled repo fixtures ---
 
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.repo.manifest/self bafyreie6djkwfaeyrpulc373tkf4hoimhfc5t2jdrmsgqkblalrcl52y7a
 put_record at://did:plc:qbqdycrgcna6n7w5lskwod6y/org.tangled.repo.manifest/self bafyreic6d75ygy5fdaoonunl4v5ki6nyazawttswpas3giafc7dgd7uuza
 put_record at://did:plc:77uzwanh7ixsvttf6cvkoszj/org.tangled.repo.manifest/self bafyreid3zlshhjzryrysr3egr3yutd26fsmq2kfdaibiccx7sq57qwvuty
+put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.git.refs/self bafyreigkwkkfyqmuwvl5zx552ivpes3epirw6dpsvzo546kc4agy7r4gtm
+put_record at://did:plc:qbqdycrgcna6n7w5lskwod6y/org.tangled.git.refs/self bafyreigkwkkfyqmuwvl5zx552ivpes3epirw6dpsvzo546kc4agy7r4gtm
+put_record at://did:plc:77uzwanh7ixsvttf6cvkoszj/org.tangled.git.refs/self bafyreig6c2mmv2wctety2ngvjho6rx7dbvmlrbuzfybf5ygdxxqhpjdef4
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.label.definition/wontfix bafyreihhxjm2coiw242usm6hnid3i7ius6kdkkyph7afjc7jjp2fb7bz6e
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.label.definition/good-first-issue bafyreiguf6otpa3jlctujcnvfhqt6thqx76ol5sqmanzhkiru24kdgple4
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.label.definition/duplicate bafyreie224tuyp3mrrp5cosezrcmdxgutjctoresjsv3r4pfbwvlnqyre4

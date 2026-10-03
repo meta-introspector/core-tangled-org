@@ -28,7 +28,9 @@ import (
 const usage = `usage:
   seed account <user> <expected-did>
   seed repo-genesis <tag> <expected-did>
-  seed repo-handover <did> <knot-key>`
+  seed repo-handover <did> <knot-key>
+  seed repo-lend <did> <knot-key>
+  seed repo-return <did>`
 
 type env struct {
 	pdsURL        string
@@ -43,21 +45,28 @@ type env struct {
 }
 
 func main() {
-	if len(os.Args) != 4 {
+	if len(os.Args) != 3 && len(os.Args) != 4 {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
 	e, err := loadEnv()
 	if err == nil {
 		ctx := context.Background()
-		a, b := os.Args[2], os.Args[3]
+		a, b := os.Args[2], ""
+		if len(os.Args) == 4 {
+			b = os.Args[3]
+		}
 		switch os.Args[1] {
 		case "account":
 			err = e.account(ctx, a, b)
 		case "repo-genesis":
 			err = e.repoGenesis(ctx, a, b)
 		case "repo-handover":
-			err = e.repoHandover(ctx, a, b)
+			err = e.repoHandover(ctx, a, b, true)
+		case "repo-lend":
+			err = e.repoHandover(ctx, a, b, false)
+		case "repo-return":
+			err = e.repoReturn(ctx, a)
 		default:
 			fmt.Fprintln(os.Stderr, usage)
 			os.Exit(2)
@@ -223,10 +232,18 @@ func (e *env) repoGenesis(ctx context.Context, tag, expected string) error {
 	return nil
 }
 
-func (e *env) repoHandover(ctx context.Context, did, knotKey string) error {
+// repoHandover points #atproto and #atproto_pds at the knot, which is what sh.tangled.repo.create
+// checks. With rotate it also hands the knot the rotation key for good; without (repo-lend) the
+// seed keeps it, so repo-return can take the account back once the knot has created the repo.
+func (e *env) repoHandover(ctx context.Context, did, knotKey string, rotate bool) error {
 	knotDIDKey := "did:key:" + knotKey
 	return e.submitUpdate(ctx, did, func(last *didplc.RegularOp) didplc.RegularOp {
-		if slices.Equal(last.RotationKeys, []string{knotDIDKey}) {
+		rotation := last.RotationKeys
+		if rotate {
+			rotation = []string{knotDIDKey}
+		}
+		if slices.Equal(last.RotationKeys, rotation) && last.VerificationMethods["atproto"] == knotDIDKey &&
+			last.Services["atproto_pds"].Endpoint == e.knotURL {
 			return didplc.RegularOp{}
 		}
 		methods := maps.Clone(last.VerificationMethods)
@@ -235,10 +252,49 @@ func (e *env) repoHandover(ctx context.Context, did, knotKey string) error {
 		services["atproto_pds"] = didplc.OpService{Type: "AtprotoPersonalDataServer", Endpoint: e.knotURL}
 		return didplc.RegularOp{
 			Type:                "plc_operation",
-			RotationKeys:        []string{knotDIDKey},
+			RotationKeys:        rotation,
 			VerificationMethods: methods,
 			AlsoKnownAs:         last.AlsoKnownAs,
 			Services:            services,
+		}
+	})
+}
+
+// repoReturn hands a lent repo DID back to its pds account: records stay on the pds, and
+// #tangled_knot tells git clients where the repository lives. The knot keeps no rotation key,
+// so its PLC sweeper gives up on the DID instead of pulling #atproto_pds back.
+func (e *env) repoReturn(ctx context.Context, did string) error {
+	var session struct {
+		AccessJwt string `json:"accessJwt"`
+	}
+	if err := e.xrpc(ctx, http.MethodPost, "com.atproto.server.createSession", "", map[string]string{
+		"identifier": did,
+		"password":   e.password,
+	}, &session); err != nil {
+		return err
+	}
+	var creds struct {
+		RotationKeys        []string                    `json:"rotationKeys"`
+		AlsoKnownAs         []string                    `json:"alsoKnownAs"`
+		VerificationMethods map[string]string           `json:"verificationMethods"`
+		Services            map[string]didplc.OpService `json:"services"`
+	}
+	if err := e.xrpc(ctx, http.MethodGet, "com.atproto.identity.getRecommendedDidCredentials", "Bearer "+session.AccessJwt, nil, &creds); err != nil {
+		return err
+	}
+	creds.Services["tangled_knot"] = didplc.OpService{Type: "TangledKnot", Endpoint: e.knotURL}
+	return e.submitUpdate(ctx, did, func(last *didplc.RegularOp) didplc.RegularOp {
+		if slices.Equal(last.RotationKeys, creds.RotationKeys) &&
+			maps.Equal(last.VerificationMethods, creds.VerificationMethods) &&
+			maps.Equal(last.Services, creds.Services) {
+			return didplc.RegularOp{}
+		}
+		return didplc.RegularOp{
+			Type:                "plc_operation",
+			RotationKeys:        creds.RotationKeys,
+			VerificationMethods: creds.VerificationMethods,
+			AlsoKnownAs:         last.AlsoKnownAs,
+			Services:            creds.Services,
 		}
 	})
 }

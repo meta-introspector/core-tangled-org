@@ -1,0 +1,7 @@
+{
+  "$type": "org.tangled.git.refs",
+  "defaultBranch": "master",
+  "refs": {
+    "$bytes": ""
+  }
+}
