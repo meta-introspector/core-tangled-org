@@ -10,5 +10,11 @@
     "$type": "org.tangled.markup.markdown#inline",
     "text": "Repo tree does not render symlinks"
   },
-  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu",
+  "tangledLabels": [
+    {
+      "$type": "org.tangled.label.defs#labelToken",
+      "key": "duplicate"
+    }
+  ]
 }

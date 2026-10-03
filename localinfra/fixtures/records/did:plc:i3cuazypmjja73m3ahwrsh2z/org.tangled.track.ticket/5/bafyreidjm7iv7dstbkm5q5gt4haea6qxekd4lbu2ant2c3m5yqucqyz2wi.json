@@ -11,5 +11,11 @@
     "$type": "org.tangled.markup.markdown#inline",
     "text": "ref based PR"
   },
-  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu",
+  "tangledLabels": [
+    {
+      "$type": "org.tangled.label.defs#labelToken",
+      "key": "wontfix"
+    }
+  ]
 }

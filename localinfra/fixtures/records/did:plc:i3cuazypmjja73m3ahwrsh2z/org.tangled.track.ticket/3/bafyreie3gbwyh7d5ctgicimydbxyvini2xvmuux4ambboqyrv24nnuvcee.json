@@ -1,0 +1,20 @@
+{
+  "$type": "org.tangled.track.ticket",
+  "body": {
+    "$type": "org.tangled.markup.markdown",
+    "text": "Fresh clone, first push to a branch nobody has pushed before, and the remote\nhangs up:\n\n```\n$ git push origin sl/my-branch\nEnumerating objects: 12, done.\nremote: error: cannot lock ref 'refs/heads/sl/my-branch'\nTo git@knot.tngl.boltless.dev:alice.pds.tngl.boltless.dev/core\n ! [remote rejected] sl/my-branch -> sl/my-branch (failed to update ref)\n```\n\nSecond attempt succeeds, so it looks like a race in the hook rather than a\npermissions problem."
+  },
+  "createdAt": "2025-09-22T10:16:35Z",
+  "state": "open",
+  "title": {
+    "$type": "org.tangled.markup.markdown#inline",
+    "text": "Clone over ssh fails on first push"
+  },
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu",
+  "tangledLabels": [
+    {
+      "$type": "org.tangled.label.defs#labelToken",
+      "key": "good-first-issue"
+    }
+  ]
+}

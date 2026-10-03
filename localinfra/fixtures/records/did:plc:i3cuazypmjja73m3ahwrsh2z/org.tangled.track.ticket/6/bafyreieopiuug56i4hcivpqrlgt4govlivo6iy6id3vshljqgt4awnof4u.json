@@ -11,5 +11,15 @@
     "$type": "org.tangled.markup.markdown#inline",
     "text": "Add profile activity feed"
   },
-  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu"
+  "x-tngl-editor": "did:plc:igzuueb63dytyy3tpaweofuu",
+  "tangledLabels": [
+    {
+      "$type": "org.tangled.label.defs#labelToken",
+      "key": "documentation"
+    },
+    {
+      "$type": "org.tangled.label.defs#labelToken",
+      "key": "good-first-issue"
+    }
+  ]
 }

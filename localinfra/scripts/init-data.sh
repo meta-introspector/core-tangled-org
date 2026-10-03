@@ -301,14 +301,14 @@ put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/org.tangled.snippet.string/3lzg
 
 # --- org.tangled ticket fixtures (issues and PRs share one sequence) ---
 
-put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/1 bafyreib6yh2phk6bcsj3o66kczvbguekkj3ctyuz2ddl4qazekpd4f7dxa
+put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/1 bafyreidbxu22o4wwg2io5yd26ju4uadsdq3ikpff2hofr5cgnah356mnhu
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/2 bafyreig33fgtw2h2lwz7uex4yepqgq5kez64vm56trqlhsnrup37am6r2q
-put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/3 bafyreifzkopilepx63d2mqifp6kv2p7u5xxmdgym2fp46whxb5bhcztz4a
+put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/3 bafyreie3gbwyh7d5ctgicimydbxyvini2xvmuux4ambboqyrv24nnuvcee
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/4 bafyreiedbneftlnpu47xjsqkxtncjxoe324kpklmdd4qnttvuptadfjh2y
-put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/5 bafyreib373j2y4dlmsuun7kvhonxzn5mu2ccykhzebuu3ndeevqgsr7svm
+put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/5 bafyreidjm7iv7dstbkm5q5gt4haea6qxekd4lbu2ant2c3m5yqucqyz2wi
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreiarut2cqseyjfwefvssd4pnbyqjtzl5n4nc5gqbgpbsdekdf3mfwu bafyreiarut2cqseyjfwefvssd4pnbyqjtzl5n4nc5gqbgpbsdekdf3mfwu
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreicbcuncwl73zhwlwxtgqfj3o72mlgdp3ncfvvolfwce535kitqwni bafyreicbcuncwl73zhwlwxtgqfj3o72mlgdp3ncfvvolfwce535kitqwni
-put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/6 bafyreicr5cixfr2ovbfofo6f4cotv32fu4ovci523pqgphvz5rkkftjsw4
+put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/6 bafyreieopiuug56i4hcivpqrlgt4govlivo6iy6id3vshljqgt4awnof4u
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreidyg53s7fyjbh63abeog2h2g7vg5g67shjkk2hukto76jo4gjgb3u bafyreidyg53s7fyjbh63abeog2h2g7vg5g67shjkk2hukto76jo4gjgb3u
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/7 bafyreign52t3km5rd6l2x6aulj6hixoojfmifrdjbic2coo7musy6gutla
 put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreigsqm243ma2cjtfwcmulqkyvcdrrbakd5amj2vswxcoukgsl7bo3a bafyreigsqm243ma2cjtfwcmulqkyvcdrrbakd5amj2vswxcoukgsl7bo3a
@@ -336,14 +336,14 @@ put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.feed.reaction/3lzg7
 
 # --- org.tangled attestation fixtures ---
 
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg6f3aia222 bafyreie5ifak4jqjrhm475ox776fqepgia3ycgxjmmqeeo726u2e7mavdy
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg6f3aia222 bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti
 put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg6guhjy222 bafyreigrjynfxx5cdjylqloavwwdjsx3sfdssjqoeohh72jetcrnpgg6cy
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg6inolq222 bafyreibnweujuytbjnbigdyexk53gmszk75bfghfebxqtgsn6ygv2znuhq
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg6inolq222 bafyreiasfuctyrni66wjjicvckwcjsheir3a56bx2y5j7ietypnsfd7gyu
 put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg7tkxvq222 bafyreid2rc757id5z52y5oleuyu3shyjzqgqzmaeoqem3cznrsos472dky
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3ms6rk5d6gk22 bafyreiespe35p7zqb6gujwnfdzvjk44kjr3ykisjgu7eeaxse2cemrp6vq
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3ms6rk5d6gk22 bafyreihkszk6jxzofuml3wol5lujacnrflhwutc2o7yj2hdsc3kr6usccy
 put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg7x5fza222 bafyreia2cc4b33b25hp573gndoip3lg6o7obhojnuzgv4dyvgzvdllo6n4
 put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzg7ywn2y222 bafyreifu5rpoyncfxdzewzkpbqpwkwbn5o3oh5grsrbjqhbuprrazkr4oi
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3ms6rk5d6gk33 bafyreibrwv5ppz7satobdznlanij36wtbqo46v7mn4cdf4hairyibb5hb4
+put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3ms6rk5d6gk33 bafyreicu44j74asmgef3cyxrpe5ege6cmovaqx6dzckgtawb7m2odv24gu
 put_record at://did:plc:igzuueb63dytyy3tpaweofuu/org.tangled.cob.attestation/3lzga2pu4q222 bafyreieoq6ljt6g3byjjdantv3t2b3isi4olwo64mbnujrx6gyt5tl7suu
 put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/org.tangled.cob.attestation/3mwkc7fnrkp22 bafyreihi3s335wyefuvotpkxt443vjdcd7v7wj7vyycjylvp2omuhpcfz4
 put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/org.tangled.cob.attestation/3lzga4j36i222 bafyreiawnx4hh5iogj7juxag5boiwxfxooysf6isugwtsbwgvybxtcn6qq
