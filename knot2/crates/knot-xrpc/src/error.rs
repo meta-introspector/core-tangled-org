@@ -111,6 +111,12 @@ impl std::fmt::Display for XrpcError {
     }
 }
 
+impl From<knot_wire::WireError> for XrpcError {
+    fn from(error: knot_wire::WireError) -> Self {
+        Self::new(error.status, error.error, error.message)
+    }
+}
+
 impl From<knot_git::GitError> for XrpcError {
     fn from(error: knot_git::GitError) -> Self {
         use knot_git::GitError;

@@ -201,7 +201,7 @@ const SIGNATURES: &[Sig] = &[
     Sig::Text,
 ];
 
-pub(crate) fn detect_content_type(content: &[u8]) -> &'static str {
+pub fn detect_content_type(content: &[u8]) -> &'static str {
     let data = &content[..content.len().min(SNIFF_LIMIT)];
     let first_non_ws = data
         .iter()
@@ -213,7 +213,7 @@ pub(crate) fn detect_content_type(content: &[u8]) -> &'static str {
         .unwrap_or("application/octet-stream")
 }
 
-pub(crate) fn override_by_extension(path: &str, detected: &'static str) -> &'static str {
+pub fn override_by_extension(path: &str, detected: &'static str) -> &'static str {
     let extension = path.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
     match extension.to_ascii_lowercase().as_str() {
         "svg" => "image/svg+xml",
@@ -224,7 +224,7 @@ pub(crate) fn override_by_extension(path: &str, detected: &'static str) -> &'sta
     }
 }
 
-pub(crate) fn is_textual_mime(mime: &str) -> bool {
+pub fn is_textual_mime(mime: &str) -> bool {
     mime.starts_with("text/")
         || matches!(
             mime,

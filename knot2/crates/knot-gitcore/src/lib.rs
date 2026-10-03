@@ -1,10 +1,13 @@
+mod archive;
 pub mod base85;
 mod error;
 mod objects;
 mod patch;
+mod quote;
 mod reads;
 mod refs;
 
+pub use archive::{ArchiveFormat, ArchiveLimit, ArchivePrefix, TreePrefix};
 pub use error::{CoreError, backend};
 pub use objects::{
     Commit, CommitChangeId, CommitRange, EntryKind, Identity, ObjectKind, ParsedTag, Tree,
@@ -17,6 +20,7 @@ pub use patch::{
     file_patch, is_binary, needs_blob, past_diff_budget, patch_body, side_size, subproject_line,
     synthesized_content, text_hunks,
 };
+pub use quote::quote_path;
 pub use reads::{
     AnnotatedTag, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry, SizedEntry,
     Submodule, TagInfo, branch_tip, gitmodules, subject_line, tag_info,

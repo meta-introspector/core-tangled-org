@@ -4965,6 +4965,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "knot-wire"
+version = "2.0.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "form_urlencoded",
+ "http",
+ "knot-gitcore",
+ "knot-types",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "serde_urlencoded",
+ "sha2 0.11.0",
+ "url",
+]
+
+[[package]]
 name = "knot-workflow"
 version = "2.0.0"
 dependencies = [
@@ -4997,6 +5015,7 @@ dependencies = [
  "knot-events",
  "knot-fixtures",
  "knot-git",
+ "knot-gitcore",
  "knot-index",
  "knot-langs",
  "knot-lfs",
@@ -5009,6 +5028,7 @@ dependencies = [
  "knot-runtime",
  "knot-secrets",
  "knot-types",
+ "knot-wire",
  "serde",
  "serde_json",
  "sha2 0.11.0",

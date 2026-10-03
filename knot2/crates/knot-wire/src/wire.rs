@@ -3,13 +3,13 @@ use base64::engine::general_purpose::STANDARD;
 use serde::ser::SerializeSeq;
 use serde::{Serialize, Serializer};
 
-use knot_git::{
+use knot_gitcore::{
     BranchInfo, BranchTip, Commit, CommitChangeId, EntryKind, FilePatch, Hunk, Identity, LineOp,
     PatchStatus, TagInfo,
 };
 use knot_types::{AuthorName, Email, Oid, TagName};
 
-pub(crate) const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
+pub const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
 
 fn display_opt<S: Serializer>(
     value: &Option<CommitChangeId>,
@@ -29,15 +29,15 @@ fn zoned(seconds: i64, offset_seconds: i32) -> chrono::DateTime<chrono::FixedOff
         .with_timezone(&offset)
 }
 
-pub(crate) fn rfc3339(seconds: i64, offset_seconds: i32) -> String {
+pub fn rfc3339(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-pub(crate) fn rfc2822(seconds: i64, offset_seconds: i32) -> String {
+pub fn rfc2822(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc2822()
 }
 
-pub(crate) struct HashBytes(pub Oid);
+pub struct HashBytes(pub Oid);
 
 impl Serialize for HashBytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -51,7 +51,7 @@ impl Serialize for HashBytes {
     }
 }
 
-pub(crate) struct Base64Bytes(Vec<u8>);
+pub struct Base64Bytes(Vec<u8>);
 
 impl Serialize for Base64Bytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -60,7 +60,7 @@ impl Serialize for Base64Bytes {
 }
 
 #[derive(Serialize)]
-pub(crate) struct SignatureWire {
+pub struct SignatureWire {
     #[serde(rename = "Name")]
     pub name: AuthorName,
     #[serde(rename = "Email")]
@@ -96,7 +96,7 @@ impl SignatureWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct CommitWire {
+pub struct CommitWire {
     pub hash: HashBytes,
     pub author: SignatureWire,
     pub committer: SignatureWire,
@@ -145,7 +145,7 @@ impl CommitWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct BranchCommitWire {
+pub struct BranchCommitWire {
     #[serde(rename = "Hash")]
     pub hash: HashBytes,
     #[serde(rename = "Author")]
@@ -169,13 +169,13 @@ pub(crate) struct BranchCommitWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct Reference {
+pub struct Reference {
     pub name: String,
     pub hash: Oid,
 }
 
 #[derive(Serialize)]
-pub(crate) struct BranchWire {
+pub struct BranchWire {
     pub reference: Reference,
     pub commit: BranchCommitWire,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -221,7 +221,7 @@ impl BranchWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TagObjectWire {
+pub struct TagObjectWire {
     #[serde(rename = "Hash")]
     pub hash: HashBytes,
     #[serde(rename = "Name")]
@@ -239,7 +239,7 @@ pub(crate) struct TagObjectWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TagWire {
+pub struct TagWire {
     pub name: TagName,
     pub hash: Oid,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -278,7 +278,7 @@ impl TagWire {
     }
 }
 
-pub(crate) fn fold_subject(message: &str) -> String {
+pub fn fold_subject(message: &str) -> String {
     message
         .split("\n\n")
         .next()
@@ -290,7 +290,7 @@ pub(crate) fn fold_subject(message: &str) -> String {
         .join(" ")
 }
 
-pub(crate) fn message_body(message: &str) -> String {
+pub fn message_body(message: &str) -> String {
     message
         .split_once("\n\n")
         .map(|(_, body)| body.trim_matches('\n').to_string())
@@ -308,7 +308,7 @@ fn recombine_message(message: &str) -> String {
 }
 
 #[derive(Serialize)]
-pub(crate) struct LineWire {
+pub struct LineWire {
     #[serde(rename = "Op")]
     pub op: u8,
     #[serde(rename = "Line")]
@@ -316,7 +316,7 @@ pub(crate) struct LineWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TextFragmentWire {
+pub struct TextFragmentWire {
     #[serde(rename = "Comment")]
     pub comment: String,
     #[serde(rename = "OldPosition")]
@@ -375,13 +375,13 @@ impl TextFragmentWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffNameWire {
+pub struct DiffNameWire {
     pub old: String,
     pub new: String,
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffWire {
+pub struct DiffWire {
     pub name: DiffNameWire,
     pub text_fragments: Option<Vec<TextFragmentWire>>,
     pub is_binary: bool,
@@ -417,20 +417,20 @@ impl DiffWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffStatWire {
+pub struct DiffStatWire {
     pub insertions: i64,
     pub deletions: i64,
     pub files_changed: i64,
 }
 
 #[derive(Serialize)]
-pub(crate) struct NiceDiffWire {
+pub struct NiceDiffWire {
     pub commit: CommitWire,
     pub stat: DiffStatWire,
     pub diff: Option<Vec<DiffWire>>,
 }
 
-pub(crate) fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffWire {
+pub fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffWire {
     let diffs: Vec<DiffWire> = patches.iter().map(DiffWire::of).collect();
     let stat = DiffStatWire {
         insertions: patches
@@ -453,7 +453,7 @@ pub(crate) fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffWire 
 }
 
 #[derive(Serialize)]
-pub(crate) struct PatchIdentityWire {
+pub struct PatchIdentityWire {
     #[serde(rename = "Name")]
     pub name: AuthorName,
     #[serde(rename = "Email")]
@@ -461,7 +461,7 @@ pub(crate) struct PatchIdentityWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct FormatPatchWire {
+pub struct FormatPatchWire {
     #[serde(rename = "Files")]
     pub files: Option<Vec<FileWire>>,
     #[serde(rename = "SHA")]
@@ -488,7 +488,7 @@ pub(crate) struct FormatPatchWire {
     pub raw: String,
 }
 
-pub(crate) fn normalize_message_section<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+pub fn normalize_message_section<'a>(lines: impl Iterator<Item = &'a str>) -> String {
     lines
         .map(str::trim_end)
         .fold((String::new(), 0usize), |(mut out, blanks), line| {
@@ -517,12 +517,12 @@ fn entry_mode_decimal(kind: EntryKind) -> u32 {
     }
 }
 
-pub(crate) fn entry_mode_octal(kind: EntryKind) -> String {
+pub fn entry_mode_octal(kind: EntryKind) -> String {
     format!("{:06o}", entry_mode_decimal(kind))
 }
 
 #[derive(Serialize)]
-pub(crate) struct FileWire {
+pub struct FileWire {
     #[serde(rename = "OldName")]
     pub old_name: String,
     #[serde(rename = "NewName")]

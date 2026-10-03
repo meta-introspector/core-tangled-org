@@ -12,15 +12,15 @@ mod lists;
 mod locks;
 mod members;
 mod merge;
-mod patchtext;
+
 mod query;
 mod reads;
 mod receive;
 mod repos;
 mod reservations;
 mod service;
-mod sniff;
-mod wire;
+
+pub(crate) use knot_wire::wire;
 
 #[cfg(test)]
 mod tests;

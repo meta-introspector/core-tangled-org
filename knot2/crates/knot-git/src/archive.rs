@@ -2,7 +2,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::sync::atomic::AtomicBool;
 
 use gix::bstr::BString;
-use knot_types::{Oid, ParseError};
+use knot_types::Oid;
 
 use crate::error::{GitError, backend};
 use crate::objects::MAX_TREE_DEPTH;
@@ -10,90 +10,17 @@ use crate::repo::Repo;
 
 const TAR_BLOCK: u64 = 512;
 
-knot_types::scalar_newtype! {
-    pub struct ArchiveLimit(u64);
-}
+pub use knot_gitcore::{ArchiveFormat, ArchiveLimit, ArchivePrefix, TreePrefix};
 
-impl Default for ArchiveLimit {
-    fn default() -> Self {
-        Self::new(1024 * 1024 * 1024)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArchiveFormat {
-    Tar,
-    TarGz,
-    Zip,
-}
-
-impl ArchiveFormat {
-    fn gix(self) -> gix_archive::Format {
-        match self {
-            ArchiveFormat::Tar => gix_archive::Format::Tar,
-            ArchiveFormat::TarGz => gix_archive::Format::TarGz {
-                compression_level: None,
-            },
-            ArchiveFormat::Zip => gix_archive::Format::Zip {
-                compression_level: None,
-            },
-        }
-    }
-}
-
-fn inside_root(value: String, kind: &'static str, limit: usize) -> Result<String, ParseError> {
-    let safe = value.len() <= limit
-        && !value.contains('\0')
-        && !value.starts_with(['/', '\\'])
-        && value.split(['/', '\\']).all(|component| component != "..");
-    match safe {
-        true => Ok(value),
-        false => Err(ParseError::Invalid { kind, value }),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArchivePrefix(String);
-
-impl ArchivePrefix {
-    pub const MAX_BYTES: usize = 255;
-
-    pub fn new(value: impl Into<String>) -> Result<Self, ParseError> {
-        inside_root(value.into(), "archive prefix", Self::MAX_BYTES).map(Self)
-    }
-
-    pub fn stem(repo_name: &str, safe_ref: &str) -> Self {
-        let joined = format!("{repo_name}-{safe_ref}").replace(['/', '\\', '\0'], "-");
-        Self(
-            joined
-                .char_indices()
-                .take_while(|(offset, character)| offset + character.len_utf8() <= Self::MAX_BYTES)
-                .map(|(_, character)| character)
-                .collect(),
-        )
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn into_tree_prefix(self) -> TreePrefix {
-        TreePrefix(format!("{}/", self.0))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TreePrefix(String);
-
-impl TreePrefix {
-    pub const MAX_BYTES: usize = ArchivePrefix::MAX_BYTES + 1;
-
-    pub fn new(value: impl Into<String>) -> Result<Self, ParseError> {
-        inside_root(value.into(), "archive tree prefix", Self::MAX_BYTES).map(Self)
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
+fn gix_format(format: ArchiveFormat) -> gix_archive::Format {
+    match format {
+        ArchiveFormat::Tar => gix_archive::Format::Tar,
+        ArchiveFormat::TarGz => gix_archive::Format::TarGz {
+            compression_level: None,
+        },
+        ArchiveFormat::Zip => gix_archive::Format::Zip {
+            compression_level: None,
+        },
     }
 }
 
@@ -133,7 +60,7 @@ impl Repo {
             gix::progress::Discard,
             &interrupt,
             gix_archive::Options {
-                format: format.gix(),
+                format: gix_format(format),
                 tree_prefix: prefix.map(|prefix| BString::from(prefix.as_str())),
                 modification_time: 0,
             },

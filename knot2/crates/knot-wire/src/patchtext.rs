@@ -1,4 +1,4 @@
-use knot_git::{
+use knot_gitcore::{
     BinaryDiff, Commit, EntryKind, FilePatch, Hunk, LineCount, LineNumber, LineOp, PatchBody,
     PatchStatus, quote_path,
 };
@@ -92,7 +92,7 @@ fn render_file(out: &mut String, patch: &FilePatch) {
     }
 }
 
-pub(crate) fn render_patches(patches: &[FilePatch]) -> String {
+pub fn render_patches(patches: &[FilePatch]) -> String {
     patches.iter().fold(String::new(), |mut out, patch| {
         render_file(&mut out, patch);
         out
@@ -178,7 +178,7 @@ fn diffstat(patches: &[FilePatch]) -> String {
     format!("{rows}{summary}{modes}")
 }
 
-pub(crate) fn render_format_patch(commit: &Commit, patches: &[FilePatch]) -> String {
+pub fn render_format_patch(commit: &Commit, patches: &[FilePatch]) -> String {
     let subject = fold_subject(&commit.message);
     let body = message_body(&commit.message);
     let mut out = format!("From {} Mon Sep 17 00:00:00 2001\n", commit.id.to_hex());
