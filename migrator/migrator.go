@@ -14,8 +14,8 @@ import (
 	"tangled.org/core/migrator/git"
 	"tangled.org/core/migrator/gitserver"
 	migratoroauth "tangled.org/core/migrator/oauth"
-	"tangled.org/core/netutil"
 	"tangled.org/core/migrator/worker"
+	"tangled.org/core/netutil"
 	"tangled.org/core/xrpc/serviceauth"
 )
 

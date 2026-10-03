@@ -1565,7 +1565,10 @@ mod tests {
         };
         assert_eq!(sig.len(), 64, "secp256k1 signatures are 64 compact bytes");
         assert!(
-            matches!(payload.remove("seq"), Some(ipld_core::ipld::Ipld::Integer(_))),
+            matches!(
+                payload.remove("seq"),
+                Some(ipld_core::ipld::Ipld::Integer(_))
+            ),
             "a push event still carries seq on the wire, just outside the signature"
         );
         assert!(
@@ -1630,4 +1633,3 @@ mod tests {
         );
     }
 }
-

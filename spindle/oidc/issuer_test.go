@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	testIssuer  = "https://tokens.spindle.tangled.sh"
+	testIssuer   = "https://tokens.spindle.tangled.sh"
 	testAudience = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/tangled/providers/spindle"
 )
 

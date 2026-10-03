@@ -325,7 +325,7 @@ func TestWorkflowProceedsWhenTheIssuerWithholdsTheToken(t *testing.T) {
 	eng := newEchoEngine()
 	// what an identity the issuer refuses to sign looks like by the time a
 	// workflow runs: a minter that yields no token and no error
-	runEchoPipelineRecords(t, eng, &models.Pipeline{		RepoDid:       "did:plc:boltless",
+	runEchoPipelineRecords(t, eng, &models.Pipeline{RepoDid: "did:plc:boltless",
 		TrustedSource: true,
 		MintIDToken:   func(time.Duration, string) (string, error) { return "", nil },
 	}, audienceRecord("build", "vault"))

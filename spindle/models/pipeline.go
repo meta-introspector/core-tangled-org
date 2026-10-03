@@ -16,7 +16,8 @@ type Pipeline struct {
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *tangled.Pipeline_TriggerMetadata
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
-	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)}
+	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)
+}
 
 func TrustedPipelineSource(metadata *tangled.Pipeline_TriggerMetadata, target string) bool {
 	targetDid, err := syntax.ParseDID(target)
@@ -63,5 +64,5 @@ type Workflow struct {
 	CacheBindings  []CacheBinding
 	CacheNamespace string
 	Engine         string
-	Audience string
+	Audience       string
 }
