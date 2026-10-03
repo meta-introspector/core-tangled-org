@@ -1,14 +1,8 @@
 <script lang="ts">
 	import { goto, invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { SvelteSet } from "svelte/reactivity";
 	import { createAction } from "$lib/action.svelte";
-	import {
-		deleteRepoLabel,
-		isBasicLabel,
-		type LabelDefinition,
-		type LabelView
-	} from "$lib/api/labels";
+	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
 	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
@@ -21,7 +15,6 @@
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -39,7 +32,7 @@
 		record: RecordView<RepoRecord>;
 		defaultBranch: string;
 		branches: string[];
-		labels: { defaults: LabelView[]; custom: LabelView[] };
+		labels: LabelView[];
 		owner: boolean;
 		bobbinUrl: string;
 	}
@@ -54,7 +47,6 @@
 		description: record.value.description ?? "",
 		website: record.value.website ?? "",
 		topics: record.value.topics ?? [],
-		labels: [] as string[],
 		defaultBranch
 	});
 
@@ -62,7 +54,6 @@
 		description: saved.description,
 		website: saved.website,
 		topics: saved.topics.map((value): InputTag => ({ value })),
-		labels: new SvelteSet<string>(saved.labels),
 		defaultBranch: saved.defaultBranch
 	});
 
@@ -72,15 +63,10 @@
 	const topicList = $derived(form.topics.map((tag) => tag.value));
 	const sameList = (a: readonly string[], b: readonly string[]) =>
 		a.length === b.length && a.every((value, index) => value === b[index]);
-	const labelsChanged = $derived(
-		form.labels.size !== saved.labels.length ||
-			saved.labels.some((uri) => !form.labels.has(uri))
-	);
 	const recordChanged = $derived(
 		form.description !== saved.description ||
 			form.website !== saved.website ||
-			!sameList(topicList, saved.topics) ||
-			labelsChanged
+			!sameList(topicList, saved.topics)
 	);
 	const branchChanged = $derived(form.defaultBranch !== saved.defaultBranch);
 	const dirty = $derived(recordChanged || branchChanged);
@@ -88,21 +74,6 @@
 	const branchOptions = $derived(
 		branches.length > 0 ? branches : [saved.defaultBranch].filter(Boolean)
 	);
-
-	const labelMeta = (label: LabelDefinition): string => {
-		const basic = isBasicLabel(label);
-		return [
-			basic ? "Basic" : `${label.valueType.type} type`,
-			...(basic ? [] : [`${label.valueType.format} format`]),
-			...(label.multiple ? ["Multiple"] : []),
-			label.scope.join(", ")
-		].join(" · ");
-	};
-
-	const subscribe = (uri: string, on: boolean) => {
-		if (on) form.labels.add(uri);
-		else form.labels.delete(uri);
-	};
 
 	const save = createAction(async () => {
 		const agent = auth.agent;
@@ -135,7 +106,6 @@
 		if (!agent) return;
 		try {
 			await deleteRepoLabel(agent, bobbinUrl, label.uri);
-			form.labels.delete(label.uri);
 		} finally {
 			await invalidateAll();
 		}
@@ -217,79 +187,20 @@
 		<SettingsSection id="labels" title="Labels" framed={false} headingGap="4">
 			<div class="flex w-full flex-col gap-md">
 				<SettingsBlock
-					title="Default labels"
+					title="Labels"
 					titleSize="large"
-					description={[
-						"Manage your issues and pulls by creating labels to categorize them. Only repository owners may configure labels.",
-						"You may choose to subscribe to default labels, or create entirely custom labels."
-					]}
+					description="Manage your issues and pulls by creating labels to categorize them. Only repository owners may configure labels."
 				>
 					{#snippet action()}
-						<Button
-							icon={X}
-							onclick={() =>
-								labels.defaults.forEach((l) => form.labels.delete(l.uri))}
-						>
-							Unsubscribe all
-						</Button>
-					{/snippet}
-
-					{#if labels.defaults.length === 0}
-						<SettingsEmpty message="No default labels published" />
-					{:else}
-						<SettingsList>
-							{#each labels.defaults as item (item.uri)}
-								<SettingsRow>
-									{#snippet label()}
-										<span class="flex min-w-0 flex-col gap-2xs">
-											<span class="flex items-center gap-xs">
-												<span
-													class="size-2 shrink-0 rounded-full"
-													style="background-color: {item.value.color ??
-														'#6b7280'}"
-													aria-hidden="true"
-												></span>
-												<span
-													class="typography-paragraph-regular text-foreground-default"
-												>
-													{item.value.name}
-												</span>
-											</span>
-											<span
-												class="typography-paragraph-regular text-foreground-muted"
-											>
-												{labelMeta(item.value)}
-											</span>
-										</span>
-									{/snippet}
-									<Toggle
-										checked={form.labels.has(item.uri)}
-										onchange={(event) =>
-											subscribe(item.uri, event.currentTarget.checked)}
-										aria-label={item.value.name}
-									/>
-								</SettingsRow>
-							{/each}
-						</SettingsList>
-					{/if}
-				</SettingsBlock>
-
-				<SettingsBlock title="Custom labels" titleSize="large">
-					{#snippet action()}
-						<Button icon={Plus} href={path(`${base}/labels/new`)}
-							>Add custom label</Button
-						>
+						<Button icon={Plus} href={path(`${base}/labels/new`)}>Add label</Button>
 					{/snippet}
 					<ErrorAlert label={removeLabel.error} />
-					{#if labels.custom.length === 0}
-						<SettingsEmpty message="No custom labels added yet" />
+					{#if labels.length === 0}
+						<SettingsEmpty message="No labels added yet" />
 					{:else}
 						<SettingsList>
-							{#each labels.custom as item (item.uri)}
-								<SettingsRow
-									title={item.value.name}
-									description={labelMeta(item.value)}
-								>
+							{#each labels as item (item.uri)}
+								<SettingsRow title={item.value.name}>
 									<Button
 										variant="ghost"
 										size="small"
@@ -298,12 +209,6 @@
 											removeLabel.args?.[0].uri === item.uri}
 										onclick={() => confirmLabelDelete(item)}
 										aria-label="Delete {item.value.name}"
-									/>
-									<Toggle
-										checked={form.labels.has(item.uri)}
-										onchange={(event) =>
-											subscribe(item.uri, event.currentTarget.checked)}
-										aria-label={item.value.name}
 									/>
 								</SettingsRow>
 							{/each}
@@ -340,7 +245,7 @@
 	bind:open={labelDeleteOpen}
 	title="Delete label?"
 	description={labelPendingDelete
-		? `Are you sure you want to delete the label ${labelPendingDelete.value.name}? It will be removed from every repository that uses it.`
+		? `Are you sure you want to delete the label ${labelPendingDelete.value.name}? It will be removed from every issue and pull request.`
 		: undefined}
 	confirmLabel="Delete"
 	loading={removeLabel.loading}

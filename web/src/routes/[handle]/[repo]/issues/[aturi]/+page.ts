@@ -7,7 +7,7 @@ import { enrich, miniDocOf, target } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
-import { getTicketView, type RecordView } from "$lib/api/records";
+import { getTicketView, type RecordView, type TicketViewDetailed } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
 import { renderMarkup } from "$lib/markup";
@@ -42,24 +42,14 @@ export type IssueThreadResult =
 
 const loadThread = async (
 	ctx: BobbinContext,
-	uri: string,
+	ticket: Promise<TicketViewDetailed | null>,
 	repoPromise: Promise<RepoInfo>,
 	host: string,
 	camo: boolean,
 	viewerDid: string | undefined
 ): Promise<IssueThreadResult> => {
 	try {
-		const issuePromise = getTicketView(ctx, uri).catch((cause: unknown) => {
-			if (
-				cause instanceof ClientResponseError &&
-				(cause.status === 404 || httpStatusFor(cause) === 404)
-			) {
-				return null;
-			}
-			throw cause;
-		});
-
-		const [record, resolvedRepo] = await Promise.all([issuePromise, repoPromise]);
+		const [record, resolvedRepo] = await Promise.all([ticket, repoPromise]);
 		// a ticket with a target branch is a PR
 		if (!record || record.targetBranch) return { kind: "not-found" };
 
@@ -168,9 +158,19 @@ export const load: PageLoad = async (event) => {
 	});
 	const viewerDid = parent.auth?.did;
 
+	const ticket = getTicketView(ctx, uri).catch((cause: unknown) => {
+		if (
+			cause instanceof ClientResponseError &&
+			(cause.status === 404 || httpStatusFor(cause) === 404)
+		) {
+			return null;
+		}
+		throw cause;
+	});
+
 	const page = loadThread(
 		ctx,
-		uri,
+		ticket,
 		Promise.resolve(parent.repo),
 		event.url.host,
 		parent.publicConfig.camoEnabled,
@@ -184,9 +184,13 @@ export const load: PageLoad = async (event) => {
 		initialResult = resolved;
 	}
 
-	const labels = Promise.resolve(parent.repo).then((repo) =>
-		loadSubjectLabels(ctx, repo, uri).catch(() => NO_SUBJECT_LABELS)
-	);
+	const labels = Promise.all([parent.repo, ticket])
+		.then(([repo, record]) =>
+			repo.repoDid
+				? loadSubjectLabels(ctx, repo.repoDid, record?.tangledLabels ?? [])
+				: NO_SUBJECT_LABELS
+		)
+		.catch(() => NO_SUBJECT_LABELS);
 
 	return settle({ page: stream(page), initialResult, labels: stream(labels) });
 };

@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.label.countDefinitions", {
   params: /*#__PURE__*/ v.object({
     /**
-     * Scope identifier whose label definitions to list.
+     * DID of the repo whose label definitions to count.
      */
     subject: /*#__PURE__*/ v.string(),
   }),

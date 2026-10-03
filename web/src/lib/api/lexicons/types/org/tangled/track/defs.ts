@@ -1,5 +1,6 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
+import * as OrgTangledLabelDefs from "../label/defs.js";
 import * as OrgTangledMarkupMarkdown from "../markup/markdown.js";
 import * as ShTangledActorDefs from "../../../sh/tangled/actor/defs.js";
 import * as ShTangledRepoDefs from "../../../sh/tangled/repo/defs.js";
@@ -31,6 +32,13 @@ const _ticketViewDetailedSchema = /*#__PURE__*/ v.object({
   },
   get state() {
     return ticketStateSchema;
+  },
+  get tangledLabels() {
+    return /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.array(
+        /*#__PURE__*/ v.variant([OrgTangledLabelDefs.labelTokenSchema]),
+      ),
+    );
   },
   /**
    * Present when the ticket is a pull request.

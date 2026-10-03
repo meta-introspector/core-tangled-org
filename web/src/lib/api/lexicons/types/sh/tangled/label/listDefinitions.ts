@@ -9,7 +9,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   uri: /*#__PURE__*/ v.resourceUriString(),
   /**
-   * Embedded sh.tangled.label.definition record
+   * Embedded org.tangled.label.definition record
    */
   value: /*#__PURE__*/ v.unknown(),
 });
@@ -44,7 +44,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.label.listDefinitions", {
       "desc",
     ),
     /**
-     * Scope identifier whose label definitions to list.
+     * DID of the repo whose label definitions to list.
      */
     subject: /*#__PURE__*/ v.string(),
   }),

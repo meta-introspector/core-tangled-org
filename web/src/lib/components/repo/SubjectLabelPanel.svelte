@@ -6,7 +6,6 @@
 		BASIC_LABEL_VALUE,
 		createLabelOp,
 		createRepoLabel,
-		isBasicLabel,
 		type AppliedLabels,
 		type LabelView,
 		type SubjectLabels
@@ -45,14 +44,12 @@
 	const isOwner = $derived(auth.currentDid === didFromUri(repoUri));
 
 	const allLabels = $derived<Label[]>(
-		[...labels.definitions, ...created]
-			.filter((definition) => isBasicLabel(definition.value))
-			.map((definition) => ({
-				key: definition.uri,
-				name: definition.value.name,
-				color: definition.value.color ?? "",
-				href: `${listHref}?label=${encodeURIComponent(definition.value.name)}` as ResolvedPathname
-			}))
+		[...labels.definitions, ...created].map((definition) => ({
+			key: definition.uri,
+			name: definition.value.name,
+			color: definition.value.color ?? "",
+			href: `${listHref}?label=${encodeURIComponent(definition.value.name)}` as ResolvedPathname
+		}))
 	);
 
 	const picked = $derived(allLabels.filter((label) => applied[label.key]?.length));

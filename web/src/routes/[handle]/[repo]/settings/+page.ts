@@ -1,15 +1,10 @@
 import { createBobbinClient } from "$lib/api/client";
 import { branches, gitTarget } from "$lib/api/gitclient";
-import { DEFAULT_LABEL_OWNER, listLabelDefinitions, type LabelView } from "$lib/api/labels";
+import { listLabelDefinitions } from "$lib/api/labels";
 import { settle, stream } from "$lib/api/load";
 import { branchSummaries } from "$lib/api/repo";
 import { REF_LIMIT } from "$lib/api/repoIndex";
 import type { PageLoad } from "./$types";
-
-export interface RepoLabels {
-	defaults: LabelView[];
-	custom: LabelView[];
-}
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
@@ -23,14 +18,9 @@ export const load: PageLoad = async (event) => {
 		.then((res) => branchSummaries(res).map((b) => b.name))
 		.catch(() => []);
 
-	const labels = Promise.all([
-		listLabelDefinitions(ctx, DEFAULT_LABEL_OWNER),
-		repo.ownerDid === DEFAULT_LABEL_OWNER
-			? Promise.resolve([])
-			: listLabelDefinitions(ctx, repo.ownerDid)
-	])
-		.then(([defaults, custom]): RepoLabels => ({ defaults, custom }))
-		.catch((): RepoLabels => ({ defaults: [], custom: [] }));
+	const labels = repo.repoDid
+		? listLabelDefinitions(ctx, repo.repoDid).catch(() => [])
+		: Promise.resolve([]);
 
 	return settle({ branches: stream(branchNames), labels: stream(labels) });
 };

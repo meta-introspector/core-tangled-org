@@ -95,13 +95,18 @@ export const load: LayoutLoad = async (event) => {
 	// preserve SSR status handling while client navigation paints its skeleton
 	if (!browser) await pullPage;
 
-	const labels = Promise.resolve(parent.repo).then((repo) =>
-		loadSubjectLabels(
-			createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch }),
-			repo,
-			uri
-		).catch(() => NO_SUBJECT_LABELS)
-	);
+	const labels = pullPage
+		.then(({ sourceRepoDid, pull }) =>
+			loadSubjectLabels(
+				createBobbinClient({
+					serviceUrl: parent.publicConfig.bobbinUrl,
+					fetch: event.fetch
+				}),
+				sourceRepoDid,
+				pull.tangledLabels ?? []
+			)
+		)
+		.catch(() => NO_SUBJECT_LABELS);
 
 	return settle({ pullPage: stream(pullPage), labels: stream(labels) });
 };
