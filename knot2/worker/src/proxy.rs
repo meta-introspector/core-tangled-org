@@ -1,0 +1,279 @@
+// knot2's git smart-http routes, forwarded to the repo's artifacts remote.
+// fetches use the knot's read token; pushes carry the pusher's own artifacts
+// token. a push's ref commands and report-status are read on the way through
+// so the knot can announce what moved.
+
+use worker::{Fetch, Headers, Method, Request, RequestInit, Response};
+
+use crate::error::KnotError;
+use crate::events::RefChange;
+use crate::knot::Knot;
+use crate::pack::{Pkt, pkt_lines};
+use crate::state::Hosted;
+
+const NO_CACHE: [(&str, &str); 3] = [
+    ("Expires", "Fri, 01 Jan 1980 00:00:00 GMT"),
+    ("Pragma", "no-cache"),
+    ("Cache-Control", "no-cache, max-age=0, must-revalidate"),
+];
+
+pub enum GitRoute {
+    InfoRefs,
+    UploadPack,
+    ReceivePack,
+}
+
+pub struct GitPath {
+    pub owner_or_repo: String,
+    pub name: Option<String>,
+    pub route: GitRoute,
+}
+
+pub fn parse(path: &str) -> Option<GitPath> {
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let (prefix, route) = match segments.as_slice() {
+        [prefix @ .., "info", "refs"] => (prefix, GitRoute::InfoRefs),
+        [prefix @ .., "git-upload-pack"] => (prefix, GitRoute::UploadPack),
+        [prefix @ .., "git-receive-pack"] => (prefix, GitRoute::ReceivePack),
+        _ => return None,
+    };
+    match prefix {
+        [did] => Some(GitPath {
+            owner_or_repo: did.to_string(),
+            name: None,
+            route,
+        }),
+        [owner, name] => Some(GitPath {
+            owner_or_repo: owner.to_string(),
+            name: Some(name.to_string()),
+            route,
+        }),
+        _ => None,
+    }
+}
+
+fn plain(status: u16, body: &str) -> worker::Result<Response> {
+    let headers = Headers::new();
+    headers.set("Content-Type", "text/plain; charset=utf-8")?;
+    Ok(Response::from_bytes(body.as_bytes().to_vec())?
+        .with_status(status)
+        .with_headers(headers))
+}
+
+async fn resolve(knot: &Knot, path: &GitPath) -> Result<Option<Hosted>, KnotError> {
+    match &path.name {
+        None => {
+            let Ok(did) = knot_types::RepoDid::new(path.owner_or_repo.clone()) else {
+                return Ok(None);
+            };
+            knot.hosted(&did).await
+        }
+        Some(name) => {
+            if !path.owner_or_repo.starts_with("did:") {
+                return Ok(None);
+            }
+            let bare = name.strip_suffix(".git").unwrap_or(name);
+            match knot.hosted_by_name(&path.owner_or_repo, name).await? {
+                Some(found) => Ok(Some(found)),
+                None if bare != name => knot.hosted_by_name(&path.owner_or_repo, bare).await,
+                None => Ok(None),
+            }
+        }
+    }
+}
+
+fn copy_header(from: &Headers, to: &Headers, name: &str) -> worker::Result<()> {
+    if let Some(value) = from.get(name)? {
+        to.set(name, &value)?;
+    }
+    Ok(())
+}
+
+// "<old> <new> <ref>\0caps" lines up to the first flush
+fn push_commands(body: &[u8]) -> (Vec<RefChange>, bool) {
+    let mut changes = Vec::new();
+    let mut report = false;
+    for pkt in pkt_lines(body) {
+        match pkt {
+            Ok(Pkt::Data(line)) => {
+                let (command, caps) = match line.iter().position(|byte| *byte == 0) {
+                    Some(at) => (&line[..at], Some(&line[at + 1..])),
+                    None => (line, None),
+                };
+                if let Some(caps) = caps {
+                    report = String::from_utf8_lossy(caps)
+                        .split(' ')
+                        .any(|cap| cap.trim() == "report-status" || cap.trim() == "report-status-v2");
+                }
+                let text = String::from_utf8_lossy(command);
+                let mut parts = text.trim_end().splitn(3, ' ');
+                if let (Some(old), Some(new), Some(name)) = (parts.next(), parts.next(), parts.next()) {
+                    changes.push(RefChange {
+                        name: name.to_string(),
+                        old: old.to_string(),
+                        new: new.to_string(),
+                    });
+                }
+            }
+            _ => break,
+        }
+    }
+    (changes, report)
+}
+
+// refs report-status says landed, looking through a sideband if there is one
+fn accepted_refs(body: &[u8]) -> Option<Vec<String>> {
+    let mut inner = Vec::new();
+    let mut plain_lines = Vec::new();
+    for pkt in pkt_lines(body) {
+        let Ok(Pkt::Data(line)) = pkt else { continue };
+        match line.split_first() {
+            Some((1, data)) => inner.extend_from_slice(data),
+            Some((2 | 3, _)) => {}
+            _ => plain_lines.push(line.to_vec()),
+        }
+    }
+    let lines: Vec<Vec<u8>> = match inner.is_empty() {
+        true => plain_lines,
+        false => pkt_lines(&inner)
+            .filter_map(|pkt| match pkt {
+                Ok(Pkt::Data(line)) => Some(line.to_vec()),
+                _ => None,
+            })
+            .collect(),
+    };
+    let text: Vec<String> = lines
+        .iter()
+        .map(|line| String::from_utf8_lossy(line).trim_end().to_string())
+        .collect();
+    if !text.iter().any(|line| line.starts_with("unpack ")) {
+        return None;
+    }
+    Some(
+        text.iter()
+            .filter_map(|line| line.strip_prefix("ok ").map(str::to_string))
+            .collect(),
+    )
+}
+
+fn gunzip(body: &[u8]) -> Vec<u8> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    match flate2::read::GzDecoder::new(body).read_to_end(&mut out) {
+        Ok(_) => out,
+        Err(_) => body.to_vec(),
+    }
+}
+
+pub async fn serve(
+    knot: &Knot,
+    ctx: &worker::Context,
+    path: GitPath,
+    mut req: Request,
+) -> worker::Result<Response> {
+    let hosted = match resolve(knot, &path).await {
+        Ok(Some(hosted)) => hosted,
+        Ok(None) => return plain(404, "repository not found"),
+        Err(error) => return plain(503, &error.to_string()),
+    };
+    let url = req.url()?;
+    let service = url
+        .query_pairs()
+        .find(|(name, _)| name == "service")
+        .map(|(_, value)| value.into_owned());
+    let receive = match path.route {
+        GitRoute::ReceivePack => true,
+        GitRoute::InfoRefs => service.as_deref() == Some("git-receive-pack"),
+        GitRoute::UploadPack => false,
+    };
+    if let GitRoute::InfoRefs = path.route
+        && !matches!(service.as_deref(), Some("git-upload-pack") | Some("git-receive-pack"))
+    {
+        return plain(400, "unsupported service");
+    }
+
+    let incoming = req.headers().clone();
+    let outgoing = Headers::new();
+    for name in ["Content-Type", "Content-Encoding", "Accept", "Git-Protocol", "User-Agent"] {
+        copy_header(&incoming, &outgoing, name)?;
+    }
+    match receive {
+        true => match incoming.get("Authorization")? {
+            Some(value) => outgoing.set("Authorization", &value)?,
+            None => {
+                let headers = Headers::new();
+                headers.set("WWW-Authenticate", "Basic realm=\"knot\"")?;
+                headers.set("Content-Type", "text/plain; charset=utf-8")?;
+                return Ok(Response::from_bytes(b"push needs an artifacts token".to_vec())?
+                    .with_status(401)
+                    .with_headers(headers));
+            }
+        },
+        false => match knot.read_token(&hosted).await {
+            Ok(Some(token)) => outgoing.set("Authorization", &format!("Bearer {token}"))?,
+            Ok(None) => {}
+            Err(error) => return plain(503, &error.to_string()),
+        },
+    }
+
+    let base = hosted.remote.trim_end_matches('/');
+    let (target, method, body) = match path.route {
+        GitRoute::InfoRefs => (
+            format!("{base}/info/refs?service={}", service.unwrap_or_default()),
+            Method::Get,
+            None,
+        ),
+        GitRoute::UploadPack => (format!("{base}/git-upload-pack"), Method::Post, Some(req.bytes().await?)),
+        GitRoute::ReceivePack => (format!("{base}/git-receive-pack"), Method::Post, Some(req.bytes().await?)),
+    };
+    let commands = match (&path.route, &body) {
+        (GitRoute::ReceivePack, Some(body)) => {
+            let plain_body = match incoming.get("Content-Encoding")?.as_deref() {
+                Some("gzip") => gunzip(body),
+                _ => body.clone(),
+            };
+            Some(push_commands(&plain_body))
+        }
+        _ => None,
+    };
+
+    let mut init = RequestInit::new();
+    init.with_method(method).with_headers(outgoing);
+    if let Some(body) = body {
+        init.with_body(Some(js_sys::Uint8Array::from(body.as_slice()).into()));
+    }
+    let mut upstream = Fetch::Request(Request::new_with_init(&target, &init)?)
+        .send()
+        .await?;
+    let status = upstream.status_code();
+    let headers = Headers::new();
+    copy_header(upstream.headers(), &headers, "Content-Type")?;
+    copy_header(upstream.headers(), &headers, "WWW-Authenticate")?;
+    for (name, value) in NO_CACHE {
+        headers.set(name, value)?;
+    }
+    let response_body = upstream.bytes().await?;
+
+    if let Some((changes, report)) = commands
+        && (200..300).contains(&status)
+        && !changes.is_empty()
+    {
+        let landed: Vec<RefChange> = match (report, accepted_refs(&response_body)) {
+            (true, Some(accepted)) => changes
+                .into_iter()
+                .filter(|change| accepted.contains(&change.name))
+                .collect(),
+            _ => changes,
+        };
+        let knot_env = knot.env.clone();
+        ctx.wait_until(async move {
+            crate::source::forget(&hosted.did);
+            let knot = Knot::new(knot_env);
+            let _ = crate::events::emit_ref_updates(&knot, &hosted, None, &landed).await;
+        });
+    }
+
+    Ok(Response::from_bytes(response_body)?
+        .with_status(status)
+        .with_headers(headers))
+}

@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "knot",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-10-01",
+  "build": {
+    "command": "worker-build --release"
+  },
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "knot" }],
+  "durable_objects": {
+    "bindings": [{ "name": "KNOT_STATE", "class_name": "KnotState" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KnotState"] }],
+  "queues": {
+    "consumers": [{ "queue": "knot-artifacts-events", "max_batch_size": 50 }]
+  },
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": {
+    "KNOT_HOSTNAME": "knot.example.com",
+    "KNOT_ADMINS": "",
+    "KNOT_PLC_URL": "https://plc.directory",
+    "KNOT_OBJECT_FORMAT": "sha1",
+    "KNOT_OPEN_ADMISSION": "false"
+  }
+  // secrets: KNOT_SIGNING_KEY (hex secp256k1); KNOT_REMOTE_TOKEN only for
+  // repos registered against a non-artifacts remote
+}

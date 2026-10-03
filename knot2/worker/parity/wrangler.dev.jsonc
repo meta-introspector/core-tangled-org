@@ -1,0 +1,19 @@
+// a local knot for parity runs against localinfra: no artifacts binding, so
+// repos are registered against a native knot's git remote via /_dev/register
+{
+  "name": "knot-dev",
+  "main": "../build/worker/shim.mjs",
+  "compatibility_date": "2026-10-01",
+  "durable_objects": {
+    "bindings": [{ "name": "KNOT_STATE", "class_name": "KnotState" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KnotState"] }],
+  "vars": {
+    "KNOT_HOSTNAME": "knot-worker.tngl.boltless.dev",
+    "KNOT_SERVICE_URL": "https://knot-worker.tngl.boltless.dev",
+    "KNOT_ADMINS": "did:plc:q52vzjvixmuh5ioodssgp7ir",
+    "KNOT_PLC_URL": "https://plc.tngl.boltless.dev",
+    "KNOT_OBJECT_FORMAT": "sha1",
+    "KNOT_DEV_ROUTES": "true"
+  }
+}

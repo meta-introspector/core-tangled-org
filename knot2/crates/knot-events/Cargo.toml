@@ -5,9 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = ["log"]
+log = ["dep:tokio"]
+
 [dependencies]
 knot-types = { workspace = true }
 knot-runtime = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, optional = true }
