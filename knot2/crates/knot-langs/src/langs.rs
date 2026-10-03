@@ -2,26 +2,10 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
-use gengo_language::{Category, Language};
 use knot_git::{EntryKind, GitError, MAX_TREE_DEPTH, Repo, SizedEntry};
 use knot_types::{LanguageBytes, Oid};
 
-use crate::linguist;
-
-const READ_LIMIT: usize = 16 * 1024;
-const SIZE_LIMIT: u64 = 1024 * 1024;
-
-pub use knot_types::LanguageName;
-
-fn looks_binary(content: &[u8]) -> bool {
-    content.contains(&0)
-}
-
-fn category_of(name: &'static str, fallback: Category) -> Category {
-    name.parse::<Language>()
-        .map(|language| language.category())
-        .unwrap_or(fallback)
-}
+use crate::classify::{self, LanguageName, READ_LIMIT};
 
 pub fn analyze(
     repo: &Repo,
@@ -57,12 +41,12 @@ fn walk(
                 false => format!("{dir}/{}", entry.name),
             };
             match entry.kind {
-                EntryKind::Tree => match linguist::is_vendor_dir(&path) {
-                    true => Ok(ControlFlow::Continue(())),
-                    false => walk(repo, entry.oid, &path, depth + 1, deadline, sizes),
+                EntryKind::Tree => match classify::descends(&path) {
+                    false => Ok(ControlFlow::Continue(())),
+                    true => walk(repo, entry.oid, &path, depth + 1, deadline, sizes),
                 },
                 EntryKind::Blob | EntryKind::BlobExecutable => {
-                    if !linguist::is_skipped_path(&path) {
+                    if classify::counts(&path) {
                         tally(repo, entry, &path, sizes)?;
                     }
                     Ok(ControlFlow::Continue(()))
@@ -78,34 +62,20 @@ fn tally(
     path: &str,
     sizes: &mut HashMap<LanguageName, LanguageBytes>,
 ) -> Result<(), GitError> {
-    let content = match entry.size <= SIZE_LIMIT {
+    let content = match classify::reads_content(entry.size) {
         true => {
             let blob = repo.read_blob(entry.oid)?;
             blob[..blob.len().min(READ_LIMIT)].to_vec()
         }
         false => Vec::new(),
     };
-    if looks_binary(&content) {
-        return Ok(());
-    }
-    let Some(language) = Language::pick(path, &content, READ_LIMIT) else {
-        return Ok(());
-    };
-    let name = LanguageName::new(linguist::group(language.name()));
-    if !matches!(
-        category_of(name.as_str(), language.category()),
-        Category::Programming | Category::Markup
-    ) {
-        return Ok(());
-    }
-    let slot = sizes.entry(name).or_default();
-    *slot = slot.saturating_add_bytes(entry.size);
+    classify::tally(path, entry.size, &content, sizes);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::LanguageName;
 
     #[test]
     fn language_name_round_trips_through_as_str() {

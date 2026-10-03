@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::pin::Pin;
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
 #[cfg(feature = "native")]

@@ -1,13 +1,19 @@
 use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+#[cfg(feature = "native")]
+use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::pin::Pin;
+#[cfg(feature = "native")]
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+#[cfg(feature = "native")]
 use futures::TryStreamExt;
 use http::{HeaderMap, Method, StatusCode};
-use url::{Host, Url};
+#[cfg(feature = "native")]
+use url::Host;
+use url::Url;
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum NetworkError {
