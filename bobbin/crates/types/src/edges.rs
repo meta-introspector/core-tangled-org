@@ -536,7 +536,7 @@ mod tests {
             "declaration": { "owner": "did:plc:nel", "slug": "abalone" }
         });
         if let Some(upstream) = upstream {
-            body["upstream"] = upstream;
+            body["source"] = upstream;
         }
         body
     }

@@ -3722,7 +3722,7 @@ mod tests {
         handle_frame(
             manifest_frame(
                 "did:plc:olaren",
-                json!({ "upstream": { "$type": "org.tangled.repo.defs#sourceTangled", "did": "did:plc:abalone" } }),
+                json!({ "source": { "$type": "org.tangled.repo.defs#sourceTangled", "did": "did:plc:abalone" } }),
             ),
             &store,
             &claims,
