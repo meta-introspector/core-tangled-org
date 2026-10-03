@@ -148,11 +148,10 @@ async fn json_response(resp: axum::response::Response) -> (StatusCode, Value) {
 
 fn label_definition_body(name: &str) -> Value {
     json!({
-        "$type": "sh.tangled.label.definition",
+        "$type": "org.tangled.label.definition",
         "createdAt": "2026-05-01T00:00:00Z",
         "name": name,
-        "scope": ["sh.tangled.repo.issue"],
-        "valueType": {"type": "boolean", "format": "any"}
+        "color": "#ff0000"
     })
 }
 
@@ -186,23 +185,23 @@ fn string_body(name: &str) -> Value {
 }
 
 #[tokio::test]
-async fn list_label_definitions_keys_on_owner_did() {
+async fn list_label_definitions_keys_on_repo_did() {
     let h = Harness::new().await;
     let owner = did("did:plc:abalone");
     let rk = rkey("bug");
     let source = at(&format!(
-        "at://{}/sh.tangled.label.definition/{}",
+        "at://{}/org.tangled.label.definition/{}",
         owner.as_ref(),
         rk.as_ref()
     ));
     h.add_edge(
-        &nsid("sh.tangled.label.definition"),
+        &nsid("org.tangled.label.definition"),
         &at(&format!("at://{}", owner.as_ref())),
         &source,
     );
     h.mount(
         &owner,
-        &nsid("sh.tangled.label.definition"),
+        &nsid("org.tangled.label.definition"),
         &rk,
         label_definition_body("bug"),
     )
@@ -223,30 +222,27 @@ async fn list_label_definitions_keys_on_owner_did() {
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["value"]["name"], json!("bug"));
-    assert_eq!(
-        items[0]["value"]["scope"][0],
-        json!("sh.tangled.repo.issue")
-    );
+    assert_eq!(items[0]["value"]["color"], json!("#ff0000"));
 }
 
 #[tokio::test]
-async fn count_label_definitions_dedupes_per_author() {
+async fn count_label_definitions_for_repo() {
     let h = Harness::new().await;
     let owner = did("did:plc:abalone");
     let subject = at(&format!("at://{}", owner.as_ref()));
     h.add_edge(
-        &nsid("sh.tangled.label.definition"),
+        &nsid("org.tangled.label.definition"),
         &subject,
         &at(&format!(
-            "at://{}/sh.tangled.label.definition/bug",
+            "at://{}/org.tangled.label.definition/bug",
             owner.as_ref()
         )),
     );
     h.add_edge(
-        &nsid("sh.tangled.label.definition"),
+        &nsid("org.tangled.label.definition"),
         &subject,
         &at(&format!(
-            "at://{}/sh.tangled.label.definition/wontfix",
+            "at://{}/org.tangled.label.definition/wontfix",
             owner.as_ref()
         )),
     );

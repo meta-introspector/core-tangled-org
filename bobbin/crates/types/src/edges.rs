@@ -15,6 +15,7 @@ use crate::org_tangled::graph::collaborator::Collaborator;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
+use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
@@ -22,7 +23,6 @@ use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
-use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -89,7 +89,7 @@ impl Record {
             "org.tangled.feed.subscription" => parse!(Subscription),
             "org.tangled.graph.follow" => parse!(Follow),
             "org.tangled.graph.vouch" => parse!(Vouch),
-            "sh.tangled.label.definition" => parse!(LabelDefinition),
+            "org.tangled.label.definition" => parse!(LabelDefinition),
             "org.tangled.key.sshKey" => parse!(SshKey),
             "org.tangled.repo.manifest" => parse!(Repo),
             "org.tangled.repo.declaration" => parse!(Declaration),
@@ -111,7 +111,7 @@ impl Record {
             Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::Follow(_) => "org.tangled.graph.follow",
             Self::Vouch(_) => "org.tangled.graph.vouch",
-            Self::LabelDefinition(_) => "sh.tangled.label.definition",
+            Self::LabelDefinition(_) => "org.tangled.label.definition",
             Self::SshKey(_) => "org.tangled.key.sshKey",
             Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Declaration(_) => "org.tangled.repo.declaration",
@@ -182,7 +182,9 @@ impl Record {
             // owned by the repo, so the repo is the authority
             Self::Ticket(r) => Ok(owner_self_edges(ticket_kind(r), source)),
             Self::Patch(r) => patch_edges(source, r),
-            Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
+            Self::LabelDefinition(_) => {
+                Ok(owner_self_edges("org.tangled.label.definition", source))
+            }
             Self::SshKey(_) => Ok(owner_self_edges("org.tangled.key.sshKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::SnippetString(_) => Ok(owner_self_edges("org.tangled.snippet.string", source)),
@@ -958,13 +960,11 @@ mod tests {
                 json!({"$type": "org.tangled.snippet.string", "createdAt": "2026-05-01T00:00:00Z", "snippet": {"$type": "org.tangled.snippet.string#textFile", "name": "f.txt", "content": {"$type": "blob", "ref": {"$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"}, "mimeType": "text/plain", "size": 2}}}),
             ),
             (
-                "sh.tangled.label.definition",
+                "org.tangled.label.definition",
                 json!({
-                    "$type": "sh.tangled.label.definition",
+                    "$type": "org.tangled.label.definition",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "name": "bug",
-                    "valueType": {"type": "boolean", "format": "any"},
-                    "scope": ["sh.tangled.repo.issue"]
+                    "name": "bug"
                 }),
             ),
         ];

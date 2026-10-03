@@ -46,6 +46,9 @@ use bobbin_types::org_tangled::graph::collaborator::{Collaborator, CollaboratorR
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, SshKeyRecord};
+use bobbin_types::org_tangled::label::definition::{
+    Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
+};
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
@@ -60,9 +63,6 @@ use bobbin_types::sh_tangled::feed::comment::{
     Comment as FeedComment, CommentRecord as FeedCommentRecord,
 };
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
-use bobbin_types::sh_tangled::label::definition::{
-    Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
-};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 
 use futures::Stream;
@@ -1187,7 +1187,7 @@ edge_kinds! {
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
-    "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
+    "org.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;

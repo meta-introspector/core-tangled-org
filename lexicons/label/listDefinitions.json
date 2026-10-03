@@ -10,7 +10,7 @@
         "properties": {
           "subject": {
             "type": "string",
-            "description": "Scope identifier whose label definitions to list."
+            "description": "DID of the repo whose label definitions to list."
           },
           "cursor": {
             "type": "string",
@@ -62,7 +62,7 @@
         "cid": { "type": "string", "format": "cid" },
         "value": {
           "type": "unknown",
-          "description": "Embedded sh.tangled.label.definition record"
+          "description": "Embedded org.tangled.label.definition record"
         }
       }
     }

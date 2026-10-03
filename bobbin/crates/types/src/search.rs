@@ -11,11 +11,11 @@ use serde::Serialize;
 use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
+use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::org_tangled::repo::manifest::Manifest;
 use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
-use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchDoc {
@@ -89,7 +89,7 @@ impl SearchableRecord {
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
             Self::SnippetString(_) => "org.tangled.snippet.string",
-            Self::LabelDefinition(_) => "sh.tangled.label.definition",
+            Self::LabelDefinition(_) => "org.tangled.label.definition",
         };
         nsid_static(s)
     }
@@ -226,7 +226,7 @@ fn label_definition_doc(
 ) -> SearchDoc {
     doc(
         source,
-        "sh.tangled.label.definition",
+        "org.tangled.label.definition",
         r.name.as_str(),
         Vec::new(),
         Some(r.created_at.timestamp()),

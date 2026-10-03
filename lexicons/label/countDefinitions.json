@@ -10,7 +10,7 @@
         "properties": {
           "subject": {
             "type": "string",
-            "description": "Scope identifier whose label definitions to list."
+            "description": "DID of the repo whose label definitions to count."
           }
         }
       },
