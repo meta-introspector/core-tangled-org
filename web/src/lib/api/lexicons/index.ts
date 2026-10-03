@@ -12,6 +12,7 @@ export * as OrgTangledRepoDeclaration from "./types/org/tangled/repo/declaration
 export * as OrgTangledRepoDefs from "./types/org/tangled/repo/defs.js";
 export * as OrgTangledRepoManifest from "./types/org/tangled/repo/manifest.js";
 export * as OrgTangledReviewPatch from "./types/org/tangled/review/patch.js";
+export * as OrgTangledSnippetString from "./types/org/tangled/snippet/string.js";
 export * as OrgTangledTempAccountAddEmail from "./types/org/tangled/temp/account/addEmail.js";
 export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/account/beginSignup.js";
 export * as OrgTangledTempAccountCompleteSignup from "./types/org/tangled/temp/account/completeSignup.js";

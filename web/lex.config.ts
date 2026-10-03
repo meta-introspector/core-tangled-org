@@ -28,6 +28,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/git/oid.json",
 			"../lexicons/org/tangled/markup/**/*.json",
 			"../lexicons/org/tangled/label/defs.json",
+			"../lexicons/org/tangled/snippet/string.json",
 			"../lexicons/org/tangled/temp/actor/*.json",
 			"../lexicons/org/tangled/temp/git/*.json",
 			"../lexicons/org/tangled/temp/server/*.json",
