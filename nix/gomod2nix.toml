@@ -364,6 +364,9 @@ schema = 3
   [mod."github.com/go-chi/chi/v5"]
     version = "v5.2.0"
     hash = "sha256-rCZ2W5BdWwjtv7SSpHOgpYEHf9ketzdPX+r2500JL8A="
+  [mod."github.com/go-chi/cors"]
+    version = "v1.2.2"
+    hash = "sha256-uLbgPWK2WvrfDD+2LMbh5himuoidBPwDdnDE6agfuBo="
   [mod."github.com/go-enry/go-enry/v2"]
     version = "v2.9.6"
     hash = "sha256-iQWIFp+ddOsKdLn7ObdMmshEMJFcGw9hEzwQH2RNyF4="

@@ -29,6 +29,7 @@ type Server struct {
 	QueueSize         int      `env:"QUEUE_SIZE, default=100"`
 	MaxJobCount       int      `env:"MAX_JOB_COUNT, default=2"` // max number of pipelines that run at a time
 	DockerSocket      string   `env:"DOCKER_SOCKET"`            // path to a docker socket to expose to workflow containers
+	CorsOrigins       []string `env:"CORS_ORIGINS"`             // origins browsers may call xrpc from, "*" for any. empty leaves cors off
 }
 
 type Tap struct {

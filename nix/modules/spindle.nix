@@ -83,6 +83,13 @@ in
             description = "Maximum number of jobs queue up";
           };
 
+          corsOrigins = mkOption {
+            type = types.listOf types.str;
+            default = [];
+            example = ["https://tangled.org"];
+            description = "Origins browsers may call the xrpc api from, \"*\" allows any. Empty disables CORS.";
+          };
+
           secrets = {
             provider = mkOption {
               type = types.str;
@@ -724,6 +731,7 @@ in
         "SPINDLE_SERVER_OWNER=${instance.server.owner}"
         "SPINDLE_SERVER_MAX_JOB_COUNT=${toString instance.server.maxJobCount}"
         "SPINDLE_SERVER_QUEUE_SIZE=${toString instance.server.queueSize}"
+        "SPINDLE_SERVER_CORS_ORIGINS=${concatStringsSep "," instance.server.corsOrigins}"
         "SPINDLE_SERVER_SECRETS_PROVIDER=${instance.server.secrets.provider}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR=${instance.server.secrets.openbao.proxyAddr}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT=${instance.server.secrets.openbao.mount}"
