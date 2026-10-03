@@ -3,9 +3,7 @@ mod hydrant;
 mod identity;
 mod normalize;
 
-pub use decode::{
-    decode_record, normalize_record_fields, scrub_record_bytes, synthesize_created_at,
-};
+pub use decode::{decode_record, normalize_record_fields, synthesize_created_at};
 pub use hydrant::{HydrantClient, HydrantError, RepoIdentity};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,

@@ -7,15 +7,8 @@ pub fn decode_record<S: BosStr + AsRef<str>>(
     bytes: &[u8],
 ) -> Result<Record, ExtractError> {
     Record::from_json_bytes(nsid, bytes).or_else(|canon_err| {
-        let normalized = normalize_record_fields(bytes);
-        let working: &[u8] = normalized.as_deref().unwrap_or(bytes);
-        if normalized.is_some()
-            && let Ok(record) = Record::from_json_bytes(nsid, working)
-        {
-            return Ok(record);
-        }
-        scrub_record_bytes(nsid, working)
-            .and_then(|scrubbed| Record::from_json_bytes(nsid, &scrubbed).ok())
+        normalize_record_fields(bytes)
+            .and_then(|normalized| Record::from_json_bytes(nsid, &normalized).ok())
             .ok_or(canon_err)
     })
 }
@@ -44,53 +37,6 @@ pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<all
     serde_json::to_vec(&value).ok()
 }
 
-#[derive(Clone, Copy, Debug)]
-enum FieldRule {
-    EnsureArray,
-}
-
-fn scrub_rules(nsid: &str) -> &'static [(&'static str, FieldRule)] {
-    match nsid {
-        "sh.tangled.label.op" => &[
-            ("add", FieldRule::EnsureArray),
-            ("delete", FieldRule::EnsureArray),
-        ],
-        _ => &[],
-    }
-}
-
-pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
-    nsid: &Nsid<S>,
-    bytes: &[u8],
-) -> Option<alloc::vec::Vec<u8>> {
-    let rules = scrub_rules(nsid.as_ref());
-    if rules.is_empty() {
-        return None;
-    }
-    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    let mut obj = value.as_object()?.clone();
-    let touched: alloc::vec::Vec<(&str, FieldRule)> = rules
-        .iter()
-        .filter_map(|(field, rule)| match (rule, obj.get(*field)) {
-            (FieldRule::EnsureArray, Some(serde_json::Value::Null) | None) => Some((*field, *rule)),
-            _ => None,
-        })
-        .collect();
-    if touched.is_empty() {
-        return None;
-    }
-    touched.iter().for_each(|(field, rule)| match rule {
-        FieldRule::EnsureArray => {
-            obj.insert(
-                (*field).to_owned(),
-                serde_json::Value::Array(alloc::vec::Vec::new()),
-            );
-        }
-    });
-    tracing::debug!(nsid = %nsid.as_ref(), ?touched, "scrubbing fields before record retry");
-    serde_json::to_vec(&serde_json::Value::Object(obj)).ok()
-}
-
 extern crate alloc;
 
 #[cfg(test)]
@@ -100,57 +46,6 @@ mod tests {
 
     fn nsid(s: &'static str) -> Nsid<DefaultStr> {
         Nsid::new_static(s).unwrap()
-    }
-
-    #[test]
-    fn scrub_returns_none_for_unknown_nsid() {
-        let json = br#"{"$type":"sh.tangled.repo.issue","preferredHandle":""}"#;
-        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.issue"), json).is_none());
-    }
-
-    #[test]
-    fn scrub_returns_none_for_non_object_json() {
-        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"[]").is_none());
-        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"null").is_none());
-        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"123").is_none());
-    }
-
-    #[test]
-    fn scrub_returns_none_for_invalid_json() {
-        assert!(scrub_record_bytes(&nsid("sh.tangled.repo.pull"), b"{not json").is_none());
-    }
-
-    #[test]
-    fn scrub_replaces_null_arrays_with_empty_for_label_op() {
-        let json = br#"{"$type":"sh.tangled.label.op","add":[{"key":"at://did:plc:limpet/sh.tangled.label.definition/k","value":"v"}],"delete":null,"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
-        let scrubbed = scrub_record_bytes(&nsid("sh.tangled.label.op"), json)
-            .expect("null delete must trigger scrub");
-        let value: serde_json::Value = serde_json::from_slice(&scrubbed).expect("valid json");
-        let obj = value.as_object().expect("object");
-        assert_eq!(obj.get("delete"), Some(&serde_json::json!([])));
-        assert!(obj.get("add").is_some_and(|v| v.is_array()));
-    }
-
-    #[test]
-    fn label_op_decodes_when_a_required_array_is_absent_rather_than_null() {
-        let json = br#"{"$type":"sh.tangled.label.op","add":[{"key":"at://did:plc:limpet/sh.tangled.label.definition/k","value":"v"}],"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
-        let decoded = decode_record(&nsid("sh.tangled.label.op"), json)
-            .expect("label.op without a delete key must scrub-recover");
-        assert!(matches!(decoded, Record::LabelOp(_)));
-    }
-
-    #[test]
-    fn scrub_passes_through_when_label_op_arrays_are_non_null() {
-        let json = br#"{"$type":"sh.tangled.label.op","add":[],"delete":[],"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
-        assert!(scrub_record_bytes(&nsid("sh.tangled.label.op"), json).is_none());
-    }
-
-    #[test]
-    fn try_decode_recovers_label_op_with_null_delete() {
-        let json = br#"{"$type":"sh.tangled.label.op","add":[{"key":"at://did:plc:limpet/sh.tangled.label.definition/k","value":"v"}],"delete":null,"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
-        let decoded = decode_record(&nsid("sh.tangled.label.op"), json)
-            .expect("label.op with null delete must scrub-recover");
-        assert!(matches!(decoded, Record::LabelOp(_)));
     }
 
     #[test]

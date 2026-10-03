@@ -1,9 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use bobbin_resolver::{
-    NormalizeRepoRefs, decode_record, normalize_record_fields, scrub_record_bytes,
-};
+use bobbin_resolver::{NormalizeRepoRefs, decode_record, normalize_record_fields};
 
 use axum::{
     Router,
@@ -65,7 +63,6 @@ use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
-use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 
 use futures::Stream;
@@ -503,8 +500,6 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.listCollaboratorInvitesBy",
             get(list_collaborator_invites_by),
         )
-        .route("/xrpc/sh.tangled.label.listOpsBy", get(list_label_ops_by))
-        .route("/xrpc/sh.tangled.label.countOpsBy", get(count_label_ops_by))
         .route(
             "/xrpc/sh.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
@@ -537,8 +532,6 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.label.countDefinitions",
             get(count_label_definitions),
         )
-        .route("/xrpc/sh.tangled.label.listOps", get(list_label_ops))
-        .route("/xrpc/sh.tangled.label.countOps", get(count_label_ops))
         .route("/xrpc/sh.tangled.repo.listArtifacts", get(list_artifacts))
         .route("/xrpc/sh.tangled.repo.countArtifacts", get(count_artifacts))
         .route("/xrpc/sh.tangled.string.getString", get(get_string))
@@ -1195,7 +1188,6 @@ edge_kinds! {
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
-    "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
     "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
@@ -1401,20 +1393,13 @@ fn verify_type_tag(body: &RecordBody, expected: &ExpectedNsid) -> Result<(), Xrp
     Ok(())
 }
 
-fn deserialize_record<V>(nsid: &Nsid<DefaultStr>, bytes: &[u8]) -> Result<V, XrpcError>
+fn deserialize_record<V>(bytes: &[u8]) -> Result<V, XrpcError>
 where
     V: serde::de::DeserializeOwned,
 {
     serde_json::from_slice::<V>(bytes).or_else(|canon_err| {
-        let normalized = normalize_record_fields(bytes);
-        let working: &[u8] = normalized.as_deref().unwrap_or(bytes);
-        if normalized.is_some()
-            && let Ok(v) = serde_json::from_slice::<V>(working)
-        {
-            return Ok(v);
-        }
-        scrub_record_bytes(nsid, working)
-            .and_then(|scrubbed| serde_json::from_slice::<V>(&scrubbed).ok())
+        normalize_record_fields(bytes)
+            .and_then(|normalized| serde_json::from_slice::<V>(&normalized).ok())
             .ok_or_else(|| XrpcError::InvalidRecord(canon_err.to_string()))
     })
 }
@@ -1430,7 +1415,7 @@ where
     let raw = uri.as_str().to_owned();
     let nsid = nsid_static(R::NSID);
     let (body, _did) = resolve(state, ExpectedNsid::new(nsid.clone()), uri).await?;
-    let value: V = deserialize_record(&nsid, &body.value)?;
+    let value: V = deserialize_record(&body.value)?;
     let value = value
         .normalize(&state.resolver)
         .await
@@ -1608,7 +1593,7 @@ where
     V: serde::de::DeserializeOwned + NormalizeRepoRefs,
 {
     let body = resolve_for_view(state, nsid, uri).await?;
-    let value: V = deserialize_record::<V>(nsid, &body.value)?;
+    let value: V = deserialize_record::<V>(&body.value)?;
     let Some(value) = value.normalize(&state.resolver).await else {
         return Ok(None);
     };
@@ -3140,19 +3125,6 @@ async fn list_collaborator_invites_by(
     list_invites_by(&state, q)
 }
 
-async fn list_label_ops_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<LabelOpBy, LabelOp<DefaultStr>, _>(&state, q).await
-}
-async fn count_label_ops_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<LabelOpBy>(&state, q).map(Json)
-}
-
 async fn list_artifacts_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3205,20 +3177,6 @@ async fn count_label_definitions(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<LabelDefinitionRecord>(&state, q).map(Json)
-}
-
-async fn list_label_ops(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<LabelOpRecord, LabelOp<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_label_ops(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<LabelOpRecord>(&state, q).map(Json)
 }
 
 async fn list_artifacts(

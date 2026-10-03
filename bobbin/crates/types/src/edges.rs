@@ -23,7 +23,6 @@ use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
-use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -54,7 +53,6 @@ pub enum Record {
     Follow(Follow<DefaultStr>),
     Vouch(Vouch<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
-    LabelOp(LabelOpRecord<DefaultStr>),
     SshKey(SshKey<DefaultStr>),
     Repo(Manifest<DefaultStr>),
     Declaration(Declaration<DefaultStr>),
@@ -92,7 +90,6 @@ impl Record {
             "org.tangled.graph.follow" => parse!(Follow),
             "org.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
-            "sh.tangled.label.op" => parse!(LabelOp),
             "org.tangled.key.sshKey" => parse!(SshKey),
             "org.tangled.repo.manifest" => parse!(Repo),
             "org.tangled.repo.declaration" => parse!(Declaration),
@@ -115,7 +112,6 @@ impl Record {
             Self::Follow(_) => "org.tangled.graph.follow",
             Self::Vouch(_) => "org.tangled.graph.vouch",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
-            Self::LabelOp(_) => "sh.tangled.label.op",
             Self::SshKey(_) => "org.tangled.key.sshKey",
             Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Declaration(_) => "org.tangled.repo.declaration",
@@ -163,7 +159,6 @@ impl Record {
             Self::Follow(r) => Some(&r.created_at),
             Self::Vouch(r) => Some(&r.created_at),
             Self::LabelDefinition(r) => Some(&r.created_at),
-            Self::LabelOp(r) => Some(&r.performed_at),
             Self::SshKey(r) => Some(&r.created_at),
             Self::Repo(r) => Some(&r.created_at),
             Self::Declaration(r) => Some(&r.created_at),
@@ -182,7 +177,6 @@ impl Record {
             Self::FeedComment(r) => feed_comment_edges(source, r),
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
-            Self::LabelOp(r) => label_op_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
             // owned by the repo, so the repo is the authority
@@ -269,7 +263,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
-    ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
     (
         "org.tangled.graph.collaborator",
@@ -383,16 +376,6 @@ fn follow_edges(
         SubjectRef::Did(subject),
         source,
     ))
-}
-
-fn label_op_edges(
-    source: &AtUri<DefaultStr>,
-    record: &LabelOpRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.subject) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge("sh.tangled.label.op", subject, source))
 }
 
 fn artifact_edges(
@@ -961,46 +944,6 @@ mod tests {
             artifact_body(Some(&at("at://oyster.cafe/sh.tangled.repo/r1")), None),
         );
         assert!(edges.is_empty());
-    }
-
-    #[test]
-    fn label_op_keys_on_subject_at_uri() {
-        let issue_uri = "at://did:plc:abalone/sh.tangled.repo.issue/i1";
-        let edges = extract(
-            "sh.tangled.label.op",
-            "at://did:plc:nel/sh.tangled.label.op/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.label.op",
-                "performedAt": "2026-05-01T00:00:00Z",
-                "subject": issue_uri,
-                "add": [{
-                    "key": "at://did:plc:abalone/sh.tangled.label.definition/bug",
-                    "value": "true"
-                }],
-                "delete": []
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.label.op"));
-        assert_eq!(edges[0].subject, uri_subj(issue_uri));
-    }
-
-    #[test]
-    fn label_op_pull_subject_keys_on_pull_uri() {
-        let pull_uri = "at://did:plc:abalone/sh.tangled.repo.pull/p1";
-        let edges = extract(
-            "sh.tangled.label.op",
-            "at://did:plc:nel/sh.tangled.label.op/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.label.op",
-                "performedAt": "2026-05-01T00:00:00Z",
-                "subject": pull_uri,
-                "add": [],
-                "delete": []
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].subject, uri_subj(pull_uri));
     }
 
     #[test]

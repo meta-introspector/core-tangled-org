@@ -102,7 +102,6 @@ use bobbin_types::org_tangled::track::ticket::Ticket;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
-use bobbin_types::sh_tangled::label::op::Op as LabelOp;
 
 identity_normalize!(
     Profile<DefaultStr>,
@@ -112,7 +111,6 @@ identity_normalize!(
     Follow<DefaultStr>,
     Vouch<DefaultStr>,
     LabelDefinition<DefaultStr>,
-    LabelOp<DefaultStr>,
     SshKey<DefaultStr>,
     Manifest<DefaultStr>,
     Declaration<DefaultStr>,
