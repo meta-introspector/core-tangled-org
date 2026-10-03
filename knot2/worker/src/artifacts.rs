@@ -48,15 +48,13 @@ async fn call(target: &JsValue, method: &str, args: &[JsValue]) -> Result<JsValu
     args.iter().for_each(|arg| {
         array.push(arg);
     });
-    let returned = function
-        .apply(target, &array)
-        .map_err(|error| js_error(method, error))?;
-    match returned.dyn_into::<Promise>() {
-        Ok(promise) => JsFuture::from(promise)
-            .await
-            .map_err(|error| js_error(method, error)),
-        Err(value) => Ok(value),
-    }
+    // Function.prototype.apply would itself be looked up on the rpc stub
+    let returned =
+        Reflect::apply(&function, target, &array).map_err(|error| js_error(method, error))?;
+    // rpc results are thenable proxies, not Promise instances; resolve unwraps both
+    JsFuture::from(Promise::resolve(&returned))
+        .await
+        .map_err(|error| js_error(method, error))
 }
 
 fn string_field(value: &JsValue, field: &str) -> Option<String> {
@@ -101,8 +99,13 @@ impl Artifacts {
         let created = call(&self.binding, "create", &[name.into(), opts.into()]).await?;
         Ok(CreatedRepo {
             name: string_field(&created, "name").unwrap_or_else(|| name.to_string()),
-            remote: string_field(&created, "remote")
-                .ok_or_else(|| KnotError::upstream("artifacts create returned no remote"))?,
+            remote: string_field(&created, "remote").ok_or_else(|| {
+                let shape = js_sys::JSON::stringify(&created)
+                    .ok()
+                    .and_then(|text| text.as_string())
+                    .unwrap_or_else(|| format!("{created:?}"));
+                KnotError::upstream(format!("artifacts create returned no remote: {shape}"))
+            })?,
         })
     }
 

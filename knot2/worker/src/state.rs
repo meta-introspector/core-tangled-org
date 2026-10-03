@@ -58,7 +58,7 @@ struct Frame<'a> {
 
 #[derive(Deserialize)]
 struct EventRow {
-    created: i64,
+    micros: i64,
     rkey: String,
     nsid: String,
     event: String,
@@ -79,7 +79,8 @@ fn migrate(sql: &SqlStorage) -> Result<()> {
     for statement in [
         "create table if not exists repos (did text primary key, owner text not null, rkey text not null, name text not null, artifacts text not null, remote text not null, created_at integer not null, default_branch text)",
         "create unique index if not exists repos_owner_rkey on repos (owner, rkey)",
-        "create table if not exists events (created integer primary key, rkey text not null, nsid text not null, event text not null)",
+        // microseconds: nanosecond cursors pass 2^53 and js numbers would round them
+        "create table if not exists events (micros integer primary key, rkey text not null, nsid text not null, event text not null)",
         "create table if not exists jti (issuer text not null, jti text not null, expires integer not null, primary key (issuer, jti))",
         "create table if not exists tokens (artifacts text primary key, token text not null, expires integer not null)",
         "create table if not exists seen (key text primary key, created integer not null)",
@@ -103,7 +104,7 @@ fn frame_of(row: &EventRow) -> Option<String> {
         rkey: &row.rkey,
         nsid: &row.nsid,
         event: &event,
-        created: row.created,
+        created: row.micros * 1000,
     })
     .ok()
 }
@@ -180,24 +181,24 @@ impl KnotState {
         }
         let last: Option<i64> = self
             .sql()
-            .exec("select max(created) as created from events", None)?
+            .exec("select max(micros) as micros from events", None)?
             .to_array::<serde_json::Value>()?
             .first()
-            .and_then(|row| row.get("created")?.as_i64());
+            .and_then(|row| row.get("micros")?.as_i64());
         // knot-events' cursor: one microsecond past the last, in nanoseconds
         let now_micros = (now_millis() * 1000.0) as i64;
-        let micros = now_micros.max(last.unwrap_or(0) / 1000 + 1);
+        let micros = now_micros.max(last.unwrap_or(0) + 1);
         let created = micros * 1000;
         let row = EventRow {
-            created,
+            micros,
             rkey: tid_of(micros),
             nsid: appended.nsid,
             event: appended.event.to_string(),
         };
         self.sql().exec(
-            "insert into events (created, rkey, nsid, event) values (?, ?, ?, ?)",
+            "insert into events (micros, rkey, nsid, event) values (?, ?, ?, ?)",
             Some(vec![
-                row.created.into(),
+                row.micros.into(),
                 row.rkey.clone().into(),
                 row.nsid.clone().into(),
                 row.event.clone().into(),
@@ -206,7 +207,7 @@ impl KnotState {
         if let Some(key) = &appended.dedup {
             self.sql().exec(
                 "insert or ignore into seen (key, created) values (?, ?)",
-                Some(vec![key.clone().into(), created.into()]),
+                Some(vec![key.clone().into(), micros.into()]),
             )?;
         }
         if let Some(frame) = frame_of(&row) {
@@ -218,19 +219,20 @@ impl KnotState {
     }
 
     fn replay(&self, socket: &WebSocket, cursor: i64) -> Result<()> {
-        let mut after = cursor;
+        // created > cursor, in microseconds
+        let mut after = cursor.div_euclid(1000);
         loop {
             let rows = self
                 .sql()
                 .exec(
-                    "select created, rkey, nsid, event from events where created > ? order by created asc limit ?",
+                    "select micros, rkey, nsid, event from events where micros > ? order by micros asc limit ?",
                     Some(vec![after.into(), (REPLAY_BATCH as i64).into()]),
                 )?
                 .to_array::<EventRow>()?;
             let Some(last) = rows.last() else {
                 return Ok(());
             };
-            after = last.created;
+            after = last.micros;
             rows.iter()
                 .filter_map(frame_of)
                 .try_for_each(|frame| socket.send_with_str(frame))?;

@@ -1,6 +1,7 @@
 # a sha1 knot2 built from this tree, joined to a running localinfra stack, so
 # the worker can be compared against it. run from the repo root:
-#   podman compose -p knot2parity -f knot2/worker/parity/compose.yml up -d --build
+#   PARITY_ADMIN_DID=... LOCALINFRA_CA=.../localinfra/certs/root.crt \
+#     podman compose -p knot2parity -f knot2/worker/parity/compose.yml up -d --build
 # it expects localinfra's `master` project (plc, pds, dns, caddy) to be up.
 
 services:
@@ -8,7 +9,7 @@ services:
     dns: [11.0.0.254]
     build:
       context: ../../..
-      dockerfile: localinfra/knot2.Dockerfile
+      dockerfile: knot2/Containerfile
     restart: unless-stopped
     environment:
       KNOT_HOSTNAME: knot2-parity.tngl.boltless.dev
@@ -22,18 +23,20 @@ services:
       KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
       KNOT_GIT_OBJECT_FORMAT: sha1
       KNOT_TLS_HTTP3: "false"
-      KNOT_CONTRIBUTION_POLICY: anyone
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
       RUST_LOG: info
     ports:
       - "127.0.0.1:5556:5555"
     volumes:
       - knot2-parity-data:/home/git
+      - knot2-parity-repos:/home/git/repositories
+      - ./knot.toml:/etc/knot/config.toml:ro
       - ${LOCALINFRA_CA:?path to localinfra/certs/root.crt}:/etc/ssl/certs/tngl.crt:ro
     networks: [tngl, upstream]
 
 volumes:
   knot2-parity-data:
+  knot2-parity-repos:
 
 networks:
   tngl:

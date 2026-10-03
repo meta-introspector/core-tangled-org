@@ -5,7 +5,8 @@
 //   node parity.mjs register-worker   point the local worker at the native repo over git
 //   node parity.mjs create-worker     create the repo on the worker (artifacts) and push it
 //   node parity.mjs compare           run the request matrix against both and diff
-//   node parity.mjs events            diff the ref updates each knot announced
+//   node parity.mjs set-worker <did>  record a worker repo created and pushed elsewhere
+//   node parity.mjs events            diff the ref updates each knot announced on /events
 //
 // NODE_EXTRA_CA_CERTS must name localinfra's root.crt so the pds is trusted.
 
@@ -109,6 +110,53 @@ async function registerWorker() {
   });
   save({ ...state, worker: state.native });
   console.log(`worker reads ${state.native} from the native knot`);
+}
+
+async function setWorker() {
+  const did = process.argv[3];
+  if (!did) throw new Error("usage: parity.mjs set-worker <did>");
+  const { did: owner } = await session();
+  save({ ...load(), owner, worker: did });
+  console.log(`worker repo ${did}`);
+}
+
+function replay(base, wait = 5000) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${base.replace(/^http/, "ws")}/events?cursor=0`);
+    const frames = [];
+    socket.addEventListener("message", (event) => frames.push(JSON.parse(event.data)));
+    socket.addEventListener("error", (event) => reject(new Error(`${base}/events: ${event.message ?? "socket error"}`)));
+    setTimeout(() => {
+      socket.close();
+      resolve(frames);
+    }, wait);
+  });
+}
+
+async function events() {
+  const state = load();
+  // each knot's stream also carries other repos; keep the parity repo's own updates
+  const mine = (frames, did) => frames.filter((frame) => frame.event?.repo === did);
+  const shape = (frame, did) => {
+    const event = structuredClone(frame.event);
+    event.repo = event.repo === did ? "<repo>" : event.repo;
+    const inputs = event.meta?.langBreakdown?.inputs;
+    if (inputs) inputs.sort((a, b) => a.lang.localeCompare(b.lang));
+    return { nsid: frame.nsid, event, rkeyIsTid: /^[2-7a-z]{13}$/.test(frame.rkey), createdIsNanos: Number.isInteger(frame.created) && frame.created > 1e18 };
+  };
+  const native = mine(await replay(env.native), state.native).map((frame) => shape(frame, state.native));
+  const worker = mine(await replay(env.worker), state.worker).map((frame) => shape(frame, state.worker));
+  console.log(`native ${native.length} updates, worker ${worker.length} updates`);
+  let same = 0;
+  const count = Math.max(native.length, worker.length);
+  for (let i = 0; i < count; i++) {
+    const found = firstDifference(native[i] ?? null, worker[i] ?? null, `$[${i}]`);
+    if (found) console.log(`✗ ${found}`);
+    else same++;
+  }
+  console.log(`${same}/${count} identical`);
+  writeFileSync(join(out, "events.json"), JSON.stringify({ native, worker }, null, 2));
+  process.exitCode = same === count ? 0 : 1;
 }
 
 async function createWorker() {
@@ -321,7 +369,9 @@ const commands = {
   "setup-native": setupNative,
   "register-worker": registerWorker,
   "create-worker": createWorker,
+  "set-worker": setWorker,
   compare,
+  events,
 };
 const command = commands[process.argv[2]];
 if (!command) {

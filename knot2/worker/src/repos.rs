@@ -145,7 +145,9 @@ pub async fn create(knot: &Knot, authorization: Option<&str>, body: &[u8]) -> Re
         artifacts: created.name,
         remote: created.remote,
         created_at: crate::clock::now_seconds(),
-        default_branch: None,
+        // artifacts points HEAD at whichever branch lands first in an empty
+        // repo; the knot keeps the branch the repo was created with
+        default_branch: Some(default_branch.clone()),
     })
     .await?;
 

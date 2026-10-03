@@ -1,9 +1,11 @@
-// a local knot for parity runs against localinfra: no artifacts binding, so
-// repos are registered against a native knot's git remote via /_dev/register
+// a local knot for parity runs against localinfra. the worker runs locally so
+// it can reach localinfra's plc and pds; artifacts is the real service through
+// a remote binding (needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN)
 {
   "name": "knot-dev",
   "main": "../build/worker/shim.mjs",
   "compatibility_date": "2026-10-01",
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "knot-parity", "remote": true }],
   "durable_objects": {
     "bindings": [{ "name": "KNOT_STATE", "class_name": "KnotState" }]
   },
