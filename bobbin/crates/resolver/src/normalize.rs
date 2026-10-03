@@ -97,12 +97,12 @@ use bobbin_types::org_tangled::key::ssh_key::SshKey;
 use bobbin_types::org_tangled::repo::declaration::Declaration;
 use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::org_tangled::review::patch::Patch;
+use bobbin_types::org_tangled::snippet::string::SnippetString;
 use bobbin_types::org_tangled::track::ticket::Ticket;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;
-use bobbin_types::sh_tangled::string::TangledString;
 
 identity_normalize!(
     Profile<DefaultStr>,
@@ -119,5 +119,5 @@ identity_normalize!(
     Collaborator<DefaultStr>,
     Ticket<DefaultStr>,
     Patch<DefaultStr>,
-    TangledString<DefaultStr>,
+    SnippetString<DefaultStr>,
 );

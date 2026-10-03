@@ -1833,7 +1833,7 @@ async fn feed_comment_endpoints_reject_bare_did_or_wrong_collection() {
                 let msg = body["message"].as_str().unwrap_or_default();
                 let names_collections = msg.contains("sh.tangled.repo.issue")
                     && msg.contains("sh.tangled.repo.pull")
-                    && msg.contains("sh.tangled.string");
+                    && msg.contains("org.tangled.snippet.string");
                 assert!(
                     names_collections || msg.contains("at://<did>/<nsid>/<rkey>"),
                     "{endpoint} input={input}: {msg}",
@@ -1863,7 +1863,10 @@ async fn star_endpoints_reject_unrelated_collection() {
                 let (status, body) = json_response(resp).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{endpoint}");
                 let msg = body["message"].as_str().unwrap_or_default();
-                assert!(msg.contains("sh.tangled.string"), "{endpoint}: {msg}",);
+                assert!(
+                    msg.contains("org.tangled.snippet.string"),
+                    "{endpoint}: {msg}",
+                );
             }
         })
         .await;
@@ -1888,7 +1891,7 @@ async fn star_endpoints_reject_repo_uri_subject() {
         "rkey-form repo URI must be rejected; clients must send the repoDID directly",
     );
     let msg = body["message"].as_str().unwrap_or_default();
-    assert!(msg.contains("sh.tangled.string"), "{msg}");
+    assert!(msg.contains("org.tangled.snippet.string"), "{msg}");
 }
 
 #[tokio::test]
@@ -1898,7 +1901,7 @@ async fn star_endpoints_accept_string_subject_form() {
     let resp = app
         .oneshot(list_request(
             "sh.tangled.feed.countStars",
-            "at://did:plc:abalone/sh.tangled.string/k1",
+            "at://did:plc:abalone/org.tangled.snippet.string/k1",
             &[],
         ))
         .await

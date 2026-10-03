@@ -18,13 +18,13 @@ use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
+use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::repo::artifact::Artifact;
-use crate::sh_tangled::string::TangledString;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Edge {
@@ -62,7 +62,7 @@ pub enum Record {
     Collaborator(Collaborator<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
     Patch(Patch<DefaultStr>),
-    TangledString(TangledString<DefaultStr>),
+    SnippetString(SnippetString<DefaultStr>),
 }
 
 impl Record {
@@ -100,7 +100,7 @@ impl Record {
             "sh.tangled.repo.artifact" => parse!(Artifact),
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
-            "sh.tangled.string" => parse!(TangledString),
+            "org.tangled.snippet.string" => parse!(SnippetString),
             other => Err(ExtractError::UnknownCollection(other.into())),
         }
     }
@@ -123,7 +123,7 @@ impl Record {
             Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::Patch(_) => "org.tangled.review.patch",
-            Self::TangledString(_) => "sh.tangled.string",
+            Self::SnippetString(_) => "org.tangled.snippet.string",
         };
         nsid_static(s)
     }
@@ -171,7 +171,7 @@ impl Record {
             Self::Collaborator(r) => Some(&r.created_at),
             Self::Ticket(r) => Some(&r.created_at),
             Self::Patch(r) => Some(&r.created_at),
-            Self::TangledString(r) => Some(&r.created_at),
+            Self::SnippetString(r) => Some(&r.created_at),
         }
     }
 
@@ -191,7 +191,7 @@ impl Record {
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::SshKey(_) => Ok(owner_self_edges("org.tangled.key.sshKey", source)),
             Self::Repo(r) => Ok(repo_edges(source, r)),
-            Self::TangledString(_) => Ok(owner_self_edges("sh.tangled.string", source)),
+            Self::SnippetString(_) => Ok(owner_self_edges("org.tangled.snippet.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
             Self::Profile(_) | Self::Declaration(_) => Ok(Vec::new()),
         }
@@ -717,14 +717,14 @@ mod tests {
                 "createdAt": "2026-05-01T00:00:00Z",
                 "subject": {
                     "$type": "org.tangled.feed.star#record",
-                    "record": { "uri": "at://did:plc:teq/sh.tangled.string/k1", "cid": "bafkqaaa" }
+                    "record": { "uri": "at://did:plc:teq/org.tangled.snippet.string/k1", "cid": "bafkqaaa" }
                 }
             }),
         );
         assert_eq!(edges.len(), 1);
         assert_eq!(
             edges[0].subject,
-            uri_subj("at://did:plc:teq/sh.tangled.string/k1")
+            uri_subj("at://did:plc:teq/org.tangled.snippet.string/k1")
         );
     }
 
@@ -1011,8 +1011,8 @@ mod tests {
                 json!({"$type": "org.tangled.key.sshKey", "createdAt": "2026-05-01T00:00:00Z", "payload": "ssh-ed25519 AAA", "name": "laptop"}),
             ),
             (
-                "sh.tangled.string",
-                json!({"$type": "sh.tangled.string", "createdAt": "2026-05-01T00:00:00Z", "filename": "f.txt", "description": "x", "contents": "hi"}),
+                "org.tangled.snippet.string",
+                json!({"$type": "org.tangled.snippet.string", "createdAt": "2026-05-01T00:00:00Z", "snippet": {"$type": "org.tangled.snippet.string#textFile", "name": "f.txt", "content": {"$type": "blob", "ref": {"$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"}, "mimeType": "text/plain", "size": 2}}}),
             ),
             (
                 "sh.tangled.label.definition",

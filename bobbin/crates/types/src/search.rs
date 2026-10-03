@@ -12,10 +12,10 @@ use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::repo::manifest::Manifest;
+use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
-use crate::sh_tangled::string::TangledString;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchDoc {
@@ -47,7 +47,7 @@ pub enum SearchableRecord {
     Repo(Manifest<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
     FeedComment(FeedCommentRecord<DefaultStr>),
-    TangledString(TangledString<DefaultStr>),
+    SnippetString(SnippetString<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
 }
 
@@ -58,7 +58,7 @@ impl SearchableRecord {
             Record::Repo(r) => Some(Self::Repo(r)),
             Record::Ticket(r) => Some(Self::Ticket(r)),
             Record::FeedComment(r) => Some(Self::FeedComment(r)),
-            Record::TangledString(r) => Some(Self::TangledString(r)),
+            Record::SnippetString(r) => Some(Self::SnippetString(r)),
             Record::LabelDefinition(r) => Some(Self::LabelDefinition(r)),
             Record::Reaction(_)
             | Record::Star(_)
@@ -89,7 +89,7 @@ impl SearchableRecord {
             Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::FeedComment(_) => "sh.tangled.feed.comment",
-            Self::TangledString(_) => "sh.tangled.string",
+            Self::SnippetString(_) => "org.tangled.snippet.string",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
         };
         nsid_static(s)
@@ -101,7 +101,7 @@ impl SearchableRecord {
             Self::Repo(r) => repo_doc(source, r),
             Self::Ticket(r) => ticket_doc(source, r),
             Self::FeedComment(r) => feed_comment_doc(source, r),
-            Self::TangledString(r) => string_doc(source, r),
+            Self::SnippetString(r) => string_doc(source, r),
             Self::LabelDefinition(r) => label_definition_doc(source, r),
         }
     }
@@ -207,15 +207,15 @@ fn feed_comment_doc(source: &AtUri<DefaultStr>, r: &FeedCommentRecord<DefaultStr
     )
 }
 
-fn string_doc(source: &AtUri<DefaultStr>, r: &TangledString<DefaultStr>) -> SearchDoc {
+fn string_doc(source: &AtUri<DefaultStr>, r: &SnippetString<DefaultStr>) -> SearchDoc {
     doc(
         source,
-        "sh.tangled.string",
-        r.filename.as_str(),
-        Vec::from([
-            r.description.as_str().to_owned(),
-            r.contents.as_str().to_owned(),
-        ]),
+        "org.tangled.snippet.string",
+        r.snippet.name.as_str(),
+        r.description
+            .iter()
+            .map(|d| d.as_str().to_owned())
+            .collect(),
         Some(r.created_at.timestamp()),
         None,
     )
@@ -336,21 +336,23 @@ mod tests {
     }
 
     #[test]
-    fn string_indexes_filename_description_contents() {
+    fn string_indexes_name_and_description() {
         let doc = extract(
-            &nsid("sh.tangled.string"),
-            &at("at://did:plc:teq/sh.tangled.string/k1"),
+            &nsid("org.tangled.snippet.string"),
+            &at("at://did:plc:teq/org.tangled.snippet.string/k1"),
             json!({
-                "$type": "sh.tangled.string",
-                "filename": "anemone.md",
+                "$type": "org.tangled.snippet.string",
+                "snippet": {
+                    "$type": "org.tangled.snippet.string#textFile",
+                    "name": "anemone.md",
+                    "content": {"$type": "blob", "ref": {"$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"}, "mimeType": "text/plain", "size": 27}
+                },
                 "description": "field notes on tide pools",
-                "contents": "the limpet returned at dawn",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(doc.title, "anemone.md");
-        assert!(doc.body.contains("field notes"));
-        assert!(doc.body.contains("limpet returned at dawn"));
+        assert_eq!(doc.body, "field notes on tide pools");
     }
 
     #[test]

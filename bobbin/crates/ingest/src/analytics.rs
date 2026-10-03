@@ -231,7 +231,7 @@ fn upsert_event(source: &AtUri, record: &Record, records: &dyn RecordStore) -> O
             name: "follow",
             properties: props([prop("subject", rkey_str(source))]),
         }),
-        Record::TangledString(_) => Some(Mapped {
+        Record::SnippetString(_) => Some(Mapped {
             name: if existed(source) {
                 "edit_string"
             } else {
@@ -287,7 +287,7 @@ fn star_subject(subject: &StarSubject) -> (&'static str, String) {
 // firehose deletes only carry the uri, so unstar needs the cached body to know the subject
 fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option<Mapped> {
     match nsid {
-        "sh.tangled.string" => Some(Mapped {
+        "org.tangled.snippet.string" => Some(Mapped {
             name: "delete_string",
             properties: props([prop("rkey", rkey_str(source))]),
         }),
@@ -602,8 +602,8 @@ mod tests {
         );
 
         let Some((name, props)) = mapped_delete(
-            "at://did:plc:dawn/sh.tangled.string/3lzzzzzzzzzzz",
-            "sh.tangled.string",
+            "at://did:plc:dawn/org.tangled.snippet.string/3lzzzzzzzzzzz",
+            "org.tangled.snippet.string",
             &store,
         ) else {
             panic!()

@@ -242,7 +242,9 @@ mod tests {
         let store = LruRecordStore::new(CacheCapacity::from_bytes(2_048));
         let resident = (0..16)
             .map(|i| {
-                let uri = at(&format!("at://did:plc:olaren/sh.tangled.string/r{i}"));
+                let uri = at(&format!(
+                    "at://did:plc:olaren/org.tangled.snippet.string/r{i}"
+                ));
                 store.put(uri.clone(), body(uri.clone(), &high_entropy(i, 900)));
                 uri
             })
@@ -265,7 +267,7 @@ mod tests {
     #[test]
     fn incompressible_body_round_trips_via_raw() {
         let store = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
-        let uri = at("at://did:plc:olaren/sh.tangled.string/r1");
+        let uri = at("at://did:plc:olaren/org.tangled.snippet.string/r1");
         let payload = high_entropy(7, 300);
         let stored = body(uri.clone(), &payload);
         store.put(uri.clone(), stored.clone());

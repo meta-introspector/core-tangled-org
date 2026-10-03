@@ -200,13 +200,16 @@ fn artifact_body(repo_did: &Did<DefaultStr>, name: &str) -> Value {
     })
 }
 
-fn string_body(filename: &str, contents: &str) -> Value {
+fn string_body(name: &str) -> Value {
     json!({
-        "$type": "sh.tangled.string",
+        "$type": "org.tangled.snippet.string",
         "createdAt": "2026-05-01T00:00:00Z",
-        "filename": filename,
-        "description": "test fixture",
-        "contents": contents
+        "snippet": {
+            "$type": "org.tangled.snippet.string#textFile",
+            "name": name,
+            "content": {"$type": "blob", "ref": {"$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"}, "mimeType": "text/plain", "size": 12}
+        },
+        "description": "test fixture"
     })
 }
 
@@ -506,19 +509,19 @@ async fn list_strings_keys_on_owner_did() {
     let subject = at(&format!("at://{}", owner.as_ref()));
     let rk = rkey("k1");
     h.add_edge(
-        &nsid("sh.tangled.string"),
+        &nsid("org.tangled.snippet.string"),
         &subject,
         &at(&format!(
-            "at://{}/sh.tangled.string/{}",
+            "at://{}/org.tangled.snippet.string/{}",
             owner.as_ref(),
             rk.as_ref()
         )),
     );
     h.mount(
         &owner,
-        &nsid("sh.tangled.string"),
+        &nsid("org.tangled.snippet.string"),
         &rk,
-        string_body("snippet.rs", "fn main() {}"),
+        string_body("snippet.rs"),
     )
     .await;
 
@@ -536,8 +539,7 @@ async fn list_strings_keys_on_owner_did() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["filename"], json!("snippet.rs"));
-    assert_eq!(items[0]["value"]["contents"], json!("fn main() {}"));
+    assert_eq!(items[0]["value"]["snippet"]["name"], json!("snippet.rs"));
 }
 
 #[tokio::test]
@@ -547,9 +549,13 @@ async fn count_strings_dedupes_per_owner() {
     let subject = at(&format!("at://{}", owner.as_ref()));
     ["k1", "k2", "k3"].iter().for_each(|r| {
         h.add_edge(
-            &nsid("sh.tangled.string"),
+            &nsid("org.tangled.snippet.string"),
             &subject,
-            &at(&format!("at://{}/sh.tangled.string/{}", owner.as_ref(), r)),
+            &at(&format!(
+                "at://{}/org.tangled.snippet.string/{}",
+                owner.as_ref(),
+                r
+            )),
         );
     });
 

@@ -596,8 +596,8 @@ mod tests {
         ))
         .await;
         idx.upsert(doc(
-            at("at://did:plc:teq/sh.tangled.string/k1"),
-            nsid("sh.tangled.string"),
+            at("at://did:plc:teq/org.tangled.snippet.string/k1"),
+            nsid("org.tangled.snippet.string"),
             "anemone.md",
             "anemone again",
         ))
@@ -608,7 +608,7 @@ mod tests {
             .search(
                 "anemone",
                 SearchFilters {
-                    nsid: Some(nsid("sh.tangled.string")),
+                    nsid: Some(nsid("org.tangled.snippet.string")),
                     ..SearchFilters::default()
                 },
                 SearchCursor::Start,
@@ -617,7 +617,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(only_strings.hits.len(), 1);
-        assert_eq!(only_strings.hits[0].nsid.as_ref(), "sh.tangled.string");
+        assert_eq!(
+            only_strings.hits[0].nsid.as_ref(),
+            "org.tangled.snippet.string"
+        );
     }
 
     #[tokio::test]

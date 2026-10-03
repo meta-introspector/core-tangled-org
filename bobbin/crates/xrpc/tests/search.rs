@@ -127,23 +127,27 @@ impl Harness {
         &self,
         did: &Did<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
-        filename: &str,
-        contents: &str,
+        name: &str,
+        description: &str,
     ) {
-        let uri = format!("at://{}/sh.tangled.string/{}", did.as_ref(), rkey.as_ref());
+        let uri = format!(
+            "at://{}/org.tangled.snippet.string/{}",
+            did.as_ref(),
+            rkey.as_ref()
+        );
         self.search
             .upsert(SearchDoc {
                 uri: at(&uri),
-                nsid: nsid("sh.tangled.string"),
-                title: filename.to_owned(),
-                body: contents.to_owned(),
+                nsid: nsid("org.tangled.snippet.string"),
+                title: name.to_owned(),
+                body: description.to_owned(),
                 author: None,
                 created_at: None,
                 repo: None,
             })
             .await;
         self.search.flush().await;
-        self.mount_string(did, rkey, filename, contents).await;
+        self.mount_string(did, rkey, name, description).await;
     }
 
     async fn mount_issue(
@@ -209,21 +213,28 @@ impl Harness {
         &self,
         did: &Did<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
-        filename: &str,
-        contents: &str,
+        name: &str,
+        description: &str,
     ) {
-        let uri = format!("at://{}/sh.tangled.string/{}", did.as_ref(), rkey.as_ref());
+        let uri = format!(
+            "at://{}/org.tangled.snippet.string/{}",
+            did.as_ref(),
+            rkey.as_ref()
+        );
         let value = json!({
-            "$type": "sh.tangled.string",
-            "filename": filename,
-            "description": "field notes",
-            "contents": contents,
+            "$type": "org.tangled.snippet.string",
+            "snippet": {
+                "$type": "org.tangled.snippet.string#textFile",
+                "name": name,
+                "content": {"$type": "blob", "ref": {"$link": "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u"}, "mimeType": "text/plain", "size": 12}
+            },
+            "description": description,
             "createdAt": "2026-05-01T00:00:00Z"
         });
         Mock::given(method("GET"))
             .and(path("/xrpc/com.atproto.repo.getRecord"))
             .and(query_param("repo", did.as_ref()))
-            .and(query_param("collection", "sh.tangled.string"))
+            .and(query_param("collection", "org.tangled.snippet.string"))
             .and(query_param("rkey", rkey.as_ref()))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "uri": uri,
@@ -353,7 +364,7 @@ async fn nsid_filter_narrows_to_single_collection() {
         .clone()
         .oneshot(search_request(&[
             ("q", "anemone"),
-            ("nsid", "sh.tangled.string"),
+            ("nsid", "org.tangled.snippet.string"),
         ]))
         .await
         .unwrap();
@@ -361,9 +372,12 @@ async fn nsid_filter_narrows_to_single_collection() {
     assert_eq!(status, StatusCode::OK);
     let hits = body["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["nsid"], json!("sh.tangled.string"));
-    assert_eq!(hits[0]["value"]["$type"], json!("sh.tangled.string"));
-    assert_eq!(hits[0]["value"]["filename"], json!("anemone.md"));
+    assert_eq!(hits[0]["nsid"], json!("org.tangled.snippet.string"));
+    assert_eq!(
+        hits[0]["value"]["$type"],
+        json!("org.tangled.snippet.string")
+    );
+    assert_eq!(hits[0]["value"]["snippet"]["name"], json!("anemone.md"));
 }
 
 #[tokio::test]

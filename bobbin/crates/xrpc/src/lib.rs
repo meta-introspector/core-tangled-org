@@ -52,6 +52,9 @@ use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
 use bobbin_types::org_tangled::review::patch::{Patch, PatchRecord};
+use bobbin_types::org_tangled::snippet::string::{
+    SnippetString, SnippetStringGetRecordOutput, SnippetStringRecord,
+};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
@@ -64,9 +67,6 @@ use bobbin_types::sh_tangled::label::definition::{
 };
 use bobbin_types::sh_tangled::label::op::{Op as LabelOp, OpRecord as LabelOpRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
-use bobbin_types::sh_tangled::string::{
-    TangledString, TangledStringGetRecordOutput, TangledStringRecord,
-};
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -1189,8 +1189,8 @@ macro_rules! edge_kinds {
 }
 
 edge_kinds! {
-    "org.tangled.feed.star" => StarRecord, SubjectShape::BareDidOrOneOfCollections(&["sh.tangled.string"]), mirror StarBy;
-    "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "sh.tangled.string"]), mirror FeedCommentBy;
+    "org.tangled.feed.star" => StarRecord, SubjectShape::BareDidOrOneOfCollections(&["org.tangled.snippet.string"]), mirror StarBy;
+    "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "org.tangled.snippet.string"]), mirror FeedCommentBy;
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
@@ -1200,7 +1200,7 @@ edge_kinds! {
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
-    "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
+    "org.tangled.snippet.string" => SnippetStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
     "org.tangled.review.patch" => PatchRecord, SubjectShape::Collection("org.tangled.track.ticket");
 }
@@ -1514,10 +1514,10 @@ async fn get_ticket(
 async fn get_string(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetStringQuery>,
-) -> Result<Json<Deduped<TangledStringGetRecordOutput<DefaultStr>>>, XrpcError> {
+) -> Result<Json<Deduped<SnippetStringGetRecordOutput<DefaultStr>>>, XrpcError> {
     let (body, value) =
-        fetch::<TangledStringRecord, TangledString<DefaultStr>>(&state, &q.uri).await?;
-    Ok(Json(Deduped(TangledStringGetRecordOutput {
+        fetch::<SnippetStringRecord, SnippetString<DefaultStr>>(&state, &q.uri).await?;
+    Ok(Json(Deduped(SnippetStringGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
@@ -3239,14 +3239,14 @@ async fn list_strings(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<TangledStringRecord, TangledString<DefaultStr>, _>(&state, q).await
+    list_records::<SnippetStringRecord, SnippetString<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_strings(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<TangledStringRecord>(&state, q).map(Json)
+    count_for::<SnippetStringRecord>(&state, q).map(Json)
 }
 
 #[derive(Deserialize)]
