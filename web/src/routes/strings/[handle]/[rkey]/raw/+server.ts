@@ -1,5 +1,5 @@
 import { createBobbinClient } from "$lib/api/client";
-import { loadStringSubject } from "$lib/api/strings";
+import { fetchStringContents, loadStringSubject } from "$lib/api/strings";
 import { getPublicConfig } from "$lib/server/config";
 import type { RequestHandler } from "./$types";
 
@@ -17,7 +17,8 @@ const inlineDisposition = (name: string): string => {
 export const GET: RequestHandler = async ({ params, fetch, request }) => {
 	const config = getPublicConfig();
 	const ctx = createBobbinClient({ serviceUrl: config.bobbinUrl, fetch });
-	const { record } = await loadStringSubject(ctx, params.handle, params.rkey);
+	const subject = await loadStringSubject(ctx, params.handle, params.rkey);
+	const { record } = subject;
 
 	const etag = `"${record.cid}"`;
 	const headers = {
@@ -29,11 +30,11 @@ export const GET: RequestHandler = async ({ params, fetch, request }) => {
 	const asked = (request.headers.get("if-none-match") ?? "").replace(/^W\//, "");
 	if (asked === etag) return new Response(null, { status: 304, headers });
 
-	return new Response(record.value.contents, {
+	return new Response(await fetchStringContents(fetch, subject), {
 		headers: {
 			...headers,
 			"content-type": "text/plain; charset=utf-8",
-			"content-disposition": inlineDisposition(record.value.filename)
+			"content-disposition": inlineDisposition(record.value.snippet.name)
 		}
 	});
 };

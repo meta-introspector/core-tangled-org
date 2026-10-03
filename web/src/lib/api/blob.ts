@@ -197,10 +197,11 @@ export interface StringBlobSource {
 
 export const loadStringBlob = async (
 	record: StringRecord,
+	contents: string,
 	{ rkey, code }: StringBlobSource,
 	markup: MarkupContext
 ): Promise<RepoBlobView> => {
-	const { filename, contents } = record;
+	const filename = record.snippet.name;
 	const stats = contentStats(contents);
 	const fileTooLarge = stats.bytes > MAX_INLINE_SIZE;
 	const text = fileTooLarge ? null : contents;

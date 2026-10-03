@@ -4,6 +4,13 @@ import type { BobbinContext } from "$lib/api/client";
 
 const agent = { sub: "did:plc:alice" } as unknown as OAuthUserAgent;
 
+const BLOB = {
+	$type: "blob" as const,
+	ref: { $link: "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u" },
+	mimeType: "text/plain",
+	size: 12
+};
+
 const load = async () => {
 	vi.resetModules();
 	const writes: Record<string, unknown>[] = [];
@@ -15,7 +22,10 @@ const load = async () => {
 				writes.push(options.input);
 				return {
 					ok: true,
-					data: { uri: "at://did:plc:alice/sh.tangled.string/3l7abc", cid: "bafytest" }
+					data: {
+						uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
+						cid: "bafytest"
+					}
 				};
 			}
 		})
@@ -40,17 +50,20 @@ const load = async () => {
 };
 
 describe("strings api", () => {
-	it("puts a string record into sh.tangled.string collection with optional swapRecord", async () => {
+	it("puts a string record into org.tangled.snippet.string collection with optional swapRecord", async () => {
 		const { strings, writes, waits, bobbin } = await load();
 		await strings.putString(
 			agent,
 			bobbin,
 			"3l7abc",
 			{
-				$type: "sh.tangled.string",
-				filename: "main.rs",
+				$type: "org.tangled.snippet.string",
+				snippet: {
+					$type: "org.tangled.snippet.string#textFile",
+					name: "main.rs",
+					content: BLOB
+				},
 				description: "test snippet",
-				contents: "fn main() {}",
 				createdAt: "2026-05-01T00:00:00Z"
 			},
 			"bafyswap"
@@ -59,17 +72,16 @@ describe("strings api", () => {
 		expect(writes).toHaveLength(1);
 		expect(writes[0]).toMatchObject({
 			repo: "did:plc:alice",
-			collection: "sh.tangled.string",
+			collection: "org.tangled.snippet.string",
 			rkey: "3l7abc",
 			swapRecord: "bafyswap",
 			record: {
-				$type: "sh.tangled.string",
-				filename: "main.rs",
-				contents: "fn main() {}"
+				$type: "org.tangled.snippet.string",
+				snippet: { name: "main.rs", content: BLOB }
 			}
 		});
 		expect(waits).toEqual([
-			{ uri: "at://did:plc:alice/sh.tangled.string/3l7abc", cid: "bafytest" }
+			{ uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc", cid: "bafytest" }
 		]);
 	});
 
@@ -82,32 +94,34 @@ describe("strings api", () => {
 
 		await expect(
 			strings.putString(agent, bobbin, "3l7abc", {
-				$type: "sh.tangled.string",
-				filename: "main.rs",
-				description: "",
-				contents: "fn main() {}",
+				$type: "org.tangled.snippet.string",
+				snippet: {
+					$type: "org.tangled.snippet.string#textFile",
+					name: "main.rs",
+					content: BLOB
+				},
 				createdAt: "2026-05-01T00:00:00Z"
 			})
 		).rejects.toThrow("unknown collection");
 	});
 
-	it("deletes a string record from sh.tangled.string collection with optional swapRecord", async () => {
+	it("deletes a string record from org.tangled.snippet.string collection with optional swapRecord", async () => {
 		const { strings, writes, waits, bobbin } = await load();
 		await strings.deleteString(
 			agent,
 			bobbin,
-			"at://did:plc:alice/sh.tangled.string/3l7abc",
+			"at://did:plc:alice/org.tangled.snippet.string/3l7abc",
 			"bafyswap"
 		);
 
 		expect(writes).toHaveLength(1);
 		expect(writes[0]).toMatchObject({
 			repo: "did:plc:alice",
-			collection: "sh.tangled.string",
+			collection: "org.tangled.snippet.string",
 			rkey: "3l7abc",
 			swapRecord: "bafyswap"
 		});
-		expect(waits).toEqual([{ uri: "at://did:plc:alice/sh.tangled.string/3l7abc" }]);
+		expect(waits).toEqual([{ uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc" }]);
 	});
 
 	it("reports an unconfirmed delete instead of failing the delete", async () => {
@@ -122,7 +136,7 @@ describe("strings api", () => {
 			const deleted = strings.deleteString(
 				agent,
 				bobbin,
-				"at://did:plc:alice/sh.tangled.string/3l7abc"
+				"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
 			);
 			await vi.advanceTimersByTimeAsync(6000);
 			await expect(deleted).resolves.toBe(false);
@@ -142,7 +156,11 @@ describe("strings api", () => {
 		};
 
 		await expect(
-			strings.deleteString(agent, bobbin, "at://did:plc:alice/sh.tangled.string/3l7abc")
+			strings.deleteString(
+				agent,
+				bobbin,
+				"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
+			)
 		).resolves.toBe(true);
 		expect(asks).toBe(2);
 	});
@@ -157,7 +175,7 @@ describe("strings api", () => {
 
 		const { awaitDeletedRecord } = await import("./awaitRecord");
 		await expect(
-			awaitDeletedRecord(bobbin, "at://did:plc:alice/sh.tangled.string/3l7abc", {
+			awaitDeletedRecord(bobbin, "at://did:plc:alice/org.tangled.snippet.string/3l7abc", {
 				budgetMs: 5,
 				pollMs: 1
 			})
@@ -169,7 +187,7 @@ describe("strings api", () => {
 		const { graph, writes } = await load();
 		const { rkey } = await graph.createStar(agent, {
 			kind: "string",
-			uri: "at://did:plc:bob/sh.tangled.string/3l7xyz"
+			uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz"
 		});
 
 		expect(writes).toHaveLength(1);
@@ -180,7 +198,7 @@ describe("strings api", () => {
 				$type: "sh.tangled.feed.star",
 				subject: {
 					$type: "sh.tangled.feed.star#string",
-					uri: "at://did:plc:bob/sh.tangled.string/3l7xyz"
+					uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz"
 				}
 			}
 		});
@@ -192,13 +210,16 @@ describe("strings api", () => {
 		const mockFetch = vi.fn().mockResolvedValue({
 			ok: true,
 			json: async () => ({
-				uri: "at://did:plc:alice/sh.tangled.string/3l7abc",
+				uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
 				cid: "bafytest",
 				value: {
-					$type: "sh.tangled.string",
-					filename: "main.rs",
+					$type: "org.tangled.snippet.string",
+					snippet: {
+						$type: "org.tangled.snippet.string#textFile",
+						name: "main.rs",
+						content: BLOB
+					},
 					description: "test snippet",
-					contents: "fn main() {}",
 					createdAt: "2026-05-01T00:00:00Z"
 				}
 			})
@@ -209,11 +230,16 @@ describe("strings api", () => {
 			xrpc: {} as unknown as BobbinContext["xrpc"]
 		};
 
-		const result = await records.getString(ctx, "at://did:plc:alice/sh.tangled.string/3l7abc");
+		const result = await records.getString(
+			ctx,
+			"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
+		);
 		expect(mockFetch).toHaveBeenCalledTimes(1);
 		const url = new URL(mockFetch.mock.calls[0][0]);
 		expect(url.pathname).toBe("/xrpc/sh.tangled.string.getString");
-		expect(url.searchParams.get("uri")).toBe("at://did:plc:alice/sh.tangled.string/3l7abc");
-		expect(result.value.filename).toBe("main.rs");
+		expect(url.searchParams.get("uri")).toBe(
+			"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
+		);
+		expect(result.value.snippet.name).toBe("main.rs");
 	});
 });

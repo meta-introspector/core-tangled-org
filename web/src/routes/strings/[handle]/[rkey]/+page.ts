@@ -5,7 +5,7 @@ import { count } from "$lib/api/count";
 import { getStarRkey } from "$lib/api/graph";
 import { orNull, settle, stream } from "$lib/api/load";
 import { type StringRecord } from "$lib/api/records";
-import { loadStringSubject } from "$lib/api/strings";
+import { fetchStringContents, loadStringSubject } from "$lib/api/strings";
 import { prerenderFile } from "$lib/components/repo/pierre";
 import { loadCommentThreads, type CommentThread } from "$lib/components/comment/comments";
 import type { MarkupContext } from "$lib/markup/paths";
@@ -18,6 +18,7 @@ export interface StringPage {
 	uri: ResourceUri;
 	cid?: string;
 	string: StringRecord;
+	contents: string;
 	blob: RepoBlobView;
 	comments: CommentThread[];
 	isOwner: boolean;
@@ -40,36 +41,38 @@ export const load: PageLoad = async (event) => {
 
 	const subject = loadStringSubject(ctx, handle, rkey);
 
-	const page = subject.then(
-		async ({ did, handle: ownerHandle, uri, record }): Promise<StringPage> => {
-			const [blob, comments] = await Promise.all([
-				loadStringBlob(
-					record.value,
-					{ rkey, code: event.url.searchParams.has("code") },
-					markup
-				),
-				loadCommentThreads(ctx, uri, markup)
-			]);
+	const page = subject.then(async (loaded): Promise<StringPage> => {
+		const { did, handle: ownerHandle, uri, record } = loaded;
+		const contents = await fetchStringContents(event.fetch, loaded);
+		const [blob, comments] = await Promise.all([
+			loadStringBlob(
+				record.value,
+				contents,
+				{ rkey, code: event.url.searchParams.has("code") },
+				markup
+			),
+			loadCommentThreads(ctx, uri, markup)
+		]);
 
-			return {
-				ownerHandle,
-				ownerDid: did,
-				rkey,
-				uri,
-				cid: record.cid,
-				string: record.value,
-				blob: {
-					...blob,
-					prerenderedHTML:
-						blob.defaultView === "code"
-							? await prerenderFile(blob.path, blob.contents)
-							: undefined
-				},
-				comments,
-				isOwner: Boolean(viewerDid && viewerDid === did)
-			};
-		}
-	);
+		return {
+			ownerHandle,
+			ownerDid: did,
+			rkey,
+			uri,
+			cid: record.cid,
+			string: record.value,
+			contents,
+			blob: {
+				...blob,
+				prerenderedHTML:
+					blob.defaultView === "code"
+						? await prerenderFile(blob.path, blob.contents)
+						: undefined
+			},
+			comments,
+			isOwner: Boolean(viewerDid && viewerDid === did)
+		};
+	});
 
 	const subjectUri = orNull(subject.then(({ uri }) => uri));
 

@@ -30,8 +30,10 @@
 	<div
 		class="flex flex-wrap items-center gap-2xs typography-monospace-small text-foreground-muted"
 	>
-		<span class="shrink-0">{entry.lines} line{entry.lines === 1 ? "" : "s"}</span>
-		<Separator variant="dot" />
+		{#if entry.sizeLabel}
+			<span class="shrink-0">{entry.sizeLabel}</span>
+			<Separator variant="dot" />
+		{/if}
 		<span>{compactRelativeTime(entry.createdAt)}</span>
 	</div>
 </div>

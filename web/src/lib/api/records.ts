@@ -6,12 +6,12 @@ import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed
 import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
 import type * as OrgTangledRepoManifest from "$lib/api/lexicons/types/org/tangled/repo/manifest";
 import type * as OrgTangledReviewPatch from "$lib/api/lexicons/types/org/tangled/review/patch";
+import type * as OrgTangledSnippetString from "$lib/api/lexicons/types/org/tangled/snippet/string";
 import type * as OrgTangledTrackGetTicketView from "$lib/api/lexicons/types/org/tangled/track/getTicketView";
 import type * as OrgTangledTrackTicket from "$lib/api/lexicons/types/org/tangled/track/ticket";
 import type * as ShTangledRepo from "$lib/api/lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoPull from "$lib/api/lexicons/types/sh/tangled/repo/pull";
 import type * as ShTangledRepoPullStatus from "$lib/api/lexicons/types/sh/tangled/repo/pull/status";
-import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 export interface RecordView<V> {
 	uri: string;
 	cid?: string;
@@ -30,7 +30,7 @@ export type TicketRecord = OrgTangledTrackTicket.Main;
 export type TicketState = OrgTangledTrackTicket.Main["state"];
 
 export type PullStatusRecord = ShTangledRepoPullStatus.Main;
-export type StringRecord = ShTangledString.Main;
+export type StringRecord = OrgTangledSnippetString.Main;
 export type StarRecord = ShTangledFeedStar.Main;
 export type VouchRecord = ShTangledGraphVouch.Main;
 export type ProfileActivityOutput = ShTangledActorGetProfileActivity.$output;

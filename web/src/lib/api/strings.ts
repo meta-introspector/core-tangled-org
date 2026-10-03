@@ -1,6 +1,10 @@
 import { error } from "@sveltejs/kit";
+import { ok } from "@atcute/client";
+import { isBlob } from "@atcute/lexicons/interfaces";
+import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { createClient } from "$lib/auth/agent";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import type { BobbinContext } from "$lib/api/client";
 import { resolveMiniDoc } from "$lib/api/identity";
@@ -9,11 +13,12 @@ import { getString, type RecordView, type StringRecord } from "$lib/api/records"
 import { rkeyFromUri } from "$lib/api/uri";
 import { deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 
-const STRING_COLLECTION = "sh.tangled.string" as Nsid;
+const STRING_COLLECTION = "org.tangled.snippet.string" as Nsid;
 
 export interface StringSubject {
 	did: Did;
 	handle: string;
+	pds: string;
 	uri: ResourceUri;
 	record: RecordView<StringRecord>;
 }
@@ -30,7 +35,30 @@ export const loadStringSubject = async (
 	const record = await orNull(getString(ctx, uri));
 	if (!record) error(404, "String not found");
 
-	return { did: doc.did as Did, handle: doc.handle, uri, record };
+	return { did: doc.did as Did, handle: doc.handle, pds: doc.pds, uri, record };
+};
+
+// bobbin indexes the record only; the content blob lives on the owner's pds
+export const fetchStringContents = async (
+	fetch: typeof globalThis.fetch,
+	{ did, pds, record }: StringSubject
+): Promise<string> => {
+	const url = new URL("/xrpc/com.atproto.sync.getBlob", pds);
+	url.searchParams.set("did", did);
+	const { content } = record.value.snippet;
+	url.searchParams.set("cid", isBlob(content) ? content.ref.$link : content.cid);
+	const res = await fetch(url);
+	if (!res.ok) error(502, "String contents unavailable");
+	return res.text();
+};
+
+export const uploadStringContents = async (
+	agent: OAuthUserAgent,
+	contents: string
+): Promise<StringRecord["snippet"]["content"]> => {
+	const input = new Blob([contents], { type: "text/plain" });
+	const { blob } = await ok(createClient(agent).call(uploadBlobSchema, { input }));
+	return blob;
 };
 
 export const putString = async (

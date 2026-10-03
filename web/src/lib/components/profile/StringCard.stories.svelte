@@ -9,7 +9,7 @@
 		filename: "flake.nix",
 		description: "Reproducible dev shell for the appview.",
 		createdAt: "2025-06-01T10:30:00Z",
-		lines: 84
+		sizeLabel: "2.1 KB"
 	};
 
 	const { Story } = defineMeta({

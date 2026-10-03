@@ -46,7 +46,7 @@ export const REPO_COUNT: CountDescriptor = {
 	type: TYPE_COUNT
 };
 export const STRING_COUNT: CountDescriptor = {
-	source: "sh.tangled.string:subject",
+	source: "org.tangled.snippet.string:subject",
 	type: TYPE_COUNT
 };
 export const VOUCH_COUNT: CountDescriptor = {

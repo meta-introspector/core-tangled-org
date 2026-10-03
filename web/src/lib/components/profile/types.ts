@@ -32,7 +32,7 @@ export interface StringCardData {
 	filename: string;
 	description: string;
 	createdAt: string;
-	lines: number;
+	sizeLabel: string | null;
 }
 
 export interface FollowChange {

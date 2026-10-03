@@ -15,7 +15,7 @@
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import { contentStats } from "$lib/api/blob";
 	import { createBobbinClient } from "$lib/api/client";
-	import { putString } from "$lib/api/strings";
+	import { putString, uploadStringContents } from "$lib/api/strings";
 	import type { StringRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
@@ -74,10 +74,13 @@
 		const agent = await auth.agentFor(acting.did as Did);
 		const targetRkey = lastRkey ?? tidNow();
 		const record: StringRecord = {
-			$type: "sh.tangled.string",
-			filename: filename.trim(),
+			$type: "org.tangled.snippet.string",
+			snippet: {
+				$type: "org.tangled.snippet.string#textFile",
+				name: filename.trim(),
+				content: await uploadStringContents(agent, content)
+			},
 			description: description.trim(),
-			contents: content,
 			createdAt: createdAt ?? new Date().toISOString()
 		};
 		const written = await putString(
@@ -113,7 +116,7 @@
 						id="description"
 						name="description"
 						placeholder="What this string is for"
-						maxlength={280}
+						maxlength={256}
 						bind:value={description}
 						disabled={publish.loading}
 					/>

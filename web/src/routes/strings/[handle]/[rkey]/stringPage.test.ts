@@ -1,24 +1,49 @@
 import { describe, expect, it, vi } from "vitest";
 
+const BLOB_CID = "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u";
+
+let blobText = "";
+const pdsFetch = vi.fn(async (url: URL) => {
+	expect(url.href).toBe(
+		`https://pds.tangled.local/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aalice&cid=${BLOB_CID}`
+	);
+	return new Response(blobText);
+});
+
 const eventFor = (rkey: string, extra: Record<string, unknown> = {}) => ({
 	params: { handle: "alice.tangled.org", rkey },
-	fetch: vi.fn(),
+	fetch: pdsFetch,
 	request: new Request(`https://tangled.org/strings/alice.tangled.org/${rkey}/raw`),
 	...extra
 });
 
-const mockRecord = (cid: string, filename: string, contents: string) => {
+const mockRecord = (cid: string, name: string, contents: string) => {
+	blobText = contents;
 	vi.doMock("$lib/server/config", () => ({
 		getPublicConfig: () => ({ bobbinUrl: "https://bobbin.tangled.local" })
 	}));
 	vi.doMock("$lib/api/identity", () => ({
-		resolveMiniDoc: async () => ({ did: "did:plc:alice", handle: "alice.tangled.org" })
+		resolveMiniDoc: async () => ({
+			did: "did:plc:alice",
+			handle: "alice.tangled.org",
+			pds: "https://pds.tangled.local"
+		})
 	}));
 	vi.doMock("$lib/api/records", () => ({
 		getString: async () => ({
-			uri: "at://did:plc:alice/sh.tangled.string/3l7abc",
+			uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
 			cid,
-			value: { contents, filename }
+			value: {
+				snippet: {
+					name,
+					content: {
+						$type: "blob",
+						ref: { $link: BLOB_CID },
+						mimeType: "text/plain",
+						size: 1
+					}
+				}
+			}
 		})
 	}));
 };

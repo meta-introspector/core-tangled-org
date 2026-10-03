@@ -2,6 +2,7 @@ const scopes = [
 	"atproto",
 	"blob:*/*",
 	"repo:org.tangled.feed.subscription",
+	"repo:org.tangled.snippet.string",
 	"repo:sh.tangled.actor.profile",
 	"repo:sh.tangled.feed.comment",
 	"repo:sh.tangled.feed.reaction",

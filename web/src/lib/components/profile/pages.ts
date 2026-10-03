@@ -36,10 +36,12 @@ import {
 } from "$lib/api/records";
 import { repoOwnerOf } from "$lib/api/repo";
 import type { SearchPage } from "$lib/api/search";
+import { isBlob } from "@atcute/lexicons/interfaces";
+import { formatBytes } from "$lib/api/blob";
+import type { StringRecord } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { VouchRecord } from "$lib/api/graph";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
-import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
 import type {
 	RepoCardData,
@@ -104,14 +106,15 @@ const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): Re
 };
 
 const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
-	const value = item.value as ShTangledString.Main;
+	const value = item.value as StringRecord;
+	const { content } = value.snippet;
 	return {
 		rkey: rkeyFromUri(item.uri),
 		ownerHandle,
-		filename: value.filename,
-		description: value.description,
+		filename: value.snippet.name,
+		description: value.description ?? "",
 		createdAt: value.createdAt,
-		lines: value.contents?.split("\n").length ?? 1
+		sizeLabel: isBlob(content) ? formatBytes(content.size) : null
 	};
 };
 
@@ -189,9 +192,7 @@ const resolveStars = async (
 					viewer: viewerDid
 				})
 			: emptyItems<ListItem>();
-	const reposByDid = new Map(
-		enriched.output.items.map((item) => [didFromUri(item.uri), item])
-	);
+	const reposByDid = new Map(enriched.output.items.map((item) => [didFromUri(item.uri), item]));
 	const resolved = items.map((item): StarData | null => {
 		const value = item.value as ShTangledFeedStar.Main;
 		const subject = value.subject;

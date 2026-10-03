@@ -35,7 +35,7 @@
 	let threads = $state<CommentThread[]>(loaded.comments);
 
 	const removeAction = createAction(async () => {
-		if (!confirm(`Are you sure you want to delete the string '${loaded.string.filename}'?`))
+		if (!confirm(`Are you sure you want to delete the string '${loaded.string.snippet.name}'?`))
 			return;
 		const agent = auth.agent;
 		if (!agent) return;
@@ -68,7 +68,7 @@
 </script>
 
 <Meta
-	title="{loaded.string.filename} by {loaded.ownerHandle}"
+	title="{loaded.string.snippet.name} by {loaded.ownerHandle}"
 	description={loaded.string.description || undefined}
 />
 
@@ -81,16 +81,16 @@
 				<LineSquiggle />
 				Edit string
 			</h1>
-			<p class="text-foreground-muted">Editing {loaded.string.filename}</p>
+			<p class="text-foreground-muted">Editing {loaded.string.snippet.name}</p>
 		</div>
 		<StringForm
 			mode="edit"
 			rkey={loaded.rkey}
 			swapRecord={loaded.cid}
 			createdAt={loaded.string.createdAt}
-			filename={loaded.string.filename}
+			filename={loaded.string.snippet.name}
 			description={loaded.string.description}
-			content={loaded.string.contents}
+			content={loaded.contents}
 			{bobbinUrl}
 			onsaved={handleSaved}
 			oncancel={handleCancelled}
