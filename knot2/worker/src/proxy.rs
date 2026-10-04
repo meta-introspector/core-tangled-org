@@ -4,7 +4,11 @@
 // their ref commands and report-status read on the way through so the knot
 // can announce what moved.
 
-use worker::{Fetch, Headers, Method, Request, RequestInit, Response};
+use js_sys::Reflect;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use worker::web_sys::{ReadableStream, ReadableStreamDefaultReader};
+use worker::{Fetch, Headers, Method, Request, RequestInit, Response, ResponseBody};
 
 use crate::error::KnotError;
 use crate::events::RefChange;
@@ -190,6 +194,37 @@ fn accepted_refs(body: &[u8]) -> Option<Vec<String>> {
     )
 }
 
+// a push's pkt-lines are in once a flush ends the commands; past a few MB they
+// aren't commands
+fn commands_read(buf: &[u8]) -> bool {
+    let mut at = 0;
+    while at + 4 <= buf.len() {
+        match std::str::from_utf8(&buf[at..at + 4])
+            .ok()
+            .and_then(|hex| usize::from_str_radix(hex, 16).ok())
+        {
+            Some(len) if len >= 4 => at += len,
+            _ => return true,
+        }
+    }
+    buf.len() > 4 << 20
+}
+
+// a stream's chunks until enough says so or it ends; the rest is cancelled
+async fn read_until(stream: &ReadableStream, enough: impl Fn(&[u8]) -> bool) -> worker::Result<Vec<u8>> {
+    let reader: ReadableStreamDefaultReader = stream.get_reader().unchecked_into();
+    let mut buf = Vec::new();
+    while !enough(&buf) {
+        let chunk = JsFuture::from(reader.read()).await?;
+        if Reflect::get(&chunk, &"done".into())?.is_truthy() {
+            break;
+        }
+        buf.extend(js_sys::Uint8Array::new(&Reflect::get(&chunk, &"value".into())?).to_vec());
+    }
+    let _ = reader.cancel();
+    Ok(buf)
+}
+
 fn gunzip(body: &[u8]) -> Vec<u8> {
     use std::io::Read;
     let mut out = Vec::new();
@@ -247,32 +282,37 @@ pub async fn serve(
     }
 
     let base = hosted.remote.trim_end_matches('/');
-    let (target, method, body) = match path.route {
-        GitRoute::InfoRefs => (
-            format!("{base}/info/refs?service={}", service.unwrap_or_default()),
-            Method::Get,
-            None,
-        ),
-        GitRoute::UploadPack => return plain(400, "unsupported service"),
-        GitRoute::ReceivePack => (format!("{base}/git-receive-pack"), Method::Post, Some(req.bytes().await?)),
-    };
-    let commands = match (&path.route, &body) {
-        (GitRoute::ReceivePack, Some(body)) => {
-            let plain_body = match incoming.get("Content-Encoding")?.as_deref() {
-                Some("gzip") => gunzip(body),
-                _ => body.clone(),
-            };
-            Some(push_commands(&plain_body))
+    let mut init = RequestInit::new();
+    init.with_headers(outgoing);
+    let (target, commands) = match path.route {
+        GitRoute::InfoRefs => {
+            init.with_method(Method::Get);
+            (format!("{base}/info/refs?service={}", service.unwrap_or_default()), None)
         }
-        _ => None,
+        GitRoute::UploadPack => return plain(400, "unsupported service"),
+        GitRoute::ReceivePack => {
+            let gzip = incoming.get("Content-Encoding")?.as_deref() == Some("gzip");
+            let (body, head): (JsValue, Vec<u8>) = match (gzip, req.inner().body()) {
+                // a pack can be far bigger than a worker's memory: one branch goes
+                // to artifacts as it arrives, the other is read up to the commands
+                (false, Some(stream)) => {
+                    let branches = stream.tee();
+                    let peek: ReadableStream = branches.get(1).unchecked_into();
+                    let head = read_until(&peek, commands_read).await?;
+                    (branches.get(0), head)
+                }
+                _ => {
+                    let bytes = req.bytes().await?;
+                    let head = if gzip { gunzip(&bytes) } else { bytes.clone() };
+                    (js_sys::Uint8Array::from(bytes.as_slice()).into(), head)
+                }
+            };
+            init.with_method(Method::Post).with_body(Some(body));
+            (format!("{base}/git-receive-pack"), Some(push_commands(&head)))
+        }
     };
 
-    let mut init = RequestInit::new();
-    init.with_method(method).with_headers(outgoing);
-    if let Some(body) = body {
-        init.with_body(Some(js_sys::Uint8Array::from(body.as_slice()).into()));
-    }
-    let mut upstream = Fetch::Request(Request::new_with_init(&target, &init)?)
+    let upstream = Fetch::Request(Request::new_with_init(&target, &init)?)
         .send()
         .await?;
     let status = upstream.status_code();
@@ -282,28 +322,50 @@ pub async fn serve(
     for (name, value) in NO_CACHE {
         headers.set(name, value)?;
     }
-    let response_body = upstream.bytes().await?;
+    let mut stream = match upstream.body() {
+        ResponseBody::Stream(stream) => Some(stream.clone()),
+        _ => None,
+    };
 
     if let Some((changes, report)) = commands
         && (200..300).contains(&status)
         && !changes.is_empty()
     {
-        let landed: Vec<RefChange> = match (report, accepted_refs(&response_body)) {
-            (true, Some(accepted)) => changes
-                .into_iter()
-                .filter(|change| accepted.contains(&change.name))
-                .collect(),
-            _ => changes,
+        // git sees the response, progress included, as it comes; the knot reads
+        // its own copy for report-status
+        let copy = match stream.take() {
+            Some(body) => {
+                let branches = body.tee();
+                stream = Some(branches.get(0).unchecked_into());
+                Some(branches.get(1).unchecked_into::<ReadableStream>())
+            }
+            None => None,
         };
         let knot_env = knot.env.clone();
         ctx.wait_until(async move {
+            let response_body = match copy {
+                Some(copy) => match read_until(&copy, |_| false).await {
+                    Ok(body) => body,
+                    Err(_) => return,
+                },
+                None => Vec::new(),
+            };
+            let landed: Vec<RefChange> = match (report, accepted_refs(&response_body)) {
+                (true, Some(accepted)) => changes
+                    .into_iter()
+                    .filter(|change| accepted.contains(&change.name))
+                    .collect(),
+                _ => changes,
+            };
             crate::source::forget(&hosted.did);
             let knot = Knot::new(knot_env);
             let _ = crate::events::emit_ref_updates(&knot, &hosted, None, &landed).await;
         });
     }
 
-    Ok(Response::from_bytes(response_body)?
-        .with_status(status)
-        .with_headers(headers))
+    let response = Response::builder().with_status(status).with_headers(headers);
+    Ok(match stream {
+        Some(stream) => response.stream(stream),
+        None => response.empty(),
+    })
 }
