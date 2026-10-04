@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	const composeTab = tv({
-		base: "group flex flex-1 flex-col gap-1 rounded-md p-3 text-left transition-colors disabled:cursor-not-allowed",
+		base: "group flex flex-1 flex-col gap-1 rounded-md p-3 text-left disabled:cursor-not-allowed",
 		variants: {
 			active: {
 				true: "cursor-default border border-border-default bg-background-default shadow-xs",

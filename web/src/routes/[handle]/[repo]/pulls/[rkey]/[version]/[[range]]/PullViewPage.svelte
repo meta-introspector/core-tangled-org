@@ -839,7 +839,7 @@
 						style:--rail-easing={CROSSFADE_EASING}
 					>
 						<summary
-							class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning transition-colors duration-150 select-none hover:bg-background-warning-subtle-hover"
+							class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
 						>
 							<span class="flex flex-row items-center gap-xs px-3xs">
 								<ChevronUp

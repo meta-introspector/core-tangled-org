@@ -3,9 +3,9 @@
 
 	export const fileRow = tv({
 		slots: {
-			root: "group my-3xs grid items-center gap-md rounded-md px-1.5 py-0.75 transition-colors hover:bg-background-subtle",
-			link: "flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline hit-area-y-1",
-			icon: "text-foreground-placeholder transition-colors group-hover:text-foreground-default",
+			root: "group my-3xs grid items-center gap-md rounded-md px-1.5 py-0.75 hover:bg-background-subtle",
+			link: "hit-area-y-1 flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline",
+			icon: "text-foreground-placeholder group-hover:text-foreground-default",
 			message: "hidden min-w-0 md:col-span-6 md:block",
 			time: "text-right text-foreground-subtle"
 		},
@@ -101,7 +101,7 @@
 					{#if entry.lastCommitHash && entry.lastCommitMessage}
 						<a
 							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-							class="block truncate text-foreground-muted no-underline transition-colors hover:text-foreground-default"
+							class="block truncate text-foreground-muted no-underline hover:text-foreground-default"
 						>
 							{splitMessage(entry.lastCommitMessage)[0]}
 						</a>
@@ -113,7 +113,7 @@
 				{#if entry.lastCommitHash && entry.lastCommitWhen}
 					<a
 						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-						class="text-foreground-muted no-underline transition-colors hover:text-foreground-default"
+						class="text-foreground-muted no-underline hover:text-foreground-default"
 						title={entry.lastCommitMessage}
 					>
 						<TimeAgo value={entry.lastCommitWhen} />

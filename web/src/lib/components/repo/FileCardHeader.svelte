@@ -30,7 +30,7 @@
 
 <div
 	class={[
-		"flex justify-between rounded-t-md border border-border-default bg-background-default transition-colors duration-150",
+		"flex justify-between rounded-t-md border border-border-default bg-background-default",
 		isInteractive && "hover:bg-background-subtle",
 		(!open || !collapsible) && "rounded-b-md",
 		className

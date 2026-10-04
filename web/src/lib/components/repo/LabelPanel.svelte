@@ -142,7 +142,7 @@
 	>
 		{#snippet trigger({ props })}
 			<div
-				class="opacity-0 transition group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100"
+				class="opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100"
 			>
 				<Button
 					{...props}

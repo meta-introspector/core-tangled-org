@@ -34,7 +34,7 @@
 	onOpen={() => (opened = true)}
 >
 	<UserRoundCheck
-		class="{sizeClass} shrink-0 cursor-pointer text-foreground-muted transition-colors duration-150 hover:text-foreground-default"
+		class="{sizeClass} shrink-0 cursor-pointer text-foreground-muted hover:text-foreground-default"
 		role="img"
 		aria-label={signOffs.length > 1 ? "Signed off by several people" : "Signed off"}
 	/>

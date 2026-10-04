@@ -16,10 +16,10 @@
 </script>
 
 <details
-	class="group -mx-md -mt-md before:pointer-events-none before:absolute before:z-10 before:ml-2xs before:h-24 before:w-full before:translate-y-md before:bg-ease-in-out-to-b before:from-transparent before:to-transparent before:transition-colors before:duration-150 before:delay-50 before:ease-out before:select-none not-open:has-[summary:hover]:before:from-background-default mb-2xs"
+	class="group -mx-md -mt-md mb-2xs before:pointer-events-none before:absolute before:z-10 before:ml-2xs before:h-24 before:w-full before:translate-y-md before:bg-ease-in-out-to-b before:from-transparent before:to-transparent before:select-none not-open:has-[summary:hover]:before:from-background-default"
 >
 	<summary
-		class="flex h-4 origin-top scale-y-50 cursor-pointer gap-px rounded-t transition-transform delay-100 group-open:scale-y-100 hover:scale-y-100"
+		class="flex h-4 origin-top scale-y-50 cursor-pointer gap-px rounded-t group-open:scale-y-100 hover:scale-y-100"
 	>
 		{#each languages as language (language.name)}
 			{#if language.share > 0.5}

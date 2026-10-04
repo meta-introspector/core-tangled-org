@@ -4,8 +4,8 @@
 	const treeRow = tv({
 		slots: {
 			root: "pt-2xs pr-md pb-2xl pl-1.5",
-			row: "group my-3xs inline-flex w-full items-center gap-xs rounded-md px-1.5 py-0.75 text-foreground-default transition-colors hover:bg-background-subtle",
-			icon: "size-3.5 shrink-0 text-foreground-placeholder transition-colors group-hover:text-foreground-default",
+			row: "group my-3xs inline-flex w-full items-center gap-xs rounded-md px-1.5 py-0.75 text-foreground-default hover:bg-background-subtle",
+			icon: "size-3.5 shrink-0 text-foreground-placeholder group-hover:text-foreground-default",
 			name: "truncate select-none",
 			children: "ml-[12.5px] border-l border-border-subtle pl-3xs"
 		},
