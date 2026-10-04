@@ -426,7 +426,7 @@ async function lifecycle() {
     try {
       body = JSON.parse(body);
       // each knot signs with its own key
-      if (typeof body.key === "string") body.key = body.key.startsWith("did:key:z") ? "<did:key>" : body.key;
+      if (typeof body.key === "string" && /^z[1-9A-HJ-NP-Za-km-z]+$/.test(body.key)) body.key = "<multibase key>";
     } catch {}
     (steps[label] ??= {})[side] = { status: reply.status, body };
   };
