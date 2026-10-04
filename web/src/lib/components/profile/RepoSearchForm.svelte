@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import Input from "$lib/components/ui/Input.svelte";
-	import { buttonIcon } from "$lib/components/ui/Button.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 
@@ -10,29 +10,26 @@
 	const hasQuery = $derived(queryValue.length > 0);
 </script>
 
-<form class="relative mb-sm flex" method="GET">
+<form class="mb-sm flex w-full" method="GET">
 	<input type="hidden" name="tab" value="repos" />
-	<div class="relative flex flex-1">
+	<div class="relative flex w-full items-center">
 		<Input
 			name="q"
+			type="text"
 			bind:value={queryValue}
 			placeholder="Search repositories..."
-			class="flex-1 rounded-l rounded-r-none pr-3xl pl-sm"
+			aria-label="Search repositories"
+			iconLeft={Search}
+			class={hasQuery ? "h-full w-full pr-9" : "h-full w-full"}
 		/>
-		<a
-			href={resolve(`${page.url.pathname}?tab=repos` as "/")}
-			class={[
-				"absolute top-1/2 right-3 -translate-y-1/2 text-foreground-subtle hover:text-foreground-default",
-				hasQuery ? "block" : "hidden"
-			]}
-		>
-			<X class={buttonIcon({ size: "regular" })} />
-		</a>
+		{#if hasQuery}
+			<Button
+				variant="ghost"
+				icon={X}
+				href={resolve(`${page.url.pathname}?tab=repos` as "/")}
+				aria-label="Clear search"
+				class="absolute right-1"
+			/>
+		{/if}
 	</div>
-	<button
-		type="submit"
-		class="flex size-8 items-center justify-center rounded-r-md border border-l-0 border-border-default bg-background-default text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
-	>
-		<Search class={buttonIcon({ size: "regular" })} />
-	</button>
 </form>
