@@ -350,12 +350,14 @@ pub async fn serve(
                 },
                 None => Vec::new(),
             };
+            // a push that asked for report-status and got none didn't land
             let landed: Vec<RefChange> = match (report, accepted_refs(&response_body)) {
                 (true, Some(accepted)) => changes
                     .into_iter()
                     .filter(|change| accepted.contains(&change.name))
                     .collect(),
-                _ => changes,
+                (true, None) => return,
+                (false, _) => changes,
             };
             crate::source::forget(&hosted.did);
             let knot = Knot::new(knot_env);
