@@ -21,8 +21,8 @@ export const load: PageLoad = async (event) => {
 		if (isRedirect(route)) {
 			// the layout already vetted the version against the same parser, so the range is
 			// the only thing left that can be bad -- drop it and keep the version
-			const { handle, repo, aturi, version } = event.params;
-			const redirectTo = `/${handle}/${repo}/pulls/${aturi}/${version}`;
+			const { handle, repo, rkey, version } = event.params;
+			const redirectTo = `/${handle}/${repo}/pulls/${rkey}/${version}`;
 			if (!browser) redirect(307, redirectTo);
 			return { redirectTo };
 		}
@@ -68,7 +68,7 @@ export const load: PageLoad = async (event) => {
 		return {
 			...versionPage,
 			view: route,
-			uri: event.params.aturi
+			uri: pull.uri
 		};
 	});
 

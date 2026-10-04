@@ -48,7 +48,6 @@
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { TicketState } from "$lib/api/records";
 	import { commitEmbedRecord, type CommentView } from "$lib/components/comment/comments";
@@ -208,11 +207,11 @@
 
 	const short = (hash: string) => hash.slice(0, 8);
 
-	// the at-uri sits outside `resolve`, which would drop the empty segment in `at://`
 	let pullsBase = $derived(resolve(`/${data.repo.ownerHandle}/${data.repo.name}/pulls` as "/"));
-	let href = $derived(
-		(version: number | string, change?: string) =>
-			`${pullsBase}/${data.uri}/${version}${change ? `/${change}` : ""}` as ResolvedPathname
+	let href = $derived((version: number | string, change?: string) =>
+		resolve(
+			`/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}/${version}${change ? `/${change}` : ""}` as "/"
+		)
 	);
 	const versionRange = $derived<Range>({
 		start: view.mode === "diff" ? view.version : view.oldVersion,

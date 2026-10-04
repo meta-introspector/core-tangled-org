@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import { isResourceUri } from "@atcute/lexicons/syntax";
+import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -148,9 +148,9 @@ const loadThread = async (
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const uri = event.params.aturi;
+	const rkey = event.params.rkey;
 
-	if (!isResourceUri(uri)) error(404, "Issue not found");
+	if (!isRecordKey(rkey)) error(404, "Issue not found");
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
@@ -158,15 +158,20 @@ export const load: PageLoad = async (event) => {
 	});
 	const viewerDid = parent.auth?.did;
 
-	const ticket = getTicketView(ctx, uri).catch((cause: unknown) => {
-		if (
-			cause instanceof ClientResponseError &&
-			(cause.status === 404 || httpStatusFor(cause) === 404)
-		) {
-			return null;
-		}
-		throw cause;
-	});
+	const ticket = Promise.resolve(parent.repo)
+		.then((repo) => {
+			if (!repo.repoDid) error(500, "Repository has no DID");
+			return getTicketView(ctx, `at://${repo.repoDid}/org.tangled.track.ticket/${rkey}`);
+		})
+		.catch((cause: unknown) => {
+			if (
+				cause instanceof ClientResponseError &&
+				(cause.status === 404 || httpStatusFor(cause) === 404)
+			) {
+				return null;
+			}
+			throw cause;
+		});
 
 	const page = loadThread(
 		ctx,

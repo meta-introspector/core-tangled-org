@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import type { ResolvedPathname } from "$app/types";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
@@ -17,8 +16,8 @@
 
 	const href = $derived(
 		isPull
-			? (`${resolve(`/${ownerHandle}/${repoName}/pulls` as "/")}/${ticket.uri}/latest` as ResolvedPathname)
-			: (`${resolve(`/${ownerHandle}/${repoName}/issues` as "/")}/${ticket.uri}` as ResolvedPathname)
+			? resolve(`/${ownerHandle}/${repoName}/pulls/${ticket.rkey}/latest` as "/")
+			: resolve(`/${ownerHandle}/${repoName}/issues/${ticket.rkey}` as "/")
 	);
 </script>
 

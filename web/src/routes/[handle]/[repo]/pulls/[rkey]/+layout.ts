@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import { isResourceUri } from "@atcute/lexicons/syntax";
+import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -15,14 +15,15 @@ import type { LayoutLoad } from "./$types";
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
-	const uri = event.params.aturi;
-	if (!isResourceUri(uri)) error(404, "Pull request not found");
+	const rkey = event.params.rkey;
+	if (!isRecordKey(rkey)) error(404, "Pull request not found");
 
 	const pullPage = (async () => {
 		const repo = await parent.repo;
 		const defaultBranch = await repo.defaultBranch;
 		const repoDid = repo.repoDid;
 		if (!repoDid) error(404, "Pull request not found");
+		const uri = `at://${repoDid}/org.tangled.track.ticket/${rkey}`;
 
 		const ctx = createBobbinClient({
 			serviceUrl: parent.publicConfig.bobbinUrl,

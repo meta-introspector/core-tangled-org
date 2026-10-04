@@ -18,8 +18,8 @@ export const load: LayoutLoad = async (event) => {
 			? parseInterdiffRoute(pull.versions, event.params.version)
 			: parseDiffRoute(pull.versions, event.params.version);
 		if (isRedirect(route)) {
-			const { handle, repo, aturi } = event.params;
-			const redirectTo = `/${handle}/${repo}/pulls/${aturi}/latest`;
+			const { handle, repo, rkey } = event.params;
+			const redirectTo = `/${handle}/${repo}/pulls/${rkey}/latest`;
 			if (!browser) redirect(307, redirectTo);
 			return { redirectTo };
 		}

@@ -108,8 +108,8 @@
 	});
 
 	const isCustomOgChildRoute = $derived(
-		(page.route.id ?? "").includes("/issues/[aturi]") ||
-			(page.route.id ?? "").includes("/pulls/[aturi]")
+		(page.route.id ?? "").includes("/issues/[rkey]") ||
+			(page.route.id ?? "").includes("/pulls/[rkey]")
 	);
 
 	const activeTab = $derived.by(() => {
@@ -120,7 +120,7 @@
 	});
 
 	// the pull page is full screen view
-	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[aturi]"));
+	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[rkey]"));
 	const standalone = $derived((page.route.id ?? "").endsWith("/fork"));
 
 	// commit and pull pages break out of the reading column, everything else

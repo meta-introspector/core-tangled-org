@@ -1,11 +1,10 @@
-// the pull page's url grammar, where <aturi> goes in raw and `reroute` in
-// src/hooks.ts folds its segments back together before routing:
+// the pull page's url grammar:
 //
-//   /pulls/<aturi>/latest              diff of the newest version
-//   /pulls/<aturi>/1                   diff of version 1
-//   /pulls/<aturi>/1/c1..c2            that diff narrowed to a commit range
-//   /pulls/<aturi>/0..1                interdiff between two versions
-//   /pulls/<aturi>/0..1/<change-id>    that interdiff narrowed to one change
+//   /pulls/<rkey>/latest              diff of the newest version
+//   /pulls/<rkey>/1                   diff of version 1
+//   /pulls/<rkey>/1/c1..c2            that diff narrowed to a commit range
+//   /pulls/<rkey>/0..1                interdiff between two versions
+//   /pulls/<rkey>/0..1/<change-id>    that interdiff narrowed to one change
 
 export interface Revspec {
 	base: string;
