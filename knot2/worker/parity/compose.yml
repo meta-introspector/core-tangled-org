@@ -9,8 +9,11 @@ services:
     dns: [11.0.0.254]
     build:
       context: ../../..
-      dockerfile: knot2/Containerfile
+      dockerfile: knot2/worker/parity/knot2.Containerfile
     restart: unless-stopped
+    # knot2 sizes its ingest budget off the cgroup limit; without one it takes
+    # the whole vm and refuses pushes while the rest of localinfra is running
+    mem_limit: 2g
     environment:
       KNOT_HOSTNAME: knot2-parity.tngl.boltless.dev
       KNOT_ADMINS: ${PARITY_ADMIN_DID:?the did allowed to create repos}
@@ -24,6 +27,11 @@ services:
       KNOT_GIT_OBJECT_FORMAT: sha1
       KNOT_TLS_HTTP3: "false"
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
+      # the harness fires its whole request matrix back to back
+      KNOT_LISTEN_RATE_LIMIT_PER_SECOND: "100000"
+      KNOT_LISTEN_RATE_LIMIT_BURST: "100000"
+      KNOT_XRPC_PREAUTH_BURST: "100000"
+      KNOT_XRPC_PREAUTH_REFILL_MS: "1"
       RUST_LOG: info
     ports:
       - "127.0.0.1:5556:5555"

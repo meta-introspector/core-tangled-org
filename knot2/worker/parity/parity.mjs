@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // compares the worker knot against a native knot2, request by request.
 //
-//   node parity.mjs setup-native      create the fixture repo on the native knot and push it
+//   node parity.mjs setup-native [did]  create the fixture repo on the native knot (or reuse did) and push it
 //   node parity.mjs register-worker   point the local worker at the native repo over git
 //   node parity.mjs create-worker     create the repo on the worker (artifacts) and push it
 //   node parity.mjs compare           run the request matrix against both and diff
 //   node parity.mjs set-worker <did>  record a worker repo created and pushed elsewhere
 //   node parity.mjs events            diff the ref updates each knot announced on /events
+//   node parity.mjs lifecycle         create, push, set default branch and delete on both, diffing
+//                                     each response and the events; mints the worker push token
+//                                     with CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN
 //
 // NODE_EXTRA_CA_CERTS must name localinfra's root.crt so the pds is trusted.
 
@@ -63,11 +66,17 @@ function git(...args) {
   return execFileSync(env.git, args, { cwd: fixture, encoding: "utf8" }).trim();
 }
 
-function pushTo(url) {
-  execFileSync(env.git, ["push", "--quiet", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"], {
-    cwd: fixture,
-    stdio: "inherit",
-  });
+function pushTo(url, bearer) {
+  try {
+    execFileSync(
+      env.git,
+      ["-c", `http.extraHeader=Authorization: Bearer ${bearer}`, "push", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"],
+      { cwd: fixture, stdio: ["ignore", "inherit", "inherit"] },
+    );
+  } catch (error) {
+    // the command line carries the token; say where the push failed and nothing more
+    throw new Error(`git push to ${url} exited ${error.status}`);
+  }
 }
 
 async function createRepo(base, aud, access) {
@@ -79,16 +88,17 @@ async function createRepo(base, aud, access) {
   });
 }
 
+async function pushNative(repoDid, accessJwt) {
+  const push = await serviceAuth(accessJwt, env.nativeDid, "sh.tangled.repo.push", 300);
+  pushTo(`${env.native}/${repoDid}`, push);
+}
+
 async function setupNative() {
   const { accessJwt, did } = await session();
-  const created = await createRepo(env.native, env.nativeDid, accessJwt);
-  const push = await serviceAuth(accessJwt, env.nativeDid, "sh.tangled.repo.push", 300);
-  const remote = new URL(`${env.native}/${created.repoDid}`);
-  remote.username = "x";
-  remote.password = push;
-  pushTo(remote.toString());
-  save({ ...load(), owner: did, native: created.repoDid });
-  console.log(`native repo ${created.repoDid}`);
+  const repoDid = process.argv[3] ?? (await createRepo(env.native, env.nativeDid, accessJwt)).repoDid;
+  save({ ...load(), owner: did, native: repoDid });
+  await pushNative(repoDid, accessJwt);
+  console.log(`native repo ${repoDid}`);
 }
 
 async function registerWorker() {
@@ -133,20 +143,21 @@ function replay(base, wait = 5000) {
   });
 }
 
-async function events() {
-  const state = load();
-  // each knot's stream also carries other repos; keep the parity repo's own updates
-  const mine = (frames, did) => frames.filter((frame) => frame.event?.repo === did);
-  const shape = (frame, did) => {
-    const event = structuredClone(frame.event);
-    event.repo = event.repo === did ? "<repo>" : event.repo;
-    const inputs = event.meta?.langBreakdown?.inputs;
-    if (inputs) inputs.sort((a, b) => a.lang.localeCompare(b.lang));
-    return { nsid: frame.nsid, event, rkeyIsTid: /^[2-7a-z]{13}$/.test(frame.rkey), createdIsNanos: Number.isInteger(frame.created) && frame.created > 1e18 };
+function shapeEvent(frame, did) {
+  const event = structuredClone(frame.event);
+  event.repo = event.repo === did ? "<repo>" : event.repo;
+  const inputs = event.meta?.langBreakdown?.inputs;
+  if (inputs) inputs.sort((a, b) => a.lang.localeCompare(b.lang));
+  return {
+    nsid: frame.nsid,
+    event,
+    rkeyIsTid: /^[2-7a-z]{13}$/.test(frame.rkey),
+    createdIsNanos: Number.isInteger(frame.created) && frame.created > 1e18,
   };
-  const native = mine(await replay(env.native), state.native).map((frame) => shape(frame, state.native));
-  const worker = mine(await replay(env.worker), state.worker).map((frame) => shape(frame, state.worker));
-  console.log(`native ${native.length} updates, worker ${worker.length} updates`);
+}
+
+function diffEvents(native, worker) {
+  console.log(`native ${native.length} events, worker ${worker.length} events`);
   let same = 0;
   const count = Math.max(native.length, worker.length);
   for (let i = 0; i < count; i++) {
@@ -154,9 +165,19 @@ async function events() {
     if (found) console.log(`✗ ${found}`);
     else same++;
   }
-  console.log(`${same}/${count} identical`);
+  console.log(`${same}/${count} events identical`);
+  return same === count;
+}
+
+async function events() {
+  const state = load();
+  // each knot's stream also carries other repos; keep the parity repo's own updates
+  const mine = (frames, did) => frames.filter((frame) => frame.event?.repo === did);
+  const native = mine(await replay(env.native), state.native).map((frame) => shapeEvent(frame, state.native));
+  const worker = mine(await replay(env.worker), state.worker).map((frame) => shapeEvent(frame, state.worker));
+  const same = diffEvents(native, worker);
   writeFileSync(join(out, "events.json"), JSON.stringify({ native, worker }, null, 2));
-  process.exitCode = same === count ? 0 : 1;
+  process.exitCode = same ? 0 : 1;
 }
 
 async function createWorker() {
@@ -164,10 +185,7 @@ async function createWorker() {
   const created = await createRepo(env.worker, env.workerDid, accessJwt);
   const token = process.env.PARITY_ARTIFACTS_TOKEN;
   if (!token) throw new Error("set PARITY_ARTIFACTS_TOKEN to a write token for the new artifacts repo");
-  const remote = new URL(`${env.worker}/${created.repoDid}`);
-  remote.username = "x";
-  remote.password = token.split("?expires=")[0];
-  pushTo(remote.toString());
+  pushTo(`${env.worker}/${created.repoDid}`, token);
   save({ ...load(), owner: did, worker: created.repoDid });
   console.log(`worker repo ${created.repoDid}`);
 }
@@ -365,8 +383,98 @@ async function compare() {
   process.exitCode = differing.length ? 1 : 0;
 }
 
+// a write token for the worker repo's artifacts remote, minted the way an
+// operator would hand one out: through the cloudflare api, not the knot
+async function artifactsWriteToken(repoDid) {
+  const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: api } = process.env;
+  if (!account || !api) throw new Error("set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN to mint a push token");
+  const namespace = process.env.PARITY_ARTIFACTS_NAMESPACE ?? "knot-parity";
+  const repo = repoDid.replace(/^did:/, "").replace(/[^A-Za-z0-9._-]/g, "-");
+  const { result } = await json(
+    `https://api.cloudflare.com/client/v4/accounts/${account}/artifacts/namespaces/${namespace}/tokens`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${api}`, "content-type": "application/json" },
+      body: JSON.stringify({ repo, scope: "write", ttl: 900 }),
+    },
+  );
+  return result.plaintext;
+}
+
+async function call(base, aud, accessJwt, nsid, body) {
+  const token = await serviceAuth(accessJwt, aud, nsid);
+  const response = await fetch(`${base}/xrpc/${nsid}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.text() };
+}
+
+// create, push, move the default branch, delete: the same steps on both knots,
+// each response compared with the repo did masked, then the events each emitted
+async function lifecycle() {
+  const { accessJwt } = await session();
+  const rkey = process.env.PARITY_RKEY ?? `life-${Date.now().toString(36)}`;
+  const knots = {
+    native: { base: env.native, aud: env.nativeDid, push: async (did) => pushNative(did, accessJwt) },
+    worker: { base: env.worker, aud: env.workerDid, push: async (did) => pushTo(`${env.worker}/${did}`, await artifactsWriteToken(did)) },
+  };
+  const steps = {};
+  const step = (side, label, did, reply) => {
+    let body = reply.body.split(did).join("<repo>");
+    try {
+      body = JSON.parse(body);
+      // each knot signs with its own key
+      if (typeof body.key === "string") body.key = body.key.startsWith("did:key:z") ? "<did:key>" : body.key;
+    } catch {}
+    (steps[label] ??= {})[side] = { status: reply.status, body };
+  };
+  const dids = {};
+  for (const [side, knot] of Object.entries(knots)) {
+    const post = (nsid, body) => call(knot.base, knot.aud, accessJwt, nsid, body);
+    const read = async (nsid, query) => {
+      const response = await fetch(`${knot.base}/xrpc/${nsid}?repo=${dids[side]}${query ? `&${query}` : ""}`);
+      return { status: response.status, body: await response.text() };
+    };
+    const created = await post("sh.tangled.repo.create", { rkey, name: rkey, defaultBranch: "main" });
+    if (created.status !== 200) throw new Error(`${side} create: ${created.status} ${created.body}`);
+    const did = (dids[side] = JSON.parse(created.body).repoDid);
+    step(side, "create", did, created);
+    step(side, "create again", did, await post("sh.tangled.repo.create", { rkey, name: rkey, defaultBranch: "main" }));
+    step(side, "getDefaultBranch empty", did, await read("sh.tangled.repo.getDefaultBranch"));
+    step(side, "branches empty", did, await read("sh.tangled.repo.branches"));
+    await knot.push(did);
+    step(side, "getDefaultBranch pushed", did, await read("sh.tangled.repo.getDefaultBranch"));
+    step(side, "setDefaultBranch feature", did, await post("sh.tangled.repo.setDefaultBranch", { repo: did, defaultBranch: "feature" }));
+    step(side, "getDefaultBranch feature", did, await read("sh.tangled.repo.getDefaultBranch"));
+    step(side, "tree default", did, await read("sh.tangled.repo.tree"));
+    step(side, "setDefaultBranch missing", did, await post("sh.tangled.repo.setDefaultBranch", { repo: did, defaultBranch: "nope" }));
+    step(side, "setDefaultBranch main", did, await post("sh.tangled.repo.setDefaultBranch", { repo: did, defaultBranch: "main" }));
+    step(side, "delete", did, await post("sh.tangled.repo.delete", { repo: did }));
+    step(side, "tree deleted", did, await read("sh.tangled.repo.tree", "ref=main"));
+    step(side, "delete again", did, await post("sh.tangled.repo.delete", { repo: did }));
+    console.log(`${side} ${did}`);
+  }
+  let same = 0;
+  for (const [label, { native, worker }] of Object.entries(steps)) {
+    const found = firstDifference(native, worker, label);
+    if (found) console.log(`✗ ${found}`);
+    else same++;
+  }
+  console.log(`${same}/${Object.keys(steps).length} lifecycle steps identical`);
+  // the worker emits push events after answering; give it a moment
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  const native = (await replay(env.native)).filter((f) => f.event?.repo === dids.native).map((f) => shapeEvent(f, dids.native));
+  const worker = (await replay(env.worker)).filter((f) => f.event?.repo === dids.worker).map((f) => shapeEvent(f, dids.worker));
+  const sameEvents = diffEvents(native, worker);
+  writeFileSync(join(out, "lifecycle.json"), JSON.stringify({ dids, steps, events: { native, worker } }, null, 2));
+  process.exitCode = same === Object.keys(steps).length && sameEvents ? 0 : 1;
+}
+
 const commands = {
   "setup-native": setupNative,
+  lifecycle,
   "register-worker": registerWorker,
   "create-worker": createWorker,
   "set-worker": setWorker,
