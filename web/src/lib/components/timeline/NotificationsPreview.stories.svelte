@@ -39,11 +39,7 @@
 	}}
 >
 	{#snippet template()}
-		<NotificationList
-			notifications={mockNotifications.slice(0, 5)}
-			border={false}
-			grouped={false}
-		/>
+		<NotificationList notifications={mockNotifications.slice(0, 5)} border={false} />
 	{/snippet}
 </Story>
 

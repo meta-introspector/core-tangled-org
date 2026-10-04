@@ -101,7 +101,7 @@
 		size="small"
 		align="right"
 		label="Notifications, {shared.unread} unread"
-		menuClass="w-[36rem] divide-y divide-border-default p-0"
+		menuClass="w-[36rem] divide-y divide-border-default p-0 [--panel-border:0px]"
 	>
 		{#snippet trigger()}
 			<Bell class={buttonIcon({ size: "regular" })} aria-hidden="true" />
@@ -124,7 +124,6 @@
 			notifications={preview}
 			{readFilter}
 			border={false}
-			grouped={false}
 			onToggleRead={shared.setRead}
 		/>
 

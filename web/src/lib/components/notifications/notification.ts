@@ -16,7 +16,6 @@ import UsersRound from "$icon/users-round";
 import UserRoundArrowForward from "$lib/components/icons/UserRoundArrowForward.svelte";
 import type {
 	NotificationCategory,
-	NotificationGroups,
 	NotificationSummary,
 	NotificationType
 } from "$lib/components/notifications/types";
@@ -144,23 +143,3 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	if (!subject) return base;
 	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.uri}`;
 };
-
-export const groupNotificationsByDate = (
-	notifications: NotificationSummary[],
-	now: Date = new Date()
-): NotificationGroups => {
-	const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-	const weekStart = todayStart - 6 * 24 * 60 * 60 * 1000;
-
-	const groups: NotificationGroups = { today: [], thisWeek: [], older: [] };
-	for (const notification of notifications) {
-		const created = Date.parse(notification.createdAt);
-		if (created >= todayStart) groups.today.push(notification);
-		else if (created >= weekStart) groups.thisWeek.push(notification);
-		else groups.older.push(notification);
-	}
-	return groups;
-};
-
-export const isEmpty = (groups: NotificationGroups): boolean =>
-	groups.today.length === 0 && groups.thisWeek.length === 0 && groups.older.length === 0;
