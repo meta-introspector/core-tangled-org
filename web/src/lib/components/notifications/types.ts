@@ -1,12 +1,3 @@
-import { isDid, isRecordKey, type Did } from "@atcute/lexicons/syntax";
-
-declare const didRkey: unique symbol;
-
-export type DidRkey = Did & { readonly [didRkey]: true };
-
-export const parseDidRkey = (did: string | undefined): DidRkey | undefined =>
-	did !== undefined && isDid(did) && isRecordKey(did) ? (did as DidRkey) : undefined;
-
 export type NotificationType =
 	| "repo_starred"
 	| "followed"
@@ -23,9 +14,7 @@ export type NotificationType =
 	| "pull_reopen"
 	| "pull_assigned"
 	| "pull_unassigned"
-	| "user_mentioned"
-	| "collaborator_invited"
-	| "org_invited";
+	| "user_mentioned";
 
 export type NotificationCategory = "work" | "social";
 
@@ -43,12 +32,6 @@ export interface NotificationRepo {
 	name: string;
 }
 
-export interface NotificationOffer {
-	kind: "collaboration" | "organization";
-	knot: URL;
-	subject: DidRkey;
-}
-
 export interface NotificationSubject {
 	kind: "issue" | "pull";
 	uri: string;
@@ -64,13 +47,5 @@ export interface NotificationSummary {
 	createdAt: string;
 	actor: NotificationActor;
 	repo?: NotificationRepo;
-	organization?: NotificationActor;
 	subject?: NotificationSubject;
-	offer?: NotificationOffer;
-}
-
-export interface NotificationGroups {
-	today: NotificationSummary[];
-	thisWeek: NotificationSummary[];
-	older: NotificationSummary[];
 }

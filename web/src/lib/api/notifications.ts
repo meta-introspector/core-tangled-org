@@ -4,10 +4,7 @@ import { resolveMiniDoc } from "$lib/api/identity";
 import { getReposByRepoDids } from "$lib/api/records";
 import { getIssues } from "$lib/api/issue";
 import { getPulls } from "$lib/api/records";
-import { resolveRepoKnot } from "$lib/api/repo";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { isDid, type Did } from "@atcute/lexicons/syntax";
-import { parseDidRkey, type NotificationOffer } from "$lib/components/notifications/types";
 import type {
 	NotificationActor,
 	NotificationRepo,
@@ -111,22 +108,6 @@ const subjectFromUri = (
 	title: title ?? rkeyFromUri(uri)
 });
 
-const asKnot = (host: string | null | undefined): URL | null =>
-	host ? URL.parse(`https://${host}`) : null;
-
-const OFFERS: Partial<
-	Record<
-		NotificationType,
-		(item: NotificationItem, knotOfRepo: ReadonlyMap<Did, URL>) => NotificationOffer | undefined
-	>
-> = {
-	collaborator_invited: (item, knotOfRepo) => {
-		const subject = parseDidRkey(item.repoDid);
-		const knot = subject ? knotOfRepo.get(subject) : undefined;
-		return subject && knot ? { kind: "collaboration", knot, subject } : undefined;
-	}
-};
-
 /** resolve rows best-effort: missing actor, repo, or entity falls back to the raw value */
 export const hydrateNotifications = async (
 	ctx: BobbinContext,
@@ -154,10 +135,9 @@ export const hydrateNotifications = async (
 			: Promise.resolve({ items: [] })
 	]);
 	const ownerDids = [...new Set(repoList.items.map((r) => r.value.declaration.owner))];
-	const [ownerDocs, knots] = await Promise.all([
-		Promise.all(ownerDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))),
-		Promise.all(repoList.items.map((r) => resolveRepoKnot(ctx, didFromUri(r.uri))))
-	]);
+	const ownerDocs = await Promise.all(
+		ownerDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))
+	);
 	const ownerMap = new Map<string, string>();
 	for (const doc of ownerDocs) {
 		if (doc) ownerMap.set(doc.did, doc.handle);
@@ -169,19 +149,14 @@ export const hydrateNotifications = async (
 	}
 
 	const repoMap = new Map<string, NotificationRepo>();
-	const knotOfRepo = new Map<Did, URL>();
-	for (const [index, record] of repoList.items.entries()) {
+	for (const record of repoList.items) {
 		const repoDid = didFromUri(record.uri);
 		const ownerDid = record.value.declaration.owner;
 		const ownerHandle = ownerMap.get(ownerDid) ?? ownerDid;
 		repoMap.set(repoDid, {
 			ownerHandle,
-			name: record.value.declaration.slug,
+			name: record.value.declaration.slug
 		});
-		if (isDid(repoDid)) {
-			const knot = asKnot(knots[index]);
-			if (knot) knotOfRepo.set(repoDid, knot);
-		}
 	}
 	for (const repoDid of repoDids) {
 		if (!repoMap.has(repoDid)) {
@@ -217,8 +192,7 @@ export const hydrateNotifications = async (
 			createdAt: item.createdAt,
 			actor,
 			repo,
-			subject,
-			offer: OFFERS[item.type as NotificationType]?.(item, knotOfRepo)
+			subject
 		};
 	});
 };

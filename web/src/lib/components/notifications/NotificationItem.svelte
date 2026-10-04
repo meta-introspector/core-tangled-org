@@ -12,7 +12,6 @@
 			header: "row-start-1 flex min-w-0 items-center gap-1.5 overflow-hidden typography-paragraph-small",
 			phrase: "truncate text-inherit no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
 			meta: "row-start-1 flex items-center justify-end",
-			offer: "col-span-2 col-start-2 min-w-0",
 			timing: "relative flex items-center",
 			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
 			toggle: "absolute inset-0 z-10 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
@@ -40,7 +39,6 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import NotificationOfferAction from "$lib/components/notifications/NotificationOfferAction.svelte";
 	import {
 		notificationHref,
 		notificationIcon,
@@ -124,11 +122,5 @@
 	{#if notification.subject}
 		<span class={style.number()}>#{notification.subject.number}</span>
 		<div class={style.title()}>{notification.subject.title}</div>
-	{/if}
-
-	{#if notification.offer}
-		<div class={style.offer()}>
-			<NotificationOfferAction offer={notification.offer} />
-		</div>
 	{/if}
 </div>

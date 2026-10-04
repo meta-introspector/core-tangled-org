@@ -3,7 +3,6 @@ import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import AtSign from "$icon/at-sign";
 import Ban from "$icon/ban";
-import Building2 from "$icon/building-2";
 import CircleDot from "$icon/circle-dot";
 import GitMerge from "$icon/git-merge";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
@@ -12,7 +11,6 @@ import MessageSquare from "$icon/message-square";
 import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
-import UsersRound from "$icon/users-round";
 import UserRoundArrowForward from "$lib/components/icons/UserRoundArrowForward.svelte";
 import type {
 	NotificationCategory,
@@ -40,9 +38,7 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	pull_reopen: "work",
 	pull_assigned: "work",
 	pull_unassigned: "work",
-	user_mentioned: "work",
-	collaborator_invited: "work",
-	org_invited: "work"
+	user_mentioned: "work"
 };
 
 const ICONS: Record<NotificationType, IconComponent> = {
@@ -61,9 +57,7 @@ const ICONS: Record<NotificationType, IconComponent> = {
 	pull_reopen: GitPullRequestCreate,
 	pull_assigned: UserRoundArrowForward,
 	pull_unassigned: UserRoundMinus,
-	user_mentioned: AtSign,
-	collaborator_invited: UsersRound,
-	org_invited: Building2
+	user_mentioned: AtSign
 };
 
 // the design system has no purple, and a merged pull already reads as info on
@@ -84,9 +78,7 @@ const TONES: Record<NotificationType, string> = {
 	pull_reopen: "text-foreground-success",
 	pull_assigned: "text-foreground-info",
 	pull_unassigned: "text-foreground-muted",
-	user_mentioned: "text-foreground-info",
-	collaborator_invited: "text-foreground-info",
-	org_invited: "text-foreground-info"
+	user_mentioned: "text-foreground-info"
 };
 
 const PHRASES: Record<NotificationType, string> = {
@@ -105,9 +97,7 @@ const PHRASES: Record<NotificationType, string> = {
 	pull_reopen: "reopened a PR on",
 	pull_assigned: "assigned you to a PR on",
 	pull_unassigned: "unassigned you from a PR on",
-	user_mentioned: "mentioned you in",
-	collaborator_invited: "invited you to collaborate on",
-	org_invited: "invited you to join"
+	user_mentioned: "mentioned you in"
 };
 
 export const notificationCategory = (type: NotificationType): NotificationCategory =>
@@ -127,12 +117,10 @@ export const notificationPhrase = (notification: NotificationSummary): string =>
 };
 
 export const notificationTarget = (notification: NotificationSummary): string =>
-	notification.organization?.handle ??
-	(notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "");
+	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
 
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;
-	if (notification.organization) return `/${notification.organization.handle}`;
 	const repo = notification.repo;
 	if (!repo) return `/${notification.actor.handle}`;
 	// did-addressed repos have no name to route on; the did is their address, and

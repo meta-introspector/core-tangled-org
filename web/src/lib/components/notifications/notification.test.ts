@@ -40,12 +40,6 @@ describe("notificationHref", () => {
 	it("falls back to the actor's page when there is no repo", () => {
 		expect(notificationHref(summary({ repo: undefined }))).toBe("/alice.test");
 	});
-
-	it("links collaboration offer to its repository", () => {
-		expect(
-			notificationHref(summary({ type: "collaborator_invited", subject: undefined }))
-		).toBe("/alice.test/core");
-	});
 });
 
 describe("notificationTarget", () => {
