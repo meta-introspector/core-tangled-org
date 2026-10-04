@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const link = tv({
-		base: "inline-flex cursor-pointer items-center gap-2xs no-underline transition-colors duration-150 ease-in-out select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2",
+		base: "inline-flex cursor-pointer items-center gap-2xs no-underline select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2",
 		variants: {
 			variant: {
 				default:

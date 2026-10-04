@@ -8,7 +8,7 @@
 			label: "inline-flex items-center gap-xs",
 			input: [
 				"peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-foreground-placeholder",
-				"bg-background-default transition-colors duration-150 checked:border-foreground-default",
+				"bg-background-default checked:border-foreground-default",
 				"hover:bg-background-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default",
 				"disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-border-disabled disabled:hover:bg-inherit"
 			],

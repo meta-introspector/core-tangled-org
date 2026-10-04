@@ -10,7 +10,6 @@
 			label: "inline-flex items-center gap-xs",
 			input: [
 				"peer size-4 shrink-0 appearance-none rounded border border-border-default bg-background-default",
-				"transition-colors duration-150 checked:transition-none indeterminate:transition-none",
 				"hover:cursor-pointer hover:bg-background-inset",
 				"checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-foreground-default",
 				"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-foreground-default",

@@ -26,7 +26,7 @@
 				true: {
 					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
 					plate: "rounded-md border border-border-navigation-item-active bg-background-navigation-item",
-					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md border border-transparent px-sm py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md border border-transparent px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					label: "min-w-0 truncate",
 					count: "ml-auto"

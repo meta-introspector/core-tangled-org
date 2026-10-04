@@ -55,14 +55,11 @@
 	aria-valuemax={max}
 	aria-label={ariaLabel}
 	data-resizing={resizing || undefined}
-	class="group hit-area-x-1 z-10 -mx-2xs flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 {className}"
+	class="group hit-area-x-1 z-10 -mx-2xs flex w-2 shrink-0 cursor-ew-resize touch-none justify-center {className}"
 	onpointerdown={startResize}
 	ondblclick={() => {
 		if (resetTo !== undefined) width = resetTo;
 	}}
 >
-	<Separator
-		orientation="vertical"
-		class="transition-colors duration-150 group-hover:bg-border-strong"
-	/>
+	<Separator orientation="vertical" class="group-hover:bg-border-strong" />
 </div>

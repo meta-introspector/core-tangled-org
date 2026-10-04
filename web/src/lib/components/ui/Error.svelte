@@ -7,7 +7,7 @@
 			header: "flex items-center gap-xs",
 			icon: "shrink-0",
 			label: "min-w-0",
-			toggle: "flex w-full items-center gap-xs border-t border-border-danger text-foreground-danger transition-colors hover:text-foreground-danger-strong dark:border-border-danger/60",
+			toggle: "flex w-full items-center gap-xs border-t border-border-danger text-foreground-danger hover:text-foreground-danger-strong dark:border-border-danger/60",
 			chevron: "shrink-0 transition-transform",
 			body: "border-t border-border-danger typography-monospace-regular text-foreground-danger-strong dark:border-border-danger/60"
 		},
