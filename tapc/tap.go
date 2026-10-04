@@ -40,35 +40,32 @@ func NewClient(url, adminPassword string) Client {
 	}
 }
 
-func (c *Client) AddRepos(ctx context.Context, dids []syntax.DID) error {
-	body, err := json.Marshal(map[string][]syntax.DID{"dids": dids})
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Url+"/repos/add", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth("admin", c.AdminPassword)
-	req.Header.Set("Content-Type", "application/json")
+// tap inserts one /repos/add body as a single sqlite statement at about 9
+// variables per did, so a spindle's whole member list blows past sqlite's
+// 32766 cap and tap 500s
+const addReposBatchSize = 1000
 
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("tap: /repos/add failed with status %d", resp.StatusCode)
+func (c *Client) AddRepos(ctx context.Context, dids []syntax.DID) error {
+	for len(dids) > 0 {
+		n := min(len(dids), addReposBatchSize)
+		if err := c.postDids(ctx, "/repos/add", dids[:n]); err != nil {
+			return err
+		}
+		dids = dids[n:]
 	}
 	return nil
 }
 
 func (c *Client) RemoveRepos(ctx context.Context, dids []syntax.DID) error {
+	return c.postDids(ctx, "/repos/remove", dids)
+}
+
+func (c *Client) postDids(ctx context.Context, path string, dids []syntax.DID) error {
 	body, err := json.Marshal(map[string][]syntax.DID{"dids": dids})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Url+"/repos/remove", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.Url+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -81,7 +78,7 @@ func (c *Client) RemoveRepos(ctx context.Context, dids []syntax.DID) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("tap: /repos/remove failed with status %d", resp.StatusCode)
+		return fmt.Errorf("tap: %s failed with status %d", path, resp.StatusCode)
 	}
 	return nil
 }
