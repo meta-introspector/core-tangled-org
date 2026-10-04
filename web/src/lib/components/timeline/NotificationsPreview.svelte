@@ -71,7 +71,12 @@
 
 <PreviewCard title="Notifications" icon={Bell} href={path}>
 	{#snippet action()}
-		<Button href={resolve(path as "/")} variant="ghost" size="small">
+		<Button
+			href={resolve(path as "/")}
+			variant="ghost"
+			size="small"
+			class="self-stretch [--btn-radius:var(--radius-md)]"
+		>
 			View all
 			<ArrowRight class="size-3.5" aria-hidden="true" />
 		</Button>

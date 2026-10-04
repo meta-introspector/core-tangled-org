@@ -15,9 +15,8 @@
 
 {#snippet content(resolvedItems: RecentItemData[])}
 	{#if resolvedItems.length > 0}
-		<div class="relative flex flex-col rounded-b bg-background-default">
-			<!-- the thread the avatars and badges sit on, centred on the icon column -->
-			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.875rem"></div>
+		<div class="relative flex flex-col p-2xs">
+			<div class="absolute inset-y-0 z-1 w-px bg-border-default" style="left: 1.875rem"></div>
 			{#each resolvedItems as item (recentPath(item))}
 				<RecentItem {item} />
 			{/each}

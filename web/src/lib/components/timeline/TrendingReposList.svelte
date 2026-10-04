@@ -9,19 +9,19 @@
 </script>
 
 {#if repos.length > 0}
-	<div class="divide-y divide-border-default rounded-b bg-background-default">
+	<div class="flex flex-col p-2xs">
 		{#each repos as repo (repoKey(repo))}
 			<a
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-				class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-md pl-xs pr-lg py-sm no-underline hover:bg-background-subtle hover:no-underline"
+				class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-md rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] py-sm pr-sm pl-2xs no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 			>
 				<span
-					class="flex items-center justify-end gap-2xs self-start mt-3xs typography-paragraph-small text-foreground-muted tabular-nums"
+					class="mt-3xs flex items-center justify-end gap-2xs self-start typography-paragraph-small text-foreground-muted tabular-nums"
 				>
 					<Star class="size-sm shrink-0" aria-hidden="true" />
 					{formatCount(repo.stars ?? 0)}
 				</span>
-				<span class="min-w-0 flex flex-col gap-2xs">
+				<span class="flex min-w-0 flex-col gap-2xs">
 					<span class="block truncate font-medium text-foreground-default">
 						{repo.ownerHandle}/{repo.name}
 					</span>

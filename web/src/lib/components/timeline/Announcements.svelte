@@ -8,15 +8,13 @@
 </script>
 
 <PreviewCard title="Announcements" icon={Megaphone}>
-	<div
-		class="flex min-h-32 flex-col divide-y divide-border-default rounded-b bg-background-default"
-	>
+	<div class="flex min-h-32 flex-col">
 		{#if posts.length > 0}
-			<div class="flex flex-col">
+			<div class="flex flex-col p-2xs">
 				{#each posts as post (post.slug)}
 					<a
 						href="https://blog.tangled.org/{post.slug}"
-						class="flex flex-col gap-3xs overflow-hidden p-md typography-paragraph-small no-underline hover:bg-background-subtle hover:no-underline"
+						class="flex flex-col gap-3xs overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 					>
 						<span class="truncate text-foreground-subtle">{formatDate(post.date)}</span>
 						<span class="truncate text-foreground-default">{post.title}</span>
