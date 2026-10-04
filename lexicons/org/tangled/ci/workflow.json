@@ -58,18 +58,22 @@
           "minLength": 1
         },
         "lines": {
-          "type": "object",
-          "required": ["start", "end"],
-          "properties": {
-            "start": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "end": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
+          "type": "ref",
+          "ref": "#lineRange"
+        }
+      }
+    },
+    "lineRange": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },

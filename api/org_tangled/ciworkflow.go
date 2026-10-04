@@ -43,14 +43,15 @@ type CiWorkflow_ExternalSource struct {
 //
 // RECORDTYPE: CiWorkflow_FileSource
 type CiWorkflow_FileSource struct {
-	LexiconTypeID string                       `json:"$type,const=org.tangled.ci.workflow#fileSource" cborgen:"$type,const=org.tangled.ci.workflow#fileSource"`
-	Commit        string                       `json:"commit" cborgen:"commit"`
-	Lines         *CiWorkflow_FileSource_Lines `json:"lines,omitempty" cborgen:"lines,omitempty"`
-	Path          string                       `json:"path" cborgen:"path"`
-	Repo          string                       `json:"repo" cborgen:"repo"`
+	LexiconTypeID string                `json:"$type,const=org.tangled.ci.workflow#fileSource" cborgen:"$type,const=org.tangled.ci.workflow#fileSource"`
+	Commit        string                `json:"commit" cborgen:"commit"`
+	Lines         *CiWorkflow_LineRange `json:"lines,omitempty" cborgen:"lines,omitempty"`
+	Path          string                `json:"path" cborgen:"path"`
+	Repo          string                `json:"repo" cborgen:"repo"`
 }
 
-type CiWorkflow_FileSource_Lines struct {
+// CiWorkflow_LineRange is a "lineRange" in the org.tangled.ci.workflow schema.
+type CiWorkflow_LineRange struct {
 	End   int64 `json:"end" cborgen:"end"`
 	Start int64 `json:"start" cborgen:"start"`
 }

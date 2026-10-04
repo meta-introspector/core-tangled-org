@@ -90,7 +90,7 @@ func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangle
 			Repo: file.Repo, Commit: file.Commit, Path: file.Path,
 		}
 		if file.Lines != nil {
-			mapped.Lines = &org_tangled.CiWorkflow_FileSource_Lines{Start: file.Lines.Start, End: file.Lines.End}
+			mapped.Lines = &org_tangled.CiWorkflow_LineRange{Start: file.Lines.Start, End: file.Lines.End}
 		}
 		source.CiWorkflow_FileSource = mapped
 	case definition.Source.External != nil:
