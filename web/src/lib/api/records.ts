@@ -2,8 +2,8 @@ import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import type * as ShTangledActorGetProfileActivity from "$lib/api/lexicons/types/sh/tangled/actor/getProfileActivity";
 import type * as OrgTangledActorProfile from "$lib/api/lexicons/types/org/tangled/actor/profile";
-import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
-import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
+import type * as OrgTangledFeedStar from "$lib/api/lexicons/types/org/tangled/feed/star";
+import type * as OrgTangledGraphVouch from "$lib/api/lexicons/types/org/tangled/graph/vouch";
 import type * as OrgTangledRepoManifest from "$lib/api/lexicons/types/org/tangled/repo/manifest";
 import type * as OrgTangledReviewPatch from "$lib/api/lexicons/types/org/tangled/review/patch";
 import type * as OrgTangledSnippetString from "$lib/api/lexicons/types/org/tangled/snippet/string";
@@ -31,8 +31,8 @@ export type TicketState = OrgTangledTrackTicket.Main["state"];
 
 export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = OrgTangledSnippetString.Main;
-export type StarRecord = ShTangledFeedStar.Main;
-export type VouchRecord = ShTangledGraphVouch.Main;
+export type StarRecord = OrgTangledFeedStar.Main;
+export type VouchRecord = OrgTangledGraphVouch.Main;
 export type ProfileActivityOutput = ShTangledActorGetProfileActivity.$output;
 export type ProfileActivityRepoRef = ShTangledActorGetProfileActivity.RepoRef;
 

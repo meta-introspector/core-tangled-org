@@ -504,7 +504,7 @@ export const searchResults = [
 				handle: "rini.tngl.sh",
 				viewer: {
 					followedBy:
-						"at://did:plc:boexphx7aijdxxciuvpkmyjh/sh.tangled.graph.follow/3mq2ceg44bp22"
+						"at://did:plc:boexphx7aijdxxciuvpkmyjh/org.tangled.graph.follow/3mq2ceg44bp22"
 				}
 			},
 			slug: "nixos-config",
@@ -880,7 +880,7 @@ export const searchResults = [
 				handle: "bas.sh",
 				viewer: {
 					followedBy:
-						"at://did:plc:c52wep6lj4sfbsqiz3yvb55h/sh.tangled.graph.follow/3mawatggn2e22"
+						"at://did:plc:c52wep6lj4sfbsqiz3yvb55h/org.tangled.graph.follow/3mawatggn2e22"
 				}
 			},
 			slug: "pulumi",

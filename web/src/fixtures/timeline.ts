@@ -29,7 +29,7 @@ export const feed = [
 		event: {
 			$type: "sh.tangled.feed.getTimeline#starEvent",
 			cid: "bafyreib2",
-			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/sh.tangled.feed.star/3l",
+			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/org.tangled.feed.star/3l",
 			actor: alice,
 			repo
 		},
@@ -39,7 +39,7 @@ export const feed = [
 		event: {
 			$type: "sh.tangled.feed.getTimeline#followEvent",
 			cid: "bafyreib3",
-			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/sh.tangled.graph.follow/3l",
+			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/org.tangled.graph.follow/3l",
 			actor: alice,
 			subject: {
 				did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",

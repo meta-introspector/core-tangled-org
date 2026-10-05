@@ -17,7 +17,7 @@ const follow = (actor: typeof alice, subject: string, eventAt: string) =>
 	({
 		event: {
 			$type: "sh.tangled.feed.getTimeline#followEvent",
-			uri: `at://${actor.did}/sh.tangled.graph.follow/${rkey++}`,
+			uri: `at://${actor.did}/org.tangled.graph.follow/${rkey++}`,
 			actor,
 			subject: { did: `did:plc:${subject}`, handle: subject }
 		},
@@ -28,7 +28,7 @@ const star = (actor: typeof alice, slug: string, eventAt: string) =>
 	({
 		event: {
 			$type: "sh.tangled.feed.getTimeline#starEvent",
-			uri: `at://${actor.did}/sh.tangled.feed.star/${rkey++}`,
+			uri: `at://${actor.did}/org.tangled.feed.star/${rkey++}`,
 			actor,
 			repo: repo(bob, slug)
 		},

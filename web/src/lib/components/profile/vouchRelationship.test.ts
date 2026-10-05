@@ -19,9 +19,9 @@ const actor = "did:plc:actor";
 
 const item = (author: string, subject: string, kind: VouchKind): NetworkVouchItem => ({
 	actor,
-	uri: `at://${author}/sh.tangled.graph.vouch/${subject}`,
+	uri: `at://${author}/org.tangled.graph.vouch/${subject}`,
 	value: {
-		$type: "sh.tangled.graph.vouch",
+		$type: "org.tangled.graph.vouch",
 		kind,
 		createdAt: "2026-01-01T00:00:00.000Z"
 	}
@@ -72,9 +72,9 @@ describe("vouch relationship", () => {
 	it("reads the viewer's own vouch on the actor, with its reason", () => {
 		const own: NetworkVouchItem = {
 			actor,
-			uri: `at://${viewer}/sh.tangled.graph.vouch/${actor}`,
+			uri: `at://${viewer}/org.tangled.graph.vouch/${actor}`,
 			value: {
-				$type: "sh.tangled.graph.vouch",
+				$type: "org.tangled.graph.vouch",
 				kind: "denounce",
 				reason: "reason",
 				createdAt: "2026-01-01T00:00:00.000Z"

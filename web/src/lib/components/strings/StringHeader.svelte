@@ -15,6 +15,7 @@
 		description?: string;
 		isOwner?: boolean;
 		stringUri: string;
+		stringCid?: string;
 		initialStarCount?: number | Promise<number>;
 		initialStarRkey?: string | null | Promise<string | null>;
 		onedit?: () => void;
@@ -30,6 +31,7 @@
 		description = "",
 		isOwner = false,
 		stringUri,
+		stringCid,
 		initialStarCount,
 		initialStarRkey,
 		onedit,
@@ -90,7 +92,7 @@
 			</Button>
 		{/if}
 		<StarButton
-			subject={{ kind: "string", uri: stringUri }}
+			subject={{ kind: "string", uri: stringUri, cid: stringCid }}
 			initialCount={initialStarCount}
 			initialRkey={initialStarRkey}
 		/>

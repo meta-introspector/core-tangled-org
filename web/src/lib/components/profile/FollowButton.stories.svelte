@@ -8,7 +8,7 @@
 	const respond = (pathname: string): Response => {
 		if (pathname.includes("createRecord")) {
 			return Response.json({
-				uri: "at://did:plc:alice/sh.tangled.graph.follow/3lknew",
+				uri: "at://did:plc:alice/org.tangled.graph.follow/3lknew",
 				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
 			});
 		}

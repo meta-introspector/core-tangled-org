@@ -31,7 +31,7 @@ describe("fetchStarredPage", () => {
 		await fetchStarredPage(ctx, { did: "did:plc:alice" });
 
 		const body = requestBody(fetchMock);
-		expect(body.enrich[0].targets).toEqual(["items[].value.subject.uri"]);
+		expect(body.enrich[0].targets).toEqual(["items[].value.subject.record.uri"]);
 	});
 
 	it("targets repo views and owner minidocs independently", async () => {
@@ -42,9 +42,12 @@ describe("fetchStarredPage", () => {
 					output: {
 						items: [
 							{
-								uri: "at://did:plc:alice/sh.tangled.feed.star/one",
+								uri: "at://did:plc:alice/org.tangled.feed.star/one",
 								value: {
-									subject: { did: "did:plc:repo" },
+									subject: {
+										$type: "org.tangled.feed.star#repo",
+										identity: "did:plc:repo"
+									},
 									createdAt: "2026-08-01T00:00:00Z"
 								}
 							}
@@ -98,7 +101,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it.each([
-		[{ star: "at://did:plc:viewer/sh.tangled.feed.star/abc" }, "abc"],
+		[{ star: "at://did:plc:viewer/org.tangled.feed.star/abc" }, "abc"],
 		[{}, null],
 		[undefined, undefined]
 	])("fills repo cards from hydrated views", async (viewer, viewerStarRkey) => {
@@ -175,7 +178,7 @@ describe("fetchStarredPage", () => {
 				output: {
 					items: [
 						{
-							uri: "at://did:plc:bob/sh.tangled.graph.follow/one",
+							uri: "at://did:plc:bob/org.tangled.graph.follow/one",
 							value: { subject: "did:plc:alice", createdAt: "2026-08-01T00:00:00Z" }
 						}
 					]

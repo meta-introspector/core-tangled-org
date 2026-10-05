@@ -41,8 +41,8 @@ import { formatBytes } from "$lib/api/blob";
 import type { StringRecord } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { VouchRecord } from "$lib/api/graph";
-import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
-import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
+import type * as OrgTangledFeedStar from "$lib/api/lexicons/types/org/tangled/feed/star";
+import type * as OrgTangledGraphFollow from "$lib/api/lexicons/types/org/tangled/graph/follow";
 import type {
 	RepoCardData,
 	StringCardData,
@@ -176,8 +176,8 @@ const resolveStars = async (
 	const repoDids = [
 		...new Set(
 			items
-				.map((item) => (item.value as ShTangledFeedStar.Main).subject)
-				.flatMap((s) => (s && "did" in s && s.did ? [s.did] : []))
+				.map((item) => (item.value as OrgTangledFeedStar.Main).subject)
+				.flatMap((s) => (s?.$type === "org.tangled.feed.star#repo" ? [s.identity] : []))
 		)
 	];
 	const enriched =
@@ -194,10 +194,10 @@ const resolveStars = async (
 			: emptyItems<ListItem>();
 	const reposByDid = new Map(enriched.output.items.map((item) => [didFromUri(item.uri), item]));
 	const resolved = items.map((item): StarData | null => {
-		const value = item.value as ShTangledFeedStar.Main;
+		const value = item.value as OrgTangledFeedStar.Main;
 		const subject = value.subject;
-		if (subject && "did" in subject && subject.did) {
-			const repo = reposByDid.get(subject.did);
+		if (subject?.$type === "org.tangled.feed.star#repo") {
+			const repo = reposByDid.get(subject.identity);
 			if (!repo) return null;
 			const owner = repoOwnerOf(enriched.data, repo as RecordView<RepoRecord>);
 			return {
@@ -207,14 +207,14 @@ const resolveStars = async (
 				repo: resolveRepoCard(repo, owner.handle, enriched.data)
 			};
 		}
-		if (subject && "uri" in subject && subject.uri) {
-			const owner = authorOf(starData, { uri: subject.uri }, STAR_SUBJECT_DOCS);
+		if (subject?.$type === "org.tangled.feed.star#record") {
+			const owner = authorOf(starData, { uri: subject.record.uri }, STAR_SUBJECT_DOCS);
 			return {
 				kind: "string",
 				uri: item.uri,
 				createdAt: value.createdAt,
 				ownerHandle: owner.handle,
-				rkey: rkeyFromUri(subject.uri)
+				rkey: rkeyFromUri(subject.record.uri)
 			};
 		}
 		return null;
@@ -294,10 +294,10 @@ export const fetchStarredPage = async (
 	ctx: BobbinContext,
 	{ did, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
 ): Promise<ListPage<StarData>> => {
-	const page = await enrich<RecordPage<ShTangledFeedStar.Main>>(ctx, {
+	const page = await enrich<RecordPage<OrgTangledFeedStar.Main>>(ctx, {
 		xrpc: "sh.tangled.feed.listStarsBy",
 		params: { subject: did, limit, offset },
-		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.uri"])]
+		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.record.uri"])]
 	});
 	return {
 		items: await resolveStars(ctx, page.data, page.output.items, viewerDid),
@@ -319,7 +319,7 @@ export const fetchPeoplePage = async (
 ): Promise<ListPage<PersonData>> => {
 	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
 	const targets = direction === "followers" ? ["items[].uri"] : ["items[].value.subject"];
-	const enriched = await enrich<RecordPage<ShTangledGraphFollow.Main>>(ctx, {
+	const enriched = await enrich<RecordPage<OrgTangledGraphFollow.Main>>(ctx, {
 		xrpc:
 			direction === "followers"
 				? "sh.tangled.graph.listFollows"

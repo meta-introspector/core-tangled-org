@@ -16,7 +16,7 @@
 			event: {
 				$type: "sh.tangled.feed.getTimeline#followEvent",
 				cid: "bafyreib2",
-				uri: `at://${actor.did}/sh.tangled.graph.follow/${handle}`,
+				uri: `at://${actor.did}/org.tangled.graph.follow/${handle}`,
 				actor,
 				subject: {
 					did: `did:plc:${handle.replace(/\W/g, "")}`,

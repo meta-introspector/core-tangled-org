@@ -13,7 +13,7 @@
 			event: {
 				$type: "sh.tangled.feed.getTimeline#starEvent",
 				cid: "bafyreib2",
-				uri: `at://${actor.did}/sh.tangled.feed.star/${slug}`,
+				uri: `at://${actor.did}/org.tangled.feed.star/${slug}`,
 				actor,
 				repo: {
 					did: owner.did,

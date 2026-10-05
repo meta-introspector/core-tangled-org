@@ -7,9 +7,9 @@
 	const actor = "did:plc:subject";
 	const item = (author: string, kind: VouchKind): NetworkVouchItem => ({
 		actor,
-		uri: `at://${author}/sh.tangled.graph.vouch/${actor}`,
+		uri: `at://${author}/org.tangled.graph.vouch/${actor}`,
 		value: {
-			$type: "sh.tangled.graph.vouch",
+			$type: "org.tangled.graph.vouch",
 			kind,
 			createdAt: "2026-01-01T00:00:00.000Z"
 		}

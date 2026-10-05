@@ -14,6 +14,7 @@
 		blob: RepoBlobView;
 		isOwner?: boolean;
 		uri: string;
+		cid?: string;
 		starCount: number | Promise<number>;
 		viewerStarRkey: string | null | Promise<string | null>;
 		onedit?: () => void;
@@ -29,6 +30,7 @@
 		blob,
 		isOwner = false,
 		uri,
+		cid,
 		starCount,
 		viewerStarRkey,
 		onedit,
@@ -50,6 +52,7 @@
 			description={string.description}
 			{isOwner}
 			stringUri={uri}
+			stringCid={cid}
 			initialStarCount={starCount}
 			initialStarRkey={viewerStarRkey}
 			{onedit}

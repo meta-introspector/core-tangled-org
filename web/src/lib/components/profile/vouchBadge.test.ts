@@ -16,9 +16,9 @@ const auth = {
 
 const vouch = (actor: string) => ({
 	actor,
-	uri: `at://${viewer}/sh.tangled.graph.vouch/${actor}`,
+	uri: `at://${viewer}/org.tangled.graph.vouch/${actor}`,
 	value: {
-		$type: "sh.tangled.graph.vouch",
+		$type: "org.tangled.graph.vouch",
 		kind: "vouch",
 		createdAt: "2026-01-01T00:00:00.000Z"
 	}

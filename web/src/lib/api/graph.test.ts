@@ -28,9 +28,9 @@ describe("network vouches", () => {
 		const bob = "did:plc:bob";
 		const item = (actor: string) => ({
 			actor,
-			uri: `at://did:plc:viewer/sh.tangled.graph.vouch/${actor}`,
+			uri: `at://did:plc:viewer/org.tangled.graph.vouch/${actor}`,
 			value: {
-				$type: "sh.tangled.graph.vouch",
+				$type: "org.tangled.graph.vouch",
 				kind: "vouch",
 				createdAt: "2026-01-01T00:00:00.000Z"
 			}

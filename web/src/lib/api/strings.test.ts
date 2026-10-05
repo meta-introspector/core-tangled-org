@@ -187,18 +187,22 @@ describe("strings api", () => {
 		const { graph, writes } = await load();
 		const { rkey } = await graph.createStar(agent, {
 			kind: "string",
-			uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz"
+			uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz",
+			cid: "bafystring"
 		});
 
 		expect(writes).toHaveLength(1);
 		expect(writes[0]).toMatchObject({
 			repo: "did:plc:alice",
-			collection: "sh.tangled.feed.star",
+			collection: "org.tangled.feed.star",
 			record: {
-				$type: "sh.tangled.feed.star",
+				$type: "org.tangled.feed.star",
 				subject: {
-					$type: "sh.tangled.feed.star#string",
-					uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz"
+					$type: "org.tangled.feed.star#record",
+					record: {
+						uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz",
+						cid: "bafystring"
+					}
 				}
 			}
 		});

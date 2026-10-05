@@ -424,7 +424,7 @@ const star = (
 ) =>
 	item({
 		$type: "sh.tangled.feed.getTimeline#starEvent",
-		uri: `at://${actor.did}/sh.tangled.feed.star/${starred.slug}`,
+		uri: `at://${actor.did}/org.tangled.feed.star/${starred.slug}`,
 		cid: CID,
 		actor,
 		repo: starred
@@ -436,7 +436,7 @@ const follow = (
 ) =>
 	item({
 		$type: "sh.tangled.feed.getTimeline#followEvent",
-		uri: `at://${actor.did}/sh.tangled.graph.follow/${subject.handle}`,
+		uri: `at://${actor.did}/org.tangled.graph.follow/${subject.handle}`,
 		cid: CID,
 		actor,
 		subject

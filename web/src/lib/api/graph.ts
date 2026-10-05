@@ -7,16 +7,16 @@ import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 import type { VouchRecord } from "$lib/api/records";
 import type * as ShTangledFeedGetStar from "$lib/api/lexicons/types/sh/tangled/feed/getStar";
-import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
+import type * as OrgTangledGraphFollow from "$lib/api/lexicons/types/org/tangled/graph/follow";
 import type * as ShTangledGraphGetFollow from "$lib/api/lexicons/types/sh/tangled/graph/getFollow";
 import type * as ShTangledGraphListNetworkVouches from "$lib/api/lexicons/types/sh/tangled/graph/listNetworkVouches";
 
-export type FollowRecord = ShTangledGraphFollow.Main;
+export type FollowRecord = OrgTangledGraphFollow.Main;
 export type { VouchRecord };
 
-const FOLLOW_COLLECTION = "sh.tangled.graph.follow" as Nsid;
-const STAR_COLLECTION = "sh.tangled.feed.star" as Nsid;
-const VOUCH_COLLECTION = "sh.tangled.graph.vouch" as Nsid;
+const FOLLOW_COLLECTION = "org.tangled.graph.follow" as Nsid;
+const STAR_COLLECTION = "org.tangled.feed.star" as Nsid;
+const VOUCH_COLLECTION = "org.tangled.graph.vouch" as Nsid;
 const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
 
 export const getFollowRkey = async (
@@ -65,9 +65,9 @@ export const createFollow = async (
 	agent: OAuthUserAgent,
 	subject: string
 ): Promise<WrittenRecord & { rkey: string }> => {
-	const written = await createRecord(agent, FOLLOW_COLLECTION, {
-		$type: "sh.tangled.graph.follow",
-		subject: subject as Did,
+	// keyed by the subject did
+	const written = await putRecord(agent, FOLLOW_COLLECTION, subject, {
+		$type: "org.tangled.graph.follow",
 		createdAt: new Date().toISOString()
 	});
 	return { ...written, rkey: rkeyFromUri(written.uri) };
@@ -84,24 +84,24 @@ export const deleteFollow = async (
 
 export type StarSubject =
 	| { kind: "repo"; did: string; ownerHandle: string; name: string }
-	| { kind: "string"; uri: string };
+	| { kind: "string"; uri: string; cid?: string };
 
 export const createStar = async (
 	agent: OAuthUserAgent,
 	subject: StarSubject
 ): Promise<WrittenRecord & { rkey: string }> => {
-	const record =
-		subject.kind === "repo"
-			? {
-					$type: "sh.tangled.feed.star#repo" as const,
-					did: subject.did as Did
-				}
-			: {
-					$type: "sh.tangled.feed.star#string" as const,
-					uri: subject.uri as ResourceUri
-				};
+	let record;
+	if (subject.kind === "repo") {
+		record = { $type: "org.tangled.feed.star#repo" as const, identity: subject.did as Did };
+	} else {
+		if (!subject.cid) throw new Error("Cannot star a record without its cid");
+		record = {
+			$type: "org.tangled.feed.star#record" as const,
+			record: { uri: subject.uri as ResourceUri, cid: subject.cid }
+		};
+	}
 	const written = await createRecord(agent, STAR_COLLECTION, {
-		$type: "sh.tangled.feed.star",
+		$type: "org.tangled.feed.star",
 		subject: record,
 		createdAt: new Date().toISOString()
 	});
@@ -198,7 +198,7 @@ export const putVouch = async (
 	input: VouchInput
 ): Promise<WrittenRecord> => {
 	return putRecord(agent, VOUCH_COLLECTION, subject, {
-		$type: "sh.tangled.graph.vouch",
+		$type: "org.tangled.graph.vouch",
 		kind: input.kind,
 		...(input.reason ? { reason: input.reason } : {}),
 		...(input.evidences?.length ? { evidences: input.evidences } : {}),

@@ -110,6 +110,7 @@
 			blob={loaded.blob}
 			isOwner={loaded.isOwner}
 			uri={loaded.uri}
+			cid={loaded.cid}
 			{starCount}
 			{viewerStarRkey}
 			onedit={() => (editingOverride = true)}
