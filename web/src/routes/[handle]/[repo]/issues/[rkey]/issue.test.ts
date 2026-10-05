@@ -3,7 +3,8 @@ import { load } from "./+page";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
-const ISSUE_URI = `at://${REPO_DID}/org.tangled.track.ticket/3mgftgdw6ad22`;
+const ISSUE_RKEY = "3mgftgdw6ad22";
+const ISSUE_URI = `at://${REPO_DID}/org.tangled.track.ticket/${ISSUE_RKEY}`;
 
 const jsonResponse = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), {
@@ -40,11 +41,11 @@ const makeEvent = (fetchOverride?: typeof fetch) => {
 	return {
 		fetchMock,
 		event: {
-			url: new URL("http://web.test/alice.test/core/issues/" + encodeURIComponent(ISSUE_URI)),
+			url: new URL(`http://web.test/alice.test/core/issues/${ISSUE_RKEY}`),
 			params: {
 				handle: "alice.test",
 				repo: "core",
-				aturi: ISSUE_URI
+				rkey: ISSUE_RKEY
 			},
 			fetch: fetchMock,
 			parent: async () => ({
