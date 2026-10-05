@@ -15,11 +15,15 @@ export * as OrgTangledEventPullRequest from "./types/org/tangled/event/pullReque
 export * as OrgTangledEventPush from "./types/org/tangled/event/push.js";
 export * as OrgTangledFeedComment from "./types/org/tangled/feed/comment.js";
 export * as OrgTangledFeedReaction from "./types/org/tangled/feed/reaction.js";
+export * as OrgTangledFeedStar from "./types/org/tangled/feed/star.js";
 export * as OrgTangledFeedSubscription from "./types/org/tangled/feed/subscription.js";
 export * as OrgTangledGitOid from "./types/org/tangled/git/oid.js";
 export * as OrgTangledGitPushEvent from "./types/org/tangled/git/pushEvent.js";
 export * as OrgTangledGitReceivePack from "./types/org/tangled/git/receivePack.js";
 export * as OrgTangledGitRefs from "./types/org/tangled/git/refs.js";
+export * as OrgTangledGraphCollaborator from "./types/org/tangled/graph/collaborator.js";
+export * as OrgTangledGraphFollow from "./types/org/tangled/graph/follow.js";
+export * as OrgTangledGraphVouch from "./types/org/tangled/graph/vouch.js";
 export * as OrgTangledLabelDefinition from "./types/org/tangled/label/definition.js";
 export * as OrgTangledLabelDefs from "./types/org/tangled/label/defs.js";
 export * as OrgTangledMarkupEmbedImage from "./types/org/tangled/markup/embed/image.js";
