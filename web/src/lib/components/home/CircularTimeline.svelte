@@ -81,7 +81,7 @@
 		font: "InterVariable, system-ui, sans-serif",
 		weight: { strong: 590, plain: 400 }
 	};
-	const RING = { rise: 0.36, min: 420, floor: 190, lowest: 48, margin: 16, speed: 54, fps: 30 };
+	const RING = { rise: 0.36, min: 420, floor: 190, lowest: 48, margin: 16, speed: 32, fps: 30 };
 	const CULL = { tick: 1000, pad: CARD.height };
 	const RINGS: RingSpec[] = [
 		{ shift: 0, stride: 1, opacity: 1 },
