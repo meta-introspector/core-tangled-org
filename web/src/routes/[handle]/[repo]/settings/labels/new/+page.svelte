@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { createRepoLabel } from "$lib/api/labels";
-	import { serviceUrlFor } from "$lib/api/_request";
+	import { knotUrlFor } from "$lib/api/repo";
 	import { didOf } from "$lib/api/syntax";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -51,7 +51,7 @@
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 		await createRepoLabel(
 			agent,
-			new URL(serviceUrlFor(repo.knot)),
+			knotUrlFor(repo.knot),
 			didOf(repo.repoDid),
 			data.publicConfig.bobbinUrl,
 			{ name: name.trim(), color }

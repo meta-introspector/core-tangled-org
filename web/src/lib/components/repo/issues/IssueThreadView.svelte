@@ -32,7 +32,7 @@
 	} from "$lib/api/graph";
 	import { cobRefOf } from "$lib/api/cob";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
-	import { serviceUrlFor } from "$lib/api/_request";
+	import { knotUrlFor } from "$lib/api/repo";
 	import { recordUriOf } from "$lib/api/syntax";
 	import { createAction } from "$lib/action.svelte";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -154,7 +154,7 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const knot = $derived(new URL(serviceUrlFor(props.repo.knot)));
+	const knot = $derived(knotUrlFor(props.repo.knot));
 
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = auth.agent;
@@ -218,7 +218,7 @@
 					targetBranch: undefined
 				}}
 				markup={props.markup}
-				{knot}
+				knot={props.repo.knot ? knot : undefined}
 				reactions={issue.reactions}
 				reactionsAlwaysShow
 				onedit={updateIssue}
@@ -274,7 +274,7 @@
 			subjectUri={issue.uri}
 			subjectCid={issue.cid}
 			markup={props.markup}
-			{knot}
+			knot={props.repo.knot ? knot : undefined}
 			class="mt-md"
 		/>
 	</div>
@@ -283,7 +283,7 @@
 			direction="vertical"
 			subject={issue.uri}
 			repoUri={props.repo.uri}
-			{knot}
+			knot={props.repo.knot ? knot : undefined}
 			labels={props.labels ?? NO_SUBJECT_LABELS}
 			listHref={issuesBase}
 			settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}

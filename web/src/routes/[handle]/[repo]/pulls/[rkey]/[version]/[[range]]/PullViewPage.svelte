@@ -26,7 +26,7 @@
 	import { gitTarget } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
-	import { resolveRepoKnot } from "$lib/api/repo";
+	import { knotUrlFor, resolveRepoKnot } from "$lib/api/repo";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
@@ -44,7 +44,6 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readCob } from "$lib/api/cob";
 	import type { TicketRecord, TicketState } from "$lib/api/records";
-	import { serviceUrlFor } from "$lib/api/_request";
 	import { recordUriOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -387,7 +386,7 @@
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
-	const knot = $derived(new URL(serviceUrlFor(data.repo.knot)));
+	const knot = $derived(knotUrlFor(data.repo.knot));
 	const pullUri = $derived(recordUriOf(data.uri));
 
 	const insertComment = async (body: string) => {
@@ -598,7 +597,7 @@
 			<Ticket
 				ticket={pull}
 				markup={data.markup}
-				{knot}
+				knot={data.repo.knot ? knot : undefined}
 				{targetBranchHref}
 				branches={targetBranches.data?.map((branch) => branch.name)}
 				defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
@@ -640,7 +639,7 @@
 			<SubjectLabelPanel
 				subject={data.uri}
 				repoUri={data.repo.uri}
-				{knot}
+				knot={data.repo.knot ? knot : undefined}
 				{labels}
 				listHref={pullsBase}
 				settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
@@ -777,7 +776,7 @@
 							{comments}
 							{commits}
 							filter={view.mode === "diff" ? inCommitRange : undefined}
-							{knot}
+							knot={data.repo.knot ? knot : undefined}
 							onUpdateComment={updateComment}
 						/>
 						<div aria-hidden="true" style:height="{formHeight}px"></div>

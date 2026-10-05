@@ -5,6 +5,7 @@ import {
 	resolveForkRepoLabels,
 	resolveRepoByName,
 	resolveRepoByRepoDid,
+	resolveRepoKnot,
 	sortTreeEntries,
 	toBranchSummary,
 	toTagSummary,
@@ -356,5 +357,27 @@ describe("resolveRepoByRepoDid", () => {
 			})
 		);
 		expect(await resolveRepoByRepoDid(makeCtx(fetchMock), "did:plc:missing")).toBeNull();
+	});
+});
+
+describe("resolveRepoKnot", () => {
+	it("takes the knot bobbin puts on the repo view", async () => {
+		const fetchMock = vi.fn(async () =>
+			jsonResponse({
+				uri: "at://did:plc:kelp/org.tangled.repo.manifest/self",
+				value: {},
+				knot: "knot.test"
+			})
+		);
+		await expect(resolveRepoKnot(makeCtx(fetchMock), "did:plc:kelp")).resolves.toBe(
+			"knot.test"
+		);
+	});
+
+	it("leaves a repo bobbin can't find without a knot", async () => {
+		const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+		await expect(
+			resolveRepoKnot(makeCtx(fetchMock), "did:plc:urchin")
+		).resolves.toBeUndefined();
 	});
 });

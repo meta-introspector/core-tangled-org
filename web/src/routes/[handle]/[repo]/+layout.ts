@@ -9,7 +9,7 @@ import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
 import type { RepoRecord } from "$lib/api/records";
-import { resolveRepoByName, resolveRepoByRepoDid, resolveRepoKnot } from "$lib/api/repo";
+import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
 import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
@@ -67,7 +67,7 @@ export const load: LayoutLoad = async (event) => {
 
 		const record = view.value;
 		const repoDid = didFromUri(view.uri);
-		const knot = (await resolveRepoKnot(ctx, repoDid)) ?? "";
+		const knot = view.knot ?? "";
 		const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
 
 		const repo: RepoInfo = {

@@ -6,7 +6,7 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "$lib/api/ticket";
-	import { serviceUrlFor } from "$lib/api/_request";
+	import { knotUrlFor } from "$lib/api/repo";
 	import { didOf, recordUriOf } from "$lib/api/syntax";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -86,7 +86,7 @@
 			return;
 		}
 		const agent = await auth.agentFor(actingDid as Did);
-		const knotUrl = new URL(serviceUrlFor(knot));
+		const knotUrl = knotUrlFor(knot);
 		const saved = uri
 			? await editTicket(agent, knotUrl, recordUriOf(uri), { title, body })
 			: await createTicket(agent, knotUrl, didOf(repoDid), { title, body });

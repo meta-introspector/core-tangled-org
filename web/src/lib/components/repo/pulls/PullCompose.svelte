@@ -14,7 +14,6 @@
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { openPull } from "$lib/api/pull";
 	import { didOf } from "$lib/api/syntax";
-	import { serviceUrlFor } from "$lib/api/_request";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
@@ -40,7 +39,7 @@
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import type { BranchSummary } from "$lib/api/repo";
+	import { knotUrlFor, type BranchSummary } from "$lib/api/repo";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
@@ -254,7 +253,7 @@
 
 		const saved = await openPull(
 			agent,
-			new URL(serviceUrlFor(repo.knot)),
+			knotUrlFor(repo.knot),
 			didOf(repoDid),
 			{ title, body },
 			view.targetBranch,

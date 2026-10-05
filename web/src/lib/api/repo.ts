@@ -3,8 +3,15 @@ import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$
 import type { LineStat } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
+import { serviceUrlFor } from "$lib/api/_request";
+import {
+	getRepoByName,
+	getRepoByRepoDid,
+	type RecordList,
+	type RecordView,
+	type RepoRecord,
+	type RepoView
+} from "$lib/api/records";
 import { ok } from "@atcute/client";
 import {
 	mainSchema as describeRepoSchema,
@@ -44,14 +51,18 @@ export const repoOwnerOf = (
 	return { did, handle: handleOf(data, did, REPO_OWNER_DOCS) };
 };
 
-// TODO(pre-1.0): resolve knot from #tangled_knot service. Don't do PDS fallback.
+export const knotUrlFor = (knot: string): URL => {
+	if (!knot) throw new Error("This repository doesn't have a knot yet.");
+	return new URL(serviceUrlFor(knot));
+};
+
 export const resolveRepoKnot = async (
 	ctx: BobbinContext,
 	repoDid: string,
 	init?: XrpcRequestInit
 ): Promise<string | undefined> => {
-	const doc = await resolveMiniDoc(ctx, repoDid, init).catch(() => null);
-	return (doc?.pds && URL.parse(doc.pds)?.host) || undefined;
+	const repo = await getRepoByRepoDid(ctx, repoDid, init).catch(() => null);
+	return repo?.knot;
 };
 
 // a repo bobbin has never indexed is a miss, not an error
@@ -60,7 +71,7 @@ export const resolveRepoByName = async (
 	ownerDid: string,
 	name: string,
 	init?: XrpcRequestInit
-): Promise<RecordView<RepoRecord> | null> => {
+): Promise<RepoView | null> => {
 	try {
 		return await getRepoByName(ctx, ownerDid, name, init);
 	} catch (cause) {

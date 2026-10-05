@@ -38,18 +38,20 @@ export type ProfileActivityRepoRef = ShTangledActorGetProfileActivity.RepoRef;
 
 export const BULK_LIMIT = 50;
 
+export type RepoView = RecordView<RepoRecord> & { knot?: string };
+
 export const getRepo = (ctx: BobbinContext, repo: string, init?: XrpcRequestInit) =>
-	jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepo", { repo }, init);
+	jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepo", { repo }, init);
 
 export const getRepoByRepoDid = (ctx: BobbinContext, repoDid: string, init?: XrpcRequestInit) =>
-	jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepoByRepoDid", { repoDid }, init);
+	jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepoByRepoDid", { repoDid }, init);
 
 export const getRepoByName = (
 	ctx: BobbinContext,
 	owner: string,
 	name: string,
 	init?: XrpcRequestInit
-) => jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepoByName", { owner, name }, init);
+) => jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepoByName", { owner, name }, init);
 
 export interface RepoListPage {
 	cursor?: string | null;

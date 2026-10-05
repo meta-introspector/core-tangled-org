@@ -16,7 +16,7 @@
 	interface Props {
 		subject: string;
 		repoUri: string;
-		knot: URL;
+		knot?: URL;
 		labels: SubjectLabels;
 		listHref: string;
 		settingsHref: string;
@@ -58,7 +58,7 @@
 
 	const change = async (keys: string[]) => {
 		const agent = auth.agent;
-		if (!agent) return;
+		if (!agent || !knot) return;
 		const before = applied;
 		const current = picked.map((label) => label.key);
 		const add = keys.filter((key) => !current.includes(key));
@@ -83,7 +83,7 @@
 
 	const createLabel = async (name: string, color: string) => {
 		const agent = auth.agent;
-		if (!agent) return;
+		if (!agent || !knot) return;
 		const repoDid = didOf(didFromUri(subject));
 		const label = await createRepoLabel(agent, knot, repoDid, auth.bobbinUrl, {
 			name,
