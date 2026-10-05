@@ -7,6 +7,10 @@ const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.object({
     $type: /*#__PURE__*/ v.literal("org.tangled.feed.subscription"),
     createdAt: /*#__PURE__*/ v.datetimeString(),
+    /**
+     * mute this thread
+     */
+    ignore: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
     get subject() {
       return /*#__PURE__*/ v.variant([recordSchema, repoSchema], true);
     },

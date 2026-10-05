@@ -9,6 +9,7 @@
 	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
+	import AttestationBanner from "$lib/components/attestations/AttestationBanner.svelte";
 	import Lightbox from "$lib/components/ui/Lightbox.svelte";
 	import { lightbox, zoomMarkupImages } from "$lib/lightbox.svelte";
 	import { onMount, setContext, untrack } from "svelte";
@@ -121,6 +122,7 @@
 				/>
 			</header>
 		{/if}
+		<AttestationBanner />
 
 		<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
 			{@render children()}

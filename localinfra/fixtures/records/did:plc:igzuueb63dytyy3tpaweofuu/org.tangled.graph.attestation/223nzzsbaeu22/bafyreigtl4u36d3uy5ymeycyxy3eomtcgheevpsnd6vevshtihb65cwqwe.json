@@ -1,0 +1,8 @@
+{
+  "$type": "org.tangled.graph.attestation",
+  "subject": {
+    "uri": "at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.track.ticket/8",
+    "cid": "bafyreidv3qgzq3mm53gfcxfep5ztun3tjfkhpm54odte3gjh2j6oiwko4y"
+  },
+  "createdAt": "2026-08-14T09:04:02Z"
+}
