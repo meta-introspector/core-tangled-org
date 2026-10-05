@@ -31,7 +31,6 @@
 				control: { type: "inline-radio" },
 				options: ["left", "right"]
 			},
-			insetShadow: { control: "boolean" },
 			disabled: { control: "boolean" },
 			loading: { control: "boolean" },
 			holdToConfirm: { control: "boolean" }
@@ -40,7 +39,6 @@
 			variant: "default",
 			size: "regular",
 			iconSide: "left",
-			insetShadow: false,
 			disabled: false,
 			loading: false
 		}
@@ -196,13 +194,6 @@
 	Hold to delete
 </Story>
 
-<Story name="Inset shadow" asChild>
-	<div class="flex items-center gap-sm">
-		<Button insetShadow>Button</Button>
-		<Button variant="primary" insetShadow>Save</Button>
-	</div>
-</Story>
-
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-sm">
 		<Button size="mini">Mini</Button>
@@ -223,15 +214,5 @@
 		<Button size="small" icon={Star}>Small</Button>
 		<Button size="regular" icon={Star}>Regular</Button>
 		<Button size="large" icon={Star}>Large</Button>
-	</div>
-</Story>
-
-<!-- press these: the icon and label sink together while the button box stays put. -->
-<Story name="Icons with inset shadow" asChild>
-	<div class="flex items-center gap-sm">
-		<Button insetShadow icon={Star}>Star</Button>
-		<Button variant="primary" insetShadow icon={GitFork}>Fork</Button>
-		<Button insetShadow icon={ChevronRight} iconSide="right">Next</Button>
-		<Button insetShadow icon={Star} aria-label="Star" />
 	</div>
 </Story>

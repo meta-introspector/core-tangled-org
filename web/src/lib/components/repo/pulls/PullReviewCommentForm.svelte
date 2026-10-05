@@ -67,8 +67,7 @@
 		slots: {
 			container: "flex",
 			textarea: "min-w-0 flex-1",
-			button: "",
-			frame: ""
+			button: ""
 		},
 		variants: {
 			grown: {
@@ -82,15 +81,11 @@
 					textarea: "rounded-r-none",
 					button: "-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:border-border-default disabled:bg-background-default"
 				}
-			},
-			disabled: {
-				true: { frame: "border-border-disabled" },
-				false: { frame: "" }
 			}
 		}
 	});
 
-	const composerClasses = $derived(composerLayout({ grown, disabled }));
+	const composerClasses = $derived(composerLayout({ grown }));
 
 	const pinnable = $derived(allowPinToCommit && references.length === 0);
 	const framed = $derived(references.length > 0 || pinnable);
@@ -158,7 +153,7 @@
 
 <form onsubmit={publish.run} class="flex flex-col gap-xs">
 	{#if framed}
-		<LayerCard class={composerClasses.frame()}>
+		<LayerCard class={disabled ? "border-border-disabled" : undefined}>
 			{#if references.length > 0}
 				<ul>
 					{#each references as reference (reference.key)}

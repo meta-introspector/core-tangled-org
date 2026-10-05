@@ -130,7 +130,7 @@
 		<a
 			href={viewAll}
 			onclick={dismiss}
-			class="flex items-center justify-end gap-2xs p-xs typography-paragraph-small text-foreground-muted no-underline transition-colors hover:bg-background-subtle hover:text-foreground-default hover:no-underline md:px-md"
+			class="flex items-center justify-end gap-2xs p-xs typography-paragraph-small text-foreground-muted no-underline hover:bg-background-subtle hover:text-foreground-default hover:no-underline md:px-md"
 		>
 			View all
 			<ArrowRight class="size-3.5" aria-hidden="true" />

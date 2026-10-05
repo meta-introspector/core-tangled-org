@@ -11,7 +11,7 @@
 			},
 			segmented: {
 				true: [
-					"items-stretch rounded-md bg-[oklch(96%_0_0)] p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
+					"items-stretch rounded-md bg-background-inset p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
 					"[--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
 					"[&>*:focus-visible]:-outline-offset-2"
 				],
@@ -54,18 +54,15 @@
 
 	export function segmentProps(selected: boolean): {
 		variant: ButtonVariants["variant"];
-		insetShadow: boolean;
 		class?: string;
 	} {
 		return selected
 			? {
 					variant: "default",
-					insetShadow: true,
-					class: "border-[oklch(14.5%_0_0/0.1)] shadow-sm hover:bg-background-default dark:border-alpha-dark-10"
+					class: "border-alpha-dark-10 shadow-sm hover:bg-background-default"
 				}
 			: {
 					variant: "ghost",
-					insetShadow: false,
 					class: "text-foreground-muted hover:bg-transparent hover:text-foreground-default"
 				};
 	}

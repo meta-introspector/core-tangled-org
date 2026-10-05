@@ -63,7 +63,6 @@
 		initialVouch?: DirectVouch | null;
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
-		insetShadow?: boolean;
 		hideLabelOnMobile?: boolean;
 	}
 
@@ -73,7 +72,6 @@
 		initialVouch = null,
 		networkVouches = [],
 		bordered = true,
-		insetShadow = true,
 		hideLabelOnMobile = false
 	}: Props = $props();
 
@@ -176,7 +174,6 @@
 		variant={trigger.variant}
 		class="w-full gap-xs {trigger.colorClass}"
 		icon={trigger.icon}
-		{insetShadow}
 		href={signedIn ? undefined : loginHref}
 		onclick={signedIn ? start : undefined}
 	>

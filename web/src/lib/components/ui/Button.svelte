@@ -27,7 +27,7 @@
 					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: ["[--btn-brand:var(--color-background-info-emphasis)]", ...emphasis],
-				destructive: ["[--btn-brand:oklch(50.5%_0.213_27.518)]", ...emphasis],
+				destructive: ["[--btn-brand:var(--color-red-700)]", ...emphasis],
 				ghost: [
 					"border border-transparent bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
@@ -65,10 +65,6 @@
 				right: "",
 				none: ""
 			},
-			insetShadow: {
-				true: "",
-				false: ""
-			},
 			square: {
 				true: "min-w-0 px-0",
 				false: ""
@@ -92,7 +88,6 @@
 			variant: "default",
 			size: "regular",
 			iconSide: "none",
-			insetShadow: false,
 			square: false
 		}
 	});
@@ -141,7 +136,6 @@
 	> {
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
-		insetShadow?: boolean;
 		square?: boolean;
 		href?: ResolvedPathname;
 		type?: "button" | "submit" | "reset";
@@ -160,7 +154,6 @@
 	let {
 		variant = "default",
 		size = "regular",
-		insetShadow = false,
 		square,
 		href,
 		type = "button",
@@ -181,7 +174,6 @@
 		button({
 			variant,
 			size,
-			insetShadow,
 			square: square ?? Boolean(icon && !children),
 			iconSide: icon && children ? iconSide : "none",
 			class: className

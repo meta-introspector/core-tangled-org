@@ -55,14 +55,12 @@
 		tags: ["autodocs"],
 		argTypes: {
 			profileLabel: { control: "text" },
-			bordered: { control: "boolean" },
-			insetShadow: { control: "boolean" }
+			bordered: { control: "boolean" }
 		},
 		args: {
 			profileDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
 			profileLabel: "joshka.net",
-			bordered: true,
-			insetShadow: true
+			bordered: true
 		}
 	});
 </script>
@@ -102,33 +100,30 @@
 	{/snippet}
 </Story>
 
-<!-- the appearance matrix: bordered vs borderless (both raised), across all three
-	 vouch states. tweak the `bordered`/`insetShadow` controls to compare. -->
+<!-- the appearance matrix: bordered vs borderless, across all three
+	 vouch states. tweak the `bordered` control to compare. -->
 <Story name="Appearance variants" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="grid grid-cols-2 gap-md">
-			{#each [{ label: "Bordered", bordered: true, insetShadow: true }, { label: "Borderless", bordered: false, insetShadow: true }] as look (look.label)}
+			{#each [{ label: "Bordered", bordered: true }, { label: "Borderless", bordered: false }] as look (look.label)}
 				<div class="space-y-sm">
 					<p class="typography-paragraph-small text-foreground-subtle">{look.label}</p>
 					<VouchButton
 						{...args}
 						profileDid={`did:plc:variant-none-${look.label}`}
 						bordered={look.bordered}
-						insetShadow={look.insetShadow}
 						initialVouch={null}
 					/>
 					<VouchButton
 						{...args}
 						profileDid={`did:plc:variant-vouch-${look.label}`}
 						bordered={look.bordered}
-						insetShadow={look.insetShadow}
 						initialVouch={{ kind: "vouch" }}
 					/>
 					<VouchButton
 						{...args}
 						profileDid={`did:plc:variant-denounce-${look.label}`}
 						bordered={look.bordered}
-						insetShadow={look.insetShadow}
 						initialVouch={{ kind: "denounce" }}
 					/>
 				</div>
@@ -142,19 +137,6 @@
 	{#snippet template(args)}
 		<div class="w-64">
 			<VouchButton {...args} profileDid="did:plc:borderless00000000000" initialVouch={null} />
-		</div>
-	{/snippet}
-</Story>
-
-<!-- flat trigger, opting out of the default inset shadow -->
-<Story name="Without shadow" args={{ insetShadow: false }} parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton
-				{...args}
-				profileDid="did:plc:shadow0000000000000000"
-				initialVouch={null}
-			/>
 		</div>
 	{/snippet}
 </Story>

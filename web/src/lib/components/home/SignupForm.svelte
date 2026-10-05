@@ -25,14 +25,7 @@
 		placeholder="you@example.com"
 		class="min-w-0 flex-1 border-transparent bg-transparent px-md focus-within:border-transparent focus-within:ring-0 hover:border-transparent"
 	/>
-	<Button
-		type="submit"
-		variant="primary"
-		size="large"
-		icon={ArrowRight}
-		iconSide="right"
-		insetShadow={true}
-	>
+	<Button type="submit" variant="primary" size="large" icon={ArrowRight} iconSide="right">
 		{label}
 	</Button>
 </form>

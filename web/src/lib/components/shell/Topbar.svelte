@@ -111,7 +111,6 @@
 					href={resolve("/signup")}
 					icon={ArrowRight}
 					iconSide="right"
-					insetShadow={true}
 				>
 					Join now
 				</Button>
@@ -123,7 +122,6 @@
 
 					<div class={style.action({ class: "order-1 md:order-3" })}>
 						<Dropdown
-							insetShadow={true}
 							size="small"
 							id="new-menu"
 							group="topbar"
@@ -235,12 +233,7 @@
 							<Button variant="ghost" size="small" href={appPath(loginHref)}
 								>Login</Button
 							>
-							<Button
-								variant="primary"
-								size="small"
-								href={resolve("/signup")}
-								insetShadow={true}
-							>
+							<Button variant="primary" size="small" href={resolve("/signup")}>
 								Join now
 							</Button>
 						</div>

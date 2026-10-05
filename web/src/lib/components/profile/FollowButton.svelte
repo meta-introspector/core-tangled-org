@@ -99,7 +99,6 @@
 			href={resolve("/login")}
 			variant="default"
 			class="w-full gap-xs"
-			insetShadow={true}
 			icon={UserRoundPlus}
 		>
 			Follow
@@ -109,7 +108,6 @@
 			<Button
 				variant={failed ? "danger" : "default"}
 				class="w-full min-w-28 gap-xs"
-				insetShadow={true}
 				disabled={!relation.known || relation.loading}
 				aria-busy={relation.loading}
 				onclick={toggle}

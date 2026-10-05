@@ -95,7 +95,6 @@
 
 	<div class="flex items-center justify-between gap-xs">
 		<Button
-			insetShadow={true}
 			variant="default"
 			class="w-full gap-xs"
 			disabled={save.loading}
@@ -105,7 +104,6 @@
 			Cancel
 		</Button>
 		<Button
-			insetShadow={true}
 			type="submit"
 			variant="default"
 			class="w-full gap-xs"

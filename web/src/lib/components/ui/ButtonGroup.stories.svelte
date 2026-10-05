@@ -51,7 +51,7 @@
 
 <!--
 	The tab/segment-switcher recipe (Open/Closed issue filters, Write/Preview editor tabs):
-	the selected segment gets the `default` variant + insetShadow, unselected segments are
+	the selected segment gets the `default` variant, unselected segments are
 	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
 -->
 <Story name="Tab Switcher">

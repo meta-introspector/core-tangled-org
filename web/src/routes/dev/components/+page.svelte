@@ -220,8 +220,8 @@
 
 {#snippet button()}
 	<div class="grid gap-sm">
-		<Button insetShadow>Create repository</Button>
-		<Button variant="primary" insetShadow icon={GitFork}>Fork</Button>
+		<Button>Create repository</Button>
+		<Button variant="primary" icon={GitFork}>Fork</Button>
 		<Button variant="ghost" icon={Star}>Star</Button>
 	</div>
 {/snippet}
@@ -269,7 +269,7 @@
 {/snippet}
 
 {#snippet modal()}
-	<Button insetShadow onclick={() => (modalOpen = true)}>Open modal</Button>
+	<Button onclick={() => (modalOpen = true)}>Open modal</Button>
 	<Modal bind:open={modalOpen} title="Delete this branch?" description="This cannot be undone.">
 		{#snippet footer()}
 			<Button class="flex-1" onclick={() => (modalOpen = false)}>Cancel</Button>
@@ -358,7 +358,7 @@
 {/snippet}
 
 {#snippet confirmModal()}
-	<Button variant="danger" insetShadow onclick={() => (confirmOpen = true)}>Delete</Button>
+	<Button variant="danger" onclick={() => (confirmOpen = true)}>Delete</Button>
 	<ConfirmModal
 		bind:open={confirmOpen}
 		title="Delete this?"
@@ -614,7 +614,7 @@
 {/snippet}
 
 {#snippet toggleFaces()}
-	<Button insetShadow class="min-w-22" onclick={() => (starred = !starred)}>
+	<Button class="min-w-22" onclick={() => (starred = !starred)}>
 		<ToggleFaces on={starred} size="small" offLabel="Star" onLabel="Starred">
 			{#snippet off(cls)}
 				<Star class={cls} />
@@ -715,7 +715,7 @@
 {/snippet}
 
 {#snippet listTrailing()}
-	<Button size="small" variant="primary" insetShadow>New</Button>
+	<Button size="small" variant="primary">New</Button>
 {/snippet}
 
 {#snippet listToolbar()}

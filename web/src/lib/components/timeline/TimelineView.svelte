@@ -66,7 +66,6 @@
 						<Button
 							href={toggleHref(false)}
 							variant={followingOnly ? "ghost" : "default"}
-							insetShadow={true}
 							icon={Globe}
 						>
 							Global
@@ -74,7 +73,6 @@
 						<Button
 							href={toggleHref(true)}
 							variant={followingOnly ? "default" : "ghost"}
-							insetShadow={true}
 							icon={UserRoundGroup}
 						>
 							Following

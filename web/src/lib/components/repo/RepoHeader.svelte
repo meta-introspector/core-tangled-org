@@ -44,17 +44,12 @@
 			<Button
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
-				insetShadow={true}
 				icon={GitFork}
 				class="flex-1 px-md!"
 			>
 				Fork
 			</Button>
-			<Button
-				href={resolve(`${base}/forks` as "/")}
-				variant="ghost"
-				title="Forked by"
-			>
+			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
 				{#if typeof counts === "object" && counts !== null && "then" in counts}
 					<Pending>
 						{#snippet skeleton()}

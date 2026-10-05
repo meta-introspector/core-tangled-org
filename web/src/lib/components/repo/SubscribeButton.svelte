@@ -115,7 +115,6 @@
 	<ButtonGroup>
 		<Button
 			variant={error ? "danger" : "default"}
-			insetShadow={true}
 			href={signedIn ? undefined : loginHref}
 			class="min-w-24"
 			onclick={signedIn ? toggle : undefined}

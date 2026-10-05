@@ -166,7 +166,6 @@
 					variant="primary"
 					icon={publish.loading ? Spinner : mode === "edit" ? Check : ArrowUp}
 					disabled={publish.loading}
-					insetShadow={true}
 				>
 					{mode === "edit" ? "Save changes" : "Publish"}
 				</Button>

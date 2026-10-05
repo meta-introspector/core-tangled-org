@@ -83,12 +83,8 @@
 	{/snippet}
 
 	{#snippet trailing()}
-		<Button
-			href={resolve(`${base}/new` as "/")}
-			variant="primary"
-			insetShadow
-			icon={Plus}
-			class="h-full">New</Button
+		<Button href={resolve(`${base}/new` as "/")} variant="primary" icon={Plus} class="h-full"
+			>New</Button
 		>
 	{/snippet}
 </ListToolbar>

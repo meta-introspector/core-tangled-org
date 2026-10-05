@@ -86,7 +86,6 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
-		stickyOffset?: number;
 		treeCollapsed?: boolean;
 	}
 
@@ -102,7 +101,6 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		stickyOffset = 0,
 		treeCollapsed = false
 	}: Props = $props();
 
@@ -118,13 +116,9 @@
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
-	const HEADER_GAP = 8;
-	const stickyTop = $derived(stickyOffset ? stickyOffset + HEADER_GAP : 0);
-	const maxHeight = $derived(`calc(100svh - ${stickyTop}px)`);
-	const dockOffset = $derived(stickyTop);
 	const measureDock = () => {
 		if (!shell) return;
-		dock = window.scrollY + shell.getBoundingClientRect().top - dockOffset;
+		dock = window.scrollY + shell.getBoundingClientRect().top;
 	};
 	$effect(() => {
 		const element = shell;
@@ -182,11 +176,7 @@
 	/>
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
-		<Card
-			padding="none"
-			class="sticky flex gap-xs px-xs"
-			style="top: {stickyTop}px; max-height: {maxHeight}"
-		>
+		<Card padding="none" class="sticky top-0 flex max-h-svh gap-xs px-xs">
 			<!-- file tree -->
 			{#if treeToggled !== false}
 				<aside class={layout.aside()} style:--tree-width="{treeWidth}px">

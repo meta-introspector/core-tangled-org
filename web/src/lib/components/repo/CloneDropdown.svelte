@@ -52,7 +52,6 @@
 <Dropdown
 	variant="button"
 	buttonVariant="primary"
-	insetShadow
 	align="right"
 	label="Clone this repository"
 	menuClass="w-96 divide-y-0 p-md"

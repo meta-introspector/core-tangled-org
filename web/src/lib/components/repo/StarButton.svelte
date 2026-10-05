@@ -165,7 +165,6 @@
 		<ButtonGroup class="w-full">
 			<Button
 				variant={failed ? "danger" : "default"}
-				insetShadow={true}
 				href={signedIn ? undefined : loginHref}
 				disabled={signedIn && (!relation.known || !subjectKey)}
 				aria-busy={relation.loading}
@@ -192,7 +191,6 @@
 					title="Starred by"
 					class={starsHref ? undefined : "pointer-events-none"}
 					tabindex={starsHref ? undefined : -1}
-					insetShadow={true}
 				>
 					{#if loadedCount === undefined}
 						<Bones

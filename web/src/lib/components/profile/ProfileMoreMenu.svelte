@@ -7,16 +7,14 @@
 
 	let {
 		identity,
-		buttonVariant = "ghost",
-		insetShadow = false
+		buttonVariant = "ghost"
 	}: {
 		identity: { did: string; handle: string };
 		buttonVariant?: "default" | "ghost";
-		insetShadow?: boolean;
 	} = $props();
 </script>
 
-<MoreMenu label={`More actions for @${identity.handle}`} {buttonVariant} {insetShadow}>
+<MoreMenu label={`More actions for @${identity.handle}`} {buttonVariant}>
 	<DropdownItem icon={Rss} href={resolve(`/${identity.handle}/feed.atom` as "/")}>
 		Atom feed
 	</DropdownItem>

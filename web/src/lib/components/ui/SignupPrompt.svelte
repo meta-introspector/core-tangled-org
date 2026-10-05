@@ -13,7 +13,7 @@
 <div
 	class="flex flex-wrap items-center gap-xs rounded-md border border-background-info-subtle-hover bg-background-info-subtle p-md"
 >
-	<Button variant="primary" insetShadow={true} href={resolve("/signup")}>Sign up</Button>
+	<Button variant="primary" href={resolve("/signup")}>Sign up</Button>
 	<span>
 		or
 		<Link href={resolve("/login")} class="underline">Login</Link>
