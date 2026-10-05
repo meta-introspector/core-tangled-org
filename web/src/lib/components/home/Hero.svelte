@@ -4,6 +4,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import CircularTimeline from "$lib/components/home/CircularTimeline.svelte";
 	import SignupForm from "$lib/components/home/SignupForm.svelte";
+	import Sticker from "$lib/components/home/Sticker.svelte";
 	import { timelineFeed } from "$lib/components/home/content";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -26,19 +27,26 @@
 				aria-hidden="true"
 			></div>
 			<h1 class="relative text-5xl font-bold text-foreground-default md:text-7xl">
-				Hack it
-				<span
-					class="mx-auto mt-xs block w-fit -rotate-1 rounded-2xl bg-background-muted px-md pb-xs text-foreground-default md:mt-sm"
+				Tightly-knit
+				<Sticker
+					tone="soft"
+					rotate={-2}
+					class="mx-auto mt-xs flex w-fit pb-xs text-5xl md:mt-sm md:text-7xl"
 				>
-					together.
-				</span>
+					social coding
+				</Sticker>
 			</h1>
 
 			<p
-				class="relative mt-xl max-w-medium typography-paragraph-large text-foreground-muted md:text-lg"
+				class="relative mt-xl max-w-medium typography-paragraph-large font-medium text-foreground-default md:text-lg"
 			>
-				An open-source code forge on AT Protocol. Self-host it, extend it, and build it with
-				the people you trust.
+				The next-generation social coding platform.
+			</p>
+			<p
+				class="relative mt-sm max-w-medium typography-paragraph-large text-foreground-muted md:text-lg"
+			>
+				We envision a place where developers have ownership of their code, communities can
+				freely self-govern and most importantly, coding can be social and fun again.
 			</p>
 
 			<SignupForm class="relative mt-2xl max-w-narrow" />
