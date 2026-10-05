@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CanonicalResourceUri, Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError } from "@atcute/client";
 import oauthMetadata from "$lib/oauth-client-metadata";
 import { missingPermissions } from "$lib/auth/scopes";
+import { atUriOf, cidOf, didOf, knotOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
 import type * as Cob from "$lib/api/cob";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = new URL("https://knot.oyster.cafe");
-const repo = "did:plc:barnacle" as Did;
-const collection = "org.tangled.track.ticket" as Nsid;
+const knot = knotOf("knot.oyster.cafe");
+const repo = didOf("did:plc:barnacle");
+const collection = nsidOf("org.tangled.track.ticket");
 const record = { $type: "org.tangled.track.ticket", title: { text: "kelp" } };
-const uri = "at://did:plc:barnacle/org.tangled.track.ticket/3lk" as CanonicalResourceUri;
-const written = { uri, cid: "bafyknot" };
-const from = { uri, cid: "bafyread" };
+const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
+const readCid = "bafyreiread" + "a".repeat(48);
+const storedCid = "bafyreistored" + "a".repeat(46);
+const written = { uri, cid: "bafyreiknot" + "a".repeat(48) };
+const from = { uri, cid: cidOf(readCid) };
 
 const load = async (...responses: (() => Response)[]) => {
 	vi.resetModules();
@@ -47,7 +49,7 @@ describe("cob writes go to the repo's knot", () => {
 		const result = await cob.createCob(agent, knot, repo, collection, record);
 
 		expect(result).toEqual(written);
-		expect(calls[0].url).toBe(`${knot.origin}/xrpc/com.atproto.repo.createRecord`);
+		expect(calls[0].url).toBe(`https://${knot}/xrpc/com.atproto.repo.createRecord`);
 		expect(sent()).toEqual({ repo, collection, record });
 		expect(minted).toEqual([{ aud: repo, lxm: "com.atproto.repo.createRecord" }]);
 		expect(new Headers(calls[0].init.headers).get("authorization")).toBe(
@@ -63,9 +65,9 @@ describe("cob writes go to the repo's knot", () => {
 			agent,
 			knot,
 			repo,
-			"org.tangled.label.definition" as Nsid,
+			nsidOf("org.tangled.label.definition"),
 			label,
-			"bug"
+			recordKeyOf("bug")
 		);
 
 		expect(sent()).toEqual({
@@ -81,7 +83,7 @@ describe("cob writes go to the repo's knot", () => {
 
 		await cob.editCob(agent, knot, from, record);
 
-		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: "bafyread", record });
+		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: readCid, record });
 		expect(minted[0]).toEqual({ aud: repo, lxm: "com.atproto.repo.putRecord" });
 	});
 
@@ -90,7 +92,7 @@ describe("cob writes go to the repo's knot", () => {
 
 		await cob.eraseCob(agent, knot, from);
 
-		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: "bafyread" });
+		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: readCid });
 		expect(minted[0].lxm).toBe("com.atproto.repo.deleteRecord");
 	});
 
@@ -124,14 +126,60 @@ describe("cob writes go to the repo's knot", () => {
 		const { cob } = await load();
 
 		expect(() => cob.cobRefOf({ uri })).toThrow();
-		expect(cob.cobRefOf({ uri, cid: "bafyread" })).toEqual(from);
+		expect(cob.cobRefOf({ uri, cid: readCid })).toEqual(from);
+	});
+
+	it("won't build refs from views whose CIDs aren't valid CIDs", async () => {
+		const { cob } = await load();
+
+		expect(() => cob.cobRefOf({ uri, cid: "not-a-cid" })).toThrow(
+			'"not-a-cid" is not a valid CID.'
+		);
+	});
+
+	it("uploads blobs with caller-supplied content type and parses returned blobjects", async () => {
+		const { cob, minted, calls } = await load(() =>
+			Response.json({
+				blob: {
+					$type: "blob",
+					ref: { $link: "bafyreiblobaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+					mimeType: "image/png",
+					size: 9
+				}
+			})
+		);
+
+		const receipt = await cob.uploadBlobToKnot(
+			agent,
+			knot,
+			repo,
+			new Uint8Array([1, 2, 3]),
+			"image/png"
+		);
+
+		expect(calls[0].url).toBe(`https://${knot}/xrpc/com.atproto.repo.uploadBlob`);
+		expect(calls[0].init.body).toEqual(new Uint8Array([1, 2, 3]));
+		expect(new Headers(calls[0].init.headers).get("content-type")).toBe("image/png");
+		expect(minted).toEqual([{ aud: repo, lxm: "com.atproto.repo.uploadBlob" }]);
+		expect(receipt).toEqual({
+			$type: "blob",
+			ref: { $link: "bafyreiblob" + "a".repeat(48) },
+			mimeType: "image/png",
+			size: 9
+		});
+	});
+
+	it("accepts validated origin strings in place of URLs", async () => {
+		const { cob, calls } = await load();
+		await cob.createCob(agent, knotOf("knot.oyster.cafe"), repo, collection, record);
+		expect(calls[0].url).toBe("https://knot.oyster.cafe/xrpc/com.atproto.repo.createRecord");
 	});
 });
 
 describe("updateCob edits the version the knot holds", () => {
 	const stored = {
 		uri,
-		cid: "bafystored",
+		cid: storedCid,
 		value: { ...record, body: "old", "x-tngl-editor": "did:plc:limpet" }
 	};
 
@@ -149,14 +197,14 @@ describe("updateCob edits the version the knot holds", () => {
 		);
 
 		expect(calls[0].url).toBe(
-			`${knot.origin}/xrpc/com.atproto.repo.getRecord?repo=did%3Aplc%3Abarnacle&collection=org.tangled.track.ticket&rkey=3lk`
+			`https://${knot}/xrpc/com.atproto.repo.getRecord?repo=did%3Aplc%3Abarnacle&collection=org.tangled.track.ticket&rkey=3lk`
 		);
 		expect(calls[0].init.headers).not.toHaveProperty("authorization");
 		expect(sent(1)).toEqual({
 			repo,
 			collection,
 			rkey: "3lk",
-			swapRecord: "bafystored",
+			swapRecord: storedCid,
 			record: { ...record, body: "new" }
 		});
 		expect(result).toEqual({ ...written, value: { ...record, body: "new" } });
@@ -166,7 +214,7 @@ describe("updateCob edits the version the knot holds", () => {
 describe("the client metadata covers writes addressed to a repo did", () => {
 	it.each(["createRecord", "putRecord", "deleteRecord"])("grants %s", (method) => {
 		const wanted = [
-			{ resource: "rpc", lxm: `com.atproto.repo.${method}` as Nsid, aud: repo }
+			{ resource: "rpc", lxm: nsidOf(`com.atproto.repo.${method}`), aud: repo }
 		] as const;
 
 		expect(missingPermissions(oauthMetadata.scope, wanted)).toEqual([]);

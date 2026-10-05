@@ -1,108 +1,207 @@
-import {
-	parseCanonicalResourceUri,
-	type CanonicalResourceUri,
-	type Cid,
-	type Did,
-	type Nsid
-} from "@atcute/lexicons/syntax";
+import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth } from "$lib/auth/agent";
 import { clear } from "$lib/api/cache";
 import { buildUrl, toResponseError } from "$lib/api/_request";
-import { recordUriOf } from "$lib/api/syntax";
+import {
+	atUriOf,
+	cidOf,
+	didOf,
+	nsidOf,
+	recordKeyOf,
+	type AtUri,
+	type Cid,
+	type Did,
+	type KnotOrigin,
+	type Nsid,
+	type Rkey
+} from "$lib/api/syntax";
+import { rkeyFromUri } from "$lib/api/uri";
 
 export interface CobRef {
-	uri: CanonicalResourceUri;
+	uri: AtUri;
 	cid: Cid;
 }
 
-export interface CobRecord<T> extends CobRef {
-	value: T;
+export interface Written {
+	uri: AtUri;
+	cid: Cid;
+	rkey: Rkey;
 }
 
-const CREATE_NSID = "com.atproto.repo.createRecord";
-const PUT_NSID = "com.atproto.repo.putRecord";
-const DELETE_NSID = "com.atproto.repo.deleteRecord";
-const GET_NSID = "com.atproto.repo.getRecord";
+export const withRkey = (saved: { uri: string; cid: string }): Written => ({
+	uri: atUriOf(saved.uri),
+	cid: cidOf(saved.cid),
+	rkey: rkeyFromUri(saved.uri)
+});
+
+const CREATE_NSID = nsidOf("com.atproto.repo.createRecord");
+const PUT_NSID = nsidOf("com.atproto.repo.putRecord");
+const DELETE_NSID = nsidOf("com.atproto.repo.deleteRecord");
+const GET_NSID = nsidOf("com.atproto.repo.getRecord");
+const UPLOAD_BLOB_NSID = nsidOf("com.atproto.repo.uploadBlob");
 const EDITOR_FIELD = "x-tngl-editor";
 
 export const cobRefOf = (view: { uri: string; cid?: string | null }): CobRef => {
 	if (!view.cid) throw new Error(`${view.uri} is missing its cid, so it can't be changed`);
-	return { uri: recordUriOf(view.uri), cid: view.cid };
+	return { uri: atUriOf(view.uri), cid: cidOf(view.cid) };
 };
 
-export const knotProcedure = async <T>(
+const knotPost = async <T>(
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	repo: Did,
-	nsid: string,
-	input: Record<string, unknown>
+	nsid: Nsid,
+	body: BodyInit,
+	contentType?: string
 ): Promise<T> => {
 	// the knot checks aud against the repo did, not its own did:web
 	const token = await mintServiceAuth(agent, { aud: repo, lxm: nsid });
-	const response = await fetch(buildUrl(knot.origin, nsid), {
+	const response = await fetch(buildUrl(`https://${knot}`, nsid), {
 		method: "POST",
 		headers: {
-			"content-type": "application/json",
+			...(contentType ? { "content-type": contentType } : {}),
 			accept: "application/json",
 			authorization: `Bearer ${token}`
 		},
-		body: JSON.stringify({ repo, ...input })
+		body
 	});
 	if (!response.ok) throw await toResponseError(response);
 	clear();
 	return (await response.json()) as T;
 };
 
-const refFrom = ({ uri, cid }: { uri: string; cid: Cid }): CobRef => ({
-	uri: recordUriOf(uri),
-	cid
+export const knotProcedure = async <T>(
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	repo: Did,
+	nsid: Nsid,
+	input: Record<string, unknown>
+): Promise<T> =>
+	knotPost<T>(agent, knot, repo, nsid, JSON.stringify({ repo, ...input }), "application/json");
+
+const refFrom = (saved: { uri: string; cid: string }): CobRef => ({
+	uri: atUriOf(saved.uri),
+	cid: cidOf(saved.cid)
 });
 
-// the knot mints the rkey and refuses ours, except on label defs
 export const createCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	repo: Did,
 	collection: Nsid,
 	record: T,
-	rkey?: string
+	rkey?: Rkey
 ): Promise<CobRef> =>
-	refFrom(await knotProcedure(agent, knot, repo, CREATE_NSID, { collection, rkey, record }));
+	refFrom(
+		await knotProcedure<{ uri: string; cid: string }>(agent, knot, repo, CREATE_NSID, {
+			collection,
+			...(rkey ? { rkey } : {}),
+			record
+		})
+	);
 
-// the knot refuses this unless from is still the current version
 export const editCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	from: CobRef,
 	record: T
 ): Promise<CobRef> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(from.uri);
-	const input = { collection, rkey, swapRecord: from.cid, record };
-	return refFrom(await knotProcedure(agent, knot, repo, PUT_NSID, input));
+	const input = {
+		collection: nsidOf(collection),
+		rkey: recordKeyOf(rkey),
+		swapRecord: from.cid,
+		record
+	};
+	return refFrom(
+		await knotProcedure<{ uri: string; cid: string }>(agent, knot, didOf(repo), PUT_NSID, input)
+	);
 };
 
-export const eraseCob = async (agent: OAuthUserAgent, knot: URL, from: CobRef): Promise<void> => {
+export const eraseCob = async (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	from: CobRef
+): Promise<void> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(from.uri);
-	await knotProcedure(agent, knot, repo, DELETE_NSID, { collection, rkey, swapRecord: from.cid });
-};
-
-// read from the knot because bobbin can lag behind and an edit naming an old cid gets refused
-export const readCob = async <T>(knot: URL, uri: CanonicalResourceUri): Promise<CobRecord<T>> => {
-	const { repo, collection, rkey } = parseCanonicalResourceUri(uri);
-	const response = await fetch(buildUrl(knot.origin, GET_NSID, { repo, collection, rkey }), {
-		headers: { accept: "application/json" }
+	await knotProcedure(agent, knot, didOf(repo), DELETE_NSID, {
+		collection: nsidOf(collection),
+		rkey: recordKeyOf(rkey),
+		swapRecord: from.cid
 	});
-	if (!response.ok) throw await toResponseError(response);
-	const read = (await response.json()) as CobRecord<T>;
-	return { ...read, uri: recordUriOf(read.uri) };
 };
 
-// the knot sets the editor itself and refuses a record that already has one
+export const readCob = async <T>(knot: KnotOrigin, uri: AtUri): Promise<CobRecord<T>> => {
+	const { repo, collection, rkey } = parseCanonicalResourceUri(uri);
+	const response = await fetch(
+		buildUrl(`https://${knot}`, GET_NSID, { repo, collection, rkey }),
+		{
+			headers: { accept: "application/json" }
+		}
+	);
+	if (!response.ok) throw await toResponseError(response);
+	const read = (await response.json()) as { uri: string; cid?: string; value: T };
+	return {
+		uri: atUriOf(read.uri),
+		cid: cidOf(read.cid ?? ""),
+		value: read.value
+	};
+};
+
+export interface CobRecord<T> extends CobRef {
+	value: T;
+}
+
+export interface KnotBlobReceipt {
+	$type: "blob";
+	ref: { $link: Cid };
+	mimeType: string;
+	size: number;
+}
+
+const blobReceiptOf = (value: unknown): KnotBlobReceipt => {
+	const candidate = value as Record<string, unknown>;
+	const ref = candidate?.ref as Record<string, unknown> | undefined;
+	if (
+		typeof candidate?.$type !== "string" ||
+		typeof ref?.$link !== "string" ||
+		typeof candidate.mimeType !== "string" ||
+		typeof candidate.size !== "number"
+	)
+		throw new Error("The blobject returned by the knot is malformed.");
+	return {
+		$type: "blob",
+		ref: { $link: cidOf(ref.$link) },
+		mimeType: candidate.mimeType,
+		size: candidate.size
+	};
+};
+
+export const uploadBlobToKnot = async (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	repo: Did,
+	bytes: BufferSource,
+	contentType?: string
+): Promise<KnotBlobReceipt> =>
+	blobReceiptOf(
+		(
+			await knotPost<{ blob?: unknown }>(
+				agent,
+				knot,
+				repo,
+				UPLOAD_BLOB_NSID,
+				bytes as BodyInit,
+				contentType
+			)
+		).blob
+	);
+
 export const updateCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: URL,
-	uri: CanonicalResourceUri,
+	knot: KnotOrigin,
+	uri: AtUri,
 	mutate: (current: T) => T
 ): Promise<CobRecord<T>> => {
 	const current = await readCob<T>(knot, uri);

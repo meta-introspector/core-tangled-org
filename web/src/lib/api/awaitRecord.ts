@@ -1,12 +1,12 @@
 import { ok } from "@atcute/client";
-import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
-import { ClientResponseError, type BobbinContext } from "$lib/api/client";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { atUriOf, cidOf, type RawCid, type RawResourceUri } from "$lib/api/syntax";
 import { orNull } from "$lib/api/load";
 import { mainSchema as awaitRecordSchema } from "$lib/api/lexicons/types/sh/tangled/bobbin/awaitRecord";
 
 export interface RecordRevision {
-	uri: ResourceUri;
-	cid?: Cid;
+	uri: RawResourceUri;
+	cid?: RawCid;
 }
 
 export const awaitRecord = async (ctx: BobbinContext, revision: RecordRevision) => {
@@ -32,10 +32,10 @@ export const awaitIndexedRecord = async (
 
 export const awaitIndexedOrSaved = async (
 	ctx: BobbinContext,
-	revision: { uri: string; cid?: string }
+	revision: RecordRevision
 ): Promise<void> => {
 	try {
-		await awaitIndexedRecord(ctx, revision as RecordRevision);
+		await awaitIndexedRecord(ctx, revision);
 	} catch (cause) {
 		if (cause instanceof ClientResponseError) {
 			throw new Error(`Saved, but the appview has not caught up yet (${cause.message}).`, {
@@ -51,7 +51,7 @@ const DELETION_POLL_MS = 150;
 
 export const awaitDeletedRecord = async (
 	ctx: BobbinContext,
-	uri: ResourceUri,
+	uri: RawResourceUri,
 	{ budgetMs = DELETION_BUDGET_MS, pollMs = DELETION_POLL_MS } = {}
 ): Promise<boolean> => {
 	const deadline = Date.now() + budgetMs;
@@ -60,6 +60,26 @@ export const awaitDeletedRecord = async (
 		if (result === null) return false;
 		if (result.status !== "indexed") return true;
 		if (Date.now() >= deadline) return false;
-		await new Promise((done) => setTimeout(done, pollMs));
+		const { promise, resolve } = Promise.withResolvers<void>();
+		setTimeout(resolve, pollMs);
+		await promise;
 	}
+};
+
+export const awaitReadable = async (
+	bobbinUrl: string | undefined,
+	saved: { uri: RawResourceUri; cid?: RawCid }
+): Promise<void> => {
+	if (!bobbinUrl) return;
+	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), {
+		uri: atUriOf(saved.uri),
+		...(saved.cid ? { cid: cidOf(saved.cid) } : {})
+	});
+};
+
+export const awaitRemoved = async (
+	bobbinUrl: string | undefined,
+	uri: RawResourceUri
+): Promise<void> => {
+	if (bobbinUrl) await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), uri);
 };

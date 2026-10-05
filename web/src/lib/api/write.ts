@@ -3,14 +3,13 @@ import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/cre
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { clear } from "$lib/api/cache";
-import { recordKeyOf } from "$lib/api/syntax";
+import { atUriOf, cidOf, type AtUri, type Cid, type Nsid, type Rkey } from "$lib/api/syntax";
 
 export interface WrittenRecord {
-	uri: ResourceUri;
+	uri: AtUri;
 	cid: Cid;
 }
 
@@ -23,15 +22,17 @@ interface ReadRecord<T> {
 export const readRecord = async <T>(
 	agent: OAuthUserAgent,
 	collection: Nsid,
-	rkey: string
+	rkey: Rkey
 ): Promise<ReadRecord<T> | null> => {
 	const response = await createClient(agent).call(getRecordSchema, {
-		params: { repo: agent.sub, collection, rkey: recordKeyOf(rkey) }
+		params: { repo: agent.sub, collection, rkey }
 	});
 	if (response.ok)
 		return {
 			value: response.data.value as T,
-			written: response.data.cid ? { uri: response.data.uri, cid: response.data.cid } : null
+			written: response.data.cid
+				? { uri: atUriOf(response.data.uri), cid: cidOf(response.data.cid) }
+				: null
 		};
 	const error = (response.data as { error?: string } | undefined)?.error;
 	if (error === "RecordNotFound" || error === "CouldNotFindRecord") return null;
@@ -45,57 +46,57 @@ export const createRecord = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
 	collection: Nsid,
 	record: T,
-	rkey?: string
+	rkey?: Rkey
 ): Promise<WrittenRecord> => {
 	const { uri, cid } = await ok(
 		createClient(agent).call(createRecordSchema, {
 			input: {
 				repo: agent.sub,
 				collection,
-				...(rkey ? { rkey: recordKeyOf(rkey) } : {}),
+				...(rkey ? { rkey } : {}),
 				record
 			}
 		})
 	);
 	clear();
-	return { uri, cid };
+	return { uri: atUriOf(uri), cid: cidOf(cid) };
 };
 
 export const putRecord = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
 	collection: Nsid,
-	rkey: string,
+	rkey: Rkey,
 	record: T,
 	// the write fails if the record moved since it was read
-	swapRecord?: string
+	swapRecord?: Cid
 ): Promise<WrittenRecord> => {
 	const { uri, cid } = await ok(
 		createClient(agent).call(putRecordSchema, {
 			input: {
 				repo: agent.sub,
 				collection,
-				rkey: recordKeyOf(rkey),
+				rkey,
 				...(swapRecord ? { swapRecord } : {}),
 				record
 			}
 		})
 	);
 	clear();
-	return { uri, cid };
+	return { uri: atUriOf(uri), cid: cidOf(cid) };
 };
 
 export const deleteRecord = async (
 	agent: OAuthUserAgent,
 	collection: Nsid,
-	rkey: string,
-	swapRecord?: string
+	rkey: Rkey,
+	swapRecord?: Cid
 ): Promise<void> => {
 	await ok(
 		createClient(agent).call(deleteRecordSchema, {
 			input: {
 				repo: agent.sub,
 				collection,
-				rkey: recordKeyOf(rkey),
+				rkey,
 				...(swapRecord ? { swapRecord } : {})
 			}
 		})

@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Nsid } from "@atcute/lexicons/syntax";
+import { cidOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import type * as Write from "./write";
 
 const agent = { sub: "did:plc:writer" } as unknown as OAuthUserAgent;
-const collection = "sh.tangled.repo.issue" as Nsid;
+const collection = nsidOf("sh.tangled.repo.issue");
 const record = { $type: "sh.tangled.repo.issue", title: "hi" };
+const mintedCid = "bafyreiminted" + "a".repeat(46);
+const readCid = "bafyreiread" + "a".repeat(48);
+const createdCid = "bafyreicreated" + "a".repeat(45);
 
 // doMock needs the modules loaded after it, so the imports are dynamic
 const load = async () => {
@@ -15,7 +19,10 @@ const load = async () => {
 		createClient: () => ({
 			call: async (_schema: unknown, options: { input: Record<string, unknown> }) => {
 				inputs.push(options.input);
-				return { ok: true, data: { uri: "at://did:plc:writer/c/1", cid: "bafy" } };
+				return {
+					ok: true,
+					data: { uri: "at://did:plc:writer/sh.tangled.repo.issue/1", cid: mintedCid }
+				};
 			}
 		})
 	}));
@@ -28,7 +35,7 @@ describe("record writes", () => {
 		const read = vi.fn().mockResolvedValue("stale");
 
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
-		await write.putRecord(agent, collection, "3lk", record);
+		await write.putRecord(agent, collection, recordKeyOf("3lk"), record);
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
 
 		expect(read).toHaveBeenCalledTimes(2);
@@ -37,13 +44,15 @@ describe("record writes", () => {
 	it.each([
 		[
 			"putRecord",
-			(w: any) => w.putRecord(agent, collection, "3lk", record, "bafyread"),
-			"bafyread"
+			(w: typeof Write) =>
+				w.putRecord(agent, collection, recordKeyOf("3lk"), record, cidOf(readCid)),
+			readCid
 		],
 		[
 			"deleteRecord",
-			(w: any) => w.deleteRecord(agent, collection, "3lk", "bafycreated"),
-			"bafycreated"
+			(w: typeof Write) =>
+				w.deleteRecord(agent, collection, recordKeyOf("3lk"), cidOf(createdCid)),
+			createdCid
 		]
 	])("forwards the swap guard on %s", async (_name, op, swapRecord) => {
 		const { write, inputs } = await load();
@@ -54,7 +63,7 @@ describe("record writes", () => {
 	it("takes a minted rkey instead of letting the pds assign one", async () => {
 		const { write, inputs } = await load();
 
-		await write.createRecord(agent, collection, record, "3lkminted");
+		await write.createRecord(agent, collection, record, recordKeyOf("3lkminted"));
 
 		expect(inputs[0]).toMatchObject({ rkey: "3lkminted" });
 	});
@@ -75,7 +84,7 @@ describe("record writes", () => {
 		const read = vi.fn().mockResolvedValue("fresh");
 
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
-		await expect(write.deleteRecord(agent, collection, "3lk")).rejects.toThrow();
+		await expect(write.deleteRecord(agent, collection, recordKeyOf("3lk"))).rejects.toThrow();
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
 
 		expect(read).toHaveBeenCalledTimes(1);
@@ -91,18 +100,22 @@ describe("readRecord", () => {
 				call: async () => ({
 					ok: true,
 					data: {
-						uri: "at://did:plc:writer/c/1",
-						cid: "bafy123",
+						uri: "at://did:plc:writer/sh.tangled.repo.issue/1",
+						cid: mintedCid,
 						value: { title: "found" }
 					}
 				})
 			})
 		}));
 		const write = await import("./write");
-		const result = await write.readRecord<{ title: string }>(agent, collection, "3lk");
+		const result = await write.readRecord<{ title: string }>(
+			agent,
+			collection,
+			recordKeyOf("3lk")
+		);
 		expect(result).toEqual({
 			value: { title: "found" },
-			written: { uri: "at://did:plc:writer/c/1", cid: "bafy123" }
+			written: { uri: "at://did:plc:writer/sh.tangled.repo.issue/1", cid: mintedCid }
 		});
 	});
 
@@ -118,7 +131,7 @@ describe("readRecord", () => {
 			})
 		}));
 		const write = await import("./write");
-		const result = await write.readRecord(agent, collection, "3lk");
+		const result = await write.readRecord(agent, collection, recordKeyOf("3lk"));
 		expect(result).toBeNull();
 	});
 
@@ -135,6 +148,6 @@ describe("readRecord", () => {
 			})
 		}));
 		const write = await import("./write");
-		await expect(write.readRecord(agent, collection, "3lk")).rejects.toThrow();
+		await expect(write.readRecord(agent, collection, recordKeyOf("3lk"))).rejects.toThrow();
 	});
 });
