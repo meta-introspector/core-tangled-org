@@ -11,7 +11,8 @@ const (
 type Capability string
 
 const (
-	CapKnotACL      Capability = "knot-acl"
-	CapRepoDidInput Capability = "repo-did-input"
-	CapKeepCommit   Capability = "knot-keepcommit"
+	CapKnotACL          Capability = "knot-acl"
+	CapRepoDidInput     Capability = "repo-did-input"
+	CapKeepCommit       Capability = "knot-keepcommit"
+	CapKnotSocialWrites Capability = "knot-social-writes"
 )

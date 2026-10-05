@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { CanonicalResourceUri } from "@atcute/lexicons/syntax";
+import { atUriOf, knotOf, labelKeyOf } from "$lib/api/syntax";
 import type * as Ticket from "$lib/api/ticket";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = new URL("https://knot.oyster.cafe");
-const uri = "at://did:plc:barnacle/org.tangled.track.ticket/3lk" as CanonicalResourceUri;
+const knot = knotOf("knot.oyster.cafe");
+const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
+const storedCid = "bafyreistored" + "a".repeat(46);
+const nextCid = "bafyreinext" + "a".repeat(48);
 
 const stored = {
 	$type: "org.tangled.track.ticket",
@@ -26,9 +28,9 @@ const load = async () => {
 	const ticket = (await import("$lib/api/ticket")) as typeof Ticket;
 	const sent: Record<string, unknown>[] = [];
 	vi.stubGlobal("fetch", async (_input: URL | RequestInfo, init?: RequestInit) => {
-		if (!init?.body) return Response.json({ uri, cid: "bafystored", value: stored });
+		if (!init?.body) return Response.json({ uri, cid: storedCid, value: stored });
 		sent.push(JSON.parse(String(init.body)));
-		return Response.json({ uri, cid: "bafynext" });
+		return Response.json({ uri, cid: nextCid });
 	});
 	return { ticket, sent };
 };
@@ -45,7 +47,7 @@ describe("ticket writes on the knot", () => {
 
 		await ticket.editTicket(agent, knot, uri, { title: "kelp bed", body: "deeper forest" });
 
-		expect(sent[0]).toMatchObject({ swapRecord: "bafystored" });
+		expect(sent[0]).toMatchObject({ swapRecord: storedCid });
 		expect(sent[0].record).toEqual({
 			...kept,
 			title: { ...kept.title, text: "kelp bed" },
@@ -79,13 +81,13 @@ describe("ticket writes on the knot", () => {
 		const written = await ticket.setTicketState(agent, knot, uri, "closed");
 
 		expect(sent[0].record).toEqual({ ...kept, state: "closed" });
-		expect(written.cid).toBe("bafynext");
+		expect(written.cid).toBe(nextCid);
 	});
 
 	it("replaces the label set and drops it when it ends up empty", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.setTicketLabels(agent, knot, uri, ["docs", "wontfix"]);
+		await ticket.setTicketLabels(agent, knot, uri, [labelKeyOf("docs"), labelKeyOf("wontfix")]);
 		await ticket.setTicketLabels(agent, knot, uri, []);
 
 		expect(sent[0].record).toMatchObject({

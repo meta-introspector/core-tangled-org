@@ -1,14 +1,23 @@
-import type { CanonicalResourceUri, Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "$lib/api/cob";
+import {
+	datetimeOf,
+	nsidOf,
+	type AtUri,
+	type Did,
+	type KnotOrigin,
+	type LabelKey
+} from "$lib/api/syntax";
 import type { TicketRecord, TicketState } from "$lib/api/records";
 
 // a pull is a ticket with a target branch
-const TICKET_COLLECTION = "org.tangled.track.ticket" as Nsid;
+export const TICKET_COLLECTION = nsidOf("org.tangled.track.ticket");
 
 export interface TicketProse {
 	title: string;
 	body: string;
+	targetBranch?: string;
+	tangledLabels?: readonly LabelKey[];
 }
 
 const titleOf = (text: string): TicketRecord["title"] => ({
@@ -20,12 +29,16 @@ const titleOf = (text: string): TicketRecord["title"] => ({
 const bodyOf = (text: string, current?: TicketRecord["body"]): TicketRecord["body"] =>
 	text.trim() ? { ...current, $type: "org.tangled.markup.markdown", text } : undefined;
 
+const labelsOf = (keys: readonly LabelKey[]) =>
+	keys.length
+		? keys.map((key) => ({ $type: "org.tangled.label.defs#labelToken" as const, key }))
+		: undefined;
+
 export const createTicket = async (
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	repo: Did,
-	{ title, body }: TicketProse,
-	targetBranch?: string
+	{ title, body, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> => {
 	const record: TicketRecord = {
 		$type: "org.tangled.track.ticket",
@@ -33,7 +46,8 @@ export const createTicket = async (
 		body: bodyOf(body),
 		state: "open",
 		targetBranch,
-		createdAt: new Date().toISOString()
+		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {}),
+		createdAt: datetimeOf(new Date().toISOString())
 	};
 	return { ...(await createCob(agent, knot, repo, TICKET_COLLECTION, record)), value: record };
 };
@@ -41,37 +55,36 @@ export const createTicket = async (
 // a put replaces everything, so start from the stored record
 export const editTicket = (
 	agent: OAuthUserAgent,
-	knot: URL,
-	uri: CanonicalResourceUri,
-	{ title, body, targetBranch }: TicketProse & { targetBranch?: string }
+	knot: KnotOrigin,
+	uri: AtUri,
+	{ title, body, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, uri, (current) => ({
 		...current,
 		title: titleOf(title),
 		body: bodyOf(body, current.body),
-		targetBranch: targetBranch ?? current.targetBranch
+		targetBranch: targetBranch ?? current.targetBranch,
+		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {})
 	}));
 
 export const setTicketState = (
 	agent: OAuthUserAgent,
-	knot: URL,
-	uri: CanonicalResourceUri,
+	knot: KnotOrigin,
+	uri: AtUri,
 	state: Exclude<TicketState, "completed">
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, uri, (current) => ({ ...current, state }));
 
 export const setTicketLabels = (
 	agent: OAuthUserAgent,
-	knot: URL,
-	uri: CanonicalResourceUri,
-	keys: readonly string[]
+	knot: KnotOrigin,
+	uri: AtUri,
+	keys: readonly LabelKey[]
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, uri, (current) => ({
 		...current,
-		tangledLabels: keys.length
-			? keys.map((key) => ({ $type: "org.tangled.label.defs#labelToken", key }))
-			: undefined
+		tangledLabels: labelsOf(keys)
 	}));
 
-export const eraseTicket = (agent: OAuthUserAgent, knot: URL, from: CobRef): Promise<void> =>
+export const eraseTicket = (agent: OAuthUserAgent, knot: KnotOrigin, from: CobRef): Promise<void> =>
 	eraseCob(agent, knot, from);

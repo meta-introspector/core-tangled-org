@@ -5,6 +5,7 @@ pub enum Capability {
     RepoDidInput,
     KeepCommit,
     AtprotoFirehose,
+    SocialWrites,
 }
 
 impl Capability {
@@ -14,6 +15,7 @@ impl Capability {
         Capability::RepoDidInput,
         Capability::KeepCommit,
         Capability::AtprotoFirehose,
+        Capability::SocialWrites,
     ];
 
     pub const SERVED: &'static [Capability] = &[
@@ -21,6 +23,7 @@ impl Capability {
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
+        Capability::SocialWrites,
     ];
 
     pub const fn token(self) -> &'static str {
@@ -30,6 +33,7 @@ impl Capability {
             Capability::RepoDidInput => "repo-did-input",
             Capability::KeepCommit => "knot-keepcommit",
             Capability::AtprotoFirehose => "atproto-firehose",
+            Capability::SocialWrites => "knot-social-writes",
         }
     }
 

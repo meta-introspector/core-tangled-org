@@ -2203,6 +2203,41 @@ fn incremental_label_refresh_matches_a_cold_fold() {
 }
 
 #[test]
+fn edit_omitting_tangled_labels_clears_existing_set() {
+    let world = World::new();
+    let repo = repo_did("squid");
+    let object = world.labeled_ticket(
+        &repo,
+        "3lubrptx57d22",
+        &acc("nel"),
+        1,
+        label_set(&["wontfix", "reviewer"]),
+        "kelp",
+        10,
+    );
+    let subject = ticket_at("3lubrptx57d22");
+
+    let index = world.index();
+    index.refresh_social(&repo).unwrap();
+    assert_eq!(
+        index.social_labels_of(&repo, &subject),
+        Resolved::Ready(label_set(&["wontfix", "reviewer"])),
+        "The indexed ticket serves its labels."
+    );
+
+    world.edit_ticket(&repo, object, &acc("nel"), note_record("kelp").1, "kelp forest", None, 20);
+
+    let edited = world.index();
+    edited.refresh_social(&repo).unwrap();
+    assert_eq!(
+        edited.social_labels_of(&repo, &subject),
+        Resolved::Ready(Vec::new()),
+        "An edit that omits tangledLabels clears the existing set, so a client \
+         must send the full live set on every ticket put."
+    );
+}
+
+#[test]
 fn deleted_subject_stops_serving_its_labels() {
     let world = World::new();
     let repo = repo_did("squid");

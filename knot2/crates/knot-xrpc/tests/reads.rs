@@ -2021,6 +2021,7 @@ async fn service_metadata_endpoints_answer() {
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
+        Capability::SocialWrites,
     ]
     .map(Capability::token);
     assert_eq!(wire["capabilities"], serde_json::json!(served));
