@@ -161,7 +161,7 @@
 </script>
 
 <div class={["flex flex-col items-start font-normal", className]}>
-	<Tooltip content="Something went wrong. Try again." disabled={!failed}>
+	<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 		<ButtonGroup class="w-full">
 			<Button
 				variant={failed ? "danger" : "default"}

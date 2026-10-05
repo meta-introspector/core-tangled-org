@@ -40,7 +40,7 @@
 	);
 </script>
 
-<div class="flex h-full flex-col gap-2xs">
+<div class="flex h-full flex-1 flex-col gap-2xs">
 	<div class="flex items-start justify-between font-medium text-foreground-default">
 		<div class="mt-2xs mr-xs flex min-w-0 flex-1 items-center">
 			<BookMarked

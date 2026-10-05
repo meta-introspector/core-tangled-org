@@ -35,6 +35,7 @@
 			border={false}
 			background={false}
 			padding="none"
+			class="flex min-h-24 flex-col"
 		/>
 	{/snippet}
 </TimelineGroup>

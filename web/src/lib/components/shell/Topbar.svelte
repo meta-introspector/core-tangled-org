@@ -45,9 +45,9 @@
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
-	import BookPlus from "$icon/book-plus";
+	import BookBookmark from "$icon/book-bookmark";
 	import Building2 from "$icon/building-2";
-	import Import from "$icon/import";
+	import Download from "$icon/download";
 	import Cog from "$icon/cog";
 	import LineSquiggle from "$icon/line-squiggle";
 	import LogOut from "$icon/log-out";
@@ -133,17 +133,19 @@
 								<Plus class="size-3.5" aria-hidden="true" />
 								<span class="hidden md:inline" aria-hidden="true">New</span>
 							{/snippet}
-							<DropdownItem href={resolve("/repo/new")} icon={BookPlus}
+							<DropdownItem href={resolve("/repo/new")} icon={BookBookmark}
 								>New repository</DropdownItem
 							>
+							<DropdownItem href={appPath("/repo/new?import=github")} icon={Download}
+								>Import repository</DropdownItem
+							>
+							<Separator />
 							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
 								>New string</DropdownItem
 							>
+							<Separator />
 							<DropdownItem href={resolve("/organizations/new")} icon={Building2}
 								>New organization</DropdownItem
-							>
-							<DropdownItem href={appPath("/repo/new?import=github")} icon={Import}
-								>Import repository</DropdownItem
 							>
 						</Dropdown>
 					</div>

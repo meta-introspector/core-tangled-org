@@ -14,7 +14,8 @@
 		background = true,
 		padding = "regular",
 		onStar,
-		action
+		action,
+		class: className
 	}: {
 		repo: RepoCardData;
 		onStar?: (change: StarChange) => void;
@@ -25,6 +26,7 @@
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
 		action?: Snippet;
+		class?: string;
 	} = $props();
 
 	const href = $derived(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
@@ -34,7 +36,12 @@
 	<RepoCardContent {repo} {starButton} {showOwner} {uniformHeight} {onStar} />
 {/snippet}
 
-<Card {border} {background} {padding} class={navigatingTo(href) ? "row-breathe" : undefined}>
+<Card
+	{border}
+	{background}
+	{padding}
+	class={[navigatingTo(href) && "row-breathe", className].filter(Boolean).join(" ") || undefined}
+>
 	{#if action}
 		<div class="flex items-center gap-sm">
 			<div class="min-w-0 flex-1">

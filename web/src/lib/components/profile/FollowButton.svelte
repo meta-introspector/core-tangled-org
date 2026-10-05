@@ -104,7 +104,7 @@
 			Follow
 		</Button>
 	{:else}
-		<Tooltip content="Something went wrong. Try again." disabled={!failed}>
+		<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 			<Button
 				variant={failed ? "danger" : "default"}
 				class="w-full min-w-28 gap-xs"
