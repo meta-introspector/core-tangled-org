@@ -6165,7 +6165,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
     assert_eq!(record["value"]["$type"], COMMENT);
     assert_eq!(record["value"]["subject"]["uri"], issue.uri.as_str());
     assert_eq!(
-        record["value"]["subject"]["cid"]["$link"],
+        record["value"]["subject"]["cid"],
         issue.cid.to_string(),
         "subject strongRef must name the exact issue versoon the comment was made on"
     );

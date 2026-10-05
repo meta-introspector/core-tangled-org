@@ -4,7 +4,7 @@ use knot_types::{
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::ticket::MarkdownBody;
-use crate::{CreatedAt, RecordError, encoded};
+use crate::{CidString, CreatedAt, RecordError, encoded};
 
 pub const COMMENT_COLLECTION: &str = "org.tangled.feed.comment";
 
@@ -102,13 +102,13 @@ impl CommentRecord {
 #[derive(Serialize)]
 pub(crate) struct CommentRefEncoding {
     uri: AtUri<String>,
-    cid: RecordCid,
+    cid: CidString,
 }
 
 pub(crate) fn ref_encoding(reference: &CommentRef, repo: &RepoDid) -> CommentRefEncoding {
     CommentRefEncoding {
         uri: reference.address.at_uri(repo),
-        cid: reference.cid,
+        cid: reference.cid.into(),
     }
 }
 
@@ -172,7 +172,7 @@ mod tests {
     use crate::frozen;
     use knot_types::RecordRkey;
 
-    const COMMENT: &str = "a564626f6479a26474657874646b656c70652474797065781b6f72672e74616e676c65642e6d61726b75702e6d61726b646f776e65247479706578186f72672e74616e676c65642e666565642e636f6d6d656e74677375626a656374a263636964d82a58250001711220a9491f4c1bf7b0cffbadcba2db8f028e4b3f2867cb59e1f3a0bc1968f3c5124263757269783961743a2f2f6469643a706c633a73717569642f6f72672e74616e676c65642e747261636b2e7469636b65742f336c75627270747835376432326963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
+    const COMMENT: &str = "a564626f6479a26474657874646b656c70652474797065781b6f72672e74616e676c65642e6d61726b75702e6d61726b646f776e65247479706578186f72672e74616e676c65642e666565642e636f6d6d656e74677375626a656374a263636964783b62616679726569666a6a6570757967377877646837786c6f6c756c6e793661756f6a6d3773717a366c6c687137686966346466757068726973696963757269783961743a2f2f6469643a706c633a73717569642f6f72672e74616e676c65642e747261636b2e7469636b65742f336c75627270747835376432326963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
 
     use crate::test_support::{editor, squid, subject};
 
@@ -209,6 +209,7 @@ mod tests {
         #[derive(serde::Deserialize)]
         struct DecodedRef {
             uri: String,
+            cid: String,
         }
         #[derive(serde::Deserialize)]
         struct DecodedBody {
@@ -228,7 +229,7 @@ mod tests {
             squid(),
             subject(),
             CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
-            Some(reply),
+            Some(reply.clone()),
             UnixSeconds::new(1),
             editor(),
         )
@@ -242,9 +243,12 @@ mod tests {
             decoded.subject.uri,
             "at://did:plc:squid/org.tangled.track.ticket/3lubrptx57d22"
         );
+        assert_eq!(decoded.subject.cid, subject().cid().to_string());
+        let reply_to = decoded.reply_to.unwrap();
         assert_eq!(
-            decoded.reply_to.unwrap().uri,
+            reply_to.uri,
             "at://did:plc:squid/org.tangled.feed.comment/3lubrptx57d44"
         );
+        assert_eq!(reply_to.cid, reply.cid().to_string());
     }
 }

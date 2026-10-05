@@ -22,8 +22,8 @@ pub mod ticket;
 use crate::ticket::{MAX_MENTIONS, MAX_REFERENCES, MarkdownBody, ProseError, TicketTitle};
 use bytes::Bytes;
 use cid::Cid;
-use knot_types::{AccountDid, AtUri, RecordBody, RecordBodyError, UnixSeconds};
-use serde::{Deserialize, Serialize};
+use knot_types::{AccountDid, AtUri, RecordBody, RecordBodyError, RecordCid, UnixSeconds};
+use serde::{Deserialize, Serialize, Serializer};
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
     #[error("atproto block error: {0}")]
@@ -47,6 +47,21 @@ impl CreatedAt {
         chrono::DateTime::from_timestamp(time.get(), 0)
             .map(|at| Self(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
             .ok_or(RecordError::CreatedAtUnrenderable(time.get()))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CidString(RecordCid);
+
+impl From<RecordCid> for CidString {
+    fn from(cid: RecordCid) -> Self {
+        Self(cid)
+    }
+}
+
+impl Serialize for CidString {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
     }
 }
 
