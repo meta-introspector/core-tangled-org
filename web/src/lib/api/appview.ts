@@ -2,6 +2,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { buildUrl, toResponseError } from "$lib/api/_request";
 import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
+import type { Did, Nsid } from "$lib/api/syntax";
 
 // Authenticated client for the go appview's org.tangled.temp.* xrpc methods.
 // Unlike bobbin (public reads) and the pds (record writes), these are authed
@@ -10,7 +11,7 @@ import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
 // (aud). The appview verifies the issuer's signature and the aud/lxm claims.
 export interface AppviewContext {
 	readonly serviceUrl: string;
-	readonly aud: string;
+	readonly aud: Did;
 	readonly agent: OAuthUserAgent;
 	readonly fetch: typeof globalThis.fetch;
 }
@@ -33,14 +34,14 @@ export const createAppviewClient = ({
 	return { serviceUrl, aud, agent, fetch: fetch ?? globalThis.fetch };
 };
 
-const authHeader = async (ctx: AppviewContext, nsid: string): Promise<string> => {
+const authHeader = async (ctx: AppviewContext, nsid: Nsid): Promise<string> => {
 	const token = await mintServiceAuth(ctx.agent, { aud: ctx.aud, lxm: nsid });
 	return `Bearer ${token}`;
 };
 
 export const authedGet = async <T>(
 	ctx: AppviewContext,
-	nsid: string,
+	nsid: Nsid,
 	params?: Record<string, QueryValue>,
 	init?: XrpcRequestInit
 ): Promise<T> => {
@@ -58,7 +59,7 @@ export const authedGet = async <T>(
 
 export const authedPost = async <T>(
 	ctx: AppviewContext,
-	nsid: string,
+	nsid: Nsid,
 	body: unknown,
 	init?: XrpcRequestInit
 ): Promise<T | null> => {

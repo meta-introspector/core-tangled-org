@@ -10,6 +10,7 @@ import {
 import { markOrgDid, orgControllerFor } from "$lib/auth/accounts";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { isDeadSessionError } from "$lib/auth/session";
+import { nsidOf } from "$lib/api/syntax";
 
 interface ConsentScope {
 	scope: string;
@@ -84,7 +85,7 @@ const bindAuthorizationRequest = async (
 ): Promise<void> => {
 	const token = await mintServiceAuth(controllerAgent, {
 		aud: serviceDidForHost(pds.host),
-		lxm: "farm.tranquil.delegation.authorize"
+		lxm: nsidOf("farm.tranquil.delegation.authorize")
 	});
 	const response = await fetch(new URL("/oauth/delegation/auth-token", pds), {
 		method: "POST",

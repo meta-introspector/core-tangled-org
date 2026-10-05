@@ -1,11 +1,12 @@
 import { ClientResponseError, ok } from "@atcute/client";
-import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
 import { pingIndexNow } from "$lib/api/indexnow";
 import { mainSchema as addCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/addCollaborator";
+import { cidOf, didOf, nsidOf, recordKeyOf, type Rkey } from "$lib/api/syntax";
 import {
 	mainSchema as deleteRepoSchema,
 	type $input as DeleteRepoInput
@@ -15,9 +16,8 @@ import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh
 import type { LegacyRepoRecord as RepoRecord } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { deleteRecord, putRecord, readRecord, type WrittenRecord } from "$lib/api/write";
-import { didOf, recordKeyOf } from "$lib/api/syntax";
 
-const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
+const REPO_COLLECTION = nsidOf("sh.tangled.repo");
 
 export interface RepoRecordEdit {
 	name?: string;
@@ -41,7 +41,7 @@ export const editedRepoRecord = (record: RepoRecord, edit: RepoRecordEdit): Repo
 export const saveRepoRecord = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	rkey: string,
+	rkey: Rkey,
 	edit: RepoRecordEdit
 ): Promise<WrittenRecord> => {
 	const current = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
@@ -117,7 +117,7 @@ export const deleteRepo = async (
 ): Promise<void> => {
 	const rkey = rkeyFromUri(repo.uri);
 	try {
-		await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid);
+		await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid ? cidOf(repo.cid) : undefined);
 	} catch (cause) {
 		if (!isRecordGone(cause)) throw cause;
 	}

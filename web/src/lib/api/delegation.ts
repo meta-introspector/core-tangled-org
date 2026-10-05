@@ -3,6 +3,7 @@ import * as v from "@atcute/lexicons/validations";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { hostForServiceDid, mintServiceAuth } from "$lib/auth/agent";
 import { buildUrl, toResponseError } from "$lib/api/_request";
+import { didOf, nsidOf } from "$lib/api/syntax";
 import {
 	CREATE_DELEGATE_NSID,
 	LIST_DELEGATES_ENDPOINT,
@@ -21,7 +22,7 @@ const createdDelegateSchema = v.object({
 
 export type CreatedDelegate = v.InferInput<typeof createdDelegateSchema>;
 
-export const GATE_CREATE_DELEGATE_NSID = "sh.tangled.delegation.createAccount";
+export const GATE_CREATE_DELEGATE_NSID = nsidOf("sh.tangled.delegation.createAccount");
 
 export interface DelegationService {
 	serviceUrl: string;
@@ -40,7 +41,7 @@ export const provisionDelegate = async (
 	let token: string;
 	try {
 		token = await mintServiceAuth(agent, {
-			aud: service.serviceDid,
+			aud: didOf(service.serviceDid),
 			lxm: CREATE_DELEGATE_NSID
 		});
 	} catch (cause) {
@@ -86,7 +87,10 @@ export const listDelegatedAccounts = async (
 ) => {
 	const host = hostForServiceDid(serviceDid);
 	if (!host) throw new Error("Organization accounts are not configured.");
-	const token = await mintServiceAuth(agent, { aud: serviceDid, lxm: LIST_DELEGATES_NSID });
+	const token = await mintServiceAuth(agent, {
+		aud: didOf(serviceDid),
+		lxm: LIST_DELEGATES_NSID
+	});
 	const response = await fetch(buildUrl(`https://${host}`, LIST_DELEGATES_ENDPOINT), {
 		headers: { authorization: `Bearer ${token}` }
 	});

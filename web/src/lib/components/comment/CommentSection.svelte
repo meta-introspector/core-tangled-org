@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getAuth } from "$lib/auth.svelte";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 	import CommentList from "$lib/components/comment/CommentList.svelte";
 	import SignupPrompt from "$lib/components/ui/SignupPrompt.svelte";
@@ -17,7 +18,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: URL;
+		knot?: KnotOrigin;
 		class?: string;
 	}
 

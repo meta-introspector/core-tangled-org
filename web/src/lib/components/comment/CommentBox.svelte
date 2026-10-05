@@ -1,5 +1,6 @@
 <script lang="ts">
 	import MessageSquarePlus from "$icon/message-square-plus";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "$lib/markup";
 	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
@@ -13,7 +14,7 @@
 		authorDid: string;
 		authorHandle: string;
 		markup: MarkupContext;
-		knot?: URL;
+		knot?: KnotOrigin;
 		// "thread" tucks the box into a comment card, matching its canvas background
 		variant?: "default" | "thread";
 		onsubmitted?: (submitted: ThreadInput) => void;

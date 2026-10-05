@@ -1,5 +1,6 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
+import { nsidOf } from "$lib/api/syntax";
 import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
 import type * as GitDefs from "$lib/api/lexicons/types/sh/tangled/git/temp/defs";
 import type * as MirrorGetRef from "$lib/api/lexicons/types/org/tangled/temp/git/getRef";
@@ -10,16 +11,16 @@ import type * as MirrorTree from "$lib/api/lexicons/types/org/tangled/temp/git/g
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 import { treeEntryKind } from "$lib/api/repo";
 
-const TREE_NSID = "org.tangled.temp.git.getTree";
-const ENTRY_NSID = "org.tangled.temp.git.getEntry";
-const MERGE_BASE_NSID = "org.tangled.temp.git.getMergeBase";
-const BRANCHES_NSID = "org.tangled.temp.git.listBranches";
-const TAGS_NSID = "org.tangled.temp.git.listTags";
-const GET_REF_NSID = "org.tangled.temp.git.getRef";
+const TREE_NSID = nsidOf("org.tangled.temp.git.getTree");
+const ENTRY_NSID = nsidOf("org.tangled.temp.git.getEntry");
+const MERGE_BASE_NSID = nsidOf("org.tangled.temp.git.getMergeBase");
+const BRANCHES_NSID = nsidOf("org.tangled.temp.git.listBranches");
+const TAGS_NSID = nsidOf("org.tangled.temp.git.listTags");
+const GET_REF_NSID = nsidOf("org.tangled.temp.git.getRef");
 
-const BLOB_NSID = "org.tangled.temp.git.getBlob";
-const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
-const LANGUAGES_NSID = "sh.tangled.git.temp.listLanguages";
+const BLOB_NSID = nsidOf("org.tangled.temp.git.getBlob");
+const FORMAT_PATCH_NSID = nsidOf("sh.tangled.git.temp.formatPatch");
+const LANGUAGES_NSID = nsidOf("sh.tangled.git.temp.listLanguages");
 
 const MAX_README_BYTES = 1 << 20;
 

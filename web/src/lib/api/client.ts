@@ -1,6 +1,7 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
+import { didOf, nsidOf } from "$lib/api/syntax";
 
 export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
 export type { XRPCErrorPayload } from "@atcute/client";
@@ -20,7 +21,7 @@ export interface CreateBobbinOptions {
 	agent?: OAuthUserAgent;
 }
 
-const nsidOf = (input: RequestInfo | URL): string | null => {
+const nsidFromUrl = (input: RequestInfo | URL): string | null => {
 	const href = input instanceof Request ? input.url : String(input);
 	let pathname: string;
 	try {
@@ -33,7 +34,7 @@ const nsidOf = (input: RequestInfo | URL): string | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
-export const PREFERENCES_AUD = "did:web:tangled.org";
+export const PREFERENCES_AUD = didOf("did:web:tangled.org");
 export const PREFERENCES_LXMS: ReadonlySet<string> = new Set([
 	"com.bad-example.pocket.getPreferences",
 	"com.bad-example.pocket.putPreferences"
@@ -45,13 +46,13 @@ const withServiceAuth = (
 	origin: string
 ): typeof globalThis.fetch => {
 	return async (input, init) => {
-		const lxm = nsidOf(input);
+		const lxm = nsidFromUrl(input);
 		if (!lxm) return base(input, init);
 
 		const aud = PREFERENCES_LXMS.has(lxm)
 			? PREFERENCES_AUD
 			: serviceDidForHost(new URL(origin).host);
-		const token = await mintServiceAuth(agent, { aud, lxm });
+		const token = await mintServiceAuth(agent, { aud, lxm: nsidOf(lxm) });
 		const headers = new Headers(init?.headers);
 		headers.set("authorization", `Bearer ${token}`);
 		return base(input, { ...init, headers });

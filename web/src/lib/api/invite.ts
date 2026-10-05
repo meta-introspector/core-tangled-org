@@ -2,8 +2,9 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { mainSchema as redeemSchema } from "$lib/api/lexicons/types/org/tangled/temp/server/redeemInviteCode";
 import { serviceUrlFor, toResponseError } from "$lib/api/_request";
+import { nsidOf } from "$lib/api/syntax";
 
-export const REDEEM_NSID = redeemSchema.nsid;
+export const REDEEM_NSID = nsidOf(redeemSchema.nsid);
 
 export const redeemInviteCode = async (
 	agent: OAuthUserAgent,

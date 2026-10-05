@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
@@ -18,7 +19,7 @@
 		comment: CommentView;
 		active?: boolean;
 		reactions?: ReactionGroup[];
-		knot?: URL;
+		knot?: KnotOrigin;
 		markup: MarkupContext;
 		onedit: (edited: CommentView) => Promise<void>;
 		onreactionschange?: (next: ReactionGroup[]) => void;

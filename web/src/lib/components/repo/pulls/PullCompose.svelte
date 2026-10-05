@@ -13,7 +13,7 @@
 	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { openPull } from "$lib/api/pull";
-	import { didOf } from "$lib/api/syntax";
+	import { didOf, gitOidOf } from "$lib/api/syntax";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
@@ -39,7 +39,7 @@
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import { knotUrlFor, type BranchSummary } from "$lib/api/repo";
+	import { knotFor, type BranchSummary } from "$lib/api/repo";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
@@ -253,11 +253,11 @@
 
 		const saved = await openPull(
 			agent,
-			knotUrlFor(repo.knot),
+			knotFor(repo.knot),
 			didOf(repoDid),
 			{ title, body },
 			view.targetBranch,
-			{ base: mergeBase.commit, head: head.oid }
+			{ base: gitOidOf(mergeBase.commit), head: gitOidOf(head.oid) }
 		);
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });

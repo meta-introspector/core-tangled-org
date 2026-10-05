@@ -2,7 +2,7 @@ import { error } from "@sveltejs/kit";
 import { ok } from "@atcute/client";
 import { isBlob } from "@atcute/lexicons/interfaces";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
-import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -10,10 +10,11 @@ import type { BobbinContext } from "$lib/api/client";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { orNull } from "$lib/api/load";
 import { getString, type RecordView, type StringRecord } from "$lib/api/records";
+import { cidOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import { deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 
-const STRING_COLLECTION = "org.tangled.snippet.string" as Nsid;
+const STRING_COLLECTION = nsidOf("org.tangled.snippet.string");
 
 export interface StringSubject {
 	did: Did;
@@ -68,7 +69,13 @@ export const putString = async (
 	record: StringRecord,
 	swapRecord?: string
 ): Promise<WrittenRecord> => {
-	const written = await putRecord(agent, STRING_COLLECTION, rkey, record, swapRecord);
+	const written = await putRecord(
+		agent,
+		STRING_COLLECTION,
+		recordKeyOf(rkey),
+		record,
+		swapRecord ? cidOf(swapRecord) : undefined
+	);
 	await awaitIndexedOrSaved(bobbin, written);
 	return written;
 };
@@ -79,6 +86,11 @@ export const deleteString = async (
 	uri: ResourceUri,
 	swapRecord?: string
 ): Promise<boolean> => {
-	await deleteRecord(agent, STRING_COLLECTION, rkeyFromUri(uri), swapRecord);
+	await deleteRecord(
+		agent,
+		STRING_COLLECTION,
+		rkeyFromUri(uri),
+		swapRecord ? cidOf(swapRecord) : undefined
+	);
 	return awaitDeletedRecord(bobbin, uri);
 };

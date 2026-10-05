@@ -3,7 +3,8 @@ import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$
 import type { LineStat } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
-import { serviceUrlFor } from "$lib/api/_request";
+import { hostForKnot } from "$lib/api/_request";
+import { knotOf, type Did, type KnotOrigin } from "$lib/api/syntax";
 import {
 	getRepoByName,
 	getRepoByRepoDid,
@@ -51,18 +52,18 @@ export const repoOwnerOf = (
 	return { did, handle: handleOf(data, did, REPO_OWNER_DOCS) };
 };
 
-export const knotUrlFor = (knot: string): URL => {
+export const knotFor = (knot: string): KnotOrigin => {
 	if (!knot) throw new Error("This repository doesn't have a knot yet.");
-	return new URL(serviceUrlFor(knot));
+	return knotOf(hostForKnot(knot));
 };
 
 export const resolveRepoKnot = async (
 	ctx: BobbinContext,
-	repoDid: string,
+	repoDid: Did,
 	init?: XrpcRequestInit
-): Promise<string | undefined> => {
+): Promise<KnotOrigin | undefined> => {
 	const repo = await getRepoByRepoDid(ctx, repoDid, init).catch(() => null);
-	return repo?.knot;
+	return repo?.knot ? knotFor(repo.knot) : undefined;
 };
 
 // a repo bobbin has never indexed is a miss, not an error
@@ -134,7 +135,7 @@ export const resolveRepoByRepoDid = async (
 			owner.handle && !owner.handle.endsWith(".invalid") ? owner.handle : owner.did;
 		return {
 			owner: ownerIdentifier,
-			name: view.value.declaration.slug,
+			name: view.value.declaration.slug
 		};
 	} catch (cause) {
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;

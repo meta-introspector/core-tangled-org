@@ -3,7 +3,8 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
-	import { knotUrlFor } from "$lib/api/repo";
+	import { recordKeyOf } from "$lib/api/syntax";
+	import { knotFor } from "$lib/api/repo";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
 	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
@@ -81,7 +82,7 @@
 		if (!agent) return;
 		try {
 			if (recordChanged) {
-				await saveRepoRecord(agent, bobbinUrl, repo.rkey, {
+				await saveRepoRecord(agent, bobbinUrl, recordKeyOf(repo.rkey), {
 					description: form.description.trim() || undefined,
 					website: form.website.trim() || undefined,
 					topics: topicList
@@ -106,7 +107,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		try {
-			await deleteRepoLabel(agent, knotUrlFor(repo.knot), bobbinUrl, label.uri);
+			await deleteRepoLabel(agent, knotFor(repo.knot), bobbinUrl, label.uri);
 		} finally {
 			await invalidateAll();
 		}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import Trash2 from "$icon/trash-2";
 	import Globe from "$icon/globe";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
@@ -41,7 +42,7 @@
 		};
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
-		knot?: URL;
+		knot?: KnotOrigin;
 		reactionsAlwaysShow?: boolean;
 		targetBranchHref?: ResolvedPathname;
 		branches?: string[];

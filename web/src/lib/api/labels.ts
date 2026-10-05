@@ -1,4 +1,3 @@
-import type { Datetime, Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
@@ -6,13 +5,24 @@ import { createCob, eraseCob, readCob } from "$lib/api/cob";
 import type * as OrgTangledLabelDefinition from "$lib/api/lexicons/types/org/tangled/label/definition";
 import type * as OrgTangledLabelDefs from "$lib/api/lexicons/types/org/tangled/label/defs";
 import { collect } from "$lib/api/pagination";
-import { recordUriOf } from "$lib/api/syntax";
+import {
+	atUriOf,
+	datetimeOf,
+	didOf,
+	labelKeyOf,
+	nsidOf,
+	recordKeyOf,
+	type AtUri,
+	type Did,
+	type KnotOrigin,
+	type LabelKey
+} from "$lib/api/syntax";
 
 export type LabelDefinition = OrgTangledLabelDefinition.Main;
 export type LabelToken = OrgTangledLabelDefs.LabelToken;
 
 const LABEL_DEFINITION_NSID = "org.tangled.label.definition";
-const LABEL_DEFINITION_COLLECTION = LABEL_DEFINITION_NSID as Nsid;
+const LABEL_DEFINITION_COLLECTION = nsidOf(LABEL_DEFINITION_NSID);
 
 export const BASIC_LABEL_VALUE = "null";
 
@@ -23,7 +33,7 @@ export const DEFAULT_LABELS = [
 	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/duplicate`,
 	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/documentation`,
 	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/assignee`
-] as ResourceUri[];
+].map(atUriOf);
 
 export interface LabelView {
 	uri: string;
@@ -38,7 +48,7 @@ export const listLabelDefinitions = async (
 	const items = await collect(
 		ctx,
 		"sh.tangled.label.listDefinitions",
-		{ subject: repoDid as Did, limit: 100 },
+		{ subject: didOf(repoDid), limit: 100 },
 		{ ...init, maxPages: 5 }
 	);
 	return items.map((item) => ({ uri: item.uri, value: item.value as LabelDefinition }));
@@ -50,18 +60,20 @@ export interface CustomLabelInput {
 }
 
 // the knot wants a slug as a label def's rkey and refuses a tid
-const labelKeyOf = (name: string): string =>
-	name
-		.trim()
-		.toLowerCase()
-		.replace(/[^a-z0-9._~-]+/g, "-")
-		.replace(/^-+|-+$/g, "")
-		.slice(0, 64);
+const labelSlugOf = (name: string): LabelKey =>
+	labelKeyOf(
+		name
+			.trim()
+			.toLowerCase()
+			.replace(/[^a-z0-9._~-]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 64)
+	);
 
 // only the owner can make these, and an erased key can't be used again
 export const createRepoLabel = async (
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	repoDid: Did,
 	bobbinUrl: string,
 	{ name, color }: CustomLabelInput
@@ -70,7 +82,7 @@ export const createRepoLabel = async (
 		$type: "org.tangled.label.definition",
 		name,
 		color,
-		createdAt: new Date().toISOString() as Datetime
+		createdAt: datetimeOf(new Date().toISOString())
 	};
 	const written = await createCob(
 		agent,
@@ -78,7 +90,7 @@ export const createRepoLabel = async (
 		repoDid,
 		LABEL_DEFINITION_COLLECTION,
 		value,
-		labelKeyOf(name)
+		recordKeyOf(labelSlugOf(name))
 	);
 	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	return { uri: written.uri, value };
@@ -86,11 +98,11 @@ export const createRepoLabel = async (
 
 export const deleteRepoLabel = async (
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	bobbinUrl: string,
 	uri: string
 ): Promise<void> => {
-	const current = await readCob<LabelDefinition>(knot, recordUriOf(uri));
+	const current = await readCob<LabelDefinition>(knot, atUriOf(uri));
 	await eraseCob(agent, knot, current);
 	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), current.uri);
 };
@@ -104,8 +116,8 @@ export interface SubjectLabels {
 
 export const NO_SUBJECT_LABELS: SubjectLabels = { definitions: [], applied: {} };
 
-export const labelDefinitionUri = (repoDid: string, key: string): string =>
-	`at://${repoDid}/${LABEL_DEFINITION_NSID}/${key}`;
+export const labelDefinitionUri = (repoDid: string, key: string): AtUri =>
+	atUriOf(`at://${repoDid}/${LABEL_DEFINITION_NSID}/${key}`);
 
 export const loadSubjectLabels = async (
 	ctx: BobbinContext,

@@ -1,28 +1,34 @@
-import {
-	parseCanonicalResourceUri,
-	type CanonicalResourceUri,
-	type Did,
-	type Nsid
-} from "@atcute/lexicons/syntax";
+import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { createCob, knotProcedure, type CobRef } from "$lib/api/cob";
 import { createTicket, eraseTicket, type TicketProse } from "$lib/api/ticket";
+import { attest } from "$lib/api/attestation";
+import {
+	datetimeOf,
+	didOf,
+	nsidOf,
+	type AtUri,
+	type Did,
+	type GitOid,
+	type KnotOrigin,
+	type Nsid
+} from "$lib/api/syntax";
 import { buildUrl, toResponseError } from "$lib/api/_request";
 import type { PatchRecord } from "$lib/api/records";
 
-const PATCH_COLLECTION = "org.tangled.review.patch" as Nsid;
+const PATCH_COLLECTION = nsidOf("org.tangled.review.patch");
 
 export interface PatchRange {
-	base: string;
-	head: string;
+	base: GitOid;
+	head: GitOid;
 }
 
 // both commits have to be in the target repo already, so fork pulls don't work yet
-export const createPatch = (
+export const createPatch = async (
 	agent: OAuthUserAgent,
-	knot: URL,
-	ticket: CanonicalResourceUri,
+	knot: KnotOrigin,
+	ticket: AtUri,
 	{ base, head }: PatchRange
 ): Promise<CobRef> => {
 	const { repo, rkey } = parseCanonicalResourceUri(ticket);
@@ -31,21 +37,23 @@ export const createPatch = (
 		ticket: rkey,
 		base: { oid: base },
 		head: { oid: head },
-		createdAt: new Date().toISOString()
+		createdAt: datetimeOf(new Date().toISOString())
 	};
-	return createCob(agent, knot, repo, PATCH_COLLECTION, record);
+	const written = await createCob(agent, knot, didOf(repo), PATCH_COLLECTION, record);
+	attest(agent, written, knot);
+	return written;
 };
 
 // if the knot refuses the patch, erase the ticket again so there's no pull without a diff
 export const openPull = async (
 	agent: OAuthUserAgent,
-	knot: URL,
+	knot: KnotOrigin,
 	repo: Did,
 	prose: TicketProse,
 	targetBranch: string,
 	range: PatchRange
 ): Promise<CobRef> => {
-	const ticket = await createTicket(agent, knot, repo, prose, targetBranch);
+	const ticket = await createTicket(agent, knot, repo, { ...prose, targetBranch });
 	try {
 		await createPatch(agent, knot, ticket.uri, range);
 	} catch (cause) {
@@ -55,25 +63,25 @@ export const openPull = async (
 	return ticket;
 };
 
-const PULL_MERGE_NSID = "sh.tangled.repo.pull.merge";
+const PULL_MERGE_NSID = nsidOf("sh.tangled.repo.pull.merge");
 
 export const mergePull = async (
 	agent: OAuthUserAgent,
-	knot: URL,
-	patch: CanonicalResourceUri
+	knot: KnotOrigin,
+	patch: AtUri
 ): Promise<void> => {
 	const { repo, rkey } = parseCanonicalResourceUri(patch);
-	await knotProcedure(agent, knot, repo, PULL_MERGE_NSID, { rkey });
+	await knotProcedure(agent, knot, didOf(repo), PULL_MERGE_NSID, { rkey });
 };
 
-const DELETE_BRANCH_NSID = "org.tangled.temp.git.deleteBranch";
-const REPO_PUSH_NSID = "sh.tangled.repo.push";
+const DELETE_BRANCH_NSID = nsidOf("org.tangled.temp.git.deleteBranch");
+const REPO_PUSH_NSID = nsidOf("sh.tangled.repo.push");
 
 const mirrorPush = async (
 	agent: OAuthUserAgent,
 	bobbin: string,
 	knot: string,
-	nsid: string,
+	nsid: Nsid,
 	body: unknown,
 	fetch: typeof globalThis.fetch
 ): Promise<void> => {

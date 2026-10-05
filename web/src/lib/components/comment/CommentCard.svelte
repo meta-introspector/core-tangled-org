@@ -5,7 +5,7 @@
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "$lib/api/comment";
 	import { cobRefOf } from "$lib/api/cob";
-	import { recordUriOf } from "$lib/api/syntax";
+	import { atUriOf, recordKeyOf, type KnotOrigin } from "$lib/api/syntax";
 	import type { ViewerReaction } from "$lib/api/reaction";
 	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -37,7 +37,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: URL;
+		knot?: KnotOrigin;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
@@ -86,10 +86,10 @@
 		const agent = knot ? auth.agent : await auth.agentFor(comment.authorDid as Did);
 		if (!agent) return;
 		if (knot) await eraseComment(agent, knot, cobRefOf(comment));
-		else await deleteComment(agent, comment.rkey);
+		else await deleteComment(agent, recordKeyOf(comment.rkey));
 		await awaitDeletedRecord(
 			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
-			recordUriOf(comment.uri)
+			atUriOf(comment.uri)
 		);
 		ondeleted?.(comment.uri);
 	});

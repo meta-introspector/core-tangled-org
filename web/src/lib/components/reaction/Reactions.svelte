@@ -3,6 +3,8 @@
 	import type { ResourceUri } from "@atcute/lexicons/syntax";
 	import { SvelteSet } from "svelte/reactivity";
 	import { react, unreact, type ViewerReaction } from "$lib/api/reaction";
+	import { cobRefOf } from "$lib/api/cob";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
@@ -24,7 +26,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		// unset on strings because they live on the pds
-		knot?: URL;
+		knot?: KnotOrigin;
 		class?: string;
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
@@ -89,7 +91,7 @@
 				const mine = await react(
 					agent,
 					knot,
-					{ uri: subjectUri, cid: subjectCid },
+					cobRefOf({ uri: subjectUri, cid: subjectCid }),
 					group.kind
 				);
 				if (ctx) {

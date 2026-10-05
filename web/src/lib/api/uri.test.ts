@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authorDidOf } from "$lib/api/uri";
+import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 
 const repoDid = "did:plc:barnacle";
 
@@ -26,5 +26,17 @@ describe("authorDidOf", () => {
 		};
 
 		expect(authorDidOf(record)).toBe("did:plc:limpet");
+	});
+});
+
+describe("rkeyFromUri", () => {
+	it("picks record keys out of canonical URIs", () => {
+		expect(rkeyFromUri("at://did:plc:limpet/sh.tangled.repo.issue/3lk2a")).toBe("3lk2a");
+	});
+
+	it("rejects final segments that aren't record keys instead of returning junk", () => {
+		expect(() => rkeyFromUri("at://did:plc:limpet/sh.tangled.repo.issue/has space")).toThrow(
+			/is not a valid rkey/
+		);
 	});
 });

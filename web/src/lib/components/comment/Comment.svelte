@@ -32,6 +32,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
@@ -53,7 +54,7 @@
 		reactions?: ReactionGroup[];
 		subjectUri: string;
 		subjectCid?: string;
-		knot?: URL;
+		knot?: KnotOrigin;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
 		actions?: Snippet;

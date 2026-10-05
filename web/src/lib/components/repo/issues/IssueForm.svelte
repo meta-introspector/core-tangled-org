@@ -6,8 +6,8 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "$lib/api/ticket";
-	import { knotUrlFor } from "$lib/api/repo";
-	import { didOf, recordUriOf } from "$lib/api/syntax";
+	import { knotFor } from "$lib/api/repo";
+	import { atUriOf, didOf } from "$lib/api/syntax";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -86,10 +86,10 @@
 			return;
 		}
 		const agent = await auth.agentFor(actingDid as Did);
-		const knotUrl = knotUrlFor(knot);
+		const knotOrigin = knotFor(knot);
 		const saved = uri
-			? await editTicket(agent, knotUrl, recordUriOf(uri), { title, body })
-			: await createTicket(agent, knotUrl, didOf(repoDid), { title, body });
+			? await editTicket(agent, knotOrigin, atUriOf(uri), { title, body })
+			: await createTicket(agent, knotOrigin, didOf(repoDid), { title, body });
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });

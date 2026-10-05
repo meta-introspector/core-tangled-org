@@ -13,6 +13,7 @@ import {
 	type CommitSummary
 } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
+import { didOf } from "$lib/api/syntax";
 
 export type PullSource = "patch" | "branch" | "fork";
 
@@ -138,23 +139,25 @@ export const loadCompose = async (args: {
 			.catch(() => [] as BranchSummary[]),
 		viewer
 			? listRepos(ctx, viewer.did, { limit: 100 })
-				.then((page) =>
-					Promise.all(
-						page.items
-							.filter((item) => {
-								const source = item.value.source;
-								return !!source && "did" in source && source.did === repoDid;
-							})
-							.map(async (item): Promise<ForkOption> => ({
-								uri: item.uri,
-								repoDid: didFromUri(item.uri),
-								owner: viewer.handle,
-								name: item.value.declaration.slug,
-								knot: (await resolveRepoKnot(ctx, didFromUri(item.uri))) ?? ""
-							}))
+					.then((page) =>
+						Promise.all(
+							page.items
+								.filter((item) => {
+									const source = item.value.source;
+									return !!source && "did" in source && source.did === repoDid;
+								})
+								.map(async (item): Promise<ForkOption> => ({
+									uri: item.uri,
+									repoDid: didFromUri(item.uri),
+									owner: viewer.handle,
+									name: item.value.declaration.slug,
+									knot:
+										(await resolveRepoKnot(ctx, didOf(didFromUri(item.uri)))) ??
+										""
+								}))
+						)
 					)
-				)
-				.catch(() => [] as ForkOption[])
+					.catch(() => [] as ForkOption[])
 			: Promise.resolve([] as ForkOption[])
 	]);
 

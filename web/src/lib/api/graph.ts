@@ -1,8 +1,9 @@
-import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import { httpStatusFor } from "$lib/api/load";
+import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 import type { VouchRecord } from "$lib/api/records";
@@ -14,10 +15,10 @@ import type * as ShTangledGraphListNetworkVouches from "$lib/api/lexicons/types/
 export type FollowRecord = OrgTangledGraphFollow.Main;
 export type { VouchRecord };
 
-const FOLLOW_COLLECTION = "org.tangled.graph.follow" as Nsid;
-const STAR_COLLECTION = "org.tangled.feed.star" as Nsid;
-const VOUCH_COLLECTION = "org.tangled.graph.vouch" as Nsid;
-const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
+const FOLLOW_COLLECTION = nsidOf("org.tangled.graph.follow");
+const STAR_COLLECTION = nsidOf("org.tangled.feed.star");
+const VOUCH_COLLECTION = nsidOf("org.tangled.graph.vouch");
+const SUBSCRIPTION_COLLECTION = nsidOf("org.tangled.feed.subscription");
 
 export const getFollowRkey = async (
 	ctx: BobbinContext,
@@ -66,7 +67,7 @@ export const createFollow = async (
 	subject: string
 ): Promise<WrittenRecord & { rkey: string }> => {
 	// keyed by the subject did
-	const written = await putRecord(agent, FOLLOW_COLLECTION, subject, {
+	const written = await putRecord(agent, FOLLOW_COLLECTION, recordKeyOf(subject), {
 		$type: "org.tangled.graph.follow",
 		createdAt: new Date().toISOString()
 	});
@@ -78,7 +79,7 @@ export const deleteFollow = async (
 	rkey: string
 ): Promise<{ uri: ResourceUri }> => {
 	const uri = `at://${agent.sub}/${FOLLOW_COLLECTION}/${rkey}` as ResourceUri;
-	await deleteRecord(agent, FOLLOW_COLLECTION, rkey);
+	await deleteRecord(agent, FOLLOW_COLLECTION, recordKeyOf(rkey));
 	return { uri };
 };
 
@@ -113,7 +114,7 @@ export const deleteStar = async (
 	rkey: string
 ): Promise<{ uri: ResourceUri }> => {
 	const uri = `at://${agent.sub}/${STAR_COLLECTION}/${rkey}` as ResourceUri;
-	await deleteRecord(agent, STAR_COLLECTION, rkey);
+	await deleteRecord(agent, STAR_COLLECTION, recordKeyOf(rkey));
 	return { uri };
 };
 
@@ -137,7 +138,7 @@ export const deleteSubscription = async (
 	rkey: string
 ): Promise<{ uri: ResourceUri }> => {
 	const uri = `at://${agent.sub}/${SUBSCRIPTION_COLLECTION}/${rkey}` as ResourceUri;
-	await deleteRecord(agent, SUBSCRIPTION_COLLECTION, rkey);
+	await deleteRecord(agent, SUBSCRIPTION_COLLECTION, recordKeyOf(rkey));
 	return { uri };
 };
 
@@ -197,7 +198,7 @@ export const putVouch = async (
 	subject: string,
 	input: VouchInput
 ): Promise<WrittenRecord> => {
-	return putRecord(agent, VOUCH_COLLECTION, subject, {
+	return putRecord(agent, VOUCH_COLLECTION, recordKeyOf(subject), {
 		$type: "org.tangled.graph.vouch",
 		kind: input.kind,
 		...(input.reason ? { reason: input.reason } : {}),
@@ -211,7 +212,7 @@ export const deleteVouch = async (
 	subject: string
 ): Promise<{ uri: ResourceUri }> => {
 	const uri = `at://${agent.sub}/${VOUCH_COLLECTION}/${subject}` as ResourceUri;
-	await deleteRecord(agent, VOUCH_COLLECTION, subject);
+	await deleteRecord(agent, VOUCH_COLLECTION, recordKeyOf(subject));
 	return { uri };
 };
 export type NetworkVouchItem = Omit<ShTangledGraphListNetworkVouches.ListItem, "value"> & {

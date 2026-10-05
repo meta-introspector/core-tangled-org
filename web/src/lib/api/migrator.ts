@@ -10,6 +10,7 @@ import {
 	serviceUrlFor,
 	toResponseError
 } from "$lib/api/_request";
+import { nsidOf } from "$lib/api/syntax";
 import { mainSchema as createTaskSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/createTask";
 import type * as Migrator from "$lib/api/lexicons/types/org/tangled/temp/migrator/defs";
 import { mainSchema as describeSourceSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/describeSource";
@@ -19,7 +20,7 @@ import { mainSchema as listTasksSchema } from "$lib/api/lexicons/types/org/tangl
 import type { $output as ListTasksOutput } from "$lib/api/lexicons/types/org/tangled/temp/migrator/listTasks";
 import { mainSchema as retryJobSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/retryJob";
 
-const CREATE_TASK = createTaskSchema.nsid;
+const CREATE_TASK = nsidOf(createTaskSchema.nsid);
 const GET_TASK = getTaskSchema.nsid;
 const LIST_TASKS = listTasksSchema.nsid;
 const RETRY_JOB = retryJobSchema.nsid;
@@ -209,4 +210,3 @@ export const migrationsInFlight = (tasks: MigrationTask[]): boolean =>
 export const migrationsUnfinished = (tasks: MigrationTask[]): boolean =>
 	migrationsInFlight(tasks) ||
 	(tasks[0]?.jobs.some((job) => job.status === "authorization_required") ?? false);
-

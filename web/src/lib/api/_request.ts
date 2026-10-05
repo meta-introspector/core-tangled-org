@@ -7,6 +7,7 @@ import {
 	type XrpcRequestInit
 } from "$lib/api/client";
 import { hostForServiceDid } from "$lib/auth/agent";
+import { xrpcPathOf, type XrpcPath } from "$lib/api/syntax";
 
 export const serviceUrlFor = (host: string): string =>
 	/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;
@@ -40,13 +41,12 @@ export const hostForKnot = (knot: string): string => {
 	throw new Error(`invalid knot identifier: ${knot}`);
 };
 
-
 export const buildUrl = (
 	origin: string,
-	nsid: string,
+	path: XrpcPath,
 	params?: Record<string, QueryValue>
 ): URL => {
-	const url = new URL(`/xrpc/${nsid}`, `${origin}/`);
+	const url = new URL(`/xrpc/${path}`, `${origin}/`);
 	if (params) {
 		for (const [key, value] of Object.entries(params)) {
 			if (value === undefined) continue;
@@ -77,7 +77,7 @@ export const jsonGet = async <T>(
 	params?: Record<string, QueryValue>,
 	init?: XrpcRequestInit
 ): Promise<T> => {
-	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid, params), {
+	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, xrpcPathOf(nsid), params), {
 		headers: { accept: "application/json", ...init?.headers },
 		signal: init?.signal
 	});
@@ -95,7 +95,7 @@ export const jsonPost = async <T>(
 	body: unknown,
 	init?: XrpcRequestInit
 ): Promise<T> => {
-	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
+	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, xrpcPathOf(nsid)), {
 		method: "POST",
 		headers: {
 			...(body !== undefined ? { "content-type": "application/json" } : {}),
@@ -119,7 +119,7 @@ export const rawGet = async (
 	params?: Record<string, QueryValue>,
 	init?: XrpcRequestInit
 ): Promise<Response> => {
-	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid, params), {
+	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, xrpcPathOf(nsid), params), {
 		headers: init?.headers,
 		signal: init?.signal
 	});

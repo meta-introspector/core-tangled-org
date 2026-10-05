@@ -7,7 +7,7 @@
 		type LabelView,
 		type SubjectLabels
 	} from "$lib/api/labels";
-	import { didOf, recordUriOf } from "$lib/api/syntax";
+	import { atUriOf, didOf, labelKeyOf, type KnotOrigin } from "$lib/api/syntax";
 	import { setTicketLabels } from "$lib/api/ticket";
 	import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 	import { getAuth } from "$lib/auth.svelte";
@@ -16,7 +16,7 @@
 	interface Props {
 		subject: string;
 		repoUri: string;
-		knot?: URL;
+		knot?: KnotOrigin;
 		labels: SubjectLabels;
 		listHref: string;
 		settingsHref: string;
@@ -72,8 +72,8 @@
 			const written = await setTicketLabels(
 				agent,
 				knot,
-				recordUriOf(subject),
-				keys.map(rkeyFromUri)
+				atUriOf(subject),
+				keys.map((key) => labelKeyOf(rkeyFromUri(key)))
 			);
 			onwritten?.(written.cid);
 		} catch {

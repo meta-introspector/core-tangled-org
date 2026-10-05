@@ -7,7 +7,7 @@
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "$lib/api/comment";
 	import { cobRefOf } from "$lib/api/cob";
-	import { recordUriOf } from "$lib/api/syntax";
+	import { atUriOf, datetimeOf, recordKeyOf, type KnotOrigin } from "$lib/api/syntax";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -29,7 +29,7 @@
 		replyToUri?: string;
 		replyToCid?: string;
 		// unset on strings because they live on the pds
-		knot?: URL;
+		knot?: KnotOrigin;
 		authorDid: string;
 		authorHandle: string;
 		uri?: string;
@@ -96,18 +96,18 @@
 		// the knot checks permission itself, so a maintainer edits as themselves
 		const agent = knot && uri ? auth.agent : await auth.agentFor(acting.did as Did);
 		if (!agent) return;
-		const createdAtValue = createdAt ?? new Date().toISOString();
+		const createdAtValue = datetimeOf(createdAt ?? new Date().toISOString());
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
-			if (knot && uri) return editComment(agent, knot, recordUriOf(uri), body);
+			if (knot && uri) return editComment(agent, knot, atUriOf(uri), body);
 			const draft = {
 				subject: cobRefOf(subject),
 				replyTo: replyTo && cobRefOf(replyTo),
 				text: body
 			};
 			if (knot) return createComment(agent, knot, draft);
-			return putComment(agent, rkey ?? tidNow(), draft, createdAtValue);
+			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
 		};
 		const saved = await write();
 		if (bobbinUrl) {

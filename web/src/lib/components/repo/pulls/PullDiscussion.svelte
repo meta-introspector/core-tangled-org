@@ -5,6 +5,7 @@
 		type CommentView
 	} from "$lib/components/comment/comments";
 	import type { CommitSummary } from "$lib/components/repo/types";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { MarkupContext } from "$lib/markup";
@@ -21,7 +22,7 @@
 
 	interface Props {
 		markup: MarkupContext;
-		knot?: URL;
+		knot?: KnotOrigin;
 		currentVersion: number;
 		versions: PullVersion[];
 		comments: CommentView[];

@@ -4,6 +4,7 @@ import { resolveMiniDoc } from "$lib/api/identity";
 import { getReposByRepoDids } from "$lib/api/records";
 import { getIssues } from "$lib/api/issue";
 import { getPulls } from "$lib/api/records";
+import { atUriOf, nsidOf } from "$lib/api/syntax";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type {
 	NotificationActor,
@@ -27,8 +28,8 @@ export interface NotificationPreferences {
 	emailNotifications: boolean;
 }
 
-const GET_PREFERENCES = "org.tangled.temp.notification.getPreferences";
-const UPDATE_PREFERENCES = "org.tangled.temp.notification.updatePreferences";
+const GET_PREFERENCES = nsidOf("org.tangled.temp.notification.getPreferences");
+const UPDATE_PREFERENCES = nsidOf("org.tangled.temp.notification.updatePreferences");
 
 export const getNotificationPreferences = (
 	ctx: DeliberiContext,
@@ -62,7 +63,7 @@ export interface NotificationListOutput {
 	workUnreadCount: number;
 }
 
-const LIST_NOTIFICATIONS = "org.tangled.temp.notification.listNotifications";
+const LIST_NOTIFICATIONS = nsidOf("org.tangled.temp.notification.listNotifications");
 
 export const listNotifications = (
 	ctx: DeliberiContext,
@@ -76,10 +77,10 @@ export const listNotifications = (
 		init
 	);
 
-const UPDATE_SEEN = "org.tangled.temp.notification.updateSeen";
-const MARK_ALL_READ = "org.tangled.temp.notification.markAllRead";
-const MARK_ENTITY_READ = "org.tangled.temp.notification.markEntityRead";
-const GET_UNREAD = "org.tangled.temp.notification.getUnreadCount";
+const UPDATE_SEEN = nsidOf("org.tangled.temp.notification.updateSeen");
+const MARK_ALL_READ = nsidOf("org.tangled.temp.notification.markAllRead");
+const MARK_ENTITY_READ = nsidOf("org.tangled.temp.notification.markEntityRead");
+const GET_UNREAD = nsidOf("org.tangled.temp.notification.getUnreadCount");
 
 export const updateNotificationSeen = (
 	ctx: DeliberiContext,
@@ -128,7 +129,7 @@ export const hydrateNotifications = async (
 			? getReposByRepoDids(ctx, repoDids).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] }),
 		issueUris.length > 0
-			? getIssues(ctx, issueUris).catch(() => ({ items: [] }))
+			? getIssues(ctx, issueUris.map(atUriOf)).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] }),
 		pullUris.length > 0
 			? getPulls(ctx, pullUris).catch(() => ({ items: [] }))

@@ -1,14 +1,15 @@
 import { authedGet, authedPost, type AppviewContext } from "$lib/api/appview";
 import type { XrpcRequestInit } from "$lib/api/client";
+import { nsidOf } from "$lib/api/syntax";
 
 // org.tangled.temp.site.getDomainClaim — domain is absent when unclaimed.
 interface DomainClaimResponse {
 	domain?: string;
 }
 
-const GET_DOMAIN_CLAIM = "org.tangled.temp.site.getDomainClaim";
-const CLAIM_DOMAIN = "org.tangled.temp.site.claimDomain";
-const RELEASE_DOMAIN = "org.tangled.temp.site.releaseDomain";
+const GET_DOMAIN_CLAIM = nsidOf("org.tangled.temp.site.getDomainClaim");
+const CLAIM_DOMAIN = nsidOf("org.tangled.temp.site.claimDomain");
+const RELEASE_DOMAIN = nsidOf("org.tangled.temp.site.releaseDomain");
 
 // returns the user's active sites domain, or null when none is claimed.
 export const getDomainClaim = async (

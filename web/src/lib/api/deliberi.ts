@@ -2,6 +2,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { buildUrl, toResponseError } from "$lib/api/_request";
 import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
+import type { Did, Nsid } from "$lib/api/syntax";
 
 // Authenticated client for deliberi's org.tangled.temp.* xrpc methods.
 // Calls are authed with an atproto service-auth jwt: the browser mints a
@@ -9,7 +10,7 @@ import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
 // (lxm) and deliberi's did:web (aud).
 export interface DeliberiContext {
 	readonly serviceUrl: string;
-	readonly aud: string;
+	readonly aud: Did;
 	readonly agent: OAuthUserAgent;
 	readonly fetch: typeof globalThis.fetch;
 }
@@ -32,14 +33,14 @@ export const createDeliberiClient = ({
 	return { serviceUrl, aud, agent, fetch: fetch ?? globalThis.fetch };
 };
 
-const authHeader = async (ctx: DeliberiContext, nsid: string): Promise<string> => {
+const authHeader = async (ctx: DeliberiContext, nsid: Nsid): Promise<string> => {
 	const token = await mintServiceAuth(ctx.agent, { aud: ctx.aud, lxm: nsid });
 	return `Bearer ${token}`;
 };
 
 export const authedGet = async <T>(
 	ctx: DeliberiContext,
-	nsid: string,
+	nsid: Nsid,
 	params?: Record<string, QueryValue>,
 	init?: XrpcRequestInit
 ): Promise<T> => {
@@ -57,7 +58,7 @@ export const authedGet = async <T>(
 
 export const authedPost = async <T>(
 	ctx: DeliberiContext,
-	nsid: string,
+	nsid: Nsid,
 	body: unknown,
 	init?: XrpcRequestInit
 ): Promise<T | null> => {

@@ -10,6 +10,7 @@ import { createRecord, putRecord, readRecord } from "$lib/api/write";
 import { createPubKey } from "$lib/api/settings";
 import { addEmail, listEmails } from "$lib/api/emails";
 import { createDeliberiClient } from "$lib/api/deliberi";
+import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import type { GitHubAccount, GitHubRepo } from "$lib/github";
 import type { ProfileRecord } from "$lib/api/records";
 
@@ -35,8 +36,9 @@ export const fetchGitHubAccount = async (
 export const invalidateGitHubAccount = (fetcher: typeof fetch = fetch) =>
 	accountCache.delete(fetcher);
 
-const PROFILE_COLLECTION = "org.tangled.actor.profile" as Nsid;
+const PROFILE_COLLECTION = nsidOf("org.tangled.actor.profile");
 const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
+const SELF_RKEY = recordKeyOf("self");
 
 const GITHUB_REPO_GRAMMAR = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
 
@@ -346,7 +348,7 @@ export const importGitHubProfile = async (
 				contentType && !rawBlob.type ? new Blob([rawBlob], { type: contentType }) : rawBlob;
 			const avatarBlob = await uploadProfileAvatar(agent, image);
 
-			const existing = await readRecord<ProfileRecord>(agent, PROFILE_COLLECTION, "self");
+			const existing = await readRecord<ProfileRecord>(agent, PROFILE_COLLECTION, SELF_RKEY);
 			const existingProfile = existing?.value;
 			const existingCid = existing?.written?.cid;
 
@@ -357,9 +359,9 @@ export const importGitHubProfile = async (
 			};
 
 			if (existingProfile) {
-				await putRecord(agent, PROFILE_COLLECTION, "self", record, existingCid);
+				await putRecord(agent, PROFILE_COLLECTION, SELF_RKEY, record, existingCid);
 			} else {
-				await createRecord(agent, PROFILE_COLLECTION, record, "self");
+				await createRecord(agent, PROFILE_COLLECTION, record, SELF_RKEY);
 			}
 			imported.push("avatar");
 		} catch (cause) {

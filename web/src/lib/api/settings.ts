@@ -1,15 +1,16 @@
 import { now as tidNow } from "@atcute/tid";
-import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { jsonGet } from "$lib/api/_request";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord } from "$lib/api/write";
 import type * as ShTangledPublicKey from "$lib/api/lexicons/types/sh/tangled/publicKey";
 
 export type PublicKeyRecord = ShTangledPublicKey.Main;
 
-const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
+const PUBLIC_KEY_COLLECTION = nsidOf("sh.tangled.publicKey");
 // ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
 export const sshFingerprint = async (pubkey: string): Promise<string | null> => {
 	const parts = pubkey.trim().split(/\s+/);
@@ -64,7 +65,7 @@ export const createPubKey = async (
 	key: string
 ): Promise<CreatedPubKey> => {
 	// the rkey is a tid the client mints, rather than one the pds assigns
-	const rkey = tidNow();
+	const rkey = recordKeyOf(tidNow());
 	const { uri, cid } = await createRecord(
 		agent,
 		PUBLIC_KEY_COLLECTION,
@@ -84,6 +85,6 @@ export const deletePubKey = async (
 	rkey: string
 ): Promise<{ uri: ResourceUri }> => {
 	const uri = `at://${agent.sub}/${PUBLIC_KEY_COLLECTION}/${rkey}` as ResourceUri;
-	await deleteRecord(agent, PUBLIC_KEY_COLLECTION, rkey);
+	await deleteRecord(agent, PUBLIC_KEY_COLLECTION, recordKeyOf(rkey));
 	return { uri };
 };

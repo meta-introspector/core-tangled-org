@@ -17,7 +17,9 @@ describe("tranquil.listControllers", () => {
 	it("unwraps the controllers array", async () => {
 		const handle = vi
 			.fn<OAuthUserAgent["handle"]>()
-			.mockResolvedValue(jsonResponse({ controllers: [{ did: "did:plc:x", isActive: true }] }));
+			.mockResolvedValue(
+				jsonResponse({ controllers: [{ did: "did:plc:x", isActive: true }] })
+			);
 		const controllers = await tranquil.listControllers(makeAgent(handle));
 
 		expect(handle).toHaveBeenCalledWith("/xrpc/_delegation.listControllers", expect.anything());

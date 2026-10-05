@@ -3,15 +3,16 @@ import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "$lib/api/client";
 import type { RecordView, LegacyRepoRecord as RepoRecord } from "$lib/api/records";
+import { recordKeyOf } from "$lib/api/syntax";
 
 const putRecord = vi.fn(async () => ({
 	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	cid: "bafynew"
+	cid: "bafyreihkszkjxz4fuml3wol5lujacnrlfhwutc2o7yj2hdsc3kr6usccyu"
 }));
 const deleteRecord = vi.fn(async () => undefined);
 const createRecord = vi.fn(async () => ({
 	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	cid: "bafynew"
+	cid: "bafyreihkszkjxz4fuml3wol5lujacnrlfhwutc2o7yj2hdsc3kr6usccyu"
 }));
 const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
@@ -48,7 +49,7 @@ const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
 const view: RecordView<RepoRecord> = {
 	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	cid: "bafyold",
+	cid: "bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti",
 	value: {
 		$type: "sh.tangled.repo",
 		knot: "knot.test",
@@ -78,14 +79,16 @@ describe("editedRepoRecord", () => {
 
 describe("saveRepoRecord", () => {
 	it("swaps on the cid it read and waits for the appview", async () => {
-		await api.saveRepoRecord(agent, bobbin, "core", { description: "a forge for git" });
+		await api.saveRepoRecord(agent, bobbin, recordKeyOf("core"), {
+			description: "a forge for git"
+		});
 
 		expect(putRecord).toHaveBeenCalledWith(
 			agent,
 			"sh.tangled.repo",
 			"core",
 			expect.objectContaining({ description: "a forge for git" }),
-			"bafyold"
+			"bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti"
 		);
 		expect(awaitIndexedRecord).toHaveBeenCalled();
 	});
@@ -131,7 +134,12 @@ describe("deleteRepo", () => {
 		await api.deleteRepo(agent, bobbin, location);
 
 		expect(order).toEqual(["record", "knot"]);
-		expect(deleteRecord).toHaveBeenCalledWith(agent, "sh.tangled.repo", "core", "bafyold");
+		expect(deleteRecord).toHaveBeenCalledWith(
+			agent,
+			"sh.tangled.repo",
+			"core",
+			"bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti"
+		);
 		expect(post.mock.calls.at(-1)?.[0]).toBe("sh.tangled.repo.delete");
 		expect(post.mock.calls.at(-1)?.[1]).toEqual({
 			as: null,

@@ -1,8 +1,9 @@
 import { buildUrl, toResponseError } from "$lib/api/_request";
+import { nsidOf } from "$lib/api/syntax";
 
-const BEGIN_SIGNUP = "org.tangled.temp.account.beginSignup";
-const RESEND_SIGNUP = "org.tangled.temp.account.resendSignup";
-const COMPLETE_SIGNUP = "org.tangled.temp.account.completeSignup";
+const BEGIN_SIGNUP = nsidOf("org.tangled.temp.account.beginSignup");
+const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
+const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
 const errorMessage = async (response: Response, fallback: string): Promise<string> => {
 	const err = await toResponseError(response);

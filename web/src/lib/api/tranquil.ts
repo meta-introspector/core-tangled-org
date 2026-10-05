@@ -2,13 +2,14 @@ import * as v from "@atcute/lexicons/validations";
 import type { Did, Handle } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { buildUrl, toResponseError } from "$lib/api/_request";
+import { nsidOf, proxyPathOf, type XrpcPath } from "$lib/api/syntax";
 import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
 
-export const CREATE_DELEGATE_NSID = "farm.tranquil.delegation.createAccount";
-export const LIST_DELEGATES_NSID = "farm.tranquil.delegation.listControlledAccounts";
+export const CREATE_DELEGATE_NSID = nsidOf("farm.tranquil.delegation.createAccount");
+export const LIST_DELEGATES_NSID = nsidOf("farm.tranquil.delegation.listControlledAccounts");
 
-export const LIST_DELEGATES_ENDPOINT = "_delegation.listControlledAccounts";
-export const CREATE_DELEGATE_ENDPOINT = "_delegation.createDelegatedAccount";
+export const LIST_DELEGATES_ENDPOINT = proxyPathOf("_delegation.listControlledAccounts");
+export const CREATE_DELEGATE_ENDPOINT = proxyPathOf("_delegation.createDelegatedAccount");
 
 const delegatedAccountSchema = v.object({
 	did: v.didString(),
@@ -40,14 +41,14 @@ export interface CreateDelegatedAccountOutput {
 
 // agent.handle resolves a relative path against the session's PDS, so only
 // the path and query of the built URL are kept; the origin is a placeholder.
-const pathFor = (nsid: string, params?: Record<string, QueryValue>): string => {
+const pathFor = (nsid: XrpcPath, params?: Record<string, QueryValue>): string => {
 	const url = buildUrl("http://pds.invalid", nsid, params);
 	return `${url.pathname}${url.search}`;
 };
 
 const tranquilGet = async <T>(
 	agent: OAuthUserAgent,
-	nsid: string,
+	nsid: XrpcPath,
 	params?: Record<string, QueryValue>,
 	init?: XrpcRequestInit
 ): Promise<T> => {
@@ -64,7 +65,7 @@ const tranquilGet = async <T>(
 
 const tranquilPost = async <T>(
 	agent: OAuthUserAgent,
-	nsid: string,
+	nsid: XrpcPath,
 	body?: unknown,
 	init?: XrpcRequestInit
 ): Promise<T> => {
@@ -136,7 +137,7 @@ export const listControllers = (
 ): Promise<ControllerInfo[]> =>
 	tranquilGet<{ controllers: ControllerInfo[] }>(
 		agent,
-		"_delegation.listControllers",
+		proxyPathOf("_delegation.listControllers"),
 		undefined,
 		init
 	).then((r) => r.controllers);
@@ -148,7 +149,7 @@ export const addController = (
 ): Promise<{ success: boolean }> =>
 	tranquilPost(
 		agent,
-		"_delegation.addController",
+		proxyPathOf("_delegation.addController"),
 		{ controller_did: input.controllerDid, granted_scopes: input.grantedScopes },
 		init
 	);
@@ -158,7 +159,12 @@ export const removeController = (
 	controllerDid: Did,
 	init?: XrpcRequestInit
 ): Promise<{ success: boolean }> =>
-	tranquilPost(agent, "_delegation.removeController", { controller_did: controllerDid }, init);
+	tranquilPost(
+		agent,
+		proxyPathOf("_delegation.removeController"),
+		{ controller_did: controllerDid },
+		init
+	);
 
 export const updateControllerScopes = (
 	agent: OAuthUserAgent,
@@ -167,7 +173,7 @@ export const updateControllerScopes = (
 ): Promise<{ success: boolean }> =>
 	tranquilPost(
 		agent,
-		"_delegation.updateControllerScopes",
+		proxyPathOf("_delegation.updateControllerScopes"),
 		{ controller_did: input.controllerDid, granted_scopes: input.grantedScopes },
 		init
 	);
@@ -199,7 +205,12 @@ export const getAuditLog = (
 	params?: { limit?: number; offset?: number },
 	init?: XrpcRequestInit
 ): Promise<{ entries: AuditLogEntry[]; total: number }> =>
-	tranquilGet(agent, "_delegation.getAuditLog", params as Record<string, QueryValue>, init);
+	tranquilGet(
+		agent,
+		proxyPathOf("_delegation.getAuditLog"),
+		params as Record<string, QueryValue>,
+		init
+	);
 
 export const getScopePresets = (
 	agent: OAuthUserAgent,
@@ -207,7 +218,7 @@ export const getScopePresets = (
 ): Promise<ScopePreset[]> =>
 	tranquilGet<{ presets: ScopePreset[] }>(
 		agent,
-		"_delegation.getScopePresets",
+		proxyPathOf("_delegation.getScopePresets"),
 		undefined,
 		init
 	).then((r) => r.presets);
@@ -217,4 +228,4 @@ export const resolveController = (
 	identifier: string,
 	init?: XrpcRequestInit
 ): Promise<ResolvedIdentity> =>
-	tranquilGet(agent, "_delegation.resolveController", { identifier }, init);
+	tranquilGet(agent, proxyPathOf("_delegation.resolveController"), { identifier }, init);

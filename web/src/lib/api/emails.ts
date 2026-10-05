@@ -1,5 +1,6 @@
 import { authedGet, authedPost, type DeliberiContext } from "$lib/api/deliberi";
 import { buildUrl } from "$lib/api/_request";
+import { nsidOf } from "$lib/api/syntax";
 
 export interface ListEmailItem {
 	address: string;
@@ -8,11 +9,11 @@ export interface ListEmailItem {
 	createdAt: string;
 }
 
-const LIST_EMAILS = "org.tangled.temp.account.listEmails";
-const ADD_EMAIL = "org.tangled.temp.account.addEmail";
-const VERIFY_EMAIL = "org.tangled.temp.account.verifyEmail";
-const DELETE_EMAIL = "org.tangled.temp.account.deleteEmail";
-const SET_PRIMARY_EMAIL = "org.tangled.temp.account.setPrimaryEmail";
+const LIST_EMAILS = nsidOf("org.tangled.temp.account.listEmails");
+const ADD_EMAIL = nsidOf("org.tangled.temp.account.addEmail");
+const VERIFY_EMAIL = nsidOf("org.tangled.temp.account.verifyEmail");
+const DELETE_EMAIL = nsidOf("org.tangled.temp.account.deleteEmail");
+const SET_PRIMARY_EMAIL = nsidOf("org.tangled.temp.account.setPrimaryEmail");
 
 export const listEmails = (ctx: DeliberiContext): Promise<{ emails: ListEmailItem[] }> =>
 	authedGet(ctx, LIST_EMAILS);

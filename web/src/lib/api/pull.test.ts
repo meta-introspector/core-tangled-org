@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { CanonicalResourceUri, Did, Nsid } from "@atcute/lexicons/syntax";
+import { atUriOf, didOf, gitOidOf, knotOf, nsidOf } from "$lib/api/syntax";
 import oauthMetadata from "$lib/oauth-client-metadata";
 import { missingPermissions } from "$lib/auth/scopes";
 import type * as Pull from "$lib/api/pull";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = new URL("https://knot.oyster.cafe");
-const repo = "did:plc:barnacle" as Did;
-const ticketUri = "at://did:plc:barnacle/org.tangled.track.ticket/3lk" as CanonicalResourceUri;
-const patchUri = "at://did:plc:barnacle/org.tangled.review.patch/bafypatch" as CanonicalResourceUri;
-const range = { base: "a".repeat(40), head: "b".repeat(40) };
+const knot = knotOf("knot.oyster.cafe");
+const repo = didOf("did:plc:barnacle");
+const ticketUri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
+const patchUri = atUriOf("at://did:plc:barnacle/org.tangled.review.patch/bafypatch");
+const range = { base: gitOidOf("a".repeat(40)), head: gitOidOf("b".repeat(40)) };
 
 const load = async (responses: (() => Response)[]) => {
 	vi.resetModules();
@@ -42,13 +42,13 @@ describe("pull writes on the knot", () => {
 
 		await pull.mergePull(agent, knot, patchUri);
 
-		expect(calls[0].url).toBe(`${knot.origin}/xrpc/sh.tangled.repo.pull.merge`);
+		expect(calls[0].url).toBe(`https://${knot}/xrpc/sh.tangled.repo.pull.merge`);
 		expect(calls[0].body).toEqual({ repo, rkey: "bafypatch" });
 		expect(minted).toEqual(["sh.tangled.repo.pull.merge"]);
 		const wanted = [
 			{
 				resource: "rpc",
-				lxm: "sh.tangled.repo.pull.merge" as Nsid,
+				lxm: nsidOf("sh.tangled.repo.pull.merge"),
 				aud: repo
 			}
 		] as const;
@@ -57,8 +57,8 @@ describe("pull writes on the knot", () => {
 
 	it("opens a pull as a ticket on the target branch plus a patch naming it", async () => {
 		const { pull, calls } = await load([
-			() => Response.json({ uri: ticketUri, cid: "bafyticket" }),
-			() => Response.json({ uri: patchUri, cid: "bafypatch" })
+			() => Response.json({ uri: ticketUri, cid: "bafyreiticket" + "a".repeat(46) }),
+			() => Response.json({ uri: patchUri, cid: "bafyreipatch" + "a".repeat(47) })
 		]);
 
 		const opened = await pull.openPull(
@@ -70,7 +70,7 @@ describe("pull writes on the knot", () => {
 			range
 		);
 
-		expect(opened).toMatchObject({ uri: ticketUri, cid: "bafyticket" });
+		expect(opened).toMatchObject({ uri: ticketUri, cid: "bafyreiticket" + "a".repeat(46) });
 		expect(calls[0].body).toMatchObject({
 			collection: "org.tangled.track.ticket",
 			record: { title: { text: "kelp" }, state: "open", targetBranch: "main" }
@@ -85,7 +85,7 @@ describe("pull writes on the knot", () => {
 
 	it("takes the ticket back down when the knot refuses its patch", async () => {
 		const { pull, calls } = await load([
-			() => Response.json({ uri: ticketUri, cid: "bafyticket" }),
+			() => Response.json({ uri: ticketUri, cid: "bafyreiticket" + "a".repeat(46) }),
 			() =>
 				Response.json(
 					{ error: "InvalidRequest", message: "the patch's head isn't a commit" },
@@ -99,12 +99,12 @@ describe("pull writes on the knot", () => {
 			.catch((cause) => cause);
 
 		expect(thrown).toBeInstanceOf(Error);
-		expect(calls[2].url).toBe(`${knot.origin}/xrpc/com.atproto.repo.deleteRecord`);
+		expect(calls[2].url).toBe(`https://${knot}/xrpc/com.atproto.repo.deleteRecord`);
 		expect(calls[2].body).toEqual({
 			repo,
 			collection: "org.tangled.track.ticket",
 			rkey: "3lk",
-			swapRecord: "bafyticket"
+			swapRecord: "bafyreiticket" + "a".repeat(46)
 		});
 	});
 });

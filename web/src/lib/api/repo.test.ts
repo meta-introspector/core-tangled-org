@@ -14,6 +14,7 @@ import {
 	type TreeEntrySummary
 } from "$lib/api/repo";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { didOf } from "$lib/api/syntax";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -369,7 +370,7 @@ describe("resolveRepoKnot", () => {
 				knot: "knot.test"
 			})
 		);
-		await expect(resolveRepoKnot(makeCtx(fetchMock), "did:plc:kelp")).resolves.toBe(
+		await expect(resolveRepoKnot(makeCtx(fetchMock), didOf("did:plc:kelp"))).resolves.toBe(
 			"knot.test"
 		);
 	});
@@ -377,7 +378,7 @@ describe("resolveRepoKnot", () => {
 	it("leaves a repo bobbin can't find without a knot", async () => {
 		const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
 		await expect(
-			resolveRepoKnot(makeCtx(fetchMock), "did:plc:urchin")
+			resolveRepoKnot(makeCtx(fetchMock), didOf("did:plc:urchin"))
 		).resolves.toBeUndefined();
 	});
 });

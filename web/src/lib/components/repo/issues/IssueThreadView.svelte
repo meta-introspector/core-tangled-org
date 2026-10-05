@@ -32,8 +32,8 @@
 	} from "$lib/api/graph";
 	import { cobRefOf } from "$lib/api/cob";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
-	import { knotUrlFor } from "$lib/api/repo";
-	import { recordUriOf } from "$lib/api/syntax";
+	import { knotFor } from "$lib/api/repo";
+	import { atUriOf } from "$lib/api/syntax";
 	import { createAction } from "$lib/action.svelte";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
@@ -154,12 +154,12 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const knot = $derived(knotUrlFor(props.repo.knot));
+	const knot = $derived(knotFor(props.repo.knot));
 
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, recordUriOf(issue.uri), { title, body });
+		const written = await editTicket(agent, knot, atUriOf(issue.uri), { title, body });
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
@@ -175,7 +175,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		const next = issue.state === "open" ? "closed" : "open";
-		const written = await setTicketState(agent, knot, recordUriOf(issue.uri), next);
+		const written = await setTicketState(agent, knot, atUriOf(issue.uri), next);
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}

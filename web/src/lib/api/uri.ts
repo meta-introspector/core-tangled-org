@@ -1,6 +1,7 @@
 // at-uri helpers: at://<authority>/<collection>/<rkey>
 
 import { parseResourceUri } from "@atcute/lexicons/syntax";
+import { recordKeyOf, type Rkey } from "$lib/api/syntax";
 
 const legacyAuthority = (uri: string): string => {
 	const rest = uri.startsWith("at://") ? uri.slice(5) : uri;
@@ -22,10 +23,11 @@ export const authorDidOf = (record: { uri: string; value?: unknown }): string =>
 	return typeof editor === "string" ? editor : didFromUri(record.uri);
 };
 
-export const rkeyFromUri = (uri: string): string => {
+export const rkeyFromUri = (uri: string): Rkey => {
+	const fallback = uri.slice(uri.lastIndexOf("/") + 1);
 	try {
-		return parseResourceUri(uri).rkey ?? uri.slice(uri.lastIndexOf("/") + 1);
+		return recordKeyOf(parseResourceUri(uri).rkey ?? fallback);
 	} catch {
-		return uri.slice(uri.lastIndexOf("/") + 1);
+		return recordKeyOf(fallback);
 	}
 };

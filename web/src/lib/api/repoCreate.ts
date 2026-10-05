@@ -1,6 +1,6 @@
 import { ok } from "@atcute/client";
-import type { Cid, Datetime, Did, Nsid } from "@atcute/lexicons/syntax";
-import { recordKeyOf } from "$lib/api/syntax";
+import type { Datetime, Did } from "@atcute/lexicons/syntax";
+import { nsidOf, recordKeyOf, type Cid } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { hostForKnot, serviceUrlFor } from "$lib/api/_request";
@@ -18,7 +18,7 @@ import {
 } from "$lib/api/write";
 import { pingIndexNow } from "$lib/api/indexnow";
 
-const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
+const REPO_COLLECTION = nsidOf("sh.tangled.repo");
 
 type RepoCreationSource =
 	{ kind: "fork"; url: string; record: string } | { kind: "import"; url: string };
@@ -76,7 +76,7 @@ const deleteOptimisticRecord = async (
 	cid: Cid
 ): Promise<string | null> => {
 	try {
-		await deleteRecord(agent, REPO_COLLECTION, rkey, cid);
+		await deleteRecord(agent, REPO_COLLECTION, recordKeyOf(rkey), cid);
 		return null;
 	} catch (cause) {
 		return `the repository record could not be reverted: ${messageOf(cause)}`;
@@ -151,7 +151,7 @@ const completeCreation = async (
 		const committed = await putRecord(
 			agent,
 			REPO_COLLECTION,
-			rkey,
+			recordKeyOf(rkey),
 			{ ...record, repoDid },
 			initial.cid
 		);
@@ -208,7 +208,7 @@ export const createOptimisticRepoRecord = async (
 	};
 
 	// records without repoDid are interrupted optimistic creates on this knot, resume to avoid stranding rkey
-	const existing = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
+	const existing = await readRecord<RepoRecord>(agent, REPO_COLLECTION, recordKeyOf(rkey));
 	const resuming =
 		existing !== null && !existing.value.repoDid && existing.value.knot === knot
 			? existing
@@ -220,8 +220,8 @@ export const createOptimisticRepoRecord = async (
 
 	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
 	const initial = resuming
-		? await putRecord(agent, REPO_COLLECTION, rkey, record, resuming.written?.cid)
-		: await createRecord(agent, REPO_COLLECTION, record, rkey);
+		? await putRecord(agent, REPO_COLLECTION, recordKeyOf(rkey), record, resuming.written?.cid)
+		: await createRecord(agent, REPO_COLLECTION, record, recordKeyOf(rkey));
 	try {
 		await awaitIndexedRecord(bobbin, initial);
 	} catch (cause) {

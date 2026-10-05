@@ -26,7 +26,7 @@
 	import { gitTarget } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
-	import { knotUrlFor, resolveRepoKnot } from "$lib/api/repo";
+	import { knotFor, resolveRepoKnot } from "$lib/api/repo";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
@@ -44,7 +44,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readCob } from "$lib/api/cob";
 	import type { TicketRecord, TicketState } from "$lib/api/records";
-	import { recordUriOf } from "$lib/api/syntax";
+	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -387,8 +387,8 @@
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
-	const knot = $derived(knotUrlFor(data.repo.knot));
-	const pullUri = $derived(recordUriOf(data.uri));
+	const knot = $derived(knotFor(data.repo.knot));
+	const pullUri = $derived(atUriOf(data.uri));
 
 	const insertComment = async (body: string) => {
 		const agent = auth.agent;
@@ -429,7 +429,7 @@
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await editComment(agent, knot, recordUriOf(edited.uri), edited.body);
+		const saved = await editComment(agent, knot, atUriOf(edited.uri), edited.body);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -489,7 +489,7 @@
 		const agent = auth.agent;
 		const patch = pull.versions.at(-1)?.uri;
 		if (!agent || !patch) return;
-		await mergePull(agent, knot, recordUriOf(patch));
+		await mergePull(agent, knot, atUriOf(patch));
 		// merging rewrites the ticket on the knot, so read the new cid back
 		const merged = await readCob<TicketRecord>(knot, pullUri);
 		pull = { ...pull, state: merged.value.state, cid: merged.cid };
@@ -501,7 +501,7 @@
 		const sourceKnot = await (async () => {
 			if (!isForkBased) return data.repo.knot;
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			const knot = await resolveRepoKnot(ctx, data.sourceRepoDid);
+			const knot = await resolveRepoKnot(ctx, didOf(data.sourceRepoDid));
 			if (!knot) throw new Error("Could not find the source repository's knot.");
 			return knot;
 		})();
@@ -562,8 +562,8 @@
 			head: sourceBranch
 		});
 		const saved = await createPatch(agent, knot, pullUri, {
-			base: mergeBase.commit,
-			head: oid
+			base: gitOidOf(mergeBase.commit),
+			head: gitOidOf(oid)
 		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });

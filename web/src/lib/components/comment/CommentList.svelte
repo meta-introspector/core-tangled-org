@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { type MarkupContext } from "$lib/markup";
+	import type { KnotOrigin } from "$lib/api/syntax";
 	import CommentCard from "$lib/components/comment/CommentCard.svelte";
 	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
 
@@ -8,7 +9,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: URL;
+		knot?: KnotOrigin;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;

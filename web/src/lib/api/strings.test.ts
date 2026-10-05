@@ -24,7 +24,7 @@ const load = async () => {
 					ok: true,
 					data: {
 						uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
-						cid: "bafytest"
+						cid: "bafyreicu44j74asmgef6cyxrpe5ege6cmovaqx6dzckgtawb7m2odv24gu"
 					}
 				};
 			}
@@ -66,7 +66,7 @@ describe("strings api", () => {
 				description: "test snippet",
 				createdAt: "2026-05-01T00:00:00Z"
 			},
-			"bafyswap"
+			"bafyreigrjynfxx5cdjylqloavwwdjsx3sfdssjqoeohh72jetcrnpgg6cy"
 		);
 
 		expect(writes).toHaveLength(1);
@@ -74,14 +74,17 @@ describe("strings api", () => {
 			repo: "did:plc:alice",
 			collection: "org.tangled.snippet.string",
 			rkey: "3l7abc",
-			swapRecord: "bafyswap",
+			swapRecord: "bafyreigrjynfxx5cdjylqloavwwdjsx3sfdssjqoeohh72jetcrnpgg6cy",
 			record: {
 				$type: "org.tangled.snippet.string",
 				snippet: { name: "main.rs", content: BLOB }
 			}
 		});
 		expect(waits).toEqual([
-			{ uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc", cid: "bafytest" }
+			{
+				uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
+				cid: "bafyreicu44j74asmgef6cyxrpe5ege6cmovaqx6dzckgtawb7m2odv24gu"
+			}
 		]);
 	});
 
@@ -111,7 +114,7 @@ describe("strings api", () => {
 			agent,
 			bobbin,
 			"at://did:plc:alice/org.tangled.snippet.string/3l7abc",
-			"bafyswap"
+			"bafyreigrjynfxx5cdjylqloavwwdjsx3sfdssjqoeohh72jetcrnpgg6cy"
 		);
 
 		expect(writes).toHaveLength(1);
@@ -119,7 +122,7 @@ describe("strings api", () => {
 			repo: "did:plc:alice",
 			collection: "org.tangled.snippet.string",
 			rkey: "3l7abc",
-			swapRecord: "bafyswap"
+			swapRecord: "bafyreigrjynfxx5cdjylqloavwwdjsx3sfdssjqoeohh72jetcrnpgg6cy"
 		});
 		expect(waits).toEqual([{ uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc" }]);
 	});
@@ -188,7 +191,7 @@ describe("strings api", () => {
 		const { rkey } = await graph.createStar(agent, {
 			kind: "string",
 			uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz",
-			cid: "bafystring"
+			cid: "bafyreiasfuctyrni66wjjvcrvckwcjsheir3a56bx2y5j7ietypnsfd7gy"
 		});
 
 		expect(writes).toHaveLength(1);
@@ -201,7 +204,7 @@ describe("strings api", () => {
 					$type: "org.tangled.feed.star#record",
 					record: {
 						uri: "at://did:plc:bob/org.tangled.snippet.string/3l7xyz",
-						cid: "bafystring"
+						cid: "bafyreiasfuctyrni66wjjvcrvckwcjsheir3a56bx2y5j7ietypnsfd7gy"
 					}
 				}
 			}
@@ -215,7 +218,7 @@ describe("strings api", () => {
 			ok: true,
 			json: async () => ({
 				uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
-				cid: "bafytest",
+				cid: "bafyreicu44j74asmgef6cyxrpe5ege6cmovaqx6dzckgtawb7m2odv24gu",
 				value: {
 					$type: "org.tangled.snippet.string",
 					snippet: {

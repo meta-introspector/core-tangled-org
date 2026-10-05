@@ -3,6 +3,7 @@ import { INVALID_HANDLE } from "$lib/api/identity";
 import { listIssues } from "$lib/api/issue";
 import { listPulls } from "$lib/api/records";
 import { searchActorsTypeahead } from "$lib/api/search";
+import { didOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { TicketState } from "$lib/components/repo/tickets/TicketStatePill.svelte";
 import type { MentionPerson } from "$lib/components/ui/mentionPeople";
@@ -108,7 +109,7 @@ export const loadTickets = async (
 	repo: TicketRepo
 ): Promise<TicketSuggestion[]> => {
 	const [issues, pulls] = await Promise.all([
-		listIssues(ctx, repo.did, { limit: TICKET_FETCH_LIMIT }),
+		listIssues(ctx, didOf(repo.did), { limit: TICKET_FETCH_LIMIT }),
 		listPulls(ctx, repo.did, { limit: TICKET_FETCH_LIMIT })
 	]);
 	return [

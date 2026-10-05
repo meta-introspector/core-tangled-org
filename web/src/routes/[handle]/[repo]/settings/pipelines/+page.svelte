@@ -5,6 +5,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { getPreferences } from "$lib/api/preferences";
 	import { saveRepoRecord } from "$lib/api/repoSettings";
+	import { recordKeyOf } from "$lib/api/syntax";
 	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
 	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -44,7 +45,7 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, repo.rkey, {
+		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, recordKeyOf(repo.rkey), {
 			spindle: chosen || undefined
 		});
 		await invalidateAll();
