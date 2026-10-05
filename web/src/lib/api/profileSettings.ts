@@ -28,7 +28,6 @@ export interface ProfileForm {
 	pronouns: string;
 	location: string;
 	links: string[];
-	bluesky: boolean;
 	isOrganization: boolean;
 }
 
@@ -50,7 +49,6 @@ export const formFromProfile = (profile: ProfileRecord | null): ProfileForm => {
 		pronouns: profile?.pronouns ?? "",
 		location: profile?.location ?? "",
 		links,
-		bluesky: profile?.bluesky ?? false,
 		isOrganization: profile?.isOrganization ?? false
 	};
 };
@@ -74,7 +72,6 @@ export const profileFromForm = (
 	return {
 		...rest,
 		$type: PROFILE_COLLECTION,
-		bluesky: form.bluesky,
 		...(form.isOrganization ? { isOrganization: true } : {}),
 		...(description ? { description } : {}),
 		...(pronouns ? { pronouns } : {}),
@@ -104,7 +101,6 @@ export const saveAvatar = async (
 	const record: ProfileRecord = {
 		...rest,
 		$type: PROFILE_COLLECTION,
-		bluesky: current?.bluesky ?? false,
 		...(avatar ? { avatar } : {})
 	};
 	return writeProfile(ctx, agent, record);

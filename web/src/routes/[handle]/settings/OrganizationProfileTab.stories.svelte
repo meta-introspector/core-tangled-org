@@ -7,8 +7,7 @@
 	const identity = { did: "did:plc:organization-tangled", handle: "tangled.org" };
 	const pds = "https://tranquil.example";
 	const record: ProfileRecord = {
-		$type: "sh.tangled.actor.profile",
-		bluesky: true,
+		$type: "org.tangled.actor.profile",
 		isOrganization: true,
 		description: "Social coding.",
 		location: "Helsinki",

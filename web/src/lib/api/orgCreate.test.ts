@@ -9,7 +9,7 @@ import { ensureProfile } from "$lib/api/profile";
 vi.mock("$lib/api/delegation", () => ({ provisionDelegate: vi.fn() }));
 vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("$lib/api/profile", () => ({
-	PROFILE_COLLECTION: "sh.tangled.actor.profile",
+	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	ensureProfile: vi.fn()
 }));
 
@@ -67,8 +67,7 @@ describe("createOrg", () => {
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, orgDid);
 		expect(ensureProfile).toHaveBeenCalledWith(orgAgent, ORG_PROFILE_MARKER);
 		expect(ORG_PROFILE_MARKER).toEqual({
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			isOrganization: true
 		});
 		expect(org).toEqual({ did: orgDid, handle: fullHandle, warnings: [] });

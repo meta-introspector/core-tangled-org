@@ -441,8 +441,7 @@ describe("importGitHubProfile", () => {
 		);
 
 		const existingProfile: ProfileRecord = {
-			$type: "sh.tangled.actor.profile",
-			bluesky: true,
+			$type: "org.tangled.actor.profile",
 			description: "Existing Tangled Bio",
 			location: "San Francisco",
 			links: ["https://example.com"]
@@ -451,7 +450,7 @@ describe("importGitHubProfile", () => {
 		mockReadRecord.mockResolvedValue({
 			value: existingProfile,
 			written: {
-				uri: "at://did:plc:alice/sh.tangled.actor.profile/self",
+				uri: "at://did:plc:alice/org.tangled.actor.profile/self",
 				cid: "bafk-existing-cid"
 			}
 		});
@@ -477,11 +476,10 @@ describe("importGitHubProfile", () => {
 		expect(mockUploadProfileAvatar).toHaveBeenCalled();
 		expect(mockPutRecord).toHaveBeenCalledWith(
 			testAgent,
-			"sh.tangled.actor.profile",
+			"org.tangled.actor.profile",
 			"self",
 			{
-				$type: "sh.tangled.actor.profile",
-				bluesky: true,
+				$type: "org.tangled.actor.profile",
 				description: "Existing Tangled Bio",
 				location: "San Francisco",
 				links: ["https://example.com"],
@@ -562,10 +560,9 @@ describe("importGitHubProfile", () => {
 		expect(mockPutRecord).not.toHaveBeenCalled();
 		expect(mockCreateRecord).toHaveBeenCalledWith(
 			testAgent,
-			"sh.tangled.actor.profile",
+			"org.tangled.actor.profile",
 			{
-				$type: "sh.tangled.actor.profile",
-				bluesky: false,
+				$type: "org.tangled.actor.profile",
 				avatar: {
 					$type: "blob",
 					ref: { $link: "fresh-blob-cid" },

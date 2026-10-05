@@ -18,7 +18,10 @@ vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("$lib/api/delegation", () => ({ listDelegatedAccounts: vi.fn() }));
 vi.mock("$lib/api/tranquil", () => ({ removeController: vi.fn() }));
 vi.mock("$lib/auth/accounts", () => ({ forgetOrgDid: vi.fn() }));
-vi.mock("$lib/api/records", () => ({ getProfiles: vi.fn() }));
+vi.mock("$lib/api/records", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$lib/api/records")>()),
+	getProfiles: vi.fn()
+}));
 vi.mock("$lib/api/cache", () => ({
 	cached: vi.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
 	invalidate: vi.fn()
@@ -35,7 +38,7 @@ const tranquilDid = "did:web:tranquil.example";
 const tangledDid = "did:plc:tangled" as Did;
 const microcosmDid = "did:plc:microcosm" as Did;
 
-const profileUri = (did: Did) => `at://${did}/sh.tangled.actor.profile/self`;
+const profileUri = (did: Did) => `at://${did}/org.tangled.actor.profile/self`;
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -57,11 +60,11 @@ beforeEach(() => {
 		items: [
 			{
 				uri: profileUri(tangledDid),
-				value: { $type: "sh.tangled.actor.profile", bluesky: false, isOrganization: true }
+				value: { $type: "org.tangled.actor.profile", isOrganization: true }
 			},
 			{
 				uri: profileUri(microcosmDid),
-				value: { $type: "sh.tangled.actor.profile", bluesky: false, isOrganization: true }
+				value: { $type: "org.tangled.actor.profile", isOrganization: true }
 			}
 		]
 	} as never);
@@ -99,8 +102,7 @@ describe("listUserOrganizations", () => {
 				{
 					uri: profileUri(microcosmDid),
 					value: {
-						$type: "sh.tangled.actor.profile",
-						bluesky: false,
+						$type: "org.tangled.actor.profile",
 						isOrganization: false
 					}
 				}

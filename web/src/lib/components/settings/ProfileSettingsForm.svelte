@@ -104,9 +104,6 @@
 				class="w-full sm:w-80"
 			/>
 		</SettingsRow>
-		<SettingsRow title="Link to Bluesky account">
-			<Toggle bind:checked={form.bluesky} aria-label="Link to Bluesky account" />
-		</SettingsRow>
 		<SettingsRow title="Social links" align="start" stack>
 			<div class="flex w-full flex-col gap-xs sm:w-80">
 				{#each form.links.keys() as i (i)}

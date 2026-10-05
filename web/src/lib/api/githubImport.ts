@@ -35,7 +35,7 @@ export const fetchGitHubAccount = async (
 export const invalidateGitHubAccount = (fetcher: typeof fetch = fetch) =>
 	accountCache.delete(fetcher);
 
-const PROFILE_COLLECTION = "sh.tangled.actor.profile" as Nsid;
+const PROFILE_COLLECTION = "org.tangled.actor.profile" as Nsid;
 const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
 
 const GITHUB_REPO_GRAMMAR = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
@@ -351,8 +351,7 @@ export const importGitHubProfile = async (
 			const existingCid = existing?.written?.cid;
 
 			const record: ProfileRecord = {
-				$type: "sh.tangled.actor.profile",
-				bluesky: false,
+				$type: "org.tangled.actor.profile",
 				...(existingProfile ?? {}),
 				avatar: avatarBlob
 			};

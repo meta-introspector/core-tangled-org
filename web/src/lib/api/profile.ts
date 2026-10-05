@@ -11,7 +11,7 @@ import { putRecord, type WrittenRecord } from "$lib/api/write";
 import type * as ShTangledActorGetTrending from "$lib/api/lexicons/types/sh/tangled/actor/getTrending";
 import type { ProfileRecord } from "$lib/api/records";
 
-export const PROFILE_COLLECTION = "sh.tangled.actor.profile";
+export const PROFILE_COLLECTION = "org.tangled.actor.profile";
 
 const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true };
 const MAX_AVATAR_BYTES = 1_000_000;

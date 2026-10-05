@@ -3,7 +3,7 @@ const scopes = [
 	"blob:*/*",
 	"repo:org.tangled.feed.subscription",
 	"repo:org.tangled.snippet.string",
-	"repo:sh.tangled.actor.profile",
+	"repo:org.tangled.actor.profile",
 	"repo:sh.tangled.feed.comment",
 	"repo:sh.tangled.feed.reaction",
 	"repo:sh.tangled.feed.star",

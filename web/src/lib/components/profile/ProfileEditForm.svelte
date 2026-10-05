@@ -5,7 +5,6 @@
 	import MapPin from "$icon/map-pin";
 	import X from "$icon/x";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
@@ -31,7 +30,6 @@
 	let description = $state(seed?.description ?? "");
 	let pronouns = $state(seed?.pronouns ?? "");
 	let location = $state(seed?.location ?? "");
-	let bluesky = $state(seed?.bluesky ?? false);
 	let links = $state(
 		Array.from({ length: 5 }, (_, index) => ({
 			value: (seed?.links?.[index] as string | undefined) ?? ""
@@ -44,8 +42,7 @@
 		const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
 		const record: ProfileRecord = {
 			...profile,
-			$type: "sh.tangled.actor.profile",
-			bluesky,
+			$type: "org.tangled.actor.profile",
 			description: description.trim() || undefined,
 			pronouns: pronouns.trim() || undefined,
 			location: location.trim() || undefined,
@@ -79,7 +76,6 @@
 
 	<div class="flex flex-col gap-2xs">
 		<span>Social links</span>
-		<Checkbox class="py-2xs" bind:checked={bluesky}>Link to Bluesky account</Checkbox>
 		{#each links as link, index (index)}
 			<Input
 				iconLeft={Link}

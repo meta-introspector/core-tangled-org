@@ -331,14 +331,12 @@ export const fetchPeoplePage = async (
 	const dids =
 		direction === "followers"
 			? enriched.output.items.map((item) => didFromUri(item.uri))
-			: enriched.output.items.map(
-					(item) => (item.value as ShTangledGraphFollow.Main).subject
-				);
+			: enriched.output.items.map((item) => rkeyFromUri(item.uri));
 	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
 	// records for this page's dids and merge them in. getProfiles takes the profile
 	// record at-uris, not bare dids
 	const uniqueDids = [...new Set(dids)];
-	const profileUris = uniqueDids.map((d) => `at://${d}/sh.tangled.actor.profile/self`);
+	const profileUris = uniqueDids.map((d) => `at://${d}/org.tangled.actor.profile/self`);
 	const profiles =
 		profileUris.length > 0
 			? await getProfiles(ctx, profileUris)

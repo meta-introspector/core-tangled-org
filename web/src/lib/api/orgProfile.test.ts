@@ -9,7 +9,7 @@ import { putProfile, uploadProfileAvatar } from "$lib/api/profile";
 
 vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("$lib/api/profile", () => ({
-	PROFILE_COLLECTION: "sh.tangled.actor.profile",
+	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	putProfile: vi.fn(),
 	uploadProfileAvatar: vi.fn()
 }));
@@ -19,7 +19,7 @@ const orgDid = "did:plc:org" as Did;
 const controller = { sub: "did:plc:controller" } as unknown as OAuthUserAgent;
 const orgAgent = { sub: orgDid } as unknown as OAuthUserAgent;
 const bobbin = createBobbinClient({ serviceUrl: "https://bobbin.test" });
-const written = { uri: `at://${orgDid}/sh.tangled.actor.profile/self`, cid: "bafynew" };
+const written = { uri: `at://${orgDid}/org.tangled.actor.profile/self`, cid: "bafynew" };
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -30,15 +30,13 @@ beforeEach(() => {
 describe("saveOrganizationProfile", () => {
 	it("writes through a delegated session and keeps the organization flag", async () => {
 		const result = await saveOrganizationProfile(bobbin, controller, orgDid, {
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			description: "Updated."
 		});
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, orgDid);
 		expect(putProfile).toHaveBeenCalledWith(orgAgent, {
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			description: "Updated.",
 			isOrganization: true
 		});
@@ -62,8 +60,7 @@ describe("saveOrganizationAvatar", () => {
 
 		expect(uploadProfileAvatar).toHaveBeenCalledWith(orgAgent, image);
 		expect(putProfile).toHaveBeenCalledWith(orgAgent, {
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			isOrganization: true,
 			avatar
 		});

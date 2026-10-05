@@ -1,7 +1,7 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import type * as ShTangledActorGetProfileActivity from "$lib/api/lexicons/types/sh/tangled/actor/getProfileActivity";
-import type * as ShTangledActorProfile from "$lib/api/lexicons/types/sh/tangled/actor/profile";
+import type * as OrgTangledActorProfile from "$lib/api/lexicons/types/org/tangled/actor/profile";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
 import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
 import type * as OrgTangledRepoManifest from "$lib/api/lexicons/types/org/tangled/repo/manifest";
@@ -24,7 +24,7 @@ export interface RecordList<V> {
 
 export type RepoRecord = OrgTangledRepoManifest.Main;
 export type LegacyRepoRecord = ShTangledRepo.Main;
-export type ProfileRecord = ShTangledActorProfile.Main;
+export type ProfileRecord = OrgTangledActorProfile.Main;
 export type PullRecord = ShTangledRepoPull.Main;
 export type TicketRecord = OrgTangledTrackTicket.Main;
 export type TicketState = OrgTangledTrackTicket.Main["state"];
@@ -67,7 +67,7 @@ export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestIn
 	jsonGet<RecordView<ProfileRecord>>(
 		ctx,
 		"sh.tangled.actor.getProfile",
-		{ actor: `at://${did}/sh.tangled.actor.profile/self` },
+		{ actor: `at://${did}/org.tangled.actor.profile/self` },
 		init
 	);
 

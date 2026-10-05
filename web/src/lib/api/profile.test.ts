@@ -47,9 +47,9 @@ describe("profile existence", () => {
 		}) as unknown as OAuthUserAgent;
 	const found = () =>
 		Response.json({
-			uri: "at://did:plc:org/sh.tangled.actor.profile/self",
+			uri: "at://did:plc:org/org.tangled.actor.profile/self",
 			cid,
-			value: { $type: "sh.tangled.actor.profile", bluesky: false }
+			value: { $type: "org.tangled.actor.profile" }
 		});
 	const missing = () =>
 		Response.json(
@@ -65,7 +65,7 @@ describe("profile existence", () => {
 		const url = new URL(path, pds);
 		expect(url.pathname).toBe("/xrpc/com.atproto.repo.getRecord");
 		expect(url.searchParams.get("repo")).toBe("did:plc:org");
-		expect(url.searchParams.get("collection")).toBe("sh.tangled.actor.profile");
+		expect(url.searchParams.get("collection")).toBe("org.tangled.actor.profile");
 		expect(url.searchParams.get("rkey")).toBe("self");
 	});
 
@@ -84,15 +84,14 @@ describe("profile existence", () => {
 
 	it("writes the record only when it is missing", async () => {
 		const record = {
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			isOrganization: true
 		} as const;
 		const written = vi
 			.fn()
 			.mockResolvedValueOnce(missing())
 			.mockResolvedValueOnce(
-				Response.json({ uri: "at://did:plc:org/sh.tangled.actor.profile/self", cid })
+				Response.json({ uri: "at://did:plc:org/org.tangled.actor.profile/self", cid })
 			);
 		await ensureProfile(agent(written), record);
 		expect(written).toHaveBeenCalledTimes(2);

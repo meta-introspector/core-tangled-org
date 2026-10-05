@@ -8,7 +8,6 @@ import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "$l
 
 export const ORG_PROFILE_MARKER: ProfileRecord = {
 	$type: PROFILE_COLLECTION,
-	bluesky: false,
 	isOrganization: true
 };
 

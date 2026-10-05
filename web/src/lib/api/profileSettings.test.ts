@@ -13,7 +13,7 @@ import {
 import type { ProfileRecord } from "$lib/api/records";
 
 vi.mock("$lib/api/profile", () => ({
-	PROFILE_COLLECTION: "sh.tangled.actor.profile",
+	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	putProfile: vi.fn(),
 	uploadProfileAvatar: vi.fn()
 }));
@@ -21,7 +21,7 @@ vi.mock("$lib/api/awaitRecord", () => ({ awaitIndexedOrSaved: vi.fn() }));
 
 const agent = { sub: "did:plc:me" } as unknown as OAuthUserAgent;
 const bobbin = createBobbinClient({ serviceUrl: "https://bobbin.test" });
-const written = { uri: "at://did:plc:me/sh.tangled.actor.profile/self", cid: "bafynew" };
+const written = { uri: "at://did:plc:me/org.tangled.actor.profile/self", cid: "bafynew" };
 const cid = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
 const avatar: NonNullable<ProfileRecord["avatar"]> = {
 	$type: "blob",
@@ -31,8 +31,7 @@ const avatar: NonNullable<ProfileRecord["avatar"]> = {
 };
 
 const stored: ProfileRecord = {
-	$type: "sh.tangled.actor.profile",
-	bluesky: true,
+	$type: "org.tangled.actor.profile",
 	isOrganization: true,
 	description: "Social coding.",
 	pronouns: "they/them",
@@ -54,7 +53,7 @@ describe("loadProfile", () => {
 	it("returns the record bobbin has", async () => {
 		const fetch = vi.fn<typeof globalThis.fetch>(async () =>
 			Response.json({
-				uri: "at://did:plc:me/sh.tangled.actor.profile/self",
+				uri: "at://did:plc:me/org.tangled.actor.profile/self",
 				cid,
 				value: stored
 			})
@@ -62,7 +61,9 @@ describe("loadProfile", () => {
 		await expect(loadProfile(ctx(fetch), "did:plc:me")).resolves.toEqual(stored);
 		const url = new URL(String(fetch.mock.calls[0][0]));
 		expect(url.pathname).toBe("/xrpc/sh.tangled.actor.getProfile");
-		expect(url.searchParams.get("actor")).toBe("at://did:plc:me/sh.tangled.actor.profile/self");
+		expect(url.searchParams.get("actor")).toBe(
+			"at://did:plc:me/org.tangled.actor.profile/self"
+		);
 	});
 
 	it("treats a missing record as empty and anything else as an error", async () => {
@@ -90,7 +91,6 @@ describe("formFromProfile", () => {
 			pronouns: "they/them",
 			location: "Helsinki",
 			links: ["https://tangled.org/", "", ""],
-			bluesky: true,
 			isOrganization: true
 		});
 	});
@@ -101,7 +101,6 @@ describe("formFromProfile", () => {
 			pronouns: "",
 			location: "",
 			links: ["", "", ""],
-			bluesky: false,
 			isOrganization: false
 		});
 	});
@@ -115,15 +114,13 @@ describe("profileFromForm", () => {
 				pronouns: "",
 				location: "   ",
 				links: ["tangled.org", "", " "],
-				bluesky: false,
 				isOrganization: true
 			},
 			stored
 		);
 
 		expect(record).toEqual({
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			isOrganization: true,
 			description: "Updated.",
 			links: ["https://tangled.org/"],
@@ -134,12 +131,10 @@ describe("profileFromForm", () => {
 
 	it("only writes the organization flag when it is set", () => {
 		expect(profileFromForm(formFromProfile(null), null)).toEqual({
-			$type: "sh.tangled.actor.profile",
-			bluesky: false
+			$type: "org.tangled.actor.profile"
 		});
 		expect(profileFromForm({ ...formFromProfile(null), isOrganization: true }, null)).toEqual({
-			$type: "sh.tangled.actor.profile",
-			bluesky: false,
+			$type: "org.tangled.actor.profile",
 			isOrganization: true
 		});
 	});

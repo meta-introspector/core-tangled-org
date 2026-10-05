@@ -4,7 +4,6 @@
 	import LinkIcon from "$icon/link";
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "$lib/api/records";
-	import Bluesky from "$lib/components/icons/Bluesky.svelte";
 	import Link, { link } from "$lib/components/ui/Link.svelte";
 	import { formatCount } from "$lib/format";
 
@@ -64,18 +63,6 @@
 			</Link>
 		{/if}
 	</div>
-
-	{#if profile.bluesky}
-		<a
-			href={`https://bsky.app/profile/${identity.did}`}
-			class={link({ variant: "inherit", size: "small", class: "px-xs py-2xs" })}
-			target="_blank"
-			rel="external noopener noreferrer"
-		>
-			<Bluesky class="size-3.5" aria-hidden="true" />
-			{identity.handle}
-		</a>
-	{/if}
 
 	{#each links as profileLink (profileLink)}
 		<a

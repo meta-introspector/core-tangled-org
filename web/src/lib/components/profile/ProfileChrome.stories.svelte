@@ -14,12 +14,11 @@
 
 	const identity = { did: "did:plc:dawn", handle: "dawn.tngl.sh" };
 	const profile = {
-		$type: "sh.tangled.actor.profile",
+		$type: "org.tangled.actor.profile",
 		description: "building distributed systems, rust backends, and strange social software.",
 		pronouns: "she/her",
 		location: "the internet",
-		links: ["https://tangled.org"],
-		bluesky: true
+		links: ["https://tangled.org"]
 	} as ProfileRecord;
 	const counts: ProfileCounts = {
 		repos: 30,

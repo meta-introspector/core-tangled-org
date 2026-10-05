@@ -113,7 +113,7 @@
 		try {
 			let record: ProfileRecord;
 			if (!saveDraft) {
-				record = { $type: "sh.tangled.actor.profile", bluesky: false };
+				record = { $type: "org.tangled.actor.profile" };
 			} else {
 				const website = draft.website.trim();
 				let firstLink: string | undefined;
@@ -134,8 +134,7 @@
 					: loadedProfile?.avatar;
 				record = {
 					...loadedProfile,
-					$type: "sh.tangled.actor.profile",
-					bluesky: loadedProfile?.bluesky ?? false,
+					$type: "org.tangled.actor.profile",
 					avatar,
 					description: draft.description.trim() || undefined,
 					pronouns: draft.pronouns.trim() || undefined,

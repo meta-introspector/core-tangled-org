@@ -20,7 +20,7 @@
 						.filter((actor) => actor.handle.includes(q))
 						.map((actor) => ({
 							...actor,
-							uri: `at://${actor.did}/sh.tangled.actor.profile/self`
+							uri: `at://${actor.did}/org.tangled.actor.profile/self`
 						}))
 				});
 			}

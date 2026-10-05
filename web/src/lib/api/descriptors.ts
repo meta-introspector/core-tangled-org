@@ -50,46 +50,46 @@ export const STRING_COUNT: CountDescriptor = {
 	type: TYPE_COUNT
 };
 export const VOUCH_COUNT: CountDescriptor = {
-	source: "sh.tangled.graph.vouch:subject",
+	source: "org.tangled.graph.vouch:subject",
 	type: TYPE_COUNT
 };
 
 export const STAR_COUNT: CountDescriptor = {
-	source: "sh.tangled.feed.star:subject",
+	source: "org.tangled.feed.star:subject",
 	type: TYPE_COUNT
 };
 export const STAR_VIEWER: ViewerDescriptor = {
-	source: "sh.tangled.feed.star:subject",
+	source: "org.tangled.feed.star:subject",
 	type: TYPE_VIEWER
 };
 export const STAR_SUBJECT_DOCS: DocDescriptor = {
-	source: "sh.tangled.feed.star:subject",
+	source: "org.tangled.feed.star:subject",
 	type: TYPE_MINIDOC
 };
 export const STARRED_COUNT: CountDescriptor = {
-	source: "sh.tangled.feed.star:.repo",
+	source: "org.tangled.feed.star:.repo",
 	type: TYPE_COUNT
 };
 
 // a follow's author is the follower and its subject is who they follow, so
 // these look swapped
 export const FOLLOWER_COUNT: CountDescriptor = {
-	source: "sh.tangled.graph.follow:subject",
+	source: "org.tangled.graph.follow:subject",
 	type: TYPE_COUNT
 };
 export const FOLLOWING_COUNT: CountDescriptor = {
-	source: "sh.tangled.graph.follow:.repo",
+	source: "org.tangled.graph.follow:.repo",
 	type: TYPE_COUNT
 };
 export const FOLLOW_VIEWER: ViewerDescriptor = {
-	source: "sh.tangled.graph.follow:subject",
+	source: "org.tangled.graph.follow:subject",
 	type: TYPE_VIEWER
 };
 export const FOLLOWER_DOCS: DocDescriptor = {
-	source: "sh.tangled.graph.follow:.repo",
+	source: "org.tangled.graph.follow:.repo",
 	type: TYPE_MINIDOC
 };
 export const FOLLOWING_DOCS: DocDescriptor = {
-	source: "sh.tangled.graph.follow:subject",
+	source: "org.tangled.graph.follow:subject",
 	type: TYPE_MINIDOC
 };

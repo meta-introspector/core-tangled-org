@@ -27,7 +27,6 @@ export const saveOrganizationAvatar = async (
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	return saveAvatar(ctx, orgAgent, image, {
 		$type: PROFILE_COLLECTION,
-		bluesky: false,
 		...current,
 		isOrganization: true
 	});
