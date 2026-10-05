@@ -9,8 +9,8 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	// import Radio from "$lib/components/ui/Radio.svelte";
+	// import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -35,13 +35,15 @@
 		"#6b7280"
 	];
 
-	let type = $state<"basic" | "key-value">("basic");
+	// knot label defs only have a name and a color, so type and scope wait for the lexicon
+	// let type = $state<"basic" | "key-value">("basic");
 	let name = $state("");
-	let issues = $state(true);
-	let pulls = $state(true);
+	// let issues = $state(true);
+	// let pulls = $state(true);
 	let color = $state(COLORS[0]);
 
-	const valid = $derived(name.trim().length > 0 && (issues || pulls));
+	// const valid = $derived(name.trim().length > 0 && (issues || pulls));
+	const valid = $derived(name.trim().length > 0);
 
 	const create = createAction(async () => {
 		const agent = auth.agent;
@@ -62,6 +64,7 @@
 	<ErrorAlert label={create.error} />
 
 	<SettingsList padding="small">
+		<!--
 		<FormRow
 			label="Label type"
 			description={[
@@ -75,17 +78,20 @@
 				<Radio value="key-value" bind:group={type} name="label-type">Key-value</Radio>
 			</div>
 		</FormRow>
+		-->
 
 		<FormRow label="Name" for="label-name">
 			<Input id="label-name" bind:value={name} placeholder="improvement" />
 		</FormRow>
 
+		<!--
 		<FormRow label="Scope" align="start">
 			<div class="flex flex-col gap-2xs">
 				<Checkbox bind:checked={issues}>Issues</Checkbox>
 				<Checkbox bind:checked={pulls}>Pull requests</Checkbox>
 			</div>
 		</FormRow>
+		-->
 
 		<FormRow label="Color">
 			<div class="flex items-center gap-xs">
