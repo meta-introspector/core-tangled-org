@@ -273,10 +273,11 @@ fn the_bitmap_fast_path_serves_the_same_pack_as_the_object_walk() {
             let walk = common::unsideband(&knot_pack::upload_pack(&repo, &body).unwrap());
 
             let now = UnixSeconds::new(1_700_000_500);
-            assert!(
+            assert_eq!(
                 knot_maintenance::run_repo(&repo, now, &maint_opts())
                     .unwrap()
                     .bitmap,
+                knot_maintenance::BitmapStatus::Written,
                 "{format:?} seed packs a bitmap"
             );
 

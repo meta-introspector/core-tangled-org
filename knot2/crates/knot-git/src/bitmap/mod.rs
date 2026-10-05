@@ -21,11 +21,18 @@ knot_types::scalar_newtype! {
     pub(crate) struct BitmapEntryOffset(u64);
 }
 
-pub fn write_bitmap(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitmapStatus {
+    Written,
+    Unchanged,
+    SkippedTooLarge,
+}
+
+pub fn write_bitmap(repo: &Repo, pack_idx: &Path) -> Result<BitmapStatus, GitError> {
     writer::write(repo, pack_idx)
 }
 
-pub fn write_midx_bitmap(repo: &Repo) -> Result<bool, GitError> {
+pub fn write_midx_bitmap(repo: &Repo) -> Result<BitmapStatus, GitError> {
     midx::write(repo)
 }
 

@@ -4,7 +4,7 @@ use std::path::Path;
 use knot_types::Oid;
 
 use super::revindex::{Order, OrderTable};
-use super::{BitPosition, BitmapEntryOffset, IndexPosition};
+use super::{BitPosition, BitmapEntryOffset, BitmapStatus, IndexPosition};
 use crate::error::GitError;
 use crate::objects::{Haves, Wants};
 use crate::repo::Repo;
@@ -29,21 +29,25 @@ pub(super) struct Selected {
     bits: Vec<bool>,
 }
 
-pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
+pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<BitmapStatus, GitError> {
     let kind = repo.object_format().kind();
     let index = gix_pack::index::File::at(pack_idx, kind)
         .map_err(|error| GitError::Backend(format!("open pack index: {error}")))?;
     let rev = OrderTable::from_index(&index);
     if rev.len() == 0 {
-        return Ok(false);
+        return Ok(BitmapStatus::Unchanged);
+    }
+    let tips = ref_tips(repo, &rev)?;
+    if tips.is_empty() {
+        return Ok(BitmapStatus::Unchanged);
+    }
+    if !selection_fits(tips.len(), rev.len()) {
+        return Ok(BitmapStatus::SkippedTooLarge);
     }
 
     let _boost = knot_resource::saturate();
     let types = type_index_bits(repo, &rev)?;
-    let selected = selected_entries(repo, &rev)?;
-    if selected.is_empty() {
-        return Ok(false);
-    }
+    let selected = selected_entries(repo, &rev, &tips)?;
 
     let pack_path = pack_idx.with_extension("pack");
     let checksum = gix_pack::data::File::at(&pack_path, kind)
@@ -52,7 +56,7 @@ pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
 
     let bytes = assemble(kind, &checksum, &types, &selected)?;
     install(&pack_idx.with_extension("bitmap"), &bytes)?;
-    Ok(true)
+    Ok(BitmapStatus::Written)
 }
 
 pub(super) fn type_index_bits<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<TypeBits, GitError> {
@@ -110,21 +114,45 @@ fn one_selected<R: Order>(
     })
 }
 
-pub(super) fn selected_entries<R: Order + Sync>(
+pub(super) fn ref_tips<R: Order>(
     repo: &Repo,
     rev: &R,
-) -> Result<Vec<Selected>, GitError> {
+) -> Result<Vec<(IndexPosition, Oid)>, GitError> {
     let mut seen: HashSet<Oid> = HashSet::new();
-    let commits: Vec<(IndexPosition, Oid)> = repo
+    Ok(repo
         .references()?
         .into_iter()
         .filter_map(|record| peel_to_commit(repo, record.target))
         .filter_map(|commit| rev.index_of(commit).map(|position| (position, commit)))
         .filter(|(_, commit)| seen.insert(*commit))
-        .collect();
+        .collect())
+}
 
+// a repo like nixpkgs causes bitmap generation to hold a whole-pack Vec<bool> for
+// every ref, which blows up the mem usage, so lets not do that
+pub(super) fn selection_fits(tips: usize, objects: usize) -> bool {
+    selection_fits_in(
+        tips,
+        objects,
+        knot_resource::available_bytes().map(|available| available.get()),
+    )
+}
+
+// with no cgroup or meminfo to read we still refuse, as if the box were small
+const UNKNOWN_AVAILABLE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+fn selection_fits_in(tips: usize, objects: usize, available: Option<u64>) -> bool {
+    let needed = (tips as u64).saturating_mul(objects as u64);
+    needed <= available.unwrap_or(UNKNOWN_AVAILABLE_BYTES) / 2
+}
+
+pub(super) fn selected_entries<R: Order + Sync>(
+    repo: &Repo,
+    rev: &R,
+    tips: &[(IndexPosition, Oid)],
+) -> Result<Vec<Selected>, GitError> {
     let path = repo.path().to_owned();
-    let mut entries: Vec<Selected> = knot_resource::map_chunks(&commits, |batch| {
+    let mut entries: Vec<Selected> = knot_resource::map_chunks(tips, |batch| {
         let local = Repo::open(&path)?;
         batch
             .iter()
@@ -262,6 +290,21 @@ mod tests {
         };
         let bits = closure_bits(&order, &[oid(1), oid(3)]).unwrap();
         assert_eq!(bits, vec![true, false, true]);
+    }
+
+    #[test]
+    fn selection_fits_only_when_the_tip_bitmaps_take_at_most_half_of_free_memory() {
+        assert!(selection_fits_in(1_000, 1_000_000, Some(2_000_000_000)));
+        assert!(!selection_fits_in(1_001, 1_000_000, Some(2_000_000_000)));
+        assert!(
+            !selection_fits_in(414_167, 11_275_510, Some(12 * 1024 * 1024 * 1024)),
+            "a nixpkgs mirror is refused"
+        );
+        assert!(selection_fits_in(1_000, 1_000_000, None));
+        assert!(
+            !selection_fits_in(414_167, 11_275_510, None),
+            "unknown memory still refuses a nixpkgs mirror"
+        );
     }
 
     #[test]

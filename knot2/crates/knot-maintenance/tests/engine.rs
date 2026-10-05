@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use knot_git::Repo;
-use knot_maintenance::{Options, PruneGrace, RepackStatus, run_repo};
+use knot_maintenance::{BitmapStatus, Options, PruneGrace, RepackStatus, run_repo};
 use knot_types::{ObjectFormat, Oid};
 
 mod common;
@@ -63,7 +63,7 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
         !leaked.exists(),
         "maintenance sweeps a crashed graph write's temp once it is too old to still have a writer"
     );
-    assert!(report.bitmap && has_bitmap(&repo));
+    assert!(report.bitmap == BitmapStatus::Written && has_bitmap(&repo));
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
     assert!(ok, "canonical git accepts our bitmap: {stderr}");
     assert!(report.packed_refs.packed >= 1);
@@ -80,7 +80,7 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
     let settled = run_repo(&reopened, now(), &options()).unwrap();
     assert_eq!(settled.repack.status, RepackStatus::Clean);
     assert!(
-        !settled.prune.ran && !settled.commit_graph && !settled.bitmap,
+        !settled.prune.ran && !settled.commit_graph && settled.bitmap == BitmapStatus::Unchanged,
         "a settled repo is a no-op"
     );
     assert_eq!(settled.packed_refs.packed, 0);
@@ -192,7 +192,7 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
         "young unreachable object is crufted"
     );
     assert!(
-        report.bitmap && has_midx_bitmap(&repo),
+        report.bitmap == BitmapStatus::Written && has_midx_bitmap(&repo),
         "the multi-pack repo gets a midx bitmap"
     );
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
