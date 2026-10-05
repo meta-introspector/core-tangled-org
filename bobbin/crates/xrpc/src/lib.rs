@@ -1437,21 +1437,21 @@ where
 async fn get_repo(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoQuery>,
-) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     get_manifest(&state, q.repo).await
 }
 
 async fn get_repo_by_repo_did(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoByRepoDidQuery>,
-) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     get_manifest(&state, view::manifest_uri(&q.repo_did)).await
 }
 
 async fn get_repo_by_name(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
-) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
+) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let repo_did = state
         .claims
         .repo_by_name(q.owner.as_str(), &q.name)
@@ -1460,15 +1460,36 @@ async fn get_repo_by_name(
     get_manifest(&state, view::manifest_uri(&repo_did)).await
 }
 
+#[derive(Serialize)]
+struct RepoOutput {
+    #[serde(flatten)]
+    record: ManifestGetRecordOutput<DefaultStr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    knot: Option<String>,
+}
+
 async fn get_manifest(
     state: &AppState,
     uri: AtUri<DefaultStr>,
-) -> Result<Json<Deduped<ManifestGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) = fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri).await?;
-    Ok(Json(Deduped(ManifestGetRecordOutput {
-        cid: Some(body.cid.clone()),
-        uri: body.uri.clone(),
-        value,
+) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
+    let repo_did = owner_did_from_aturi(&uri);
+    let (fetched, knot) = tokio::join!(
+        fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri),
+        async {
+            match repo_did {
+                Some(did) => state.identity.repo_knot(&did).await,
+                None => None,
+            }
+        }
+    );
+    let (body, value) = fetched?;
+    Ok(Json(Deduped(RepoOutput {
+        record: ManifestGetRecordOutput {
+            cid: Some(body.cid.clone()),
+            uri: body.uri.clone(),
+            value,
+        },
+        knot,
     })))
 }
 

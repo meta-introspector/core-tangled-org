@@ -39,6 +39,34 @@ pub enum RepoIdentity {
 }
 
 #[derive(Debug, Deserialize)]
+struct DescribedRepo {
+    #[serde(rename = "didDoc")]
+    did_doc: DescribedDoc,
+}
+
+#[derive(Debug, Deserialize)]
+struct DescribedDoc {
+    #[serde(default)]
+    service: Vec<DescribedService>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DescribedService {
+    id: String,
+    #[serde(rename = "serviceEndpoint")]
+    endpoint: serde_json::Value,
+}
+
+fn knot_host(did: &Did<DefaultStr>, services: &[DescribedService]) -> Option<String> {
+    let service = services.iter().find(|service| {
+        service.id == "#tangled_knot"
+            || service.id.strip_prefix(did.as_str()) == Some("#tangled_knot")
+    })?;
+    let url = Url::parse(service.endpoint.as_str()?).ok()?;
+    Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+}
+
+#[derive(Debug, Deserialize)]
 struct RepoInfo {
     #[serde(default)]
     handle: Option<Handle<DefaultStr>>,
@@ -158,6 +186,26 @@ impl HydrantClient {
         Ok(serde_json::from_slice::<StreamHead>(&bytes)?.id)
     }
 
+    /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
+    pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Result<Option<String>, HydrantError> {
+        // the only hydrant endpoint with the raw doc, the rest are minidocs without services
+        let mut url = self.endpoint(["xrpc", "com.atproto.repo.describeRepo"])?;
+        url.query_pairs_mut().append_pair("repo", did.as_str());
+        let resp = self
+            .http
+            .execute(HttpRequest {
+                url,
+                headers: HeaderMap::new(),
+            })
+            .await?;
+        if resp.status != StatusCode::OK {
+            return Err(HydrantError::Upstream(resp.status));
+        }
+        let bytes = read_bounded(resp).await?;
+        let described = serde_json::from_slice::<DescribedRepo>(&bytes)?;
+        Ok(knot_host(did, &described.did_doc.service))
+    }
+
     /// `None` when hydrant does not track the repo or has no handle for it
     pub async fn repo_identity(
         &self,
@@ -222,7 +270,7 @@ mod tests {
     use super::*;
     use bobbin_runtime::ReqwestHttp;
     use bobbin_slingshot_client::default_http_client;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     fn did(value: &str) -> Did<DefaultStr> {
@@ -532,5 +580,57 @@ mod tests {
             matches!(err, HydrantError::Upstream(StatusCode::NOT_FOUND)),
             "got {err:?}"
         );
+    }
+
+    fn described(services: serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "did": "did:plc:kelp",
+            "handle": "handle.invalid",
+            "handleIsCorrect": false,
+            "collections": [],
+            "didDoc": { "id": "did:plc:kelp", "service": services },
+        }))
+    }
+
+    #[tokio::test]
+    async fn repo_knot_takes_the_host_of_the_tangled_knot_service() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.describeRepo"))
+            .and(query_param("repo", "did:plc:kelp"))
+            .respond_with(described(serde_json::json!([
+                {
+                    "id": "#atproto_pds",
+                    "type": "AtprotoPersonalDataServer",
+                    "serviceEndpoint": "https://knot.example.com",
+                },
+                {
+                    "id": "did:plc:kelp#tangled_knot",
+                    "type": "TangledKnot",
+                    "serviceEndpoint": "https://knot.example.com:8443/repo/abc",
+                },
+            ])))
+            .mount(&server)
+            .await;
+
+        let knot = client(&server).await.repo_knot(&did("did:plc:kelp")).await;
+        assert_eq!(knot.unwrap().as_deref(), Some("knot.example.com:8443"));
+    }
+
+    #[tokio::test]
+    async fn repo_knot_is_none_for_a_doc_with_only_a_pds() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.describeRepo"))
+            .respond_with(described(serde_json::json!([{
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": "https://pds.example.com",
+            }])))
+            .mount(&server)
+            .await;
+
+        let knot = client(&server).await.repo_knot(&did("did:plc:kelp")).await;
+        assert_eq!(knot.unwrap(), None);
     }
 }

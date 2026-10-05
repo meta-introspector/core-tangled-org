@@ -27,6 +27,9 @@ use crate::hydrant::{HydrantClient, RepoIdentity};
 const WARM_CONCURRENCY: usize = 32;
 // how long a failed lookup suppresses another attempt for that did
 const WARM_RETRY_AFTER: Duration = Duration::from_secs(300);
+// identity frames are best effort and can miss a did doc change, so cached knots
+// expire on their own too
+const KNOT_TTL: Duration = Duration::from_secs(3600);
 
 #[derive(Clone, Copy)]
 enum WarmKind {
@@ -172,6 +175,12 @@ struct IdentityResolverStats {
     warm_failed: AtomicU64,
 }
 
+#[derive(Clone)]
+struct KnotEntry {
+    knot: Option<String>,
+    expires: Option<Instant>,
+}
+
 // in the future this would spill to disk probably
 pub struct IdentityResolver {
     by_did: SccMap<Did<DefaultStr>, IdentityState, RuntimeHasher>,
@@ -181,6 +190,7 @@ pub struct IdentityResolver {
     queued: SccSet<Did<DefaultStr>, RuntimeHasher>,
     // dids whose last warm failed, mapped to when we may try again
     cooldown: SccMap<Did<DefaultStr>, Instant, RuntimeHasher>,
+    knots: SccMap<Did<DefaultStr>, KnotEntry, RuntimeHasher>,
     warm_tx: mpsc::UnboundedSender<WarmItem>,
     warm_rx: Mutex<Option<mpsc::UnboundedReceiver<WarmItem>>>,
     hydrant: Option<HydrantClient>,
@@ -222,7 +232,8 @@ impl IdentityResolver {
             by_handle: SccMap::with_hasher(hasher.clone()),
             in_flight: SccMap::with_hasher(hasher.clone()),
             queued: SccSet::with_hasher(hasher.clone()),
-            cooldown: SccMap::with_hasher(hasher),
+            cooldown: SccMap::with_hasher(hasher.clone()),
+            knots: SccMap::with_hasher(hasher),
             warm_tx,
             warm_rx: Mutex::new(Some(warm_rx)),
             hydrant: None,
@@ -259,7 +270,38 @@ impl IdentityResolver {
     }
 
     pub fn refresh(&self, did: &Did<DefaultStr>) {
+        self.knots.remove_sync(did);
         self.enqueue(did, WarmKind::Refresh);
+    }
+
+    /// the knot host a repo did names, `None` when it names none or hydrant can't say
+    pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Option<String> {
+        let now = self.clock.as_ref().map(|clock| clock.now_instant());
+        let cached = self.knots.read_sync(did, |_, entry| entry.clone());
+        if let Some(entry) = cached
+            && entry
+                .expires
+                .zip(now)
+                .is_none_or(|(expires, now)| now < expires)
+        {
+            return entry.knot;
+        }
+        let knot = self
+            .hydrant
+            .as_ref()?
+            .repo_knot(did)
+            .await
+            .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))
+            .ok()?;
+        let expires = now.map(|now| now + KNOT_TTL);
+        self.knots.upsert_sync(
+            did.clone(),
+            KnotEntry {
+                knot: knot.clone(),
+                expires,
+            },
+        );
+        knot
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>, kind: WarmKind) {
@@ -379,6 +421,7 @@ impl IdentityResolver {
     }
 
     pub fn observe(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
+        self.knots.remove_sync(&did);
         let observed = MiniDoc {
             did: did.clone(),
             handle,
@@ -438,6 +481,7 @@ impl IdentityResolver {
     }
 
     pub fn deactivate(&self, did: Did<DefaultStr>) {
+        self.knots.remove_sync(&did);
         let _mutation = self
             .mutations
             .lock()
@@ -1107,6 +1151,41 @@ mod tests {
             handle("ptr.pet")
         );
         assert_eq!(resolver.stats().upstream_requests, 0);
+    }
+
+    #[tokio::test]
+    async fn repo_knot_is_cached_until_an_identity_change() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.describeRepo"))
+            .and(query_param("repo", "did:plc:kelp"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "didDoc": {
+                    "id": "did:plc:kelp",
+                    "service": [{
+                        "id": "#tangled_knot",
+                        "type": "TangledKnot",
+                        "serviceEndpoint": "https://knot.example.com/repo/abc",
+                    }],
+                },
+            })))
+            .expect(2)
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let repo = did("did:plc:kelp");
+        for _ in 0..2 {
+            assert_eq!(
+                resolver.repo_knot(&repo).await.as_deref(),
+                Some("knot.example.com")
+            );
+        }
+        resolver.refresh(&repo);
+        assert_eq!(
+            resolver.repo_knot(&repo).await.as_deref(),
+            Some("knot.example.com")
+        );
     }
 
     #[tokio::test]

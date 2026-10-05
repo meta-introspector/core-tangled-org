@@ -13,6 +13,10 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.getRepoByRepoDid", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
+      /**
+       * Host of the knot named by the #tangled_knot service in the repo's DID document. Absent when it names none.
+       */
+      knot: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       uri: /*#__PURE__*/ v.resourceUriString(),
       /**
        * Embedded sh.tangled.repo record.

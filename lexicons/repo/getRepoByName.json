@@ -36,6 +36,10 @@
             "value": {
               "type": "unknown",
               "description": "Embedded sh.tangled.repo record."
+            },
+            "knot": {
+              "type": "string",
+              "description": "Host of the knot named by the #tangled_knot service in the repo's DID document. Absent when it names none."
             }
           }
         }
