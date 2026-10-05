@@ -28,9 +28,6 @@
 		"profile-overviewtab--skeleton-fixture": {
 			"route": "/iframe.html?id=profile-overviewtab--skeleton-fixture&viewMode=story"
 		},
-		"profile-profilechrome--skeleton-fixture": {
-			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
-		},
 		"profile-stringcard--default": {
 			"route": "/iframe.html?id=profile-stringcard--default&viewMode=story"
 		},
@@ -118,9 +115,6 @@
 		"settings-settingspanel--content-skeleton-fixture": {
 			"route": "/iframe.html?id=settings-settingspanel--content-skeleton-fixture&viewMode=story"
 		},
-		"settings-settingspanel--skeleton-fixture": {
-			"route": "/iframe.html?id=settings-settingspanel--skeleton-fixture&viewMode=story"
-		},
 		"ui-toggle--checked": {
 			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"
 		},
@@ -141,9 +135,6 @@
 		},
 		"repo-diffview--skeleton-fixture-collapsed": {
 			"route": "/iframe.html?id=repo-diffview--skeleton-fixture-collapsed&viewMode=story"
-		},
-		"repo-difffilecard--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-difffilecard--skeleton-fixture&viewMode=story"
 		},
 		"strings-stringview--code-file": {
 			"route": "/iframe.html?id=strings-stringview--code-file&viewMode=story"

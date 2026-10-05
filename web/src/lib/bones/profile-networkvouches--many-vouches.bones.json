@@ -4,46 +4,46 @@
 			"name": "profile-networkvouches--many-vouches",
 			"viewportWidth": 343,
 			"width": 343,
-			"height": 40,
+			"height": 39,
 			"bones": [
-				[0, 0, 100, 40, 4, true, 15, true],
-				[2.6239, 11, 44.8524, 17, 4],
-				[74.2985, 9, 23.0776, 22, 4]
+				[0, 0, 100, 39, 8, true, 15, true],
+				[2.6239, 12, 43.8092, 16, 6],
+				[68.8457, 9, 28.5304, 21, 6]
 			]
 		},
 		"768": {
 			"name": "profile-networkvouches--many-vouches",
 			"viewportWidth": 736,
 			"width": 736,
-			"height": 40,
+			"height": 39,
 			"bones": [
-				[0, 0, 100, 40, 4, true, 15, true],
-				[1.2228, 11, 20.9027, 17, 4],
-				[88.0222, 9, 10.7549, 22, 4]
+				[0, 0, 100, 39, 8, true, 15, true],
+				[1.2228, 12, 20.4165, 16, 6],
+				[85.4811, 9, 13.2961, 21, 6]
 			]
 		},
 		"1024": {
 			"name": "profile-networkvouches--many-vouches",
 			"viewportWidth": 992,
 			"width": 992,
-			"height": 40,
+			"height": 39,
 			"bones": [
-				[0, 0, 100, 40, 4, true, 15, true],
-				[0.9073, 11, 15.5084, 17, 4],
-				[91.1133, 9, 7.9795, 22, 4]
+				[0, 0, 100, 39, 8, true, 15, true],
+				[0.9073, 12, 15.1477, 16, 6],
+				[89.2279, 9, 9.8649, 21, 6]
 			]
 		},
 		"1440": {
 			"name": "profile-networkvouches--many-vouches",
 			"viewportWidth": 1408,
 			"width": 1408,
-			"height": 40,
+			"height": 39,
 			"bones": [
-				[0, 0, 100, 40, 4, true, 15, true],
-				[0.6392, 11, 10.9264, 17, 4],
-				[93.7389, 9, 5.6219, 22, 4]
+				[0, 0, 100, 39, 8, true, 15, true],
+				[0.6392, 12, 10.6723, 16, 6],
+				[92.4106, 9, 6.9502, 21, 6]
 			]
 		}
 	},
-	"_hash": "c83512a4e4969d9afa5118661fcb08df"
+	"_hash": "c27442c169158d596b1da911ceaefecf"
 }
