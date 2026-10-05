@@ -40,6 +40,10 @@ use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
+use bobbin_types::org_tangled::feed::comment::{
+    Comment as FeedComment, CommentRecord as FeedCommentRecord,
+};
+use bobbin_types::org_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::graph::collaborator::{Collaborator, CollaboratorRecord};
@@ -59,10 +63,6 @@ use bobbin_types::org_tangled::snippet::string::{
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
-use bobbin_types::sh_tangled::feed::comment::{
-    Comment as FeedComment, CommentRecord as FeedCommentRecord,
-};
-use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 
 use futures::Stream;
@@ -1061,7 +1061,7 @@ fn enrich_ticket_view(
     view: RecordView<Ticket<DefaultStr>>,
 ) -> StatefulItem<Ticket<DefaultStr>> {
     let comment_count = state.edges.count(&EdgeKey::new(
-        nsid_static("sh.tangled.feed.comment"),
+        nsid_static("org.tangled.feed.comment"),
         SubjectRef::Uri(view.uri.clone()),
     ));
     let kind = TicketStateKind::from_ticket(view.value.state.as_ref()).unwrap_or_default();
@@ -1183,8 +1183,8 @@ macro_rules! edge_kinds {
 
 edge_kinds! {
     "org.tangled.feed.star" => StarRecord, SubjectShape::BareDidOrOneOfCollections(&["org.tangled.snippet.string"]), mirror StarBy;
-    "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "org.tangled.snippet.string"]), mirror FeedCommentBy;
-    "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
+    "org.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["org.tangled.track.ticket", "org.tangled.review.patch", "org.tangled.snippet.string"]), mirror FeedCommentBy;
+    "org.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "org.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "org.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "org.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
@@ -2242,6 +2242,7 @@ async fn list_feed_comments(
     list_records::<FeedCommentRecord, FeedComment<DefaultStr>, _>(&state, q).await
 }
 
+// todo: distinctAuthors arent really distinct because right now authors are just the repo
 async fn count_feed_comments(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<CountQuery>,

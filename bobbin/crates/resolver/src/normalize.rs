@@ -89,6 +89,8 @@ macro_rules! identity_normalize {
 }
 
 use bobbin_types::org_tangled::actor::profile::Profile;
+use bobbin_types::org_tangled::feed::comment::Comment as FeedComment;
+use bobbin_types::org_tangled::feed::reaction::Reaction;
 use bobbin_types::org_tangled::feed::star::Star;
 use bobbin_types::org_tangled::graph::collaborator::Collaborator;
 use bobbin_types::org_tangled::graph::follow::Follow;
@@ -100,8 +102,6 @@ use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::org_tangled::review::patch::Patch;
 use bobbin_types::org_tangled::snippet::string::SnippetString;
 use bobbin_types::org_tangled::track::ticket::Ticket;
-use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
-use bobbin_types::sh_tangled::feed::reaction::Reaction;
 
 identity_normalize!(
     Profile<DefaultStr>,

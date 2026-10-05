@@ -1415,27 +1415,28 @@ async fn count_after_remove_source_returns_zero() {
 #[tokio::test]
 async fn list_feed_comments_hydrates_end_to_end() {
     let h = Harness::new().await;
-    let issue_uri = at("at://did:plc:abalone/sh.tangled.repo.issue/i1");
-    let nel = did("did:plc:nel");
+    let repo = did("did:plc:abalone");
+    let ticket_uri = at("at://did:plc:abalone/org.tangled.track.ticket/i1");
     let rk = rkey("c1");
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
-        &issue_uri,
+        &nsid("org.tangled.feed.comment"),
+        &ticket_uri,
         &at(&format!(
-            "at://{}/sh.tangled.feed.comment/{}",
-            nel.as_ref(),
+            "at://{}/org.tangled.feed.comment/{}",
+            repo.as_ref(),
             rk.as_ref()
         )),
     );
     h.mount(
-        &nel,
-        &nsid("sh.tangled.feed.comment"),
+        &repo,
+        &nsid("org.tangled.feed.comment"),
         &rk,
         json!({
-            "$type": "sh.tangled.feed.comment",
-            "subject": { "uri": issue_uri.as_ref(), "cid": "bafkqaaa" },
-            "body": { "$type": "sh.tangled.markup.markdown", "text": "thoughts" },
-            "createdAt": "2026-05-01T00:00:00Z"
+            "$type": "org.tangled.feed.comment",
+            "subject": { "uri": ticket_uri.as_ref(), "cid": "bafkqaaa" },
+            "body": { "$type": "org.tangled.markup.markdown", "text": "thoughts" },
+            "createdAt": "2026-05-01T00:00:00Z",
+            "x-tngl-editor": "did:plc:nel"
         }),
     )
     .await;
@@ -1444,7 +1445,7 @@ async fn list_feed_comments_hydrates_end_to_end() {
     let (status, body) = json_response(
         app.oneshot(list_request(
             "sh.tangled.feed.listComments",
-            issue_uri.as_ref(),
+            ticket_uri.as_ref(),
             &[],
         ))
         .await
@@ -1455,8 +1456,9 @@ async fn list_feed_comments_hydrates_end_to_end() {
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["body"]["text"], json!("thoughts"));
-    assert_eq!(items[0]["subject"]["uri"], json!(issue_uri.as_ref()));
+    assert_eq!(items[0]["subject"]["uri"], json!(ticket_uri.as_ref()));
     assert_eq!(items[0]["createdAt"], json!("2026-05-01T00:00:00Z"));
+    assert_eq!(items[0]["editor"], json!("did:plc:nel"));
     assert!(items[0]["cid"].is_string());
 }
 
@@ -1498,18 +1500,18 @@ async fn list_item_cid_is_present() {
 }
 
 #[tokio::test]
-async fn count_feed_comments_subjects_on_issue_uri() {
+async fn count_feed_comments_subjects_on_ticket_uri() {
     let h = Harness::new().await;
-    let issue_uri = at("at://did:plc:abalone/sh.tangled.repo.issue/i1");
+    let issue_uri = at("at://did:plc:abalone/org.tangled.track.ticket/i1");
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
+        &nsid("org.tangled.feed.comment"),
         &issue_uri,
-        &at("at://did:plc:nel/sh.tangled.feed.comment/c1"),
+        &at("at://did:plc:nel/org.tangled.feed.comment/c1"),
     );
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
+        &nsid("org.tangled.feed.comment"),
         &issue_uri,
-        &at("at://did:plc:olaren/sh.tangled.feed.comment/c2"),
+        &at("at://did:plc:olaren/org.tangled.feed.comment/c2"),
     );
 
     let app = router(h.state.clone());
@@ -1831,8 +1833,8 @@ async fn feed_comment_endpoints_reject_bare_did_or_wrong_collection() {
                 let (status, body) = json_response(resp).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{endpoint} input={input}");
                 let msg = body["message"].as_str().unwrap_or_default();
-                let names_collections = msg.contains("sh.tangled.repo.issue")
-                    && msg.contains("sh.tangled.repo.pull")
+                let names_collections = msg.contains("org.tangled.track.ticket")
+                    && msg.contains("org.tangled.review.patch")
                     && msg.contains("org.tangled.snippet.string");
                 assert!(
                     names_collections || msg.contains("at://<did>/<nsid>/<rkey>"),
@@ -2168,14 +2170,14 @@ async fn list_issues_reads_state_from_the_ticket_and_counts_comments() {
     )
     .await;
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
+        &nsid("org.tangled.feed.comment"),
         &issue_uri,
-        &at("at://did:plc:olaren/sh.tangled.feed.comment/c1"),
+        &at("at://did:plc:olaren/org.tangled.feed.comment/c1"),
     );
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
+        &nsid("org.tangled.feed.comment"),
         &issue_uri,
-        &at("at://did:plc:teq/sh.tangled.feed.comment/c2"),
+        &at("at://did:plc:teq/org.tangled.feed.comment/c2"),
     );
 
     h.set_ticket_state(&issue_uri, TicketStateKind::Closed);
@@ -2215,9 +2217,9 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
     )
     .await;
     h.add_edge(
-        &nsid("sh.tangled.feed.comment"),
+        &nsid("org.tangled.feed.comment"),
         &pull_uri,
-        &at("at://did:plc:teq/sh.tangled.feed.comment/c1"),
+        &at("at://did:plc:teq/org.tangled.feed.comment/c1"),
     );
     h.set_ticket_state(&pull_uri, TicketStateKind::Completed);
 

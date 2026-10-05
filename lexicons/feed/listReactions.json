@@ -63,7 +63,7 @@
         "cid": { "type": "string", "format": "cid" },
         "value": {
           "type": "unknown",
-          "description": "Embedded sh.tangled.feed.reaction record"
+          "description": "Embedded org.tangled.feed.reaction record"
         }
       }
     }

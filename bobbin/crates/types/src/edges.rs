@@ -1,14 +1,19 @@
+use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtStrError, AtUri, Datetime};
 use jacquard_common::types::tid::Tid;
+use jacquard_common::types::value::Data;
 use jacquard_common::{BosStr, DefaultStr};
 
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
+use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
+use crate::org_tangled::feed::reaction::Reaction;
 use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
 use crate::org_tangled::graph::collaborator::Collaborator;
@@ -21,8 +26,6 @@ use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
 use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
-use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
-use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::repo::artifact::Artifact;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
@@ -83,8 +86,8 @@ impl Record {
         }
         match nsid.as_ref() {
             "org.tangled.actor.profile" => parse!(Profile),
-            "sh.tangled.feed.comment" => parse!(FeedComment),
-            "sh.tangled.feed.reaction" => parse!(Reaction),
+            "org.tangled.feed.comment" => parse!(FeedComment),
+            "org.tangled.feed.reaction" => parse!(Reaction),
             "org.tangled.feed.star" => parse!(Star),
             "org.tangled.feed.subscription" => parse!(Subscription),
             "org.tangled.graph.follow" => parse!(Follow),
@@ -105,8 +108,8 @@ impl Record {
     pub fn collection(&self) -> Nsid<DefaultStr> {
         let s: &'static str = match self {
             Self::Profile(_) => "org.tangled.actor.profile",
-            Self::FeedComment(_) => "sh.tangled.feed.comment",
-            Self::Reaction(_) => "sh.tangled.feed.reaction",
+            Self::FeedComment(_) => "org.tangled.feed.comment",
+            Self::Reaction(_) => "org.tangled.feed.reaction",
             Self::Star(_) => "org.tangled.feed.star",
             Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::Follow(_) => "org.tangled.graph.follow",
@@ -129,7 +132,10 @@ impl Record {
         let mut primary = self.primary_edges(source)?;
         primary.iter_mut().for_each(|e| e.sort_micros = sort_micros);
         let globals = global_edges(&primary);
-        let mut out = append_mirror_edges(primary, source);
+        let author = self
+            .editor()
+            .or_else(|| crate::ids::owner_did_from_aturi(source));
+        let mut out = append_mirror_edges(primary, author);
         out.extend(globals);
         Ok(out)
     }
@@ -168,6 +174,15 @@ impl Record {
             Self::Patch(r) => Some(&r.created_at),
             Self::SnippetString(r) => Some(&r.created_at),
         }
+    }
+
+    // knot records sit under the repo's did, so the writer is only in the record
+    fn editor(&self) -> Option<Did<DefaultStr>> {
+        editor_in(match self {
+            Self::FeedComment(r) => r.extra_data.as_ref(),
+            Self::Reaction(r) => r.extra_data.as_ref(),
+            _ => None,
+        })
     }
 
     fn primary_edges(&self, source: &AtUri<DefaultStr>) -> Result<Vec<Edge>, ExtractError> {
@@ -260,9 +275,9 @@ fn global_edges(primary: &[Edge]) -> Vec<Edge> {
 }
 
 const MIRROR_KINDS: &[(&str, &str)] = &[
-    ("sh.tangled.feed.comment", "sh.tangled.feed.comment.by"),
+    ("org.tangled.feed.comment", "org.tangled.feed.comment.by"),
     ("org.tangled.feed.star", "org.tangled.feed.star.by"),
-    ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
+    ("org.tangled.feed.reaction", "org.tangled.feed.reaction.by"),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
     ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
@@ -279,8 +294,8 @@ fn mirror_kind_for(kind: &str) -> Option<&'static str> {
         .map(|(_, mirror)| *mirror)
 }
 
-fn append_mirror_edges(primary: Vec<Edge>, source: &AtUri<DefaultStr>) -> Vec<Edge> {
-    let Some(author) = crate::ids::owner_did_from_aturi(source) else {
+fn append_mirror_edges(primary: Vec<Edge>, author: Option<Did<DefaultStr>>) -> Vec<Edge> {
+    let Some(author) = author else {
         return primary;
     };
     let author_subject = SubjectRef::Did(author);
@@ -357,10 +372,10 @@ fn reaction_edges(
     source: &AtUri<DefaultStr>,
     record: &Reaction<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.subject) else {
+    let Some(subject) = uri_subject_for_record(&record.subject.uri) else {
         return Ok(Vec::new());
     };
-    Ok(one_edge("sh.tangled.feed.reaction", subject, source))
+    Ok(one_edge("org.tangled.feed.reaction", subject, source))
 }
 
 fn follow_edges(
@@ -414,7 +429,7 @@ fn feed_comment_edges(
     let Some(subject) = uri_subject_for_record(&record.subject.uri) else {
         return Ok(Vec::new());
     };
-    Ok(one_edge("sh.tangled.feed.comment", subject, source))
+    Ok(one_edge("org.tangled.feed.comment", subject, source))
 }
 
 fn vouch_edges(
@@ -446,12 +461,18 @@ pub fn ticket_kind(ticket: &Ticket<DefaultStr>) -> &'static str {
     }
 }
 
+pub type ExtraData = BTreeMap<SmolStr, Data<DefaultStr>>;
+
 /// `x-tngl-editor`: the did that wrote this version of a repo-owned record
-pub fn ticket_editor(ticket: &Ticket<DefaultStr>) -> Option<Did<DefaultStr>> {
-    match ticket.extra_data.as_ref()?.get("x-tngl-editor")? {
-        jacquard_common::types::value::Data::String(s) => Did::new_owned(s.as_str()).ok(),
+pub fn editor_in(extra: Option<&ExtraData>) -> Option<Did<DefaultStr>> {
+    match extra?.get("x-tngl-editor")? {
+        Data::String(s) => Did::new_owned(s.as_str()).ok(),
         _ => None,
     }
+}
+
+pub fn ticket_editor(ticket: &Ticket<DefaultStr>) -> Option<Did<DefaultStr>> {
+    editor_in(ticket.extra_data.as_ref())
 }
 
 pub const PATCH_KIND: &str = "org.tangled.review.patch";
@@ -762,49 +783,87 @@ mod tests {
         assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
     }
 
+    fn knot_comment(subject: &str) -> serde_json::Value {
+        json!({
+            "$type": "org.tangled.feed.comment",
+            "subject": { "uri": subject, "cid": "bafkqaaa" },
+            "body": { "$type": "org.tangled.markup.markdown", "text": "thoughts" },
+            "createdAt": "2026-05-01T00:00:00Z",
+            "x-tngl-editor": "did:plc:nel"
+        })
+    }
+
     #[test]
     fn feed_comment_keys_on_subject_uri() {
+        let ticket = "at://did:plc:abalone/org.tangled.track.ticket/3lk1";
         let edges = extract(
-            "sh.tangled.feed.comment",
-            "at://did:plc:nel/sh.tangled.feed.comment/abcabcabcabcz",
+            "org.tangled.feed.comment",
+            "at://did:plc:abalone/org.tangled.feed.comment/abcabcabcabcz",
+            knot_comment(ticket),
+        );
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].kind, nsid("org.tangled.feed.comment"));
+        assert_eq!(edges[0].subject, uri_subj(ticket));
+    }
+
+    #[test]
+    fn feed_comment_on_patch_keys_on_patch_uri() {
+        let patch = "at://did:plc:abalone/org.tangled.review.patch/bafyp";
+        let edges = extract(
+            "org.tangled.feed.comment",
+            "at://did:plc:abalone/org.tangled.feed.comment/abcabcabcabcz",
+            knot_comment(patch),
+        );
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].subject, uri_subj(patch));
+    }
+
+    #[test]
+    fn reaction_keys_on_strong_ref_subject() {
+        let ticket = "at://did:plc:abalone/org.tangled.track.ticket/3lk1";
+        let edges = extract(
+            "org.tangled.feed.reaction",
+            "at://did:plc:abalone/org.tangled.feed.reaction/abcabcabcabcz",
             json!({
-                "$type": "sh.tangled.feed.comment",
-                "subject": {
-                    "uri": "at://did:plc:nel/sh.tangled.repo.issue/3lk1",
-                    "cid": "bafkqaaa"
-                },
-                "body": { "$type": "sh.tangled.markup.markdown", "text": "thoughts" },
+                "$type": "org.tangled.feed.reaction",
+                "subject": { "uri": ticket, "cid": "bafkqaaa" },
+                "reaction": "👍",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
         assert_eq!(edges.len(), 1);
-        assert_eq!(
-            edges[0].subject,
-            uri_subj("at://did:plc:nel/sh.tangled.repo.issue/3lk1")
-        );
+        assert_eq!(edges[0].kind, nsid("org.tangled.feed.reaction"));
+        assert_eq!(edges[0].subject, uri_subj(ticket));
     }
 
     #[test]
-    fn feed_comment_on_pull_keys_on_pull_uri() {
-        let edges = extract(
-            "sh.tangled.feed.comment",
-            "at://did:plc:nel/sh.tangled.feed.comment/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.feed.comment",
-                "subject": {
-                    "uri": "at://did:plc:nel/sh.tangled.repo.pull/limpet",
-                    "cid": "bafkqaaa"
-                },
-                "body": { "$type": "sh.tangled.markup.markdown", "text": "lgtm" },
-                "createdAt": "2026-05-01T00:00:00Z",
-                "pullRoundIdx": 2
-            }),
+    fn knot_comment_mirrors_on_its_editor_not_the_repo() {
+        let edges = extract_full(
+            "org.tangled.feed.comment",
+            "at://did:plc:abalone/org.tangled.feed.comment/abcabcabcabcz",
+            knot_comment("at://did:plc:abalone/org.tangled.track.ticket/3lk1"),
         );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(
-            edges[0].subject,
-            uri_subj("at://did:plc:nel/sh.tangled.repo.pull/limpet")
+        let mirror = edges
+            .iter()
+            .find(|e| e.kind.as_ref() == "org.tangled.feed.comment.by")
+            .expect("mirror edge");
+        assert_eq!(mirror.subject, did_subj("did:plc:nel"));
+    }
+
+    #[test]
+    fn pds_comment_without_an_editor_mirrors_on_its_owner() {
+        let mut body = knot_comment("at://did:plc:abalone/org.tangled.snippet.string/3lk1");
+        body.as_object_mut().unwrap().remove("x-tngl-editor");
+        let edges = extract_full(
+            "org.tangled.feed.comment",
+            "at://did:plc:urchin/org.tangled.feed.comment/abcabcabcabcz",
+            body,
         );
+        let mirror = edges
+            .iter()
+            .find(|e| e.kind.as_ref() == "org.tangled.feed.comment.by")
+            .expect("mirror edge");
+        assert_eq!(mirror.subject, did_subj("did:plc:urchin"));
     }
 
     #[test]

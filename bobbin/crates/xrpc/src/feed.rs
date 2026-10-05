@@ -8,14 +8,15 @@ use serde::Deserialize;
 use bobbin_edge_index::{
     EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
 };
+use bobbin_types::edges::editor_in;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
+use bobbin_types::org_tangled::feed::comment::{Comment, CommentRecord};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::sh_tangled::feed::CommentView;
-use bobbin_types::sh_tangled::feed::comment::{Comment, CommentRecord};
 use bobbin_types::sh_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
@@ -120,6 +121,7 @@ async fn comment_view(
         body: value.body,
         cid: cid?,
         created_at: value.created_at,
+        editor: editor_in(value.extra_data.as_ref()),
         embed,
         reply_to: value.reply_to,
         subject: value.subject,

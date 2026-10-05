@@ -140,23 +140,23 @@ fn pull_comment_text() -> &'static str {
         "type": "record",
         "record": {
             "live": false,
-            "did": "did:plc:lyna",
+            "did": "did:plc:limpet",
             "rev": "3lq2zk5wqsh2n",
-            "collection": "sh.tangled.feed.comment",
+            "collection": "org.tangled.feed.comment",
             "rkey": "3lq2zk5wq0200",
             "action": "create",
             "record": {
-                "$type": "sh.tangled.feed.comment",
+                "$type": "org.tangled.feed.comment",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "body": {
-                    "$type": "sh.tangled.markup.markdown",
+                    "$type": "org.tangled.markup.markdown",
                     "text": "lgtm i thinks!!!! but please verify the cursor invariant under buffered(N) before landing. :3"
                 },
                 "subject": {
-                    "uri": "at://did:plc:limpet/sh.tangled.repo.pull/3lq2zk5wq0098",
+                    "uri": "at://did:plc:limpet/org.tangled.review.patch/bafkqaaa",
                     "cid": "bafkqaaa"
                 },
-                "pullRoundIdx": 0
+                "x-tngl-editor": "did:plc:lyna"
             }
         }
     }"#

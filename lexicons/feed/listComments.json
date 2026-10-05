@@ -64,7 +64,7 @@
         "cid": { "type": "string", "format": "cid" },
         "value": {
           "type": "unknown",
-          "description": "Embedded sh.tangled.feed.comment record"
+          "description": "Embedded org.tangled.feed.comment record"
         }
       }
     }

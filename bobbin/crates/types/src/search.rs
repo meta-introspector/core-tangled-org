@@ -11,11 +11,11 @@ use serde::Serialize;
 use crate::edges::{ExtractError, Record};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
+use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::org_tangled::repo::manifest::Manifest;
 use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
-use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchDoc {
@@ -87,7 +87,7 @@ impl SearchableRecord {
             Self::Profile(_) => "org.tangled.actor.profile",
             Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Ticket(_) => "org.tangled.track.ticket",
-            Self::FeedComment(_) => "sh.tangled.feed.comment",
+            Self::FeedComment(_) => "org.tangled.feed.comment",
             Self::SnippetString(_) => "org.tangled.snippet.string",
             Self::LabelDefinition(_) => "org.tangled.label.definition",
         };
@@ -198,7 +198,7 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
 fn feed_comment_doc(source: &AtUri<DefaultStr>, r: &FeedCommentRecord<DefaultStr>) -> SearchDoc {
     doc(
         source,
-        "sh.tangled.feed.comment",
+        "org.tangled.feed.comment",
         "",
         Vec::from([r.body.text.as_str().to_owned()]),
         Some(r.created_at.timestamp()),
