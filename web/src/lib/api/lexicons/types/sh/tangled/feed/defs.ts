@@ -1,18 +1,22 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import * as ComAtprotoRepoStrongRef from "@atcute/atproto/types/repo/strongRef";
+import * as OrgTangledMarkupMarkdown from "../../../org/tangled/markup/markdown.js";
 import * as ShTangledEmbedCommit from "../embed/commit.js";
-import * as ShTangledMarkupMarkdown from "../markup/markdown.js";
 
 const _commentViewSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.feed.defs#commentView"),
   ),
   get body() {
-    return /*#__PURE__*/ v.variant([ShTangledMarkupMarkdown.mainSchema]);
+    return /*#__PURE__*/ v.variant([OrgTangledMarkupMarkdown.mainSchema]);
   },
   cid: /*#__PURE__*/ v.cidString(),
   createdAt: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * Who wrote this version (`x-tngl-editor`). A knot-hosted comment's uri names the repo, not the writer.
+   */
+  editor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
   get embed() {
     return /*#__PURE__*/ v.optional(
       /*#__PURE__*/ v.variant([ShTangledEmbedCommit.viewSchema]),

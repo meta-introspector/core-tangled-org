@@ -4,11 +4,11 @@ import type { RecordView } from "$lib/api/records";
 import { buildReactions } from "$lib/components/reaction/reactions";
 
 const reaction = (rkey: string, editor: string, kind = "👍"): RecordView<ReactionRecord> => ({
-	uri: `at://did:plc:barnacle/sh.tangled.feed.reaction/${rkey}`,
+	uri: `at://did:plc:barnacle/org.tangled.feed.reaction/${rkey}`,
 	cid: `bafy${rkey}`,
 	value: {
-		$type: "sh.tangled.feed.reaction",
-		subject: "at://did:plc:barnacle/sh.tangled.repo.issue/3lk",
+		$type: "org.tangled.feed.reaction",
+		subject: { uri: "at://did:plc:barnacle/org.tangled.track.ticket/3lk", cid: "bafyticket" },
 		reaction: kind,
 		createdAt: "2026-01-01T00:00:00Z",
 		"x-tngl-editor": editor
@@ -25,7 +25,7 @@ describe("buildReactions on knot-hosted reactions", () => {
 		expect(group.users.map((user) => user.did)).toEqual(["did:plc:limpet", "did:plc:mussel"]);
 		expect(group.isReacted).toBe(true);
 		expect(group.viewerReaction).toEqual({
-			uri: "at://did:plc:barnacle/sh.tangled.feed.reaction/3ab",
+			uri: "at://did:plc:barnacle/org.tangled.feed.reaction/3ab",
 			cid: "bafy3ab"
 		});
 	});

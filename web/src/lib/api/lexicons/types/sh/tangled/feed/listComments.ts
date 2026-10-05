@@ -10,7 +10,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   uri: /*#__PURE__*/ v.resourceUriString(),
   /**
-   * Embedded sh.tangled.feed.comment record
+   * Embedded org.tangled.feed.comment record
    */
   value: /*#__PURE__*/ v.unknown(),
 });

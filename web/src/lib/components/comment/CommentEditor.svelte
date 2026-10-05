@@ -20,7 +20,6 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
-	import type { CommentRecord } from "$lib/api/comment";
 	import type { ThreadInput } from "$lib/components/comment/comments";
 
 	interface Props {
@@ -102,20 +101,13 @@
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
 			if (knot && uri) return editComment(agent, knot, recordUriOf(uri), body);
-			if (knot) {
-				return createComment(agent, knot, {
-					subject: cobRefOf(subject),
-					replyTo: replyTo && cobRefOf(replyTo),
-					text: body
-				});
-			}
-			return putComment(agent, rkey ?? tidNow(), {
-				$type: "sh.tangled.feed.comment",
-				subject: subject as CommentRecord["subject"],
-				replyTo: replyTo as CommentRecord["replyTo"],
-				body: { $type: "sh.tangled.markup.markdown", text: body },
-				createdAt: createdAtValue
-			});
+			const draft = {
+				subject: cobRefOf(subject),
+				replyTo: replyTo && cobRefOf(replyTo),
+				text: body
+			};
+			if (knot) return createComment(agent, knot, draft);
+			return putComment(agent, rkey ?? tidNow(), draft, createdAtValue);
 		};
 		const saved = await write();
 		if (bobbinUrl) {

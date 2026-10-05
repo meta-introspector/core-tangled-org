@@ -27,11 +27,11 @@ export const TICKET_AUTHOR_DOCS: DocDescriptor = {
 	type: TYPE_MINIDOC
 };
 export const COMMENT_AUTHOR_DOCS: DocDescriptor = {
-	source: "sh.tangled.feed.comment:.repo",
+	source: "org.tangled.feed.comment:.repo",
 	type: TYPE_MINIDOC
 };
 export const REACTION_AUTHOR_DOCS: DocDescriptor = {
-	source: "sh.tangled.feed.reaction:.repo",
+	source: "org.tangled.feed.reaction:.repo",
 	type: TYPE_MINIDOC
 };
 

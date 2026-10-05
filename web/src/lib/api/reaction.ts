@@ -8,44 +8,33 @@ import { cobRefOf, createCob, eraseCob } from "$lib/api/cob";
 import { rkeyFromUri } from "$lib/api/uri";
 import { deleteRecord, putRecord } from "$lib/api/write";
 import type * as OrgTangledFeedReaction from "$lib/api/lexicons/types/org/tangled/feed/reaction";
-import type * as ShTangledFeedReaction from "$lib/api/lexicons/types/sh/tangled/feed/reaction";
 
-export type ReactionRecord = ShTangledFeedReaction.Main;
-type KnotReactionRecord = OrgTangledFeedReaction.Main;
+export type ReactionRecord = OrgTangledFeedReaction.Main;
 
-export const REACTION_COLLECTION = "sh.tangled.feed.reaction" as Nsid;
-const KNOT_REACTION_COLLECTION = "org.tangled.feed.reaction" as Nsid;
+export const REACTION_COLLECTION = "org.tangled.feed.reaction" as Nsid;
 
 export interface ViewerReaction {
 	uri: string;
 	cid?: Cid;
 }
 
+// without a knot this is a string reaction on the writer's pds
 export const react = async (
 	agent: OAuthUserAgent,
 	knot: URL | undefined,
 	subject: { uri: string; cid?: string },
 	reaction: ReactionRecord["reaction"]
 ): Promise<ViewerReaction> => {
-	const createdAt = new Date().toISOString();
-	if (!knot) {
-		const record: ReactionRecord = {
-			$type: "sh.tangled.feed.reaction",
-			subject: subject.uri as ReactionRecord["subject"],
-			reaction,
-			createdAt
-		};
-		return putRecord(agent, REACTION_COLLECTION, tidNow(), record);
-	}
 	const ref = cobRefOf(subject);
-	const record: KnotReactionRecord = {
+	const record: ReactionRecord = {
 		$type: "org.tangled.feed.reaction",
 		subject: ref,
 		reaction,
-		createdAt
+		createdAt: new Date().toISOString()
 	};
+	if (!knot) return putRecord(agent, REACTION_COLLECTION, tidNow(), record);
 	const { repo } = parseCanonicalResourceUri(ref.uri);
-	return createCob(agent, knot, repo, KNOT_REACTION_COLLECTION, record);
+	return createCob(agent, knot, repo, REACTION_COLLECTION, record);
 };
 
 export const unreact = async (

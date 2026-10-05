@@ -2,10 +2,10 @@ import type { BobbinContext } from "$lib/api/client";
 import type { CommentListPage } from "$lib/api/comment";
 import type * as ShTangledEmbedCommit from "$lib/api/lexicons/types/sh/tangled/embed/commit";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, target, type Sidecar } from "$lib/api/enrich";
+import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
 import { INVALID_HANDLE } from "$lib/api/identity";
 import { orNull } from "$lib/api/load";
-import { rkeyFromUri } from "$lib/api/uri";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommitSummary } from "$lib/api/repo";
 import type { ReactionGroup } from "$lib/components/reaction/reactions";
@@ -145,6 +145,17 @@ export function filterCommentsByCommit(
 	});
 }
 
+// knot comment uris name the repo, so the enrich has to fetch the editor's doc too
+export const COMMENT_AUTHOR_TARGETS = ["items[].uri", "items[].editor"];
+
+export const commentAuthorOf = (
+	docs: Sidecar,
+	item: CommentListPage["items"][number]
+): { did: string; handle: string } => {
+	const did = item.editor ?? didFromUri(item.uri);
+	return { did, handle: handleOf(docs, did, COMMENT_AUTHOR_DOCS) };
+};
+
 export const toThreadInputs = async (
 	items: CommentListPage["items"],
 	docs: Sidecar,
@@ -153,7 +164,7 @@ export const toThreadInputs = async (
 ): Promise<ThreadInput[]> =>
 	Promise.all(
 		items.map(async (item): Promise<ThreadInput> => {
-			const author = authorOf(docs, { uri: item.uri }, COMMENT_AUTHOR_DOCS);
+			const author = commentAuthorOf(docs, item);
 			const body = item.body?.text ?? "";
 			return {
 				comment: {
@@ -186,7 +197,7 @@ export const listCommentItems = async (
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
 			params: { subject: subjectUri, order: "asc", limit: 100 },
-			enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
+			enrich: [target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS)]
 		})
 	);
 

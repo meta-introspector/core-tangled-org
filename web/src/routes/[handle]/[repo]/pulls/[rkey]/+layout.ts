@@ -3,14 +3,18 @@ import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { authorOf, enrich, target } from "$lib/api/enrich";
+import { enrich, target } from "$lib/api/enrich";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { settle, stream } from "$lib/api/load";
 import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommentListPage } from "$lib/api/comment";
-import type { CommentView } from "$lib/components/comment/comments";
+import {
+	COMMENT_AUTHOR_TARGETS,
+	commentAuthorOf,
+	type CommentView
+} from "$lib/components/comment/comments";
 import type { LayoutLoad } from "./$types";
 
 export const load: LayoutLoad = async (event) => {
@@ -43,7 +47,7 @@ export const load: LayoutLoad = async (event) => {
 			enrich<CommentListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
-				enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
+				enrich: [target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS)]
 			}).catch(() => null)
 		]);
 
@@ -56,7 +60,7 @@ export const load: LayoutLoad = async (event) => {
 
 		const comments = await Promise.all(
 			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
-				const author = authorOf(page?.data ?? {}, { uri: item.uri }, COMMENT_AUTHOR_DOCS);
+				const author = commentAuthorOf(page?.data ?? {}, item);
 				const body = item.body?.text ?? "";
 				return {
 					uri: item.uri,
