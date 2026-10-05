@@ -1,8 +1,6 @@
 <script lang="ts">
 	import Search from "$icon/search";
-	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 
 	interface Props {
 		type?: string;
@@ -18,15 +16,12 @@
 	{#if type}
 		<input type="hidden" name="type" value={type} />
 	{/if}
-	<ButtonGroup class="w-full">
-		<Input
-			name="q"
-			type="search"
-			bind:value={query}
-			{placeholder}
-			iconLeft={Search}
-			class={mono ? "flex-1 typography-monospace-regular" : "flex-1"}
-		/>
-		<Button type="submit" icon={Search} aria-label="Search" />
-	</ButtonGroup>
+	<Input
+		name="q"
+		type="search"
+		bind:value={query}
+		{placeholder}
+		iconLeft={Search}
+		class={mono ? "w-full typography-monospace-regular" : "w-full"}
+	/>
 </form>

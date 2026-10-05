@@ -73,7 +73,7 @@
 		onToggle={hasChunks ? () => (open = !open) : undefined}
 	>
 		{#snippet title()}
-			<span class="truncate typography-monospace-small text-foreground-default">
+			<span class="truncate typography-paragraph-small text-foreground-default">
 				{#each pathSpans as span, i (i)}
 					{#if span.match}
 						<mark

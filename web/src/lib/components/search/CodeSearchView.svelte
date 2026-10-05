@@ -138,7 +138,7 @@
 
 {#if repo}
 	<Card class="flex flex-col gap-md">
-		<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." mono />
+		<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." />
 		{@render resultsList()}
 	</Card>
 {:else}
