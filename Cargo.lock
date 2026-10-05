@@ -4784,6 +4784,7 @@ dependencies = [
  "knot-cobs",
  "knot-git",
  "knot-index",
+ "knot-maintenance",
  "knot-pack",
  "knot-runtime",
  "knot-types",
