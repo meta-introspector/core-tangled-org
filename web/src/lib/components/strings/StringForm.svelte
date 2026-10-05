@@ -20,6 +20,7 @@
 	import { createAction } from "$lib/action.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import PierreEditor from "$lib/components/editor/PierreEditor.svelte";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		mode?: "create" | "edit";
@@ -131,11 +132,11 @@
 		<div class="flex items-center justify-between">
 			<div class="px-xs text-foreground-muted">
 				<span class="typography-monospace-small"
-					>{stats.lines} line{stats.lines !== 1 ? "s" : ""}</span
+					>{stats.lines} {plural(stats.lines, "line", "lines")}</span
 				>
 				<Separator variant="dot" class="px-2xs" />
 				<span class="typography-monospace-small"
-					>{stats.bytes} byte{stats.bytes !== 1 ? "s" : ""}</span
+					>{stats.bytes} {plural(stats.bytes, "byte", "bytes")}</span
 				>
 			</div>
 

@@ -6,6 +6,7 @@
 	import type { Draft } from "./gitHubImportState.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
+	import { plural } from "$lib/format";
 	import RepoConfig from "./RepoConfig.svelte";
 	import RepoRow from "./RepoRow.svelte";
 	import { isMigratable } from "./gitHubImportState.svelte";
@@ -132,7 +133,7 @@
 		<Button variant="primary" icon={Download} disabled={migrateDisabled} onclick={onMigrate}>
 			{migratableCount === 0
 				? "Migrate repositories"
-				: `Migrate ${migratableCount} ${migratableCount === 1 ? "repository" : "repositories"}`}
+				: `Migrate ${migratableCount} ${plural(migratableCount, "repository", "repositories")}`}
 		</Button>
 	</div>
 </FormStep>

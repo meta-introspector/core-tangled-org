@@ -30,6 +30,7 @@
 	import Link from "$lib/components/ui/Link.svelte";
 	import Combobox from "$lib/components/ui/Combobox.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		direction?: "horizontal" | "vertical";
@@ -214,7 +215,8 @@
 						onclick={() => (expanded = true)}
 						icon={TagPlus}
 					>
-						Display all {labels.length} labels
+						Display all {labels.length}
+						{plural(labels.length, "label", "labels")}
 					</Button>
 				</li>
 			{/if}

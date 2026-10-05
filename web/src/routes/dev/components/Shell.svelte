@@ -10,6 +10,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Logo from "$lib/components/ui/Logo.svelte";
+	import { plural } from "$lib/format";
 
 	interface Entry {
 		name: string;
@@ -205,7 +206,8 @@
 					<span
 						class="rounded-xs bg-background-inset px-1.5 py-0.5 typography-monospace-small text-foreground-subtle"
 					>
-						{total} components
+						{total}
+						{plural(total, "component", "components")}
 					</span>
 				</div>
 				<div class="flex w-12 shrink-0 items-center justify-center">

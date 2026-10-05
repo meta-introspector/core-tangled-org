@@ -4,6 +4,7 @@
 	import Repeat2 from "$icon/repeat-2";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import type { SocialPostData } from "$lib/components/home/content";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		post: SocialPostData;
@@ -13,9 +14,13 @@
 	let { post, class: className = "" }: Props = $props();
 
 	const stats = $derived([
-		{ icon: MessageCircle, count: post.replies, label: "replies" },
-		{ icon: Repeat2, count: post.reposts, label: "reposts" },
-		{ icon: Heart, count: post.likes, label: "likes" }
+		{
+			icon: MessageCircle,
+			count: post.replies,
+			label: plural(post.replies, "reply", "replies")
+		},
+		{ icon: Repeat2, count: post.reposts, label: plural(post.reposts, "repost", "reposts") },
+		{ icon: Heart, count: post.likes, label: plural(post.likes, "like", "likes") }
 	]);
 </script>
 

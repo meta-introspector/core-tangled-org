@@ -6,6 +6,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import { plural as pluralFor } from "$lib/format";
 
 	const COLLAPSED_COUNT = 3;
 
@@ -65,7 +66,7 @@
 		{#if hidden > 0}
 			<div class="flex justify-center py-2xs">
 				<Button icon={ArrowDown} onclick={() => (expanded = true)}>
-					Show {hidden} more {hidden === 1 ? singular : plural}
+					Show {hidden} more {pluralFor(hidden, singular, plural)}
 				</Button>
 			</div>
 		{/if}

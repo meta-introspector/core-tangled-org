@@ -5,7 +5,7 @@
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "$lib/api/records";
 	import Link, { link } from "$lib/components/ui/Link.svelte";
-	import { formatCount } from "$lib/format";
+	import { formatCount, pluralize } from "$lib/format";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -39,7 +39,7 @@
 
 <div
 	class={twMerge(
-		"flex max-w-full flex-wrap items-start gap-2xs typography-paragraph-small justify-end-safe",
+		"flex max-w-full flex-wrap items-start justify-end-safe gap-2xs typography-paragraph-small",
 		className
 	)}
 >
@@ -50,7 +50,7 @@
 			variant="inherit"
 			size="small"
 		>
-			{formatCount(followers)} followers
+			{pluralize(followers, "follower", "followers")}
 		</Link>
 		{#if following !== undefined}
 			<span class="text-foreground-muted">·</span>

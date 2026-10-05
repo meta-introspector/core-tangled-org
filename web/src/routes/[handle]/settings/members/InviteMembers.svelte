@@ -16,6 +16,7 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import type { InputTag } from "$lib/components/ui/inputField";
 	import User from "$lib/components/ui/User.svelte";
+	import { plural } from "$lib/format";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
@@ -143,7 +144,7 @@
 			onclick={invite.run}
 		>
 			Invite {tags.length}
-			{tags.length === 1 ? "member" : "members"}
+			{plural(tags.length, "member", "members")}
 		</Button>
 	</FormActions>
 </DrillDown>

@@ -15,6 +15,7 @@
 	import { searchUrl } from "$lib/components/search/SearchTabs.svelte";
 	import { matchCount } from "$lib/components/search/chunks";
 	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
+	import { plural } from "$lib/format";
 
 	const HINT = "rounded-md bg-background-subtle px-2xs py-3xs typography-monospace-small";
 
@@ -130,8 +131,8 @@
 			class="border-t border-border-default py-xs typography-paragraph-small text-foreground-muted"
 		>
 			Found {matches}
-			{matches === 1 ? "match" : "matches"} in {search.results.length}
-			{search.results.length === 1 ? "file" : "files"}
+			{plural(matches, "match", "matches")} in {search.results.length}
+			{plural(search.results.length, "file", "files")}
 		</div>
 	{/if}
 {/snippet}

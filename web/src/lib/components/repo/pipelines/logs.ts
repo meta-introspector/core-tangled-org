@@ -4,6 +4,7 @@ import { AnsiUp } from "ansi_up";
 import type { LogFrame } from "$lib/api/spindleLogs";
 import type { PipelineStatus } from "$lib/components/repo/types";
 import { isLive, STATUS_LABELS } from "$lib/components/repo/pipelines/pipeline";
+import { plural } from "$lib/format";
 
 export interface LogStep {
 	id: number;
@@ -152,8 +153,7 @@ export const narrate = (steps: LogStep[], workflow: PipelineStatus): string => {
 	if (errorIndex !== -1) return `${STATUS_LABELS[workflow]} at ${steps[errorIndex].name}`;
 
 	if (workflow === "success" && statuses.every((status) => status === "done")) {
-		const step = steps.length === 1 ? "step" : "steps";
-		return `All ${steps.length} ${step} complete`;
+		return `All ${steps.length} ${plural(steps.length, "step", "steps")} complete`;
 	}
 
 	return "";

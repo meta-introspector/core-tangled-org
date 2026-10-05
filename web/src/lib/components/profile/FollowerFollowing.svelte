@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import Users from "$icon/users";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import { formatCount } from "$lib/format";
+	import { formatCount, pluralize } from "$lib/format";
 
 	interface Props {
 		handle: string;
@@ -20,7 +20,7 @@
 	<span class="shrink-0"><Users class="size-3.5" aria-hidden="true" /></span>
 	<span>
 		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
-			>{formatCount(followers)} followers</a
+			>{pluralize(followers, "follower", "followers")}</a
 		>
 	</span>
 	<span class="text-foreground-subtle"><Separator variant="dot" /></span>

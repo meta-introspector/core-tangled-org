@@ -4,6 +4,7 @@
 	import AvatarList from "$lib/components/profile/AvatarList.svelte";
 	import type { NetworkVouch } from "$lib/components/profile/types";
 	import Link from "$lib/components/ui/Link.svelte";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		// handle of the profile these vouches are about
@@ -18,8 +19,6 @@
 	const vouchers = $derived(vouches.filter((v) => v.kind === "vouch"));
 	const denouncers = $derived(vouches.filter((v) => v.kind === "denounce"));
 	const href = $derived(resolve(`/${subjectHandle}?tab=vouches` as "/"));
-
-	const plural = (n: number) => (n === 1 ? "user" : "users");
 
 	const both = $derived(vouchers.length > 0 && denouncers.length > 0);
 	const vouchBorder = $derived(
@@ -46,7 +45,7 @@
 					<Shield />
 					<Link class="text-green-800 dark:text-green-200" {href}>
 						Vouched for by {vouchers.length}
-						{plural(vouchers.length)}
+						{plural(vouchers.length, "user", "users")}
 					</Link></span
 				>
 				<AvatarList people={vouchers} {popover} />
@@ -62,7 +61,7 @@
 					class="typography-paragraph-regular text-red-800 hover:no-underline dark:text-red-200"
 				>
 					Denounced by {denouncers.length}
-					{plural(denouncers.length)}
+					{plural(denouncers.length, "user", "users")}
 				</a>
 				<AvatarList people={denouncers} {popover} />
 			</div>

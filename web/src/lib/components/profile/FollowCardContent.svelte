@@ -6,7 +6,7 @@
 	import type { FollowChange, PersonData } from "$lib/components/profile/types";
 	import { createOptimisticCount } from "$lib/optimistic.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import { formatCount } from "$lib/format";
+	import { formatCount, pluralize } from "$lib/format";
 
 	let {
 		person,
@@ -60,7 +60,7 @@
 					><a
 						href={resolve(`/${person.handle}?tab=followers` as "/")}
 						class="hover:text-foreground-default hover:underline"
-						>{formatCount(followerCount.value)} followers</a
+						>{pluralize(followerCount.value, "follower", "followers")}</a
 					></span
 				>
 				<Separator variant="dot" />

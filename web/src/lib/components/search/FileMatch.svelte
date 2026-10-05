@@ -13,6 +13,7 @@
 	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
 	import { chunkLines, type ThemedToken } from "$lib/components/search/chunks";
 	import { highlightChunks, resolveLanguage } from "$lib/components/search/highlight";
+	import { plural } from "$lib/format";
 
 	const VISIBLE_CHUNKS = 3;
 
@@ -142,9 +143,11 @@
 									{:else}
 										<ChevronDown class="size-3.5" aria-hidden="true" />
 										<span
-											>Show {hiddenMatches} more {hiddenMatches === 1
-												? "match"
-												: "matches"}</span
+											>Show {hiddenMatches} more {plural(
+												hiddenMatches,
+												"match",
+												"matches"
+											)}</span
 										>
 									{/if}
 								</button>

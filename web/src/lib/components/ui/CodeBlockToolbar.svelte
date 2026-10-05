@@ -5,6 +5,7 @@
 	import { MediaQuery } from "svelte/reactivity";
 	import Button from "$lib/components/ui/Button.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		block: HTMLElement;
@@ -48,7 +49,8 @@
 			variant="ghost"
 		/>
 		<span class="typography-monospace-small text-foreground-muted">
-			{lines} lines
+			{lines}
+			{plural(lines, "line", "lines")}
 		</span>
 	</div>
 	<div class="flex flex-row items-center gap-xs *:hit-area-x-1.5 *:overflow-visible">

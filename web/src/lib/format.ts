@@ -85,3 +85,13 @@ export const formatCount = (n: number | undefined | null): string => {
 	// truncate so 999,999 reads as 999.9k rather than rounding up to 1000k
 	return `${Math.floor(scaled * 10) / 10}${suffix}`;
 };
+
+const pluralRules = new Intl.PluralRules("en");
+
+// the noun alone, for markup that renders the number separately
+export const plural = (n: number, one: string, other: string): string =>
+	pluralRules.select(n) === "one" ? one : other;
+
+// "1 follower", "1.2k followers"
+export const pluralize = (n: number, one: string, other: string): string =>
+	`${formatCount(n)} ${plural(n, one, other)}`;

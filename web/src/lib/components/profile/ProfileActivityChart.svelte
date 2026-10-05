@@ -10,7 +10,7 @@
 	import GitCommit from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { formatCount } from "$lib/format";
+	import { formatCount, plural } from "$lib/format";
 	import {
 		ACTIVITY_METRICS,
 		layoutActivityChart,
@@ -53,7 +53,7 @@
 	const valueOf = (month: ProfileActivityMonth, key: ActivityMetric) =>
 		key === "commits" ? month.commits : month[key].length;
 	const nameOf = (value: number, metric: (typeof metrics)[number]) =>
-		value === 1 ? metric.singular : metric.label;
+		plural(value, metric.singular, metric.label);
 	const values = $derived(
 		Object.fromEntries(
 			ACTIVITY_METRICS.map((metric) => [

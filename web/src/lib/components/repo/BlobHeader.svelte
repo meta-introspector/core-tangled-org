@@ -17,6 +17,7 @@
 	import RefChip from "$lib/components/repo/RefChip.svelte";
 	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
 	import { baseName } from "$lib/components/repo/urls";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		path: string;
@@ -109,7 +110,7 @@
 				<Separator variant="dot" />
 			{/if}
 			{#if showLines}
-				<span>{lines} {lines === 1 ? "line" : "lines"}</span>
+				<span>{lines} {plural(lines, "line", "lines")}</span>
 			{/if}
 		</div>
 	</div>

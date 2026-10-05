@@ -13,7 +13,7 @@
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 	import PipelineSearch from "$lib/components/repo/pipelines/PipelineSearch.svelte";
-	import { formatCount } from "$lib/format";
+	import { formatCount, plural } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -80,7 +80,7 @@
 			{#if value > 0}
 				<span class={count}>
 					<Play class="size-3.5 shrink-0" aria-hidden="true" />
-					{formatCount(value)} pipeline {value === 1 ? "run" : "runs"}
+					{formatCount(value)} pipeline {plural(value, "run", "runs")}
 				</span>
 			{/if}
 		</Pending>

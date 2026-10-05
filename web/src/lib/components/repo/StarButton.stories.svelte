@@ -1,7 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import { vi } from "vitest";
 	import StarButton from "$lib/components/repo/StarButton.svelte";
 
 	// the toggle (create/delete) goes through the mock agent's handler, so a story
@@ -41,25 +40,25 @@
 	};
 
 	const starred = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: "Unstar" });
+		const button = await canvas.findByRole("button", { name: "Starred" });
 		await waitFor(() => expect(button).toBeEnabled());
 	};
 
 	const starring = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await userEvent.click(button);
-		await waitFor(() => expect(canvas.getByRole("button", { name: "Unstar" })).toBeVisible());
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Starred" })).toBeVisible());
 	};
 
 	const starringLoading = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await userEvent.click(button);
-		await waitFor(() => expect(button).toHaveAccessibleName("Unstar"));
+		await waitFor(() => expect(button).toHaveAccessibleName("Starred"));
 		await expect(button).toHaveAttribute("aria-busy", "true");
 	};
 
 	const unstarring = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: "Unstar" });
+		const button = await canvas.findByRole("button", { name: "Starred" });
 		await userEvent.click(button);
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Star" })).toBeVisible());
 	};
@@ -69,30 +68,26 @@
 	const toggleError = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await waitFor(() => expect(button).toBeEnabled());
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		try {
-			await userEvent.click(button);
-			await waitFor(() =>
-				expect(canvas.getByRole("button", { name: "Star" })).toHaveAttribute(
-					"data-variant",
-					"danger"
-				)
-			);
-			await userEvent.hover(button);
-			await waitFor(() =>
-				expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
-			);
-			await vi.advanceTimersByTimeAsync(2000);
-			await waitFor(() =>
+		await userEvent.click(button);
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Star" })).toHaveAttribute(
+				"data-variant",
+				"danger"
+			)
+		);
+		await userEvent.hover(button);
+		await waitFor(() =>
+			expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
+		);
+		await waitFor(
+			() =>
 				expect(canvas.getByRole("button", { name: "Star" })).not.toHaveAttribute(
 					"data-variant",
 					"danger"
-				)
-			);
-			await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
-		} finally {
-			vi.useRealTimers();
-		}
+				),
+			{ timeout: 3000 }
+		);
+		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
 	};
 
 	const signedOutStars = async ({ canvas }: PlayContext) => {

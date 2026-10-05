@@ -3,6 +3,7 @@
 	import AvatarList from "$lib/components/profile/AvatarList.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+	import { plural } from "$lib/format";
 
 	const STACK_COUNT = 5;
 
@@ -22,7 +23,7 @@
 </script>
 
 <AvatarList people={people.slice(0, STACK_COUNT)} />
-<span>{people.length} users</span>
+<span>{people.length} {plural(people.length, "user", "users")}</span>
 <span>{verb}</span>
 {@render children()}
 <TimeAgo value={eventAt} class="text-foreground-subtle" />

@@ -29,6 +29,7 @@
 	import repoDiffviewSkeletonFixtureCollapsed from "$lib/bones/repo-diffview--skeleton-fixture-collapsed.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
+	import { plural } from "$lib/format";
 	import { browser } from "$app/environment";
 	import { tick, untrack } from "svelte";
 	import { tv } from "tailwind-variants";
@@ -230,9 +231,11 @@
 						{#if diff}
 							<DiffStatPill stat={diff.stat} size="small" />
 							<span class="typography-paragraph-small text-foreground-muted">
-								{diff.files.length} changed {diff.files.length === 1
-									? "file"
-									: "files"}
+								{diff.files.length} changed {plural(
+									diff.files.length,
+									"file",
+									"files"
+								)}
 							</span>
 						{/if}
 					</div>

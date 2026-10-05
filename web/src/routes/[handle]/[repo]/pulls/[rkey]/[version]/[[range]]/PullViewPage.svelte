@@ -64,6 +64,7 @@
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
+	import { plural } from "$lib/format";
 
 	type PullViewData = PageData &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
@@ -806,7 +807,7 @@
 							</span>
 							<span class="typography-paragraph-regular font-normal"
 								>{conflicts.length}
-								{conflicts.length === 1 ? "file" : "files"}</span
+								{plural(conflicts.length, "file", "files")}</span
 							>
 						</summary>
 						<div class="min-h-0 overflow-hidden">
@@ -854,7 +855,11 @@
 												class="w-full"
 												icon={ArrowDown}
 											>
-												Load {hiddenConflictCount} more conflicts
+												Load {hiddenConflictCount} more {plural(
+													hiddenConflictCount,
+													"conflict",
+													"conflicts"
+												)}
 											</Button>
 										</div>
 									{/if}

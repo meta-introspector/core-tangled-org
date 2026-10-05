@@ -3,6 +3,7 @@
 	import RefChip from "$lib/components/repo/RefChip.svelte";
 	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
 	import type { TreeEntrySummary } from "$lib/components/repo/types";
+	import { plural } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -18,7 +19,6 @@
 		entries.filter((entry) => entry.kind === "directory" || entry.kind === "submodule").length
 	);
 	const files = $derived(entries.length - folders);
-	const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 </script>
 
 <div class="mb-xs flex items-center justify-between gap-xs typography-paragraph-regular md:mb-md">
@@ -27,13 +27,13 @@
 
 		<div class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
 			{#if folders > 0}
-				<span>{plural(folders, "folder")}</span>
+				<span>{folders} {plural(folders, "folder", "folders")}</span>
 			{/if}
 			{#if folders > 0 && files > 0}
 				<Separator variant="dot" />
 			{/if}
 			{#if files > 0}
-				<span>{plural(files, "file")}</span>
+				<span>{files} {plural(files, "file", "files")}</span>
 			{/if}
 		</div>
 	</div>

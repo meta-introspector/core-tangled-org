@@ -3,7 +3,7 @@
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
-	import { formatCount } from "$lib/format";
+	import { pluralize } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -38,8 +38,7 @@
 	{#snippet extraInfo()}
 		<Separator variant="dot" />
 		<span class="text-foreground-muted">
-			{formatCount(ticket.commentCount)}
-			{ticket.commentCount === 1 ? "comment" : "comments"}
+			{pluralize(ticket.commentCount, "comment", "comments")}
 		</span>
 	{/snippet}
 </TicketInfoBar>
