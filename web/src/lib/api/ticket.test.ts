@@ -61,6 +61,18 @@ describe("ticket writes on the knot", () => {
 		expect(sent[0].record).not.toHaveProperty("body");
 	});
 
+	it("moves a pull to another target branch", async () => {
+		const { ticket, sent } = await load();
+
+		await ticket.editTicket(agent, knot, uri, {
+			title: "kelp",
+			body: "forest",
+			targetBranch: "next"
+		});
+
+		expect(sent[0].record).toMatchObject({ targetBranch: "next" });
+	});
+
 	it("changes state by rewriting the ticket", async () => {
 		const { ticket, sent } = await load();
 

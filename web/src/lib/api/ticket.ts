@@ -43,12 +43,13 @@ export const editTicket = (
 	agent: OAuthUserAgent,
 	knot: URL,
 	uri: CanonicalResourceUri,
-	{ title, body }: TicketProse
+	{ title, body, targetBranch }: TicketProse & { targetBranch?: string }
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, uri, (current) => ({
 		...current,
 		title: titleOf(title),
-		body: bodyOf(body, current.body)
+		body: bodyOf(body, current.body),
+		targetBranch: targetBranch ?? current.targetBranch
 	}));
 
 export const setTicketState = (

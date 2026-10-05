@@ -233,7 +233,8 @@
 		return repoBranches(gitTarget(data.publicConfig, data.repo, globalThis.fetch));
 	});
 
-	let mockTargetBranch = $state<string | undefined>();
+	// the knot edits the target branch, so this stand-in isn't needed
+	// let mockTargetBranch = $state<string | undefined>();
 
 	const targetBranchLives = createLoad(async () => {
 		if (!browser || !data.repo.repoDid) return false;
@@ -446,7 +447,7 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await editTicket(agent, knot, pullUri, { title, body });
+		const saved = await editTicket(agent, knot, pullUri, { title, body, targetBranch });
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -456,9 +457,10 @@
 			cid: saved.cid,
 			title,
 			body,
-			bodyHtml: body ? await renderMarkup(body, data.markup).catch(() => null) : null
+			bodyHtml: body ? await renderMarkup(body, data.markup).catch(() => null) : null,
+			targetBranch: targetBranch ?? pull.targetBranch
 		};
-		mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
+		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
 	};
 
 	const removePull = async () => {
@@ -594,10 +596,10 @@
 		<!-- PR Body -->
 		<Card class="space-y-lg">
 			<Ticket
-				ticket={{ ...pull, targetBranch: mockTargetBranch ?? pull.targetBranch }}
+				ticket={pull}
 				markup={data.markup}
 				{knot}
-				targetBranchHref={mockTargetBranch ? undefined : targetBranchHref}
+				{targetBranchHref}
 				branches={targetBranches.data?.map((branch) => branch.name)}
 				defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
 				assignee={mockAssignee ?? pull.author}
