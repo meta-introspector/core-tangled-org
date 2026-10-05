@@ -22,6 +22,7 @@ export default defineLexiconConfig({
 			"../lexicons/knot/**/*.json",
 			"../lexicons/label/**/*.json",
 			"../lexicons/markup/**/*.json",
+			"../lexicons/org/tangled/actor/*.json",
 			"../lexicons/org/tangled/ci/*.json",
 			"../lexicons/org/tangled/ci/trigger/*.json",
 			"../lexicons/org/tangled/event/*.json",

@@ -1,6 +1,7 @@
 export * as ComBadExamplePocketDefs from "./types/com/bad-example/pocket/defs.js";
 export * as ComBadExamplePocketGetPreferences from "./types/com/bad-example/pocket/getPreferences.js";
 export * as ComBadExamplePocketPutPreferences from "./types/com/bad-example/pocket/putPreferences.js";
+export * as OrgTangledActorProfile from "./types/org/tangled/actor/profile.js";
 export * as OrgTangledCiGetPipeline from "./types/org/tangled/ci/getPipeline.js";
 export * as OrgTangledCiGetWorkflowDefinition from "./types/org/tangled/ci/getWorkflowDefinition.js";
 export * as OrgTangledCiListWorkflowDefinitions from "./types/org/tangled/ci/listWorkflowDefinitions.js";
