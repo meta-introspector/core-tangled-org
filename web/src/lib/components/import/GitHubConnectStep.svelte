@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { GitHubAccount } from "$lib/github";
+	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import ConnectAccount from "./ConnectAccount.svelte";
-	import Step from "./Step.svelte";
 
 	interface Props {
 		number: number;
@@ -14,11 +14,15 @@
 	let { number, account, accountLoading, connectUrl, onDisconnect }: Props = $props();
 </script>
 
-<Step {number} title="Connect your account">
+<FormStep
+	step={number}
+	title="Connect your account"
+	description="Sign in to GitHub so the migrator can list your repositories."
+>
 	<ConnectAccount
 		connected={!!account}
 		connectHref={connectUrl as `/${string}`}
 		{onDisconnect}
 		pending={accountLoading}
 	/>
-</Step>
+</FormStep>

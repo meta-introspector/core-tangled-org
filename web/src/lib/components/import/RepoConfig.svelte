@@ -38,7 +38,7 @@
 </script>
 
 <div
-	class="flex flex-col gap-4"
+	class="flex flex-col gap-md"
 	class:pointer-events-none={disabled}
 	class:opacity-50={disabled}
 	aria-disabled={disabled}
@@ -66,7 +66,7 @@
 		{/snippet}
 	</Field>
 	<Field label="Select a knot to migrate into">
-		<div class="flex flex-col gap-2 typography-paragraph-small">
+		<div class="flex flex-col gap-xs typography-paragraph-small">
 			{#each knots as option (option)}
 				<Radio bind:group={selectedKnot} value={option} name={groupId} {disabled}
 					>{option}</Radio

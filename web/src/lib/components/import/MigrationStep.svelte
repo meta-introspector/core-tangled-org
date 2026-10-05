@@ -20,9 +20,9 @@
 	import CircleUserRound from "$icon/circle-user-round";
 	import { migrationRunning } from "$lib/api/migrator";
 	import Button from "$lib/components/ui/Button.svelte";
+	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import MigrationRow, { stageLabel } from "./MigrationRow.svelte";
 	import StartedBanner from "./StartedBanner.svelte";
-	import Step from "./Step.svelte";
 
 	interface Props {
 		number: number;
@@ -30,10 +30,8 @@
 		disabled?: boolean;
 		items: MigrationItem[];
 		running?: boolean;
-		failed?: boolean;
 		userHandle?: string;
 		bannerNote?: string;
-		id?: string;
 	}
 
 	let {
@@ -42,10 +40,8 @@
 		disabled = false,
 		items,
 		running,
-		failed,
 		userHandle,
-		bannerNote,
-		id
+		bannerNote
 	}: Props = $props();
 
 	let bannerVisible = $state(true);
@@ -62,28 +58,25 @@
 				);
 			})
 	);
-
-	const isFailed = $derived(
-		failed ??
-			items.some((item) => {
-				const m = item.migration;
-				return (
-					m.status === "error" || (m.status === "success" && m.jobStatus !== "completed")
-				);
-			})
-	);
 </script>
 
-<Step {number} {title} disabled={disabled && items.length === 0} {id}>
+<FormStep
+	step={number}
+	{title}
+	description="Follow the progress of your migrations. They keep running if you leave this page."
+	last
+	spacing="none"
+	class={disabled && items.length === 0 ? "pointer-events-none opacity-50" : undefined}
+>
 	{#if !items.length}
 		<p class="typography-paragraph-small text-foreground-muted">No migrations started yet.</p>
 	{:else}
 		{#if bannerVisible}
-			<div class="mb-3">
+			<div class="mb-sm">
 				<StartedBanner onDismiss={() => (bannerVisible = false)} note={bannerNote} />
 			</div>
 		{/if}
-		<div class="flex flex-col gap-2" aria-live="polite">
+		<div class="flex flex-col gap-xs" aria-live="polite">
 			{#each items as item (item.id)}
 				{@const m = item.migration}
 				{@const itemFailed =
@@ -112,13 +105,13 @@
 					/>
 					{#if itemFailed && m.status === "error"}
 						<p
-							class="mt-1 px-1 typography-paragraph-small break-all text-foreground-danger"
+							class="mt-3xs px-3xs typography-paragraph-small break-all text-foreground-danger"
 						>
 							{m.error}
 						</p>
 					{:else if itemFailed && m.status === "success"}
 						<p
-							class="mt-1 px-1 typography-paragraph-small break-all text-foreground-danger"
+							class="mt-3xs px-3xs typography-paragraph-small break-all text-foreground-danger"
 						>
 							{m.jobStatus === "authorization_required"
 								? "The source rejected its saved credential. Reconnect GitHub and start the import again."
@@ -129,12 +122,11 @@
 			{/each}
 		</div>
 		{#if !isRunning}
-			<div class="mt-4 flex justify-end">
+			<div class="mt-md flex">
 				<Button
 					href={userHandle
 						? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)
 						: undefined}
-					variant={isFailed ? "default" : "primary"}
 					icon={CircleUserRound}
 				>
 					All my repositories<ArrowRight class="size-4" aria-hidden="true" />
@@ -142,4 +134,4 @@
 			</div>
 		{/if}
 	{/if}
-</Step>
+</FormStep>

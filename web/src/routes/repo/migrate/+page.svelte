@@ -1,15 +1,13 @@
 <script lang="ts">
-	import Download from "$icon/download";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import GitHubImporter from "$lib/components/import/GitHubImporter.svelte";
 	import MethodPicker from "$lib/components/import/MethodPicker.svelte";
 	import MigrationStep, { type MigrationItem } from "$lib/components/import/MigrationStep.svelte";
-	import Step from "$lib/components/import/Step.svelte";
-	import StepFlow from "$lib/components/import/StepFlow.svelte";
 	import UrlRepoImporter, {
 		type UrlMigration
 	} from "$lib/components/import/UrlRepoImporter.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { migrationRunning } from "$lib/api/migrator";
@@ -41,10 +39,6 @@
 		urlMigration.status === "submitting" ||
 			(urlMigration.status === "success" && migrationRunning(urlMigration.jobStatus))
 	);
-	const urlAnyFailed = $derived(
-		urlMigration.status === "error" ||
-			(urlMigration.status === "success" && urlMigration.jobStatus !== "completed")
-	);
 	const urlMigrationItems = $derived<MigrationItem[]>(
 		urlMigration.status === "idle"
 			? []
@@ -62,18 +56,29 @@
 </script>
 
 {#snippet methodStep()}
-	<Step number={1} title="Method">
+	<FormStep step={1} title="Method" description="Where the repository is coming from.">
 		<MethodPicker value={source} onSelect={(v) => (source = v)} />
-	</Step>
+	</FormStep>
 {/snippet}
 
 <Meta noindex title="Migrate repositories" />
-<div class="max-w-6xl mx-auto w-full px-4 py-12">
-	<div class="flex items-center gap-2 px-6 py-2">
-		<Download class="size-5" aria-hidden="true" />
+
+<div class="mx-auto flex w-full max-w-medium flex-col gap-xl px-md py-4xl">
+	<div class="flex flex-col gap-sm px-xl py-xs">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">Migrate repositories</h1>
+		<span>
+			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
+				Bring existing repositories and their history over to Tangled. Migrations run in the
+				background, so you can leave this page once they start.
+			</p>
+			<p class="typography-paragraph-small text-foreground-subtle">
+				You can also
+				<a class="underline" href="/repo/new">create a new repository</a> instead.
+			</p>
+		</span>
 	</div>
-	<Card padding="none" class="p-6">
+
+	<Card padding="none" class="p-xl">
 		{#if source === "github"}
 			<GitHubImporter
 				{knots}
@@ -81,24 +86,25 @@
 				method={methodStep}
 			/>
 		{:else}
-			<StepFlow>
-				{@render methodStep()}
-				<Step number={2} title="Details">
-					<UrlRepoImporter
-						{knots}
-						migratorUrl={data.publicConfig.migratorUrl}
-						bind:migration={urlMigration}
-					/>
-				</Step>
-				<MigrationStep
-					number={3}
-					title="Migration"
-					items={urlMigrationItems}
-					running={urlRunning}
-					failed={urlAnyFailed}
-					userHandle={user?.handle}
+			{@render methodStep()}
+			<FormStep
+				step={2}
+				title="Details"
+				description="Point at the repository and choose where it should live."
+			>
+				<UrlRepoImporter
+					{knots}
+					migratorUrl={data.publicConfig.migratorUrl}
+					bind:migration={urlMigration}
 				/>
-			</StepFlow>
+			</FormStep>
+			<MigrationStep
+				number={3}
+				title="Migration"
+				items={urlMigrationItems}
+				running={urlRunning}
+				userHandle={user?.handle}
+			/>
 		{/if}
 	</Card>
 </div>

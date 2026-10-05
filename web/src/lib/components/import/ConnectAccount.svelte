@@ -15,8 +15,8 @@
 	let { connected, connectHref, onDisconnect, pending = false }: Props = $props();
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-3">
-	<div class="flex items-center gap-3">
+<div class="flex flex-wrap items-center gap-md">
+	<div class="flex items-center gap-md">
 		<Button
 			href={connected ? undefined : (connectHref as `/${string}`)}
 			icon={Github}
@@ -27,21 +27,19 @@
 		{#if pending}
 			<span
 				role="status"
-				class="flex items-center gap-2 typography-paragraph-small text-foreground-muted"
+				class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
 			>
 				<Spinner class="size-4" />Loading…
 			</span>
 		{:else if connected}
 			<span
-				class="flex items-center gap-1.5 typography-paragraph-small text-foreground-success"
+				class="flex items-center gap-2xs typography-paragraph-small text-foreground-success"
 			>
 				<Check class="size-4" aria-hidden="true" />Connected
 			</span>
 		{/if}
 	</div>
 	{#if connected}
-		<Button variant="ghost" icon={LogOut} onclick={onDisconnect}>
-			Disconnect account
-		</Button>
+		<Button variant="ghost" icon={LogOut} onclick={onDisconnect}>Disconnect account</Button>
 	{/if}
 </div>

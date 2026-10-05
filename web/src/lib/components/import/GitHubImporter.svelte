@@ -1,8 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Step from "./Step.svelte";
-	import StepFlow from "./StepFlow.svelte";
 	import GitHubConnectStep from "./GitHubConnectStep.svelte";
 	import GitHubAuthorizeStep from "./GitHubAuthorizeStep.svelte";
 	import GitHubRepoSelectStep from "./GitHubRepoSelectStep.svelte";
@@ -50,52 +48,48 @@
 
 <div>
 	{#if !onError}
-		<ErrorAlert label={ownError} class="mb-5" />
+		<ErrorAlert label={ownError} class="mb-md" />
 	{/if}
-	<StepFlow>
-		{#if leadingStep}
-			{@render leadingStep()}
-		{/if}
-		<GitHubConnectStep
-			number={firstStep}
-			account={importer.account}
-			accountLoading={importer.accountLoading}
-			connectUrl={importer.connectUrl}
-			onDisconnect={importer.disconnect}
-		/>
-		<GitHubAuthorizeStep
-			number={firstStep + 1}
-			authorized={importer.authorized}
-			disabled={isAuthorizeGated({ account: importer.account, disabled: importer.disabled })}
-			onAuthorize={importer.authorize}
-		/>
-		<GitHubRepoSelectStep
-			number={firstStep + 2}
-			account={importer.account}
-			authorized={importer.authorized}
-			repos={importer.repos}
-			drafts={importer.drafts}
-			expanded={importer.expanded}
-			allSelected={importer.allSelected}
-			migratableCount={importer.migratable.length}
-			knotOptions={importer.knotOptions}
-			disabled={importer.disabled}
-			onSelectAll={importer.setAll}
-			onSelectRepo={importer.select}
-			onToggleExpand={importer.toggleExpand}
-			onUpdateDraft={importer.updateDraft}
-			onMigrate={importer.migrate}
-		/>
-		<MigrationStep
-			id="migrations"
-			number={firstStep + 3}
-			title="Migrations"
-			disabled={!importer.account && importer.migrationItems.length === 0}
-			items={importer.migrationItems}
-			running={importer.anyRunning}
-			failed={importer.anyFailed}
-			userHandle={importer.userHandle}
-			bannerNote={migrationsNote}
-		/>
-	</StepFlow>
+	{#if leadingStep}
+		{@render leadingStep()}
+	{/if}
+	<GitHubConnectStep
+		number={firstStep}
+		account={importer.account}
+		accountLoading={importer.accountLoading}
+		connectUrl={importer.connectUrl}
+		onDisconnect={importer.disconnect}
+	/>
+	<GitHubAuthorizeStep
+		number={firstStep + 1}
+		authorized={importer.authorized}
+		disabled={isAuthorizeGated({ account: importer.account, disabled: importer.disabled })}
+		onAuthorize={importer.authorize}
+	/>
+	<GitHubRepoSelectStep
+		number={firstStep + 2}
+		account={importer.account}
+		authorized={importer.authorized}
+		repos={importer.repos}
+		drafts={importer.drafts}
+		expanded={importer.expanded}
+		allSelected={importer.allSelected}
+		migratableCount={importer.migratable.length}
+		knotOptions={importer.knotOptions}
+		disabled={importer.disabled}
+		onSelectAll={importer.setAll}
+		onSelectRepo={importer.select}
+		onToggleExpand={importer.toggleExpand}
+		onUpdateDraft={importer.updateDraft}
+		onMigrate={importer.migrate}
+	/>
+	<MigrationStep
+		number={firstStep + 3}
+		title="Migrations"
+		disabled={!importer.account && importer.migrationItems.length === 0}
+		items={importer.migrationItems}
+		running={importer.anyRunning}
+		userHandle={importer.userHandle}
+		bannerNote={migrationsNote}
+	/>
 </div>

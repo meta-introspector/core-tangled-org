@@ -276,8 +276,8 @@
 	};
 </script>
 
-<div class="flex items-end gap-3">
-	<Field label="Git repository URL" class="min-w-0 flex-1">
+<div class="flex flex-col items-start gap-xs sm:flex-row sm:items-end">
+	<Field label="Git repository URL" class="w-full min-w-0 flex-1">
 		{#snippet children({ id })}
 			<Input
 				{id}
@@ -288,7 +288,6 @@
 		{/snippet}
 	</Field>
 	<Button
-		variant="primary"
 		icon={RefreshCw}
 		disabled={running || !url || migration.status === "success"}
 		onclick={fetchDetails}
@@ -296,7 +295,7 @@
 		Fetch repository details
 	</Button>
 </div>
-<p class="mt-1.5 typography-paragraph-small text-foreground-muted">
+<p class="mt-xs typography-paragraph-small text-foreground-muted">
 	Use a publicly reachable HTTPS clone URL without credentials.
 	{#if fetched && defaultBranch}
 		Default branch on the remote: <span class="text-foreground font-medium"
@@ -304,16 +303,16 @@
 		>
 	{/if}
 </p>
-<ErrorAlert label={urlError} class="mt-2" />
+<ErrorAlert label={urlError} class="mt-xs" />
 {#if needsSignIn}
-	<div class="mt-2 flex flex-wrap items-center gap-2">
+	<div class="mt-xs flex flex-wrap items-center gap-xs">
 		<Button size="small" onclick={() => void signInAgain()}>Sign in again</Button>
 		<span class="typography-paragraph-small text-foreground-muted">
 			Fetching details needs the migrator's grant, which this session does not carry yet.
 		</span>
 	</div>
 {/if}
-<div class="mt-3 rounded-md border border-border-default p-3">
+<div class="mt-md rounded-md border border-border-default p-md">
 	<RepoConfig
 		name={urlName}
 		description={urlDescription}
@@ -324,7 +323,7 @@
 		onKnot={(v) => (urlKnot = v)}
 		disabled={!fetched || running || migration.status === "success"}
 	/>
-	<div class="mt-4 flex justify-end">
+	<div class="mt-md flex justify-end">
 		<Button
 			variant="primary"
 			disabled={running ||
