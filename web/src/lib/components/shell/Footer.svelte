@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Halftone from "$lib/components/home/Halftone.svelte";
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import Logo from "$lib/components/ui/Logo.svelte";
@@ -136,7 +135,6 @@
 	<footer
 		class="relative isolate z-10 px-sm pb-[calc(env(safe-area-inset-bottom)+0.75rem)] select-none md:px-xl md:pb-xl"
 	>
-		<Halftone fade="up" class="inset-x-0 -top-16 bottom-0 -z-10 md:-top-28" />
 		<div
 			class="mx-auto flex max-w-page flex-col gap-2xl rounded-2xl border border-border-default bg-background-default p-lg shadow-small md:p-2xl lg:flex-row lg:justify-between"
 		>

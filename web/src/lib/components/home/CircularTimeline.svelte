@@ -10,7 +10,7 @@
 	import { onMount, type Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { deg } from "$lib/components/home/globe";
-	import { PITCH, sphere as dotted, type Normal } from "$lib/components/home/halftone";
+	import { litSphere } from "$lib/components/home/halftone";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 	import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
@@ -96,12 +96,6 @@
 		create: { icon: BookPlus, verb: "created" },
 		follow: { icon: UserPlus, verb: "followed" }
 	};
-	const SPHERE = {
-		light: { x: 0, y: -0.45, z: 0.89 },
-		from: 0.2,
-		pitch: 2 * PITCH,
-		dot: { min: PITCH * 0.06, max: PITCH * 0.44 }
-	};
 	const TAU = 2 * Math.PI;
 	const DEGREES = 360;
 	const APPEAR = { duration: 800, delay: 200, stagger: 180 };
@@ -139,26 +133,10 @@
 	});
 	const cy = $derived(size.height - floor - inner);
 
-	const shade = ({ x, y, z }: Normal) => {
-		const { light } = SPHERE;
-		const lit = x * light.x + y * light.y + z * light.z;
-		return Math.min(1, Math.max(0, (1 - lit - SPHERE.from) / (1 - SPHERE.from)));
-	};
-
 	const sphere = $derived.by(() => {
 		const radius = inner - CARD.height / 2 - RING.margin;
 		if (!size.width || radius <= 0) return "";
-		return dotted(
-			size.width,
-			size.height,
-			{ x: cx, y: cy },
-			radius,
-			(normal) => {
-				const t = shade(normal);
-				return t > 0 ? SPHERE.dot.min + (SPHERE.dot.max - SPHERE.dot.min) * t : 0;
-			},
-			SPHERE.pitch
-		);
+		return litSphere(size.width, size.height, { x: cx, y: cy }, radius);
 	});
 
 	let measure = $state<Measure>((text) => text.length * TEXT.char);

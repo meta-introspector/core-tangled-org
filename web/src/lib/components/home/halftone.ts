@@ -65,3 +65,34 @@ export const sphere = (
 	}
 	return out.join("");
 };
+
+const LIT = {
+	light: { x: 0, y: -0.45, z: 0.89 },
+	from: 0.2,
+	pitch: 2 * PITCH,
+	dot: { min: PITCH * 0.06, max: PITCH * 0.44 }
+};
+
+const shade = ({ x, y, z }: Normal, light: Normal) => {
+	const lit = x * light.x + y * light.y + z * light.z;
+	return Math.min(1, Math.max(0, (1 - lit - LIT.from) / (1 - LIT.from)));
+};
+
+export const litSphere = (
+	width: number,
+	height: number,
+	center: { x: number; y: number },
+	radius: number,
+	light: Normal = LIT.light
+): string =>
+	sphere(
+		width,
+		height,
+		center,
+		radius,
+		(normal) => {
+			const t = shade(normal, light);
+			return t > 0 ? LIT.dot.min + (LIT.dot.max - LIT.dot.min) * t : 0;
+		},
+		LIT.pitch
+	);
