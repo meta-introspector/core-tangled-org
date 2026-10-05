@@ -5273,6 +5273,7 @@ dependencies = [
  "knot-cobs",
  "knot-git",
  "knot-index",
+ "knot-maintenance",
  "knot-pack",
  "knot-record",
  "knot-runtime",
