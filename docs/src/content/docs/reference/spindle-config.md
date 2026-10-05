@@ -51,25 +51,23 @@ rejects `SPINDLE_MILL_URL` in the other roles.
 | `SPINDLE_SERVER_DEV`                 | `false`                                           | Development mode: relaxes repo verification and webhook target checks for local stacks.                             |
 | `SPINDLE_SERVER_DEV_EXTRA_HOSTS`     | unset                                             | Declared but not read by the current code.                                                                          |
 | `SPINDLE_SERVER_LOG_DIR`             | `/var/log/spindle`                                | Standalone only: used as the disk artifact store when `SPINDLE_ARTIFACT_STORES_DISK_DIR` is unset (with a warning). |
-| `SPINDLE_SERVER_QUEUE_SIZE`          | `100`                                             | Job queue length.                                                                                                   |
 | `SPINDLE_SERVER_MAX_JOB_COUNT`       | `2`                                               | Pipelines that run at once.                                                                                         |
 | `SPINDLE_SERVER_DOCKER_SOCKET`       | unset                                             | Docker socket exposed to nixery workflow containers.                                                                |
 | `SPINDLE_SERVER_CORS_ORIGINS`        | unset                                             | Comma-separated origins allowed to call the XRPC API from a browser, or `*` for any. Unset means CORS is off.       |
 
-## Embedded Tap
+## Backfill
 
-Spindle embeds
-[Tap](https://github.com/bluesky-social/indigo/tree/main/cmd/tap) for
-firehose backfill of repo records.
+Spindle gets live changes from the Jetstream endpoint above. To catch up
+on records written before it started following an owner, it starts an
+embedded [hydrant](https://tangled.org/ptr.pet/hydrant) for a round of
+backfill and shuts it down once every owner is done. Hydrant resolves
+each owner through `SPINDLE_SERVER_PLC_URL` and fetches their
+`sh.tangled.repo` and `sh.tangled.repo.collaborator` records from their
+PDS, so there's no relay to configure.
 
-| Variable                            | Default                | Description                                                                         |
-| ----------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- |
-| `SPINDLE_SERVER_TAP_EMBED`          | `true`                 | Run Tap in-process. Set `false` to use an external Tap at `SPINDLE_SERVER_TAP_URL`. |
-| `SPINDLE_SERVER_TAP_URL`            | `http://[::1]:2480`    | Tap URL spindle talks to.                                                           |
-| `SPINDLE_SERVER_TAP_BIND`           | `[::1]:2480`           | Listen address of the embedded Tap.                                                 |
-| `SPINDLE_SERVER_TAP_DB_PATH`        | `tap.db`               | Embedded Tap database.                                                              |
-| `SPINDLE_SERVER_TAP_RELAY_URL`      | `https://bsky.network` | Relay the embedded Tap backfills from.                                              |
-| `SPINDLE_SERVER_TAP_ADMIN_PASSWORD` | unset                  | Tap admin password.                                                                 |
+| Variable                     | Default   | Description                                                                            |
+| ---------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `SPINDLE_SERVER_HYDRANT_DIR` | `hydrant` | Hydrant's database, its API socket and the cursor spindle keeps into its event stream. |
 
 ## Secrets
 

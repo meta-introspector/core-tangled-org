@@ -286,8 +286,7 @@ services:
       SPINDLE_SERVER_DEV: "true"
       SPINDLE_SERVER_DEV_EXTRA_HOSTS: knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
       SPINDLE_SERVER_CORS_ORIGINS: "*"
-      SPINDLE_SERVER_TAP_DB_PATH: /var/lib/spindle/tap.db
-      SPINDLE_SERVER_TAP_RELAY_URL: https://pds.tngl.boltless.dev
+      SPINDLE_SERVER_HYDRANT_DIR: /var/lib/spindle/hydrant
       SPINDLE_MICROVM_PIPELINES_IMAGE_DIR: /var/lib/spindle/images
       SPINDLE_MICROVM_PIPELINES_OVERLAY_DIR: /var/lib/spindle/overlays
       SPINDLE_MICROVM_PIPELINES_AGENT_PORT: "11240"

@@ -78,9 +78,11 @@ goes deeper.
   `/subscribe`). Spindle reads `sh.tangled.spindle.member`,
   `sh.tangled.repo`, `sh.tangled.repo.collaborator`,
   `sh.tangled.repo.pull` and `sh.tangled.repo.pull.status`.
-- **Backfill** comes from an embedded Tap (`SPINDLE_SERVER_TAP_*`,
-  listening on `[::1]:2480` with its own `tap.db`), which fetches the
-  owner's and members' existing records from a relay.
+- **Backfill** comes from an embedded hydrant (`SPINDLE_SERVER_HYDRANT_DIR`).
+  It only runs while a round is going: spindle starts it for new owners
+  and for owners whose last round failed, and it fetches their existing
+  `sh.tangled.repo` and `sh.tangled.repo.collaborator` records from their
+  PDS.
 - **Pushes** come from each knot's firehose. When a repo is registered,
   spindle subscribes to its knot's `com.atproto.sync.subscribeRepos` (or
   `/events` on the legacy Go knot) and treats each `sh.tangled.git.ref`

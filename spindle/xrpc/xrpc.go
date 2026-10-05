@@ -75,7 +75,7 @@ type Xrpc struct {
 	Trigger        PipelineTrigger
 	QuotaStore     quota.Store
 	Wiper          RepoWiper
-	Tap            TapInterest
+	Backfill       OwnerBackfill
 }
 
 func (x *Xrpc) Router() http.Handler {

@@ -215,8 +215,8 @@ func (s *Spindle) releaseOwnerInterest(ctx context.Context, ownerDid syntax.DID)
 	} else if ok {
 		return nil
 	}
-	if s.tap != nil {
-		return s.tap.RemoveOwnerDIDs(ctx, []syntax.DID{ownerDid})
+	if s.backfill != nil {
+		s.backfill.Untrack(ownerDid)
 	}
 	return nil
 }

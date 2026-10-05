@@ -599,21 +599,12 @@ schema = 3
   [mod."github.com/klauspost/cpuid/v2"]
     version = "v2.4.0"
     hash = "sha256-nvTeRVxDekVNLd25aJ2NslBnG7nT25ewoSTk3iW5Xok="
-  [mod."github.com/labstack/echo/v4"]
-    version = "v4.15.4"
-    hash = "sha256-Hk2cvSmYRCe2MiUX0G54qLwZkarvgO+5jRoIsV0xl9A="
-  [mod."github.com/labstack/gommon"]
-    version = "v0.5.0"
-    hash = "sha256-QL7ul2y9VIShKMv/3uAINTWOVikBGJgiBKul7tdRcco="
   [mod."github.com/landlock-lsm/go-landlock"]
     version = "v0.8.1"
     hash = "sha256-7H6/LBmv/d4vDIfZcJ0PeNiNU2PInkw29aQU1yHWxsU="
   [mod."github.com/lucasb-eyer/go-colorful"]
     version = "v1.3.0"
     hash = "sha256-6BKrJsfmxie+YFAWzTYVPQfrwjQEXRo+J8LY+50C1BU="
-  [mod."github.com/mattn/go-colorable"]
-    version = "v0.1.15"
-    hash = "sha256-hH+yMJHjboEDQbv399OEjfc50RgtO/edw0r2sJfxEJg="
   [mod."github.com/mattn/go-isatty"]
     version = "v0.0.24"
     hash = "sha256-pmq8KKIb2+qMF3E1cR2B7NAj5joF2tZduyXjIfIlkTk="
@@ -743,9 +734,6 @@ schema = 3
   [mod."github.com/prometheus/procfs"]
     version = "v0.19.2"
     hash = "sha256-PJW21pew9v+XA7Miow8JVPct+FPIHmQHphwO+g2kNWA="
-  [mod."github.com/puzpuzpuz/xsync/v4"]
-    version = "v4.2.0"
-    hash = "sha256-VY1ugvPLGDJZsCgVxyUMUS4AAK1w+9eu86WXBMcB3dw="
   [mod."github.com/redis/go-redis/v9"]
     version = "v9.7.3"
     hash = "sha256-7ip5Ns/NEnFmVLr5iN8m3gS4RrzVAYJ7pmJeeaTmjjo="
@@ -813,12 +801,6 @@ schema = 3
   [mod."github.com/urfave/cli/v3"]
     version = "v3.6.2"
     hash = "sha256-GeTwfmXv2okvX2kmMREozvH4PH6ihPNVFSNSWrW+gyQ="
-  [mod."github.com/valyala/bytebufferpool"]
-    version = "v1.0.0"
-    hash = "sha256-I9FPZ3kCNRB+o0dpMwBnwZ35Fj9+ThvITn8a3Jr8mAY="
-  [mod."github.com/valyala/fasttemplate"]
-    version = "v1.2.2"
-    hash = "sha256-gp+lNXE8zjO+qJDM/YbS6V43HFsYP6PKn4ux1qa5lZ0="
   [mod."github.com/vmihailenco/go-tinylfu"]
     version = "v0.2.2"
     hash = "sha256-ZHr4g7DJAV6rLcfrEWZwo9wJSeZcXB9KSP38UIOFfaM="
@@ -975,12 +957,6 @@ schema = 3
   [mod."gopkg.in/yaml.v3"]
     version = "v3.0.1"
     hash = "sha256-FqL9TKYJ0XkNwJFnq9j0VvJ5ZUU1RvH/52h/f5bkYAU="
-  [mod."gorm.io/driver/postgres"]
-    version = "v1.6.0"
-    hash = "sha256-j5ExpGS3aiO0fcMKSFJO/BkLFglzzo3Pt2Yj+rCf5PQ="
-  [mod."gorm.io/driver/sqlite"]
-    version = "v1.6.0"
-    hash = "sha256-IrSl870ciJyDj0Pdx189JG+sN+Sli3ylfR+JJt/dWgc="
   [mod."gorm.io/gorm"]
     version = "v1.31.1"
     hash = "sha256-EJTS1yueSRGDQz4l2MxkgESJG7meCESKbjgNceer/J8="
@@ -993,3 +969,6 @@ schema = 3
   [mod."lukechampine.com/blake3"]
     version = "v1.4.1"
     hash = "sha256-HaZGo9L44ptPsgxIhvKy3+0KZZm1+xt+cZC1rDQA9Yc="
+  [mod."tangled.org/ptr.pet/hydrant"]
+    version = "v0.0.0-20261009081955-27397ed092e9"
+    hash = "sha256-pVPr9mxKLKPH6G+b/Qfu+B8PZLi8XT1QOhYgjFen6qs="

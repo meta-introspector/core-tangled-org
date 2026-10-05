@@ -303,6 +303,26 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			primary key (repo_did, rkey)
 		);
 
+		-- the rev of the last version spindle handled of each repo and
+		-- collaborator record, kept for deletes too, so an older version
+		-- arriving late from a backfill can't undo a newer one
+		create table if not exists record_revs (
+			uri text primary key,
+			rev text not null
+		);
+
+		-- backfilled records that kept failing, retried on their own so the
+		-- backfill stream doesn't wait on them
+		create table if not exists backfill_parked (
+			uri      text primary key,
+			rev      text not null,
+			event    blob not null,
+			attempts integer not null default 0,
+			retry_at integer not null,
+			error    text not null default ''
+		);
+		create index if not exists idx_backfill_parked_retry_at on backfill_parked(retry_at);
+
 		create table if not exists migrations (
 			id integer primary key autoincrement,
 			name text unique

@@ -96,6 +96,7 @@ func jetstreamToTapEvent(e *models.Event) (tapc.Event, bool) {
 			Did:        did,
 			Rkey:       syntax.RecordKey(e.Commit.RKey),
 			Collection: syntax.NSID(e.Commit.Collection),
+			Rev:        e.Commit.Rev,
 			Action:     action,
 			Record:     e.Commit.Record,
 			// jetstream is only used for live

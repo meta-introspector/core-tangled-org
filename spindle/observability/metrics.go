@@ -147,6 +147,13 @@ type Metrics struct {
 
 	eventIngestion *prometheus.CounterVec
 
+	repoRecords           *prometheus.CounterVec
+	backfillRunning       prometheus.Gauge
+	backfillRounds        *prometheus.CounterVec
+	backfillFailingOwners prometheus.Gauge
+	backfillParked        *prometheus.CounterVec
+	backfillParkedRecords prometheus.Gauge
+
 	jobQueueActivity  *prometheus.CounterVec
 	jobDequeueLatency prometheus.Histogram
 
@@ -223,6 +230,36 @@ func newMetricsWithClock(clock clock) *Metrics {
 			Name: "spindle_event_ingestion_outcomes_total",
 			Help: "Total number of ingested events by consumer and outcome status.",
 		}, []string{"consumer", "status"}),
+
+		repoRecords: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "spindle_repo_records_total",
+			Help: "Repo and collaborator records by source (live or backfill) and result (applied, stale or failed). stale is a version older than one spindle already has.",
+		}, []string{"source", "result"}),
+
+		backfillRunning: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "spindle_backfill_running",
+			Help: "1 while the embedded hydrant is running a backfill round.",
+		}),
+
+		backfillRounds: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "spindle_backfill_rounds_total",
+			Help: "Backfill rounds that started hydrant, by result (done or failed).",
+		}, []string{"result"}),
+
+		backfillFailingOwners: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "spindle_backfill_failing_owners",
+			Help: "Owners hydrant couldn't backfill, waiting for their next retry.",
+		}),
+
+		backfillParked: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "spindle_backfill_parked_total",
+			Help: "Backfilled records that kept failing, by what happened: parked, recovered on a retry, or gave_up after the last retry.",
+		}, []string{"result"}),
+
+		backfillParkedRecords: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "spindle_backfill_parked_records",
+			Help: "Backfilled records currently parked and waiting for a retry.",
+		}),
 
 		jobQueueActivity: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_job_queue_activity_total",
@@ -380,6 +417,12 @@ func newMetricsWithClock(clock clock) *Metrics {
 		m.httpRequestDuration,
 		m.httpInFlight,
 		m.eventIngestion,
+		m.repoRecords,
+		m.backfillRunning,
+		m.backfillRounds,
+		m.backfillFailingOwners,
+		m.backfillParked,
+		m.backfillParkedRecords,
 		m.jobQueueActivity,
 		m.jobDequeueLatency,
 		m.workflowsActive,
@@ -757,6 +800,52 @@ func (m *Metrics) RecordEventIngestion(consumer, status string) {
 		return
 	}
 	m.eventIngestion.WithLabelValues(consumer, status).Inc()
+}
+
+func (m *Metrics) RecordRepoRecord(source, result string) {
+	if m == nil {
+		return
+	}
+	m.repoRecords.WithLabelValues(source, result).Inc()
+}
+
+func (m *Metrics) SetBackfillRunning(running bool) {
+	if m == nil {
+		return
+	}
+	if running {
+		m.backfillRunning.Set(1)
+	} else {
+		m.backfillRunning.Set(0)
+	}
+}
+
+func (m *Metrics) RecordBackfillRound(result string) {
+	if m == nil {
+		return
+	}
+	m.backfillRounds.WithLabelValues(result).Inc()
+}
+
+func (m *Metrics) SetBackfillFailingOwners(n int) {
+	if m == nil {
+		return
+	}
+	m.backfillFailingOwners.Set(float64(n))
+}
+
+func (m *Metrics) RecordBackfillParked(result string) {
+	if m == nil {
+		return
+	}
+	m.backfillParked.WithLabelValues(result).Inc()
+}
+
+func (m *Metrics) SetBackfillParkedRecords(n int) {
+	if m == nil {
+		return
+	}
+	m.backfillParkedRecords.Set(float64(n))
 }
 
 func (m *Metrics) RecordJobQueueActivity(action string) {

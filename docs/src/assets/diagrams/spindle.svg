@@ -37,7 +37,7 @@
   <!-- boxes -->
   <rect class="box-relay" x="20" y="40" width="150" height="56" rx="6" />
   <text class="label" x="95" y="64" text-anchor="middle">Hydrant</text>
-  <text class="sublabel" x="95" y="81" text-anchor="middle">/subscribe + tap</text>
+  <text class="sublabel" x="95" y="81" text-anchor="middle">/subscribe</text>
 
   <rect class="box-knot" x="20" y="140" width="150" height="56" rx="6" />
   <text class="label" x="95" y="164" text-anchor="middle">Knots</text>

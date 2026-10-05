@@ -52,7 +52,7 @@ DID's service endpoint.
 | Item               | Default location                                       | If lost                                                                                                             |
 | ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `spindle.db`       | `SPINDLE_SERVER_DB_PATH` (`/var/lib/spindle` on NixOS) | Run history, secrets (with the `sqlite` provider), webhooks, quotas, bans, cache metadata, and registered executors |
-| `tap.db`           | `SPINDLE_SERVER_TAP_DB_PATH`                           | Tap's sync cursor; tap backfills again                                                                              |
+| `hydrant/`         | `SPINDLE_SERVER_HYDRANT_DIR`                           | Hydrant's backfill database and cursor; spindle backfills every owner again on the next start                       |
 | `repos/`           | `SPINDLE_SERVER_REPO_DIR`                              | Sparse clones, refetched on demand                                                                                  |
 | Logs and artifacts | artifact store (disk dir or S3)                        | Old logs                                                                                                            |
 | OIDC key           | `SPINDLE_OIDC_KEY_PATH`                                | A new key gets a new key ID; trust policies that pinned the old one need updating                                   |

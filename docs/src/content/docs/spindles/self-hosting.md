@@ -69,7 +69,7 @@ kernel modules, enables Docker, and puts `git`, `qemu`, `e2fsprogs`,
 
 **NixOS.** Import `nixosModules.spindle` and set
 `services.tangled.spindle` as above. State lives in `/var/lib/spindle`
-(`spindle.db`, `tap.db`, `repos/`), logs in `/var/log/spindle`. Secrets
+(`spindle.db`, `hydrant/`, `repos/`), logs in `/var/log/spindle`. Secrets
 such as AWS credentials go in `environmentFile`, and any `SPINDLE_*`
 variable without a module option can go there too (for example the
 `SPINDLE_CACHE_*` settings). The module wraps `spindle` on the system
@@ -138,8 +138,8 @@ owner's PDS, with any atproto record tool:
 ignores the record. Spindle learns about records from the Jetstream feed
 in `SPINDLE_SERVER_JETSTREAM_ENDPOINT` (default: Bluesky's public
 Jetstream) and backfills the owner's and members' repositories through
-an embedded tap (`SPINDLE_SERVER_TAP_*`, listening on `[::1]:2480`,
-relay `https://bsky.network`).
+an embedded hydrant (`SPINDLE_SERVER_HYDRANT_DIR`), which fetches those
+records from their PDS and only runs while it's catching up.
 
 A repository is served when its record names this spindle, the record
 carries a repo DID, the owner is a member, and neither the repo nor the
@@ -295,7 +295,6 @@ reference; the settings most operators touch:
 | `SPINDLE_SERVER_JETSTREAM_ENDPOINT`  | `wss://jetstream1.us-west.bsky.network/subscribe` | Record feed                                       |
 | `SPINDLE_SERVER_PLC_URL`             | `https://plc.directory`                           | PLC directory                                     |
 | `SPINDLE_SERVER_DEV`                 | `false`                                           | Development mode; disables signature verification |
-| `SPINDLE_SERVER_QUEUE_SIZE`          | `100`                                             | Pending pipeline queue                            |
 | `SPINDLE_SERVER_MAX_JOB_COUNT`       | `2`                                               | Pipelines running at once                         |
 | `SPINDLE_SERVER_DOCKER_SOCKET`       | empty                                             | Docker socket exposed to workflow containers      |
 | `SPINDLE_SERVER_SECRETS_PROVIDER`    | `sqlite`                                          | `sqlite` or `openbao`                             |

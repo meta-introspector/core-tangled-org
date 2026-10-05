@@ -1,6 +1,6 @@
 # Development only. Not for production use.
 
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26-alpine AS deps
 
 RUN apk add --no-cache git build-base sqlite-dev
 
@@ -10,10 +10,30 @@ ENV GOMODCACHE=/go/mod
 
 WORKDIR /src
 
+# the hydrant go module is its whole repo, so its rust source comes along at
+# exactly the version go.mod pins. the module cache is a cache mount and never
+# lands in the image, hence the copy in the same step
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/cache \
     --mount=type=cache,target=/go/mod \
-    go mod download
+    go mod download && \
+    cp -r "$(go list -m -f '{{.Dir}}' tangled.org/ptr.pet/hydrant)" /hydrant
+
+FROM rust:1-alpine AS hydrant
+
+RUN apk add --no-cache build-base cmake perl
+
+COPY --from=deps /hydrant /hydrant
+WORKDIR /hydrant
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/target \
+    CARGO_TARGET_DIR=/target cargo build --release -p hydrant-ffi && \
+    install -Dm644 /target/release/libhydrant_ffi.a /out/libhydrant_ffi.a
+
+FROM deps AS builder
+
+COPY --from=hydrant /out/libhydrant_ffi.a /usr/local/lib/
+ENV CGO_LDFLAGS=-L/usr/local/lib
 
 COPY . .
 RUN --mount=type=cache,target=/go/cache \

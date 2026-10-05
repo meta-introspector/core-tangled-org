@@ -2,6 +2,7 @@
   buildGoApplication,
   modules,
   sqlite-lib,
+  hydrant-ffi,
   src,
 }:
 buildGoApplication {
@@ -15,6 +16,6 @@ buildGoApplication {
   tags = ["libsqlite3"];
 
   env.CGO_CFLAGS = "-I ${sqlite-lib}/include ";
-  env.CGO_LDFLAGS = "-L ${sqlite-lib}/lib";
+  env.CGO_LDFLAGS = "-L ${sqlite-lib}/lib -L ${hydrant-ffi}/lib";
   CGO_ENABLED = 1;
 }

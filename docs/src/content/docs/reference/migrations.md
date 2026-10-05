@@ -39,9 +39,9 @@ going back after the cutover depends on it.
 **Secrets are keyed by repository DID.** On startup, spindle copies each
 repository's secrets from the old owner-and-name key to its repo DID,
 once per repository, and drops leftover repository rows without a DID.
-The copy runs when the embedded tap resyncs. With
-`SPINDLE_SERVER_TAP_EMBED=false`, spindle logs a warning instead, and
-you need to trigger a resync on your external tap.
+The copy runs whenever spindle handles a repository record. A fresh
+hydrant database has synced no owners, so the first backfill after the
+upgrade handles every owner's records and migrates all of them.
 
 **Spindle owns pipeline history.** Runs, logs, retries, and
 cancellations are served by the spindle over XRPC. History that was

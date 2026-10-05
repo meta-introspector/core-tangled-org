@@ -80,7 +80,7 @@ type executorClient interface {
 type Spindle struct {
 	jc          *jetstream.JetstreamClient
 	tap         *Tap
-	embedTap    *embeddedTap
+	backfill    *backfill
 	db          *db.DB
 	e           *rbac.Enforcer
 	l           *slog.Logger
@@ -149,12 +149,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		}
 	}()
 
-	if cfg.Role == config.RoleExecutor {
-		if err := cleanupOrphanRepos(ctx, d, logger); err != nil {
-			return nil, fmt.Errorf("failed to run startup cleanup: %w", err)
-		}
-	} else if err := runStartupMigrations(ctx, d, cfg.Server.Tap.Embed, cfg.Server.Tap.DBPath, logger); err != nil {
-		return nil, fmt.Errorf("failed to run startup migrations: %w", err)
+	if err := cleanupOrphanRepos(ctx, d, logger); err != nil {
+		return nil, fmt.Errorf("failed to run startup cleanup: %w", err)
 	}
 
 	cacheStore, err := newCacheStore(ctx, cfg)
@@ -274,13 +270,14 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		tangled.RepoPullNSID,
 		tangled.RepoPullStatusNSID,
 	}
-	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, "spindle", collections, nil, log.SubLogger(logger, "jetstream"), d, true, true)
+	// the trailing false is logDids, on would log a line for every did added
+	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, "spindle", collections, nil, log.SubLogger(logger, "jetstream"), d, true, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to setup jetstream client: %w", err)
 	}
 	spindle.jc = jc
 	jc.AddDid(cfg.Server.Owner)
-	// repo and pull (status) records are created by arbitrary users too, same hack as in tap
+	// repo and pull (status) records come from anyone, so they skip the did filter
 	jc.ExemptCollection(tangled.RepoNSID)
 	jc.ExemptCollection(tangled.RepoPullNSID)
 	jc.ExemptCollection(tangled.RepoPullStatusNSID)
@@ -340,16 +337,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		},
 	})
 
-	if cfg.Server.Tap.Embed {
-		pw, err := randomAdminPassword()
-		if err != nil {
-			return nil, err
-		}
-		cfg.Server.Tap.AdminPassword = pw
-		logger.Info("embedded tap: using random admin password")
-	}
-
 	spindle.tap = NewTapClient(spindle)
+	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 
 	keepLifecycle = true
 	return spindle, nil
@@ -435,26 +424,6 @@ func (s *Spindle) Start(ctx context.Context) error {
 	}
 
 	if s.cfg.Role != config.RoleExecutor {
-		tapCtx, tapCancel := context.WithCancel(runCtx)
-
-		if s.cfg.Server.Tap.Embed {
-			emb, err := startEmbeddedTap(tapCtx, s.cfg, log.SubLogger(s.l, "embedtap"))
-			if err != nil {
-				tapCancel()
-				return fmt.Errorf("starting embedded tap: %w", err)
-			}
-			s.embedTap = emb
-			defer func() {
-				tapCancel()
-				s.embedTap.Shutdown()
-			}()
-
-			go s.watchTapDrain(tapCtx, tapCancel)
-		} else {
-			defer tapCancel()
-		}
-
-		// tap must be ready before owner wipes start
 		s.resumeWipes(ctx)
 
 		go func() {
@@ -468,8 +437,23 @@ func (s *Spindle) Start(ctx context.Context) error {
 		}()
 		go s.reconcileCollaboratorsLoop(ctx)
 
-		s.l.Info("starting tap client", "url", s.cfg.Server.Tap.Url)
-		s.tap.Start(tapCtx)
+		s.tap.Start(runCtx)
+		owners, err := s.backfillOwners()
+		if err != nil {
+			return err
+		}
+		s.backfill.Track(owners...)
+		backfillDone := make(chan struct{})
+		go func() {
+			defer close(backfillDone)
+			s.backfill.run(runCtx)
+		}()
+		// hydrant has to be shut down before the process exits, or its db is
+		// left for the next start to recover
+		defer func() {
+			cancelRun()
+			<-backfillDone
+		}()
 	}
 
 	// start workers after resuming wipes so banned jobs cannot run
@@ -541,17 +525,18 @@ func (s *Spindle) Start(ctx context.Context) error {
 	return errors.Join(listenErr, shutdownErr)
 }
 
-func (s *Spindle) declareTapInterest(ctx context.Context) {
-	repos, reposErr := s.db.AllRepos()
-	if reposErr != nil {
-		s.l.Warn("tap declare: failed to load known repos", "err", reposErr)
+// the first round erases hydrant's copy of anyone missing, so a load error fails the whole list
+func (s *Spindle) backfillOwners() ([]syntax.DID, error) {
+	repos, err := s.db.AllRepos()
+	if err != nil {
+		return nil, fmt.Errorf("loading repo owners to backfill: %w", err)
 	}
-	members, membersErr := db.ListAllowlist(s.db)
-	if membersErr != nil {
-		s.l.Warn("tap declare: failed to load the allow-list", "err", membersErr)
+	allowed, err := db.ListAllowlist(s.db)
+	if err != nil {
+		return nil, fmt.Errorf("loading the allow-list to backfill: %w", err)
 	}
-	seen := make(map[syntax.DID]struct{}, len(repos)+len(members)+1)
-	dids := make([]syntax.DID, 0, len(repos)+len(members)+1)
+	seen := make(map[syntax.DID]struct{}, len(repos)+len(allowed)+1)
+	dids := make([]syntax.DID, 0, len(repos)+len(allowed)+1)
 	add := func(did syntax.DID) {
 		if did == "" {
 			return
@@ -565,23 +550,18 @@ func (s *Spindle) declareTapInterest(ctx context.Context) {
 
 	owner, err := syntax.ParseDID(s.cfg.Server.Owner)
 	if err != nil {
-		s.l.Warn("tap declare: invalid configured owner", "owner", s.cfg.Server.Owner, "err", err)
+		s.l.Warn("backfill: invalid configured owner", "owner", s.cfg.Server.Owner, "err", err)
 	} else {
 		add(owner)
 	}
-	for _, member := range members {
+	for _, member := range allowed {
 		add(member)
 	}
 	for _, repo := range repos {
 		add(repo.Owner)
 	}
 	sort.Slice(dids, func(i, j int) bool { return dids[i] < dids[j] })
-
-	if err := s.tap.AddOwnerDIDs(ctx, dids); err != nil {
-		s.l.Warn("tap declare: AddRepos rejected", "count", len(dids), "err", err)
-		return
-	}
-	s.l.Info("tap declare: owner DIDs registered", "count", len(dids))
+	return dids, nil
 }
 
 func Run(ctx context.Context) error {
@@ -830,7 +810,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Trigger:        s,
 		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
 		Wiper:          s,
-		Tap:            s.tap,
+		Backfill:       s.backfill,
 	}
 
 	return x.Router()

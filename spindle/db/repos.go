@@ -37,32 +37,6 @@ func (d *DB) AddRepo(repo Repo) error {
 	return err
 }
 
-func (d *DB) CollapseRepoSiblings(owner, repoDid syntax.DID) (int64, error) {
-	res, err := d.Exec(
-		`delete from repos
-		 where owner = ?
-		   and repo_did = ?
-		   and (
-		     (created_at is null and exists (
-		       select 1 from repos r2
-		       where r2.owner = repos.owner
-		         and r2.repo_did = repos.repo_did
-		         and r2.created_at is not null
-		         and r2.rkey <> repos.rkey
-		     ))
-		     or (created_at is not null and created_at < (
-		       select max(created_at) from repos
-		       where owner = ? and repo_did = ? and created_at is not null
-		     ))
-		   )`,
-		owner.String(), repoDid.String(), owner.String(), repoDid.String(),
-	)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
-}
-
 func (d *DB) Knots() ([]string, error) {
 	rows, err := d.Query(`select distinct knot from repos`)
 	if err != nil {

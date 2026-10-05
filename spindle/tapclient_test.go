@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,26 +27,9 @@ import (
 	"tangled.org/core/workflow"
 )
 
-func TestDeclareTapInterestBootstrapsConfiguredOwner(t *testing.T) {
+func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
 	d, _ := newTestSpindleDB(t)
 	owner := syntax.DID("did:plc:spindleowner")
-	requests := make(chan []syntax.DID, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/repos/add" {
-			http.NotFound(w, r)
-			return
-		}
-		var body struct {
-			DIDs []syntax.DID `json:"dids"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		requests <- body.DIDs
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
 
 	cfg := &config.Config{}
 	cfg.Server.Owner = owner.String()
@@ -58,18 +39,18 @@ func TestDeclareTapInterestBootstrapsConfiguredOwner(t *testing.T) {
 		cfg: cfg,
 		wh:  webhook.New(d, false),
 	}
-	tapClient := tapc.NewClient(server.URL, "")
-	s.tap = &Tap{spindle: s, tap: tapClient}
 
-	s.declareTapInterest(context.Background())
+	if dids, err := s.backfillOwners(); err != nil || len(dids) != 1 || dids[0] != owner {
+		t.Fatalf("backfill owners = %v, %v, want [%s]", dids, err, owner)
+	}
+}
 
-	select {
-	case dids := <-requests:
-		if len(dids) != 1 || dids[0] != owner {
-			t.Fatalf("tap interest = %v, want [%s]", dids, owner)
-		}
-	default:
-		t.Fatal("configured owner was not declared to tap")
+func TestBackfillOwnersFailsWithoutTheWholeList(t *testing.T) {
+	d, _ := newTestSpindleDB(t)
+	s := &Spindle{db: d, l: slog.Default(), cfg: &config.Config{}}
+	d.Close()
+	if dids, err := s.backfillOwners(); err == nil {
+		t.Fatalf("backfill owners = %v from a closed db, want an error", dids)
 	}
 }
 
@@ -83,11 +64,6 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	if jcerr != nil {
 		t.Fatalf("NewJetstreamClient: %v", jcerr)
 	}
-	tapServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(tapServer.Close)
-
 	s := &Spindle{
 		db:      d,
 		e:       e,
@@ -102,7 +78,6 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	tap := &Tap{
 		spindle: s,
 		logger:  slog.Default(),
-		tap:     tapc.NewClient(tapServer.URL, "admin"),
 	}
 
 	ownerDid := syntax.DID("did:plc:memberowner")
@@ -981,5 +956,232 @@ func TestIsPullTriggerAuthorized(t *testing.T) {
 				t.Fatalf("event=%q pull=%q allowed=%v, want %v", tc.eventDid, tc.pullDid, allowed, tc.allowed)
 			}
 		})
+	}
+}
+
+func TestProcessRepo_SeveralRecordsForOneRepoDid(t *testing.T) {
+	type rec struct {
+		rkey      string
+		name      string
+		createdAt string
+		live      bool
+	}
+	cases := []struct {
+		name       string
+		registered []rec
+		events     []rec
+		want       string
+	}{
+		{
+			name:       "live rename",
+			registered: []rec{{rkey: "old", createdAt: "2026-07-01T10:00:00Z"}},
+			events:     []rec{{rkey: "new", createdAt: "2026-07-02T10:00:00+03:00", live: true}},
+			want:       "new",
+		},
+		{
+			name:       "live rename onto a record whose createdAt an edit reset",
+			registered: []rec{{rkey: "frytg-web", createdAt: "2026-08-21T18:09:19+03:00"}},
+			events:     []rec{{rkey: "frytg-digital", createdAt: "2026-07-28T15:29:15Z", live: true}},
+			want:       "frytg-digital",
+		},
+		{
+			name:       "live rename keeping createdAt",
+			registered: []rec{{rkey: "old", createdAt: "2026-07-01T10:00:00Z"}},
+			events:     []rec{{rkey: "new", createdAt: "2026-07-01T10:00:00Z", live: true}},
+			want:       "new",
+		},
+		{
+			name:       "backfilled alias with the same createdAt",
+			registered: []rec{{rkey: "atproto-deeplink", createdAt: "2026-05-30T02:22:08Z"}},
+			events:     []rec{{rkey: "deeplink", createdAt: "2026-05-30T02:22:08Z"}},
+			want:       "atproto-deeplink",
+		},
+		{
+			name:       "backfilled alias older than the registration",
+			registered: []rec{{rkey: "hefter", createdAt: "2026-08-13T23:55:57+03:00"}},
+			events:     []rec{{rkey: "ledger-bridge", createdAt: "2026-07-30T16:42:22Z"}},
+			want:       "hefter",
+		},
+		{
+			name:       "rename missed while down, found by backfill",
+			registered: []rec{{rkey: "old", createdAt: "2026-09-02T01:00:00+03:00"}},
+			events:     []rec{{rkey: "new", createdAt: "2026-09-01T23:00:00Z"}},
+			want:       "new",
+		},
+		{
+			name:       "backfill drops a legacy row without createdAt",
+			registered: []rec{{rkey: "stale-bogus-rkey"}},
+			events:     []rec{{rkey: "fresh-pds-rkey", createdAt: "2024-06-01T00:00:00Z"}},
+			want:       "fresh-pds-rkey",
+		},
+		{
+			name: "fresh backfill keeps the newest record",
+			events: []rec{
+				{rkey: "3lun4rlswkc22", name: "rockbox-zig", createdAt: "2025-07-23T13:28:28Z"},
+				{rkey: "rockboxd", createdAt: "2026-07-31T09:23:46+03:00"},
+				{rkey: "rockboxdd", createdAt: "2026-07-31T09:23:30+03:00"},
+			},
+			want: "rockboxd",
+		},
+		{
+			name: "fresh backfill prefers a name rkey over a tid rkey",
+			events: []rec{
+				{rkey: "3mcnqv7zdo222", name: "tranquil-pds", createdAt: "2026-01-17T23:21:07Z"},
+				{rkey: "tranquil-pds", createdAt: "2026-01-17T23:21:07Z"},
+			},
+			want: "tranquil-pds",
+		},
+		{
+			name: "fresh backfill keeps the first of a tie",
+			events: []rec{
+				{rkey: "atproto-deeplink", createdAt: "2026-05-30T02:22:08Z"},
+				{rkey: "deeplink", createdAt: "2026-05-30T02:22:08Z"},
+			},
+			want: "atproto-deeplink",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d, e := newTestSpindleDB(t)
+			cfg := &config.Config{}
+			cfg.Server.Hostname = "spindle.test"
+			cfg.Server.RepoDir = t.TempDir()
+			jc, err := jetstream.NewJetstreamClient("", "", nil, nil, slog.Default(), nil, false, false)
+			if err != nil {
+				t.Fatalf("NewJetstreamClient: %v", err)
+			}
+			tap := &Tap{
+				spindle: &Spindle{
+					db:      d,
+					e:       e,
+					vault:   newTestVault(t),
+					l:       slog.Default(),
+					cfg:     cfg,
+					jc:      jc,
+					rootCtx: context.Background(),
+					wh:      webhook.New(d, false),
+				},
+				logger: slog.Default(),
+			}
+
+			owner := syntax.DID("did:plc:owner")
+			repoDid := "did:plc:samerepo"
+			if err := e.AddSpindle(rbac.ThisServer); err != nil {
+				t.Fatalf("AddSpindle: %v", err)
+			}
+			if err := e.AddSpindleMember(rbac.ThisServer, owner.String()); err != nil {
+				t.Fatalf("AddSpindleMember: %v", err)
+			}
+			for _, r := range tc.registered {
+				if err := d.AddRepo(db.Repo{
+					Knot:      "knot.test",
+					Owner:     owner,
+					Rkey:      syntax.RecordKey(r.rkey),
+					RepoDid:   syntax.DID(repoDid),
+					Name:      r.rkey,
+					CreatedAt: r.createdAt,
+				}); err != nil {
+					t.Fatalf("AddRepo: %v", err)
+				}
+			}
+
+			for _, r := range tc.events {
+				record := tangled.Repo{
+					Knot:      "knot.test",
+					RepoDid:   &repoDid,
+					Spindle:   &cfg.Server.Hostname,
+					CreatedAt: r.createdAt,
+				}
+				if r.name != "" {
+					record.Name = &r.name
+				}
+				raw, _ := json.Marshal(record)
+				if err := tap.processRepo(context.Background(), &tapc.RecordEventData{
+					Live:       r.live,
+					Did:        owner,
+					Rkey:       syntax.RecordKey(r.rkey),
+					Collection: syntax.NSID(tangled.RepoNSID),
+					Action:     tapc.RecordCreateAction,
+					Record:     raw,
+				}); err != nil {
+					t.Fatalf("processRepo %s: %v", r.rkey, err)
+				}
+			}
+
+			rows, err := d.ReposByDid(syntax.DID(repoDid))
+			if err != nil {
+				t.Fatalf("ReposByDid: %v", err)
+			}
+			var got []string
+			for _, r := range rows {
+				got = append(got, r.Rkey.String())
+			}
+			if len(got) != 1 || got[0] != tc.want {
+				t.Fatalf("rows for repo did = %v, want [%s]", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOlderRecordVersionsDontUndoNewerOnes(t *testing.T) {
+	d, e := newTestSpindleDB(t)
+	owner := syntax.DID("did:plc:owner")
+	subject := syntax.DID("did:plc:subject")
+	repo := syntax.DID("did:plc:repo")
+	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: owner, Rkey: "repo", RepoDid: repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AddRepo(owner.String(), rbac.ThisServer, repo.String()); err != nil {
+		t.Fatal(err)
+	}
+	resolver := idresolver.NewMockResolver(idresolver.MockDirectory{Ident: &identity.Identity{DID: subject}})
+	tap := &Tap{
+		spindle: &Spindle{db: d, e: e, l: slog.Default(), cfg: &config.Config{}, res: resolver},
+		logger:  slog.Default(),
+	}
+	raw, _ := json.Marshal(tangled.RepoCollaborator{Subject: subject.String(), Repo: repo.String()})
+	send := func(live bool, action tapc.RecordAction, rev string) {
+		t.Helper()
+		evt := tapc.Event{Type: tapc.EvtRecord, Record: &tapc.RecordEventData{
+			Live:       live,
+			Did:        owner,
+			Rev:        rev,
+			Collection: syntax.NSID(tangled.RepoCollaboratorNSID),
+			Rkey:       "collab",
+			Action:     action,
+		}}
+		if action != tapc.RecordDeleteAction {
+			evt.Record.Record = raw
+		}
+		if err := tap.processEvent(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isCollaborator := func() bool {
+		t.Helper()
+		_, err := d.GetRepoCollaborator(owner, "collab")
+		return err == nil
+	}
+
+	send(true, tapc.RecordCreateAction, "3jzfcijpj2z2a")
+	send(true, tapc.RecordDeleteAction, "3jzfcijpj2z2c")
+	send(false, tapc.RecordCreateAction, "3jzfcijpj2z2b")
+	if isCollaborator() {
+		t.Fatal("an older backfilled create brought back a collaborator deleted live")
+	}
+
+	send(false, tapc.RecordCreateAction, "3jzfcijpj2z2e")
+	send(true, tapc.RecordDeleteAction, "3jzfcijpj2z2d")
+	if !isCollaborator() {
+		t.Fatal("a live delete older than the backfilled record removed it")
+	}
+
+	send(false, tapc.RecordCreateAction, "3jzfcijpj2z2e")
+	if !isCollaborator() {
+		t.Fatal("replaying the version spindle has dropped it")
+	}
+	if rev, err := d.RecordRev("at://did:plc:owner/sh.tangled.repo.collaborator/collab"); err != nil || rev != "3jzfcijpj2z2e" {
+		t.Fatalf("record rev = %q, %v, want the newest one handled", rev, err)
 	}
 }

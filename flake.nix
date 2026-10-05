@@ -75,6 +75,10 @@
       url = "git+https://tangled.org/isabelroses.com/fetch-tangled";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    hydrant = {
+      url = "git+https://tangled.org/ptr.pet/hydrant";
+      flake = false;
+    };
   };
 
   outputs = {
@@ -97,6 +101,7 @@
     fetch-tangled,
     mathjax-src,
     tailwindcss-animated-src,
+    hydrant,
     ...
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
@@ -125,6 +130,15 @@
         buildGoApplication =
           (self.callPackage "${gomod2nix}/builder" {
             gomod2nix = gomod2nix.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gomod2nix;
+            # proxy.golang.org can't fetch from knot2 yet, so sum.golang.org has
+            # no entry for hydrant and the module fetch fails. the fixed output
+            # hash pins its content anyway. the builder only uses this stdenv for
+            # module fetches
+            stdenvNoCC =
+              pkgs.stdenvNoCC
+              // {
+                mkDerivation = attrs: pkgs.stdenvNoCC.mkDerivation (attrs // {GONOSUMDB = "tangled.org/ptr.pet";});
+              };
           }).buildGoApplication;
         rustPlatform = pkgs.makeRustPlatform {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
@@ -157,6 +171,14 @@
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};
         docs = self.callPackage ./nix/pkgs/docs.nix {};
+        hydrant-ffi = self.callPackage ./nix/pkgs/hydrant-ffi.nix {
+          inherit hydrant;
+          # spindle's static builds link this too, and fenix's default toolchain has no musl std
+          rustPlatform =
+            if pkgs.stdenv.hostPlatform.isStatic
+            then self.rustPlatformStatic
+            else self.rustPlatform;
+        };
         spindle = self.callPackage ./nix/pkgs/spindle.nix {};
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
           src = self.mkRustSrc "shuttle";
@@ -251,6 +273,7 @@
         lexgen
         goat
         spindle
+        hydrant-ffi
         knot
         knot-unwrapped
         knot-rs
@@ -493,6 +516,8 @@
           fi
         '';
         env.CGO_ENABLED = 1;
+        # spindle embeds hydrant, so anything that links it needs the staticlib
+        env.CGO_LDFLAGS = "-L${packages'.hydrant-ffi}/lib";
       };
     });
     apps = forAllSystems (system: let

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -59,55 +60,71 @@ type pendingCollabEvent struct {
 type Tap struct {
 	logger         *slog.Logger
 	spindle        *Spindle
-	tap            tapc.Client
 	pendingMu      sync.Mutex
 	pendingCollabs map[syntax.DID][]pendingCollabEvent
+
+	// the backfill and jetstream race on the same rev row, this keeps them ordered
+	recordMu sync.Mutex
 }
 
 func NewTapClient(s *Spindle) *Tap {
 	return &Tap{
 		logger:         log.SubLogger(s.l, "tapclient"),
 		spindle:        s,
-		tap:            tapc.NewClient(s.cfg.Server.Tap.Url, s.cfg.Server.Tap.AdminPassword),
 		pendingCollabs: make(map[syntax.DID][]pendingCollabEvent),
 	}
 }
 
-func (t *Tap) AddOwnerDIDs(ctx context.Context, dids []syntax.DID) error {
-	if len(dids) == 0 {
-		return nil
-	}
-	return t.tap.AddRepos(ctx, dids)
-}
-
-func (t *Tap) RemoveOwnerDIDs(ctx context.Context, dids []syntax.DID) error {
-	if len(dids) == 0 {
-		return nil
-	}
-	return t.tap.RemoveRepos(ctx, dids)
-}
-
-func (t *Tap) Start(connCtx context.Context) {
-	go t.tap.Connect(connCtx, &tapc.SimpleIndexer{
-		EventHandler:   t.processEvent,
-		ConnectHandler: t.onConnect,
-	})
-	go t.purgePendingCollabsLoop(t.spindle.rootCtx)
-}
-
-func (t *Tap) onConnect(ctx context.Context) {
-	t.spindle.declareTapInterest(ctx)
+func (t *Tap) Start(ctx context.Context) {
+	go t.purgePendingCollabsLoop(ctx)
 }
 
 func (t *Tap) processEvent(ctx context.Context, evt tapc.Event) error {
 	if evt.Type != tapc.EvtRecord || evt.Record == nil {
 		return nil
 	}
+	var process func(context.Context, *tapc.RecordEventData) error
 	switch evt.Record.Collection.String() {
 	case tangled.RepoNSID:
-		return t.processRepo(ctx, evt.Record)
+		process = t.processRepo
 	case tangled.RepoCollaboratorNSID:
-		return t.processCollaborator(ctx, evt.Record)
+		process = t.processCollaborator
+	default:
+		return nil
+	}
+	t.recordMu.Lock()
+	defer t.recordMu.Unlock()
+	return t.processNewer(ctx, evt.Record, process)
+}
+
+// callers hold recordMu, this doesn't take it
+func (t *Tap) processNewer(ctx context.Context, evt *tapc.RecordEventData, process func(context.Context, *tapc.RecordEventData) error) error {
+	source := "backfill"
+	if evt.Live {
+		source = "live"
+	}
+	uri := evt.AtUri().String()
+	if evt.Rev != "" {
+		handled, err := t.spindle.db.RecordRev(uri)
+		if err != nil {
+			return fmt.Errorf("reading rev of %s: %w", uri, err)
+		}
+		if evt.Rev < handled {
+			t.logger.Info("skipping a record older than the version spindle has", "uri", uri, "rev", evt.Rev, "handled_rev", handled, "live", evt.Live)
+			t.spindle.metrics.RecordRepoRecord(source, "stale")
+			return nil
+		}
+	}
+	if err := process(ctx, evt); err != nil {
+		t.spindle.metrics.RecordRepoRecord(source, "failed")
+		return err
+	}
+	t.spindle.metrics.RecordRepoRecord(source, "applied")
+	if evt.Rev == "" {
+		return nil
+	}
+	if err := t.spindle.db.SetRecordRev(uri, evt.Rev); err != nil {
+		return fmt.Errorf("saving rev of %s: %w", uri, err)
 	}
 	return nil
 }
@@ -190,15 +207,31 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return nil
 		}
 
-		// a rename changes the record key while the repoDid stays constant, so
-		// the repoDid already existing under a different rkey signals a rename.
+		// the appview keeps the old record as an alias when it renames a repo,
+		// so a repo did under another rkey is either a rename or one of those
+		// aliases. live events come in write order so the latest one is the
+		// rename, but a backfill hands every record over at once in rkey order
+		// and has to guess from the records themselves
+		siblings, err := t.spindle.db.ReposByDid(repoDid)
+		if err != nil {
+			return fmt.Errorf("lookup repo siblings: %w", err)
+		}
+		siblings = slices.DeleteFunc(siblings, func(r db.Repo) bool { return r.Owner != ownerDid || r.Rkey == rkey })
+		if len(siblings) > 0 && !evt.Live && !supersedes(record.CreatedAt, rkey, siblings) {
+			if !knownRepo {
+				l.Info("ignoring backfilled alias of a registered repo", "repoDid", repoDid, "registered", siblings[0].Rkey)
+				return nil
+			}
+			siblings = nil
+		}
+
 		repoName := rkey.String()
 		if record.Name != nil && *record.Name != "" {
 			repoName = *record.Name
 		}
 		renamed := false
 		oldName := ""
-		if !knownRepo && existingRepo != nil && existingRepo.Owner == ownerDid && existingRepo.Rkey != rkey {
+		if !knownRepo && len(siblings) > 0 {
 			renamed = true
 			oldName = existingRepo.Name
 			if oldName == "" {
@@ -243,10 +276,10 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		migrateLegacyRepoSecrets(ctx, t.spindle.db, t.spindle.vault, l, ownerDid, legacyName, rkey, repoDid)
 		migrateLegacyRepoCasbin(ctx, t.spindle.db, t.spindle.e, l, ownerDid, legacyName, rkey, repoDid)
 
-		if removed, err := t.spindle.db.CollapseRepoSiblings(ownerDid, repoDid); err != nil {
-			l.Warn("collapse rename siblings failed", "err", err)
-		} else if removed > 0 {
-			l.Info("collapsed rename leftovers", "owner", ownerDid, "repo_did", repoDid, "removed", removed)
+		for _, sib := range siblings {
+			if err := t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, sib.Rkey); err != nil {
+				l.Warn("dropping renamed repo row failed", "rkey", sib.Rkey, "err", err)
+			}
 		}
 
 		if renamed {
@@ -254,11 +287,6 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			t.spindle.wh.FireRename(ctx, ownerDid, &repo, oldName, repoName)
 		}
 
-		if e := t.spindle.embedTap; e == nil || !e.closed.Load() {
-			if err := t.tap.AddRepos(ctx, []syntax.DID{ownerDid}); err != nil {
-				l.Warn("tap AddRepos rejected", "did", ownerDid, "err", err)
-			}
-		}
 		t.spindle.jc.AddDid(ownerDid.String())
 
 		t.drainPendingCollabs(ctx, repoDid)
@@ -277,6 +305,34 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		return t.teardownRepo(ctx, l, repo, ownerDid, rkey)
 	}
 	return nil
+}
+
+// supersedes guesses whether a backfilled repo record is newer than the rows
+// already registered for its repo did. createdAt is only a hint because the
+// appview rewrites it to the repo's original creation time on every edit
+func supersedes(createdAt string, rkey syntax.RecordKey, registered []db.Repo) bool {
+	for _, r := range registered {
+		if !newerRepoRecord(createdAt, rkey, r.CreatedAt, r.Rkey) {
+			return false
+		}
+	}
+	return true
+}
+
+func newerRepoRecord(aAt string, aKey syntax.RecordKey, bAt string, bKey syntax.RecordKey) bool {
+	a, aErr := time.Parse(time.RFC3339, aAt)
+	b, bErr := time.Parse(time.RFC3339, bAt)
+	switch {
+	case aErr == nil && bErr == nil && !a.Equal(b):
+		return a.After(b)
+	case (aErr == nil) != (bErr == nil):
+		return aErr == nil
+	}
+	// tid rkeys predate repo dids, so on a tie the record the did migration
+	// rewrote under the repo's name is the live one
+	_, aTid := syntax.ParseTID(aKey.String())
+	_, bTid := syntax.ParseTID(bKey.String())
+	return aTid != nil && bTid == nil
 }
 
 func (t *Tap) teardownRepo(ctx context.Context, l *slog.Logger, repo *db.Repo, ownerDid syntax.DID, rkey syntax.RecordKey) error {
@@ -763,7 +819,7 @@ func (t *Tap) drainPendingCollabs(ctx context.Context, repoDid syntax.DID) {
 		if p.at.Before(cutoff) {
 			continue
 		}
-		if err := t.processCollaborator(ctx, p.evt); err != nil {
+		if err := t.processNewer(ctx, p.evt, t.processCollaborator); err != nil {
 			t.logger.Warn("replaying buffered collaborator failed", "repo", repoDid, "rkey", p.evt.Rkey, "err", err)
 		}
 	}

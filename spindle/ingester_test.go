@@ -9,7 +9,6 @@ import (
 	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/spindle/config"
 	"tangled.org/core/tapc"
 )
 
@@ -70,18 +69,5 @@ func TestJetstreamToTapEventMarksPullRecordsLive(t *testing.T) {
 				t.Errorf("action = %q, want %q", event.Record.Action, tt.action)
 			}
 		})
-	}
-}
-
-func TestEmbeddedTapDoesNotSubscribeToPullRecords(t *testing.T) {
-	tcfg := newEmbeddedTapConfig(&config.Config{})
-
-	if tcfg.SignalCollection == tangled.RepoPullNSID {
-		t.Errorf("SignalCollection = %q, must not ingest pull records", tcfg.SignalCollection)
-	}
-	for _, collection := range tcfg.CollectionFilters {
-		if collection == tangled.RepoPullNSID {
-			t.Errorf("CollectionFilters includes %q", tangled.RepoPullNSID)
-		}
 	}
 }

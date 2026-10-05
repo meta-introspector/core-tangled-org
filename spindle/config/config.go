@@ -19,7 +19,7 @@ type Server struct {
 	RepoDir           string   `env:"REPO_DIR, default=repos"`
 	Hostname          string   `env:"HOSTNAME, required"`
 	JetstreamEndpoint string   `env:"JETSTREAM_ENDPOINT, default=wss://jetstream1.us-west.bsky.network/subscribe"`
-	Tap               Tap      `env:",prefix=TAP_"`
+	Hydrant           Hydrant  `env:",prefix=HYDRANT_"`
 	PlcUrl            string   `env:"PLC_URL, default=https://plc.directory"`
 	Dev               bool     `env:"DEV, default=false"`
 	DevExtraHosts     []string `env:"DEV_EXTRA_HOSTS"`
@@ -31,13 +31,9 @@ type Server struct {
 	CorsOrigins       []string `env:"CORS_ORIGINS"`             // origins browsers may call xrpc from, "*" for any. empty leaves cors off
 }
 
-type Tap struct {
-	Embed         bool   `env:"EMBED, default=true"`
-	Url           string `env:"URL, default=http://[::1]:2480"`
-	Bind          string `env:"BIND, default=[::1]:2480"`
-	DBPath        string `env:"DB_PATH, default=tap.db"`
-	RelayUrl      string `env:"RELAY_URL, default=https://bsky.network"`
-	AdminPassword string `env:"ADMIN_PASSWORD"`
+type Hydrant struct {
+	// Dir holds the embedded hydrant's db, its api socket and spindle's cursor
+	Dir string `env:"DIR, default=hydrant"`
 }
 
 func (s Server) Did() syntax.DID {

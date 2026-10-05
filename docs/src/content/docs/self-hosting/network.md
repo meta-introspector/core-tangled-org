@@ -38,7 +38,7 @@ Open TCP 443 and the knot's SSH port in the firewall, and nothing else.
 | Knot          | `server.internal_listen_addr`                     | `[::1]:5444`                | Only with mTLS enabled; admin clients                 |
 | Spindle       | `SPINDLE_SERVER_LISTEN_ADDR`                      | `0.0.0.0:6555`              | Public, through the proxy, with websockets            |
 | Spindle       | `SPINDLE_SERVER_METRICS_LISTEN_ADDR`              | `127.0.0.1:9091`            | Private                                               |
-| Spindle       | embedded tap                                      | `[::1]:2480`                | Private                                               |
+| Spindle       | embedded hydrant                                  | unix socket `api.sock`      | Private, only while backfilling                       |
 | Spindle       | `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_LISTEN_ADDR` | `0.0.0.0:2222`              | Only if debug SSH is on                               |
 | OpenBao Proxy | its `listener`                                    | your choice                 | Loopback only                                         |
 | Bobbin        | `BOBBIN_BIND`                                     | `127.0.0.1:8090,[::1]:8090` | Public, through the proxy                             |

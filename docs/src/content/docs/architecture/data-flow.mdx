@@ -185,7 +185,7 @@ succeeded. For deletions, web polls for up to five seconds.
 | Gitmirror | Hydrant `/stream`                       | `org.tangled.git.refs`                                                               | Fetches the repo from its knot                                      |
 | Deliberi  | Hydrant's Jetstream-style feed          | Manifests, tickets, comments, stars, follows, @mentions                              | Notifications and email digests                                     |
 | Spindle   | Each knot's firehose, directly          | `sh.tangled.git.ref`, collaborator invites                                           | Push pipelines, collaborator sync                                   |
-| Spindle   | Its Jetstream endpoint and embedded Tap | `sh.tangled.repo`, `spindle.member`, `repo.collaborator`, `repo.pull`, `pull.status` | Attaching repos, members, pull-request pipelines                    |
+| Spindle   | Its Jetstream and embedded hydrant      | `sh.tangled.repo`, `spindle.member`, `repo.collaborator`, `repo.pull`, `pull.status` | Attaching repos, members, pull-request pipelines                    |
 
 [Security Model](/architecture/security/) covers what each of these
 checks protects against.

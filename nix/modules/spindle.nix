@@ -104,36 +104,10 @@ in
             };
           };
 
-          tap = {
-            embed = mkOption {
-              type = types.bool;
-              default = true;
-              description = "Run an embedded tap inside the spindle process";
-            };
-
-            url = mkOption {
-              type = types.str;
-              default = "http://[::1]:2480";
-              description = "URL the spindle's tap client dials";
-            };
-
-            bind = mkOption {
-              type = types.str;
-              default = "[::1]:2480";
-              description = "Loopback address the embedded tap server listens on";
-            };
-
-            dbPath = mkOption {
-              type = types.path;
-              default = "/var/lib/spindle/tap.db";
-              description = "Path to the embedded tap sqlite database";
-            };
-
-            relayUrl = mkOption {
-              type = types.str;
-              default = "https://bsky.network";
-              description = "Relay used by the embedded tap firehose";
-            };
+          hydrant.dir = mkOption {
+            type = types.path;
+            default = "/var/lib/spindle/hydrant";
+            description = "Directory for the embedded hydrant that backfills repo records, holding its database, api socket and cursor";
           };
         };
 
@@ -727,11 +701,7 @@ in
         "SPINDLE_SERVER_SECRETS_PROVIDER=${instance.server.secrets.provider}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR=${instance.server.secrets.openbao.proxyAddr}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT=${instance.server.secrets.openbao.mount}"
-        "SPINDLE_SERVER_TAP_EMBED=${lib.boolToString instance.server.tap.embed}"
-        "SPINDLE_SERVER_TAP_URL=${instance.server.tap.url}"
-        "SPINDLE_SERVER_TAP_BIND=${instance.server.tap.bind}"
-        "SPINDLE_SERVER_TAP_DB_PATH=${instance.server.tap.dbPath}"
-        "SPINDLE_SERVER_TAP_RELAY_URL=${instance.server.tap.relayUrl}"
+        "SPINDLE_SERVER_HYDRANT_DIR=${instance.server.hydrant.dir}"
         "SPINDLE_NIXERY_PIPELINES_NIXERY=${instance.pipelines.nixery.nixery}"
         "SPINDLE_NIXERY_PIPELINES_WORKFLOW_TIMEOUT=${instance.pipelines.workflowTimeout}"
         "SPINDLE_NIXERY_PIPELINES_MAX_JOB_MEMORY_MB=${toString instance.pipelines.nixery.maxJobMemoryMb}"

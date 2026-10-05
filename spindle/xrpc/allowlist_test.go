@@ -110,3 +110,29 @@ func TestAllowListAddAndRemoveShouldRoundTrip(t *testing.T) {
 		t.Fatal("Squid is still on the allow-list after removal.")
 	}
 }
+
+type fakeBackfill struct {
+	tracked   []syntax.DID
+	untracked []syntax.DID
+}
+
+func (f *fakeBackfill) Track(dids ...syntax.DID) { f.tracked = append(f.tracked, dids...) }
+func (f *fakeBackfill) Untrack(did syntax.DID)   { f.untracked = append(f.untracked, did) }
+
+func TestAllowListChangesShouldReachTheBackfill(t *testing.T) {
+	x, _, _, owner := newAllowListXrpc(t)
+	f := &fakeBackfill{}
+	x.Backfill = f
+	nel := syntax.DID("did:plc:nel")
+	body, _ := json.Marshal(map[string]string{"did": nel.String()})
+
+	w := allowListCall(x, x.AllowListAdd, owner, http.MethodPost, org_tangled.TempSpindleAllowListAddNSID, body)
+	if w.Code != http.StatusOK || len(f.tracked) != 1 || f.tracked[0] != nel || len(f.untracked) != 0 {
+		t.Fatalf("add = %d, tracked %v, untracked %v", w.Code, f.tracked, f.untracked)
+	}
+
+	w = allowListCall(x, x.AllowListRemove, owner, http.MethodPost, org_tangled.TempSpindleAllowListRemoveNSID, body)
+	if w.Code != http.StatusOK || len(f.untracked) != 1 || f.untracked[0] != nel || len(f.tracked) != 1 {
+		t.Fatalf("remove = %d, tracked %v, untracked %v", w.Code, f.tracked, f.untracked)
+	}
+}

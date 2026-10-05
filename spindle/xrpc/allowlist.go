@@ -1,7 +1,6 @@
 package xrpc
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,9 +11,9 @@ import (
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
-type TapInterest interface {
-	AddOwnerDIDs(ctx context.Context, dids []syntax.DID) error
-	RemoveOwnerDIDs(ctx context.Context, dids []syntax.DID) error
+type OwnerBackfill interface {
+	Track(dids ...syntax.DID)
+	Untrack(did syntax.DID)
 }
 
 func allowListInput(w http.ResponseWriter, r *http.Request) (syntax.DID, bool) {
@@ -45,7 +44,7 @@ func (x *Xrpc) allowListChange(
 	w http.ResponseWriter,
 	r *http.Request,
 	write func(q db.DBTX, did syntax.DID) error,
-	declare func(tap TapInterest, ctx context.Context, dids []syntax.DID) error,
+	declare func(b OwnerBackfill, did syntax.DID),
 	change string,
 ) {
 	did, ok := x.allowListEntry(w, r)
@@ -56,21 +55,19 @@ func (x *Xrpc) allowListChange(
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	if x.Tap != nil {
-		if err := declare(x.Tap, r.Context(), []syntax.DID{did}); err != nil {
-			x.Logger.WarnContext(r.Context(), "Allow-list "+change+": alierns rejected this declaration.", "did", did, "err", err)
-		}
+	if x.Backfill != nil {
+		declare(x.Backfill, did)
 	}
 	x.Logger.InfoContext(r.Context(), "Allow-list entry "+change+".", "did", did)
 	w.WriteHeader(http.StatusOK)
 }
 
 func (x *Xrpc) AllowListAdd(w http.ResponseWriter, r *http.Request) {
-	x.allowListChange(w, r, db.AddToAllowlist, TapInterest.AddOwnerDIDs, "added")
+	x.allowListChange(w, r, db.AddToAllowlist, func(b OwnerBackfill, did syntax.DID) { b.Track(did) }, "added")
 }
 
 func (x *Xrpc) AllowListRemove(w http.ResponseWriter, r *http.Request) {
-	x.allowListChange(w, r, db.RemoveFromAllowlist, TapInterest.RemoveOwnerDIDs, "removed")
+	x.allowListChange(w, r, db.RemoveFromAllowlist, OwnerBackfill.Untrack, "removed")
 }
 
 func (x *Xrpc) AllowListList(w http.ResponseWriter, r *http.Request) {
