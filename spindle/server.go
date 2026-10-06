@@ -78,33 +78,35 @@ type executorClient interface {
 }
 
 type Spindle struct {
-	jc         *jetstream.JetstreamClient
-	tap        *Tap
-	embedTap   *embeddedTap
-	db         *db.DB
-	e          *rbac.Enforcer
-	l          *slog.Logger
-	n          *notifier.Notifier
-	wh         *webhook.Service
-	metrics    *observability.Metrics
-	engs       map[string]models.Engine
-	jobWake    chan struct{}
-	jobWorkers sync.WaitGroup
-	scheduler  *pipelineScheduler
-	cfg        *config.Config
-	feed       *feed.Feed
-	res        *idresolver.Resolver
-	verify     repoverify.Verifier
-	vault      secrets.Manager
-	cache      storage.Storage
-	motd       []byte
-	motdMu     sync.RWMutex
-	rootCtx    context.Context
-	rootCancel context.CancelFunc
-	store      artifactstore.Store
-	stores     *artifactstore.Stores
-	reader     artifactstore.Reader
-	qm         *quota.Manager
+	jc          *jetstream.JetstreamClient
+	tap         *Tap
+	embedTap    *embeddedTap
+	db          *db.DB
+	e           *rbac.Enforcer
+	l           *slog.Logger
+	n           *notifier.Notifier
+	wh          *webhook.Service
+	metrics     *observability.Metrics
+	engs        map[string]models.Engine
+	jobWake     chan struct{}
+	jobWorkers  sync.WaitGroup
+	jobsMu      sync.Mutex
+	jobsByOwner map[string]int
+	scheduler   *pipelineScheduler
+	cfg         *config.Config
+	feed        *feed.Feed
+	res         *idresolver.Resolver
+	verify      repoverify.Verifier
+	vault       secrets.Manager
+	cache       storage.Storage
+	motd        []byte
+	motdMu      sync.RWMutex
+	rootCtx     context.Context
+	rootCancel  context.CancelFunc
+	store       artifactstore.Store
+	stores      *artifactstore.Stores
+	reader      artifactstore.Reader
+	qm          *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill              *mill.Mill
 	oidc              *oidc.Issuer
@@ -1244,7 +1246,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 		go func() {
 			defer s.jobWorkers.Done()
 			for {
-				job, err := s.db.DequeueJob(ctx)
+				job, err := s.dequeueJob(ctx)
 				if err != nil {
 					s.l.Error("failed to dequeue job", "error", err)
 				}
@@ -1259,8 +1261,31 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 				}
 				s.metrics.RecordJobQueueActivity("dequeue")
 				s.runJob(ctx, job)
+				s.finishJob(job.Owner)
 			}
 		}()
+	}
+}
+
+func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
+	job, err := s.db.DequeueJob(ctx, s.jobsByOwner)
+	if job != nil {
+		if s.jobsByOwner == nil {
+			s.jobsByOwner = make(map[string]int)
+		}
+		s.jobsByOwner[job.Owner]++
+	}
+	return job, err
+}
+
+func (s *Spindle) finishJob(owner string) {
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
+	s.jobsByOwner[owner]--
+	if s.jobsByOwner[owner] <= 0 {
+		delete(s.jobsByOwner, owner)
 	}
 }
 
