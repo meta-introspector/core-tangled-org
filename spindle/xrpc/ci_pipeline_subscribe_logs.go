@@ -215,6 +215,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 							Command:  strptrOrNil(logLine.StepCommand),
 							Status:   strptrOrNil(string(logLine.StepStatus)),
 							Kind:     strptrOrNil(stepKindStr),
+							Outcome:  strptrOrNil(string(logLine.StepOutcome)),
 						}}
 					} else {
 						streamType := logLine.Stream

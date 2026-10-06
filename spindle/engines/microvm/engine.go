@@ -322,7 +322,9 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	setupStep := Step{name: "microVM setup", kind: models.StepKindSystem}
 
 	wfLogger.ControlWriter(-1, setupStep, models.StepStatusStart).Write([]byte{0})
-	defer wfLogger.ControlWriter(-1, setupStep, models.StepStatusEnd).Write([]byte{0})
+	defer func() {
+		wfLogger.EndWriter(-1, setupStep, models.OutcomeOf(err)).Write([]byte{0})
+	}()
 
 	category := "Failed to setup VM"
 	defer func() {

@@ -671,7 +671,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 					if wfLogger != nil {
 						wfLogger.
-							ControlWriter(stepIdx, step, models.StepStatusEnd).
+							EndWriter(stepIdx, step, models.OutcomeOf(err)).
 							Write([]byte{0})
 					}
 

@@ -1675,13 +1675,17 @@ func (t *CiSubscribePipelineLogs_Control) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 7
+	fieldCount := 8
 
 	if t.Command == nil {
 		fieldCount--
 	}
 
 	if t.Kind == nil {
+		fieldCount--
+	}
+
+	if t.Outcome == nil {
 		fieldCount--
 	}
 
@@ -1855,6 +1859,38 @@ func (t *CiSubscribePipelineLogs_Control) MarshalCBOR(w io.Writer) error {
 	}
 	if _, err := cw.WriteString(string(t.Content)); err != nil {
 		return err
+	}
+
+	// t.Outcome (string) (string)
+	if t.Outcome != nil {
+
+		if len("outcome") > 1000000 {
+			return xerrors.Errorf("Value in field \"outcome\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("outcome"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("outcome")); err != nil {
+			return err
+		}
+
+		if t.Outcome == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Outcome) > 1000000 {
+				return xerrors.Errorf("Value in field t.Outcome was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Outcome))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Outcome)); err != nil {
+				return err
+			}
+		}
 	}
 
 	// t.Workflow (string) (string)
@@ -2033,6 +2069,27 @@ func (t *CiSubscribePipelineLogs_Control) UnmarshalCBOR(r io.Reader) (err error)
 				}
 
 				t.Content = string(sval)
+			}
+			// t.Outcome (string) (string)
+		case "outcome":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Outcome = (*string)(&sval)
+				}
 			}
 			// t.Workflow (string) (string)
 		case "workflow":

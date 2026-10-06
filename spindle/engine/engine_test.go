@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -415,6 +416,59 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for StartWorkflows to complete")
+	}
+}
+
+func TestStartWorkflows_EndLinesCarryStepOutcome(t *testing.T) {
+	t.Parallel()
+
+	testDB := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logDir := t.TempDir()
+
+	eng := &mockEngine{
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error {
+			if idx == 1 {
+				hint := mockStep{name: "Debug shell"}
+				wfLogger.ControlWriter(2, hint, models.StepStatusStart).Write([]byte{0})
+				wfLogger.ControlWriter(2, hint, models.StepStatusEnd).Write([]byte{0})
+				return errors.New("exited with code 1")
+			}
+			return nil
+		},
+	}
+
+	pipelineId := models.PipelineId("outcome-rkey")
+	wid := models.WorkflowId{PipelineId: pipelineId, Name: "outcome"}
+	pipeline := &models.Pipeline{
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {{Name: wid.Name, Steps: []models.Step{mockStep{name: "build"}, mockStep{name: "test"}}}},
+		},
+	}
+	cfg := &config.Config{Server: config.Server{LogDir: logDir}}
+	StartWorkflows(logger, emptyVault{}, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+
+	raw, err := os.ReadFile(models.LogFilePath(logDir, wid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]models.StepOutcome{}
+	for _, encoded := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var line models.LogLine
+		if err := json.Unmarshal([]byte(encoded), &line); err != nil {
+			t.Fatalf("decode log line %q: %v", encoded, err)
+		}
+		if line.Kind == models.LogKindControl && line.StepStatus == models.StepStatusEnd {
+			got[line.Content] = line.StepOutcome
+		}
+	}
+	want := map[string]models.StepOutcome{
+		"build":       models.StepOutcomeSuccess,
+		"test":        models.StepOutcomeFailed,
+		"Debug shell": "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("end line outcomes = %v, want %v", got, want)
 	}
 }
 
