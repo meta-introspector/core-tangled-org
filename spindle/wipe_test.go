@@ -314,6 +314,39 @@ func TestWipeOwnerWipesAllOwnedRepos(t *testing.T) {
 	}
 }
 
+type destroyRecorder struct {
+	models.Engine
+	destroyed []models.WorkflowId
+}
+
+func (e *destroyRecorder) DestroyWorkflow(_ context.Context, wid models.WorkflowId) error {
+	e.destroyed = append(e.destroyed, wid)
+	return nil
+}
+
+func TestWipeDestroysFinishedWorkflowStillHoldingItsVM(t *testing.T) {
+	s := newWipeTestSpindle(t)
+	repoDid := syntax.DID("did:plc:repo1")
+	seedWipeRepo(t, s, repoDid, "did:plc:owner1")
+	eng := &destroyRecorder{}
+	s.engs["microvm"] = eng
+
+	wid := models.WorkflowId{PipelineId: models.PipelineId("p1"), Name: "w1"}
+	if err := s.db.StatusFailed(wid, "User step error: exited with code 1", 1, s.n); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.cancelRepoWorkflows(context.Background(), repoDid, "banned"); err != nil {
+		t.Fatal(err)
+	}
+	if len(eng.destroyed) != 1 || eng.destroyed[0] != wid {
+		t.Fatalf("destroyed = %v, want the held workflow", eng.destroyed)
+	}
+	if st, err := s.db.GetStatus(wid); err != nil || st != models.StatusKindFailed {
+		t.Fatalf("status = %q (err %v), want the failure kept", st, err)
+	}
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func TestIngestAccountTakedownWipes(t *testing.T) {

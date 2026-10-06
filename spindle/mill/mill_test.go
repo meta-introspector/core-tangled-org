@@ -753,6 +753,69 @@ func TestAtomicBatchRollback(t *testing.T) {
 	}
 }
 
+func TestAttemptOutcomePublishesStatusBeforeTheLeaseEnds(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+
+	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
+	m.mu.Lock()
+	m.leases[owned.id] = owned
+	m.mu.Unlock()
+
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   1,
+			LeaseId: owned.id,
+			Payload: &millv1.Event_AttemptOutcome{AttemptOutcome: &millv1.AttemptOutcome{
+				Status:   millv1.TerminalStatus_TERMINAL_STATUS_FAILED,
+				Error:    "User step error: exited with code 1",
+				ExitCode: 1,
+			}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := bdb.GetStatus(owned.wid); err != nil || st != models.StatusKindFailed {
+		t.Fatalf("status after outcome = %q (err %v), want failed", st, err)
+	}
+	if _, ok := pollTerminal(owned); ok {
+		t.Fatal("an outcome finished the lease, the VM is still held")
+	}
+	if owned.getState() == leaseDone {
+		t.Fatal("an outcome sealed the lease")
+	}
+
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   2,
+			LeaseId: owned.id,
+			Payload: &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{
+				Status: millv1.TerminalStatus_TERMINAL_STATUS_FAILED,
+				Error:  "User step error: exited with code 1",
+			}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := pollTerminal(owned); !ok {
+		t.Fatal("the result after an outcome was not delivered")
+	}
+	var rows int
+	if err := bdb.QueryRow(
+		`select count(*) from workflow_statuses where pipeline_id = ? and workflow = ? and status = 'failed'`,
+		string(owned.wid.PipelineId), owned.wid.Name,
+	).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("failed status rows = %d, want 1", rows)
+	}
+}
+
 func TestCacheUpdatesCommitWithStreamCursor(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	cache, err := storage.NewDisk(t.TempDir())

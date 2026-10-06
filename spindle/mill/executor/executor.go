@@ -87,6 +87,7 @@ type Executor struct {
 
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
+	finishWG     sync.WaitGroup
 }
 
 type reservation struct {
@@ -109,6 +110,8 @@ type reservation struct {
 	failureClass               string
 	failureReason              string
 	millRecordsTerminalMetrics bool
+	millAcceptsOutcome         bool
+	reportedStatus             string
 }
 
 type messageEncoder interface {
@@ -209,6 +212,7 @@ reconnect:
 	stopObserver()
 	<-observerDone
 	e.drainEvents(&cursor)
+	e.finishWG.Wait()
 }
 
 func (e *Executor) runSession(ctx context.Context) error {
@@ -632,6 +636,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	res.wf.CacheBindings = bindings
 	res.committed = true
 	res.millRecordsTerminalMetrics = cl.GetMillRecordsTerminalMetrics()
+	res.millAcceptsOutcome = cl.GetAcceptsAttemptOutcome()
 	if res.ttlTimer != nil {
 		res.ttlTimer.Stop()
 	}

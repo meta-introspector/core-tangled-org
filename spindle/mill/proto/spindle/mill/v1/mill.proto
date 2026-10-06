@@ -103,6 +103,9 @@ message CommitLease {
   string tracestate = 4;
   bool mill_records_terminal_metrics = 5;
   repeated CacheBinding cache_bindings = 6;
+  // older mills drop the session on an unknown event payload, so executors only
+  // send AttemptOutcome when this is set
+  bool accepts_attempt_outcome = 7;
 }
 
 message Committed {
@@ -165,6 +168,17 @@ message AttemptResult {
   bool mill_records_terminal_metrics = 7;
 }
 
+// the result is final but the executor still holds the VM, so the lease stays
+// charged until the AttemptResult
+message AttemptOutcome {
+  TerminalStatus status = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: 0
+  }];
+  string error = 2 [(buf.validate.field).string.max_bytes = 65536];
+  int64 exit_code = 3;
+}
+
 enum CacheUpdateAction {
   CACHE_UPDATE_ACTION_UNSPECIFIED = 0;
   CACHE_UPDATE_ACTION_USED = 1;
@@ -199,6 +213,7 @@ message Event {
     StatusEvent status_event = 3;
     AttemptResult attempt_result = 4;
     CacheUpdate cache_update = 5;
+    AttemptOutcome attempt_outcome = 6;
   }
 }
 

@@ -1032,6 +1032,98 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 	}
 }
 
+func outboxEvents(t *testing.T, d *db.DB) []*millv1.Event {
+	t.Helper()
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make([]*millv1.Event, 0, len(rows))
+	for _, row := range rows {
+		var entry millv1.Event
+		if err := proto.Unmarshal(row.Payload, &entry); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, &entry)
+	}
+	return events
+}
+
+func TestFinishedStatusGoesOutBeforeEngineCleanup(t *testing.T) {
+	e := testExecutor(t)
+	res := &reservation{
+		leaseID:            "lease-1",
+		wid:                models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		runDone:            make(chan struct{}),
+		millAcceptsOutcome: true,
+	}
+	e.active[res.leaseID] = res
+
+	returned := make(chan error, 1)
+	go func() {
+		returned <- e.onStatusRow(&db.StatusRow{
+			Pipeline: string(res.wid.PipelineId),
+			Workflow: res.wid.Name,
+			Status:   string(models.StatusKindFailed),
+		})
+	}()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the status loop waited on engine cleanup")
+	}
+
+	events := outboxEvents(t, e.db)
+	if len(events) != 1 || events[0].GetAttemptOutcome().GetStatus() != millv1.TerminalStatus_TERMINAL_STATUS_FAILED {
+		t.Fatalf("events before cleanup = %v, want one failed outcome", events)
+	}
+
+	e.mu.Lock()
+	res.cancelled = true
+	e.mu.Unlock()
+	close(res.runDone)
+	e.finishWG.Wait()
+
+	events = outboxEvents(t, e.db)
+	if len(events) != 2 || events[1].GetAttemptResult().GetStatus() != millv1.TerminalStatus_TERMINAL_STATUS_FAILED {
+		t.Fatalf("events after cleanup = %v, want the outcome then a failed result", events)
+	}
+}
+
+func TestOlderMillGetsNoOutcome(t *testing.T) {
+	e := testExecutor(t)
+	res := &reservation{
+		leaseID: "lease-1",
+		wid:     models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		runDone: make(chan struct{}),
+	}
+	e.active[res.leaseID] = res
+
+	returned := make(chan error, 1)
+	go func() {
+		returned <- e.onStatusRow(&db.StatusRow{
+			Pipeline: string(res.wid.PipelineId),
+			Workflow: res.wid.Name,
+			Status:   string(models.StatusKindFailed),
+		})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if events := outboxEvents(t, e.db); len(events) != 0 {
+		t.Fatalf("events before cleanup = %v, an older mill rejects outcomes", events)
+	}
+	close(res.runDone)
+	if err := <-returned; err != nil {
+		t.Fatal(err)
+	}
+	events := outboxEvents(t, e.db)
+	if len(events) != 1 || events[0].GetAttemptResult() == nil {
+		t.Fatalf("events = %v, want only the result", events)
+	}
+}
+
 func TestReplayRejectsMalformedOutboxRow(t *testing.T) {
 	d := testDB(t)
 	e := &Executor{

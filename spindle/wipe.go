@@ -138,12 +138,13 @@ func (s *Spindle) WipeOwner(ctx context.Context, ownerDid syntax.DID, reason str
 func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, reason string) ([]models.WorkflowId, error) {
 	var wids []models.WorkflowId
 	seen := map[models.WorkflowId]bool{}
-	add := func(rkey, name string) {
+	add := func(rkey, name string) models.WorkflowId {
 		wid := models.WorkflowId{PipelineId: models.PipelineId(rkey), Name: name}
 		if !seen[wid] {
 			seen[wid] = true
 			wids = append(wids, wid)
 		}
+		return wid
 	}
 
 	pipes, err := s.db.ListPipelineWorkflows(repoDid.String())
@@ -158,19 +159,24 @@ func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, r
 	if err != nil {
 		return nil, fmt.Errorf("list mill leases: %w", err)
 	}
+	leased := map[models.WorkflowId]bool{}
 	for _, lease := range leases {
 		if lease.RepoDID == repoDid.String() {
-			add(lease.PipelineID, lease.Workflow)
+			leased[add(lease.PipelineID, lease.Workflow)] = true
 		}
 	}
 
 	var errs []error
 	for _, wid := range wids {
 		st, err := s.db.GetStatus(wid)
-		if err != nil || !st.IsFinish() {
+		finished := err == nil && st.IsFinish()
+		if !finished {
 			if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {
 				errs = append(errs, err)
 			}
+		}
+		// a finished workflow keeps its lease while a debug shell holds the VM
+		if !finished || leased[wid] {
 			engine.CancelWorkflow(wid)
 			for _, eng := range s.engs {
 				if err := eng.DestroyWorkflow(ctx, wid); err != nil {

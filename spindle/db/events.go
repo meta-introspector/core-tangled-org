@@ -87,7 +87,7 @@ func (d *DB) CompleteMillLease(
 	n *notifier.Notifier,
 ) error {
 	return d.ApplyEventBatch(n, func(tx *EventBatchTx) error {
-		if err := tx.InsertStatusEvent(workflowId, status, workflowError, exitCode); err != nil {
+		if err := tx.InsertStatusChange(workflowId, status, workflowError, exitCode); err != nil {
 			return err
 		}
 		return tx.DeleteLease(leaseID)

@@ -1013,6 +1013,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		Tracestate:                 tracestate,
 		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
 		CacheBindings:              cacheBindingsToProto(wf.CacheBindings),
+		AcceptsAttemptOutcome:      true,
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1105,6 +1106,33 @@ func (m *Mill) waitCommitRetry(ctx context.Context, lease *RemoteLease) (bool, e
 	case <-ch:
 		return false, nil
 	}
+}
+
+func terminalStatusString(status millv1.TerminalStatus) (string, error) {
+	switch status {
+	case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
+		return string(models.StatusKindSuccess), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_FAILED:
+		return string(models.StatusKindFailed), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
+		return string(models.StatusKindTimeout), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
+		return string(models.StatusKindCancelled), nil
+	default:
+		return "", protoErrf("unsupported terminal status %v", status)
+	}
+}
+
+func statusDetails(errMsg string, exitCode int64) (*string, *int64) {
+	var e *string
+	if errMsg != "" {
+		e = &errMsg
+	}
+	var c *int64
+	if exitCode != 0 {
+		c = &exitCode
+	}
+	return e, c
 }
 
 func terminalError(status millv1.TerminalStatus) error {
@@ -1632,32 +1660,30 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 					}
 				}
 
+			case entry.GetAttemptOutcome() != nil:
+				out := entry.GetAttemptOutcome()
+				statusStr, err := terminalStatusString(out.GetStatus())
+				if err != nil {
+					return batchApply{}, err
+				}
+				if tx != nil {
+					errMsg, exitCode := statusDetails(out.GetError(), out.GetExitCode())
+					if err := tx.InsertStatusChange(lease.wid, statusStr, errMsg, exitCode); err != nil {
+						return batchApply{}, err
+					}
+				}
+
 			case entry.GetAttemptResult() != nil:
 				ar := entry.GetAttemptResult()
-				statusStr := "success"
-				switch ar.Status {
-				case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
-					statusStr = "success"
-				case millv1.TerminalStatus_TERMINAL_STATUS_FAILED:
-					statusStr = "failed"
-				case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
-					statusStr = "timeout"
-				case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
-					statusStr = "cancelled"
-				default:
-					return batchApply{}, protoErrf("unsupported terminal status %v", ar.Status)
-				}
-				var errMsg *string
-				if e := ar.GetError(); e != "" {
-					errMsg = &e
-				}
-				var exitCode *int64
-				if c := ar.GetExitCode(); c != 0 {
-					exitCode = &c
+				statusStr, err := terminalStatusString(ar.GetStatus())
+				if err != nil {
+					return batchApply{}, err
 				}
 				finishedInBatch[lease.id] = struct{}{}
 				if tx != nil {
-					if err := tx.InsertStatusEvent(lease.wid, statusStr, errMsg, exitCode); err != nil {
+					// an AttemptOutcome may have published this status already
+					errMsg, exitCode := statusDetails(ar.GetError(), ar.GetExitCode())
+					if err := tx.InsertStatusChange(lease.wid, statusStr, errMsg, exitCode); err != nil {
 						return batchApply{}, err
 					}
 					if err := tx.DeleteLease(lease.id); err != nil {
