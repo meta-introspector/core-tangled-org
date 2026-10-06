@@ -89,6 +89,7 @@ create table if not exists notifications (
 	repo_did text not null default '',
 	knot_did text not null default '',
 	entity_at text not null default '',
+	entity_kind text not null default '',
 	entity_title text not null default '',
 	read integer not null default 0,
 	emailed integer not null default 0,
@@ -98,18 +99,19 @@ create table if not exists notifications (
 create index if not exists idx_deliberi_notifs_recipient on notifications(recipient_did, read, created);
 create index if not exists idx_deliberi_notifs_digest on notifications(recipient_did, emailed, read, created);
 
--- small denormalization caches the ingester fills from repo/issue/pull
+-- small denormalization caches the ingester fills from manifest/ticket
 -- records so notifications render human names without extra lookups.
 create table if not exists repo_names (
 	repo_did text primary key,
 	name text not null,
 	owner_did text not null default ''
 );
--- repo_did lets a comment find its parent's repo.
+-- repo_did and kind let a comment find its parent ticket's repo and kind.
 create table if not exists entity_titles (
 	at_uri text primary key,
 	title text not null,
-	repo_did text not null default ''
+	repo_did text not null default '',
+	kind text not null default ''
 );
 
 create table if not exists jetstream_cursor (
@@ -220,6 +222,17 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	if err := orm.RunMigration(conn, logger, "drop-knot-invited-notifications", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`delete from notifications where type = 'knot_invited'`)
 		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "entity-kind", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table notifications add column entity_kind text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		if _, err := tx.Exec(`alter table entity_titles add column kind text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

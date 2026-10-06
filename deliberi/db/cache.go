@@ -1,5 +1,7 @@
 package db
 
+import "tangled.org/core/deliberi/models"
+
 func PutRepoName(e Execer, repoDid, ownerDid, name string) error {
 	_, err := e.Exec(
 		`insert into repo_names (repo_did, name, owner_did) values (?, ?, ?)
@@ -21,26 +23,29 @@ func GetRepoOwner(e Execer, repoDid string) string {
 	return owner
 }
 
-func PutEntityTitle(e Execer, atUri, title, repoDid string) error {
+type Entity struct {
+	Title   string
+	RepoDid string
+	Kind    models.EntityKind
+}
+
+// blank repo_did/kind mean unknown, so they never overwrite stored values
+func PutEntity(e Execer, atUri string, ent Entity) error {
 	_, err := e.Exec(
-		// a blank repo_did means unknown, so never overwrite a stored one.
-		`insert into entity_titles (at_uri, title, repo_did) values (?, ?, ?)
+		`insert into entity_titles (at_uri, title, repo_did, kind) values (?, ?, ?, ?)
 		 on conflict(at_uri) do update set
 			title = excluded.title,
-			repo_did = case when excluded.repo_did != '' then excluded.repo_did else entity_titles.repo_did end`,
-		atUri, title, repoDid,
+			repo_did = case when excluded.repo_did != '' then excluded.repo_did else entity_titles.repo_did end,
+			kind = case when excluded.kind != '' then excluded.kind else entity_titles.kind end`,
+		atUri, ent.Title, ent.RepoDid, string(ent.Kind),
 	)
 	return err
 }
 
-func GetEntityTitle(e Execer, atUri string) string {
-	var title string
-	_ = e.QueryRow(`select title from entity_titles where at_uri = ?`, atUri).Scan(&title)
-	return title
-}
-
-func GetEntityRepo(e Execer, atUri string) string {
-	var repoDid string
-	_ = e.QueryRow(`select repo_did from entity_titles where at_uri = ?`, atUri).Scan(&repoDid)
-	return repoDid
+func GetEntity(e Execer, atUri string) Entity {
+	var ent Entity
+	var kind string
+	_ = e.QueryRow(`select title, repo_did, kind from entity_titles where at_uri = ?`, atUri).Scan(&ent.Title, &ent.RepoDid, &kind)
+	ent.Kind = models.EntityKind(kind)
+	return ent
 }

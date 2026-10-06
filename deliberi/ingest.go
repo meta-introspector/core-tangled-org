@@ -8,11 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	jmodels "github.com/bluesky-social/jetstream/pkg/models"
-	"tangled.org/core/api/tangled"
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/idresolver"
@@ -28,12 +26,11 @@ type Ingester struct {
 }
 
 var ingestCollections = []string{
-	tangled.RepoNSID,
-	tangled.RepoIssueNSID,
-	tangled.RepoPullNSID,
-	tangled.FeedCommentNSID,
-	tangled.FeedStarNSID,
-	tangled.GraphFollowNSID,
+	repoManifestNSID,
+	ticketNSID,
+	commentNSID,
+	starNSID,
+	followNSID,
 }
 
 func NewIngester(database *deldb.DB, recipients recipientResolver, idRes *idresolver.Resolver, endpoint, ident string, logger *slog.Logger) (*Ingester, error) {
@@ -61,147 +58,155 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 	if e.Commit.Operation != jmodels.CommitOperationCreate && e.Commit.Operation != jmodels.CommitOperationUpdate {
 		return nil
 	}
-
-	actorDid := e.Did
-	entityAt := fmt.Sprintf("at://%s/%s/%s", e.Did, e.Commit.Collection, e.Commit.RKey)
+	// updates only refresh caches: ticket state changes arrive as ticket
+	// updates, and edits must not notify again
+	created := e.Commit.Operation == jmodels.CommitOperationCreate
+	sourceAt := fmt.Sprintf("at://%s/%s/%s", e.Did, e.Commit.Collection, e.Commit.RKey)
 
 	switch e.Commit.Collection {
-	case tangled.RepoNSID:
-		var rec tangled.Repo
+	case repoManifestNSID:
+		var rec repoManifest
 		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding repo record", "err", err, "uri", entityAt)
+			i.logger.Warn("decoding manifest record", "err", err, "uri", sourceAt)
 			return nil
 		}
-		ownerDid := e.Did
-		repoDid := ownerDid
-		name := ""
-		if rec.Name != nil {
-			name = *rec.Name
-		}
-		if rec.RepoDid != nil && *rec.RepoDid != "" {
-			repoDid = *rec.RepoDid
-		}
-		if err := deldb.PutRepoName(i.db, repoDid, ownerDid, name); err != nil {
-			i.logger.Warn("caching repo name", "err", err, "repoDid", repoDid, "ownerDid", ownerDid)
-		}
-
-	case tangled.RepoIssueNSID:
-		var rec tangled.RepoIssue
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding issue record", "err", err, "uri", entityAt)
+		if rec.Declaration == nil || rec.Declaration.Owner == "" {
 			return nil
 		}
-		if err := deldb.PutEntityTitle(i.db, entityAt, rec.Title, rec.Repo); err != nil {
-			i.logger.Warn("caching entity title", "err", err, "uri", entityAt)
+		if err := deldb.PutRepoName(i.db, e.Did, rec.Declaration.Owner, rec.Declaration.Slug); err != nil {
+			i.logger.Warn("caching repo name", "err", err, "repoDid", e.Did)
 		}
-		body := ""
-		if rec.Body != nil {
-			body = *rec.Body
-		}
-		mentions := i.mentionDids(ctx, actorDid, body)
-		i.notifyEntity(ctx, actorDid, entityAt, entityAt, rec.Repo, models.NotificationTypeIssueCreated, rec.Title, mentions, "sh.tangled.repo.issue")
 
-	case tangled.RepoPullNSID:
-		var rec tangled.RepoPull
+	case ticketNSID:
+		var rec ticketRecord
 		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding pull record", "err", err, "uri", entityAt)
+			i.logger.Warn("decoding ticket record", "err", err, "uri", sourceAt)
 			return nil
 		}
-		repoDid := ""
-		if rec.Target != nil {
-			repoDid = rec.Target.Repo
+		kind := rec.kind()
+		if err := deldb.PutEntity(i.db, sourceAt, deldb.Entity{Title: rec.title(), RepoDid: e.Did, Kind: kind}); err != nil {
+			i.logger.Warn("caching ticket", "err", err, "uri", sourceAt)
 		}
-		if err := deldb.PutEntityTitle(i.db, entityAt, rec.Title, repoDid); err != nil {
-			i.logger.Warn("caching entity title", "err", err, "uri", entityAt)
+		if !created {
+			return nil
 		}
-		body := ""
-		if rec.Body != nil {
-			body = *rec.Body
+		actor := editorOr(rec.Editor, e.Did)
+		t := models.NotificationTypeIssueCreated
+		if kind == models.EntityKindPull {
+			t = models.NotificationTypePullCreated
 		}
-		mentions := i.mentionDids(ctx, actorDid, body)
-		i.notifyEntity(ctx, actorDid, entityAt, entityAt, repoDid, models.NotificationTypePullCreated, rec.Title, mentions, "sh.tangled.repo.pull")
+		i.notifyEntity(ctx, models.Notification{
+			AtUri:       sourceAt,
+			Type:        t,
+			ActorDid:    actor,
+			RepoDid:     e.Did,
+			EntityAt:    sourceAt,
+			EntityKind:  kind,
+			EntityTitle: rec.title(),
+		}, i.mentionDids(ctx, actor, bodyText(rec.Body)))
 
-	case tangled.FeedCommentNSID:
-		var rec tangled.FeedComment
+	case commentNSID:
+		if !created {
+			return nil
+		}
+		var rec commentRecord
 		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding comment record", "err", err, "uri", entityAt)
+			i.logger.Warn("decoding comment record", "err", err, "uri", sourceAt)
 			return nil
 		}
 		if rec.Subject == nil {
 			return nil
 		}
-		subjectUri := rec.Subject.Uri
-		collection := syntax.ATURI(subjectUri).Collection().String()
+		subject, err := syntax.ParseATURI(rec.Subject.Uri)
+		if err != nil || subject.Collection().String() != ticketNSID || subject.Authority().String() != e.Did {
+			return nil
+		}
+		ticket := i.hydrateTicket(ctx, subject)
 		var t models.NotificationType
-		switch collection {
-		case tangled.RepoIssueNSID:
+		switch ticket.Kind {
+		case models.EntityKindIssue:
 			t = models.NotificationTypeIssueCommented
-		case tangled.RepoPullNSID:
+		case models.EntityKindPull:
 			t = models.NotificationTypePullCommented
 		default:
 			return nil
 		}
-		body := ""
-		if rec.Body != nil && rec.Body.MarkupMarkdown != nil {
-			body = rec.Body.MarkupMarkdown.Text
-		}
-		mentions := i.mentionDids(ctx, actorDid, body)
-		title, repoDid := i.hydrateEntity(ctx, subjectUri, collection)
-		i.notifyEntity(ctx, actorDid, entityAt, subjectUri, repoDid, t, title, mentions, collection)
+		actor := editorOr(rec.Editor, e.Did)
+		i.notifyEntity(ctx, models.Notification{
+			AtUri:       sourceAt,
+			Type:        t,
+			ActorDid:    actor,
+			RepoDid:     e.Did,
+			EntityAt:    subject.String(),
+			EntityKind:  ticket.Kind,
+			EntityTitle: ticket.Title,
+		}, i.mentionDids(ctx, actor, bodyText(rec.Body)))
 
-	case tangled.FeedStarNSID:
-		var rec tangled.FeedStar
+	case starNSID:
+		if !created {
+			return nil
+		}
+		var rec starRecord
 		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding star record", "err", err, "uri", entityAt)
+			i.logger.Warn("decoding star record", "err", err, "uri", sourceAt)
 			return nil
 		}
-		if rec.Subject == nil || rec.Subject.FeedStar_Repo == nil {
+		if rec.Subject == nil || rec.Subject.Type != starRepoType || rec.Subject.Identity == "" {
 			return nil
 		}
-		repoDid := rec.Subject.FeedStar_Repo.Did
-		recipientDid := i.hydrateRepoOwner(ctx, repoDid)
-		if recipientDid == "" {
+		repoDid := rec.Subject.Identity
+		ownerDid := i.hydrateRepoOwner(ctx, repoDid)
+		if ownerDid == "" {
 			i.logger.Warn("star: could not resolve repo owner, skipping notification", "repoDid", repoDid)
 			return nil
 		}
-		// stars notify the repo owner directly, no fanout.
-		i.notifyOne(ctx, recipientDid, actorDid, entityAt, "", repoDid, models.NotificationTypeRepoStarred, "")
+		i.deliver(ownerDid, models.Notification{
+			AtUri:    sourceAt,
+			Type:     models.NotificationTypeRepoStarred,
+			ActorDid: e.Did,
+			RepoDid:  repoDid,
+		})
 
-	case tangled.GraphFollowNSID:
-		var rec tangled.GraphFollow
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding follow record", "err", err, "uri", entityAt)
+	case followNSID:
+		if !created {
 			return nil
 		}
-		if rec.Subject == "" {
+		subject, err := syntax.ParseDID(e.Commit.RKey)
+		if err != nil {
 			return nil
 		}
-		i.notifyOne(ctx, rec.Subject, actorDid, entityAt, "", "", models.NotificationTypeFollowed, "")
+		i.deliver(subject.String(), models.Notification{
+			AtUri:    sourceAt,
+			Type:     models.NotificationTypeFollowed,
+			ActorDid: e.Did,
+		})
 	}
 
 	return nil
 }
 
-func (i *Ingester) notifyEntity(ctx context.Context, actorDid, sourceAt, entityAt, repoDid string, t models.NotificationType, title string, mentions []string, collection string) {
+func (i *Ingester) notifyEntity(ctx context.Context, n models.Notification, mentions []string) {
 	seen := make(map[string]struct{})
 
 	// mentions go first and claim the recipient: a mentioned subscriber gets
-	// the "mentioned you" notification instead of a duplicate generic one.
+	// the "mentioned you" notification instead of a duplicate generic one
+	mention := n
+	mention.Type = models.NotificationTypeUserMentioned
 	for _, did := range mentions {
 		if _, ok := seen[did]; ok {
 			continue
 		}
 		seen[did] = struct{}{}
-		i.deliver(did, actorDid, sourceAt, entityAt, repoDid, models.NotificationTypeUserMentioned, title)
+		i.deliver(did, mention)
 	}
 
-	// bobbin matches subjects exactly, so ask at both levels.
+	// bobbin matches subjects exactly, so ask at both levels
 	var subscribers []string
-	for _, subject := range []string{entityAt, repoDid} {
+	for _, subject := range []string{n.EntityAt, n.RepoDid} {
 		if subject == "" {
 			continue
 		}
-		dids, err := i.recipients.ListRecipients(ctx, subject, collection)
+		dids, err := i.recipients.ListRecipients(ctx, subject, ticketNSID)
 		if err != nil {
 			i.logger.Warn("listing recipients", "err", err, "subject", subject)
 			continue
@@ -214,14 +219,12 @@ func (i *Ingester) notifyEntity(ctx context.Context, actorDid, sourceAt, entityA
 			continue
 		}
 		seen[did] = struct{}{}
-		i.deliver(did, actorDid, sourceAt, entityAt, repoDid, t, title)
+		i.deliver(did, n)
 	}
 }
 
-// hydrateRepoOwner reads the repo cache, falling back to bobbin on a miss so
-// stars on repos the ingester never saw still notify their owner. The resolved
-// mapping is cached, so the cache fills in as repos are starred rather than
-// needing a backfill.
+// falls back to bobbin on a cache miss so stars on repos the ingester never
+// saw still notify their owner; the answer is cached, so no backfill is needed
 func (i *Ingester) hydrateRepoOwner(ctx context.Context, repoDid string) string {
 	if owner := deldb.GetRepoOwner(i.db, repoDid); owner != "" {
 		return owner
@@ -239,7 +242,7 @@ func (i *Ingester) hydrateRepoOwner(ctx context.Context, repoDid string) string 
 		return ""
 	}
 
-	// a nameless record must not blank out a name we already cached.
+	// a nameless record must not blank out a name we already cached
 	if name == "" {
 		name = deldb.GetRepoName(i.db, repoDid)
 	}
@@ -249,79 +252,62 @@ func (i *Ingester) hydrateRepoOwner(ctx context.Context, repoDid string) string 
 	return owner
 }
 
-// hydrateEntity reads the entity cache, falling back to the parent's pds on a
-// miss so comments on entities the ingester never saw still resolve.
-func (i *Ingester) hydrateEntity(ctx context.Context, uri, collection string) (title, repoDid string) {
-	title = deldb.GetEntityTitle(i.db, uri)
-	repoDid = deldb.GetEntityRepo(i.db, uri)
-	if repoDid != "" || i.idResolver == nil {
-		return title, repoDid
+// falls back to the repo's pds on a cache miss so comments on tickets the
+// ingester never saw still resolve
+func (i *Ingester) hydrateTicket(ctx context.Context, uri syntax.ATURI) deldb.Entity {
+	cached := deldb.GetEntity(i.db, uri.String())
+	if cached.Kind != "" || i.idResolver == nil {
+		return cached
 	}
 
-	fetchedTitle, fetchedRepoDid, err := i.fetchEntity(ctx, uri, collection)
+	rec, err := i.fetchTicket(ctx, uri)
 	if err != nil {
-		i.logger.Warn("hydrating parent entity", "err", err, "uri", uri)
-		return title, repoDid
+		i.logger.Warn("hydrating ticket", "err", err, "uri", uri)
+		return cached
 	}
-	if title == "" {
-		title = fetchedTitle
+	ent := deldb.Entity{Title: rec.title(), RepoDid: uri.Authority().String(), Kind: rec.kind()}
+	if err := deldb.PutEntity(i.db, uri.String(), ent); err != nil {
+		i.logger.Warn("caching hydrated ticket", "err", err, "uri", uri)
 	}
-	repoDid = fetchedRepoDid
-	if err := deldb.PutEntityTitle(i.db, uri, title, repoDid); err != nil {
-		i.logger.Warn("caching hydrated entity", "err", err, "uri", uri)
-	}
-	return title, repoDid
+	return ent
 }
 
-func (i *Ingester) fetchEntity(ctx context.Context, uri, collection string) (string, string, error) {
-	at := syntax.ATURI(uri)
-	ident, err := i.idResolver.ResolveIdent(ctx, at.Authority().String())
+// indigo's typed getRecord only decodes registered $types, and org.tangled
+// records have no go bindings yet
+func (i *Ingester) fetchTicket(ctx context.Context, uri syntax.ATURI) (*ticketRecord, error) {
+	ident, err := i.idResolver.ResolveIdent(ctx, uri.Authority().String())
 	if err != nil {
-		return "", "", fmt.Errorf("resolving %s: %w", at.Authority(), err)
+		return nil, fmt.Errorf("resolving %s: %w", uri.Authority(), err)
 	}
 
 	xc := &indigoxrpc.Client{
 		Host:   ident.PDSEndpoint(),
 		Client: &http.Client{Timeout: 10 * time.Second},
 	}
-	out, err := comatproto.RepoGetRecord(ctx, xc, "", collection, ident.DID.String(), at.RecordKey().String())
-	if err != nil {
-		return "", "", fmt.Errorf("getting record: %w", err)
+	var out struct {
+		Value json.RawMessage `json:"value"`
 	}
-	if out == nil || out.Value == nil {
-		return "", "", fmt.Errorf("record has no value")
+	params := map[string]any{
+		"repo":       ident.DID.String(),
+		"collection": ticketNSID,
+		"rkey":       uri.RecordKey().String(),
 	}
-	raw, err := out.Value.MarshalJSON()
-	if err != nil {
-		return "", "", fmt.Errorf("re-encoding record: %w", err)
+	if err := xc.Do(ctx, indigoxrpc.Query, "", "com.atproto.repo.getRecord", params, nil, &out); err != nil {
+		return nil, fmt.Errorf("getting record: %w", err)
+	}
+	if len(out.Value) == 0 {
+		return nil, fmt.Errorf("record has no value")
 	}
 
-	switch collection {
-	case tangled.RepoIssueNSID:
-		var rec tangled.RepoIssue
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			return "", "", fmt.Errorf("decoding issue: %w", err)
-		}
-		return rec.Title, rec.Repo, nil
-	case tangled.RepoPullNSID:
-		var rec tangled.RepoPull
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			return "", "", fmt.Errorf("decoding pull: %w", err)
-		}
-		if rec.Target == nil {
-			return rec.Title, "", nil
-		}
-		return rec.Title, rec.Target.Repo, nil
+	var rec ticketRecord
+	if err := json.Unmarshal(out.Value, &rec); err != nil {
+		return nil, fmt.Errorf("decoding ticket: %w", err)
 	}
-	return "", "", fmt.Errorf("unsupported collection %s", collection)
+	return &rec, nil
 }
 
-func (i *Ingester) notifyOne(ctx context.Context, recipientDid, actorDid, sourceAt, entityAt, repoDid string, t models.NotificationType, title string) {
-	i.deliver(recipientDid, actorDid, sourceAt, entityAt, repoDid, t, title)
-}
-
-func (i *Ingester) deliver(recipientDid, actorDid, sourceAt, entityAt, repoDid string, t models.NotificationType, title string) {
-	if recipientDid == "" || recipientDid == actorDid {
+func (i *Ingester) deliver(recipientDid string, n models.Notification) {
+	if recipientDid == "" || recipientDid == n.ActorDid {
 		return
 	}
 
@@ -330,20 +316,12 @@ func (i *Ingester) deliver(recipientDid, actorDid, sourceAt, entityAt, repoDid s
 		i.logger.Warn("loading prefs", "err", err, "recipient", recipientDid)
 		return
 	}
-	if !prefs.ShouldNotify(t) {
+	if !prefs.ShouldNotify(n.Type) {
 		return
 	}
 
-	n := &models.Notification{
-		RecipientDid: recipientDid,
-		AtUri:        sourceAt,
-		Type:         t,
-		ActorDid:     actorDid,
-		RepoDid:      repoDid,
-		EntityAt:     entityAt,
-		EntityTitle:  title,
-	}
-	if err := deldb.CreateNotification(i.db, n); err != nil {
-		i.logger.Warn("creating notification", "err", err, "recipient", recipientDid, "uri", sourceAt)
+	n.RecipientDid = recipientDid
+	if err := deldb.CreateNotification(i.db, &n); err != nil {
+		i.logger.Warn("creating notification", "err", err, "recipient", recipientDid, "uri", n.AtUri)
 	}
 }

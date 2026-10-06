@@ -151,7 +151,7 @@ func TestNotificationGetUnreadCount(t *testing.T) {
 		t.Fatalf("empty db count = %d, want 0", got)
 	}
 
-	uri := "at://did:plc:repo/sh.tangled.repo.issue/abc"
+	uri := "at://did:plc:repo/org.tangled.track.ticket/abc"
 	if err := db.CreateNotification(d, &models.Notification{
 		RecipientDid: testActor,
 		AtUri:        uri,
@@ -176,17 +176,33 @@ func TestNotificationGetUnreadCount(t *testing.T) {
 func TestNotificationList(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 
-	uri := "at://did:plc:repo/sh.tangled.repo.issue/abc"
-	if err := db.CreateNotification(d, &models.Notification{
-		RecipientDid: testActor,
-		AtUri:        uri,
-		Type:         models.NotificationTypeIssueCreated,
-		ActorDid:     "did:plc:someone",
-		RepoDid:      "did:plc:repo",
-		EntityAt:     uri,
-		EntityTitle:  "a bug report",
-	}); err != nil {
-		t.Fatalf("CreateNotification: %v", err)
+	uri := "at://did:plc:repo/org.tangled.track.ticket/abc"
+	pullUri := "at://did:plc:repo/org.tangled.track.ticket/def"
+	for _, n := range []*models.Notification{
+		{
+			RecipientDid: testActor,
+			AtUri:        uri,
+			Type:         models.NotificationTypeIssueCreated,
+			ActorDid:     "did:plc:someone",
+			RepoDid:      "did:plc:repo",
+			EntityAt:     uri,
+			EntityKind:   models.EntityKindIssue,
+			EntityTitle:  "a bug report",
+			Created:      time.Now().Add(-time.Minute),
+		},
+		{
+			RecipientDid: testActor,
+			AtUri:        "at://did:plc:repo/org.tangled.feed.comment/c1",
+			Type:         models.NotificationTypeUserMentioned,
+			ActorDid:     "did:plc:someone",
+			RepoDid:      "did:plc:repo",
+			EntityAt:     pullUri,
+			EntityKind:   models.EntityKindPull,
+		},
+	} {
+		if err := db.CreateNotification(d, n); err != nil {
+			t.Fatalf("CreateNotification: %v", err)
+		}
 	}
 
 	list := func(query string) tangled.TempNotificationListNotifications_Output {
@@ -206,10 +222,15 @@ func TestNotificationList(t *testing.T) {
 	}
 
 	out := list("")
-	if len(out.Notifications) != 1 {
-		t.Fatalf("got %d notifications, want 1", len(out.Notifications))
+	if len(out.Notifications) != 2 {
+		t.Fatalf("got %d notifications, want 2", len(out.Notifications))
 	}
-	n := out.Notifications[0]
+	// same collection for both: only the persisted kind tells pull from issue
+	mention := out.Notifications[0]
+	if mention.PullAt == nil || *mention.PullAt != pullUri || mention.IssueAt != nil {
+		t.Fatalf("mention pullAt/issueAt = %v/%v, want %q/nil", mention.PullAt, mention.IssueAt, pullUri)
+	}
+	n := out.Notifications[1]
 	if n.Uri != uri {
 		t.Fatalf("uri = %q, want %q", n.Uri, uri)
 	}
@@ -222,25 +243,25 @@ func TestNotificationList(t *testing.T) {
 	if n.RepoDid == nil || *n.RepoDid != "did:plc:repo" {
 		t.Fatalf("repoDid = %v, want did:plc:repo", n.RepoDid)
 	}
-	if n.IssueAt == nil || *n.IssueAt != uri {
-		t.Fatalf("issueAt = %v, want %q", n.IssueAt, uri)
+	if n.IssueAt == nil || *n.IssueAt != uri || n.PullAt != nil {
+		t.Fatalf("issueAt/pullAt = %v/%v, want %q/nil", n.IssueAt, n.PullAt, uri)
 	}
-	if out.WorkUnreadCount != 1 {
-		t.Fatalf("workUnreadCount = %d, want 1", out.WorkUnreadCount)
+	if out.WorkUnreadCount != 2 {
+		t.Fatalf("workUnreadCount = %d, want 2", out.WorkUnreadCount)
 	}
 
 	if err := db.MarkRead(d, testActor, uri, true); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	if out := list("?read=unread"); len(out.Notifications) != 0 {
-		t.Fatalf("unread list after read = %d, want 0", len(out.Notifications))
+	if out := list("?read=unread"); len(out.Notifications) != 1 {
+		t.Fatalf("unread list after read = %d, want 1", len(out.Notifications))
 	}
 }
 
 func TestUpdateSeenPersists(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 
-	uri := "at://did:plc:repo/sh.tangled.repo.issue/xyz"
+	uri := "at://did:plc:repo/org.tangled.track.ticket/xyz"
 	if err := db.CreateNotification(d, &models.Notification{
 		RecipientDid: testActor,
 		AtUri:        uri,
@@ -271,12 +292,12 @@ func TestUpdateSeenPersists(t *testing.T) {
 func TestMarkEntityReadPersists(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 
-	const entityAt = "at://did:plc:repo/sh.tangled.repo.issue/xyz"
+	const entityAt = "at://did:plc:repo/org.tangled.track.ticket/xyz"
 
 	for _, n := range []*models.Notification{
 		{RecipientDid: testActor, AtUri: entityAt, Type: models.NotificationTypeIssueCreated, ActorDid: "did:plc:someone", EntityAt: entityAt},
-		{RecipientDid: testActor, AtUri: "at://did:plc:commenter/sh.tangled.feed.comment/abc", Type: models.NotificationTypeIssueCommented, ActorDid: "did:plc:commenter", EntityAt: entityAt},
-		{RecipientDid: testActor, AtUri: "at://did:plc:repo/sh.tangled.repo.issue/other", Type: models.NotificationTypeIssueCreated, ActorDid: "did:plc:someone", EntityAt: "at://did:plc:repo/sh.tangled.repo.issue/other"},
+		{RecipientDid: testActor, AtUri: "at://did:plc:repo/org.tangled.feed.comment/abc", Type: models.NotificationTypeIssueCommented, ActorDid: "did:plc:commenter", EntityAt: entityAt},
+		{RecipientDid: testActor, AtUri: "at://did:plc:repo/org.tangled.track.ticket/other", Type: models.NotificationTypeIssueCreated, ActorDid: "did:plc:someone", EntityAt: "at://did:plc:repo/org.tangled.track.ticket/other"},
 	} {
 		if err := db.CreateNotification(d, n); err != nil {
 			t.Fatalf("CreateNotification: %v", err)
@@ -331,7 +352,7 @@ func TestNotificationListHidesKnotOnCollaboratorOffer(t *testing.T) {
 
 	if err := db.CreateNotification(d, &models.Notification{
 		RecipientDid: testActor,
-		AtUri:        "at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/" + testActor,
+		AtUri:        "at://did:plc:scallop/org.tangled.graph.collaborator/" + testActor,
 		Type:         models.NotificationTypeCollaboratorInvited,
 		ActorDid:     "did:plc:boltless",
 		RepoDid:      "did:plc:scallop",

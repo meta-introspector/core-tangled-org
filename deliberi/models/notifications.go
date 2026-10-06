@@ -22,6 +22,15 @@ const (
 	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
 )
 
+// issues and pulls share one record type (org.tangled.track.ticket), so the
+// kind is persisted rather than read off the entity's collection
+type EntityKind string
+
+const (
+	EntityKindIssue EntityKind = "issue"
+	EntityKindPull  EntityKind = "pull"
+)
+
 var SocialNotificationTypes = []NotificationType{
 	NotificationTypeRepoStarred,
 	NotificationTypeFollowed,
@@ -48,13 +57,14 @@ var EmailNotificationTypes = []NotificationType{
 type Notification struct {
 	ID           int64
 	RecipientDid string
-	AtUri        string // source record (comment/issue/pull/star/follow); dedupe key
+	AtUri        string // source record (comment/ticket/star/follow); dedupe key
 	Type         NotificationType
 	ActorDid     string
 	RepoDid      string
 	KnotDid      string
 	RepoName     string // not stored; filled from the repo cache when the digest reads
-	EntityAt     string // related issue/pull at-uri (for links); source itself for issue/pull
+	EntityAt     string // related ticket at-uri (for links); source itself for tickets
+	EntityKind   EntityKind
 	EntityTitle  string
 	Read         bool
 	Emailed      bool
@@ -98,13 +108,12 @@ func (n *Notification) URL(res *idresolver.Resolver) string {
 		return ""
 	}
 	repoHandle := resolve(n.RepoDid)
-	if n.EntityAt != "" {
-		switch syntax.ATURI(n.EntityAt).Collection().String() {
-		case "sh.tangled.repo.issue":
-			return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, n.RepoName, n.EntityAt)
-		case "sh.tangled.repo.pull":
-			return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, n.RepoName, n.EntityAt)
-		}
+	switch {
+	case n.EntityAt == "":
+	case n.EntityKind == EntityKindIssue:
+		return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, n.RepoName, n.EntityAt)
+	case n.EntityKind == EntityKindPull:
+		return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, n.RepoName, n.EntityAt)
 	}
 	return fmt.Sprintf("/%s/%s", repoHandle, n.RepoName)
 }

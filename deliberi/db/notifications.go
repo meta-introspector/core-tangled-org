@@ -19,13 +19,13 @@ func CreateNotification(e Execer, n *models.Notification) error {
 	}
 	query := `
 		insert into notifications
-			(recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_title, read, created)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			(recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_kind, entity_title, read, created)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(recipient_did, at_uri) do nothing
 	`
 	res, err := e.Exec(query,
 		n.RecipientDid, n.AtUri, string(n.Type), n.ActorDid,
-		n.RepoDid, n.KnotDid, n.EntityAt, n.EntityTitle, n.Read,
+		n.RepoDid, n.KnotDid, n.EntityAt, string(n.EntityKind), n.EntityTitle, n.Read,
 		n.Created.UTC().Format(time.RFC3339),
 	)
 	if err != nil {
@@ -37,18 +37,19 @@ func CreateNotification(e Execer, n *models.Notification) error {
 	return nil
 }
 
-const notifCols = `id, recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_title, read, emailed, created`
+const notifCols = `id, recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_kind, entity_title, read, emailed, created`
 
 func scanNotification(rows interface{ Scan(...any) error }) (*models.Notification, error) {
 	var n models.Notification
-	var typeStr, createdStr string
+	var typeStr, kindStr, createdStr string
 	if err := rows.Scan(
 		&n.ID, &n.RecipientDid, &n.AtUri, &typeStr, &n.ActorDid,
-		&n.RepoDid, &n.KnotDid, &n.EntityAt, &n.EntityTitle, &n.Read, &n.Emailed, &createdStr,
+		&n.RepoDid, &n.KnotDid, &n.EntityAt, &kindStr, &n.EntityTitle, &n.Read, &n.Emailed, &createdStr,
 	); err != nil {
 		return nil, err
 	}
 	n.Type = models.NotificationType(typeStr)
+	n.EntityKind = models.EntityKind(kindStr)
 	n.Created, _ = time.Parse(time.RFC3339, createdStr)
 	return &n, nil
 }

@@ -70,10 +70,10 @@ func (x *Xrpc) NotificationList(w http.ResponseWriter, r *http.Request) {
 			item.RepoDid = &n.RepoDid
 		}
 		if n.EntityAt != "" {
-			switch syntax.ATURI(n.EntityAt).Collection().String() {
-			case "sh.tangled.repo.issue":
+			switch n.EntityKind {
+			case models.EntityKindIssue:
 				item.IssueAt = &n.EntityAt
-			case "sh.tangled.repo.pull":
+			case models.EntityKindPull:
 				item.PullAt = &n.EntityAt
 			}
 		}

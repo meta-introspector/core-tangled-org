@@ -2,13 +2,11 @@ package deliberi
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/samber/lo"
 	"tangled.org/core/api/org_tangled"
@@ -59,16 +57,11 @@ func (c *bobbinClient) ListRecipients(ctx context.Context, uri string, collectio
 	return out.Dids, nil
 }
 
-// repoByRepoDid mirrors sh.tangled.repo.getRepoByRepoDid's output, but keeps the
-// record raw: the owner comes from the uri's authority, so a record we can't
-// type-decode still resolves an owner.
+// bobbin serves getRepoByRepoDid from the repo's org.tangled.repo.manifest
 type repoByRepoDid struct {
-	Uri   string          `json:"uri"`
-	Value json.RawMessage `json:"value"`
+	Value repoManifest `json:"value"`
 }
 
-// RepoOwner resolves a repo DID to the did that holds its sh.tangled.repo
-// record, along with the repo's cosmetic name.
 func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, string, error) {
 	var out repoByRepoDid
 	params := map[string]any{"repoDid": repoDid}
@@ -76,18 +69,11 @@ func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, s
 		return "", "", fmt.Errorf("calling %s: %w", tangled.RepoGetRepoByRepoDidNSID, err)
 	}
 
-	owner := syntax.ATURI(out.Uri).Authority().String()
-	if owner == "" {
-		return "", "", fmt.Errorf("no authority in uri %q", out.Uri)
+	decl := out.Value.Declaration
+	if decl == nil || decl.Owner == "" {
+		return "", "", fmt.Errorf("manifest for %s has no declared owner", repoDid)
 	}
-
-	// the name is cosmetic, so a decode failure is not fatal.
-	var rec struct {
-		Name string `json:"name"`
-	}
-	_ = json.Unmarshal(out.Value, &rec)
-
-	return owner, rec.Name, nil
+	return decl.Owner, decl.Slug, nil
 }
 
 const repoListCollaboratorInvitesByNSID = "sh.tangled.repo.listCollaboratorInvitesBy"

@@ -105,3 +105,26 @@ func TestWarming503FailsListing(t *testing.T) {
 		t.Fatal("503 decoded as empty listing, so reconcile would read every offer as withdrawn")
 	}
 }
+
+func TestRepoOwnerReadsManifestDeclaration(t *testing.T) {
+	// the manifest lives in the repo's own account, so the uri authority is the
+	// repo did and must not be mistaken for the owner
+	const body = `{"uri":"at://did:plc:therepo/org.tangled.repo.manifest/self","cid":"bafyfake","knot":"did:web:knot.example",` +
+		`"value":{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"did:plc:bob","slug":"my-repo"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("repoDid"); got != "did:plc:therepo" {
+			t.Errorf("repoDid param = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	owner, name, err := newBobbinClient(srv.URL).RepoOwner(context.Background(), "did:plc:therepo")
+	if err != nil {
+		t.Fatalf("RepoOwner: %v", err)
+	}
+	if owner != "did:plc:bob" || name != "my-repo" {
+		t.Fatalf("owner/name = %q/%q, want did:plc:bob/my-repo", owner, name)
+	}
+}

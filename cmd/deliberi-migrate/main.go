@@ -220,12 +220,13 @@ func migrateNotifications(tx *sql.Tx) error {
 	//   at_uri        = deliberi:migrated/{n.id}   (synthetic, unique per row)
 	//   repo_did      = repos.repo_did             (the repo identifier, not repos.did)
 	//   entity_at     = issue/pull at-uri (from entity_id for issue/pull, or repos.at_uri for star)
+	//   entity_kind   = entity_type for issue/pull
 	//   entity_title  = issues.title / pulls.title / repos.name
 	//   emailed       = 1  (skip digest for migrated rows)
 
 	query := `
 		insert into notifications
-			(id, recipient_did, at_uri, type, actor_did, repo_did, entity_at, entity_title, read, emailed, created)
+			(id, recipient_did, at_uri, type, actor_did, repo_did, entity_at, entity_kind, entity_title, read, emailed, created)
 		select
 			n.id,
 			n.recipient_did,
@@ -241,6 +242,7 @@ func migrateNotifications(tx *sql.Tx) error {
 				end,
 				''
 			),
+			case when n.entity_type in ('issue', 'pull') then n.entity_type else '' end,
 			coalesce(
 				case
 					when n.entity_type = 'issue' then i.title
@@ -282,12 +284,11 @@ func migrateRepoNames(tx *sql.Tx) error {
 }
 
 func migrateEntityTitles(tx *sql.Tx) error {
-	// Populate from both issues and pulls; `union` dedupes overlapping at_uris.
 	res, err := tx.Exec(`
-		insert or ignore into entity_titles (at_uri, title)
-		select at_uri, title from appview.issues
+		insert or ignore into entity_titles (at_uri, title, kind)
+		select at_uri, title, 'issue' from appview.issues
 		union
-		select at_uri, title from appview.pulls
+		select at_uri, title, 'pull' from appview.pulls
 	`)
 	if err != nil {
 		return fmt.Errorf("migrate entity_titles: %w", err)
@@ -334,6 +335,7 @@ create table if not exists notifications (
 	actor_did text not null,
 	repo_did text not null default '',
 	entity_at text not null default '',
+	entity_kind text not null default '',
 	entity_title text not null default '',
 	read integer not null default 0,
 	emailed integer not null default 0,
@@ -350,7 +352,9 @@ create table if not exists repo_names (
 );
 create table if not exists entity_titles (
 	at_uri text primary key,
-	title text not null
+	title text not null,
+	repo_did text not null default '',
+	kind text not null default ''
 );
 create table if not exists jetstream_cursor (
 	id integer primary key check (id = 0),

@@ -10,7 +10,6 @@ import (
 	gotemplate "text/template"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/emailtemplate"
@@ -96,7 +95,7 @@ func notifHeader(n *models.Notification, actor, repo string) string {
 	case models.NotificationTypePullCommented:
 		return actor + " commented on a PR on " + repo
 	case models.NotificationTypeUserMentioned:
-		if n.EntityAt != "" && syntax.ATURI(n.EntityAt).Collection().String() == "sh.tangled.repo.pull" {
+		if n.EntityKind == models.EntityKindPull {
 			return actor + " mentioned you on a pull request in " + repo
 		}
 		return actor + " mentioned you on an issue in " + repo
