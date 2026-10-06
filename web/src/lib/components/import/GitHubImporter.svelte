@@ -96,6 +96,7 @@
 			failed={importer.anyFailed}
 			userHandle={importer.userHandle}
 			bannerNote={migrationsNote}
+			onRetry={importer.retry}
 		/>
 	</StepFlow>
 </div>

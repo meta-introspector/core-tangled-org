@@ -18,6 +18,7 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import CircleUserRound from "$icon/circle-user-round";
+	import RotateCcw from "$icon/rotate-ccw";
 	import { migrationRunning } from "$lib/api/migrator";
 	import Button from "$lib/components/ui/Button.svelte";
 	import MigrationRow, { stageLabel } from "./MigrationRow.svelte";
@@ -34,6 +35,7 @@
 		userHandle?: string;
 		bannerNote?: string;
 		id?: string;
+		onRetry?: (item: MigrationItem) => void;
 	}
 
 	let {
@@ -45,7 +47,8 @@
 		failed,
 		userHandle,
 		bannerNote,
-		id
+		id,
+		onRetry
 	}: Props = $props();
 
 	let bannerVisible = $state(true);
@@ -110,20 +113,26 @@
 							? resolve(`/${userHandle}/${m.task.name}` as "/")
 							: undefined}
 					/>
-					{#if itemFailed && m.status === "error"}
-						<p
-							class="mt-1 px-1 typography-paragraph-small break-all text-foreground-danger"
-						>
-							{m.error}
-						</p>
-					{:else if itemFailed && m.status === "success"}
-						<p
-							class="mt-1 px-1 typography-paragraph-small break-all text-foreground-danger"
-						>
-							{m.jobStatus === "authorization_required"
-								? "The source rejected its saved credential. Reconnect GitHub and start the import again."
-								: (m.jobError ?? "The migration failed")}
-						</p>
+					{#if itemFailed}
+						<div class="mt-1 flex items-start justify-between gap-2 px-1">
+							<p class="typography-paragraph-small break-all text-foreground-danger">
+								{m.status === "error"
+									? m.error
+									: m.jobStatus === "authorization_required"
+										? "The migrator lost access to the source or to your account. Authorize it again and retry."
+										: (m.jobError ?? "The migration failed")}
+							</p>
+							{#if onRetry}
+								<Button
+									size="small"
+									icon={RotateCcw}
+									disabled={isRunning}
+									onclick={() => onRetry(item)}
+								>
+									Retry
+								</Button>
+							{/if}
+						</div>
 					{/if}
 				</div>
 			{/each}

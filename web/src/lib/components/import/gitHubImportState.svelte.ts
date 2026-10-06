@@ -1,7 +1,7 @@
 import { page } from "$app/state";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { getAuth } from "$lib/auth.svelte";
-import { serviceDidForHost } from "$lib/auth/agent";
+import { hostForServiceDid, serviceDidForHost } from "$lib/auth/agent";
 import { validateRepoName } from "$lib/api/repoCreate";
 import type { GitHubAccount, GitHubRepo } from "$lib/github";
 import { flowReturnPath, returnPathFrom, startUrlFrom } from "$lib/api/migrator";
@@ -629,6 +629,23 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const migrate = () => void runQueue([...migratable]);
 
+	// a failed repo goes through createTask again, which brings a fresh grant and github token,
+	// and picks up the knot repo and placeholder record the failed attempt left behind, so it
+	// keeps that attempt's knot
+	const retry = (item: MigrationItem) => {
+		const repo = findRepoForJob({ id: item.migration.jobId, name: item.name });
+		if (!repo) {
+			errorMessage = `Connect the GitHub account that owns ${item.name} to retry it.`;
+			return;
+		}
+		const failed = loadedTasks
+			.flatMap((task) => task.jobs)
+			.find((job) => job.id === item.migration.jobId);
+		const knot = failed ? hostForServiceDid(failed.knotDid) : null;
+		if (knot) updateDraft(repo.id, { knot });
+		void runQueue([repo]);
+	};
+
 	const statusFingerprint = () =>
 		JSON.stringify(
 			repos.map((repo) => {
@@ -767,6 +784,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		select,
 		setAll: setAllSelected,
 		toggleExpand,
-		migrate
+		migrate,
+		retry
 	};
 };
