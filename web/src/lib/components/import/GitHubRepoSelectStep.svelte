@@ -1,14 +1,21 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import CheckCheck from "$icon/check-check";
 	import Download from "$icon/download";
+	import Search from "$icon/search";
+	import X from "$icon/x";
+	import Fuse from "fuse.js";
+	import { tick } from "svelte";
 	import type { GitHubAccount, GitHubRepo } from "$lib/github";
 	import type { Draft } from "./gitHubImportState.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import LayerCard from "$lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import { plural } from "$lib/format";
-	import RepoConfig from "./RepoConfig.svelte";
-	import RepoRow from "./RepoRow.svelte";
+	import RepoRow, { repoTableGrid } from "./RepoRow.svelte";
 	import { isMigratable } from "./gitHubImportState.svelte";
 	import { isMigrateDisabled, isRepoSelectGated } from "./stepGating";
 
@@ -48,6 +55,63 @@
 		onMigrate
 	}: Props = $props();
 
+	const PAGE_SIZE = 10;
+
+	let page = $state(1);
+	let searching = $state(false);
+	let query = $state("");
+	let searchInput = $state<HTMLInputElement>();
+	// the page clearing a search returns to
+	let lastTouched = $state<number>();
+
+	const touch = (id: number) => (lastTouched = id);
+
+	// matches the edited name and description, not just what github reported
+	const fuse = $derived(
+		new Fuse(
+			repos.map((repo) => ({
+				repo,
+				name: drafts[repo.id]?.name ?? repo.name,
+				description: drafts[repo.id]?.description ?? repo.description ?? ""
+			})),
+			{ keys: [{ name: "name", weight: 2 }, "description"], threshold: 0.4, ignoreLocation: true }
+		)
+	);
+	const filtered = $derived(
+		query.trim() ? fuse.search(query.trim()).map((result) => result.item.repo) : repos
+	);
+	const pageCount = $derived(Math.ceil(filtered.length / PAGE_SIZE));
+	const visible = $derived(filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
+
+	const pageOf = (id: number | undefined) => {
+		const index = id === undefined ? -1 : repos.findIndex((repo) => repo.id === id);
+		return index < 0 ? 1 : Math.floor(index / PAGE_SIZE) + 1;
+	};
+
+	const onQuery = (next: string) => {
+		const cleared = query.trim() !== "" && next.trim() === "";
+		query = next;
+		page = cleared ? pageOf(lastTouched) : 1;
+	};
+
+	const openSearch = async () => {
+		searching = true;
+		await tick();
+		searchInput?.focus();
+	};
+
+	const closeSearch = () => {
+		searching = false;
+		onQuery("");
+	};
+
+	// the list can shrink under the current page, e.g. a new account loads
+	$effect(() => {
+		if (page > Math.max(pageCount, 1)) page = Math.max(pageCount, 1);
+	});
+
+	const selectedCount = $derived(repos.filter((repo) => drafts[repo.id]?.selected).length);
+
 	const stepDisabled = $derived(isRepoSelectGated({ account, authorized, disabled }));
 	const migrateDisabled = $derived(
 		isMigrateDisabled({
@@ -63,60 +127,111 @@
 <FormStep
 	step={number}
 	title="Choose repositories"
-	description="Pick the repositories to migrate. Expand one to change its name, description, or knot."
+	description="Pick the repositories to migrate. Edit one to change its name, description, or knot."
 	class={stepDisabled ? "pointer-events-none opacity-50" : undefined}
 >
-	{#if account && repos.length}
-		<button
-			type="button"
-			class="mb-xs flex cursor-pointer items-center gap-2xs typography-paragraph-small text-foreground-default disabled:pointer-events-none disabled:opacity-50"
-			disabled={stepDisabled}
-			onclick={() => onSelectAll(!allSelected)}
-		>
-			<CheckCheck class="size-4" aria-hidden="true" />
-			Select all repositories
-		</button>
-	{/if}
 	{#if account}
-		<div class="rounded-md border border-border-default">
-			{#each repos as repo (repo.id)}
-				{@const draft = drafts[repo.id]}
-				{@const locked = stepDisabled || !isMigratable(draft.migration)}
-				<RepoRow
-					{repo}
-					selected={draft.selected}
-					disabled={locked}
-					expanded={expanded.has(repo.id)}
-					knotLabel={draft.knot && (draft.selected || draft.migration.status !== "idle")
-						? draft.knot
-						: undefined}
-					onToggle={() => onSelectRepo(repo.id, !draft.selected)}
-					onExpand={() => onToggleExpand(repo.id)}
-					language={repo.language ?? undefined}
-					stars={repo.stars ?? undefined}
-					issues={repo.issues ?? undefined}
-					forks={repo.forks ?? undefined}
-					updatedAt={repo.updatedAt ?? undefined}
+		<LayerCard>
+			{#if repos.length}
+				<div
+					class="{repoTableGrid} min-h-9 py-1 typography-paragraph-regular text-foreground-muted"
 				>
-					{#snippet body()}
-						<RepoConfig
-							name={draft.name}
-							description={draft.description}
-							knots={[...knotOptions]}
-							knot={draft.knot}
-							onName={(v) => onUpdateDraft(repo.id, { name: v })}
-							onDescription={(v) => onUpdateDraft(repo.id, { description: v })}
-							onKnot={(v) => onUpdateDraft(repo.id, { knot: v })}
-							disabled={locked}
+					<Checkbox
+						class="hit-area-x-3 hit-area-y-1.5"
+						checked={allSelected}
+						indeterminate={selectedCount > 0 && !allSelected}
+						disabled={stepDisabled}
+						onchange={() => onSelectAll(!allSelected)}
+						aria-label={allSelected ? "Deselect all repositories" : "Select all repositories"}
+					/>
+					{#if searching}
+						<Input
+							bind:element={searchInput}
+							size="small"
+							class="md:col-span-5"
+							iconLeft={Search}
+							value={query}
+							placeholder="Search repositories"
+							aria-label="Search repositories"
+							oninput={(event) => onQuery(event.currentTarget.value)}
+							onkeydown={(event) => {
+								if (event.key === "Escape") closeSearch();
+							}}
+							onblur={() => {
+								if (!query.trim()) closeSearch();
+							}}
 						/>
-					{/snippet}
-				</RepoRow>
-			{:else}
-				<p class="p-sm typography-paragraph-small text-foreground-muted">
-					No public repositories found.
-				</p>
-			{/each}
-		</div>
+						<Button
+							size="mini"
+							variant="ghost"
+							square
+							icon={X}
+							aria-label="Clear search"
+							onclick={closeSearch}
+						/>
+					{:else}
+						{#if selectedCount > 0}
+							<span class="md:col-span-5">{selectedCount}/{repos.length} selected</span>
+						{:else}
+							<span>Name</span>
+							<span class="hidden md:block"></span>
+							<span class="hidden md:block"></span>
+							<span class="hidden md:block">Description</span>
+							<span class="hidden md:block">Destination</span>
+						{/if}
+						<Button
+							size="mini"
+							variant="ghost"
+							square
+							icon={Search}
+							aria-label="Search repositories"
+							disabled={stepDisabled}
+							onclick={openSearch}
+						/>
+					{/if}
+				</div>
+			{/if}
+			<LayerCardPrimary padding="none">
+				{#each visible as repo (repo.id)}
+					{@const draft = drafts[repo.id]}
+					{@const locked = stepDisabled || !isMigratable(draft.migration)}
+					<RepoRow
+						{repo}
+						name={draft.name}
+						description={draft.description}
+						knot={draft.knot}
+						knots={knotOptions}
+						selected={draft.selected}
+						disabled={locked}
+						editing={expanded.has(repo.id)}
+						onToggle={() => {
+							touch(repo.id);
+							onSelectRepo(repo.id, !draft.selected);
+						}}
+						onEdit={() => {
+							touch(repo.id);
+							onToggleExpand(repo.id);
+						}}
+						onSave={(edit) => {
+							touch(repo.id);
+							onUpdateDraft(repo.id, edit);
+							onToggleExpand(repo.id);
+						}}
+						language={repo.language ?? undefined}
+						stars={repo.stars ?? undefined}
+					/>
+				{:else}
+					<p class="p-sm typography-paragraph-small text-foreground-muted">
+						{query.trim() ? "No repositories match your search." : "No public repositories found."}
+					</p>
+				{/each}
+			</LayerCardPrimary>
+			{#if pageCount > 1}
+				<div class="flex justify-center py-1">
+					<Pagination bind:page total={pageCount} disabled={stepDisabled} />
+				</div>
+			{/if}
+		</LayerCard>
 	{:else}
 		<p class="typography-paragraph-small text-foreground-muted">
 			No repositories yet, connect your account first.
@@ -132,8 +247,8 @@
 	<div class="mt-md flex justify-end">
 		<Button variant="primary" icon={Download} disabled={migrateDisabled} onclick={onMigrate}>
 			{migratableCount === 0
-				? "Migrate repositories"
-				: `Migrate ${migratableCount} ${plural(migratableCount, "repository", "repositories")}`}
+				? "Migrate repos"
+				: `Migrate ${migratableCount} ${plural(migratableCount, "repo", "repos")}`}
 		</Button>
 	</div>
 </FormStep>

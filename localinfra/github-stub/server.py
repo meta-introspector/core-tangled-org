@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import random
 import re
 import struct
 import subprocess
@@ -98,6 +99,52 @@ REPO_METADATA = {
     "toolkit": {"language": "Shell", "stars": 5, "issues": 0, "forks": 0, "size_kb": 88, "days_ago": 3},
     "notes": {"language": None, "stars": 1, "issues": 0, "forks": 0, "size_kb": 16, "days_ago": 45},
 }
+
+
+# filler so the import list has enough rows to page, scroll and truncate; seeded so it's stable
+def _filler(count: int):
+    rng = random.Random(7)
+    adjectives = ["tiny", "rusty", "quiet", "brisk", "lazy", "shiny", "fuzzy", "bold", "spare", "odd",
+                  "swift", "mellow", "plain", "wild", "sleepy", "eager", "hollow", "neon", "paper", "frozen"]
+    nouns = ["parser", "kettle", "badger", "lantern", "compiler", "garden", "relay", "sketch", "atlas",
+             "widget", "harbor", "beacon", "notebook", "cache", "spindle", "loom", "orbit", "pebble",
+             "toolbox", "ledger", "router", "canvas", "sampler", "daemon", "shelf"]
+    subjects = ["A small library", "Experimental tooling", "Personal dotfiles", "A toy interpreter",
+                "Benchmarks and notes", "A static site", "Bindings", "A CLI", "Config and scripts",
+                "Half-finished prototype"]
+    purposes = ["for parsing odd file formats", "for syncing things between machines",
+                "that nobody asked for", "for the homelab", "for learning the language",
+                "kept around for reference", "for a weekend hackathon", "extracted from a bigger project",
+                "for generating release notes", "for poking at network protocols"]
+    tails = ["", "", "", " Mostly works, occasionally surprises. Contributions welcome but expect slow reviews.",
+             " Includes a test suite, a fuzzing harness, a handful of examples and a README that is more"
+             " aspirational than accurate."]
+    languages = ["Rust", "Go", "TypeScript", "Python", "Shell", "C", "Haskell", "Nix", "Lua", "Zig",
+                 "OCaml", "Elixir", "JavaScript", "Svelte", None]
+
+    names = set(REPO_METADATA)
+    seeds = []
+    while len(seeds) < count:
+        name = f"{rng.choice(adjectives)}-{rng.choice(nouns)}"
+        if name in names:
+            name = f"{name}-{rng.randint(2, 99)}"
+        if name in names:
+            continue
+        names.add(name)
+        description = "" if rng.random() < 0.1 else f"{rng.choice(subjects)} {rng.choice(purposes)}.{rng.choice(tails)}"
+        seeds.append((name, description, {"README.md": f"# {name}\n\n{description}\n"}, "sha1"))
+        REPO_METADATA[name] = {
+            "language": rng.choice(languages),
+            "stars": rng.choice([rng.randint(0, 40)] * 8 + [rng.randint(40, 2000)] * 3 + [rng.randint(2000, 25000)]),
+            "issues": rng.randint(0, 40),
+            "forks": rng.randint(0, 200),
+            "size_kb": rng.randint(8, 50000),
+            "days_ago": rng.randint(0, 1500),
+        }
+    return seeds
+
+
+SEED += _filler(93)
 
 
 def _iso_age(**kwargs) -> str:

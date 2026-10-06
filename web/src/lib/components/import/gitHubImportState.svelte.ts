@@ -313,7 +313,6 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 				};
 			}
 		}
-		expanded = new Set([...expanded, ...stash.map((picked) => picked.id)]);
 		return next;
 	};
 

@@ -1,115 +1,194 @@
+<script module lang="ts">
+	// shared with the table header so the columns line up
+	export const repoTableGrid =
+		"grid grid-cols-[auto_minmax(0,1fr)_1.75rem] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(0,1fr)_4rem_7rem_minmax(0,1.5fr)_minmax(0,10rem)_1.75rem]";
+</script>
+
 <script lang="ts">
-	import ChevronRight from "$icon/chevron-right";
-	import CircleDot from "$icon/circle-dot";
-	import Diamond from "$icon/diamond";
-	import GitFork from "$icon/git-fork";
+	import Check from "$icon/check";
 	import Lock from "$icon/lock";
+	import Pencil from "$icon/pencil";
 	import Star from "$icon/star";
-	import type { Snippet } from "svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import Button from "$lib/components/ui/Button.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Select from "$lib/components/ui/Select.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import type { GitHubRepo } from "$lib/github";
-	import { formatCount, relativeTime } from "$lib/format";
+	import { formatCount } from "$lib/format";
+
+	interface Edit {
+		name: string;
+		description: string;
+		knot: string;
+	}
 
 	interface Props {
 		repo: GitHubRepo;
+		name: string;
+		description: string;
+		knot: string;
+		knots: readonly string[];
 		selected: boolean;
-		expanded: boolean;
-		knotLabel?: string;
+		editing: boolean;
 		disabled?: boolean;
 		onToggle: () => void;
-		onExpand: () => void;
-		body?: Snippet;
+		onEdit: () => void;
+		onSave: (edit: Edit) => void;
 		language?: string;
 		stars?: number;
-		issues?: number;
-		forks?: number;
-		updatedAt?: string;
 	}
 
 	let {
 		repo,
+		name,
+		description,
+		knot,
+		knots,
 		selected,
-		expanded,
-		knotLabel,
+		editing,
 		disabled = false,
 		onToggle,
-		onExpand,
-		body,
+		onEdit,
+		onSave,
 		language,
-		stars,
-		issues,
-		forks,
-		updatedAt
+		stars
 	}: Props = $props();
 
+	// edits stay local until the tick confirms them
+	let edit = $state<Edit>({ name: "", description: "", knot: "" });
+	$effect(() => {
+		if (editing) edit = { name, description, knot };
+	});
+
+	const confirm = () => onSave({ ...edit, name: edit.name.trim() || name });
+
+	const onkeydown = (event: KeyboardEvent) => {
+		if (event.key === "Enter") {
+			event.preventDefault();
+			confirm();
+		} else if (event.key === "Escape") {
+			onEdit();
+		}
+	};
+
+	// the checkbox and pencil handle their own clicks
+	const onRowClick = (event: MouseEvent) => {
+		if (editing || disabled) return;
+		if ((event.target as Element).closest("button, label, input, a")) return;
+		onToggle();
+	};
+
+	const knotOptions = $derived(knots.map((value) => ({ value })));
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
 </script>
 
-<div class="border-b border-border-default last:border-b-0">
-	<div class="flex items-center gap-3 px-3 py-2.5 typography-paragraph-small">
-		<Checkbox checked={selected} onchange={onToggle} {disabled} aria-label={`Select ${repo.fullName}`} />
-		<button
-			type="button"
-			class="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-			onclick={onExpand}
-			aria-expanded={expanded}
-		>
-			<span class="min-w-0 flex-1 truncate">{repo.fullName}</span>
+<!-- the checkbox carries the keyboard path, the row click is a pointer shortcut -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+	class="{repoTableGrid} min-h-11 gap-y-xs border-b border-border-default py-2 typography-paragraph-regular last:border-b-0 {editing ||
+	disabled
+		? ''
+		: 'cursor-pointer hover:bg-background-subtle'}"
+	onclick={onRowClick}
+>
+	<Checkbox
+		class="hit-area-3"
+		checked={selected}
+		onchange={onToggle}
+		{disabled}
+		aria-label={`Select ${repo.fullName}`}
+	/>
+	{#if editing}
+		<Input
+			size="small"
+			value={edit.name}
+			maxlength={100}
+			aria-label="Name"
+			oninput={(event) => (edit.name = event.currentTarget.value)}
+			{onkeydown}
+		/>
+	{:else}
+		<span class="flex min-w-0 items-center gap-xs" title={repo.fullName}>
+			<span class="truncate">{name}</span>
 			{#if repo.private}
 				<Tag size="small" icon={Lock}>Private</Tag>
 			{/if}
-			{#if language}
-				<span class="flex shrink-0 items-center gap-1.5 text-foreground-muted">
-					<span
-						aria-hidden="true"
-						class="size-2 shrink-0 rounded-full"
-						style="background: {languageColor}"
-					></span>
-					<span class="truncate">{language}</span>
-				</span>
-			{/if}
-			{#if stars !== undefined}
-				<span class="hidden shrink-0 items-center gap-1 text-foreground-muted sm:flex">
-					<Star class="size-3.5" aria-hidden="true" />
-					{formatCount(stars)}
-				</span>
-			{/if}
-			{#if issues !== undefined}
-				<span class="hidden shrink-0 items-center gap-1 text-foreground-muted sm:flex">
-					<CircleDot class="size-3.5" aria-hidden="true" />
-					{formatCount(issues)}
-				</span>
-			{/if}
-			{#if forks !== undefined}
-				<span class="hidden shrink-0 items-center gap-1 text-foreground-muted sm:flex">
-					<GitFork class="size-3.5" aria-hidden="true" />
-					{formatCount(forks)}
-				</span>
-			{/if}
-			<span class="ml-auto flex shrink-0 items-center gap-3 text-foreground-muted">
-				{#if knotLabel}
-					<span class="flex items-center gap-1">
-						<Diamond class="size-3.5" aria-hidden="true" />
-						{knotLabel}
-					</span>
-				{/if}
-				{#if updatedAt}
-					<span class="hidden sm:inline">Updated {relativeTime(updatedAt)}</span>
-				{/if}
-				<ChevronRight
-					class="size-4 shrink-0 transition-transform {expanded ? 'rotate-90' : ''}"
-					aria-hidden="true"
-				/>
-			</span>
-		</button>
-	</div>
-	{#if expanded && body}
-		<div class="border-t border-border-default bg-background-subtle px-3 py-3">
-			{@render body()}
+		</span>
+	{/if}
+	<span class="hidden items-center gap-1 text-foreground-muted md:flex">
+		{#if stars !== undefined}
+			<Star class="size-3.5 shrink-0" aria-hidden="true" />
+			{formatCount(stars)}
+		{/if}
+	</span>
+	<span class="hidden min-w-0 items-center gap-1.5 text-foreground-muted md:flex">
+		{#if language}
+			<span
+				aria-hidden="true"
+				class="size-2 shrink-0 rounded-full"
+				style="background: {languageColor}"
+			></span>
+			<span class="truncate">{language}</span>
+		{/if}
+	</span>
+	{#if editing}
+		<Input
+			size="small"
+			class="hidden md:flex"
+			value={edit.description}
+			maxlength={140}
+			placeholder="Description"
+			aria-label="Description"
+			oninput={(event) => (edit.description = event.currentTarget.value)}
+			{onkeydown}
+		/>
+	{:else}
+		<span class="hidden truncate text-foreground-muted md:block" title={description}>
+			{description}
+		</span>
+	{/if}
+	{#if editing}
+		<Select
+			class="hidden md:block"
+			options={knotOptions}
+			value={edit.knot}
+			label="Destination knot"
+			onSelect={(value) => (edit.knot = value)}
+		/>
+	{:else}
+		<span class="hidden truncate text-foreground-muted md:block">{knot}</span>
+	{/if}
+	<Button
+		size="mini"
+		variant="ghost"
+		square
+		icon={editing ? Check : Pencil}
+		disabled={disabled && !editing}
+		aria-label={editing ? `Save ${repo.fullName}` : `Edit ${repo.fullName}`}
+		onclick={editing ? confirm : onEdit}
+	/>
+	{#if editing}
+		<!-- below md the description and knot columns are hidden, so edit them underneath -->
+		<div class="col-start-2 col-end-3 flex flex-col gap-xs md:hidden">
+			<Input
+				size="small"
+				value={edit.description}
+				maxlength={140}
+				placeholder="Description"
+				aria-label="Description"
+				oninput={(event) => (edit.description = event.currentTarget.value)}
+				{onkeydown}
+			/>
+			<Select
+				options={knotOptions}
+				value={edit.knot}
+				label="Destination knot"
+				onSelect={(value) => (edit.knot = value)}
+			/>
 		</div>
 	{/if}
 </div>
