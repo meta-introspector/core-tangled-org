@@ -9,9 +9,9 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["slug"],
+          "required": ["name"],
           "properties": {
-            "slug": {
+            "name": {
               "type": "string",
               "format": "record-key",
               "description": "Name of the repository."
