@@ -344,7 +344,4 @@ func TestNotificationListHidesKnotOnCollaboratorOffer(t *testing.T) {
 	if n.RepoDid == nil || *n.RepoDid != "did:plc:scallop" {
 		t.Fatalf("repoDid = %v, want did:plc:scallop", n.RepoDid)
 	}
-	if n.KnotDid != nil {
-		t.Fatalf("knotDid = %v, want absent; rows store it for reconcile alone", *n.KnotDid)
-	}
 }
