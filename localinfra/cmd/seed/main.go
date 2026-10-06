@@ -30,7 +30,8 @@ const usage = `usage:
   seed repo-genesis <tag> <expected-did>
   seed repo-handover <did> <knot-key>
   seed repo-lend <did> <knot-key>
-  seed repo-return <did>`
+  seed repo-return <did>
+  seed labeler <did> <labeler-url>`
 
 type env struct {
 	pdsURL        string
@@ -67,6 +68,8 @@ func main() {
 			err = e.repoHandover(ctx, a, b, false)
 		case "repo-return":
 			err = e.repoReturn(ctx, a)
+		case "labeler":
+			err = e.labeler(ctx, a, b)
 		default:
 			fmt.Fprintln(os.Stderr, usage)
 			os.Exit(2)
@@ -297,6 +300,46 @@ func (e *env) repoReturn(ctx context.Context, did string) error {
 			Services:            creds.Services,
 		}
 	})
+}
+
+// labeler makes did an ozone labeler: #atproto_label is the key ozone signs labels with
+// (OZONE_SIGNING_KEY_HEX), #atproto_labeler is where its subscribeLabels stream lives.
+// The account's rotation key is the pds one the seed signs with, so no email token is needed.
+func (e *env) labeler(ctx context.Context, did, endpoint string) error {
+	raw, err := hex.DecodeString(os.Getenv("OZONE_SIGNING_KEY_HEX"))
+	if err != nil || len(raw) == 0 {
+		return fmt.Errorf("OZONE_SIGNING_KEY_HEX must be a hex k256 private key")
+	}
+	key, err := atcrypto.ParsePrivateBytesK256(raw)
+	if err != nil {
+		return fmt.Errorf("OZONE_SIGNING_KEY_HEX: %w", err)
+	}
+	pub, err := key.PublicKey()
+	if err != nil {
+		return err
+	}
+	labelKey := pub.DIDKey()
+	if err := e.submitUpdate(ctx, did, func(last *didplc.RegularOp) didplc.RegularOp {
+		if last.VerificationMethods["atproto_label"] == labelKey &&
+			last.Services["atproto_labeler"].Endpoint == endpoint {
+			return didplc.RegularOp{}
+		}
+		methods := maps.Clone(last.VerificationMethods)
+		methods["atproto_label"] = labelKey
+		services := maps.Clone(last.Services)
+		services["atproto_labeler"] = didplc.OpService{Type: "AtprotoLabeler", Endpoint: endpoint}
+		return didplc.RegularOp{
+			Type:                "plc_operation",
+			RotationKeys:        last.RotationKeys,
+			VerificationMethods: methods,
+			AlsoKnownAs:         last.AlsoKnownAs,
+			Services:            services,
+		}
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "[labeler] %s → %s (label key %s)\n", did, endpoint, labelKey)
+	return nil
 }
 
 func (e *env) sign(op *didplc.RegularOp) error {

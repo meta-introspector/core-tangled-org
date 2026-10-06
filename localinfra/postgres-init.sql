@@ -3,3 +3,4 @@ CREATE DATABASE mirror;
 CREATE DATABASE mirror_tap;
 CREATE DATABASE gitmirror;
 CREATE DATABASE tranquil;
+CREATE DATABASE ozone;

@@ -12,6 +12,7 @@ ALICE_DID=did:plc:igzuueb63dytyy3tpaweofuu
 BOB_DID=did:plc:xbserj4jfuhzkbl3mszkvvrb
 CHARLIE_DID=did:plc:pgkgoz6rpvmgynswviohltpx
 DAVID_DID=did:plc:ryxq2u2b6sadhhjflpwiefg4
+MODERATION_DID=did:plc:zu6y5f5sbudyxhv5ytiirkjx
 
 USERS="alice bob charlie david"
 OWNER_USER="${OWNER_USER:-alice}"
@@ -57,6 +58,9 @@ printf '%s' "$OWNER_DID" > "${SHARED_DIR}/owner-did"
 printf '[owner] %s → %s/owner-did\n' "$OWNER_USER" "$SHARED_DIR" >&2
 printf '%s' "$SYSTEM_DID" > "${SHARED_DIR}/system-did"
 printf '[system] %s → %s/system-did\n' "$SYSTEM_USER" "$SHARED_DIR" >&2
+
+seed account moderation "$MODERATION_DID" >/dev/null
+seed labeler "$MODERATION_DID" "$OZONE_PUBLIC_URL"
 
 # tranquil-pds account helper: same shape as add-accounts.sh, but against
 # tranquil's own URL/hostname, password, and no invite code.
