@@ -46,6 +46,7 @@ use bobbin_types::org_tangled::feed::comment::{
 use bobbin_types::org_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
+use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::graph::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
@@ -1466,6 +1467,8 @@ struct RepoOutput {
     record: ManifestGetRecordOutput<DefaultStr>,
     #[serde(skip_serializing_if = "Option::is_none")]
     knot: Option<String>,
+    #[serde(rename = "defaultBranch", skip_serializing_if = "Option::is_none")]
+    default_branch: Option<String>,
 }
 
 async fn get_manifest(
@@ -1473,13 +1476,21 @@ async fn get_manifest(
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let repo_did = owner_did_from_aturi(&uri);
-    let (fetched, knot) = tokio::join!(
+    let (fetched, knot, default_branch) = tokio::join!(
         fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri),
         async {
-            match repo_did {
-                Some(did) => state.identity.repo_knot(&did).await,
+            match &repo_did {
+                Some(did) => state.identity.repo_knot(did).await,
                 None => None,
             }
+        },
+        async {
+            let did = repo_did.as_ref()?;
+            let refs = view::refs_uri(did);
+            let (_, value) = fetch_from_uri::<RefsRecord, Refs<DefaultStr>>(state, refs)
+                .await
+                .ok()?;
+            Some(value.default_branch.to_string())
         }
     );
     let (body, value) = fetched?;
@@ -1490,6 +1501,7 @@ async fn get_manifest(
             value,
         },
         knot,
+        default_branch,
     })))
 }
 

@@ -16,6 +16,7 @@ use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::org_tangled::feed::reaction::Reaction;
 use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
+use crate::org_tangled::git::refs::Refs;
 use crate::org_tangled::graph::collaborator::Collaborator;
 use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
@@ -59,6 +60,7 @@ pub enum Record {
     SshKey(SshKey<DefaultStr>),
     Repo(Manifest<DefaultStr>),
     Declaration(Declaration<DefaultStr>),
+    GitRefs(Refs<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
@@ -96,6 +98,7 @@ impl Record {
             "org.tangled.key.sshKey" => parse!(SshKey),
             "org.tangled.repo.manifest" => parse!(Repo),
             "org.tangled.repo.declaration" => parse!(Declaration),
+            "org.tangled.git.refs" => parse!(GitRefs),
             "org.tangled.graph.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.artifact" => parse!(Artifact),
             "org.tangled.track.ticket" => parse!(Ticket),
@@ -118,6 +121,7 @@ impl Record {
             Self::SshKey(_) => "org.tangled.key.sshKey",
             Self::Repo(_) => "org.tangled.repo.manifest",
             Self::Declaration(_) => "org.tangled.repo.declaration",
+            Self::GitRefs(_) => "org.tangled.git.refs",
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
@@ -157,7 +161,7 @@ impl Record {
 
     fn created_at(&self) -> Option<&Datetime> {
         match self {
-            Self::Profile(_) => None,
+            Self::Profile(_) | Self::GitRefs(_) => None,
             Self::FeedComment(r) => Some(&r.created_at),
             Self::Reaction(r) => Some(&r.created_at),
             Self::Star(r) => Some(&r.created_at),
@@ -204,7 +208,7 @@ impl Record {
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::SnippetString(_) => Ok(owner_self_edges("org.tangled.snippet.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
-            Self::Profile(_) | Self::Declaration(_) => Ok(Vec::new()),
+            Self::Profile(_) | Self::Declaration(_) | Self::GitRefs(_) => Ok(Vec::new()),
         }
     }
 }

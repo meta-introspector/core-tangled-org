@@ -290,6 +290,7 @@ async fn second_call_is_served_from_lru() {
     let mock = Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", uni.as_ref()))
+        .and(query_param("collection", "org.tangled.repo.manifest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "uri": format!("at://{}/org.tangled.repo.manifest/self", uni.as_ref()),
             "cid": CID,
@@ -407,11 +408,60 @@ async fn wrong_record_type_is_502() {
 }
 
 #[tokio::test]
+async fn get_repo_returns_default_branch_from_refs() {
+    let server = MockServer::start().await;
+    let get_record = |collection: &str, value: serde_json::Value| {
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.getRecord"))
+            .and(query_param("repo", "did:plc:uni"))
+            .and(query_param("collection", collection))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "uri": format!("at://did:plc:uni/{collection}/self"),
+                "cid": CID,
+                "value": value,
+            })))
+    };
+    get_record(
+        "org.tangled.repo.manifest",
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+        }),
+    )
+    .mount(&server)
+    .await;
+    get_record(
+        "org.tangled.git.refs",
+        json!({
+            "$type": "org.tangled.git.refs",
+            "defaultBranch": "main",
+            "refs": { "$bytes": "" }
+        }),
+    )
+    .mount(&server)
+    .await;
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    let resp = router(state)
+        .oneshot(xrpc_request(
+            "sh.tangled.repo.getRepo",
+            "repo",
+            "at://did:plc:uni/org.tangled.repo.manifest/self",
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["defaultBranch"], "main");
+}
+
+#[tokio::test]
 async fn wrong_type_does_not_poison_cache() {
     let server = MockServer::start().await;
     let mock = Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:clam"))
+        .and(query_param("collection", "org.tangled.repo.manifest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "uri": "at://did:plc:clam/org.tangled.repo.manifest/self",
             "cid": CID,

@@ -4,6 +4,7 @@ use bobbin_types::{
     ids::{EdgeKey, SubjectRef, nsid_static},
     org_tangled::{
         feed::star::StarRecord,
+        git::refs::RefsRecord,
         graph::follow::FollowRecord,
         repo::manifest::{Manifest, ManifestRecord},
     },
@@ -84,6 +85,11 @@ fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> a
 
 pub(crate) fn manifest_uri(repo_did: &Did) -> AtUri<DefaultStr> {
     AtUri::from_parts_owned(repo_did.as_str(), ManifestRecord::NSID, "self")
+        .expect("a did and a literal rkey always assemble")
+}
+
+pub(crate) fn refs_uri(repo_did: &Did) -> AtUri<DefaultStr> {
+    AtUri::from_parts_owned(repo_did.as_str(), RefsRecord::NSID, "self")
         .expect("a did and a literal rkey always assemble")
 }
 

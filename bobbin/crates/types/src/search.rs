@@ -69,6 +69,7 @@ impl SearchableRecord {
             | Record::Artifact(_)
             | Record::Collaborator(_)
             | Record::Declaration(_)
+            | Record::GitRefs(_)
             | Record::Patch(_) => None,
         }
     }

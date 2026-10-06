@@ -92,6 +92,7 @@ use bobbin_types::org_tangled::actor::profile::Profile;
 use bobbin_types::org_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::org_tangled::feed::reaction::Reaction;
 use bobbin_types::org_tangled::feed::star::Star;
+use bobbin_types::org_tangled::git::refs::Refs;
 use bobbin_types::org_tangled::graph::collaborator::Collaborator;
 use bobbin_types::org_tangled::graph::follow::Follow;
 use bobbin_types::org_tangled::graph::vouch::Vouch;
@@ -114,6 +115,7 @@ identity_normalize!(
     SshKey<DefaultStr>,
     Manifest<DefaultStr>,
     Declaration<DefaultStr>,
+    Refs<DefaultStr>,
     Collaborator<DefaultStr>,
     Ticket<DefaultStr>,
     Patch<DefaultStr>,
