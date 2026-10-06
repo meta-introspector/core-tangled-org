@@ -2,11 +2,15 @@ package mill
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -153,5 +157,37 @@ func TestWaiterThatCannotFitDoesNotBlockTheRest(t *testing.T) {
 	node.open(m, 1)
 	if got := nextPlaced(t, gpu, busy); got != "busy" {
 		t.Fatalf("freed seat went to %q, want the waiter that fits", got)
+	}
+}
+
+func TestWorkflowCountsNameTheRepoAndSplitWaiting(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	if err := bdb.AddRepo(db.Repo{Knot: "knot", Owner: "did:plc:alice", Rkey: "core", RepoDid: "did:plc:core", Name: "core"}); err != nil {
+		t.Fatal(err)
+	}
+
+	m.mu.Lock()
+	for range 2 {
+		lease := newLease(m.nextLeaseIDLocked(), "node-a", "", "dummy")
+		lease.ownerDID, lease.repoDID = "did:plc:alice", "did:plc:core"
+		m.leases[lease.id] = lease
+	}
+	m.mu.Unlock()
+	m.joinPlacement("did:plc:alice", "did:plc:core", "dummy")
+	m.setAdmitting(m.joinPlacement("did:plc:alice", "did:plc:core", "dummy"), true)
+	m.joinPlacement("did:plc:bob", "did:plc:fork", "dummy")
+
+	got := m.workflowCounts()
+	slices.SortFunc(got, func(a, b observability.MillWorkflows) int {
+		return strings.Compare(a.State+a.RepoDID, b.State+b.RepoDID)
+	})
+	want := []observability.MillWorkflows{
+		{State: "running", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 2},
+		{State: "waiting_quota", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1},
+		{State: "waiting_seat", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1},
+		{State: "waiting_seat", OwnerDID: "did:plc:bob", RepoDID: "did:plc:fork", Repo: "did:plc:fork", Count: 1},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("workflow counts = %+v, want %+v", got, want)
 	}
 }

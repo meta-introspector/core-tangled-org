@@ -1,10 +1,17 @@
 package mill
 
+import (
+	"github.com/bluesky-social/indigo/atproto/syntax"
+
+	"tangled.org/core/spindle/observability"
+)
+
 // a workflow waiting in place for a seat. when a seat frees up, waiters bid
 // one at a time, starting with the owner that has the fewest workflows on
 // the fleet, so one owner's burst can't take every seat
 type placeWaiter struct {
 	owner     string
+	repo      string
 	engine    string
 	seq       uint64
 	admitting bool
@@ -18,11 +25,11 @@ func (w *placeWaiter) triedSince(gen uint64) bool {
 	return w.tried && w.triedGen == gen
 }
 
-func (m *Mill) joinPlacement(owner, engine string) *placeWaiter {
+func (m *Mill) joinPlacement(owner, repo, engine string) *placeWaiter {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.waiterSeq++
-	w := &placeWaiter{owner: owner, engine: engine, seq: m.waiterSeq}
+	w := &placeWaiter{owner: owner, repo: repo, engine: engine, seq: m.waiterSeq}
 	m.waiters[w] = struct{}{}
 	return w
 }
@@ -83,4 +90,46 @@ func (m *Mill) runningByOwnerLocked() map[string]int {
 		}
 	}
 	return running
+}
+
+// what each repo has leased or waiting right now, for the dashboard
+func (m *Mill) workflowCounts() []observability.MillWorkflows {
+	type key struct{ state, owner, repo string }
+	counts := make(map[key]int)
+	m.mu.Lock()
+	for _, lease := range m.leases {
+		counts[key{"running", lease.ownerDID, lease.repoDID}]++
+	}
+	for w := range m.waiters {
+		state := "waiting_seat"
+		if w.admitting {
+			state = "waiting_quota"
+		}
+		counts[key{state, w.owner, w.repo}]++
+	}
+	m.mu.Unlock()
+
+	names := make(map[string]string)
+	out := make([]observability.MillWorkflows, 0, len(counts))
+	for k, n := range counts {
+		name, ok := names[k.repo]
+		if !ok {
+			name = m.repoName(k.repo)
+			names[k.repo] = name
+		}
+		out = append(out, observability.MillWorkflows{State: k.state, OwnerDID: k.owner, RepoDID: k.repo, Repo: name, Count: n})
+	}
+	return out
+}
+
+// forks and repos this spindle doesn't track fall back to their did
+func (m *Mill) repoName(repoDID string) string {
+	if m.db == nil || repoDID == "" {
+		return repoDID
+	}
+	repo, err := m.db.GetRepoByDid(syntax.DID(repoDID))
+	if err != nil || repo.Name == "" {
+		return repoDID
+	}
+	return repo.Name
 }

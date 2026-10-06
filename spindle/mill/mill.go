@@ -471,11 +471,11 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		m.mu.Unlock()
 	}()
 
-	owner := wf.OwnerDID
+	owner, repo := wf.OwnerDID, wf.RepoDID
 	if id, ok := m.quotaIdentity(wf); ok {
-		owner = id.OwnerDID
+		owner, repo = id.OwnerDID, id.RepoDID
 	}
-	w := m.joinPlacement(owner, engineName)
+	w := m.joinPlacement(owner, repo, engineName)
 	defer m.leavePlacement(w)
 
 	for {
@@ -2174,6 +2174,7 @@ func (m *Mill) RegisterMetrics(metrics *observability.Metrics) {
 			return float64(disconnected)
 		},
 	)
+	metrics.RegisterMillWorkflows(m.workflowCounts)
 }
 
 func (m *Mill) authorizeAndLockQuota(s *millSession, reservationID, requestedLeaseID string) (*RemoteLease, error) {

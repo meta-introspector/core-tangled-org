@@ -942,6 +942,46 @@ func (m *Metrics) RegisterMillGauges(
 	}, disconnectedSessions))
 }
 
+type MillWorkflows struct {
+	State    string
+	OwnerDID string
+	RepoDID  string
+	Repo     string
+	Count    int
+}
+
+// repo labels are only safe because a repo has series while it has work on
+// the mill, so the count stays under seats plus max pending
+type millWorkflowsCollector struct {
+	desc     *prometheus.Desc
+	snapshot func() []MillWorkflows
+}
+
+func (c *millWorkflowsCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.desc
+}
+
+func (c *millWorkflowsCollector) Collect(ch chan<- prometheus.Metric) {
+	for _, w := range c.snapshot() {
+		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(w.Count), w.State, w.OwnerDID, w.RepoDID, w.Repo)
+	}
+}
+
+// snapshot has to return each state, owner and repo at most once
+func (m *Metrics) RegisterMillWorkflows(snapshot func() []MillWorkflows) {
+	if m == nil {
+		return
+	}
+	m.reg.MustRegister(&millWorkflowsCollector{
+		desc: prometheus.NewDesc(
+			"spindle_mill_workflows",
+			"Workflows on the mill right now by state (running, waiting_seat, waiting_quota) and repo. Repos with none have no series.",
+			[]string{"state", "owner_did", "repo_did", "repo"}, nil,
+		),
+		snapshot: snapshot,
+	})
+}
+
 func (m *Metrics) RecordMillPlacementAdmission(allowed bool, reason string) {
 	if m == nil {
 		return
