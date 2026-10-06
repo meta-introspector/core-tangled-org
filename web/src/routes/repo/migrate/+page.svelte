@@ -69,7 +69,7 @@
 {/snippet}
 
 <Meta noindex title="Migrate repositories" />
-<div class="mx-auto w-full max-w-6xl px-4 py-12">
+<div class="mx-auto w-full max-w-wide px-4 py-12">
 	<div class="flex items-center gap-2 px-6 py-2">
 		<Download class="size-5" aria-hidden="true" />
 		<h1 class="typography-heading-4 font-bold text-foreground-default">Migrate repositories</h1>
