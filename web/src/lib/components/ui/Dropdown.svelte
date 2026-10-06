@@ -10,7 +10,7 @@
 			root: "relative inline-flex",
 			plainTrigger:
 				"min-h-0 gap-2xs border-0 bg-transparent p-none text-inherit hover:bg-transparent aria-expanded:bg-transparent",
-			menu: "dropdown-menu fixed inset-auto z-50 m-none h-fit max-h-[calc(100dvh-1rem)] w-56 max-w-[calc(100vw-1rem)] popover-transition touch-pan-y overflow-auto overscroll-contain rounded-md border-0 bg-background-default p-1 text-foreground-default shadow-lg ring ring-alpha-dark-10 [-webkit-overflow-scrolling:touch] [&>hr]:-mx-1 [&>hr]:my-1 [&>hr]:w-auto"
+			menu: "dropdown-menu fixed inset-auto z-50 m-none h-fit max-h-[calc(100dvh-1rem)] w-56 max-w-[calc(100vw-1rem)] touch-pan-y overflow-auto overscroll-contain rounded-md border-0 bg-background-default p-1 text-foreground-default shadow-lg ring ring-alpha-dark-10 [-webkit-overflow-scrolling:touch] [&>hr]:-mx-1 [&>hr]:my-1 [&>hr]:w-auto"
 		},
 		variants: {
 			align: {
@@ -74,7 +74,6 @@
 
 <script lang="ts">
 	import { onMount, setContext, tick } from "svelte";
-	import { popoverExit } from "$lib/popoverExit";
 	import { popoverOrigin } from "$lib/components/ui/popover.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 
@@ -101,6 +100,7 @@
 	}: DropdownProps = $props();
 
 	let open = $state(false);
+	let closing = $state(false);
 	let fixedTrigger = $state(false);
 	const classes = $derived(dropdown({ align }));
 	let triggerElement = $state<HTMLAnchorElement | HTMLButtonElement>();
@@ -114,8 +114,38 @@
 	};
 	let items: HTMLElement[] = [];
 
+	const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 	const close = () => {
-		if (open) menuElement?.hidePopover();
+		const menu = menuElement;
+		if (!menu || !open || closing) return;
+		if (reducedMotion()) {
+			menu.hidePopover();
+			return;
+		}
+		closing = true;
+		const done = (event?: TransitionEvent) => {
+			if (event && (event.target !== menu || event.propertyName !== "opacity")) return;
+			menu.removeEventListener("transitionend", done);
+			clearTimeout(fallback);
+			if (!closing) return;
+			closing = false;
+			const hadFocus = menu.contains(document.activeElement);
+			menu.hidePopover();
+			if (hadFocus) focusTrigger();
+		};
+		const fallback = setTimeout(done, 300);
+		menu.addEventListener("transitionend", done);
+	};
+
+	const show = () => {
+		closing = false;
+		if (!open) menuElement?.showPopover();
+	};
+
+	const toggleMenu = () => {
+		if (open && !closing) close();
+		else show();
 	};
 
 	const onToggle = (event: Event) => {
@@ -126,6 +156,24 @@
 
 		closeGroupExcept(group, close);
 	};
+
+	$effect(() => {
+		if (!open) return;
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target as Node;
+			if (menuElement?.contains(target) || triggerElement?.contains(target)) return;
+			close();
+		};
+		const onKeydown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") close();
+		};
+		document.addEventListener("pointerdown", onPointerDown, true);
+		document.addEventListener("keydown", onKeydown);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown, true);
+			document.removeEventListener("keydown", onKeydown);
+		};
+	});
 
 	const inFixedAncestor = (el: Element | undefined) => {
 		for (let node = el?.parentElement; node; node = node.parentElement) {
@@ -143,7 +191,7 @@
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
 			event.preventDefault();
-			triggerElement?.click();
+			show();
 		}
 	};
 
@@ -166,13 +214,8 @@
 				event.preventDefault();
 				focusItem(items.length - 1);
 				break;
-			case "Escape":
-				event.preventDefault();
-				menuElement?.hidePopover();
-				focusTrigger();
-				break;
 			case "Tab":
-				menuElement?.hidePopover();
+				close();
 				break;
 		}
 	};
@@ -209,8 +252,7 @@
 		variant={variant === "button" ? buttonVariant : "ghost"}
 		{size}
 		class={variant === "button" ? triggerClass : classes.plainTrigger({ class: triggerClass })}
-		popovertarget={menuId}
-		popovertargetaction="toggle"
+		onclick={toggleMenu}
 		style="anchor-name: {anchorName}"
 		onkeydown={onTriggerKeydown}
 		aria-haspopup="menu"
@@ -229,7 +271,8 @@
 		data-align={align}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
 		data-fixed={fixedTrigger ? "" : undefined}
-		popover="auto"
+		data-closing={closing ? "" : undefined}
+		popover="manual"
 		onbeforetoggle={(event) => {
 			if (event.newState === "open") fixedTrigger = inFixedAncestor(triggerElement);
 		}}
@@ -239,7 +282,6 @@
 		tabindex={-1}
 		onkeydown={onMenuKeydown}
 		style="position-anchor: {anchorName}; transform: translateX({xOffset}px)"
-		{@attach popoverExit()}
 		{@attach popoverOrigin(
 			() => triggerElement,
 			() => origin
@@ -250,6 +292,73 @@
 </div>
 
 <style>
+	.dropdown-menu {
+		--menu-shift: -8px;
+		opacity: 0;
+		scale: 0.94;
+		translate: 0 var(--menu-shift);
+		transition:
+			opacity 120ms cubic-bezier(0.23, 1, 0.32, 1),
+			scale 260ms cubic-bezier(0.23, 1, 0.32, 1),
+			translate 260ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	.dropdown-menu[data-popover-origin^="bottom"] {
+		--menu-shift: 8px;
+	}
+
+	.dropdown-menu[data-popover-origin="top-left"] {
+		transform-origin: top left;
+	}
+
+	.dropdown-menu[data-popover-origin="top-center"] {
+		transform-origin: top center;
+	}
+
+	.dropdown-menu[data-popover-origin="top-right"] {
+		transform-origin: top right;
+	}
+
+	.dropdown-menu[data-popover-origin="bottom-left"] {
+		transform-origin: bottom left;
+	}
+
+	.dropdown-menu[data-popover-origin="bottom-center"] {
+		transform-origin: bottom center;
+	}
+
+	.dropdown-menu[data-popover-origin="bottom-right"] {
+		transform-origin: bottom right;
+	}
+
+	.dropdown-menu:popover-open {
+		opacity: 1;
+		scale: 1;
+		translate: 0;
+	}
+
+	@starting-style {
+		.dropdown-menu:popover-open {
+			opacity: 0;
+			scale: 0.94;
+			translate: 0 var(--menu-shift);
+		}
+	}
+
+	.dropdown-menu:popover-open[data-closing] {
+		opacity: 0;
+		scale: 0.97;
+		translate: 0 calc(var(--menu-shift) * 0.75);
+		transition-duration: 120ms;
+		transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.dropdown-menu {
+			transition: none;
+		}
+	}
+
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.dropdown-menu {
 			position: absolute;

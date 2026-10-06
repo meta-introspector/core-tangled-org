@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import { vi } from "vitest";
 	import SubscribeButton from "$lib/components/repo/SubscribeButton.svelte";
+	import { holdErrorReset } from "$storybook/holdErrorReset";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const GET_SUB = "org.tangled.feed.subscription.getForActor";
@@ -44,11 +44,6 @@
 
 	// the toggle (create/delete) goes through the mock agent's handler instead, so a
 	// story that needs a successful toggle passes `respond` on the auth parameter.
-	const fakeTimers = () => {
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		return () => vi.useRealTimers();
-	};
-
 	const respond = (pathname: string): Response => {
 		if (pathname.includes("createRecord")) {
 			return Response.json({
@@ -67,7 +62,7 @@
 	const watchButton = (canvas: PlayContext["canvas"]) =>
 		canvas.findByRole("button", { name: /^watch$/i });
 	const unwatchButton = (canvas: PlayContext["canvas"]) =>
-		canvas.findByRole("button", { name: /^unwatch$/i });
+		canvas.findByRole("button", { name: /^watching$/i });
 
 	const loadingState = async ({ canvas }: PlayContext) => {
 		await expect(await watchButton(canvas)).toBeVisible();
@@ -88,7 +83,7 @@
 		await waitFor(() => expect(button).toBeEnabled());
 		await userEvent.click(button);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /^unwatch$/i })).toBeVisible()
+			expect(canvas.getByRole("button", { name: /^watching$/i })).toBeVisible()
 		);
 	};
 
@@ -99,46 +94,39 @@
 		await waitFor(() => expect(canvas.getByRole("button", { name: /^watch$/i })).toBeVisible());
 	};
 
-	// the subscription query failed: the button turns red with a triangle-alert icon,
-	// and hovering shows the error message in a tooltip. the error state clears itself
-	// after 2s, dropping the button back to its normal default state.
-	const loadError = async ({ canvas }: PlayContext) => {
+	const showsError = async (canvas: PlayContext["canvas"], name: RegExp, message: string) => {
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /^watch$/i })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
+			expect(canvas.getByRole("button", { name })).toHaveAttribute("data-variant", "danger")
 		);
-		await userEvent.hover(canvas.getByRole("button", { name: /^watch$/i }));
-		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toHaveTextContent(
-				"Could not load subscription state"
-			)
-		);
-		await vi.advanceTimersByTimeAsync(2000);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /^watch$/i })).not.toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
+		await userEvent.hover(canvas.getByRole("button", { name }));
+		await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent(message));
 	};
 
-	// the toggle request failed: the button falls into the same red error state, then
-	// clears back to normal after 2s
-	const toggleError = async ({ canvas }: PlayContext) => {
-		const button = await watchButton(canvas);
-		await waitFor(() => expect(button).toBeEnabled());
-		vi.useFakeTimers({ shouldAdvanceTime: true });
-		try {
+	const loadFailed = async ({ canvas }: PlayContext) => {
+		await showsError(canvas, /^watch$/i, "Could not load subscription state");
+	};
+
+	const toggleFailed =
+		(name: RegExp) =>
+		async ({ canvas }: PlayContext) => {
+			const button = await canvas.findByRole("button", { name });
+			await waitFor(() => expect(button).toBeEnabled());
 			await userEvent.click(button);
-			await waitFor(() => expect(button).toHaveAttribute("data-variant", "danger"));
-			await vi.advanceTimersByTimeAsync(2000);
-			await waitFor(() => expect(button).not.toHaveAttribute("data-variant", "danger"));
-		} finally {
-			vi.useRealTimers();
-		}
+			await showsError(canvas, name, "Failed to update subscription");
+		};
+
+	const errorClears = async (context: PlayContext) => {
+		await toggleFailed(/^watch$/i)(context);
+		const { canvas } = context;
+		await waitFor(
+			() =>
+				expect(canvas.getByRole("button", { name: /^watch$/i })).not.toHaveAttribute(
+					"data-variant",
+					"danger"
+				),
+			{ timeout: 3000 }
+		);
+		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
 	};
 
 	const { Story } = defineMeta({
@@ -190,19 +178,39 @@
 </Story>
 
 <Story
-	name="Load error"
+	name="Load failed"
 	asChild
-	play={loadError}
-	beforeEach={fakeTimers}
+	play={loadFailed}
+	beforeEach={holdErrorReset}
 	parameters={{ auth: true, fetchMode: "error" }}
 >
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
 <Story
-	name="Toggle error"
+	name="Watch failed"
 	asChild
-	play={toggleError}
+	play={toggleFailed(/^watch$/i)}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true, fetchMode: "not-subscribed" }}
+>
+	<SubscribeButton repoDid="did:plc:repo" />
+</Story>
+
+<Story
+	name="Unwatch failed"
+	asChild
+	play={toggleFailed(/^watching$/i)}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true, fetchMode: "subscribed" }}
+>
+	<SubscribeButton repoDid="did:plc:repo" />
+</Story>
+
+<Story
+	name="Error clears"
+	asChild
+	play={errorClears}
 	parameters={{ auth: true, fetchMode: "not-subscribed" }}
 >
 	<SubscribeButton repoDid="did:plc:repo" />

@@ -2,13 +2,14 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
+	import { holdErrorReset } from "$storybook/holdErrorReset";
 
-	// the toggle (create/delete) goes through the mock agent's handler, so a story
+	// the toggle (put/delete) goes through the mock agent's handler, so a story
 	// that needs a successful toggle passes `respond` on the auth parameter.
 	const respond = (pathname: string): Response => {
-		if (pathname.includes("createRecord")) {
+		if (pathname.includes("putRecord")) {
 			return Response.json({
-				uri: "at://did:plc:alice/org.tangled.graph.follow/3lknew",
+				uri: "at://did:plc:alice/org.tangled.graph.follow/did:plc:subject",
 				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
 			});
 		}
@@ -59,22 +60,27 @@
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Follow" })).toBeVisible());
 	};
 
-	// the toggle failed: the button turns red with a triangle-alert icon, and
-	// hovering shows the error in a tooltip. the error clears itself after 2s.
-	const toggleError = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: "Follow" });
-		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Follow" })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await userEvent.hover(button);
-		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
-		);
+	const failed =
+		(name: string) =>
+		async ({ canvas }: PlayContext) => {
+			const button = await canvas.findByRole("button", { name });
+			await waitFor(() => expect(button).toBeEnabled());
+			await userEvent.click(button);
+			await waitFor(() =>
+				expect(canvas.getByRole("button", { name })).toHaveAttribute(
+					"data-variant",
+					"danger"
+				)
+			);
+			await userEvent.hover(canvas.getByRole("button", { name }));
+			await waitFor(() =>
+				expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
+			);
+		};
+
+	const errorClears = async (context: PlayContext) => {
+		await failed("Follow")(context);
+		const { canvas } = context;
 		await waitFor(
 			() =>
 				expect(canvas.getByRole("button", { name: "Follow" })).not.toHaveAttribute(
@@ -134,7 +140,31 @@
 	</div>
 </Story>
 
-<Story name="Toggle error" asChild play={toggleError} parameters={{ auth: true }}>
+<Story
+	name="Follow failed"
+	asChild
+	play={failed("Follow")}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true }}
+>
+	<div class="w-48">
+		<FollowButton profileDid={subject} initialRkey={null} />
+	</div>
+</Story>
+
+<Story
+	name="Unfollow failed"
+	asChild
+	play={failed("Unfollow")}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true }}
+>
+	<div class="w-48">
+		<FollowButton profileDid={subject} initialRkey="3jkfollow" />
+	</div>
+</Story>
+
+<Story name="Error clears" asChild play={errorClears} parameters={{ auth: true }}>
 	<div class="w-48">
 		<FollowButton profileDid={subject} initialRkey={null} />
 	</div>

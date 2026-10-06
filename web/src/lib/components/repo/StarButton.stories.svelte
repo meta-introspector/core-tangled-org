@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import StarButton from "$lib/components/repo/StarButton.svelte";
+	import { holdErrorReset } from "$storybook/holdErrorReset";
 
 	// the toggle (create/delete) goes through the mock agent's handler, so a story
 	// that needs a successful toggle passes `respond` on the auth parameter.
@@ -63,22 +64,27 @@
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Star" })).toBeVisible());
 	};
 
-	// the toggle failed: the button turns red with a triangle-alert icon, and
-	// hovering shows the error in a tooltip. the error clears itself after 2s.
-	const toggleError = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: "Star" });
-		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Star" })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await userEvent.hover(button);
-		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
-		);
+	const failed =
+		(name: string) =>
+		async ({ canvas }: PlayContext) => {
+			const button = await canvas.findByRole("button", { name });
+			await waitFor(() => expect(button).toBeEnabled());
+			await userEvent.click(button);
+			await waitFor(() =>
+				expect(canvas.getByRole("button", { name })).toHaveAttribute(
+					"data-variant",
+					"danger"
+				)
+			);
+			await userEvent.hover(canvas.getByRole("button", { name }));
+			await waitFor(() =>
+				expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
+			);
+		};
+
+	const errorClears = async (context: PlayContext) => {
+		await failed("Star")(context);
+		const { canvas } = context;
 		await waitFor(
 			() =>
 				expect(canvas.getByRole("button", { name: "Star" })).not.toHaveAttribute(
@@ -128,7 +134,27 @@
 	<StarButton {...args} initialRkey="3jzstar" />
 </Story>
 
-<Story name="Toggle error" asChild play={toggleError} parameters={{ auth: true }}>
+<Story
+	name="Star failed"
+	asChild
+	play={failed("Star")}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true }}
+>
+	<StarButton {...args} initialRkey={null} />
+</Story>
+
+<Story
+	name="Unstar failed"
+	asChild
+	play={failed("Starred")}
+	beforeEach={holdErrorReset}
+	parameters={{ auth: true }}
+>
+	<StarButton {...args} initialRkey="3jzstar" />
+</Story>
+
+<Story name="Error clears" asChild play={errorClears} parameters={{ auth: true }}>
 	<StarButton {...args} initialRkey={null} />
 </Story>
 

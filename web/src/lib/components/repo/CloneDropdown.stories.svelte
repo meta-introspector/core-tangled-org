@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect } from "storybook/test";
+	import { expect, waitFor } from "storybook/test";
 	import CloneDropdown from "$lib/components/repo/CloneDropdown.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
@@ -21,7 +21,7 @@
 
 	const openMenu = async ({ canvas, userEvent }: PlayContext) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Clone this repository" }));
-		await expect(canvas.getByRole("menu")).toBeVisible();
+		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
 	};
 
 	const selectPermalink = async ({ canvas, userEvent }: PlayContext) => {
