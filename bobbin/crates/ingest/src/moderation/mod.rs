@@ -6,7 +6,8 @@ mod frame;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_runtime::{Clock, Entropy, WsConn, WsMessage, WsTransport};
+use bobbin_edge_index::{IncomingLabel, LabelIndex, LabelTarget, ParsedCid};
+use bobbin_runtime::{Clock, Entropy, UnixMicros, WsConn, WsMessage, WsTransport};
 use bobbin_types::com_atproto::label::Label;
 use bobbin_types::com_atproto::label::subscribe_labels::SubscribeLabelsError;
 use bytes::Bytes;
@@ -36,6 +37,7 @@ pub struct ModerationConfig {
 }
 
 pub struct ModerationRuntime {
+    pub labels: Arc<LabelIndex>,
     pub ws: Arc<dyn WsTransport>,
     pub clock: Arc<dyn Clock>,
     pub entropy: Arc<dyn Entropy>,
@@ -72,7 +74,7 @@ pub async fn run(config: ModerationConfig, runtime: ModerationRuntime) {
                     ?message,
                     "labeler doesn't know our cursor, its label store was likely reset, replaying from 0"
                 );
-                // TODO: drop the labels held from the old stream before the replay lands
+                runtime.labels.reset();
                 cursor = 0;
             }
             Err(err) => warn!(%err, cursor, "labeler stream errored"),
@@ -137,7 +139,13 @@ async fn run_session(
                 match msg.map_err(IngestError::Network)? {
                     WsMessage::Binary(bytes) => match frame::decode(&bytes) {
                         Ok(LabelEvent::Labels { seq, labels }) => {
-                            ingest_labels(config, seq, labels);
+                            ingest(
+                                config,
+                                &runtime.labels,
+                                seq,
+                                labels,
+                                runtime.clock.now_unix_micros(),
+                            );
                             *cursor = seq;
                             *progressed = true;
                         }
@@ -166,20 +174,64 @@ async fn run_session(
     }
 }
 
-fn ingest_labels(config: &ModerationConfig, seq: i64, labels: Vec<Label>) {
+fn ingest(
+    config: &ModerationConfig,
+    index: &LabelIndex,
+    seq: i64,
+    labels: Vec<Label>,
+    now: UnixMicros,
+) {
     for label in labels {
         if label.src.as_str() != config.labeler.as_str() {
             warn!(seq, src = %label.src.as_str(), "dropping label from a source other than the labeler");
             continue;
         }
-        // TODO: hand the label to the edge-index's moderation store: key by
-        // (uri, cid, val), `neg` removes, enforce `exp` on read
+        let uri = label.uri.as_str();
+        let target = match LabelTarget::try_from(&label.uri) {
+            Ok(target) => target,
+            Err(err) => {
+                debug!(seq, %err, "skipping label");
+                continue;
+            }
+        };
+        let cid = match label
+            .cid
+            .as_deref()
+            .map(str::parse::<ParsedCid>)
+            .transpose()
+        {
+            Ok(cid) => cid,
+            Err(err) => {
+                warn!(seq, %err, uri, "dropping label with a malformed cid");
+                continue;
+            }
+        };
+        let neg = label.neg.unwrap_or(false);
+        index.apply(IncomingLabel {
+            target,
+            cid,
+            val: &label.val,
+            neg,
+            cts: (&label.cts).into(),
+            exp: label.exp.as_ref().map(UnixMicros::from),
+            seq: u64::try_from(seq).unwrap_or_default(),
+        });
+        let subject_labels: Vec<String> = index
+            .labels(target, now)
+            .iter()
+            .map(|entry| match entry.cid {
+                Some(cid) => format!("{}@{cid}", index.val_str(entry.val)),
+                None => index.val_str(entry.val).to_owned(),
+            })
+            .collect();
         debug!(
             seq,
-            uri = label.uri.as_str(),
+            uri,
             val = %label.val,
-            neg = label.neg.unwrap_or(false),
-            "accepted label",
+            neg,
+            ?subject_labels,
+            labeled_subjects = index.len(),
+            "applied label",
         );
     }
 }

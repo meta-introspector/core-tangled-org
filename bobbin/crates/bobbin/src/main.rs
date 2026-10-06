@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bobbin_edge_index::{
-    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, LabelIndex, Settlements,
+    StreamHealth,
 };
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
@@ -375,6 +376,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     });
     let ingest_coverage = coverage.clone();
 
+    let labels = Arc::new(LabelIndex::new(edges.clone(), hasher.clone()));
     let _moderation = match cfg.moderation.labeler()? {
         config::Moderation::Labeler {
             did: labeler,
@@ -391,6 +393,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                     service,
                 },
                 bobbin_ingest::moderation::ModerationRuntime {
+                    labels: labels.clone(),
                     ws: ws.clone(),
                     clock: clock.clone(),
                     entropy: entropy.clone(),

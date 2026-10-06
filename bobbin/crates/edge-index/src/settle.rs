@@ -108,6 +108,12 @@ impl FromStr for ParsedCid {
     }
 }
 
+impl std::fmt::Display for ParsedCid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 impl serde::Serialize for ParsedCid {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(&self.0)

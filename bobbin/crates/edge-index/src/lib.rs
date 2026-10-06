@@ -67,6 +67,7 @@ impl BucketKey {
 pub mod claims;
 pub mod coverage;
 pub mod invites;
+pub mod labels;
 pub mod settle;
 mod sorted_blocks;
 pub mod state_index;
@@ -75,6 +76,10 @@ pub mod stream;
 pub use claims::{ClaimDelta, ClaimIndex, RepoTransition, Rewrite};
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
 pub use invites::{InviteIndex, InviteScope, Offer};
+pub use labels::{
+    IncomingLabel, LabelEntry, LabelIndex, LabelTarget, LabelVal, ModerationLabel,
+    UnsupportedTarget,
+};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
 use sorted_blocks::{PageKey, SortedBlocks};
 pub use state_index::{StateKind, TicketStateKind};
@@ -913,6 +918,31 @@ impl EdgeStore {
             self.source_interner
                 .get_or_intern(self.source_key(source, author)),
         )
+    }
+
+    /// a source's id without interning anything, `None` if the index never saw it
+    pub fn lookup_source(&self, source: &AtUri<DefaultStr>) -> Option<SourceId> {
+        let key = match (
+            split_record_uri(source.as_ref()),
+            source_authority_did(source),
+        ) {
+            (Some((_, collection, rkey)), Some(did)) => {
+                let author = self.lookup_did(did)?;
+                let collection =
+                    CollectionId::from_spur(self.collection_interner.get(collection)?);
+                format!("{}/{}/{}", author.index(), collection.index(), rkey)
+            }
+            _ => source.as_ref().to_owned(),
+        };
+        self.source_interner.get(key).map(SourceId::from_spur)
+    }
+
+    pub(crate) fn intern_did(&self, did: &str) -> AuthorId {
+        AuthorId::from_spur(self.did_interner.get_or_intern(did))
+    }
+
+    pub(crate) fn lookup_did(&self, did: &str) -> Option<AuthorId> {
+        self.did_interner.get(did).map(AuthorId::from_spur)
     }
 
     pub fn upsert_source(&self, source: &AtUri<DefaultStr>, edges: Vec<Edge>) {

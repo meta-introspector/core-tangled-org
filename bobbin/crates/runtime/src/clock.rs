@@ -17,6 +17,13 @@ impl UnixMicros {
     }
 }
 
+/// pre-epoch datetimes clamp to 0
+impl From<&jacquard_common::types::datetime::Datetime> for UnixMicros {
+    fn from(at: &jacquard_common::types::datetime::Datetime) -> Self {
+        Self(u64::try_from(at.timestamp_micros()).unwrap_or_default())
+    }
+}
+
 pub type SleepFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 pub trait Clock: Send + Sync + 'static {
