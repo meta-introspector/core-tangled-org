@@ -11,7 +11,9 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -24,6 +26,8 @@
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
 	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
 	import DocsButton from "$lib/components/settings/DocsButton.svelte";
+	import Check from "$icon/check";
+	import ChevronDown from "$icon/chevron-down";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 
@@ -41,6 +45,16 @@
 	const chosen = $derived(picked ?? current);
 	const dirty = $derived(chosen !== current);
 	const reset = () => (picked = undefined);
+
+	let confirming = $state(false);
+	const requestSave = () => {
+		if (repo.spindle) confirming = true;
+		else void save.run();
+	};
+	const confirmSave = async () => {
+		await save.run();
+		confirming = false;
+	};
 
 	const save = createAction(async () => {
 		const agent = auth.agent;
@@ -98,7 +112,7 @@
 						{dirty}
 						saving={save.loading}
 						onreset={reset}
-						onsave={save.run}
+						onsave={requestSave}
 					/>
 				{/if}
 				<DocsButton href="https://docs.tangled.org/spindles" />
@@ -111,15 +125,29 @@
 					{@const options = [...new Set([repo.spindle, ...(spindles.data ?? [])])].filter(
 						(option) => option !== undefined
 					)}
-					<Select
-						bind:value={() => chosen, (value) => (picked = value)}
-						options={[
-							{ value: NO_SPINDLE, label: "No spindle" },
-							...options.map((option) => ({ value: option }))
-						]}
+					<Dropdown
+						variant="button"
 						label="Spindle"
 						class="w-full sm:w-80"
-					/>
+						triggerClass="w-full [&>span]:w-full"
+						matchTriggerWidth
+					>
+						{#snippet trigger()}
+							<span class="min-w-0 truncate">{chosen || "No spindle"}</span>
+							<ChevronDown class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
+						{/snippet}
+						{#each [NO_SPINDLE, ...options] as option (option)}
+							<DropdownItem
+								class="[&>span]:w-full [&>span]:justify-start"
+								onclick={() => (picked = option)}
+							>
+								<span class="min-w-0 truncate">{option || "No spindle"}</span>
+								{#if option === chosen}
+									<Check class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
+								{/if}
+							</DropdownItem>
+						{/each}
+					</Dropdown>
 				{:else}
 					<span class="typography-monospace-regular font-normal text-foreground-default">
 						{repo.spindle ?? "No spindle"}
@@ -195,3 +223,12 @@
 		{/if}
 	</SettingsBlock>
 </Pending>
+
+<ConfirmModal
+	bind:open={confirming}
+	title={chosen ? "Change spindle?" : "Remove spindle?"}
+	description={`Existing CI statuses and logs for this repository will be lost. They live on ${repo.spindle}${chosen ? ` and won't move to ${chosen}` : ""}.`}
+	confirmLabel={chosen ? "Change spindle" : "Remove spindle"}
+	loading={save.loading}
+	onconfirm={confirmSave}
+/>
