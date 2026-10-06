@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -780,6 +781,15 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 	}
 	if getAttr(finishedLog, "actual_memory_peak_bytes") != uint64(4096) {
 		t.Errorf("finished log actual_memory_peak_bytes = %v, want 4096", getAttr(finishedLog, "actual_memory_peak_bytes"))
+	}
+	if getAttr(finishedLog, "error") != "" || getAttr(finishedLog, "failure_class") != string(FailureClassNone) {
+		t.Errorf("finished log error = %q, failure_class = %q, want no error", getAttr(finishedLog, "error"), getAttr(finishedLog, "failure_class"))
+	}
+	duration, _ := getAttr(finishedLog, "duration_seconds").(float64)
+	waited, _ := getAttr(finishedLog, "wait_seconds").(float64)
+	ran, _ := getAttr(finishedLog, "run_seconds").(float64)
+	if waited < 0 || ran < 0 || math.Abs(waited+ran-duration) > 1e-6 {
+		t.Errorf("finished log wait %v + run %v, want both >= 0 adding up to duration %v", waited, ran, duration)
 	}
 
 	spans := recorder.Ended()
