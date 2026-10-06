@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bobbin-types = { workspace = true }
+bobbin-types = { workspace = true, features = ["streaming"] }
 bobbin-edge-index = { workspace = true }
 bobbin-record-lru = { workspace = true }
 bobbin-resolver = { workspace = true }
@@ -21,6 +21,7 @@ futures = { workspace = true }
 opentelemetry = { workspace = true }
 scc = { workspace = true }
 serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -32,6 +33,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 http = { workspace = true }
+ipld-core = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tracing-subscriber = { workspace = true }
 tokio-util = { workspace = true }

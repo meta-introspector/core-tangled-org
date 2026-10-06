@@ -41,6 +41,7 @@ use url::Url;
 mod analytics;
 mod frame;
 mod metrics;
+pub mod moderation;
 mod resolver;
 mod shadow;
 mod warming;
@@ -96,23 +97,28 @@ impl IngestConfig {
     }
 
     fn stream_url(&self, cursor: HydrantCursor) -> Result<Url, IngestError> {
-        let mut url = self.hydrant_base.clone();
-        match url.scheme() {
-            "http" => url
-                .set_scheme("ws")
-                .map_err(|_| IngestError::Url("set ws scheme"))?,
-            "https" => url
-                .set_scheme("wss")
-                .map_err(|_| IngestError::Url("set wss scheme"))?,
-            "ws" | "wss" => {}
-            other => return Err(IngestError::UnknownScheme(other.to_owned())),
-        }
+        let mut url = websocket_url(&self.hydrant_base)?;
         url.set_path("/stream");
         url.query_pairs_mut()
             .clear()
             .append_pair("cursor", &cursor.raw().to_string());
         Ok(url)
     }
+}
+
+fn websocket_url(base: &Url) -> Result<Url, IngestError> {
+    let mut url = base.clone();
+    match url.scheme() {
+        "http" => url
+            .set_scheme("ws")
+            .map_err(|_| IngestError::Url("set ws scheme"))?,
+        "https" => url
+            .set_scheme("wss")
+            .map_err(|_| IngestError::Url("set wss scheme"))?,
+        "ws" | "wss" => {}
+        other => return Err(IngestError::UnknownScheme(other.to_owned())),
+    }
+    Ok(url)
 }
 
 #[derive(Debug, Error)]
