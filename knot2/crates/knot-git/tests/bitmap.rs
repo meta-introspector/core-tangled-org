@@ -179,15 +179,41 @@ fn run_lifecycle(format: &str) {
     ok(path, &["tag", "-a", "v2", "-m", "release two", "HEAD"]);
     let v2 = rev_parse(path, "v2");
     assert_ne!(v2, head);
-    assert!(
-        reachable_via_bitmap(&repo, Wants::new(&[v2]), Haves::new(&[]))
-            .unwrap()
-            .is_none(),
-        "a want outside the bitmapped pack fails closed"
+    assert_eq!(
+        closure(&repo, &[v2], &[]),
+        rev_list(path, &["v2"]),
+        "a want outside the bitmapped pack walks down to the bitmap"
     );
-    assert!(
-        walked(&repo, v2).contains(&v2),
-        "the fallback walk includes the wanted tag"
+
+    ok(
+        path,
+        &["tag", "-a", "tree-tag", "-m", "a tree", "HEAD^{tree}"],
+    );
+    let tree_tag = rev_parse(path, "tree-tag");
+    assert_eq!(
+        closure(&repo, &[tree_tag, head], &[]),
+        rev_list(path, &["tree-tag", "HEAD"]),
+        "a tag pointing at a tree resolves through the bitmap"
+    );
+
+    commit(path, "s.txt", "stale\n", "after the bitmap");
+    let fresh = rev_parse(path, "HEAD");
+    assert_eq!(
+        closure(&repo, &[fresh], &[]),
+        rev_list(path, &["HEAD"]),
+        "a stale bitmap still answers a clone"
+    );
+    assert_eq!(
+        closure(&repo, &[fresh], &[head]),
+        rev_list(path, &["HEAD", &format!("^{head}")]),
+        "a stale bitmap answers a fetch"
+    );
+    commit(path, "u.txt", "unbitmapped\n", "a have without a bitmap");
+    let newest = rev_parse(path, "HEAD");
+    assert_eq!(
+        closure(&repo, &[newest], &[fresh]),
+        rev_list(path, &["HEAD", &format!("^{fresh}")]),
+        "a have without a bitmap is walked"
     );
 
     std::fs::remove_file(idx.with_extension("bitmap")).unwrap();

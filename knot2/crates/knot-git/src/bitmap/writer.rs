@@ -5,7 +5,7 @@ use knot_types::{Oid, UnixSeconds};
 
 use super::Bitset;
 use super::ewah::Ewah;
-use super::revindex::{Order, OrderTable};
+use super::revindex::{self, Order, OrderTable};
 use super::{BitPosition, BitmapEntryOffset, IndexPosition};
 use crate::error::GitError;
 use crate::objects::MAX_TREE_DEPTH;
@@ -20,6 +20,11 @@ const CAT_BLOB: u8 = 2;
 const CAT_TAG: u8 = 3;
 
 const MAX_XOR_OFFSET_SEARCH: usize = 10;
+
+const MUST_REGION: usize = 100;
+const MIN_REGION: usize = 20_000;
+const MIN_COMMITS: usize = 100;
+const MAX_COMMITS: usize = 5_000;
 
 pub(super) struct TypeBits {
     commits: Ewah,
@@ -44,32 +49,29 @@ pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
     }
 
     let _boost = knot_resource::saturate();
-    let types = type_index_bits(repo, &rev)?;
-    let selected = selected_entries(repo, &rev)?;
+    let categories = categories_in_bit_order(repo, &rev)?;
+    let types = type_index_bits(&categories)?;
+    let selected = selected_entries(repo, &rev, &categories)?;
     if selected.is_empty() {
         return Ok(false);
     }
 
-    let pack_path = pack_idx.with_extension("pack");
-    let checksum = gix_pack::data::File::at(&pack_path, kind)
-        .map_err(|error| GitError::Backend(format!("open pack data: {error}")))?
-        .checksum();
-
+    let checksum = index.pack_checksum();
     let bytes = assemble(kind, &checksum, &types, &selected)?;
+    revindex::write(&pack_idx.with_extension("rev"), &rev, kind, &checksum)?;
     install(&pack_idx.with_extension("bitmap"), &bytes)?;
     Ok(true)
 }
 
-pub(super) fn type_index_bits<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<TypeBits, GitError> {
-    let categories = categories_in_bit_order(repo, rev)?;
+pub(super) fn type_index_bits(categories: &[u8]) -> Result<TypeBits, GitError> {
     let select = |target: u8| {
-        let mut bits = Bitset::zeros(rev.len());
+        let mut bits = Bitset::zeros(categories.len());
         categories
             .iter()
             .enumerate()
             .filter(|(_, value)| **value == target)
             .for_each(|(bit, _)| bits.set(BitPosition::new(bit as u32)));
-        bits.to_ewah(rev.len())
+        bits.to_ewah(categories.len())
     };
     Ok(TypeBits {
         commits: select(CAT_COMMIT)?,
@@ -79,7 +81,10 @@ pub(super) fn type_index_bits<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<T
     })
 }
 
-fn categories_in_bit_order<R: Order + Sync>(repo: &Repo, rev: &R) -> Result<Vec<u8>, GitError> {
+pub(super) fn categories_in_bit_order<R: Order + Sync>(
+    repo: &Repo,
+    rev: &R,
+) -> Result<Vec<u8>, GitError> {
     let path = repo.path().to_owned();
     knot_resource::map_spans(rev.len(), |start, end| {
         let local = Repo::open(&path)?;
@@ -105,14 +110,30 @@ fn object_category(repo: &Repo, oid: Oid) -> Result<u8, GitError> {
     }
 }
 
-pub(super) fn selected_entries<R: Order>(repo: &Repo, rev: &R) -> Result<Vec<Selected>, GitError> {
-    let mut seen: HashSet<Oid> = HashSet::new();
-    let mut tips: Vec<(UnixSeconds, IndexPosition, Oid)> = repo
+pub(super) fn selected_entries<R: Order>(
+    repo: &Repo,
+    rev: &R,
+    categories: &[u8],
+) -> Result<Vec<Selected>, GitError> {
+    let tips: HashSet<Oid> = repo
         .references()?
         .into_iter()
         .filter_map(|record| peel_to_commit(repo, record.target))
+        .filter(|commit| rev.index_of(*commit).is_some())
+        .collect();
+    let commits: Vec<Oid> = categories
+        .iter()
+        .enumerate()
+        .filter(|(_, category)| **category == CAT_COMMIT)
+        .map(|(bit, _)| rev.oid_at_bit(BitPosition::new(bit as u32)))
+        .collect();
+    let chosen = sample_history(repo, commits, &tips)?;
+    let mut tips: Vec<(UnixSeconds, IndexPosition, Oid)> = tips
+        .into_iter()
+        .chain(chosen)
+        .collect::<HashSet<Oid>>()
+        .into_iter()
         .filter_map(|commit| rev.index_of(commit).map(|position| (position, commit)))
-        .filter(|(_, commit)| seen.insert(*commit))
         .map(|(position, commit)| Ok((repo.commit_time(commit.object_id())?, position, commit)))
         .collect::<Result<_, GitError>>()?;
     tips.sort_by_key(|(time, _, _)| *time);
@@ -146,6 +167,63 @@ pub(super) fn selected_entries<R: Order>(repo: &Repo, rev: &R) -> Result<Vec<Sel
         }
     }
     Ok(entries)
+}
+
+fn sample_history(
+    repo: &Repo,
+    commits: Vec<Oid>,
+    tips: &HashSet<Oid>,
+) -> Result<Vec<Oid>, GitError> {
+    let mut dated: Vec<(UnixSeconds, Oid)> = commits
+        .into_iter()
+        .map(|commit| Ok((repo.commit_time(commit.object_id())?, commit)))
+        .collect::<Result<_, GitError>>()?;
+    dated.sort_by_key(|(time, _)| std::cmp::Reverse(*time));
+    if dated.len() < MUST_REGION {
+        return Ok(dated.into_iter().map(|(_, commit)| commit).collect());
+    }
+    let mut chosen = Vec::new();
+    let mut at = 0;
+    loop {
+        let next = next_commit_index(at);
+        if at + next >= dated.len() {
+            break;
+        }
+        let pick = match next {
+            0 => dated[at].1,
+            _ => preferred_in(repo, &dated[at..=at + next], tips)?,
+        };
+        chosen.push(pick);
+        at += next + 1;
+    }
+    Ok(chosen)
+}
+
+fn preferred_in(
+    repo: &Repo,
+    window: &[(UnixSeconds, Oid)],
+    tips: &HashSet<Oid>,
+) -> Result<Oid, GitError> {
+    let mut pick = window[window.len() - 1].1;
+    for (_, commit) in window {
+        if tips.contains(commit) {
+            return Ok(*commit);
+        }
+        if repo.commit_tree_and_parents(*commit)?.1.len() > 1 {
+            pick = *commit;
+        }
+    }
+    Ok(pick)
+}
+
+fn next_commit_index(at: usize) -> usize {
+    if at <= MUST_REGION {
+        return 0;
+    }
+    if at <= MIN_REGION {
+        return (at - MUST_REGION).min(MIN_COMMITS);
+    }
+    (at - MIN_REGION).clamp(MIN_COMMITS, MAX_COMMITS)
 }
 
 fn peel_to_commit(repo: &Repo, oid: Oid) -> Option<Oid> {

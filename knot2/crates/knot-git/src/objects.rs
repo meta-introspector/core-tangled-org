@@ -12,7 +12,7 @@ use crate::repo::Repo;
 
 // why? idk. should we let this be deeper
 pub const MAX_TREE_DEPTH: usize = 1024;
-const MAX_TAG_DEPTH: usize = 32;
+pub(crate) const MAX_TAG_DEPTH: usize = 32;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Wants<'a>(&'a [Oid]);
@@ -53,7 +53,7 @@ impl<'a> ShallowCommits<'a> {
     }
 }
 
-enum Peeled {
+pub(crate) enum Peeled {
     Commit(gix::ObjectId),
     Direct(gix::ObjectId),
 }
@@ -701,7 +701,7 @@ impl Repo {
         Ok(Comparison { commits, changes })
     }
 
-    fn peel(
+    pub(crate) fn peel(
         &self,
         oid: gix::ObjectId,
         tags: &mut Vec<Oid>,
@@ -1009,6 +1009,12 @@ impl Repo {
     }
 
     pub(crate) fn commit_time(&self, commit: gix::ObjectId) -> Result<UnixSeconds, GitError> {
+        if let Some(node) = self
+            .commit_graph()
+            .and_then(|graph| graph.commit_by_id(commit))
+        {
+            return Ok(UnixSeconds::new(node.committer_timestamp() as i64));
+        }
         let object = self.load_object(Oid::from(commit))?;
         let commit = object.try_into_commit().map_err(|_| GitError::ObjectType {
             oid: Oid::from(commit),
