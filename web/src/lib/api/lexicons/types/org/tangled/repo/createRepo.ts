@@ -29,7 +29,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.createRepo", {
       /**
        * Name of the repository.
        */
-      slug: /*#__PURE__*/ v.recordKeyString(),
+      name: /*#__PURE__*/ v.recordKeyString(),
       /**
        * A source to clone from, populate this when forking or importing a repository.
        */

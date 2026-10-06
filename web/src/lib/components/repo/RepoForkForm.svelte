@@ -1,6 +1,6 @@
 <script lang="ts">
+	import type { Did } from "@atcute/lexicons/syntax";
 	import GitFork from "$icon/git-fork";
-	import { serviceUrlFor } from "$lib/api/_request";
 	import { createRepo } from "$lib/api/repoCreate";
 	import Card from "$lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
@@ -16,18 +16,14 @@
 		bobbinUrl: string;
 	} = $props();
 
-	const submit: RepoCreationSubmit = (values, { user, agent }) => {
-		const sourceIdentifier = repo.repoDid ?? `${repo.ownerDid}/${repo.rkey}`;
+	const submit: RepoCreationSubmit = async (values, { user, agent }) => {
+		if (!repo.repoDid)
+			throw new Error("This repository has no repo DID and can't be forked yet.");
 		return createRepo(agent, bobbinUrl, {
 			ownerDid: user.did,
 			ownerHandle: user.handle,
 			...values,
-			name: values.name.toLowerCase(),
-			source: {
-				url: `${serviceUrlFor(repo.knot)}/${sourceIdentifier}`,
-				kind: "fork",
-				record: repo.repoDid ?? repo.uri
-			}
+			forkOf: repo.repoDid as Did
 		});
 	};
 </script>

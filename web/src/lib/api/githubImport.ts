@@ -3,7 +3,7 @@ import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/list
 import { isDid, type Did, type Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient, serviceDidForHost } from "$lib/auth/agent";
-import { createOptimisticRepoRecord, validateRepoName } from "$lib/api/repoCreate";
+import { validateRepoName } from "$lib/api/repoCreate";
 import { createMigrationTask, type MigrationTask } from "$lib/api/migrator";
 import { uploadProfileAvatar } from "$lib/api/profile";
 import { createRecord, putRecord, readRecord } from "$lib/api/write";
@@ -221,18 +221,6 @@ export const importFromUrl = async (
 	const name = validateRepoName(input.name);
 	const description = input.description?.trim() || undefined;
 
-	if (options?.bobbinUrl && input.ownerDid && input.ownerHandle) {
-		await createOptimisticRepoRecord(agent, options.bobbinUrl, {
-			ownerDid: input.ownerDid,
-			ownerHandle: input.ownerHandle,
-			name,
-			knot: input.knot,
-			spindle: input.spindle,
-			description,
-			source: { kind: "import", url: sourceUrl }
-		});
-	}
-
 	const task = await createMigrationTask(
 		agent,
 		migratorUrl,
@@ -269,18 +257,6 @@ export const importGitHubRepos = async (
 		);
 		const name = validateRepoName(input.name ?? input.repo.name);
 		const description = input.description?.trim() || undefined;
-
-		if (options?.bobbinUrl) {
-			await createOptimisticRepoRecord(agent, options.bobbinUrl, {
-				ownerDid: input.ownerDid,
-				ownerHandle: input.ownerHandle,
-				name,
-				knot: input.knot,
-				spindle: input.spindle,
-				description,
-				source: { kind: "import", url: cloneUrl }
-			});
-		}
 
 		jobs.push({
 			name,

@@ -4,24 +4,15 @@ import { nsidOf, recordKeyOf, type Cid } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { hostForKnot, serviceUrlFor } from "$lib/api/_request";
-import { createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { DEFAULT_LABELS } from "$lib/api/labels";
-import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
+import { createBobbinClient } from "$lib/api/client";
+import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/createRepo";
+import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
-import type { LegacyRepoRecord as RepoRecord } from "$lib/api/records";
-import {
-	createRecord,
-	deleteRecord,
-	putRecord,
-	readRecord,
-	type WrittenRecord
-} from "$lib/api/write";
+import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "$lib/api/write";
 import { pingIndexNow } from "$lib/api/indexnow";
+import { serviceDidForHost } from "$lib/auth/agent";
 
-const REPO_COLLECTION = nsidOf("sh.tangled.repo");
-
-type RepoCreationSource =
-	{ kind: "fork"; url: string; record: string } | { kind: "import"; url: string };
+const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -31,7 +22,7 @@ export interface RepoCreationInput {
 	defaultBranch?: string;
 	knot: string;
 	spindle?: string;
-	source?: RepoCreationSource;
+	forkOf?: Did;
 }
 
 export interface CreatedRepo {
@@ -70,16 +61,16 @@ const sleep = (milliseconds: number): Promise<void> => {
 	return promise;
 };
 
-const deleteOptimisticRecord = async (
+const deleteDeclaration = async (
 	agent: OAuthUserAgent,
 	rkey: string,
 	cid: Cid
 ): Promise<string | null> => {
 	try {
-		await deleteRecord(agent, REPO_COLLECTION, recordKeyOf(rkey), cid);
+		await deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(rkey), cid);
 		return null;
 	} catch (cause) {
-		return `the repository record could not be reverted: ${messageOf(cause)}`;
+		return `the repository declaration could not be reverted: ${messageOf(cause)}`;
 	}
 };
 
@@ -116,74 +107,11 @@ const deleteKnotRepo = async (
 	return `the repository on ${knotHost} could not be reverted: ${lastError}`;
 };
 
-const completeCreation = async (
-	agent: OAuthUserAgent,
-	bobbin: BobbinContext,
-	input: RepoCreationInput,
-	rkey: string,
-	record: RepoRecord,
-	initial: WrittenRecord
-): Promise<{ repoDid: Did }> => {
-	let repoDid: Did | undefined;
-	let currentCid = initial.cid;
-	try {
-		const knot = createBobbinClient({
-			serviceUrl: serviceUrlFor(record.knot),
-			agent
-		});
-		const created = await ok(
-			knot.xrpc.call(createRepoSchema, {
-				input: {
-					rkey: recordKeyOf(rkey),
-					name: rkey,
-					...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
-					...(input.source
-						? { source: { url: input.source.url as never, kind: input.source.kind } }
-						: {})
-				}
-			})
-		);
-		repoDid = created.repoDid;
-		if (!repoDid) {
-			throw new Error("Knot failed to mint a repo DID. The knot may need to be upgraded.");
-		}
-
-		const committed = await putRecord(
-			agent,
-			REPO_COLLECTION,
-			recordKeyOf(rkey),
-			{ ...record, repoDid },
-			initial.cid
-		);
-		currentCid = committed.cid;
-		await awaitIndexedRecord(bobbin, committed);
-		return { repoDid };
-	} catch (cause) {
-		const recordRollback = await deleteOptimisticRecord(agent, rkey, currentCid);
-		const knotRollback =
-			repoDid && !recordRollback ? await deleteKnotRepo(agent, input, rkey, repoDid) : null;
-		const rollback = [recordRollback, knotRollback].filter(Boolean).join("; ");
-		throw new Error(
-			`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
-			{ cause }
-		);
-	}
-};
-
-interface OptimisticRepoRecord {
-	rkey: string;
-	name: string;
-	record: RepoRecord;
-	initial: WrittenRecord;
-	bobbin: BobbinContext;
-}
-
-// announce first so bobbin observes each side of the transaction in order
-export const createOptimisticRepoRecord = async (
+export const createRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	input: RepoCreationInput
-): Promise<OptimisticRepoRecord> => {
+): Promise<CreatedRepo> => {
 	const name = validateRepoName(input.name);
 	const rkey = name.toLowerCase();
 	const description = input.description?.trim() || undefined;
@@ -194,59 +122,60 @@ export const createOptimisticRepoRecord = async (
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
-	const knot = hostForKnot(input.knot);
-
-	const record: RepoRecord = {
-		$type: "sh.tangled.repo",
-		knot,
-		createdAt: new Date().toISOString() as Datetime,
-		labels: DEFAULT_LABELS,
-		...(name !== rkey ? { name } : {}),
-		...(description ? { description } : {}),
-		...(spindle ? { spindle } : {}),
-		...(input.source?.kind === "fork" ? { source: input.source.record as never } : {})
-	};
-
-	// records without repoDid are interrupted optimistic creates on this knot, resume to avoid stranding rkey
-	const existing = await readRecord<RepoRecord>(agent, REPO_COLLECTION, recordKeyOf(rkey));
-	const resuming =
-		existing !== null && !existing.value.repoDid && existing.value.knot === knot
-			? existing
-			: null;
-	if (existing && !resuming)
+	if (await readRecord<DeclarationRecord>(agent, DECLARATION_COLLECTION, recordKeyOf(rkey)))
 		throw new Error(
 			`A repository named "${name}" already exists in your account. Choose another name.`
 		);
 
-	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
-	const initial = resuming
-		? await putRecord(agent, REPO_COLLECTION, recordKeyOf(rkey), record, resuming.written?.cid)
-		: await createRecord(agent, REPO_COLLECTION, record, recordKeyOf(rkey));
+	const createdAt = new Date().toISOString() as Datetime;
+	const knot = createBobbinClient({
+		serviceUrl: serviceUrlFor(hostForKnot(input.knot)),
+		agent
+	});
+	const created = await ok(
+		knot.xrpc.call(createRepoSchema, {
+			input: {
+				name: recordKeyOf(name),
+				createdAt,
+				...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
+				...(description ? { description } : {}),
+				...(spindle ? { spindle: serviceDidForHost(spindle) as Did } : {}),
+				...(input.forkOf
+					? {
+							source: {
+								$type: "org.tangled.repo.defs#sourceTangled",
+								did: input.forkOf
+							}
+						}
+					: {})
+			}
+		})
+	);
+	const repoDid = created.did;
+	if (!repoDid) {
+		throw new Error("Knot failed to mint a repo DID. The knot may need to be upgraded.");
+	}
+
+	let written: WrittenRecord | undefined;
 	try {
-		await awaitIndexedRecord(bobbin, initial);
+		const declaration: DeclarationRecord = {
+			$type: "org.tangled.repo.declaration",
+			repo: repoDid,
+			createdAt
+		};
+		written = await createRecord(agent, DECLARATION_COLLECTION, declaration, recordKeyOf(rkey));
+		await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	} catch (cause) {
-		const rollback = await deleteOptimisticRecord(agent, rkey, initial.cid);
+		const recordRollback = written ? await deleteDeclaration(agent, rkey, written.cid) : null;
+		const knotRollback = recordRollback
+			? null
+			: await deleteKnotRepo(agent, input, rkey, repoDid);
+		const rollback = [recordRollback, knotRollback].filter(Boolean).join("; ");
 		throw new Error(
-			`Failed to announce repository creation: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
+			`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
 			{ cause }
 		);
 	}
-
-	return { rkey, name, record, initial, bobbin };
-};
-
-export const createRepo = async (
-	agent: OAuthUserAgent,
-	bobbinUrl: string,
-	input: RepoCreationInput
-): Promise<CreatedRepo> => {
-	const { rkey, name, record, initial, bobbin } = await createOptimisticRepoRecord(
-		agent,
-		bobbinUrl,
-		input
-	);
-
-	const { repoDid } = await completeCreation(agent, bobbin, input, rkey, record, initial);
 
 	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
 
