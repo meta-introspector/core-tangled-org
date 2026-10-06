@@ -42,6 +42,8 @@ const KNOWN_KEYS: &[&str] = &[
     "mirror.breaker_threshold",
     "mirror.breaker_cooldown_secs",
     "pocket.url",
+    "moderation.labeler_did",
+    "moderation.labeler_url",
     "log.format",
     "log.filter",
     "otlp.endpoint",
@@ -78,6 +80,8 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_MIRROR_BREAKER_THRESHOLD",
     "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS",
     "BOBBIN_POCKET_URL",
+    "BOBBIN_MODERATION_LABELER_DID",
+    "BOBBIN_MODERATION_LABELER_URL",
     "BOBBIN_LOG_FORMAT",
     "BOBBIN_LOG",
     "BOBBIN_OTLP_ENDPOINT",
@@ -122,6 +126,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub pocket: PocketConfig,
+
+    #[config(nested)]
+    pub moderation: ModerationConfig,
 
     #[config(nested)]
     pub log: LogConfig,
@@ -339,6 +346,45 @@ pub struct PocketConfig {
     /// Unset disables `com.bad-example.pocket.{get,put}Preferences`.
     #[config(env = "BOBBIN_POCKET_URL")]
     pub url: Option<Url>,
+}
+
+#[derive(Debug, Config)]
+pub struct ModerationConfig {
+    /// DID of the labeler whose moderation decisions bobbin ingests. It is
+    /// trusted as configured, so label signatures aren't verified.
+    #[config(env = "BOBBIN_MODERATION_LABELER_DID")]
+    pub labeler_did: Option<Did>,
+
+    /// Origin of the labeler service (ozone).
+    #[config(env = "BOBBIN_MODERATION_LABELER_URL")]
+    pub labeler_url: Option<Url>,
+}
+
+pub enum Moderation {
+    Off,
+    Labeler { did: Did, url: Url },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ModerationConfigError {
+    #[error("moderation.labeler_did is set without moderation.labeler_url")]
+    MissingUrl,
+    #[error("moderation.labeler_url is set without moderation.labeler_did")]
+    MissingDid,
+}
+
+impl ModerationConfig {
+    pub fn labeler(&self) -> Result<Moderation, ModerationConfigError> {
+        match (&self.labeler_did, &self.labeler_url) {
+            (Some(did), Some(url)) => Ok(Moderation::Labeler {
+                did: did.clone(),
+                url: url.clone(),
+            }),
+            (None, None) => Ok(Moderation::Off),
+            (Some(_), None) => Err(ModerationConfigError::MissingUrl),
+            (None, Some(_)) => Err(ModerationConfigError::MissingDid),
+        }
+    }
 }
 
 #[derive(Debug, Config)]

@@ -375,6 +375,32 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     });
     let ingest_coverage = coverage.clone();
 
+    let _moderation = match cfg.moderation.labeler()? {
+        config::Moderation::Labeler {
+            did: labeler,
+            url: service,
+        } => {
+            tracing::info!(
+                labeler = labeler.as_str(),
+                %service,
+                "tailing labeler for moderation decisions",
+            );
+            Some(tokio::spawn(bobbin_ingest::moderation::run(
+                bobbin_ingest::moderation::ModerationConfig {
+                    labeler,
+                    service,
+                },
+                bobbin_ingest::moderation::ModerationRuntime {
+                    ws: ws.clone(),
+                    clock: clock.clone(),
+                    entropy: entropy.clone(),
+                    cancel: cancel.clone(),
+                },
+            )))
+        }
+        config::Moderation::Off => None,
+    };
+
     let ingest_runtime = IngestRuntime {
         store: edges.clone(),
         claims: claims.clone(),

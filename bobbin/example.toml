@@ -202,6 +202,18 @@
 # Default value: 30
 #breaker_cooldown_secs = 30
 
+[moderation]
+# DID of the labeler whose moderation decisions bobbin ingests. It is
+# trusted as configured, so label signatures aren't verified.
+#
+# Can also be specified via environment variable `BOBBIN_MODERATION_LABELER_DID`.
+#labeler_did =
+
+# Origin of the labeler service (ozone).
+#
+# Can also be specified via environment variable `BOBBIN_MODERATION_LABELER_URL`.
+#labeler_url =
+
 [log]
 # Log emitter format. `text` produces human-readable output for local
 # development. `json` emits one structured object per line for log
