@@ -155,6 +155,12 @@ pub struct DatabaseConfig {
 
 #[derive(Debug, Config)]
 pub struct IngestConfig {
+    /// Base URL of the hydrant instance - the cursor-replayable /stream lives
+    /// under this. Use `ws://` or `wss://` - `http://` and `https://`
+    /// are rewritten to the corresponding ws scheme at connection time!
+    #[config(env = "GITMIRROR_HYDRANT_URL", default = "http://127.0.0.1:3000")]
+    pub hydrant_url: url::Url,
+
     /// Seconds between cursor checkpoints for stretches of events that touched no row.
     #[config(env = "GITMIRROR_CHECKPOINT_INTERVAL_SECS", default = 10)]
     pub checkpoint_interval_secs: u64,

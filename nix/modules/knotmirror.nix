@@ -37,6 +37,12 @@ in
           description = "gitmirror database URL. knotmirror schedules repo syncs by writing to it (required)";
         };
 
+        hydrantUrl = mkOption {
+          type = types.str;
+          example = "http://127.0.0.1:3000";
+          description = "Base URL of the hydrant whose /stream feeds gitmirror. It must include org.tangled.git.refs in its collections and signals";
+        };
+
         logging = {
           endpoint = mkOption {
             type = types.str;
@@ -250,6 +256,7 @@ in
           Environment = [
             "GITMIRROR_BIND=${cfg.v2.listenAddr}"
             "GITMIRROR_DATABASE_URL=${cfg.v2.dbUrl}"
+            "GITMIRROR_HYDRANT_URL=${cfg.v2.hydrantUrl}"
             "GITMIRROR_SCAN_PATH=/var/lib/knotmirror/repos"
             "GITMIRROR_PLC_URL=${cfg.atpPlcUrl}"
             "GITMIRROR_SERVICE_DID=did:web:${cfg.hostname}"

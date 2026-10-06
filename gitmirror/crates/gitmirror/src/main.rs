@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 use anyhow::{Context as _, anyhow};
-use bobbin_runtime::{Clock, ReqwestHttp, SystemClock};
+use bobbin_runtime::{Clock, ReqwestHttp, SystemClock, TungsteniteWs, WsTls};
 use clap::{Parser, Subcommand};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::deps::fluent_uri::Uri;
@@ -186,9 +186,6 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     std::fs::create_dir_all(&cfg.repo.scan_path)
         .with_context(|| format!("create {}", cfg.repo.scan_path.display()))?;
 
-    let hydrant_cfg = hydrant::config::Config::from_env()
-        .map_err(|e| anyhow!("load hydrant configuration: {e}"))?;
-
     let http = http_client()?;
     let directory = directory(&http, &cfg.identity.plc_url)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
@@ -227,12 +224,13 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         },
     );
     let ingest_cfg = gitmirror_ingest::IngestConfig {
-        hydrant: hydrant_cfg,
+        hydrant_url: cfg.ingest.hydrant_url.clone(),
         checkpoint_interval: Duration::from_secs(cfg.ingest.checkpoint_interval_secs),
     };
     let ingest_runtime = IngestRuntime {
         db: db.clone(),
         clock: clock.clone(),
+        ws: TungsteniteWs::shared(WsTls::from_native_roots()?),
         cancel: cancel.clone(),
     };
     let mut tasks = JoinSet::new();

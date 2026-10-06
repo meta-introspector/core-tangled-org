@@ -671,37 +671,6 @@ rec {
     #   inject test dependencies into the build
 
     crates = {
-      "addr2line" = rec {
-        crateName = "addr2line";
-        version = "0.25.1";
-        edition = "2018";
-        crateBin = [];
-        sha256 = "0jwb96gv17vdr29hbzi0ha5q6jkpgjyn7rjlg5nis65k41rk0p8v";
-        license = "Apache-2.0 OR MIT";
-        dependencies = [
-          {
-            name = "gimli";
-            packageId = "gimli";
-            usesDefaultFeatures = false;
-            features = [ "read" ];
-          }
-        ];
-        features = {
-          "all" = [ "bin" "wasm" ];
-          "alloc" = [ "dep:alloc" ];
-          "bin" = [ "loader" "rustc-demangle" "cpp_demangle" "fallible-iterator" "smallvec" "dep:clap" ];
-          "core" = [ "dep:core" ];
-          "cpp_demangle" = [ "dep:cpp_demangle" ];
-          "default" = [ "rustc-demangle" "cpp_demangle" "loader" "fallible-iterator" "smallvec" ];
-          "fallible-iterator" = [ "dep:fallible-iterator" ];
-          "loader" = [ "std" "dep:object" "dep:memmap2" "dep:typed-arena" ];
-          "rustc-demangle" = [ "dep:rustc-demangle" ];
-          "rustc-dep-of-std" = [ "core" "alloc" "gimli/rustc-dep-of-std" ];
-          "smallvec" = [ "dep:smallvec" ];
-          "std" = [ "gimli/std" ];
-          "wasm" = [ "object/wasm" ];
-        };
-      };
       "adler2" = rec {
         crateName = "adler2";
         version = "2.0.1";
@@ -2603,147 +2572,6 @@ rec {
           "__private" = [ "syn/visit-mut" ];
         };
         resolvedDefaultFeatures = [ "default" ];
-      };
-      "axum-tws" = rec {
-        crateName = "axum-tws";
-        version = "0.6.0";
-        edition = "2021";
-        sha256 = "1m6nm4q9w4f92rraikczln5f03wd43xbn8swqlr9dbv0glg5rgq8";
-        libName = "axum_tws";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "Rob Wagner <rob@sombia.com>"
-        ];
-        dependencies = [
-          {
-            name = "axum-core";
-            packageId = "axum-core";
-          }
-          {
-            name = "base64";
-            packageId = "base64 0.22.1";
-          }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            features = [ "sink" ];
-          }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "hyper";
-            packageId = "hyper";
-          }
-          {
-            name = "hyper-util";
-            packageId = "hyper-util";
-            features = [ "tokio" ];
-          }
-          {
-            name = "sha1_smol";
-            packageId = "sha1_smol";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tokio-websockets";
-            packageId = "tokio-websockets";
-            features = [ "server" "sha1_smol" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "rt" "macros" ];
-          }
-        ];
-        features = {
-          "http2" = [ "hyper/http2" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
-      "backtrace" = rec {
-        crateName = "backtrace";
-        version = "0.3.76";
-        edition = "2021";
-        sha256 = "1mibx75x4jf6wz7qjifynld3hpw3vq6sy3d3c9y5s88sg59ihlxv";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "The Rust Project Developers"
-        ];
-        dependencies = [
-          {
-            name = "addr2line";
-            packageId = "addr2line";
-            usesDefaultFeatures = false;
-            target = { target, features }: (!((target."windows" or false) && ("msvc" == target."env" or null) && (!("uwp" == target."vendor" or null))));
-          }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-            usesDefaultFeatures = false;
-            target = { target, features }: (!((target."windows" or false) && ("msvc" == target."env" or null) && (!("uwp" == target."vendor" or null))));
-          }
-          {
-            name = "miniz_oxide";
-            packageId = "miniz_oxide";
-            usesDefaultFeatures = false;
-            target = { target, features }: (!((target."windows" or false) && ("msvc" == target."env" or null) && (!("uwp" == target."vendor" or null))));
-          }
-          {
-            name = "object";
-            packageId = "object";
-            usesDefaultFeatures = false;
-            target = { target, features }: (!((target."windows" or false) && ("msvc" == target."env" or null) && (!("uwp" == target."vendor" or null))));
-            features = [ "read_core" "elf" "macho" "pe" "xcoff" "unaligned" "archive" ];
-          }
-          {
-            name = "rustc-demangle";
-            packageId = "rustc-demangle";
-          }
-          {
-            name = "windows-link";
-            packageId = "windows-link";
-            target = { target, features }: ((target."windows" or false) || ("cygwin" == target."os" or null));
-          }
-        ];
-        features = {
-          "cpp_demangle" = [ "dep:cpp_demangle" ];
-          "default" = [ "std" ];
-          "ruzstd" = [ "dep:ruzstd" ];
-          "serde" = [ "dep:serde" ];
-          "serialize-serde" = [ "serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "backtrace-ext" = rec {
-        crateName = "backtrace-ext";
-        version = "0.2.1";
-        edition = "2018";
-        sha256 = "0l4xacjnx4jrn9k14xbs2swks018mviq03sp7c1gn62apviywysk";
-        libName = "backtrace_ext";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "backtrace";
-            packageId = "backtrace";
-          }
-        ];
-
       };
       "base-x" = rec {
         crateName = "base-x";
@@ -4737,18 +4565,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "byteorder-lite" = rec {
-        crateName = "byteorder-lite";
-        version = "0.1.0";
-        edition = "2021";
-        sha256 = "15alafmz4b9az56z6x7glcbcb6a8bfgyd109qc3bvx07zx4fj7wg";
-        libName = "byteorder_lite";
-        license = "Unlicense OR MIT";
-        features = {
-          "default" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
-      };
       "bytes" = rec {
         crateName = "bytes";
         version = "1.12.0";
@@ -4792,17 +4608,6 @@ rec {
           "serde" = [ "dep:serde_core" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "byteview" = rec {
-        crateName = "byteview";
-        version = "0.10.2";
-        edition = "2021";
-        sha256 = "1xxrn4db950qj88i14i1h3yx09bpzyl2ry068acdaqg7jmw96x0d";
-        license = "MIT OR Apache-2.0";
-        features = {
-          "serde" = [ "dep:serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
       };
       "cast" = rec {
         crateName = "cast";
@@ -5637,18 +5442,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "bytes" "default" "futures-core-03" "pin-project-lite" "std" "tokio" "tokio-dep" "tokio-util" ];
       };
-      "compare" = rec {
-        crateName = "compare";
-        version = "0.0.6";
-        edition = "2015";
-        sha256 = "19wbyirhcgl3c01r889fy3msy7c01jb1bzfnmi28naiw23v9a07a";
-        license = "MIT/Apache-2.0";
-        authors = [
-          "Alexis Beingessner <a.beingessner@gmail.com>"
-          "Andrew Paseltiner <apaseltiner@gmail.com>"
-        ];
-
-      };
       "compression-codecs" = rec {
         crateName = "compression-codecs";
         version = "0.4.38";
@@ -6400,32 +6193,6 @@ rec {
           "default" = [ "std" ];
           "nightly" = [ "crossbeam-utils/nightly" ];
           "std" = [ "alloc" "crossbeam-utils/std" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "default" "std" ];
-      };
-      "crossbeam-skiplist" = rec {
-        crateName = "crossbeam-skiplist";
-        version = "0.1.3";
-        edition = "2021";
-        sha256 = "06qmzagqmrv4zwmrvppv6lja6lbm6hi3vv47wp32rjjq1i2dwafz";
-        libName = "crossbeam_skiplist";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "crossbeam-epoch";
-            packageId = "crossbeam-epoch";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "crossbeam-utils";
-            packageId = "crossbeam-utils";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "alloc" = [ "crossbeam-epoch/alloc" ];
-          "default" = [ "std" ];
-          "std" = [ "alloc" "crossbeam-epoch/std" "crossbeam-utils/std" ];
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
@@ -9258,75 +9025,6 @@ rec {
           "serde" = [ "dep:serde" ];
         };
       };
-      "fjall" = rec {
-        crateName = "fjall";
-        version = "3.1.8";
-        edition = "2021";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/90-008/fjall.git";
-          rev = "85a8ad9b3d327c39263cc547fa9944e7535e802f";
-          sha256 = "0cn23s3d9vrqz34xs50c2cxb4azr1fqv52fyh349hykfpa0apkzh";
-        };
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "byteorder-lite";
-            packageId = "byteorder-lite";
-            rename = "byteorder";
-          }
-          {
-            name = "byteview";
-            packageId = "byteview";
-          }
-          {
-            name = "dashmap";
-            packageId = "dashmap";
-          }
-          {
-            name = "flume";
-            packageId = "flume";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "lsm-tree";
-            packageId = "lsm-tree";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "lz4_flex";
-            packageId = "lz4_flex";
-            optional = true;
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "xxhash-rust";
-            packageId = "xxhash-rust";
-            features = [ "xxh3" ];
-          }
-          {
-            name = "zstd";
-            packageId = "zstd";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "bytes_1" = [ "lsm-tree/bytes_1" ];
-          "default" = [ "lz4" ];
-          "lz4" = [ "lsm-tree/lz4" "dep:lz4_flex" ];
-          "metrics" = [ "lsm-tree/metrics" ];
-          "zstd" = [ "lsm-tree/zstd" "dep:zstd" ];
-        };
-        resolvedDefaultFeatures = [ "default" "lz4" "zstd" ];
-      };
       "flate2" = rec {
         crateName = "flate2";
         version = "1.1.9";
@@ -10545,24 +10243,6 @@ rec {
           "zeroize" = [ "polyval/zeroize" "dep:zeroize" ];
         };
       };
-      "gimli" = rec {
-        crateName = "gimli";
-        version = "0.32.3";
-        edition = "2018";
-        sha256 = "1iqk5xznimn5bfa8jy4h7pa1dv3c624hzgd2dkz8mpgkiswvjag6";
-        license = "MIT OR Apache-2.0";
-        features = {
-          "default" = [ "read-all" "write" ];
-          "endian-reader" = [ "read" "dep:stable_deref_trait" ];
-          "fallible-iterator" = [ "dep:fallible-iterator" ];
-          "read" = [ "read-core" ];
-          "read-all" = [ "read" "std" "fallible-iterator" "endian-reader" ];
-          "rustc-dep-of-std" = [ "dep:core" "dep:alloc" ];
-          "std" = [ "fallible-iterator?/std" "stable_deref_trait?/std" ];
-          "write" = [ "dep:indexmap" ];
-        };
-        resolvedDefaultFeatures = [ "read" "read-core" ];
-      };
       "gitmirror" = rec {
         crateName = "gitmirror";
         version = "0.0.1";
@@ -10632,12 +10312,6 @@ rec {
           {
             name = "gitmirror-xrpc";
             packageId = "gitmirror-xrpc";
-          }
-          {
-            name = "hydrant";
-            packageId = "hydrant";
-            usesDefaultFeatures = false;
-            features = [ "indexer_stream" ];
           }
           {
             name = "jacquard-axum";
@@ -10713,6 +10387,11 @@ rec {
             name = "tracing-subscriber";
             packageId = "tracing-subscriber";
             features = [ "env-filter" "fmt" "json" ];
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
           }
         ];
 
@@ -10806,18 +10485,17 @@ rec {
             packageId = "gitmirror-db";
           }
           {
-            name = "hydrant";
-            packageId = "hydrant";
-            usesDefaultFeatures = false;
-            features = [ "indexer_stream" ];
-          }
-          {
             name = "jacquard-common";
             packageId = "jacquard-common";
           }
           {
             name = "lexicons";
             packageId = "lexicons";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
           }
           {
             name = "serde_json";
@@ -10841,6 +10519,11 @@ rec {
           {
             name = "tracing";
             packageId = "tracing";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
           }
         ];
 
@@ -15508,138 +15191,7 @@ rec {
         ];
 
       };
-      "hickory-net" = rec {
-        crateName = "hickory-net";
-        version = "0.26.3";
-        edition = "2021";
-        sha256 = "0k8aiqpz5p2q46adqhpcc372k062nyv0q0j1kkqd1if2swz85064";
-        libName = "hickory_net";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "The contributors to Hickory DNS"
-        ];
-        dependencies = [
-          {
-            name = "async-trait";
-            packageId = "async-trait";
-          }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "data-encoding";
-            packageId = "data-encoding";
-            usesDefaultFeatures = false;
-            features = [ "alloc" ];
-          }
-          {
-            name = "futures-channel";
-            packageId = "futures-channel";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "std" ];
-          }
-          {
-            name = "futures-io";
-            packageId = "futures-io";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "async-await-macro" "std" ];
-          }
-          {
-            name = "hickory-proto";
-            packageId = "hickory-proto 0.26.3";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "idna";
-            packageId = "idna";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "compiled_data" ];
-          }
-          {
-            name = "ipnet";
-            packageId = "ipnet";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "jni";
-            packageId = "jni 0.22.4";
-            target = { target, features }: ("android" == target."os" or null);
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.1";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "std_rng" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tinyvec";
-            packageId = "tinyvec";
-            features = [ "alloc" ];
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            optional = true;
-            features = [ "io-util" "macros" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "url";
-            packageId = "url";
-            usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "rt" "time" "macros" "test-util" ];
-          }
-        ];
-        features = {
-          "__dnssec" = [ "dep:bitflags" "dep:rustls-pki-types" "dep:time" "dep:lru-cache" "dep:parking_lot" ];
-          "__h3" = [ "dep:h3" "dep:h3-quinn" "dep:http" ];
-          "__https" = [ "dep:bytes" "dep:h2" "dep:http" ];
-          "__quic" = [ "dep:bytes" "dep:pin-project-lite" "dep:quinn" ];
-          "__tls" = [ "dep:bytes" "dep:rustls" "dep:tokio-rustls" "tokio" ];
-          "default" = [ "tokio" ];
-          "dnssec-aws-lc-rs" = [ "dep:aws-lc-rs" "aws-lc-rs/aws-lc-sys" "aws-lc-rs/ring-io" "hickory-proto/dnssec-aws-lc-rs" "__dnssec" ];
-          "dnssec-ring" = [ "dep:ring" "hickory-proto/dnssec-ring" "__dnssec" ];
-          "h3-aws-lc-rs" = [ "quic-aws-lc-rs" "__h3" ];
-          "h3-ring" = [ "quic-ring" "__h3" ];
-          "https-aws-lc-rs" = [ "tls-aws-lc-rs" "__https" ];
-          "https-ring" = [ "tls-ring" "__https" ];
-          "mdns" = [ "socket2/all" ];
-          "quic-aws-lc-rs" = [ "quinn/rustls-aws-lc-rs" "tls-aws-lc-rs" "__quic" ];
-          "quic-ring" = [ "quinn/rustls-ring" "tls-ring" "__quic" ];
-          "rustls-platform-verifier" = [ "dep:rustls-platform-verifier" ];
-          "serde" = [ "dep:serde" "url/serde" ];
-          "socket2" = [ "dep:socket2" ];
-          "tls-aws-lc-rs" = [ "tokio-rustls/aws-lc-rs" "__tls" ];
-          "tls-ring" = [ "tokio-rustls/ring" "__tls" ];
-          "tokio" = [ "dep:tokio" "tokio/net" "tokio/rt" "tokio/time" "tokio/rt-multi-thread" ];
-          "webpki-roots" = [ "dep:webpki-roots" ];
-        };
-        resolvedDefaultFeatures = [ "tokio" ];
-      };
-      "hickory-proto 0.24.4" = rec {
+      "hickory-proto" = rec {
         crateName = "hickory-proto";
         version = "0.24.4";
         edition = "2021";
@@ -15771,98 +15323,7 @@ rec {
         };
         resolvedDefaultFeatures = [ "tokio" "tokio-runtime" ];
       };
-      "hickory-proto 0.26.3" = rec {
-        crateName = "hickory-proto";
-        version = "0.26.3";
-        edition = "2021";
-        sha256 = "0gc9hajcpby7834a400j75p04hwlz0gmrlfibm8zm9kryq42df8j";
-        libName = "hickory_proto";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "The contributors to Hickory DNS"
-        ];
-        dependencies = [
-          {
-            name = "data-encoding";
-            packageId = "data-encoding";
-            usesDefaultFeatures = false;
-            features = [ "alloc" ];
-          }
-          {
-            name = "idna";
-            packageId = "idna";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "compiled_data" ];
-          }
-          {
-            name = "ipnet";
-            packageId = "ipnet";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "jni";
-            packageId = "jni 0.22.4";
-            target = { target, features }: ("android" == target."os" or null);
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-            usesDefaultFeatures = false;
-            features = [ "critical-section" ];
-          }
-          {
-            name = "prefix-trie";
-            packageId = "prefix-trie";
-            optional = true;
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.1";
-            usesDefaultFeatures = false;
-            features = [ "alloc" "std_rng" ];
-          }
-          {
-            name = "ring";
-            packageId = "ring";
-            optional = true;
-            features = [ "std" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tinyvec";
-            packageId = "tinyvec";
-            features = [ "alloc" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "url";
-            packageId = "url";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "__dnssec" = [ "dep:bitflags" "dep:rustls-pki-types" "dep:time" "std" ];
-          "access-control" = [ "std" "dep:prefix-trie" ];
-          "default" = [ "std" ];
-          "dnssec-aws-lc-rs" = [ "dep:aws-lc-rs" "aws-lc-rs/aws-lc-sys" "aws-lc-rs/ring-io" "__dnssec" ];
-          "dnssec-ring" = [ "dep:ring" "__dnssec" ];
-          "no-std-rand" = [ "once_cell/critical-section" "dep:critical-section" ];
-          "serde" = [ "dep:serde" "std" "url/serde" ];
-          "std" = [ "data-encoding/std" "ipnet/std" "rand/std" "rand/thread_rng" "ring?/std" "thiserror/std" "tracing/std" "url/std" ];
-          "testing" = [ "std" ];
-          "wasm-bindgen" = [ "dep:wasm-bindgen-crate" "dep:js-sys" ];
-        };
-        resolvedDefaultFeatures = [ "access-control" "std" ];
-      };
-      "hickory-resolver 0.24.4" = rec {
+      "hickory-resolver" = rec {
         crateName = "hickory-resolver";
         version = "0.24.4";
         edition = "2021";
@@ -15885,7 +15346,7 @@ rec {
           }
           {
             name = "hickory-proto";
-            packageId = "hickory-proto 0.24.4";
+            packageId = "hickory-proto";
             usesDefaultFeatures = false;
           }
           {
@@ -15969,155 +15430,6 @@ rec {
           "webpki-roots" = [ "dep:webpki-roots" "hickory-proto/webpki-roots" ];
         };
         resolvedDefaultFeatures = [ "default" "ipconfig" "resolv-conf" "system-config" "tokio" "tokio-runtime" ];
-      };
-      "hickory-resolver 0.26.3" = rec {
-        crateName = "hickory-resolver";
-        version = "0.26.3";
-        edition = "2021";
-        sha256 = "10d97cxhc9ffwamamgnkhhs7rmp8yjwbam3xhlbagmcmbhjsag9z";
-        libName = "hickory_resolver";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "The contributors to Hickory DNS"
-        ];
-        dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "hickory-net";
-            packageId = "hickory-net";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "hickory-proto";
-            packageId = "hickory-proto 0.26.3";
-            usesDefaultFeatures = false;
-            features = [ "std" "access-control" ];
-          }
-          {
-            name = "ipconfig";
-            packageId = "ipconfig";
-            optional = true;
-            target = { target, features }: (target."windows" or false);
-          }
-          {
-            name = "ipnet";
-            packageId = "ipnet";
-            usesDefaultFeatures = false;
-            features = [ "serde" ];
-          }
-          {
-            name = "jni";
-            packageId = "jni 0.22.4";
-            optional = true;
-            target = { target, features }: ("android" == target."os" or null);
-          }
-          {
-            name = "moka";
-            packageId = "moka";
-            features = [ "sync" ];
-          }
-          {
-            name = "ndk-context";
-            packageId = "ndk-context";
-            optional = true;
-            target = { target, features }: ("android" == target."os" or null);
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-            usesDefaultFeatures = false;
-            features = [ "critical-section" ];
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.1";
-            usesDefaultFeatures = false;
-            features = [ "alloc" ];
-          }
-          {
-            name = "resolv-conf";
-            packageId = "resolv-conf";
-            optional = true;
-            features = [ "system" ];
-          }
-          {
-            name = "smallvec";
-            packageId = "smallvec";
-          }
-          {
-            name = "system-configuration";
-            packageId = "system-configuration";
-            optional = true;
-            target = { target, features }: ("apple" == target."vendor" or null);
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            optional = true;
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-            usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "hickory-proto";
-            packageId = "hickory-proto 0.26.3";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "test-util" ];
-          }
-        ];
-        features = {
-          "__h3" = [ "__quic" ];
-          "__https" = [ "__tls" ];
-          "__quic" = [ "dep:quinn" "__tls" ];
-          "__tls" = [ "dep:rustls" "dep:tokio-rustls" "tokio" ];
-          "default" = [ "system-config" "tokio" ];
-          "dnssec-aws-lc-rs" = [ "hickory-proto/dnssec-aws-lc-rs" "hickory-net/dnssec-aws-lc-rs" "__dnssec" ];
-          "dnssec-ring" = [ "hickory-proto/dnssec-ring" "hickory-net/dnssec-ring" "__dnssec" ];
-          "h3-aws-lc-rs" = [ "hickory-net/h3-aws-lc-rs" "__h3" ];
-          "h3-ring" = [ "hickory-net/h3-ring" "__h3" ];
-          "https-aws-lc-rs" = [ "hickory-net/https-aws-lc-rs" "__https" ];
-          "https-ring" = [ "hickory-net/https-ring" "__https" ];
-          "metrics" = [ "dep:metrics" ];
-          "quic-aws-lc-rs" = [ "hickory-net/quic-aws-lc-rs" "__quic" "quinn/rustls-aws-lc-rs" ];
-          "quic-ring" = [ "hickory-net/quic-ring" "__quic" "quinn/rustls-ring" ];
-          "recursor" = [ "dep:async-recursion" "dep:lru-cache" ];
-          "rustls-platform-verifier" = [ "hickory-net/rustls-platform-verifier" ];
-          "serde" = [ "dep:serde" "hickory-proto/serde" ];
-          "system-config" = [ "dep:ipconfig" "dep:resolv-conf" "dep:jni" "dep:ndk-context" "dep:system-configuration" ];
-          "tls-aws-lc-rs" = [ "hickory-net/tls-aws-lc-rs" "__tls" ];
-          "tls-ring" = [ "hickory-net/tls-ring" "__tls" ];
-          "tokio" = [ "dep:tokio" "tokio/rt" "hickory-net/tokio" ];
-          "toml" = [ "dep:toml" ];
-          "webpki-roots" = [ "dep:webpki-roots" "hickory-net/webpki-roots" ];
-        };
-        resolvedDefaultFeatures = [ "system-config" "tokio" ];
       };
       "hkdf 0.12.4" = rec {
         crateName = "hkdf";
@@ -16400,15 +15712,6 @@ rec {
         features = {
         };
       };
-      "humantime" = rec {
-        crateName = "humantime";
-        version = "2.4.0";
-        edition = "2021";
-        sha256 = "059w9i1g0gmfg30axhqh10fvqpym4frsz9iggqlm673h0xkx5k8m";
-        license = "MIT OR Apache-2.0";
-        features = {
-        };
-      };
       "hybrid-array" = rec {
         crateName = "hybrid-array";
         version = "0.4.12";
@@ -16454,245 +15757,6 @@ rec {
           "zeroize" = [ "dep:zeroize" ];
         };
         resolvedDefaultFeatures = [ "alloc" "ctutils" "extra-sizes" "subtle" "zeroize" ];
-      };
-      "hydrant" = rec {
-        crateName = "hydrant";
-        version = "0.1.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://tangled.org/ptr.pet/hydrant";
-          rev = "ccc1b1a37006ce0b0559d81f7f5c1a6b88b20129";
-          sha256 = "0gn9lqm2z6kq0qkbv97d07pk0gxafpx00l9xipff1f8sa9vyw55q";
-        };
-        dependencies = [
-          {
-            name = "ahash";
-            packageId = "ahash";
-          }
-          {
-            name = "arc-swap";
-            packageId = "arc-swap";
-          }
-          {
-            name = "axum";
-            packageId = "axum";
-            features = [ "macros" ];
-          }
-          {
-            name = "axum-tws";
-            packageId = "axum-tws";
-          }
-          {
-            name = "bytes";
-            packageId = "bytes";
-            features = [ "serde" ];
-          }
-          {
-            name = "chrono";
-            packageId = "chrono";
-            features = [ "serde" ];
-          }
-          {
-            name = "cid";
-            packageId = "cid";
-          }
-          {
-            name = "data-encoding";
-            packageId = "data-encoding";
-          }
-          {
-            name = "fjall";
-            packageId = "fjall";
-            features = [ "lz4" "zstd" ];
-          }
-          {
-            name = "fluent-uri";
-            packageId = "fluent-uri";
-          }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
-            name = "glob";
-            packageId = "glob";
-          }
-          {
-            name = "hex";
-            packageId = "hex";
-          }
-          {
-            name = "hickory-resolver";
-            packageId = "hickory-resolver 0.26.3";
-            usesDefaultFeatures = false;
-            features = [ "system-config" "tokio" ];
-          }
-          {
-            name = "http";
-            packageId = "http";
-          }
-          {
-            name = "humantime";
-            packageId = "humantime";
-          }
-          {
-            name = "hyper";
-            packageId = "hyper";
-          }
-          {
-            name = "ipnet";
-            packageId = "ipnet";
-          }
-          {
-            name = "iroh-car";
-            packageId = "iroh-car";
-          }
-          {
-            name = "jacquard-api";
-            packageId = "jacquard-api";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-            usesDefaultFeatures = false;
-            features = [ "tracing" "std" "crypto" ];
-          }
-          {
-            name = "jacquard-derive";
-            packageId = "jacquard-derive";
-          }
-          {
-            name = "jacquard-repo";
-            packageId = "jacquard-repo";
-          }
-          {
-            name = "lsm-tree";
-            packageId = "lsm-tree";
-            features = [ "lz4" "zstd" ];
-          }
-          {
-            name = "miette";
-            packageId = "miette";
-            features = [ "fancy" ];
-          }
-          {
-            name = "multibase";
-            packageId = "multibase";
-          }
-          {
-            name = "nohash-hasher";
-            packageId = "nohash-hasher";
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.1";
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.12.28";
-            usesDefaultFeatures = false;
-            features = [ "json" "rustls-tls-native-roots" "stream" "gzip" "brotli" "zstd" "http2" ];
-          }
-          {
-            name = "rmp-serde";
-            packageId = "rmp-serde";
-          }
-          {
-            name = "rustls";
-            packageId = "rustls";
-            features = [ "aws-lc-rs" ];
-          }
-          {
-            name = "scc";
-            packageId = "scc";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" "rc" ];
-          }
-          {
-            name = "serde_bytes";
-            packageId = "serde_bytes";
-          }
-          {
-            name = "serde_html_form";
-            packageId = "serde_html_form";
-          }
-          {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "sha2";
-            packageId = "sha2 0.10.9";
-          }
-          {
-            name = "smol_str";
-            packageId = "smol_str";
-          }
-          {
-            name = "socket2";
-            packageId = "socket2";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "full" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "io" ];
-          }
-          {
-            name = "tokio-websockets";
-            packageId = "tokio-websockets";
-            features = [ "client" "server" "rustls-native-roots" "aws_lc_rs" "rand" ];
-          }
-          {
-            name = "tower-http";
-            packageId = "tower-http 0.6.11";
-            features = [ "cors" "trace" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "tracing-subscriber";
-            packageId = "tracing-subscriber";
-            features = [ "env-filter" ];
-          }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
-        ];
-        features = {
-          "alloc-jemalloc" = [ "dep:tikv-jemallocator" ];
-          "alloc-mimalloc" = [ "dep:mimalloc" ];
-          "alloc-snmalloc" = [ "dep:snmalloc-rs" ];
-          "default" = [ "indexer" "indexer_stream" "alloc-jemalloc" ];
-          "indexer_stream" = [ "indexer" ];
-          "jetstream" = [ "dep:zstd" ];
-        };
-        resolvedDefaultFeatures = [ "indexer" "indexer_stream" ];
       };
       "hyper" = rec {
         crateName = "hyper";
@@ -16829,11 +15893,6 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "rustls-native-certs";
-            packageId = "rustls-native-certs";
-            optional = true;
-          }
-          {
             name = "tokio";
             packageId = "tokio";
           }
@@ -16887,7 +15946,7 @@ rec {
           "webpki-roots" = [ "dep:webpki-roots" ];
           "webpki-tokio" = [ "webpki-roots" ];
         };
-        resolvedDefaultFeatures = [ "aws-lc-rs" "http1" "http2" "native-tokio" "ring" "rustls-native-certs" "tls12" "webpki-roots" "webpki-tokio" ];
+        resolvedDefaultFeatures = [ "aws-lc-rs" "http1" "http2" "ring" "tls12" "webpki-roots" "webpki-tokio" ];
       };
       "hyper-util" = rec {
         crateName = "hyper-util";
@@ -17614,26 +16673,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "rand_0_10" "rand_core_0_10" "std" ];
       };
-      "interval-heap" = rec {
-        crateName = "interval-heap";
-        version = "0.0.5";
-        edition = "2015";
-        sha256 = "1ikap3f0lkb0qx8r20caniwqg6bfcav10afwzry61f49irg4w9qi";
-        libName = "interval_heap";
-        license = "MIT/Apache-2.0";
-        authors = [
-          "Andrew Paseltiner <apaseltiner@gmail.com>"
-          "Sebastian Gesemann <s.gesemann@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "compare";
-            packageId = "compare";
-          }
-        ];
-        features = {
-        };
-      };
       "inventory" = rec {
         crateName = "inventory";
         version = "0.3.24";
@@ -17778,16 +16817,6 @@ rec {
         authors = [
           "Kris Price <kris@krisprice.nz>"
         ];
-        dependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            rename = "serde";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "derive" ];
-          }
-        ];
         features = {
           "default" = [ "std" ];
           "heapless" = [ "dep:heapless" "serde" ];
@@ -17798,7 +16827,7 @@ rec {
           "ser_as_str" = [ "dep:heapless" ];
           "serde" = [ "dep:serde" ];
         };
-        resolvedDefaultFeatures = [ "default" "serde" "std" ];
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "iroh-car" = rec {
         crateName = "iroh-car";
@@ -17860,18 +16889,6 @@ rec {
         features = {
         };
         resolvedDefaultFeatures = [ "default" ];
-      };
-      "is_ci" = rec {
-        crateName = "is_ci";
-        version = "1.2.0";
-        edition = "2018";
-        crateBin = [];
-        sha256 = "0ifwvxmrsj4r29agfzr71bjq6y1bihkx38fbzafq5vl0jn1wjmbn";
-        license = "ISC";
-        authors = [
-          "Kat Marchán <kzm@zkat.tech>"
-        ];
-
       };
       "is_terminal_polyfill" = rec {
         crateName = "is_terminal_polyfill";
@@ -18682,11 +17699,6 @@ rec {
             features = [ "io" ];
           }
           {
-            name = "tracing";
-            packageId = "tracing";
-            optional = true;
-          }
-          {
             name = "trait-variant";
             packageId = "trait-variant";
           }
@@ -18720,7 +17732,7 @@ rec {
           "websocket" = [ "streaming" "tokio-tungstenite-wasm" "dep:ciborium" "dep:ciborium-io" ];
           "zstd" = [ "dep:zstd" ];
         };
-        resolvedDefaultFeatures = [ "crypto" "crypto-ed25519" "crypto-k256" "crypto-p256" "default" "futures" "miette" "n0-future" "reqwest-client" "reqwest-compression" "service-auth" "std" "streaming" "tokio-tungstenite-wasm" "tracing" "websocket" ];
+        resolvedDefaultFeatures = [ "crypto" "crypto-ed25519" "crypto-k256" "crypto-p256" "default" "futures" "miette" "n0-future" "reqwest-client" "reqwest-compression" "service-auth" "std" "streaming" "tokio-tungstenite-wasm" "websocket" ];
       };
       "jacquard-derive" = rec {
         crateName = "jacquard-derive";
@@ -19419,7 +18431,7 @@ rec {
         ];
 
       };
-      "jni 0.21.1" = rec {
+      "jni" = rec {
         crateName = "jni";
         version = "0.21.1";
         edition = "2018";
@@ -19471,96 +18483,6 @@ rec {
           "java-locator" = [ "dep:java-locator" ];
           "libloading" = [ "dep:libloading" ];
         };
-      };
-      "jni 0.22.4" = rec {
-        crateName = "jni";
-        version = "0.22.4";
-        edition = "2024";
-        sha256 = "161lza8gz071h22pgyqyx4n91ixd691z2dbb1pq2g97k5i49mzay";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "jni team"
-        ];
-        dependencies = [
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "combine";
-            packageId = "combine";
-          }
-          {
-            name = "jni-macros";
-            packageId = "jni-macros";
-          }
-          {
-            name = "jni-sys";
-            packageId = "jni-sys 0.4.1";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "simd_cesu8";
-            packageId = "simd_cesu8";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "windows-link";
-            packageId = "windows-link";
-            target = { target, features }: (target."windows" or false);
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-          }
-        ];
-        features = {
-          "invocation" = [ "dep:java-locator" "dep:libloading" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
-      "jni-macros" = rec {
-        crateName = "jni-macros";
-        version = "0.22.4";
-        edition = "2024";
-        sha256 = "18v02mcn5c7mb2yw6r930xg6ynsn7hwkxv8z2kdhn3qprjn0j0d0";
-        procMacro = true;
-        libName = "jni_macros";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "simd_cesu8";
-            packageId = "simd_cesu8";
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.118";
-            features = [ "full" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "rustc_version";
-            packageId = "rustc_version";
-          }
-        ];
-
       };
       "jni-sys 0.3.1" = rec {
         crateName = "jni-sys";
@@ -21699,7 +20621,7 @@ rec {
           }
           {
             name = "hickory-resolver";
-            packageId = "hickory-resolver 0.24.4";
+            packageId = "hickory-resolver";
           }
           {
             name = "http";
@@ -23212,95 +22134,6 @@ rec {
         ];
 
       };
-      "lsm-tree" = rec {
-        crateName = "lsm-tree";
-        version = "3.1.8";
-        edition = "2021";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/90-008/lsm-tree.git";
-          rev = "ffa6e5edea9dd199b4fe5286a2ad20fc5df63001";
-          sha256 = "1xkv3j4csa82xpxa6krpjcb1vvbdvih269li0nr31z3hlfskwyli";
-        };
-        libName = "lsm_tree";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "byteorder-lite";
-            packageId = "byteorder-lite";
-            rename = "byteorder";
-          }
-          {
-            name = "byteview";
-            packageId = "byteview";
-          }
-          {
-            name = "crossbeam-skiplist";
-            packageId = "crossbeam-skiplist";
-          }
-          {
-            name = "enum_dispatch";
-            packageId = "enum_dispatch";
-          }
-          {
-            name = "interval-heap";
-            packageId = "interval-heap";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "lz4_flex";
-            packageId = "lz4_flex";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "quick_cache";
-            packageId = "quick_cache";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rustc-hash";
-            packageId = "rustc-hash";
-          }
-          {
-            name = "self_cell";
-            packageId = "self_cell";
-          }
-          {
-            name = "sfa";
-            packageId = "sfa";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "varint-rs";
-            packageId = "varint-rs";
-          }
-          {
-            name = "xxhash-rust";
-            packageId = "xxhash-rust";
-            features = [ "xxh3" ];
-          }
-          {
-            name = "zstd";
-            packageId = "zstd";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "zdict_builder" ];
-          }
-        ];
-        features = {
-          "bytes_1" = [ "dep:bytes" ];
-          "lz4" = [ "dep:lz4_flex" ];
-          "zstd" = [ "dep:zstd" ];
-        };
-        resolvedDefaultFeatures = [ "default" "lz4" "zstd" ];
-      };
       "lz4_flex" = rec {
         crateName = "lz4_flex";
         version = "0.13.1";
@@ -23312,20 +22145,10 @@ rec {
           "Arthur Silva <arthurprs@gmail.com>"
           "ticki <Ticki@users.noreply.github.com>"
         ];
-        dependencies = [
-          {
-            name = "twox-hash";
-            packageId = "twox-hash";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "xxhash32" ];
-          }
-        ];
         features = {
           "default" = [ "std" "safe-encode" "safe-decode" "frame" "checked-decode" ];
           "frame" = [ "std" "dep:twox-hash" ];
         };
-        resolvedDefaultFeatures = [ "checked-decode" "default" "frame" "safe-decode" "safe-encode" "std" ];
       };
       "mac" = rec {
         crateName = "mac";
@@ -23894,16 +22717,6 @@ rec {
         ];
         dependencies = [
           {
-            name = "backtrace";
-            packageId = "backtrace";
-            optional = true;
-          }
-          {
-            name = "backtrace-ext";
-            packageId = "backtrace-ext";
-            optional = true;
-          }
-          {
             name = "cfg-if";
             packageId = "cfg-if";
           }
@@ -23913,40 +22726,8 @@ rec {
             optional = true;
           }
           {
-            name = "owo-colors";
-            packageId = "owo-colors";
-            optional = true;
-          }
-          {
-            name = "supports-color";
-            packageId = "supports-color";
-            optional = true;
-          }
-          {
-            name = "supports-hyperlinks";
-            packageId = "supports-hyperlinks";
-            optional = true;
-          }
-          {
-            name = "supports-unicode";
-            packageId = "supports-unicode";
-            optional = true;
-          }
-          {
-            name = "terminal_size";
-            packageId = "terminal_size";
-            optional = true;
-          }
-          {
-            name = "textwrap";
-            packageId = "textwrap";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "unicode-linebreak" "unicode-width" ];
-          }
-          {
             name = "unicode-width";
-            packageId = "unicode-width 0.1.14";
+            packageId = "unicode-width";
           }
         ];
         features = {
@@ -23959,7 +22740,7 @@ rec {
           "serde" = [ "dep:serde" ];
           "syntect-highlighter" = [ "fancy-no-backtrace" "dep:syntect" ];
         };
-        resolvedDefaultFeatures = [ "default" "derive" "fancy" "fancy-base" "fancy-no-backtrace" ];
+        resolvedDefaultFeatures = [ "default" "derive" ];
       };
       "miette-derive" = rec {
         crateName = "miette-derive";
@@ -24529,18 +23310,6 @@ rec {
         ];
 
       };
-      "ndk-context" = rec {
-        crateName = "ndk-context";
-        version = "0.1.1";
-        edition = "2021";
-        sha256 = "12sai3dqsblsvfd1l1zab0z6xsnlha3xsfl7kagdnmj3an3jvc17";
-        libName = "ndk_context";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "The Rust Windowing contributors"
-        ];
-
-      };
       "new_debug_unreachable" = rec {
         crateName = "new_debug_unreachable";
         version = "1.0.6";
@@ -24604,21 +23373,6 @@ rec {
           "zerocopy" = [ "fs" "uio" ];
         };
         resolvedDefaultFeatures = [ "default" "feature" "fs" "ioctl" "memoffset" "mman" "process" "reboot" "signal" "socket" "term" "user" ];
-      };
-      "nohash-hasher" = rec {
-        crateName = "nohash-hasher";
-        version = "0.2.0";
-        edition = "2018";
-        sha256 = "0lf4p6k01w4wm7zn4grnihzj8s7zd5qczjmzng7wviwxawih5x9b";
-        libName = "nohash_hasher";
-        license = "Apache-2.0 OR MIT";
-        authors = [
-          "Parity Technologies <admin@parity.io>"
-        ];
-        features = {
-          "default" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "nom" = rec {
         crateName = "nom";
@@ -24948,40 +23702,6 @@ rec {
         ];
 
       };
-      "object" = rec {
-        crateName = "object";
-        version = "0.37.3";
-        edition = "2018";
-        sha256 = "1zikiy9xhk6lfx1dn2gn2pxbnfpmlkn0byd7ib1n720x0cgj0xpz";
-        license = "Apache-2.0 OR MIT";
-        dependencies = [
-          {
-            name = "memchr";
-            packageId = "memchr";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "all" = [ "read" "write" "build" "std" "compression" "wasm" ];
-          "alloc" = [ "dep:alloc" ];
-          "build" = [ "build_core" "write_std" "elf" ];
-          "build_core" = [ "read_core" "write_core" ];
-          "compression" = [ "dep:flate2" "dep:ruzstd" "std" ];
-          "core" = [ "dep:core" ];
-          "default" = [ "read" "compression" ];
-          "doc" = [ "read_core" "write_std" "build_core" "std" "compression" "archive" "coff" "elf" "macho" "pe" "wasm" "xcoff" ];
-          "pe" = [ "coff" ];
-          "read" = [ "read_core" "archive" "coff" "elf" "macho" "pe" "xcoff" "unaligned" ];
-          "rustc-dep-of-std" = [ "core" "alloc" "memchr/rustc-dep-of-std" ];
-          "std" = [ "memchr/std" ];
-          "unstable-all" = [ "all" "unstable" ];
-          "wasm" = [ "dep:wasmparser" ];
-          "write" = [ "write_std" "coff" "elf" "macho" "pe" "xcoff" ];
-          "write_core" = [ "dep:crc32fast" "dep:indexmap" "dep:hashbrown" ];
-          "write_std" = [ "write_core" "std" "indexmap?/std" "crc32fast?/std" ];
-        };
-        resolvedDefaultFeatures = [ "archive" "coff" "elf" "macho" "pe" "read_core" "unaligned" "xcoff" ];
-      };
       "oid-registry 0.7.1" = rec {
         crateName = "oid-registry";
         version = "0.7.1";
@@ -25035,26 +23755,6 @@ rec {
         authors = [
           "Aleksey Kladov <aleksey.kladov@gmail.com>"
         ];
-        dependencies = [
-          {
-            name = "critical-section";
-            packageId = "critical-section";
-            optional = true;
-          }
-          {
-            name = "portable-atomic";
-            packageId = "portable-atomic";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "critical-section";
-            packageId = "critical-section";
-            features = [ "std" ];
-          }
-        ];
         features = {
           "alloc" = [ "race" ];
           "atomic-polyfill" = [ "critical-section" ];
@@ -25064,7 +23764,7 @@ rec {
           "portable-atomic" = [ "dep:portable-atomic" ];
           "std" = [ "alloc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "critical-section" "default" "portable-atomic" "race" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "race" "std" ];
       };
       "once_cell_polyfill" = rec {
         crateName = "once_cell_polyfill";
@@ -25629,21 +24329,6 @@ rec {
           }
         ];
 
-      };
-      "owo-colors" = rec {
-        crateName = "owo-colors";
-        version = "4.4.0";
-        edition = "2021";
-        sha256 = "1n59zda1s3q2md3i9gpv3vq51ssm6jfyzc8313n804mflss5pi0k";
-        libName = "owo_colors";
-        license = "MIT";
-        authors = [
-          "jam1garner <8260240+jam1garner@users.noreply.github.com>"
-        ];
-        features = {
-          "supports-color" = [ "dep:supports-color" ];
-          "supports-colors" = [ "dep:supports-color-2" "supports-color" ];
-        };
       };
       "oxilangtag" = rec {
         crateName = "oxilangtag";
@@ -27265,37 +25950,6 @@ rec {
           "Emilio Cobos Álvarez <emilio@crisal.io>"
         ];
 
-      };
-      "prefix-trie" = rec {
-        crateName = "prefix-trie";
-        version = "0.8.4";
-        edition = "2021";
-        sha256 = "1ry6s01d237i3m4z0j5vyg9vvy0m5s4016r0bim03106gwby7xjc";
-        libName = "prefix_trie";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "either";
-            packageId = "either";
-          }
-          {
-            name = "ipnet";
-            packageId = "ipnet";
-            optional = true;
-          }
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-          }
-        ];
-        features = {
-          "cidr" = [ "dep:cidr" ];
-          "default" = [ "ipnet" ];
-          "ipnet" = [ "dep:ipnet" ];
-          "ipnetwork" = [ "dep:ipnetwork" ];
-          "serde" = [ "dep:serde" "ipnet/serde" "ipnetwork/serde" "cidr/serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "ipnet" ];
       };
       "prettyplease" = rec {
         crateName = "prettyplease";
@@ -29468,12 +28122,6 @@ rec {
             features = [ "std" "tls12" ];
           }
           {
-            name = "rustls-native-certs";
-            packageId = "rustls-native-certs";
-            optional = true;
-            target = { target, features }: (!("wasm32" == target."arch" or null));
-          }
-          {
             name = "rustls-pki-types";
             packageId = "rustls-pki-types";
             optional = true;
@@ -29659,7 +28307,7 @@ rec {
           "system-proxy" = [ "hyper-util/client-proxy-system" ];
           "zstd" = [ "tower-http/decompression-zstd" ];
         };
-        resolvedDefaultFeatures = [ "__rustls" "__rustls-ring" "__tls" "brotli" "charset" "deflate" "gzip" "h2" "http2" "json" "rustls-tls" "rustls-tls-manual-roots" "rustls-tls-manual-roots-no-provider" "rustls-tls-native-roots" "rustls-tls-native-roots-no-provider" "rustls-tls-webpki-roots" "rustls-tls-webpki-roots-no-provider" "stream" "system-proxy" "zstd" ];
+        resolvedDefaultFeatures = [ "__rustls" "__rustls-ring" "__tls" "brotli" "charset" "deflate" "gzip" "h2" "http2" "json" "rustls-tls" "rustls-tls-manual-roots" "rustls-tls-manual-roots-no-provider" "rustls-tls-webpki-roots" "rustls-tls-webpki-roots-no-provider" "stream" "system-proxy" ];
       };
       "reqwest 0.13.5" = rec {
         crateName = "reqwest";
@@ -30084,69 +28732,7 @@ rec {
           "std" = [ "alloc" ];
           "wasm32_unknown_unknown_js" = [ "getrandom/js" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "dev_urandom_fallback" "std" "wasm32_unknown_unknown_js" ];
-      };
-      "rmp" = rec {
-        crateName = "rmp";
-        version = "0.8.15";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/90-008/msgpack-rust.git";
-          rev = "19c54a922301d06310a816c3a6a097aeb73ea3ae";
-          sha256 = "01ff1kx4njkslb2wkjp8912x5qchd6pf3c654y16i53n4ini6l6i";
-        };
-        license = "MIT";
-        authors = [
-          "Evgeny Safronov <division494@gmail.com>"
-          "Kornel <kornel@geekhood.net>"
-        ];
-        dependencies = [
-          {
-            name = "num-traits";
-            packageId = "num-traits";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "default" = [ "std" ];
-          "std" = [ "num-traits/std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "rmp-serde" = rec {
-        crateName = "rmp-serde";
-        version = "1.3.1";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/90-008/msgpack-rust.git";
-          rev = "19c54a922301d06310a816c3a6a097aeb73ea3ae";
-          sha256 = "01ff1kx4njkslb2wkjp8912x5qchd6pf3c654y16i53n4ini6l6i";
-        };
-        libName = "rmp_serde";
-        license = "MIT";
-        authors = [
-          "Evgeny Safronov <division494@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "rmp";
-            packageId = "rmp";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-        ];
-
+        resolvedDefaultFeatures = [ "alloc" "default" "dev_urandom_fallback" "wasm32_unknown_unknown_js" ];
       };
       "rsa 0.10.0-rc.18" = rec {
         crateName = "rsa";
@@ -30884,21 +29470,6 @@ rec {
         ];
 
       };
-      "rustc-demangle" = rec {
-        crateName = "rustc-demangle";
-        version = "0.1.28";
-        edition = "2015";
-        sha256 = "1sr083jamg89zcxmchia1pdn584smsy2r32kk9q30a5vm3zmcjxp";
-        libName = "rustc_demangle";
-        license = "MIT/Apache-2.0";
-        authors = [
-          "Alex Crichton <alex@alexcrichton.com>"
-        ];
-        features = {
-          "core" = [ "dep:core" ];
-          "rustc-dep-of-std" = [ "core" ];
-        };
-      };
       "rustc-hash" = rec {
         crateName = "rustc-hash";
         version = "2.1.2";
@@ -31341,13 +29912,13 @@ rec {
           }
           {
             name = "jni";
-            packageId = "jni 0.21.1";
+            packageId = "jni";
             optional = true;
             usesDefaultFeatures = false;
           }
           {
             name = "jni";
-            packageId = "jni 0.21.1";
+            packageId = "jni";
             usesDefaultFeatures = false;
             target = { target, features }: ("android" == target."os" or null);
           }
@@ -31949,20 +30520,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "OSX_10_13" "default" ];
       };
-      "self_cell" = rec {
-        crateName = "self_cell";
-        version = "1.3.0";
-        edition = "2018";
-        sha256 = "04x883z7awzkmn5lqb67n51xynrj2pa9339jgq4j1qa94yh2rd1a";
-        license = "Apache-2.0 OR GPL-2.0-only";
-        authors = [
-          "Lukas Bergdoll <lukas.bergdoll@gmail.com>"
-        ];
-        features = {
-          "old_rust" = [ "rustversion" ];
-          "rustversion" = [ "dep:rustversion" ];
-        };
-      };
       "semver" = rec {
         crateName = "semver";
         version = "1.0.28";
@@ -32169,11 +30726,6 @@ rec {
             packageId = "itoa";
           }
           {
-            name = "ryu";
-            packageId = "ryu";
-            optional = true;
-          }
-          {
             name = "serde_core";
             packageId = "serde_core";
             usesDefaultFeatures = false;
@@ -32184,7 +30736,7 @@ rec {
           "default" = [ "ryu" "std" ];
           "ryu" = [ "dep:ryu" ];
         };
-        resolvedDefaultFeatures = [ "default" "ryu" "std" ];
+        resolvedDefaultFeatures = [ "std" ];
       };
       "serde_ipld_dagcbor" = rec {
         crateName = "serde_ipld_dagcbor";
@@ -32632,30 +31184,6 @@ rec {
           "zeroize" = [ "dep:zeroize" ];
         };
         resolvedDefaultFeatures = [ "alloc" ];
-      };
-      "sfa" = rec {
-        crateName = "sfa";
-        version = "1.0.0";
-        edition = "2021";
-        sha256 = "0x8i3p87p1k95070cgy300vkhxy7irqvivjfdk6mdavwjcw6had1";
-        license = "MIT OR Apache-2.0";
-        dependencies = [
-          {
-            name = "byteorder-lite";
-            packageId = "byteorder-lite";
-            rename = "byteorder";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
-            name = "xxhash-rust";
-            packageId = "xxhash-rust";
-            features = [ "xxh3" ];
-          }
-        ];
-
       };
       "sha1 0.10.6" = rec {
         crateName = "sha1";
@@ -33165,48 +31693,6 @@ rec {
         features = {
           "default" = [ "std" "const-generics" ];
         };
-      };
-      "simd_cesu8" = rec {
-        crateName = "simd_cesu8";
-        version = "1.2.0";
-        edition = "2021";
-        sha256 = "0865mv3nmd35f1dccjcfj7dncjmmvvdij3j61z4131mz38jiw0qi";
-        license = "Apache-2.0 OR MIT";
-        authors = [
-          "Sean C. Roach <me@seancroach.dev>"
-        ];
-        dependencies = [
-          {
-            name = "simdutf8";
-            packageId = "simdutf8";
-            usesDefaultFeatures = false;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "rustc_version";
-            packageId = "rustc_version";
-          }
-        ];
-        features = {
-          "default" = [ "std" ];
-          "std" = [ "simdutf8/std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
-      };
-      "simdutf8" = rec {
-        crateName = "simdutf8";
-        version = "0.1.5";
-        edition = "2018";
-        sha256 = "0vmpf7xaa0dnaikib5jlx6y4dxd3hxqz6l830qb079g7wcsgxag3";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "Hans Kratz <hans@appfour.com>"
-        ];
-        features = {
-          "default" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "aarch64_neon" "std" ];
       };
       "siphasher" = rec {
         crateName = "siphasher";
@@ -34950,48 +33436,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "const-generics" "default" "i128" "std" ];
       };
-      "supports-color" = rec {
-        crateName = "supports-color";
-        version = "3.0.2";
-        edition = "2018";
-        sha256 = "1mk7r2j6l7zmqk3pg7av0l6viq413lmk1vz4bjnf9lnq5liwfky6";
-        libName = "supports_color";
-        license = "Apache-2.0";
-        authors = [
-          "Kat Marchán <kzm@zkat.tech>"
-        ];
-        dependencies = [
-          {
-            name = "is_ci";
-            packageId = "is_ci";
-          }
-        ];
-
-      };
-      "supports-hyperlinks" = rec {
-        crateName = "supports-hyperlinks";
-        version = "3.2.0";
-        edition = "2021";
-        sha256 = "14byz5m3mcfz8jcg3vd639sp5qvd6svs05di40qvik0i7d9bd5p3";
-        libName = "supports_hyperlinks";
-        license = "Apache-2.0";
-        authors = [
-          "Kat Marchán <kzm@zkat.tech>"
-        ];
-
-      };
-      "supports-unicode" = rec {
-        crateName = "supports-unicode";
-        version = "3.0.0";
-        edition = "2018";
-        sha256 = "1qpc344453x3ai4k9iygxnbk6lr2nw5jflj8ns5q3dbcmwq1lh5p";
-        libName = "supports_unicode";
-        license = "Apache-2.0";
-        authors = [
-          "Kat Marchán <kzm@zkat.tech>"
-        ];
-
-      };
       "syn 2.0.118" = rec {
         crateName = "syn";
         version = "2.0.118";
@@ -35846,37 +34290,6 @@ rec {
         ];
 
       };
-      "textwrap" = rec {
-        crateName = "textwrap";
-        version = "0.16.2";
-        edition = "2021";
-        sha256 = "0mrhd8q0dnh5hwbwhiv89c6i41yzmhw4clwa592rrp24b9hlfdf1";
-        license = "MIT";
-        authors = [
-          "Martin Geisler <martin@geisler.net>"
-        ];
-        dependencies = [
-          {
-            name = "unicode-linebreak";
-            packageId = "unicode-linebreak";
-            optional = true;
-          }
-          {
-            name = "unicode-width";
-            packageId = "unicode-width 0.2.2";
-            optional = true;
-          }
-        ];
-        features = {
-          "default" = [ "unicode-linebreak" "unicode-width" "smawk" ];
-          "hyphenation" = [ "dep:hyphenation" ];
-          "smawk" = [ "dep:smawk" ];
-          "terminal_size" = [ "dep:terminal_size" ];
-          "unicode-linebreak" = [ "dep:unicode-linebreak" ];
-          "unicode-width" = [ "dep:unicode-width" ];
-        };
-        resolvedDefaultFeatures = [ "unicode-linebreak" "unicode-width" ];
-      };
       "thiserror 1.0.69" = rec {
         crateName = "thiserror";
         version = "1.0.69";
@@ -36350,11 +34763,6 @@ rec {
             features = [ "os-poll" "os-ext" ];
           }
           {
-            name = "parking_lot";
-            packageId = "parking_lot";
-            optional = true;
-          }
-          {
             name = "pin-project-lite";
             packageId = "pin-project-lite";
           }
@@ -36422,7 +34830,7 @@ rec {
           "tracing" = [ "dep:tracing" ];
           "windows-sys" = [ "dep:windows-sys" ];
         };
-        resolvedDefaultFeatures = [ "bytes" "default" "fs" "full" "io-std" "io-util" "libc" "macros" "mio" "net" "parking_lot" "process" "rt" "rt-multi-thread" "signal" "signal-hook-registry" "socket2" "sync" "test-util" "time" "tokio-macros" "windows-sys" ];
+        resolvedDefaultFeatures = [ "bytes" "default" "fs" "io-util" "libc" "macros" "mio" "net" "process" "rt" "rt-multi-thread" "signal" "signal-hook-registry" "socket2" "sync" "test-util" "time" "tokio-macros" "windows-sys" ];
       };
       "tokio-macros" = rec {
         crateName = "tokio-macros";
@@ -36904,133 +35312,6 @@ rec {
           "tonic09" = [ "dep:tonic09" ];
         };
       };
-      "tokio-websockets" = rec {
-        crateName = "tokio-websockets";
-        version = "0.13.3";
-        edition = "2024";
-        sha256 = "19bakkhl5vf6l4dh99br3gzh3h0r5hynyb76p2nwd9s4jdiznbnm";
-        libName = "tokio_websockets";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "aws-lc-rs";
-            packageId = "aws-lc-rs";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "aws-lc-sys" ];
-          }
-          {
-            name = "base64";
-            packageId = "base64 0.22.1";
-            optional = true;
-          }
-          {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "futures-core";
-            packageId = "futures-core";
-          }
-          {
-            name = "futures-sink";
-            packageId = "futures-sink";
-          }
-          {
-            name = "http";
-            packageId = "http";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "httparse";
-            packageId = "httparse";
-            optional = true;
-          }
-          {
-            name = "rand";
-            packageId = "rand 0.10.1";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "thread_rng" ];
-          }
-          {
-            name = "rustls-native-certs";
-            packageId = "rustls-native-certs";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rustls-pki-types";
-            packageId = "rustls-pki-types";
-            optional = true;
-          }
-          {
-            name = "sha1_smol";
-            packageId = "sha1_smol";
-            optional = true;
-          }
-          {
-            name = "simdutf8";
-            packageId = "simdutf8";
-            usesDefaultFeatures = false;
-            features = [ "std" "aarch64_neon" ];
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-          }
-          {
-            name = "tokio-rustls";
-            packageId = "tokio-rustls";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "codec" "io" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "rustls-pki-types";
-            packageId = "rustls-pki-types";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "net" "macros" "rt-multi-thread" "time" ];
-          }
-          {
-            name = "tokio-rustls";
-            packageId = "tokio-rustls";
-            usesDefaultFeatures = false;
-            features = [ "aws_lc_rs" ];
-          }
-        ];
-        features = {
-          "aws_lc_rs" = [ "dep:aws-lc-rs" ];
-          "client" = [ "dep:base64" "dep:http" "dep:httparse" "tokio/net" "tokio/io-util" ];
-          "fastrand" = [ "dep:fastrand" ];
-          "getrandom" = [ "dep:getrandom" ];
-          "native-tls" = [ "dep:tokio-native-tls" ];
-          "nightly" = [ "simdutf8/aarch64_neon_prefetch" ];
-          "openssl" = [ "dep:openssl" ];
-          "rand" = [ "dep:rand" ];
-          "ring" = [ "dep:ring" ];
-          "rustls-bring-your-own-connector" = [ "dep:rustls-pki-types" "dep:tokio-rustls" ];
-          "rustls-native-roots" = [ "dep:rustls-pki-types" "dep:tokio-rustls" "dep:rustls-native-certs" ];
-          "rustls-platform-verifier" = [ "dep:rustls-pki-types" "dep:tokio-rustls" "dep:rustls-platform-verifier" ];
-          "rustls-tls12" = [ "tokio-rustls?/tls12" ];
-          "rustls-webpki-roots" = [ "dep:rustls-pki-types" "dep:tokio-rustls" "dep:webpki-roots" ];
-          "server" = [ "dep:base64" "dep:http" "dep:httparse" "tokio/io-util" ];
-          "sha1_smol" = [ "dep:sha1_smol" ];
-        };
-        resolvedDefaultFeatures = [ "aws_lc_rs" "client" "rand" "rustls-native-roots" "server" "sha1_smol" ];
-      };
       "toml" = rec {
         crateName = "toml";
         version = "0.9.12+spec-1.1.0";
@@ -37417,7 +35698,7 @@ rec {
           "uuid" = [ "dep:uuid" ];
           "validate-request" = [ "mime" ];
         };
-        resolvedDefaultFeatures = [ "cors" "decompression-br" "decompression-deflate" "decompression-gzip" "decompression-zstd" "default" "follow-redirect" "futures-core" "futures-util" "tokio-util" "tower" "trace" "tracing" ];
+        resolvedDefaultFeatures = [ "decompression-br" "decompression-deflate" "decompression-gzip" "default" "follow-redirect" "futures-core" "futures-util" "tokio-util" "tower" "trace" "tracing" ];
       };
       "tower-http 0.7.0" = rec {
         crateName = "tower-http";
@@ -38338,24 +36619,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "__rustls-tls" "data-encoding" "handshake" "http" "httparse" "rustls" "rustls-pki-types" "sha1" ];
       };
-      "twox-hash" = rec {
-        crateName = "twox-hash";
-        version = "2.1.4";
-        edition = "2021";
-        sha256 = "0yhin35iw4gq0b47f8682vyhk410pjs0nli0gcnfiscga57670sj";
-        libName = "twox_hash";
-        license = "MIT";
-        authors = [
-          "Jake Goulding <jake.goulding@gmail.com>"
-        ];
-        features = {
-          "default" = [ "random" "xxhash32" "xxhash64" "xxhash3_64" "xxhash3_128" "std" ];
-          "random" = [ "dep:rand" ];
-          "serialize" = [ "dep:serde" ];
-          "std" = [ "alloc" ];
-        };
-        resolvedDefaultFeatures = [ "xxhash32" ];
-      };
       "typed-arena" = rec {
         crateName = "typed-arena";
         version = "2.0.2";
@@ -38545,18 +36808,6 @@ rec {
         ];
 
       };
-      "unicode-linebreak" = rec {
-        crateName = "unicode-linebreak";
-        version = "0.1.5";
-        edition = "2021";
-        sha256 = "07spj2hh3daajg335m4wdav6nfkl0f6c0q72lc37blr97hych29v";
-        libName = "unicode_linebreak";
-        license = "Apache-2.0";
-        authors = [
-          "Axel Forsman <axelsfor@gmail.com>"
-        ];
-
-      };
       "unicode-normalization" = rec {
         crateName = "unicode-normalization";
         version = "0.1.25";
@@ -38610,7 +36861,7 @@ rec {
         features = {
         };
       };
-      "unicode-width 0.1.14" = rec {
+      "unicode-width" = rec {
         crateName = "unicode-width";
         version = "0.1.14";
         edition = "2021";
@@ -38626,25 +36877,6 @@ rec {
           "core" = [ "dep:core" ];
           "default" = [ "cjk" ];
           "rustc-dep-of-std" = [ "std" "core" "compiler_builtins" ];
-          "std" = [ "dep:std" ];
-        };
-        resolvedDefaultFeatures = [ "cjk" "default" ];
-      };
-      "unicode-width 0.2.2" = rec {
-        crateName = "unicode-width";
-        version = "0.2.2";
-        edition = "2021";
-        sha256 = "0m7jjzlcccw716dy9423xxh0clys8pfpllc5smvfxrzdf66h9b5l";
-        libName = "unicode_width";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "kwantam <kwantam@gmail.com>"
-          "Manish Goregaokar <manishsmail@gmail.com>"
-        ];
-        features = {
-          "core" = [ "dep:core" ];
-          "default" = [ "cjk" ];
-          "rustc-dep-of-std" = [ "std" "core" ];
           "std" = [ "dep:std" ];
         };
         resolvedDefaultFeatures = [ "cjk" "default" ];
@@ -39008,21 +37240,6 @@ rec {
           "valuable-derive" = [ "dep:valuable-derive" ];
         };
         resolvedDefaultFeatures = [ "alloc" "std" ];
-      };
-      "varint-rs" = rec {
-        crateName = "varint-rs";
-        version = "2.2.1";
-        edition = "2018";
-        sha256 = "15ix31l4jqiknfv7h006swkqmxdvz48mlznaq8g7y9gn123w79mz";
-        libName = "varint_rs";
-        license = "0BSD";
-        authors = [
-          "Leon Davis <hey@leon.ski>"
-        ];
-        features = {
-          "default" = [ "std" "signed" ];
-        };
-        resolvedDefaultFeatures = [ "default" "signed" "std" ];
       };
       "vcpkg" = rec {
         crateName = "vcpkg";

@@ -88,7 +88,6 @@ gitmirror-sync = { path = "gitmirror/crates/gitmirror-sync" }
 gitmirror-types = { path = "gitmirror/crates/gitmirror-types" }
 gitmirror-xrpc = { path = "gitmirror/crates/gitmirror-xrpc" }
 
-hydrant = { git = "https://tangled.org/ptr.pet/hydrant", rev = "ccc1b1a3", default-features = false, features = ["indexer_stream"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "macros", "migrate"] }
 
 jacquard-api = "0.12.1"

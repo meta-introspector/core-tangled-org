@@ -1,51 +1,48 @@
 //! Mirror `org.tangled.git.refs` records into postgres.
-//!
-//! Runs hydrant in-process rather than talking to one over a websocket the way `bobbin-ingest`
-//! does, so there is no session/reconnect machinery here: hydrant owns the firehose, and this
-//! crate only drains the ordered event stream it hands back.
-//!
-//! Fetching the git objects those refs point at is `gitmirror-sync`'s job; this crate never
-//! touches the `state` / `error_msg` / `retry_*` columns.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_runtime::Clock;
+use bobbin_runtime::{Clock, WsConn, WsMessage, WsTransport};
 use gitmirror_db::{Db, DbError, GitRefs, RefsUpsert};
-use hydrant::FilterMode;
-use hydrant::control::{EventStream, Hydrant};
-use hydrant::deps::futures::StreamExt as _;
 use jacquard_common::types::collection::Collection as _;
+use jacquard_common::types::did::Did;
 use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
+use url::Url;
 
 const REFS_COLLECTION: &str = RefsRecord::NSID;
 const REFS_RKEY: &str = "self";
 
 pub const DEFAULT_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
 
-const RESUBSCRIBE_DELAY: Duration = Duration::from_secs(1);
+const RECONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Error)]
 pub enum IngestError {
     #[error("database: {0}")]
     Db(#[from] DbError),
-    #[error("hydrant: {0}")]
-    Hydrant(String),
+    #[error("invalid hydrant url: {0}")]
+    Url(String),
 }
 
 pub struct IngestConfig {
-    pub hydrant: hydrant::config::Config,
+    /// Base URL of hydrant; `http(s)://` is rewritten to `ws(s)://`.
+    pub hydrant_url: Url,
     /// How often a stretch of events that touched no row still advances the stored cursor.
     pub checkpoint_interval: Duration,
 }
 
 impl IngestConfig {
-    pub fn new(hydrant: hydrant::config::Config) -> Self {
+    pub fn new(hydrant_url: Url) -> Self {
         Self {
-            hydrant,
+            hydrant_url,
             checkpoint_interval: DEFAULT_CHECKPOINT_INTERVAL,
         }
     }
@@ -54,100 +51,174 @@ impl IngestConfig {
 pub struct IngestRuntime {
     pub db: Db,
     pub clock: Arc<dyn Clock>,
+    pub ws: Arc<dyn WsTransport>,
     pub cancel: CancellationToken,
 }
 
-pub async fn run(config: IngestConfig, rt: IngestRuntime) -> Result<(), IngestError> {
-    let IngestConfig {
-        hydrant: hydrant_config,
-        checkpoint_interval,
-    } = config;
-
-    let hydrant = Hydrant::new(hydrant_config)
-        .await
-        .map_err(|e| IngestError::Hydrant(format!("open hydrant: {e}")))?;
-
-    hydrant
-        .filter
-        .set_mode(FilterMode::Filter)
-        .set_signals([REFS_COLLECTION])
-        .set_collections([REFS_COLLECTION])
-        .apply()
-        .await
-        .map_err(|e| IngestError::Hydrant(format!("apply filter: {e}")))?;
-
-    let driver = hydrant
-        .run()
-        .map_err(|e| IngestError::Hydrant(format!("start hydrant: {e}")))?;
-
-    tokio::select! {
-        r = driver => r.map_err(|e| IngestError::Hydrant(e.to_string())),
-        r = consume_forever(&hydrant, &rt, checkpoint_interval) => r,
-        () = rt.cancel.cancelled() => {
-            info!("gitmirror-ingest stopped after shutdown signal");
-            Ok(())
-        }
-    }
+#[derive(Debug, Deserialize)]
+struct Frame {
+    /// Absent on error frames.
+    #[serde(default)]
+    id: u64,
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    record: Option<RecordFrame>,
+    #[serde(default)]
+    account: Option<AccountFrame>,
+    /// Set on `type: "error"` frames, sent right before hydrant closes the stream.
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
 }
 
-async fn consume_forever(
-    hydrant: &Hydrant,
-    rt: &IngestRuntime,
-    checkpoint_interval: Duration,
-) -> Result<(), IngestError> {
+#[derive(Debug, Deserialize)]
+struct RecordFrame {
+    did: Did,
+    collection: String,
+    rkey: String,
+    action: String,
+    #[serde(default)]
+    record: Option<Box<RawValue>>,
+    #[serde(default)]
+    cid: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AccountFrame {
+    did: Did,
+    active: bool,
+}
+
+fn stream_url(base: &Url, cursor: u64) -> Result<Url, IngestError> {
+    let mut url = base.clone();
+    let scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        s @ ("ws" | "wss") => s,
+        other => return Err(IngestError::Url(format!("unsupported scheme {other}"))),
+    }
+    .to_owned();
+    url.set_scheme(&scheme)
+        .map_err(|()| IngestError::Url(format!("cannot set scheme {scheme}")))?;
+    url.set_path("/stream");
+    url.query_pairs_mut()
+        .clear()
+        .append_pair("cursor", &cursor.to_string());
+    Ok(url)
+}
+
+pub async fn run(config: IngestConfig, rt: IngestRuntime) -> Result<(), IngestError> {
+    // fail fast on a bad url
+    stream_url(&config.hydrant_url, 0)?;
     loop {
         let last = rt.db.cursor().await?;
         let resume = last.map_or(0, |c| c + 1);
-        info!(resume, last, "subscribing to hydrant event stream");
+        let url = stream_url(&config.hydrant_url, resume)?;
+        info!(%url, last, "connecting to hydrant /stream");
 
-        consume(hydrant.subscribe(Some(resume)), rt, checkpoint_interval).await?;
+        let connect = tokio::select! {
+            () = rt.cancel.cancelled() => break,
+            r = tokio::time::timeout(RECONNECT_TIMEOUT, rt.ws.connect(url)) => r,
+        };
+        match connect {
+            Ok(Ok(conn)) => consume(conn, &rt, config.checkpoint_interval).await?,
+            Ok(Err(e)) => warn!(error = %e, "hydrant connect failed"),
+            Err(_) => warn!(timeout = ?RECONNECT_TIMEOUT, "hydrant connect timed out"),
+        }
 
         if rt.cancel.is_cancelled() {
-            return Ok(());
+            break;
         }
-        rt.clock.sleep(RESUBSCRIBE_DELAY).await;
+        rt.clock.sleep(RECONNECT_DELAY).await;
     }
+    info!("gitmirror-ingest stopped after shutdown signal");
+    Ok(())
 }
 
+/// Drains one websocket session. Returns `Ok` when the session ends for any transport reason;
+/// only database errors are fatal.
 async fn consume(
-    mut stream: EventStream,
+    conn: WsConn,
     rt: &IngestRuntime,
     checkpoint_interval: Duration,
 ) -> Result<(), IngestError> {
+    let WsConn {
+        mut sink,
+        mut stream,
+    } = conn;
     let mut unflushed: Option<u64> = None;
     let mut next_flush = rt.clock.now_instant() + checkpoint_interval;
+    let mut idle_deadline = rt.clock.now_instant() + IDLE_TIMEOUT;
 
-    loop {
+    let result = loop {
         tokio::select! {
             biased;
             () = rt.cancel.cancelled() => {
-                flush(rt, &mut unflushed).await?;
-                return Ok(());
+                let _ = sink
+                    .send(WsMessage::Close { code: 1000, reason: "gitmirror shutdown".to_owned() })
+                    .await;
+                break Ok(());
             }
             () = rt.clock.sleep_until(next_flush) => {
                 flush(rt, &mut unflushed).await?;
                 next_flush = rt.clock.now_instant() + checkpoint_interval;
             }
-            item = stream.next() => {
-                let Some(item) = item else {
-                    flush(rt, &mut unflushed).await?;
-                    warn!("hydrant event stream ended");
-                    return Ok(());
-                };
-                let event = match item {
-                    Ok(event) => event,
-                    Err(e) => {
-                        flush(rt, &mut unflushed).await?;
-                        warn!(error = %e, "hydrant event stream closed");
-                        return Ok(());
+            () = rt.clock.sleep_until(idle_deadline) => {
+                warn!(timeout = ?IDLE_TIMEOUT, "hydrant stream idle, reconnecting");
+                break Ok(());
+            }
+            msg = stream.next() => {
+                idle_deadline = rt.clock.now_instant() + IDLE_TIMEOUT;
+                match msg {
+                    None => {
+                        warn!("hydrant stream ended");
+                        break Ok(());
                     }
-                };
-                let cursor = event.id;
-                handle(event, rt).await?;
-                unflushed = Some(cursor);
+                    Some(Err(e)) => {
+                        warn!(error = %e, "hydrant stream failed");
+                        break Ok(());
+                    }
+                    Some(Ok(WsMessage::Text(text))) => {
+                        let frame: Frame = match serde_json::from_str(&text) {
+                            Ok(frame) => frame,
+                            Err(e) => {
+                                warn!(error = %e, "undecodable hydrant frame, reconnecting");
+                                break Ok(());
+                            }
+                        };
+                        if frame.kind == "error" {
+                            warn!(
+                                error = frame.error.as_deref().unwrap_or_default(),
+                                message = frame.message.as_deref().unwrap_or_default(),
+                                "hydrant closed stream with error"
+                            );
+                            break Ok(());
+                        }
+                        let cursor = frame.id;
+                        if let Err(e) = handle(frame, rt).await {
+                            break Err(e);
+                        }
+                        unflushed = Some(cursor);
+                    }
+                    Some(Ok(WsMessage::Ping(payload))) => {
+                        if let Err(e) = sink.send(WsMessage::Pong(payload)).await {
+                            warn!(error = %e, "hydrant pong failed");
+                            break Ok(());
+                        }
+                    }
+                    Some(Ok(WsMessage::Close { code, reason })) => {
+                        debug!(code, %reason, "hydrant closed stream");
+                        break Ok(());
+                    }
+                    Some(Ok(WsMessage::Pong(_) | WsMessage::Binary(_))) => {}
+                }
             }
         }
-    }
+    };
+    flush(rt, &mut unflushed).await?;
+    result
 }
 
 async fn flush(rt: &IngestRuntime, unflushed: &mut Option<u64>) -> Result<(), IngestError> {
@@ -158,15 +229,15 @@ async fn flush(rt: &IngestRuntime, unflushed: &mut Option<u64>) -> Result<(), In
     Ok(())
 }
 
-async fn handle(event: hydrant::control::Event, rt: &IngestRuntime) -> Result<(), IngestError> {
-    let cursor = event.id;
+async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
+    let cursor = frame.id;
 
-    if let Some(record) = event.record {
-        if record.collection.as_ref() != REFS_COLLECTION || record.rkey.as_ref() != REFS_RKEY {
+    if let Some(record) = frame.record {
+        if record.collection != REFS_COLLECTION || record.rkey != REFS_RKEY {
             return Ok(());
         }
         let did = &record.did;
-        match record.action.as_ref() {
+        match record.action.as_str() {
             "create" | "update" => {
                 let Some(raw) = record.record.as_ref() else {
                     warn!(%did, cursor, "refs create/update with no body, skipping");
@@ -191,7 +262,7 @@ async fn handle(event: hydrant::control::Event, rt: &IngestRuntime) -> Result<()
                     .db
                     .upsert_refs(RefsUpsert {
                         did,
-                        refs_cid: &cid.to_string(),
+                        refs_cid: cid,
                         refs: &git_refs,
                     })
                     .await?;
@@ -212,7 +283,7 @@ async fn handle(event: hydrant::control::Event, rt: &IngestRuntime) -> Result<()
                 Ok(())
             }
         }
-    } else if let Some(account) = event.account
+    } else if let Some(account) = frame.account
         && !account.active
     {
         let did = &account.did;

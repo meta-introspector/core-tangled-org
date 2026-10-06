@@ -1,8 +1,4 @@
 {
-  "git+https://github.com/90-008/fjall.git?rev=85a8ad9b3d327c39263cc547fa9944e7535e802f#fjall@3.1.8": "0cn23s3d9vrqz34xs50c2cxb4azr1fqv52fyh349hykfpa0apkzh",
-  "git+https://github.com/90-008/lsm-tree.git#lsm-tree@3.1.8": "1xkv3j4csa82xpxa6krpjcb1vvbdvih269li0nr31z3hlfskwyli",
-  "git+https://github.com/90-008/msgpack-rust.git?rev=19c54a922301d06310a816c3a6a097aeb73ea3ae#rmp-serde@1.3.1": "01ff1kx4njkslb2wkjp8912x5qchd6pf3c654y16i53n4ini6l6i",
-  "git+https://github.com/90-008/msgpack-rust.git?rev=19c54a922301d06310a816c3a6a097aeb73ea3ae#rmp@0.8.15": "01ff1kx4njkslb2wkjp8912x5qchd6pf3c654y16i53n4ini6l6i",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-api@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-axum@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
@@ -11,6 +7,5 @@
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-identity@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-lexicon@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-oauth@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#mini-moka-wasm@0.10.99": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/ptr.pet/hydrant?rev=ccc1b1a3#0.1.0": "0gn9lqm2z6kq0qkbv97d07pk0gxafpx00l9xipff1f8sa9vyw55q"
+  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#mini-moka-wasm@0.10.99": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj"
 }
