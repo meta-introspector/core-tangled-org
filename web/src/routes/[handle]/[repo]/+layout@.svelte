@@ -125,7 +125,11 @@
 
 	// commit and pull pages break out of the reading column, everything else
 	// stays capped
-	const fullWidth = $derived(bare || (page.route.id ?? "").includes("/commit/"));
+	const fullWidth = $derived(
+		bare ||
+			(page.route.id ?? "").includes("/commit/") ||
+			(page.route.id ?? "").includes("/pipelines/[pipeline]/workflow/")
+	);
 
 	// kit's HttpError is not an Error subclass, the message lives on body
 	const failureLabel = (cause: unknown): string => {
