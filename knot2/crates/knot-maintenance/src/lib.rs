@@ -5,11 +5,14 @@ use std::time::Duration;
 use knot_git::{PackRefsReport, ReflogReport, Repo};
 use knot_types::{Oid, UnixSeconds};
 
+use policy::{Snapshot, Task};
+
 mod bitmap;
 mod commitgraph;
 mod cruft;
 mod fsio;
 mod midx;
+mod policy;
 mod prune;
 mod repack;
 mod scheduler;
@@ -215,23 +218,6 @@ pub struct Report {
     pub bitmap: bool,
 }
 
-impl Report {
-    fn noop() -> Self {
-        Self {
-            packed_refs: PackRefsReport { packed: 0 },
-            reflog: ReflogReport {
-                files: 0,
-                dropped: 0,
-            },
-            commit_graph: false,
-            repack: RepackReport::skipped(RepackStatus::Clean),
-            prune: PruneReport::skipped(),
-            multi_pack_index: MidxStatus::Absent,
-            bitmap: false,
-        }
-    }
-}
-
 pub fn run_repo(
     repo: &Repo,
     now_seconds: UnixSeconds,
@@ -239,43 +225,36 @@ pub fn run_repo(
 ) -> Result<Report, MaintError> {
     let objects_dir = repo.objects_dir();
     let kind = repo.object_format().kind();
-    let loose = fsio::loose_objects(&objects_dir);
-    let pack_count = fsio::pack_idx_paths(&objects_dir).len();
-    let loose_refs = fsio::has_loose_refs(repo.git().git_dir());
+    let snapshot = Snapshot::take(repo, opts);
+    let loose = &snapshot.loose;
 
-    let graph_pending = opts.commit_graph && pack_count >= 1 && !commitgraph::exists(repo);
-    let bitmap_pending = opts.bitmap && pack_count == 1 && !bitmap::exists(&objects_dir);
     if !opts.commit_graph {
         commitgraph::remove(repo)?;
     }
-    if loose.is_empty() && pack_count <= 1 && !loose_refs && !graph_pending && !bitmap_pending {
-        return Ok(Report::noop());
-    }
 
-    let packed_refs = if loose_refs {
+    let packed_refs = if snapshot.due(Task::PackRefs) {
         repo.pack_refs()?
     } else {
         PackRefsReport { packed: 0 }
     };
     let floor_secs = (opts.reflog_floor.get().as_secs() as i64).max(MIN_REFLOG_RETENTION_SECS);
-    let reflog = repo.expire_reflogs(now_seconds.saturating_sub_secs(floor_secs))?;
+    let retention_floor = now_seconds.saturating_sub_secs(floor_secs);
+    let reflog = if snapshot.due(Task::ExpireReflog) {
+        repo.expire_reflogs(retention_floor)?
+    } else {
+        ReflogReport {
+            files: 0,
+            dropped: 0,
+        }
+    };
 
-    let commit_graph = if opts.commit_graph {
+    let commit_graph = if opts.commit_graph && snapshot.due(Task::CommitGraph) {
         commitgraph::write(repo)?
     } else {
         false
     };
 
-    let retention_floor = now_seconds.saturating_sub_secs(floor_secs);
-    let (repack, reachable, roots, new_stem, kept_large) = if loose.is_empty() && pack_count <= 1 {
-        (
-            RepackReport::skipped(RepackStatus::Clean),
-            None,
-            HashSet::new(),
-            None,
-            Vec::new(),
-        )
-    } else {
+    let (repack, reachable, roots, new_stem, kept_large) = if snapshot.due(Task::Repack) {
         let roots = collect_roots(repo, retention_floor)?;
         let (report, reachable, new_stem, kept_large) = repack::run(
             repo,
@@ -284,13 +263,21 @@ pub fn run_repo(
             roots.iter().copied().collect(),
             opts.repack_max_objects,
             opts.geometric_factor,
-            &loose,
+            loose,
         )?;
         (report, reachable, roots, new_stem, kept_large)
+    } else {
+        (
+            RepackReport::skipped(RepackStatus::Clean),
+            None,
+            HashSet::new(),
+            None,
+            Vec::new(),
+        )
     };
 
     let prune = match &reachable {
-        Some(set) => repo.with_ref_lock(|| {
+        Some(set) if snapshot.due(Task::Prune) => repo.with_ref_lock(|| {
             let current = collect_roots(repo, retention_floor)?;
             if current != roots {
                 return Ok(PruneReport::skipped());
@@ -303,23 +290,23 @@ pub fn run_repo(
                     set,
                     new_stem.as_ref(),
                     &kept_large,
-                    &loose,
+                    loose,
                     opts.prune_grace.get(),
                 )
             } else {
-                prune::run(&objects_dir, set, &loose, opts.prune_grace.get())
+                prune::run(&objects_dir, set, loose, opts.prune_grace.get())
             }
         })?,
-        None => PruneReport::skipped(),
+        _ => PruneReport::skipped(),
     };
 
-    let multi_pack_index = if opts.multi_pack_index {
+    let multi_pack_index = if opts.multi_pack_index && snapshot.due(Task::MultiPackIndex) {
         midx::write(repo)?
     } else {
         MidxStatus::Absent
     };
 
-    let bitmap = if opts.bitmap {
+    let bitmap = if opts.bitmap && snapshot.due(Task::Bitmap) {
         bitmap::refresh(repo, &objects_dir)?
     } else {
         false
