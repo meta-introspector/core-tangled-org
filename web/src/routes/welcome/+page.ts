@@ -5,7 +5,6 @@ import { viewerRkeyOf } from "$lib/api/enrich";
 import { getTrendingWithViewerState } from "$lib/api/profile";
 import { httpStatusFor, toHttpError } from "$lib/api/load";
 import { getProfile } from "$lib/api/records";
-import { repoCreationOptions } from "$lib/api/repoCreationOptions";
 import { listPubKeys, sshFingerprint } from "$lib/api/settings";
 import { toPerson, toRepoCard } from "$lib/components/timeline/mappers";
 import type { PageLoad } from "./$types";
@@ -24,8 +23,6 @@ export const load: PageLoad = async (event) => {
 		throw cause;
 	});
 
-	const knots = repoCreationOptions(parent, event.fetch).knots;
-
 	try {
 		const [keys, enrichedTrending] = await Promise.all([
 			listPubKeys(ctx, viewer),
@@ -43,7 +40,6 @@ export const load: PageLoad = async (event) => {
 
 		return {
 			profile,
-			knots,
 			keys: welcomeKeys,
 			people: trending.people
 				.filter((profile) => profile.did !== viewer)
