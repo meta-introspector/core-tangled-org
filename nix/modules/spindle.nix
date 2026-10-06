@@ -76,13 +76,6 @@ in
             description = "Maximum number of concurrent jobs to run";
           };
 
-          queueSize = mkOption {
-            type = types.int;
-            default = 100;
-            example = 100;
-            description = "Maximum number of jobs queue up";
-          };
-
           corsOrigins = mkOption {
             type = types.listOf types.str;
             default = [];
@@ -730,7 +723,6 @@ in
         "SPINDLE_SERVER_DEV=${lib.boolToString instance.server.dev}"
         "SPINDLE_SERVER_OWNER=${instance.server.owner}"
         "SPINDLE_SERVER_MAX_JOB_COUNT=${toString instance.server.maxJobCount}"
-        "SPINDLE_SERVER_QUEUE_SIZE=${toString instance.server.queueSize}"
         "SPINDLE_SERVER_CORS_ORIGINS=${concatStringsSep "," instance.server.corsOrigins}"
         "SPINDLE_SERVER_SECRETS_PROVIDER=${instance.server.secrets.provider}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR=${instance.server.secrets.openbao.proxyAddr}"
