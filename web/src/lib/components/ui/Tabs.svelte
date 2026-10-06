@@ -25,7 +25,8 @@
 			vertical: {
 				true: {
 					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
-					plate: "rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
+					plate:
+						"rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					label: "min-w-0 truncate",
@@ -45,7 +46,8 @@
 					count: "bg-background-muted"
 				},
 				false: {
-					count: "bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
+					count:
+						"bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
 				}
 			},
 			layered: { true: {}, false: {} },
@@ -144,9 +146,7 @@
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
-			url: (tab.href.startsWith("/")
-				? resolve(tab.href as "/")
-				: tab.href) as ResolvedPathname
+			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
 		}))
 	);
 
@@ -154,11 +154,22 @@
 		// page.url can roll back in svelte 5 async boundary forks, so browser falls back to window.location
 		const target = navigating.to?.url ?? (browser ? new URL(window.location.href) : page.url);
 
+		// a url carrying a key the query tabs switch on (?tab=settings&section=knots) belongs to
+		// one of them, so the bare-path tab can't claim it; `active` resolves which
+		const claimed = items.some(
+			(item) =>
+				item.url.includes("?") &&
+				[...new URL(item.url, target).searchParams.keys()].some((key) =>
+					target.searchParams.has(key)
+				)
+		);
+
 		let best: string | undefined;
 		let bestLength = -1;
 		for (const item of items) {
 			if (item.url === target.pathname + target.search) return item.id;
 			if (item.url.includes("?")) continue;
+			if (claimed && target.pathname === item.url) continue;
 			const owns = target.pathname === item.url || target.pathname.startsWith(`${item.url}/`);
 			if (owns && item.url.length > bestLength) {
 				best = item.id;
@@ -206,12 +217,9 @@
 	let placed = false;
 	$effect(() => {
 		if (!box) return;
-		plate.set(
-			vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width },
-			{
-				instant: !placed || prefersReducedMotion.current
-			}
-		);
+		plate.set(vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width }, {
+			instant: !placed || prefersReducedMotion.current
+		});
 		placed = true;
 		ready = true;
 	});
@@ -258,15 +266,11 @@
 						{/snippet}
 						{@const count = await tab.count}
 						{#if count}
-							<span class={style.count({ selected: isSelected })}
-								>{formatCount(count)}</span
-							>
+							<span class={style.count({ selected: isSelected })}>{formatCount(count)}</span>
 						{/if}
 					</Pending>
 				{:else if tab.count}
-					<span class={style.count({ selected: isSelected })}
-						>{formatCount(tab.count)}</span
-					>
+					<span class={style.count({ selected: isSelected })}>{formatCount(tab.count)}</span>
 				{/if}
 			{/if}
 		</a>

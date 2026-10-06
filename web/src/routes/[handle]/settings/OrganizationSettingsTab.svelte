@@ -63,7 +63,7 @@
 		{items}
 		{active}
 		label="Organization"
-		class="border-0 md:rounded-none md:border-0"
+		framed={false}
 	>
 		{#if section === "avatar"}
 			<OrganizationAvatar {identity} {profile} />

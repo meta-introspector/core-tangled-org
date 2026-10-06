@@ -93,7 +93,18 @@
 	{#snippet skeleton()}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
-	<SettingsHeader title="Pipelines" />
+	<SettingsHeader title="Pipelines">
+		{#snippet action()}
+			{#if owner}
+				<SettingsSaveBar
+					{dirty}
+					saving={save.loading}
+					onreset={reset}
+					onsave={requestSave}
+				/>
+			{/if}
+		{/snippet}
+	</SettingsHeader>
 
 	<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
 
@@ -106,17 +117,7 @@
 		separator
 	>
 		{#snippet action()}
-			<div class="flex flex-wrap items-center justify-end gap-md">
-				<DocsButton href="https://docs.tangled.org/spindles" />
-				{#if owner}
-					<SettingsSaveBar
-						{dirty}
-						saving={save.loading}
-						onreset={reset}
-						onsave={requestSave}
-					/>
-				{/if}
-			</div>
+			<DocsButton href="https://docs.tangled.org/spindles" />
 		{/snippet}
 
 		<SettingsList>
