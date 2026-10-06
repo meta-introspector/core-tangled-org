@@ -92,6 +92,9 @@ type Mill struct {
 	protoStrikes     map[string]int
 	pending          int
 	changeCh         chan struct{}
+	changeGen        uint64
+	waiters          map[*placeWaiter]struct{}
+	waiterSeq        uint64
 
 	cacheDeleteOnce  sync.Once
 	cacheDeleteMu    sync.Mutex
@@ -135,6 +138,7 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		nodeSeqno:    make(map[string]uint64),
 		changeCh:     make(chan struct{}),
 		quotaLeases:  make(map[string]*RemoteLease),
+		waiters:      make(map[*placeWaiter]struct{}),
 	}
 	m.startCacheDeletionWorker()
 	return m
@@ -179,10 +183,13 @@ func (m *Mill) ensureCacheSentinel(store storage.Storage) {
 
 func (m *Mill) nextLeaseID() string {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.nextLeaseIDLocked()
+}
+
+func (m *Mill) nextLeaseIDLocked() string {
 	m.leaseSeq++
-	seq := m.leaseSeq
-	m.mu.Unlock()
-	return fmt.Sprintf("%s-%d", tid.TID(), seq)
+	return fmt.Sprintf("%s-%d", tid.TID(), m.leaseSeq)
 }
 
 func (m *Mill) dropReservation(id string) {
@@ -198,6 +205,11 @@ func (m *Mill) notifyChange() {
 }
 
 func (m *Mill) notifyChangeLocked() {
+	m.changeGen++
+	m.wakeWaitersLocked()
+}
+
+func (m *Mill) wakeWaitersLocked() {
 	close(m.changeCh)
 	m.changeCh = make(chan struct{})
 }
@@ -459,6 +471,13 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		m.mu.Unlock()
 	}()
 
+	owner := wf.OwnerDID
+	if id, ok := m.quotaIdentity(wf); ok {
+		owner = id.OwnerDID
+	}
+	w := m.joinPlacement(owner, engineName)
+	defer m.leavePlacement(w)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			placementResult = "cancelled"
@@ -468,30 +487,35 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 			return nil, err
 		}
 
-		// capture the channel before bidding
-		// a change during the bid makes the next wait return immediately
-		ch := m.currentChangeCh()
-
-		lease, err := m.bid(ctx, engineName, wid, wf)
-		if err != nil {
-			return nil, err
-		}
-		if lease != nil {
-			wf.CacheNamespace = lease.cacheNamespace
-			slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
+		// the channel comes from before the bid, so a change during the bid
+		// makes the next wait return immediately
+		turn, gen, ch := m.placementTurn(w)
+		if turn {
+			lease, err := m.bid(ctx, engineName, wid, wf)
 			if err != nil {
-				var failure *engine.WorkflowFailure
-				if errors.As(err, &failure) && failure.Class == engine.FailureClassPolicy {
-					placementResult = "rejected"
-				}
 				return nil, err
 			}
-			if slot != nil {
-				placementResult = "success"
-				return slot, nil
-			}
-			if retry {
-				continue
+			if lease == nil {
+				m.passTurn(w, gen)
+			} else {
+				wf.CacheNamespace = lease.cacheNamespace
+				m.setAdmitting(w, true)
+				slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
+				m.setAdmitting(w, false)
+				if err != nil {
+					var failure *engine.WorkflowFailure
+					if errors.As(err, &failure) && failure.Class == engine.FailureClassPolicy {
+						placementResult = "rejected"
+					}
+					return nil, err
+				}
+				if slot != nil {
+					placementResult = "success"
+					return slot, nil
+				}
+				if retry {
+					continue
+				}
 			}
 		}
 
