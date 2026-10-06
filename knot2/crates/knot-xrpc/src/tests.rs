@@ -916,6 +916,7 @@ async fn minted_repo(fake: PlcFake) -> SweptRepo {
         Resolved::Ready(Some(did)) => did,
         other => panic!("Repo wasn't registered despite the queue: {other:?}"),
     };
+    fake.lock().post_count = 0;
     SweptRepo {
         _dir,
         state,
@@ -3070,7 +3071,16 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
 }
 
 #[tokio::test]
-async fn a_rejected_genesis_stays_queued_and_the_queue_lands_both_operations() {
+async fn create_posts_the_genesis_at_birth() {
+    let repo = minted_repo(PlcFake::default()).await;
+    let snapshot = repo.fake.lock();
+    assert_eq!(snapshot.ops.len(), 1);
+    assert_eq!(snapshot.ops[0].0, repo.did.as_str());
+    assert!(snapshot.ops[0].1["prev"].is_null());
+}
+
+#[tokio::test]
+async fn a_rejected_genesis_stays_queued_and_the_queue_lands_it() {
     let repo = minted_repo(PlcFake {
         reject_posts: true,
         ..PlcFake::default()
@@ -3097,8 +3107,8 @@ async fn a_rejected_genesis_stays_queued_and_the_queue_lands_both_operations() {
 
     let snapshot = repo.fake.lock();
     assert_eq!(
-        snapshot.post_count, 2,
-        "exactly genesis and update should POST; ops: {:?}",
+        snapshot.post_count, 1,
+        "only the genesis should POST; ops: {:?}",
         snapshot.ops
     );
     drop(snapshot);

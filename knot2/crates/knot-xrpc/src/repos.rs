@@ -286,6 +286,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         }),
         Provisioned::Reserved => None,
     };
+    let genesis_op = genesis.as_ref().map(|entry| entry.operation.clone());
     let layout = state.layout.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let meta_path = state.meta_path.clone();
@@ -341,6 +342,15 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     if reserved {
         state.reservations.release(&repo_did);
+    }
+
+    if let Some(operation) = &genesis_op
+        && let Err(error) = state
+            .atproto
+            .submit_plc_operation(&repo_did, operation)
+            .await
+    {
+        tracing::warn!(repo = %repo_did, %error, "genesis didn't post at birth; the plc sweeper retries it");
     }
 
     // the import sidecar is already queued on disk, so any error past this point

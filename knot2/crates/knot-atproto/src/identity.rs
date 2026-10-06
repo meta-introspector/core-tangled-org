@@ -105,18 +105,28 @@ pub fn prepare_repo_did(
     )
     .to_lowercase();
     let base = knot_service_url.as_str();
+    let knot_key = did_key_for(&signer.public_key());
     let mut operation = PlcOperation {
         op_type: PLC_OP_TYPE,
-        rotation_keys: vec![did_key_for(&signer.public_key())],
-        verification_methods: BTreeMap::new(),
+        rotation_keys: vec![knot_key.clone()],
+        verification_methods: BTreeMap::from([(ATPROTO_METHOD, knot_key)]),
         also_known_as: Vec::new(),
-        services: BTreeMap::from([(
-            KNOT_HOME_SERVICE,
-            PlcService {
-                r#type: KNOT_HOME_TYPE,
-                endpoint: format!("{base}/repo/{tag}"),
-            },
-        )]),
+        services: BTreeMap::from([
+            (
+                KNOT_HOME_SERVICE,
+                PlcService {
+                    r#type: KNOT_HOME_TYPE,
+                    endpoint: format!("{base}/repo/{tag}"),
+                },
+            ),
+            (
+                PDS_SERVICE_ID,
+                PlcService {
+                    r#type: crate::plc::PDS_SERVICE_TYPE,
+                    endpoint: base.to_owned(),
+                },
+            ),
+        ]),
         prev: None,
         sig: None,
     };
@@ -234,7 +244,7 @@ mod tests {
         .unwrap();
         let did = prepared.did.as_str();
         assert_eq!(
-            did, "did:plc:obafda42ebtgg5thl7bzyjso",
+            did, "did:plc:uvctvz2ohwroy3n7hdau6tu5",
             "any change to this value means did:plc derivation no longer matches the PLC directory"
         );
         let suffix = did.strip_prefix(DID_PLC_PREFIX).unwrap();
@@ -273,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn the_genesis_op_marks_the_home_knot_and_has_no_signing_key() {
+    fn the_genesis_op_marks_the_home_knot_and_publishes_the_knot_as_pds() {
         let key = runtime_signer(6);
         let prepared = prepare_repo_did(
             &key,
@@ -296,13 +306,18 @@ mod tests {
             operation["services"][KNOT_HOME_SERVICE]["type"],
             KNOT_HOME_TYPE
         );
-        assert!(operation["services"]["atproto_pds"].is_null());
+        let expected_key = did_key_for(&key.public_key());
+        assert_eq!(
+            operation["services"]["atproto_pds"],
+            serde_json::json!({
+                "type": crate::plc::PDS_SERVICE_TYPE,
+                "endpoint": "https://knot.oyster.cafe"
+            })
+        );
         assert_eq!(
             operation["verificationMethods"],
-            serde_json::json!({}),
-            "repos have no atproto signing key"
+            serde_json::json!({ "atproto": expected_key })
         );
-        let expected_key = did_key_for(&key.public_key());
         assert_eq!(operation["rotationKeys"][0], expected_key);
         assert_eq!(operation["rotationKeys"].as_array().unwrap().len(), 1);
     }
@@ -362,8 +377,8 @@ mod tests {
         let last = genesis.operation();
 
         assert!(
-            !target.satisfied_by(last).unwrap(),
-            "a fresh genesis op isn't yet in the desired account shape"
+            target.satisfied_by(last).unwrap(),
+            "a fresh genesis op is already in the desired account shape"
         );
         let update = crate::plc::update_operation(&key, last, &target).unwrap();
         assert_eq!(
