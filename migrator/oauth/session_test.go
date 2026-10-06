@@ -342,3 +342,13 @@ func TestARegrantReplacesADeadCachedSession(t *testing.T) {
 		t.Fatalf("token refreshes after re-grant = %d, want %d (the fresh family must not need one)", g.refreshes, afterRegrant)
 	}
 }
+
+func TestAScopeThePdsRefusesAsksForANewGrant(t *testing.T) {
+	refused := errors.New(`repo record write returned HTTP 403: {"error":"ScopeMissingError","message":"Missing required scope \"repo:sh.tangled.repo?action=update\""}`)
+	if err := grantErr(refused); !errors.Is(err, ErrGrantRequired) {
+		t.Fatalf("err = %v, want ErrGrantRequired", err)
+	}
+	if err := grantErr(errors.New("repo record write returned HTTP 500")); errors.Is(err, ErrGrantRequired) {
+		t.Fatalf("a pds outage became a refused grant: %v", err)
+	}
+}

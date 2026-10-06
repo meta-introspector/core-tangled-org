@@ -37,6 +37,7 @@ var scopes = []string{
 	"rpc:sh.tangled.repo.create?aud=*",
 	"rpc:sh.tangled.repo.describeRepo?aud=*",
 	"repo:sh.tangled.repo?action=create",
+	"repo:sh.tangled.repo?action=update",
 }
 
 type Client struct {
@@ -206,7 +207,8 @@ func (c *Client) withOwnerSession(ctx context.Context, ownerDid string, fn func(
 	return nil
 }
 
-// auth server already revoked the token family, so upstream revoke is omitted
+// the auth server already revoked the token family, or the grant lacks a scope and a new one
+// replaces it, so upstream revoke is omitted
 func (c *Client) dropSession(ctx context.Context, ownerDid string) {
 	c.sessions.Delete(ownerDid)
 	did, err := syntax.ParseDID(ownerDid)
@@ -259,12 +261,13 @@ func (c *Client) UsableGrant(ctx context.Context, ownerDid string) error {
 	})
 }
 
-// invalid_grant is terminal because the auth server invalidates the entire token family
+// invalid_grant is terminal because the auth server invalidates the entire token family, and a
+// pds refusing a scope means the grant predates a scope the migrator now asks for
 func grantErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	if strings.Contains(err.Error(), "invalid_grant") {
+	if strings.Contains(err.Error(), "invalid_grant") || strings.Contains(err.Error(), "ScopeMissingError") {
 		return fmt.Errorf("%w: %s", ErrGrantRequired, err)
 	}
 	return err

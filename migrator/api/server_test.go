@@ -591,6 +591,37 @@ func TestCreateTaskRequiresTheCallersOwnOAuthGrant(t *testing.T) {
 	}
 }
 
+func TestRetryJobRequiresTheCallersOwnOAuthGrant(t *testing.T) {
+	ts := setupTestServer(t)
+	created := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorCreateTaskNSID,
+		ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID),
+		&org_tangled.TempMigratorCreateTask_Input{RequestId: "r", Jobs: []*org_tangled.TempMigratorDefs_NewJob{job("one", false)}})
+	task := decodeTask(t, created)
+	id, err := parseJobID(task.Jobs[0].Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := "the pds refused a scope"
+	if err := ts.db.UpdateJobStatus(context.Background(), id, db.StatusAuthorizationRequired, &reason); err != nil {
+		t.Fatal(err)
+	}
+
+	ts.server.grants = denyGrants{}
+	rec := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorRetryJobNSID,
+		ts.token(t, ts.alice, org_tangled.TempMigratorRetryJobNSID),
+		&org_tangled.TempMigratorRetryJob_Input{TaskId: task.Id, JobId: task.Jobs[0].Id})
+	if rec.Code != http.StatusPreconditionRequired || !strings.Contains(rec.Body.String(), "GrantRequired") {
+		t.Fatalf("want 428 GrantRequired, got %d %s", rec.Code, rec.Body.String())
+	}
+	_, jobs, err := ts.db.GetBatch(context.Background(), task.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jobs[0].Status != db.StatusAuthorizationRequired {
+		t.Fatalf("job status = %q, a retry without a grant must leave it alone", jobs[0].Status)
+	}
+}
+
 func TestCreateTaskRejectsLegacyRepoDidInput(t *testing.T) {
 	ts := setupTestServer(t)
 	body := map[string]any{

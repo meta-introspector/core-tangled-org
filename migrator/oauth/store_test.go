@@ -123,7 +123,7 @@ func TestClientMetadataDeclaresOnlyTheImportGrant(t *testing.T) {
 	if metadata.ClientID != "https://migrator.example.com/oauth-client-metadata.json" || metadata.TokenEndpointAuthMethod != "none" || !metadata.DPoPBoundAccessTokens {
 		t.Fatalf("metadata = %+v", metadata)
 	}
-	if metadata.Scope != "atproto rpc:sh.tangled.repo.create?aud=* rpc:sh.tangled.repo.describeRepo?aud=* repo:sh.tangled.repo?action=create" {
+	if metadata.Scope != "atproto rpc:sh.tangled.repo.create?aud=* rpc:sh.tangled.repo.describeRepo?aud=* repo:sh.tangled.repo?action=create repo:sh.tangled.repo?action=update" {
 		t.Fatalf("scope = %q", metadata.Scope)
 	}
 	if strings.Join(metadata.GrantTypes, " ") != "authorization_code refresh_token" || strings.Join(metadata.ResponseTypes, " ") != "code" {
