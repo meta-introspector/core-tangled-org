@@ -19,7 +19,8 @@
 	import ArrowRight from "$icon/arrow-right";
 	import CircleUserRound from "$icon/circle-user-round";
 	import RotateCcw from "$icon/rotate-ccw";
-	import { migrationRunning } from "$lib/api/migrator";
+	import UserKey from "$icon/user-key";
+	import { grantRefused, migrationRunning } from "$lib/api/migrator";
 	import Button from "$lib/components/ui/Button.svelte";
 	import MigrationRow, { stageLabel } from "./MigrationRow.svelte";
 	import StartedBanner from "./StartedBanner.svelte";
@@ -36,6 +37,8 @@
 		bannerNote?: string;
 		id?: string;
 		onRetry?: (item: MigrationItem) => void;
+		// set while a job needs a new grant, which puts an authorize button in the footer
+		onAuthorize?: () => void;
 	}
 
 	let {
@@ -48,7 +51,8 @@
 		userHandle,
 		bannerNote,
 		id,
-		onRetry
+		onRetry,
+		onAuthorize
 	}: Props = $props();
 
 	let bannerVisible = $state(true);
@@ -118,8 +122,8 @@
 							<p class="typography-paragraph-small break-all text-foreground-danger">
 								{m.status === "error"
 									? m.error
-									: m.jobStatus === "authorization_required"
-										? "The migrator lost access to the source or to your account. Authorize it again and retry."
+									: grantRefused(m.jobStatus, m.jobError)
+										? "The migrator lost access to your account or to the source. Authorize it again, then retry."
 										: (m.jobError ?? "The migration failed")}
 							</p>
 							{#if onRetry}
@@ -138,7 +142,12 @@
 			{/each}
 		</div>
 		{#if !isRunning}
-			<div class="mt-4 flex justify-end">
+			<div class="mt-4 flex justify-end gap-2">
+				{#if onAuthorize}
+					<Button variant="primary" icon={UserKey} onclick={onAuthorize}>
+						Authorize the migrator
+					</Button>
+				{/if}
 				<Button
 					href={userHandle
 						? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)

@@ -7,17 +7,24 @@
 	interface Props {
 		number: number;
 		authorized: boolean;
+		// the migrator refused a grant it had, so it has to be given a new one
+		again?: boolean;
 		disabled?: boolean;
 		onAuthorize: () => void;
 	}
 
-	let { number, authorized, disabled = false, onAuthorize }: Props = $props();
+	let { number, authorized, again = false, disabled = false, onAuthorize }: Props = $props();
 </script>
 
 <Step {number} title="Authorize the migrator" disabled={disabled && !authorized}>
 	<p class="typography-paragraph-small text-foreground-muted">
 		The migrator needs your permission to create the imported repositories in your account.
 	</p>
+	{#if again}
+		<p class="mt-1 typography-paragraph-small text-foreground-danger">
+			It lost access to your account, so authorize it again before migrating.
+		</p>
+	{/if}
 	<div class="mt-4 flex items-center justify-end gap-4">
 		{#if authorized}
 			<span
