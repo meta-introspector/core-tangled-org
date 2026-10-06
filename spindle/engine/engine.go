@@ -293,16 +293,10 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				if repoDID == "" && pipeline != nil {
 					repoDID = pipeline.RepoDid.String()
 				}
-				var repoName string
-				if pipeline != nil {
-					if md := pipeline.TriggerMetadata; md != nil && md.Repo != nil && md.Repo.Repo != nil {
-						repoName = *md.Repo.Repo
-					}
-				}
 				wl := l.With(
 					"owner_did", w.OwnerDID,
 					"repo_did", repoDID,
-					"repo", repoName,
+					"repo", db.RepoName(repoDID),
 					"pipeline_id", pipelineId.String(),
 					"workflow_id", wid.String(),
 					"workflow", wid.Name,

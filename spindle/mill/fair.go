@@ -1,10 +1,6 @@
 package mill
 
-import (
-	"github.com/bluesky-social/indigo/atproto/syntax"
-
-	"tangled.org/core/spindle/observability"
-)
+import "tangled.org/core/spindle/observability"
 
 // a workflow waiting in place for a seat. when a seat frees up, waiters bid
 // one at a time, starting with the owner that has the fewest workflows on
@@ -114,22 +110,10 @@ func (m *Mill) workflowCounts() []observability.MillWorkflows {
 	for k, n := range counts {
 		name, ok := names[k.repo]
 		if !ok {
-			name = m.repoName(k.repo)
+			name = m.db.RepoName(k.repo)
 			names[k.repo] = name
 		}
 		out = append(out, observability.MillWorkflows{State: k.state, OwnerDID: k.owner, RepoDID: k.repo, Repo: name, Count: n})
 	}
 	return out
-}
-
-// forks and repos this spindle doesn't track fall back to their did
-func (m *Mill) repoName(repoDID string) string {
-	if m.db == nil || repoDID == "" {
-		return repoDID
-	}
-	repo, err := m.db.GetRepoByDid(syntax.DID(repoDID))
-	if err != nil || repo.Name == "" {
-		return repoDID
-	}
-	return repo.Name
 }
