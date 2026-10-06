@@ -5399,6 +5399,7 @@ dependencies = [
  "knot-fixtures",
  "knot-resource",
  "knot-types",
+ "memmap2",
  "proptest",
  "scc",
  "tempfile",
