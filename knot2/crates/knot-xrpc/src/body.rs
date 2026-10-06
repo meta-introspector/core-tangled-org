@@ -49,36 +49,6 @@ pub(crate) struct Source {
     pub(crate) kind: crate::forks::SourceKind,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawSource {
-    Url(String),
-    Detailed {
-        url: String,
-        kind: crate::forks::SourceKind,
-    },
-}
-
-// A sourceless repo is a plain repo not a bad request necessarily,
-// so empty string / missing field both have to make `None`.
-// bare url predates kinds and meant fork
-pub(crate) fn optional_source<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Source>, D::Error> {
-    Option::<RawSource>::deserialize(deserializer)?
-        .map(|raw| match raw {
-            RawSource::Url(url) => (url, crate::forks::SourceKind::Fork),
-            RawSource::Detailed { url, kind } => (url, kind),
-        })
-        .filter(|(url, _)| !url.is_empty())
-        .map(|(url, kind)| {
-            parse_source_url(&url)
-                .map(|url| Source { url, kind })
-                .map_err(de::Error::custom)
-        })
-        .transpose()
-}
-
 knot_types::text_newtype! {
     pub(crate) struct Patch(String) => verbatim;
     pub(crate) struct CommitMessage(String) => verbatim;

@@ -367,14 +367,17 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
     let addr = serve_pushes(&world).await;
     http_push(work.path(), addr, &source_did, OWNER, &["main", "v1"]).await;
 
+    world.publish_plc_pds(source_did.as_str(), &format!("https://{KNOT_HOST}"));
     let (status, created) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.create",
+        "/xrpc/org.tangled.repo.createRepo",
         OWNER,
         serde_json::json!({
-            "rkey": "reef",
             "name": "reef",
-            "source": format!("https://{KNOT_HOST}/{source_did}"),
+            "source": {
+                "$type": "org.tangled.repo.defs#sourceTangled",
+                "did": source_did.as_str(),
+            },
         }),
     )
     .await;
@@ -384,7 +387,7 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
         "fork create failed: {created}"
     );
     let fork_did = RepoDid::new(
-        created["repoDid"]
+        created["did"]
             .as_str()
             .expect("a created repo answers its did"),
     )
@@ -415,4 +418,64 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
         main["value"].get("x-tngl-editor").is_none(),
         "a fork's birth record names no pusher"
     );
+}
+
+#[tokio::test]
+async fn create_repo_writes_its_manifest_into_the_repo_account() {
+    let world = World::new();
+    world.add_member(OWNER, OWNER, 1_000);
+    let (status, created) = post_authed(
+        &world,
+        "/xrpc/org.tangled.repo.createRepo",
+        OWNER,
+        serde_json::json!({
+            "name": "Lagoon",
+            "description": "a shallow lagoon",
+            "topics": ["reef", "tide"],
+            "website": "https://lagoon.example/",
+        }),
+    )
+    .await;
+    assert_eq!(status, http::StatusCode::OK, "create failed: {created}");
+    let did = created["did"].as_str().unwrap();
+
+    let record = get_json(
+        &world,
+        &format!(
+            "/xrpc/com.atproto.repo.getRecord?repo={did}&collection=org.tangled.repo.manifest&rkey=self"
+        ),
+    )
+    .await;
+    let value = &record["value"];
+    assert_eq!(value["$type"], "org.tangled.repo.manifest");
+    assert_eq!(value["declaration"]["owner"], OWNER);
+    assert_eq!(value["declaration"]["slug"], "lagoon");
+    assert_eq!(value["description"], "a shallow lagoon");
+    assert_eq!(value["topics"], serde_json::json!(["reef", "tide"]));
+    assert_eq!(value["website"], "https://lagoon.example/");
+
+    assert!(
+        frames(&world)
+            .iter()
+            .any(|(_, payload)| payload.as_ref().is_some_and(|payload| {
+                payload
+                    .ops
+                    .iter()
+                    .any(|op| op.action == "create" && op.path == "org.tangled.repo.manifest/self")
+            })),
+        "the manifest's create rides the firehose"
+    );
+}
+
+#[tokio::test]
+async fn the_legacy_create_route_is_gone() {
+    let world = World::new();
+    let (status, _) = post_authed(
+        &world,
+        "/xrpc/sh.tangled.repo.create",
+        OWNER,
+        serde_json::json!({ "rkey": "lagoon", "name": "lagoon" }),
+    )
+    .await;
+    assert_eq!(status, http::StatusCode::NOT_FOUND);
 }

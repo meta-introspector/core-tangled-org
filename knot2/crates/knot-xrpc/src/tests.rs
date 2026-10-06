@@ -44,7 +44,7 @@ const ADD_MEMBER: &str = "sh.tangled.knot.addMember";
 const REMOVE_MEMBER: &str = "sh.tangled.knot.removeMember";
 const BAN: &str = "sh.tangled.knot.ban";
 const UNBAN: &str = "sh.tangled.knot.unban";
-const CREATE: &str = "sh.tangled.repo.create";
+const CREATE: &str = "org.tangled.repo.createRepo";
 const RESERVE: &str = "sh.tangled.repo.reserveKey";
 const DELETE: &str = "sh.tangled.repo.delete";
 const RENAME: &str = "sh.tangled.repo.rename";
@@ -389,10 +389,12 @@ fn state_from(
 fn world_responder(
     pubkeys: HashMap<String, Vec<u8>>,
     repo_docs: Arc<Mutex<HashMap<String, String>>>,
+    plc_docs: Arc<Mutex<HashMap<String, String>>>,
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
     reads: Arc<AtomicUsize>,
 ) -> Responder {
     let doc_url = format!("https://{KNOT_HOST}");
+    let plc_key = knot_types::crypto::multikey(0xe7, &pubkeys[MEMBER_HOST]);
     Box::new(move |request: &HttpRequest| {
         if request.method == http::Method::POST {
             return Ok(HttpResponse {
@@ -420,6 +422,13 @@ fn world_responder(
             });
         }
         let host = request.url.host_str().unwrap_or_default();
+        if host == "plc.directory" {
+            let did = request.url.path().trim_start_matches('/');
+            return Ok(match plc_docs.lock().get(did) {
+                Some(pds) => reply(StatusCode::OK, repo_account_doc(did, &plc_key, pds)),
+                None => reply(StatusCode::NOT_FOUND, Bytes::new()),
+            });
+        }
         if let Some(multikey) = repo_docs.lock().get(host).cloned() {
             return Ok(HttpResponse {
                 status: StatusCode::OK,
@@ -455,6 +464,7 @@ struct World {
     stranger: Actor,
     passerby: Actor,
     repo_docs: Arc<Mutex<HashMap<String, String>>>,
+    plc_docs: Arc<Mutex<HashMap<String, String>>>,
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
     clock: Arc<ManualClock>,
     reads: Arc<AtomicUsize>,
@@ -597,9 +607,11 @@ impl World {
         })
         .collect();
         let reads = Arc::new(AtomicUsize::new(0));
+        let plc_docs = Arc::new(Mutex::new(HashMap::new()));
         let responder = world_responder(
             pubkeys,
             Arc::clone(&repo_docs),
+            Arc::clone(&plc_docs),
             Arc::clone(&pds_records),
             Arc::clone(&reads),
         );
@@ -628,6 +640,7 @@ impl World {
             stranger,
             passerby,
             repo_docs,
+            plc_docs,
             pds_records,
             clock,
             reads,
@@ -649,6 +662,12 @@ impl World {
         self.repo_docs
             .lock()
             .insert(host.to_string(), multikey.to_string());
+    }
+
+    fn publish_plc_doc(&self, did: &str, pds: &str) {
+        self.plc_docs
+            .lock()
+            .insert(did.to_string(), pds.to_string());
     }
 
     fn advance(&self, secs: u64) {
@@ -884,7 +903,7 @@ async fn minted_repo(fake: PlcFake) -> SweptRepo {
             State(Arc::clone(&state)),
             bearer(&mint(&admin, CREATE)),
             crate::Method::from_nsid(CREATE),
-            body(json!({ "rkey": "anemone", "name": "anemone" })),
+            body(json!({ "name": "anemone" })),
         )
         .await,
     )
@@ -929,7 +948,7 @@ async fn create_repo_helper(world: &World, name: &str) -> RepoDid {
             world,
             crate::repos::create_repo,
             CREATE,
-            json!({ "rkey": name, "name": name })
+            json!({ "name": name })
         )
         .await
         .status(),
@@ -2329,12 +2348,18 @@ fn ticket_body_bytes(world: &World, actor: &Actor, title: &str, text: &str) -> u
 async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() {
     let probe = World::new();
     probe.grandfather(MEMBER_HOST);
-    create_repo_helper(&probe, "anemone").await;
+    let probed = create_repo_helper(&probe, "anemone").await;
+    let manifest_bytes = match probe.state.index.social_serving_bytes(&probed) {
+        Resolved::Ready(bytes) => bytes.get(),
+        Resolved::Warming => panic!("social projection is warm after create"),
+    };
     let opened_bytes = ticket_body_bytes(&probe, &probe.member, "kelp", "a forest");
     let edited_bytes = ticket_body_bytes(&probe, &probe.member, "kelp", "kelp forest");
     assert!(opened_bytes < edited_bytes);
 
-    let world = World::with_social_budget(knot_resource::SocialBudgetBytes::new(edited_bytes));
+    let world = World::with_social_budget(knot_resource::SocialBudgetBytes::new(
+        manifest_bytes + edited_bytes,
+    ));
     world.grandfather(MEMBER_HOST);
     let repo = create_repo_helper(&world, "anemone").await;
 
@@ -2374,7 +2399,7 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
 #[tokio::test]
 async fn admission_screens_repo_creation() {
     let closed = World::new();
-    let make = || json!({ "rkey": "anemone", "name": "anemone" });
+    let make = || json!({ "name": "anemone" });
     assert_eq!(
         create_status(&closed, &closed.stranger, make()).await,
         StatusCode::FORBIDDEN,
@@ -2402,7 +2427,7 @@ async fn admission_screens_repo_creation() {
 async fn blocklist_lifecycle() {
     let world = World::open();
     let subject = format!("did:web:{STRANGER_HOST}");
-    let make = || json!({ "rkey": "anemone", "name": "anemone" });
+    let make = || json!({ "name": "anemone" });
 
     assert_eq!(
         as_admin(
@@ -2833,12 +2858,7 @@ async fn create_mints_a_did_plc_repo_and_refuses_a_duplicate_name() {
     );
 
     assert_eq!(
-        create_status(
-            &world,
-            &world.member,
-            json!({ "rkey": "anemone", "name": "anemone" })
-        )
-        .await,
+        create_status(&world, &world.member, json!({ "name": "anemone" })).await,
         StatusCode::CONFLICT,
         "a second repo of the same name is refused, never silently overwritten"
     );
@@ -2862,7 +2882,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "a", "name": "a", "repoDid": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" })
+            json!({ "name": "a", "did": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2873,7 +2893,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "evil", "name": "evil", "repoDid": format!("did:web:{KNOT_HOST}") })
+            json!({ "name": "evil", "did": format!("did:web:{KNOT_HOST}") })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2889,7 +2909,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "uni", "name": "uni", "repoDid": "did:web:uni.olaren.dev" })
+            json!({ "name": "uni", "did": "did:web:uni.olaren.dev" })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2918,7 +2938,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "conch", "name": "conch", "repoDid": unpublished })
+            json!({ "name": "conch", "did": unpublished })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2943,7 +2963,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.admin,
-            json!({ "rkey": "victim", "name": "victim", "repoDid": victim })
+            json!({ "name": "victim", "did": victim })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2959,7 +2979,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "doomed", "name": "doomed", "defaultBranch": "bad..name" })
+            json!({ "name": "doomed", "defaultBranch": "bad..name" })
         )
         .await,
         StatusCode::BAD_REQUEST
@@ -2982,12 +3002,12 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
         &world,
         crate::repos::create_repo,
         CREATE,
-        json!({ "rkey": "nautilus", "name": "nautilus", "repoDid": did }),
+        json!({ "name": "nautilus", "did": did }),
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let output = json_of(response).await;
-    assert_eq!(output["repoDid"].as_str(), Some(did));
+    assert_eq!(output["did"].as_str(), Some(did));
 
     let repo_did = RepoDid::new(did).unwrap();
     assert!(
@@ -3038,7 +3058,7 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
         create_status(
             &world,
             &world.member,
-            json!({ "rkey": "anemone", "name": "anemone", "repoDid": squid })
+            json!({ "name": "anemone", "did": squid })
         )
         .await,
         StatusCode::CONFLICT
@@ -3124,7 +3144,7 @@ async fn resolve_by_name_matches_the_rkey_case_sensitively() {
                 State(Arc::clone(&state)),
                 bearer(&mint(&admin, CREATE)),
                 crate::Method::from_nsid(CREATE),
-                body(json!({ "rkey": "anemone", "name": "anemone" })),
+                body(json!({ "name": "anemone" })),
             )
             .await
         )
@@ -4238,7 +4258,7 @@ mod merge_endpoints {
     }
 
     #[tokio::test]
-    async fn a_repo_did_addresses_a_repo_whose_rkey_differs_from_its_name() {
+    async fn a_repo_did_addresses_a_repo_whose_rkey_is_its_lowercased_name() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
         assert_eq!(
@@ -4246,15 +4266,19 @@ mod merge_endpoints {
                 &world,
                 crate::repos::create_repo,
                 CREATE,
-                json!({ "rkey": "3mjmslfzgwb22", "name": "periwinkle" })
+                json!({ "name": "Periwinkle" })
             )
             .await
             .status(),
             StatusCode::OK
         );
-        let repo_did = match resolve(&world, "3mjmslfzgwb22") {
+        assert!(matches!(
+            resolve(&world, "Periwinkle"),
+            Resolved::Ready(None)
+        ));
+        let repo_did = match resolve(&world, "periwinkle") {
             Resolved::Ready(Some(did)) => did,
-            other => panic!("Repo wasn't registered: {other:?}"),
+            other => panic!("Repo wasn't registered under its lowercased name: {other:?}"),
         };
         let base = seed_main(&world, &repo_did, &[("reef.txt", "old line\n")]);
 
@@ -4386,19 +4410,13 @@ mod fork_endpoints {
         crate::reads::import_content(&world.state, did).map(|(content, _)| content)
     }
 
-    async fn create_repo_from(
-        world: &World,
-        source: &str,
-        kind: &str,
-        rkey: &str,
-        name: &str,
-    ) -> RepoDid {
+    async fn create_repo_from(world: &World, source: serde_json::Value, name: &str) -> RepoDid {
         assert_eq!(
             as_member(
                 world,
                 crate::repos::create_repo,
                 CREATE,
-                json!({ "rkey": rkey, "name": name, "source": { "url": source, "kind": kind } })
+                json!({ "name": name, "source": source })
             )
             .await
             .status(),
@@ -4407,15 +4425,24 @@ mod fork_endpoints {
         match world
             .state
             .index
-            .resolve_repo(&member_did(), &RepoRkey::new(rkey).unwrap())
+            .resolve_repo(&member_did(), &RepoRkey::new(name.to_lowercase()).unwrap())
         {
             Resolved::Ready(Some(did)) => did,
-            other => panic!("{kind} {rkey} wasn't registered: {other:?}"),
+            other => panic!("{name} wasn't registered under its lowercased name: {other:?}"),
         }
     }
 
-    async fn fork_repo(world: &World, source: &str, rkey: &str, name: &str) -> RepoDid {
-        let did = create_repo_from(world, source, "fork", rkey, name).await;
+    fn tangled(did: &str) -> serde_json::Value {
+        json!({ "$type": knot_record::manifest::SOURCE_TANGLED, "did": did })
+    }
+
+    fn external(uri: &str) -> serde_json::Value {
+        json!({ "$type": knot_record::manifest::SOURCE_EXTERNAL, "uri": uri })
+    }
+
+    async fn fork_repo(world: &World, source: &str, pds: &str, name: &str) -> RepoDid {
+        world.publish_plc_doc(source, pds);
+        let did = create_repo_from(world, tangled(source), name).await;
         crate::imports::run_one(&world.state, &did).await;
         did
     }
@@ -4441,7 +4468,7 @@ mod fork_endpoints {
     }
 
     async fn import_of(world: &World, source: &str) -> RepoDid {
-        create_repo_from(world, source, "import", "uni", "uni").await
+        create_repo_from(world, external(source), "uni").await
     }
 
     fn read_job(world: &World, did: &RepoDid) -> crate::imports::ImportJob {
@@ -4468,11 +4495,7 @@ mod fork_endpoints {
             world,
             crate::repos::create_repo,
             CREATE,
-            json!({
-                "rkey": "uni",
-                "name": "uni",
-                "source": { "url": source, "kind": "import" }
-            }),
+            json!({ "name": "uni", "source": external(source) }),
         )
         .await
         .status()
@@ -4565,11 +4588,7 @@ mod fork_endpoints {
                 &world,
                 crate::repos::create_repo,
                 CREATE,
-                json!({
-                    "rkey": "uni",
-                    "name": "uni",
-                    "source": { "url": source_url, "kind": "import" }
-                })
+                json!({ "name": "uni", "source": external(&source_url) })
             )
             .await
             .status(),
@@ -4702,11 +4721,7 @@ mod fork_endpoints {
                 &world,
                 crate::repos::create_repo,
                 CREATE,
-                json!({
-                    "rkey": "uni",
-                    "name": "uni",
-                    "source": { "url": "http://kelp.example/uni", "kind": "import" }
-                })
+                json!({ "name": "uni", "source": external("http://kelp.example/uni") })
             )
             .await
             .status(),
@@ -4852,7 +4867,13 @@ mod fork_endpoints {
                 })
                 .unwrap();
         });
-        let fork_did = fork_repo(&world, &source_url("kelp"), "uni", "uni").await;
+        let fork_did = fork_repo(
+            &world,
+            source_did.as_str(),
+            &format!("https://{KNOT_HOST}"),
+            "uni",
+        )
+        .await;
         ForkWorld {
             world,
             source_did,
@@ -4911,10 +4932,20 @@ mod fork_endpoints {
             Some(setup.tip)
         );
         assert_eq!(fork.default_branch().unwrap().as_str(), "refs/heads/main");
-        assert_eq!(fork.origin_url(), Some(OriginUrl::new(source_url("kelp"))));
+        assert_eq!(
+            fork.origin_url(),
+            Some(OriginUrl::new(format!(
+                "https://{KNOT_HOST}/{}",
+                setup.source_did
+            )))
+        );
         assert!(
             fork.references().unwrap().iter().all(|record| {
-                !record.name.as_str().starts_with("refs/cobs/")
+                (!record.name.as_str().starts_with("refs/cobs/")
+                    || record
+                        .name
+                        .as_str()
+                        .starts_with("refs/cobs/org.tangled.repo.manifest/"))
                     && !record.name.as_str().starts_with("refs/hidden/")
             }),
             "a fork must copy only heads and tags, never cob or hidden refs"
@@ -4929,10 +4960,19 @@ mod fork_endpoints {
 
     #[tokio::test]
     async fn forking_a_source_this_knot_does_not_host_is_not_found() {
+        const GHOST: &str = "did:plc:whelkwhelkwhelkwhelkwhel";
         let world = World::new();
         world.grandfather(MEMBER_HOST);
+        world.publish_plc_doc(GHOST, &format!("https://{KNOT_HOST}"));
         assert_eq!(
-            as_member(&world, crate::repos::create_repo, CREATE, json!({ "rkey": "uni", "name": "uni", "source": format!("https://{KNOT_HOST}/did:plc:whelk/ghost") })).await.status(),
+            as_member(
+                &world,
+                crate::repos::create_repo,
+                CREATE,
+                json!({ "name": "uni", "source": tangled(GHOST) })
+            )
+            .await
+            .status(),
             StatusCode::NOT_FOUND
         );
         assert!(matches!(
@@ -4988,14 +5028,20 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
-    async fn a_repo_did_addresses_a_fork_whose_rkey_differs_from_its_name() {
+    async fn a_repo_did_addresses_a_fork_whose_rkey_is_its_lowercased_name() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
         let source_did = create_repo_helper(&world, "kelp").await;
         let source = world.layout.open(&source_did).unwrap();
         advance(&source, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
 
-        let fork_did = fork_repo(&world, &source_url("kelp"), "3mjmslfzgwb22", "nautilus").await;
+        let fork_did = fork_repo(
+            &world,
+            source_did.as_str(),
+            &format!("https://{KNOT_HOST}"),
+            "Nautilus",
+        )
+        .await;
 
         let new_tip = advance(&source, &main_ref(), "spray.txt", "salt\n", 1_001);
         assert_eq!(
@@ -5210,8 +5256,9 @@ mod fork_endpoints {
             "a repo with no upstream still uses this knot's configured format"
         );
 
-        let remote = "https://barnacle.nel.pet/did:plc:squid/uni";
-        let fork_did = fork_repo(&world, remote, "uni", "uni").await;
+        let squid = "did:plc:squidsquidsquidsquidsqui";
+        let remote = format!("https://barnacle.nel.pet/{squid}");
+        let fork_did = fork_repo(&world, squid, "https://barnacle.nel.pet", "uni").await;
         let fork = world.layout.open(&fork_did).unwrap();
         assert_eq!(
             fork.object_format(),

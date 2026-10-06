@@ -2254,13 +2254,13 @@ async fn create_mints_a_did_plc_repo_with_the_requested_default_branch() {
     world.add_member(OWNER, OWNER, 1_000);
     let (status, body) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.create",
+        "/xrpc/org.tangled.repo.createRepo",
         OWNER,
-        serde_json::json!({ "rkey": "squidkey", "name": "squid", "defaultBranch": "trunk" }),
+        serde_json::json!({ "name": "squid", "defaultBranch": "trunk" }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "create failed: {body}");
-    let repo_did = body["repoDid"].as_str().unwrap();
+    let repo_did = body["did"].as_str().unwrap();
     assert!(
         repo_did.starts_with("did:plc:"),
         "minted a did:plc: {repo_did}"

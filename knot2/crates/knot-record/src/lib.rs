@@ -13,6 +13,7 @@ pub mod comment;
 pub mod git_ref;
 pub mod git_refs;
 pub mod label;
+pub mod manifest;
 pub mod mst;
 pub mod proof;
 pub mod pull;

@@ -663,8 +663,8 @@ fn admin_request(
             admin_post(
                 harness,
                 "create",
-                "sh.tangled.repo.create",
-                json!({ "rkey": name, "name": name }),
+                "org.tangled.repo.createRepo",
+                json!({ "name": name }),
                 skew,
                 round,
                 index,
@@ -847,12 +847,7 @@ pub(crate) async fn drive_kill(router: axum::Router, method: Method, uri: &str, 
 pub(crate) fn repo_did_of(body: &Bytes) -> Option<RepoDid> {
     serde_json::from_slice::<Value>(body)
         .ok()
-        .and_then(|value| {
-            value
-                .get("repoDid")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
+        .and_then(|value| value.get("did").and_then(Value::as_str).map(str::to_string))
         .and_then(|did| RepoDid::new(did).ok())
 }
 

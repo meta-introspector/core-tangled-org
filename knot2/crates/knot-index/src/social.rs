@@ -794,7 +794,7 @@ impl SocialProjection {
     }
 }
 
-static PROJECTED: LazyLock<[RecordCollection; 5]> = LazyLock::new(knot_cobs::social_collections);
+static PROJECTED: LazyLock<[RecordCollection; 6]> = LazyLock::new(knot_cobs::social_collections);
 
 fn is_social(type_name: &TypeName) -> bool {
     PROJECTED

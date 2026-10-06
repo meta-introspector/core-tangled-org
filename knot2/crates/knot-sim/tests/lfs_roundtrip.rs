@@ -136,7 +136,7 @@ fn actor_signer() -> K256Signer {
     K256Signer::from_slice(&[9u8; 32]).unwrap()
 }
 
-fn did_document(did: &str) -> Vec<u8> {
+fn did_document(did: &str, pds: &str) -> Vec<u8> {
     let multikey = knot_types::crypto::multikey(0xe7, actor_signer().public_key().as_bytes());
     serde_json::to_vec(&serde_json::json!({
         "id": did,
@@ -150,7 +150,7 @@ fn did_document(did: &str) -> Vec<u8> {
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": format!("https://{PDS_HOST}")
+            "serviceEndpoint": pds
         }]
     }))
     .unwrap()
@@ -173,6 +173,7 @@ fn list_records_body(public_line: &str) -> Vec<u8> {
 
 fn fake_http(
     published_line: String,
+    knot_pds: String,
 ) -> FakeHttp<
     impl Fn(&knot_runtime::HttpRequest) -> Result<HttpResponse, knot_runtime::NetworkError>
     + Send
@@ -186,7 +187,11 @@ fn fake_http(
         } else if host == "plc.directory" && request.method == http::Method::POST {
             b"{}".to_vec()
         } else if host == "plc.directory" && path.starts_with("/did:") {
-            did_document(path.trim_start_matches('/'))
+            let did = path.trim_start_matches('/');
+            match did == REPO_DID {
+                true => did_document(did, &knot_pds),
+                false => did_document(did, &format!("https://{PDS_HOST}")),
+            }
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,
@@ -281,8 +286,11 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let index = Arc::new(knot_index::Index::new(meta_path.clone(), layout.clone()));
     index.rebuild().unwrap();
 
+    let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http_port = http_listener.local_addr().unwrap().port();
+    let http_base = format!("http://127.0.0.1:{http_port}");
     let atproto = Arc::new(Atproto::new(
-        fake_http(published_line),
+        fake_http(published_line, format!("https://127.0.0.1:{http_port}")),
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot.clone(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
@@ -321,12 +329,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     tokio::spawn(async move {
         let _ = knot_ssh::serve_on_socket(ssh_listener, host_key, ssh_state).await;
     });
-
-    let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let http_base = format!(
-        "http://127.0.0.1:{}",
-        http_listener.local_addr().unwrap().port()
-    );
 
     let (imports, jobs) = knot_xrpc::imports::ImportQueue::channel();
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
@@ -526,18 +528,17 @@ fn clone_and_pull(base: &Path, url: &str, name: &str, env: &[(String, String)]) 
 }
 
 async fn create_fork(world: &World, jti: &str) -> (http::StatusCode, serde_json::Value) {
-    let token = service_jwt("sh.tangled.repo.create", jti);
+    let token = service_jwt("org.tangled.repo.createRepo", jti);
     let body = serde_json::json!({
-        "rkey": FORK_NAME,
         "name": FORK_NAME,
-        "source": format!(
-            "https://{}/{OWNER_DID}/{REPO_NAME}",
-            world.http_base.trim_start_matches("http://")
-        ),
+        "source": {
+            "$type": "org.tangled.repo.defs#sourceTangled",
+            "did": REPO_DID,
+        },
     });
     let request = http::Request::builder()
         .method("POST")
-        .uri("/xrpc/sh.tangled.repo.create")
+        .uri("/xrpc/org.tangled.repo.createRepo")
         .header(http::header::CONTENT_TYPE, "application/json")
         .header(http::header::AUTHORIZATION, format!("Bearer {token}"))
         .body(axum::body::Body::from(serde_json::to_vec(&body).unwrap()))
@@ -620,7 +621,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
         created.get("lfsMissing").is_none(),
         "local fork must copy every object, got {created}"
     );
-    let fork_did = RepoDid::new(created["repoDid"].as_str().unwrap()).unwrap();
+    let fork_did = RepoDid::new(created["did"].as_str().unwrap()).unwrap();
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
     let forked = loop {
         if let Some(size) = world
@@ -1217,7 +1218,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
 
     let wrong_method = format!(
         "Bearer {}",
-        service_jwt("sh.tangled.repo.create", "lfs-http-neg-method")
+        service_jwt("org.tangled.repo.createRepo", "lfs-http-neg-method")
     );
     let (status, _) = lfs_batch(&world, Some(&wrong_method), "upload", &oid, size).await;
     assert_eq!(
@@ -1319,7 +1320,7 @@ async fn git_push_over_http_authenticates_and_lands_the_ref() {
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!(
             "x-tangled-token:{}",
-            service_jwt("sh.tangled.repo.create", "git-http-push-neg")
+            service_jwt("org.tangled.repo.createRepo", "git-http-push-neg")
         ))
     );
     std::fs::write(work.join("README.md"), "second write\n").unwrap();
@@ -1453,7 +1454,7 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "an unauthenticated receive-pack post must be challenged over h3"
     );
 
-    let wrong = basic_auth(&service_jwt("sh.tangled.repo.create", "git-h3-neg"));
+    let wrong = basic_auth(&service_jwt("org.tangled.repo.createRepo", "git-h3-neg"));
     let (status, _) = common::h3_request(
         edge,
         Method::POST,

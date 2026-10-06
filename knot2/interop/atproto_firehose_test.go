@@ -142,11 +142,10 @@ func TestKnotServesSubscribeRepos(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	created := authedPost(t, "/xrpc/sh.tangled.repo.create", createToken, map[string]any{
-		"rkey": "limpetkey",
+	created := authedPost(t, "/xrpc/org.tangled.repo.createRepo", createToken, map[string]any{
 		"name": "limpet",
 	})
-	repoDid, _ := created["repoDid"].(string)
+	repoDid, _ := created["did"].(string)
 	require.NotEmpty(t, repoDid, "create named the repository it minted: %v", created)
 
 	identity := nextFrame(t, conn)

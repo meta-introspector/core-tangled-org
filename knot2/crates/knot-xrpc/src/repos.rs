@@ -15,17 +15,20 @@ use knot_cobs::{
 };
 use knot_git::{GitError, Haves, Layout, Repo, Wants};
 use knot_index::Resolved;
+use knot_record::manifest::{
+    ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
+};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, ActorId, BranchName, ContributionPolicy, OwnerDid, RefName, RepoDid, RepoName,
-    RepoRkey, UnixSeconds,
+    RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::error::XrpcError;
 use crate::reservations::ReserveDecision;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
-pub(crate) const CREATE_ROUTE: &str = "/xrpc/sh.tangled.repo.create";
+pub(crate) const CREATE_ROUTE: &str = "/xrpc/org.tangled.repo.createRepo";
 pub(crate) const DELETE_ROUTE: &str = "/xrpc/sh.tangled.repo.delete";
 pub(crate) const RENAME_ROUTE: &str = "/xrpc/sh.tangled.repo.rename";
 pub(crate) const RESERVE_ROUTE: &str = "/xrpc/sh.tangled.repo.reserveKey";
@@ -33,20 +36,20 @@ pub(crate) const POLICY_ROUTE: &str = "/xrpc/sh.tangled.repo.setContributionPoli
 
 #[derive(Deserialize)]
 struct CreateInput {
-    rkey: RepoRkey,
     name: RepoName,
+    did: Option<RepoDid>,
     #[serde(rename = "defaultBranch")]
     default_branch: Option<BranchName>,
-    #[serde(default, deserialize_with = "crate::body::optional_source")]
-    source: Option<crate::body::Source>,
-    #[serde(rename = "repoDid")]
-    repo_did: Option<RepoDid>,
+    spindle: Option<ServiceDid>,
+    description: Option<RepoDescription>,
+    website: Option<url::Url>,
+    topics: Option<RepoTopics>,
+    source: Option<ManifestSource>,
 }
 
 #[derive(Serialize)]
 struct CreateOutput {
-    #[serde(rename = "repoDid")]
-    repo_did: RepoDid,
+    did: RepoDid,
     key: ActorId,
 }
 
@@ -162,12 +165,25 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let input: CreateInput = decode(&body)?;
     let head = input.default_branch.map(|branch| branch.head_ref());
+    let rkey = RepoRkey::new(input.name.as_str().to_lowercase())
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+    let source = match &input.source {
+        Some(source) => Some(source_of(&state, source).await?),
+        None => None,
+    };
+    let meta = ManifestMeta {
+        spindle: input.spindle,
+        description: input.description,
+        website: input.website,
+        topics: input.topics,
+        source: input.source,
+    };
 
     let owner = OwnerDid::new(actor.as_str()).expect("account DID is always a valid owner DID");
-    match state.index.resolve_repo(&owner, &input.rkey) {
+    match state.index.resolve_repo(&owner, &rkey) {
         Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
-            Resolved::Ready(Some(canonical)) if canonical == input.rkey => {
-                if let Some(source) = &input.source
+            Resolved::Ready(Some(canonical)) if canonical == rkey => {
+                if let Some(source) = &source
                     && crate::imports::retry_failed(&state, &existing, &source.url, source.kind)
                         .await?
                 {
@@ -175,10 +191,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                     let key = ActorId::from_secp256k1(public.as_bytes());
                     return Ok((
                         http::StatusCode::OK,
-                        Json(CreateOutput {
-                            repo_did: existing,
-                            key,
-                        }),
+                        Json(CreateOutput { did: existing, key }),
                     )
                         .into_response());
                 }
@@ -201,7 +214,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         Resolved::Ready(None) => {}
     }
 
-    let fork = match &input.source {
+    let fork = match &source {
         Some(source) => Some((
             crate::forks::ForkSource::resolve(&state, &source.url).await?,
             source.kind,
@@ -211,15 +224,16 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let object_format = fork.as_ref().map(|(fork, _)| fork.refs.object_format);
     let queued_import = fork.is_some();
 
-    let (repo_did, provisioning) =
-        provision_repo_did(&state, &actor, &input.rkey, input.repo_did).await?;
+    let (repo_did, provisioning) = provision_repo_did(&state, &actor, &rkey, input.did).await?;
     let now = state.now();
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
+    let manifest =
+        ManifestRecord::new(owner.clone(), rkey.clone(), meta, now, actor.clone())?.body()?;
     let registration = Registration {
         owner,
-        rkey: input.rkey,
+        rkey,
         name: input.name,
         repo: repo_did.clone(),
         created_at: now,
@@ -250,7 +264,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    if let (Some((fork, kind)), Some(source)) = (&fork, &input.source)
+    if let (Some((fork, kind)), Some(source)) = (&fork, &source)
         && let Err(error) = crate::imports::stage(&state, &repo_did, &source.url, *kind, &fork.refs)
     {
         let layout = state.layout.clone();
@@ -421,7 +435,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         })
         .await?;
         crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
-        Ok(())
+        crate::social::open_manifest(&state, actor, repo_did.clone(), manifest, now).await
     }
     .await;
     if queued_import {
@@ -429,7 +443,36 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     }
     outcome?;
 
-    Ok((http::StatusCode::OK, Json(CreateOutput { repo_did, key })).into_response())
+    Ok((
+        http::StatusCode::OK,
+        Json(CreateOutput { did: repo_did, key }),
+    )
+        .into_response())
+}
+
+async fn source_of<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    source: &ManifestSource,
+) -> Result<crate::body::Source, XrpcError> {
+    let (url, kind) = match source {
+        ManifestSource::Tangled { did } => {
+            // TODO: short-circuit to knot_service_url when the source DID is hosted on this knot
+            let identity = state
+                .atproto
+                .resolve_identity(&AccountDid::from(did.clone()))
+                .await?;
+            let mut url = identity.pds.url().clone();
+            url.path_segments_mut()
+                .map_err(|()| XrpcError::invalid_request("source repo's knot url can't be a base"))?
+                .pop_if_empty()
+                .push(did.as_str());
+            (url, crate::forks::SourceKind::Fork)
+        }
+        ManifestSource::External { uri } => (uri.clone(), crate::forks::SourceKind::Import),
+    };
+    crate::body::SourceUrl::from_url(url)
+        .map(|url| crate::body::Source { url, kind })
+        .map_err(XrpcError::invalid_request)
 }
 
 pub(crate) async fn populate<H: HttpTransport, C: Clock>(

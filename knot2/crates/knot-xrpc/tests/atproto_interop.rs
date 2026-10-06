@@ -68,7 +68,7 @@ async fn an_indigo_client_consumes_the_firehose() {
             ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
             (
                 "KNOT_TEST_CREATE_TOKEN",
-                common::service_jwt("sh.tangled.repo.create", common::OWNER),
+                common::service_jwt("org.tangled.repo.createRepo", common::OWNER),
             ),
             (
                 "KNOT_TEST_DELETE_TOKEN",

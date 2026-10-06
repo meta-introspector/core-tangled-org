@@ -334,8 +334,8 @@ fn mutate(
                 signer: &harness.admin.signer,
                 did: &harness.admin.did,
             },
-            "sh.tangled.repo.create",
-            json!({ "rkey": name, "name": name }),
+            "org.tangled.repo.createRepo",
+            json!({ "name": name }),
             skew,
             round,
             execs.len(),
@@ -516,7 +516,7 @@ async fn run_op(
             )
             .await;
             let created = (capture_create && status == HttpStatus::new(200))
-                .then(|| repo_did_of(&body).expect("200 createRepo response carries a repoDid"));
+                .then(|| repo_did_of(&body).expect("200 createRepo response carries a did"));
             OpResult {
                 step: Step {
                     round,

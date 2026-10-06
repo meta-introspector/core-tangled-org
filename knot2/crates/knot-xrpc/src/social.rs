@@ -13,8 +13,9 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Opening, Patch, Reaction,
-    ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject, Ticket, TicketChange,
+    Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest, Opening, Patch,
+    Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject, Ticket,
+    TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry};
@@ -25,6 +26,7 @@ use knot_record::label::{
     LabelColor, LabelDef as RecordLabelDef, LabelDefRecord, LabelName, LabelToken,
     label_def_collection,
 };
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_record::pull::{PatchRecord, patch_collection};
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_record::ticket::{
@@ -1110,6 +1112,31 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
     }
 }
 
+pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: AccountDid,
+    repo: RepoDid,
+    record: RecordBody,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let permission = permission(state, &actor, &repo).await?;
+    let session = Session {
+        actor,
+        repo,
+        permission,
+        now,
+    };
+    let address = RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    );
+    open_at(state, session, address, None, record, Manifest, |_, _| {
+        Ok(None)
+    })
+    .await
+    .map(drop)
+}
+
 async fn open<B, H, C, F>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
@@ -1435,6 +1462,7 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::reaction::REACTION_COLLECTION => "reaction",
         knot_record::label::LABEL_DEF_COLLECTION => "label def",
         knot_record::pull::PATCH_COLLECTION => "patch",
+        knot_record::manifest::MANIFEST_COLLECTION => "manifest",
         _ => "record",
     }
 }

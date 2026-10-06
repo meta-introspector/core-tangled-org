@@ -286,9 +286,17 @@ pub struct World {
     pub lfs_dir: std::path::PathBuf,
     pub router: Router,
     pub state: Arc<XrpcState<FakeHttp<Responder>, ManualClock>>,
+    plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
 }
 
 impl World {
+    pub fn publish_plc_pds(&self, did: &str, pds: &str) {
+        self.plc_pds
+            .lock()
+            .unwrap()
+            .insert(did.to_string(), pds.to_string());
+    }
+
     pub fn new() -> Self {
         Self::build(true, ByteLimits::default(), ObjectFormat::SHA1)
     }
@@ -413,7 +421,9 @@ impl World {
             index.rebuild().unwrap();
         }
 
-        let responder: Responder = Box::new(|request| {
+        let plc_pds = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let pds_of = Arc::clone(&plc_pds);
+        let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
             let did = match host {
                 "plc.directory" => request.url.path().trim_start_matches('/').to_string(),
@@ -423,7 +433,14 @@ impl World {
                 _ => String::new(),
             };
             let body = match did.starts_with("did:") {
-                true => did_doc_for(&did),
+                true => did_doc_at(
+                    &did,
+                    pds_of
+                        .lock()
+                        .unwrap()
+                        .get(&did)
+                        .map_or("https://pds.oyster.cafe", String::as_str),
+                ),
                 false => Bytes::new(),
             };
             Ok(HttpResponse {
@@ -543,6 +560,7 @@ impl World {
             lfs_dir: lfs_store,
             router,
             state,
+            plc_pds,
         }
     }
 
@@ -727,14 +745,14 @@ fn did_doc(did: &str, multikey: &str, endpoint: &str) -> serde_json::Value {
     })
 }
 
-fn did_doc_for(did: &str) -> Bytes {
+fn did_doc_at(did: &str, endpoint: &str) -> Bytes {
     let sec1 = actor_key()
         .verifying_key()
         .to_encoded_point(true)
         .as_bytes()
         .to_vec();
     let multikey = knot_types::crypto::multikey(0xe7, &sec1);
-    let doc = did_doc(did, &multikey, "https://pds.oyster.cafe");
+    let doc = did_doc(did, &multikey, endpoint);
     Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
@@ -768,7 +786,10 @@ async fn oneshot_json(world: &World, request: Request<Body>) -> (StatusCode, ser
     let response = world.router.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, serde_json::from_slice(&body).unwrap())
+    match body.is_empty() {
+        true => (status, serde_json::Value::Null),
+        false => (status, serde_json::from_slice(&body).unwrap()),
+    }
 }
 
 pub async fn post_authed(

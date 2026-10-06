@@ -428,13 +428,13 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
     .unwrap();
     let (status, body) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.create",
+        "/xrpc/org.tangled.repo.createRepo",
         OWNER,
-        serde_json::json!({ "rkey": "limpetkey", "name": "limpet" }),
+        serde_json::json!({ "name": "limpet" }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "create failed: {body}");
-    let repo_did = body["repoDid"].as_str().unwrap().to_owned();
+    let repo_did = body["did"].as_str().unwrap().to_owned();
     let identity = next_binary(&mut ws).await;
     let (header, rest) = frame_header(&identity);
     assert_eq!(header["t"], "#identity");
