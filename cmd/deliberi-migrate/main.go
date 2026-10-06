@@ -148,13 +148,13 @@ func copyEmails(src *sql.DB, tx *sql.Tx) error {
 }
 
 func copyNotificationPreferences(src *sql.DB, tx *sql.Tx) error {
-	rows, err := src.Query(`select user_did, repo_starred, issue_created, issue_commented, pull_created, pull_commented, followed, pull_merged, issue_closed, email_notifications from notification_preferences`)
+	rows, err := src.Query(`select user_did, repo_starred, issue_created, issue_commented, pull_created, pull_commented, followed, email_notifications from notification_preferences`)
 	if err != nil {
 		return fmt.Errorf("query prefs: %w", err)
 	}
 	defer rows.Close()
 
-	stmt, err := tx.Prepare(`insert into notification_preferences (user_did, repo_starred, issue_created, issue_commented, pull_created, pull_commented, followed, pull_merged, issue_closed, email_notifications) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.Prepare(`insert into notification_preferences (user_did, repo_starred, issue_created, issue_commented, pull_created, pull_commented, followed, email_notifications) values (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("prepare: %w", err)
 	}
@@ -163,11 +163,11 @@ func copyNotificationPreferences(src *sql.DB, tx *sql.Tx) error {
 	var count int
 	for rows.Next() {
 		var userDid string
-		var starred, issueC, issueCm, pullC, pullCm, followed, pullM, issueCl, emailNotif int
-		if err := rows.Scan(&userDid, &starred, &issueC, &issueCm, &pullC, &pullCm, &followed, &pullM, &issueCl, &emailNotif); err != nil {
+		var starred, issueC, issueCm, pullC, pullCm, followed, emailNotif int
+		if err := rows.Scan(&userDid, &starred, &issueC, &issueCm, &pullC, &pullCm, &followed, &emailNotif); err != nil {
 			return fmt.Errorf("scan: %w", err)
 		}
-		if _, err := stmt.Exec(userDid, starred, issueC, issueCm, pullC, pullCm, followed, pullM, issueCl, emailNotif); err != nil {
+		if _, err := stmt.Exec(userDid, starred, issueC, issueCm, pullC, pullCm, followed, emailNotif); err != nil {
 			return fmt.Errorf("insert: %w", err)
 		}
 		count++
@@ -365,8 +365,6 @@ create table if not exists notification_preferences (
 	pull_created integer not null default 1,
 	pull_commented integer not null default 1,
 	followed integer not null default 1,
-	pull_merged integer not null default 1,
-	issue_closed integer not null default 1,
 	user_mentioned integer not null default 1,
 	email_notifications integer not null default 0
 );

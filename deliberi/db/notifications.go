@@ -196,7 +196,7 @@ func GetPendingNotificationsForEmailDigest(e Execer, recipientDid string, olderT
 func GetNotificationPreference(e Execer, userDid string) (*models.NotificationPreferences, error) {
 	query := `
 		select id, user_did, repo_starred, issue_created, issue_commented, pull_created,
-			pull_commented, followed, pull_merged, issue_closed, user_mentioned, email_notifications
+			pull_commented, followed, user_mentioned, email_notifications
 		from notification_preferences
 		where user_did = ?
 	`
@@ -204,7 +204,7 @@ func GetNotificationPreference(e Execer, userDid string) (*models.NotificationPr
 	var userDidStr string
 	err := e.QueryRow(query, userDid).Scan(
 		&p.ID, &userDidStr, &p.RepoStarred, &p.IssueCreated, &p.IssueCommented, &p.PullCreated,
-		&p.PullCommented, &p.Followed, &p.PullMerged, &p.IssueClosed, &p.UserMentioned, &p.EmailNotifications,
+		&p.PullCommented, &p.Followed, &p.UserMentioned, &p.EmailNotifications,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		// no row yet: defaults so reads never fail for an uncustomized user
@@ -223,8 +223,8 @@ func UpsertNotificationPreferences(e Execer, prefs *models.NotificationPreferenc
 	query := `
 		insert into notification_preferences
 			(user_did, repo_starred, issue_created, issue_commented, pull_created,
-			 pull_commented, followed, pull_merged, issue_closed, user_mentioned, email_notifications)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 pull_commented, followed, user_mentioned, email_notifications)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(user_did) do update set
 			repo_starred = excluded.repo_starred,
 			issue_created = excluded.issue_created,
@@ -232,16 +232,13 @@ func UpsertNotificationPreferences(e Execer, prefs *models.NotificationPreferenc
 			pull_created = excluded.pull_created,
 			pull_commented = excluded.pull_commented,
 			followed = excluded.followed,
-			pull_merged = excluded.pull_merged,
-			issue_closed = excluded.issue_closed,
 			user_mentioned = excluded.user_mentioned,
 			email_notifications = excluded.email_notifications
 	`
 	_, err := e.Exec(query,
 		prefs.UserDid.String(),
 		prefs.RepoStarred, prefs.IssueCreated, prefs.IssueCommented, prefs.PullCreated,
-		prefs.PullCommented, prefs.Followed, prefs.PullMerged, prefs.IssueClosed,
-		prefs.UserMentioned, prefs.EmailNotifications,
+		prefs.PullCommented, prefs.Followed, prefs.UserMentioned, prefs.EmailNotifications,
 	)
 	return err
 }

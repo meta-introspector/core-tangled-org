@@ -196,15 +196,17 @@ func (x *Xrpc) NotificationGetPreferences(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	// issueClosed/pullMerged stay in the lexicon for the web, but deliberi no
+	// longer emits state-change notifications, so they're fixed and ignored
 	x.writeJSON(w, &tangled.TempNotificationGetPreferences_Preferences{
 		EmailNotifications: prefs.EmailNotifications,
 		Followed:           prefs.Followed,
-		IssueClosed:        prefs.IssueClosed,
+		IssueClosed:        true,
 		IssueCommented:     prefs.IssueCommented,
 		IssueCreated:       prefs.IssueCreated,
 		PullCommented:      prefs.PullCommented,
 		PullCreated:        prefs.PullCreated,
-		PullMerged:         prefs.PullMerged,
+		PullMerged:         true,
 		RepoStarred:        prefs.RepoStarred,
 		UserMentioned:      prefs.UserMentioned,
 	})
@@ -237,10 +239,8 @@ func (x *Xrpc) NotificationUpdatePreferences(w http.ResponseWriter, r *http.Requ
 		RepoStarred:        applyBoolPtr(existing.RepoStarred, input.RepoStarred),
 		IssueCreated:       applyBoolPtr(existing.IssueCreated, input.IssueCreated),
 		IssueCommented:     applyBoolPtr(existing.IssueCommented, input.IssueCommented),
-		IssueClosed:        applyBoolPtr(existing.IssueClosed, input.IssueClosed),
 		PullCreated:        applyBoolPtr(existing.PullCreated, input.PullCreated),
 		PullCommented:      applyBoolPtr(existing.PullCommented, input.PullCommented),
-		PullMerged:         applyBoolPtr(existing.PullMerged, input.PullMerged),
 		Followed:           applyBoolPtr(existing.Followed, input.Followed),
 		UserMentioned:      applyBoolPtr(existing.UserMentioned, input.UserMentioned),
 		EmailNotifications: applyBoolPtr(existing.EmailNotifications, input.EmailNotifications),

@@ -18,16 +18,7 @@ const (
 	NotificationTypePullCreated         NotificationType = "pull_created"
 	NotificationTypePullCommented       NotificationType = "pull_commented"
 	NotificationTypeFollowed            NotificationType = "followed"
-	NotificationTypePullMerged          NotificationType = "pull_merged"
-	NotificationTypeIssueClosed         NotificationType = "issue_closed"
-	NotificationTypeIssueReopen         NotificationType = "issue_reopen"
-	NotificationTypePullClosed          NotificationType = "pull_closed"
-	NotificationTypePullReopen          NotificationType = "pull_reopen"
 	NotificationTypeUserMentioned       NotificationType = "user_mentioned"
-	NotificationTypeIssueAssigned       NotificationType = "issue_assigned"
-	NotificationTypeIssueUnassigned     NotificationType = "issue_unassigned"
-	NotificationTypePullAssigned        NotificationType = "pull_assigned"
-	NotificationTypePullUnassigned      NotificationType = "pull_unassigned"
 	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
 )
 
@@ -39,18 +30,9 @@ var SocialNotificationTypes = []NotificationType{
 var WorkNotificationTypes = []NotificationType{
 	NotificationTypeIssueCreated,
 	NotificationTypeIssueCommented,
-	NotificationTypeIssueClosed,
-	NotificationTypeIssueReopen,
 	NotificationTypePullCreated,
 	NotificationTypePullCommented,
-	NotificationTypePullMerged,
-	NotificationTypePullClosed,
-	NotificationTypePullReopen,
 	NotificationTypeUserMentioned,
-	NotificationTypeIssueAssigned,
-	NotificationTypeIssueUnassigned,
-	NotificationTypePullAssigned,
-	NotificationTypePullUnassigned,
 	NotificationTypeCollaboratorInvited,
 }
 
@@ -58,18 +40,9 @@ var WorkNotificationTypes = []NotificationType{
 var EmailNotificationTypes = []NotificationType{
 	NotificationTypeIssueCreated,
 	NotificationTypeIssueCommented,
-	NotificationTypeIssueClosed,
-	NotificationTypeIssueReopen,
 	NotificationTypePullCreated,
 	NotificationTypePullCommented,
-	NotificationTypePullMerged,
-	NotificationTypePullClosed,
-	NotificationTypePullReopen,
 	NotificationTypeUserMentioned,
-	NotificationTypeIssueAssigned,
-	NotificationTypeIssueUnassigned,
-	NotificationTypePullAssigned,
-	NotificationTypePullUnassigned,
 }
 
 type Notification struct {
@@ -92,26 +65,16 @@ func (n *Notification) Icon() string {
 	switch n.Type {
 	case NotificationTypeRepoStarred:
 		return "star"
-	case NotificationTypeIssueCreated, NotificationTypeIssueReopen:
+	case NotificationTypeIssueCreated:
 		return "circle-dot"
 	case NotificationTypeIssueCommented, NotificationTypePullCommented:
 		return "message-square"
-	case NotificationTypeIssueClosed:
-		return "ban"
-	case NotificationTypePullCreated, NotificationTypePullReopen:
+	case NotificationTypePullCreated:
 		return "git-pull-request-create"
-	case NotificationTypePullMerged:
-		return "git-merge"
-	case NotificationTypePullClosed:
-		return "git-pull-request-closed"
 	case NotificationTypeFollowed:
 		return "user-plus"
 	case NotificationTypeUserMentioned:
 		return "at-sign"
-	case NotificationTypeIssueAssigned, NotificationTypePullAssigned:
-		return "user-round-arrow-forward"
-	case NotificationTypeIssueUnassigned, NotificationTypePullUnassigned:
-		return "user-round-minus"
 	case NotificationTypeCollaboratorInvited:
 		return "users-round"
 	default:
@@ -165,8 +128,6 @@ type NotificationPreferences struct {
 	PullCommented      bool
 	Followed           bool
 	UserMentioned      bool
-	PullMerged         bool
-	IssueClosed        bool
 	EmailNotifications bool
 }
 
@@ -178,27 +139,13 @@ func (prefs *NotificationPreferences) ShouldNotify(t NotificationType) bool {
 		return prefs.IssueCreated
 	case NotificationTypeIssueCommented:
 		return prefs.IssueCommented
-	case NotificationTypeIssueClosed:
-		return prefs.IssueClosed
-	case NotificationTypeIssueReopen:
-		return prefs.IssueCreated
 	case NotificationTypePullCreated:
 		return prefs.PullCreated
 	case NotificationTypePullCommented:
 		return prefs.PullCommented
-	case NotificationTypePullMerged:
-		return prefs.PullMerged
-	case NotificationTypePullClosed:
-		return prefs.PullMerged
-	case NotificationTypePullReopen:
-		return prefs.PullCreated
 	case NotificationTypeFollowed:
 		return prefs.Followed
-	case NotificationTypeUserMentioned,
-		NotificationTypeIssueAssigned,
-		NotificationTypeIssueUnassigned,
-		NotificationTypePullAssigned,
-		NotificationTypePullUnassigned:
+	case NotificationTypeUserMentioned:
 		return prefs.UserMentioned
 	default:
 		return false
@@ -215,8 +162,6 @@ func DefaultNotificationPreferences(user syntax.DID) *NotificationPreferences {
 		PullCommented:      true,
 		Followed:           true,
 		UserMentioned:      true,
-		PullMerged:         true,
-		IssueClosed:        true,
 		EmailNotifications: false,
 	}
 }

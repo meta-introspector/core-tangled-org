@@ -91,33 +91,15 @@ func notifHeader(n *models.Notification, actor, repo string) string {
 		return actor + " opened an issue on " + repo
 	case models.NotificationTypeIssueCommented:
 		return actor + " commented on an issue on " + repo
-	case models.NotificationTypeIssueClosed:
-		return actor + " closed an issue on " + repo
-	case models.NotificationTypeIssueReopen:
-		return actor + " reopened an issue on " + repo
 	case models.NotificationTypePullCreated:
 		return actor + " created a PR on " + repo
 	case models.NotificationTypePullCommented:
 		return actor + " commented on a PR on " + repo
-	case models.NotificationTypePullMerged:
-		return actor + " merged a PR on " + repo
-	case models.NotificationTypePullClosed:
-		return actor + " closed a PR on " + repo
-	case models.NotificationTypePullReopen:
-		return actor + " reopened a PR on " + repo
 	case models.NotificationTypeUserMentioned:
 		if n.EntityAt != "" && syntax.ATURI(n.EntityAt).Collection().String() == "sh.tangled.repo.pull" {
 			return actor + " mentioned you on a pull request in " + repo
 		}
 		return actor + " mentioned you on an issue in " + repo
-	case models.NotificationTypeIssueAssigned:
-		return actor + " assigned you to an issue on " + repo
-	case models.NotificationTypeIssueUnassigned:
-		return actor + " unassigned you from an issue on " + repo
-	case models.NotificationTypePullAssigned:
-		return actor + " assigned you to a PR on " + repo
-	case models.NotificationTypePullUnassigned:
-		return actor + " unassigned you from a PR on " + repo
 	default:
 		return actor + " updated " + repo
 	}

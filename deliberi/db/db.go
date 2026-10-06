@@ -130,8 +130,6 @@ create table if not exists notification_preferences (
 	pull_created integer not null default 1,
 	pull_commented integer not null default 1,
 	followed integer not null default 1,
-	pull_merged integer not null default 1,
-	issue_closed integer not null default 1,
 	user_mentioned integer not null default 1,
 	email_notifications integer not null default 0
 );
