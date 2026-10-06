@@ -249,6 +249,10 @@ so you can poke at the failed VM interactively. Spindle terminates the ssh
 connection itself and bridges a pty into the live guest over the agent's
 vsock; the guest stays keyless and never runs an ssh daemon.
 
+A held VM keeps its seat, so each executor holds at most one per repo and one
+per pusher. A newer failure replaces a held VM nobody has connected to yet. While
+someone is connected, new failures from that repo or pusher aren't held at all.
+
 Access mirrors a git push: the ssh username is the job id, and the offered
 public key is sent to the job's repo knot (`sh.tangled.repo.checkPushAllowed`).
 The session is accepted only if that key is allowed to push to the job's repo.

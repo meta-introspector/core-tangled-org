@@ -223,6 +223,7 @@ type workflowState struct {
 	NixOSToplevels               nixosToplevelStore
 	OwnerDID                     string
 	RepoDID                      string
+	Actor                        string // who pushed or triggered the run, can be empty on old records
 	QuotaStore                   quota.ReservationStore
 	StartedAt                    time.Time // when the VM booted, for the max-lifetime cap
 	ResourceUsage                *engine.WorkflowResourceUsage
