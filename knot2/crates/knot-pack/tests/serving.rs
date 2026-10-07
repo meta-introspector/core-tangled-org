@@ -247,6 +247,7 @@ fn maint_opts() -> knot_maintenance::Options {
         geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
         loose_threshold: knot_maintenance::ObjectCount::new(0),
         prune_grace: knot_maintenance::PruneGrace::from_secs(0),
+        full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
         reflog_floor: knot_maintenance::ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: false,
         multi_pack_index: false,

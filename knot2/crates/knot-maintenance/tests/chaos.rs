@@ -6,7 +6,8 @@ use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
 use knot_maintenance::{
-    GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention, run_repo,
+    FullRepackInterval, GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention,
+    run_repo,
 };
 use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid, UnixSeconds};
 
@@ -43,6 +44,7 @@ fn options() -> Options {
         geometric_factor: GeometricFactor::full_repack(),
         loose_threshold: ObjectCount::new(0),
         prune_grace: PruneGrace::from_secs(0),
+        full_repack_interval: FullRepackInterval::from_secs(432_000),
         reflog_floor: ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: true,
         multi_pack_index: true,
