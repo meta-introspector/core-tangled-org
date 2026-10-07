@@ -4,8 +4,8 @@ import { sanitizeLastmod } from './xml';
 
 // uri is the record's at-uri, deletes carry no record so it's what finds their url
 export type ExtractedAction =
-  | { type: 'delete'; uri: string; url: string }
-  | { type: 'upsert'; uri: string; url: string; entry: UrlEntry };
+  | { type: 'delete'; uri: string; did: string; url: string }
+  | { type: 'upsert'; uri: string; did: string; url: string; entry: UrlEntry };
 
 interface CollectionSpec {
   buildPath: (owner: string, rkey: string, record?: RecordValue) => string;
@@ -31,8 +31,8 @@ export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
   },
 };
 
-// owners are dids rather than handles, so a url never moves when someone
-// changes handle, and the web redirects it to the handle anyway
+// owners are dids here so a url never moves when someone changes handle, and
+// rendering swaps the handle in
 export function extractUrlAction(
   event: JetstreamEvent,
   baseUrl: string,
@@ -55,13 +55,14 @@ export function extractUrlAction(
   const url = `${normalizedBase}/${path}`;
 
   if (operation === 'delete') {
-    return { type: 'delete', uri, url };
+    return { type: 'delete', uri, did: event.did, url };
   }
 
   const lastmod = sanitizeLastmod(record?.createdAt as string | undefined, now);
   return {
     type: 'upsert',
     uri,
+    did: event.did,
     url,
     entry: {
       loc: url,

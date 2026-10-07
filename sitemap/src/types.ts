@@ -3,6 +3,9 @@ export interface Env {
   SITEMAP_BUCKET: R2Bucket;
   BASE_URL?: string;
   HYDRANT_URL?: string;
+  // a workers vpc service onto the hydrant node with the tunnel, for /repos, which
+  // isn't public. without it /repos goes to HYDRANT_URL, so only a local hydrant works
+  HYDRANT?: Fetcher;
   SHARD_MAX_URLS?: string;
   SHARD_MAX_BYTES?: string;
   SYNC_BATCH_SIZE?: string;

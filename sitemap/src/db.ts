@@ -1,9 +1,10 @@
 import type { ExtractedAction } from './hydrant';
+import { withHandle, type RepoHandle } from './identity';
 import type { UrlEntry } from './types';
 import { buildUrlsetXml, measureXmlBytes } from './xml';
 
 // static urls have no record behind them
-export type Change = ExtractedAction | { type: 'upsert'; uri?: undefined; url: string; entry: UrlEntry };
+export type Change = ExtractedAction | { type: 'upsert'; uri?: undefined; did?: undefined; url: string; entry: UrlEntry };
 
 export interface ShardLimits {
   maxUrls: number;
@@ -56,6 +57,10 @@ function setState(db: D1Database, key: string, value: string): D1PreparedStateme
     .bind(key, value);
 }
 
+export async function putState(db: D1Database, key: string, value: string): Promise<void> {
+  await setState(db, key, value).run();
+}
+
 export async function countUrls(db: D1Database): Promise<number> {
   const row = await db.prepare('SELECT count(*) AS n FROM urls').first<{ n: number }>();
   return row?.n ?? 0;
@@ -98,8 +103,16 @@ export async function applyChanges(
     )).map((row) => [row.url, row.shard]),
   );
 
+  const handleOf = new Map(
+    (await lookup<RepoHandle>(
+      db,
+      'SELECT did, handle FROM handles WHERE did IN (SELECT value FROM json_each(?1))',
+      changes.flatMap((change) => (change.did ? [change.did] : [])),
+    )).map((row) => [row.did, row.handle]),
+  );
+
   const active = await activeShard(db);
-  const upserts = new Map<string, UrlEntry & { shard: number; bytes: number }>();
+  const upserts = new Map<string, UrlEntry & { did: string | null; shard: number; bytes: number }>();
   const records = new Map<string, string | null>();
   const dirty = new Set<number>();
   let mutations = 0;
@@ -130,7 +143,9 @@ export async function applyChanges(
       records.set(change.uri, change.url);
     }
 
-    const bytes = urlBytes(change.entry);
+    // sized as it renders, so the shard caps hold with the handle in
+    const handle = change.did ? handleOf.get(change.did) : null;
+    const bytes = urlBytes({ ...change.entry, loc: withHandle(change.url, change.did, handle) });
     let shard = urlShard.get(change.url);
     if (shard == null) {
       if (active.count >= limits.maxUrls || active.bytes + bytes > limits.maxBytes) {
@@ -143,7 +158,7 @@ export async function applyChanges(
       shard = active.shard;
       urlShard.set(change.url, shard);
     }
-    upserts.set(change.url, { ...change.entry, shard, bytes });
+    upserts.set(change.url, { ...change.entry, did: change.did ?? null, shard, bytes });
     dirty.add(shard);
     mutations++;
   }
@@ -153,12 +168,12 @@ export async function applyChanges(
     ...chunked([...upserts.values()]).map((json) =>
       db
         .prepare(
-          `INSERT INTO urls (url, shard, lastmod, changefreq, priority, bytes)
+          `INSERT INTO urls (url, shard, lastmod, changefreq, priority, bytes, did)
            SELECT value ->> 'loc', value ->> 'shard', value ->> 'lastmod', value ->> 'changefreq',
-                  value ->> 'priority', value ->> 'bytes'
+                  value ->> 'priority', value ->> 'bytes', value ->> 'did'
            FROM json_each(?1) WHERE true
            ON CONFLICT (url) DO UPDATE SET shard = excluded.shard, lastmod = excluded.lastmod, changefreq = excluded.changefreq,
-             priority = excluded.priority, bytes = excluded.bytes`,
+             priority = excluded.priority, bytes = excluded.bytes, did = excluded.did`,
         )
         .bind(json),
     ),
@@ -197,11 +212,22 @@ export async function dirtyShards(db: D1Database): Promise<{ shard: number; dirt
 
 export async function shardEntries(db: D1Database, shard: number): Promise<UrlEntry[]> {
   const res = await db
-    .prepare('SELECT url AS loc, lastmod, changefreq, priority FROM urls WHERE shard = ?1 ORDER BY url')
+    .prepare(
+      `SELECT u.url AS loc, u.did, h.handle, u.lastmod, u.changefreq, u.priority
+       FROM urls u LEFT JOIN handles h ON h.did = u.did
+       WHERE u.shard = ?1 ORDER BY u.url`,
+    )
     .bind(shard)
-    .all<{ loc: string; lastmod: string; changefreq: UrlEntry['changefreq'] | null; priority: number | null }>();
+    .all<{
+      loc: string;
+      did: string | null;
+      handle: string | null;
+      lastmod: string;
+      changefreq: UrlEntry['changefreq'] | null;
+      priority: number | null;
+    }>();
   return res.results.map((row) => ({
-    loc: row.loc,
+    loc: withHandle(row.loc, row.did, row.handle),
     lastmod: row.lastmod,
     changefreq: row.changefreq ?? undefined,
     priority: row.priority ?? undefined,
@@ -221,10 +247,72 @@ export async function allShards(db: D1Database): Promise<{ shard: number; lastmo
   return res.results;
 }
 
+// an identity event can mean a new handle, so those get read again
+export async function markStale(db: D1Database, dids: string[]): Promise<void> {
+  const statements = chunked([...new Set(dids)]).map((json) =>
+    db.prepare('UPDATE handles SET stale = 1 WHERE did IN (SELECT value FROM json_each(?1))').bind(json),
+  );
+  if (statements.length > 0) await db.batch(statements);
+}
+
+// owners with no handle read yet, or a stale one, in did order after `after`
+export async function staleOwners(db: D1Database, after: string, limit: number): Promise<string[]> {
+  const res = await db
+    .prepare(
+      `SELECT DISTINCT u.did FROM urls u LEFT JOIN handles h ON h.did = u.did
+       WHERE u.did > ?1 AND (h.did IS NULL OR h.stale = 1)
+       ORDER BY u.did LIMIT ?2`,
+    )
+    .bind(after, limit)
+    .all<{ did: string }>();
+  return res.results.map((row) => row.did);
+}
+
+// a changed handle resizes its owner's urls and rerenders their shards
+export async function saveHandles(db: D1Database, found: RepoHandle[]): Promise<void> {
+  const previous = new Map(
+    (await lookup<RepoHandle>(
+      db,
+      'SELECT did, handle FROM handles WHERE did IN (SELECT value FROM json_each(?1))',
+      found.map((repo) => repo.did),
+    )).map((row) => [row.did, row.handle]),
+  );
+  const changed = found.filter((repo) => repo.handle !== (previous.get(repo.did) ?? null));
+  // dids and handles are plain ascii, so characters are bytes
+  const growth = changed.map((repo) => [
+    repo.did,
+    (repo.handle ?? repo.did).length - (previous.get(repo.did) ?? repo.did).length,
+  ]);
+  const statements: D1PreparedStatement[] = [
+    ...chunked(found.map((repo) => [repo.did, repo.handle])).map((json) =>
+      db
+        .prepare(
+          `INSERT INTO handles (did, handle, stale) SELECT value ->> 0, value ->> 1, 0 FROM json_each(?1) WHERE true
+           ON CONFLICT (did) DO UPDATE SET handle = excluded.handle, stale = 0`,
+        )
+        .bind(json),
+    ),
+    ...chunked(growth).map((json) =>
+      db
+        .prepare('UPDATE urls SET bytes = bytes + (j.value ->> 1) FROM json_each(?1) AS j WHERE urls.did = j.value ->> 0')
+        .bind(json),
+    ),
+    ...chunked(changed.map((repo) => repo.did)).map((json) =>
+      db
+        .prepare(
+          `UPDATE shards SET dirty = dirty + 1
+           WHERE shard IN (SELECT shard FROM urls WHERE did IN (SELECT value FROM json_each(?1)))`,
+        )
+        .bind(json),
+    ),
+  ];
+  if (statements.length > 0) await db.batch(statements);
+}
+
 export async function markSynced(db: D1Database, now: Date): Promise<void> {
   await setState(db, 'last_sync_at', now.toISOString()).run();
 }
 
 export async function clearDb(db: D1Database): Promise<void> {
-  await db.batch(['urls', 'records', 'shards', 'state'].map((table) => db.prepare(`DELETE FROM ${table}`)));
+  await db.batch(['urls', 'records', 'handles', 'shards', 'state'].map((table) => db.prepare(`DELETE FROM ${table}`)));
 }
