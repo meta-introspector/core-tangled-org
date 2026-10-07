@@ -108,7 +108,7 @@ fn kept_large_packs(
     let mut eligible: Vec<(PathBuf, usize)> = fsio::pack_idx_paths(objects_dir)
         .into_iter()
         .filter(|idx| !is_excluded(idx, &pack_dir))
-        .filter_map(|idx| fsio::pack_oids(&idx, kind).map(|oids| (idx, oids.len())))
+        .filter_map(|idx| fsio::pack_object_count(&idx, kind).map(|count| (idx, count)))
         .collect();
     eligible.sort_by_key(|(_, count)| *count);
     let weights: Vec<usize> = eligible.iter().map(|(_, count)| *count).collect();
