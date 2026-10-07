@@ -67,6 +67,7 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
     assert!(ok, "canonical git accepts our bitmap: {stderr}");
     assert!(report.packed_refs.packed >= 1);
+    assert!(report.reflog.files >= 1, "the first pass expires reflogs");
     assert!(
         report.prune.ran && report.prune.removed.get() >= 1,
         "the orphan is pruned"
@@ -84,6 +85,10 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
         "a settled repo is a no-op"
     );
     assert_eq!(settled.packed_refs.packed, 0);
+    assert_eq!(
+        settled.reflog.files, 0,
+        "reflogs wait for the next full repack"
+    );
 
     set_ref(
         &reopened,
