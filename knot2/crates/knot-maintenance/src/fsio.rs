@@ -97,6 +97,11 @@ pub fn pack_oids(idx: &Path, kind: gix::hash::Kind) -> Option<Vec<Oid>> {
     Some(index.iter().map(|entry| Oid::from(entry.oid)).collect())
 }
 
+pub fn pack_object_count(idx: &Path, kind: gix::hash::Kind) -> Option<usize> {
+    let index = gix_pack::index::File::at(idx, kind).ok()?;
+    Some(index.num_objects() as usize)
+}
+
 pub fn pack_file(idx: &Path, pack_dir: &Path) -> Option<PathBuf> {
     let stem = idx.file_stem().and_then(|stem| stem.to_str())?;
     Some(pack_dir.join(format!("{stem}.pack")))
