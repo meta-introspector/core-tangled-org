@@ -118,15 +118,15 @@
 	</SettingsSection>
 
 	<SettingsSection title="Account">
-		<SettingsRow title="Handle">
-			<CodeChip>{handle || "…"}</CodeChip>
+		<SettingsRow title="Handle" stack>
+			<CodeChip class="min-w-0 break-all max-sm:flex-1">{handle || "…"}</CodeChip>
 			{@render handleAction?.()}
 		</SettingsRow>
 		<SettingsRow title="Decentralized Identifier (DID)" stack>
 			<CodeChip class="w-full break-all sm:w-auto">{did ?? "…"}</CodeChip>
 		</SettingsRow>
-		<SettingsRow title="Personal Data Server (PDS)">
-			<CodeChip class="break-all">{pds.data ?? "…"}</CodeChip>
+		<SettingsRow title="Personal Data Server (PDS)" stack>
+			<CodeChip class="w-full break-all sm:w-auto">{pds.data ?? "…"}</CodeChip>
 		</SettingsRow>
 		{#if !organization}
 			<SettingsRow
@@ -142,6 +142,6 @@
 	{@render children?.()}
 </div>
 
-<div class="flex w-full justify-end">
+<div class="flex w-full flex-wrap justify-end gap-md">
 	<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={() => save.run()} />
 </div>

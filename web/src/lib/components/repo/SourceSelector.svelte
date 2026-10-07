@@ -89,7 +89,7 @@
 
 <div class="flex flex-col gap-3">
 	<div
-		class="flex items-center justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5"
+		class="flex flex-col justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5 sm:flex-row sm:items-center"
 	>
 		{#each tabs as tab (tab.mode)}
 			<button

@@ -7,7 +7,7 @@
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup, { segmentLabel, segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
 	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -47,10 +47,10 @@
 		<ButtonGroup segmented>
 			<Button
 				href={resolve(`${base}?state=open` as "/")}
-				{...segmentProps(state === "open")}
+				{...segmentProps(state === "open", true)}
 				icon={isPull ? GitPullRequest : CircleDot}
 			>
-				<span>
+				<span class={segmentLabel(state === "open")}>
 					<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 					Open
 				</span>
@@ -58,10 +58,10 @@
 			{#if isPull}
 				<Button
 					href={resolve(`${base}?state=completed` as "/")}
-					{...segmentProps(state === "completed")}
+					{...segmentProps(state === "completed", true)}
 					icon={GitMerge}
 				>
-					<span>
+					<span class={segmentLabel(state === "completed")}>
 						<span class="hidden sm:inline"
 							>{@render pendingCount(completedCount ?? 0)}</span
 						>
@@ -71,10 +71,10 @@
 			{/if}
 			<Button
 				href={resolve(`${base}?state=closed` as "/")}
-				{...segmentProps(state === "closed")}
+				{...segmentProps(state === "closed", true)}
 				icon={isPull ? GitPullRequestClosed : Ban}
 			>
-				<span>
+				<span class={segmentLabel(state === "closed")}>
 					<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
 					Closed
 				</span>

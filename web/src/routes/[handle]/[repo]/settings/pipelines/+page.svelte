@@ -106,7 +106,8 @@
 		separator
 	>
 		{#snippet action()}
-			<div class="flex items-center gap-md">
+			<div class="flex flex-wrap items-center justify-end gap-md">
+				<DocsButton href="https://docs.tangled.org/spindles" />
 				{#if owner}
 					<SettingsSaveBar
 						{dirty}
@@ -115,7 +116,6 @@
 						onsave={requestSave}
 					/>
 				{/if}
-				<DocsButton href="https://docs.tangled.org/spindles" />
 			</div>
 		{/snippet}
 

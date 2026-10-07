@@ -239,7 +239,7 @@
 	{/if}
 </div>
 
-<div class="flex w-full justify-end">
+<div class="flex w-full flex-wrap justify-end gap-md">
 	<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 </div>
 

@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import { stringHref } from "$lib/components/strings/urls";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
+	import OwnerTitle from "$lib/components/repo/OwnerTitle.svelte";
 	import StarButton from "$lib/components/repo/StarButton.svelte";
 
 	interface Props {
@@ -40,61 +41,61 @@
 	}: Props = $props();
 
 	const selfHref = $derived(stringHref(ownerHandle, rkey));
-	const profileHref = $derived(resolve(`/${ownerHandle}` as "/"));
 </script>
 
-<div class="flex flex-col gap-md sm:flex-row sm:items-start sm:justify-between">
-	<div class="flex flex-col gap-xs">
-		<div class="flex flex-wrap items-center gap-xs typography-paragraph-regular">
-			<a href={profileHref} class="flex items-center gap-xs no-underline hover:underline">
-				<Avatar did={ownerDid} handle={ownerHandle} size="regular" />
-				<span class="font-medium text-foreground-default">{ownerHandle}</span>
-			</a>
-			<span class="text-foreground-muted select-none">/</span>
-			<a
-				href={selfHref}
-				class="font-bold text-foreground-default no-underline hover:underline"
-			>
-				{filename}
-			</a>
-		</div>
-
-		{#if description}
-			<p class="typography-paragraph-small text-foreground-muted">
-				{description}
-			</p>
-		{:else}
-			<p class="typography-paragraph-small text-foreground-muted italic">
-				This string has no description
-			</p>
-		{/if}
-	</div>
-
-	<div class="flex shrink-0 items-center gap-xs">
-		{#if isOwner}
-			<Button
-				variant="default"
-				size="small"
-				icon={Pencil}
-				onclick={onedit}
-				disabled={deleting}
-			>
-				Edit
-			</Button>
-			<Button
-				variant="destructive"
-				size="small"
-				icon={Trash2}
-				onclick={ondelete}
-				disabled={deleting}
-			>
-				Delete
-			</Button>
-		{/if}
+{#snippet actions(className: string)}
+	<div class={className}>
 		<StarButton
 			subject={{ kind: "string", uri: stringUri, cid: stringCid }}
 			initialCount={initialStarCount}
 			initialRkey={initialStarRkey}
+			count="wide"
+			size="small"
 		/>
+		{#if isOwner}
+			<div class="flex items-center gap-xs">
+				<Button
+					variant="default"
+					size="small"
+					icon={Pencil}
+					onclick={onedit}
+					disabled={deleting}
+				>
+					Edit
+				</Button>
+				<MoreMenu
+					label="More actions for {filename}"
+					size="small"
+					buttonVariant="default"
+					disabled={deleting}
+				>
+					<DropdownItem icon={Trash2} danger onclick={ondelete} disabled={deleting}>
+						Delete
+					</DropdownItem>
+				</MoreMenu>
+			</div>
+		{/if}
 	</div>
+{/snippet}
+
+<div class="flex flex-col">
+	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row">
+		<div class="flex min-w-0 flex-col gap-xs">
+			<OwnerTitle {ownerDid} {ownerHandle} name={filename} href={selfHref} />
+		</div>
+
+		{@render actions("hidden shrink-0 items-center gap-xs sm:flex")}
+	</div>
+
+	{#if description}
+		<p class="typography-paragraph-small text-foreground-muted">
+			{description}
+		</p>
+	{:else}
+		<p class="typography-paragraph-small text-foreground-muted italic">
+			This string has no description
+		</p>
+	{/if}
+
+	{@render actions("mt-xs flex items-center justify-between gap-xs sm:hidden")}
 </div>

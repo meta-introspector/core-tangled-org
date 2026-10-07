@@ -65,7 +65,7 @@
 					}}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
-					hideCount={true}
+					count="never"
 					onAdjust={(delta) => starCount.adjust(delta)}
 					onCommit={onStar}
 				/>

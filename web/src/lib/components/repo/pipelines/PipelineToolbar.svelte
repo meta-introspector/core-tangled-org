@@ -6,7 +6,7 @@
 	import Play from "$icon/play";
 	import Layers2 from "$icon/layers-2";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup, { segmentLabel, segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -43,23 +43,29 @@
 
 	{#snippet filters()}
 		<ButtonGroup segmented>
-			<Button href={segmentHref("all")} {...segmentProps(filter === "all")} icon={Layers2}>
-				All
+			<Button
+				href={segmentHref("all")}
+				{...segmentProps(filter === "all", true)}
+				icon={Layers2}
+			>
+				<span class={segmentLabel(filter === "all")}>All</span>
 			</Button>
 			<Button
 				href={segmentHref("push")}
-				{...segmentProps(filter === "push")}
+				{...segmentProps(filter === "push", true)}
 				icon={GitCommitHorizontal}
 			>
-				Push
+				<span class={segmentLabel(filter === "push")}>Push</span>
 			</Button>
 			<Button
 				href={segmentHref("pull_request")}
-				{...segmentProps(filter === "pull_request")}
+				{...segmentProps(filter === "pull_request", true)}
 				icon={GitPullRequest}
 			>
 				<!-- nbsp: a plain space between the spans gets collapsed away -->
-				<span>Pull<span class="hidden sm:inline">&nbsp;request</span></span>
+				<span class={segmentLabel(filter === "pull_request")}
+					>Pull<span class="hidden sm:inline">&nbsp;request</span></span
+				>
 			</Button>
 		</ButtonGroup>
 	{/snippet}

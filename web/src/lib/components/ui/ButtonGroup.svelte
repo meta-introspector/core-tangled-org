@@ -52,7 +52,10 @@
 
 	export type ButtonGroupVariants = VariantProps<typeof buttonGroup>;
 
-	export function segmentProps(selected: boolean): {
+	export function segmentProps(
+		selected: boolean,
+		collapsible = false
+	): {
 		variant: ButtonVariants["variant"];
 		class?: string;
 	} {
@@ -63,8 +66,17 @@
 				}
 			: {
 					variant: "ghost",
-					class: "text-foreground-muted hover:bg-transparent hover:text-foreground-default"
+					class: [
+						"text-foreground-muted hover:bg-transparent hover:text-foreground-default",
+						collapsible && "max-sm:pr-2.25"
+					]
+						.filter(Boolean)
+						.join(" ")
 				};
+	}
+
+	export function segmentLabel(selected: boolean): string | undefined {
+		return selected ? undefined : "max-sm:sr-only";
 	}
 </script>
 

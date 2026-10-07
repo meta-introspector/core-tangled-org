@@ -3,8 +3,8 @@
 
 	export const listToolbar = tv({
 		slots: {
-			root: "grid grid-cols-[auto_1fr_auto] items-stretch gap-xs",
-			search: "col-span-3 flex sm:col-span-1 sm:col-start-2",
+			root: "grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch gap-xs",
+			search: "col-span-3 flex min-w-0 sm:col-span-1 sm:col-start-2",
 			filters: "flex sm:row-start-1",
 			trailing: "col-start-3 row-start-2 flex items-center justify-self-end sm:row-start-1"
 		}

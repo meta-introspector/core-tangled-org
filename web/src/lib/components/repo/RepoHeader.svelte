@@ -2,9 +2,9 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import OwnerTitle from "$lib/components/repo/OwnerTitle.svelte";
 	import TopicList from "$lib/components/repo/TopicList.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -27,7 +27,7 @@
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
 
-{#snippet repoActions(className: string)}
+{#snippet repoActions(className: string, compact: boolean)}
 	<div class={className}>
 		<StarButton
 			subject={{
@@ -38,9 +38,10 @@
 			}}
 			initialCount={counts}
 			initialRkey={viewerStarRkey}
-			class="flex-1"
+			count={compact ? "never" : "always"}
+			class={compact ? "min-w-0" : "flex-1"}
 		/>
-		<ButtonGroup class="flex-1">
+		<ButtonGroup class={compact ? "min-w-0" : "flex-1"}>
 			<Button
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
@@ -49,48 +50,40 @@
 			>
 				Fork
 			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-				{#if typeof counts === "object" && counts !== null && "then" in counts}
-					<Pending>
-						{#snippet skeleton()}
-							<Bones
-								capture={bonesLoadingprimitivesCount}
-								class="inline-block w-8 align-middle"
-							/>
-						{/snippet}
-						{formatCount((await counts).forks)}
-					</Pending>
-				{:else}
-					{formatCount(counts.forks)}
-				{/if}
-			</Button>
+			{#if !compact}
+				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+					{#if typeof counts === "object" && counts !== null && "then" in counts}
+						<Pending>
+							{#snippet skeleton()}
+								<Bones
+									capture={bonesLoadingprimitivesCount}
+									class="inline-block w-8 align-middle"
+								/>
+							{/snippet}
+							{formatCount((await counts).forks)}
+						</Pending>
+					{:else}
+						{formatCount(counts.forks)}
+					{/if}
+				</Button>
+			{/if}
 		</ButtonGroup>
-		<SubscribeButton repoDid={repo.repoDid ?? ""} />
+		<SubscribeButton repoDid={repo.repoDid ?? ""} class={compact ? "min-w-0" : undefined} />
 	</div>
 {/snippet}
 
 <section class="mb-xs px-md py-xs">
 	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row">
 		<div class="flex min-w-0 flex-col gap-xs">
-			<div class="flex flex-wrap items-center gap-xs typography-paragraph-large font-normal">
-				<a
-					href={resolve(`/${repo.ownerHandle}` as "/")}
-					class="flex items-center gap-xs text-foreground-default no-underline hover:underline"
-				>
-					<Avatar did={repo.ownerDid} handle={repo.ownerHandle} size="large" />
-					{repo.ownerHandle}
-				</a>
-				<span class="text-foreground-subtle select-none">/</span>
-				<a
-					href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-					class="font-bold text-foreground-default no-underline hover:underline"
-				>
-					{repo.name}
-				</a>
-			</div>
+			<OwnerTitle
+				ownerDid={repo.ownerDid}
+				ownerHandle={repo.ownerHandle}
+				name={repo.name}
+				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+			/>
 		</div>
 
-		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex")}
+		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex", false)}
 	</div>
 
 	<div class="flex flex-col gap-2xs">
@@ -134,5 +127,5 @@
 		<TopicList {topics} />
 	</div>
 
-	{@render repoActions("mt-xs flex flex-wrap items-start justify-end gap-xs sm:hidden")}
+	{@render repoActions("mt-xs grid grid-cols-3 gap-xs sm:hidden", true)}
 </section>

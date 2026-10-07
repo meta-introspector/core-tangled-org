@@ -22,7 +22,7 @@
 	};
 </script>
 
-<form bind:this={form} class="flex w-full" method="GET">
+<form bind:this={form} class="flex w-full min-w-0" method="GET">
 	<div class="relative flex w-full items-center">
 		<Input
 			bind:value

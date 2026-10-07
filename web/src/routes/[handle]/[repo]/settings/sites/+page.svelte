@@ -139,7 +139,7 @@
 		{#each deploys as deploy (deploy.branch)}
 			<SettingsRow>
 				{#snippet label()}
-					<span class="flex min-w-0 items-center gap-xs">
+					<span class="flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs">
 						<span
 							class="typography-monospace-regular font-normal text-foreground-default"
 						>
@@ -149,7 +149,7 @@
 						<Tag color="gray" size="small" icon={Settings2}>{deploy.reason}</Tag>
 					</span>
 				{/snippet}
-				<span class="typography-paragraph-regular text-foreground-subtle"
+				<span class="typography-paragraph-regular whitespace-nowrap text-foreground-subtle"
 					>{deploy.when}</span
 				>
 			</SettingsRow>

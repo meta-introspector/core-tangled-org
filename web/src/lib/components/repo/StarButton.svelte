@@ -28,7 +28,8 @@
 		subject: StarSubject;
 		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
 		initialRkey?: string | null | Promise<string | null>;
-		hideCount?: boolean;
+		count?: "always" | "wide" | "never";
+		size?: "small" | "regular";
 		onAdjust?: (delta: number) => void;
 		onCommit?: (change: StarChange) => void;
 		class?: string;
@@ -37,7 +38,8 @@
 		subject,
 		initialCount,
 		initialRkey,
-		hideCount = false,
+		count = "always",
+		size = "regular",
 		onAdjust,
 		onCommit,
 		class: className = ""
@@ -169,7 +171,10 @@
 				disabled={signedIn && (!relation.known || !subjectKey)}
 				aria-busy={relation.loading}
 				onclick={signedIn ? toggle : undefined}
-				class="min-w-22 flex-1"
+				{size}
+				class="flex-1 {size === 'small' ? 'min-w-19' : 'min-w-22'} {count === 'wide'
+					? 'max-sm:[--btn-radius-r:var(--btn-radius)]!'
+					: ''}"
 			>
 				<ToggleFaces on={starred} {failed} size="small" offLabel="Star" onLabel="Starred">
 					{#snippet off(cls)}
@@ -183,13 +188,15 @@
 					{/snippet}
 				</ToggleFaces>
 			</Button>
-			{#if !hideCount}
+			{#if count !== "never"}
 				<Button
 					href={starsHref}
 					variant="ghost"
 					size="small"
 					title="Starred by"
-					class={starsHref ? undefined : "pointer-events-none"}
+					class="{starsHref ? '' : 'pointer-events-none'} {count === 'wide'
+						? 'max-sm:hidden'
+						: ''}"
 					tabindex={starsHref ? undefined : -1}
 				>
 					{#if loadedCount === undefined}

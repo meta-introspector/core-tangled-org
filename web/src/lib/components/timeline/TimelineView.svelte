@@ -59,7 +59,7 @@
 			<div class="flex items-center justify-between">
 				<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
 					<GalleryVertical class="size-lg" aria-hidden="true" />
-					Timeline
+					<span class="max-[24rem]:sr-only">Timeline</span>
 				</h1>
 				{#if signedIn}
 					<ButtonGroup>

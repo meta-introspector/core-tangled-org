@@ -77,7 +77,9 @@
 		<div class="py-xl" aria-hidden="true"></div>
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-lg py-xl typography-paragraph-small">
+			<div
+				class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl typography-paragraph-small"
+			>
 				<p>This is an empty repository.</p>
 				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
@@ -107,7 +109,9 @@
 		</div>
 	{:else}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-md py-xl typography-paragraph-small">
+			<div
+				class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl typography-paragraph-small"
+			>
 				<p>This is an empty repository. To get started:</p>
 				<p>
 					{@render bullet(1)}First, generate a new
@@ -123,7 +127,8 @@
 				</p>
 				<p>
 					{@render bullet(3)}Configure your remote to
-					<code class="rounded-md bg-background-inset px-2xs typography-monospace-regular"
+					<code
+						class="rounded-md bg-background-inset px-2xs typography-monospace-regular break-all"
 						>{remote}</code
 					>
 				</p>

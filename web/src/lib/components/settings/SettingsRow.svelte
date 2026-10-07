@@ -35,12 +35,12 @@
 	const row = tv({
 		slots: {
 			base: "flex min-h-2xl w-full justify-between",
-			actions: "flex items-center gap-xs"
+			actions: "flex items-center gap-xs empty:hidden"
 		},
 		variants: {
 			stack: {
 				true: {
-					base: "flex-col gap-xs sm:flex-row sm:gap-md",
+					base: "flex-col justify-center gap-xs sm:flex-row sm:justify-between sm:gap-md",
 					actions: "w-full justify-end sm:w-auto sm:shrink-0"
 				},
 				false: {

@@ -12,8 +12,8 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import FilePathChip from "$lib/components/repo/FilePathChip.svelte";
 	import RefChip from "$lib/components/repo/RefChip.svelte";
 	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
 	import { baseName } from "$lib/components/repo/urls";
@@ -73,35 +73,22 @@
 <div
 	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-md"
 >
-	<div class="flex min-w-0 items-center justify-between gap-sm md:justify-start">
-		<div class="flex min-w-0 items-center gap-xs">
-			{#if repo}
+	<div
+		class="flex min-w-0 flex-wrap items-center justify-between gap-x-sm gap-y-xs md:flex-nowrap md:justify-start"
+	>
+		{#if repo}
+			<div class="flex min-w-0 items-center gap-xs">
 				<RepoCrumbs
 					ownerHandle={repo.ownerHandle}
 					repoName={repo.repoName}
 					ref={repo.ref}
 					{path}
 				/>
-			{:else}
-				<FilePathChip>
-					<span class="truncate">{path}</span>
-				</FilePathChip>
-			{/if}
-			{#if timeLabel}
-				<span
-					class="flex shrink-0 items-center gap-xs typography-paragraph-small text-foreground-muted"
-				>
-					<Separator variant="dot" />
-					<span class="whitespace-nowrap">{timeLabel}</span>
-					{#if sizeLabel || showLines}
-						<Separator variant="dot" />
-					{/if}
-				</span>
-			{/if}
-		</div>
+			</div>
+		{/if}
 
 		<div
-			class="flex shrink-0 items-center gap-xs typography-paragraph-small text-foreground-muted"
+			class="flex shrink-0 items-center gap-xs typography-paragraph-small whitespace-nowrap text-foreground-muted"
 		>
 			{#if sizeLabel}
 				<span>{sizeLabel}</span>
@@ -111,6 +98,12 @@
 			{/if}
 			{#if showLines}
 				<span>{lines} {plural(lines, "line", "lines")}</span>
+			{/if}
+			{#if timeLabel}
+				{#if sizeLabel || showLines}
+					<Separator variant="dot" />
+				{/if}
+				<span>{timeLabel}</span>
 			{/if}
 		</div>
 	</div>
@@ -154,9 +147,13 @@
 							</Checkbox>
 						{/if}
 						{#if showWrapToggle}
-							<Checkbox bind:checked={wrap} class="px-xs text-foreground-muted">
+							<Toggle
+								bind:checked={wrap}
+								size="small"
+								class="px-xs text-foreground-muted"
+							>
 								Wrap
-							</Checkbox>
+							</Toggle>
 						{/if}
 						{#if hasRenderedView(kind)}
 							<ButtonGroup segmented>

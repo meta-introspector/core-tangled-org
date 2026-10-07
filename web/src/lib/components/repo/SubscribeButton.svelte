@@ -16,9 +16,10 @@
 
 	interface Props {
 		repoDid: string;
+		class?: string;
 	}
 
-	let { repoDid }: Props = $props();
+	let { repoDid, class: className }: Props = $props();
 
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentDid));
@@ -111,12 +112,12 @@
 	};
 </script>
 
-<Tooltip content={error ?? ""} disabled={!error}>
-	<ButtonGroup>
+<Tooltip content={error ?? ""} disabled={!error} class={className}>
+	<ButtonGroup class="w-full">
 		<Button
 			variant={error ? "danger" : "default"}
 			href={signedIn ? undefined : loginHref}
-			class="min-w-24"
+			class="flex-1 max-sm:px-xs! sm:min-w-24"
 			onclick={signedIn ? toggle : undefined}
 		>
 			<ToggleFaces

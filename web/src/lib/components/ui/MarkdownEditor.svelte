@@ -94,6 +94,7 @@
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import Kbd from "$lib/components/ui/Kbd.svelte";
 	import MarkdownTypeahead from "$lib/components/ui/MarkdownTypeahead.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
@@ -157,6 +158,25 @@
 		{ kind: "task", label: "Task list", icon: ListTodo }
 	];
 
+	const TOOLBAR: { label: string; tool?: Tool }[] = [
+		...INLINE_TOOLS.map((tool) => ({ label: tool.label, tool })),
+		{ label: "List" },
+		...BLOCK_TOOLS.map((tool) => ({ label: tool.label, tool }))
+	];
+
+	const PRIORITY = [
+		"Image",
+		"Bold",
+		"Italic",
+		"Strikethrough",
+		"Code",
+		"Link",
+		"List",
+		"Code block",
+		"Table",
+		"Separator"
+	];
+
 	interface Props {
 		value?: string;
 		markup: MarkupContext;
@@ -203,6 +223,50 @@
 	let previewScrollLine: number | null = null;
 	let mac = $state(false);
 	let listOpen = $state(false);
+	let toolRow = $state<HTMLElement>();
+	let moreEl = $state<HTMLElement>();
+	const toolEls: Record<string, HTMLElement> = {};
+	const toolWidths: Record<string, number> = {};
+	let moreWidth = 0;
+	let visibleCount = $state(PRIORITY.length);
+	const shown = (label: string) => PRIORITY.indexOf(label) < visibleCount;
+	const overflowed = $derived(TOOLBAR.filter((item) => !shown(item.label)));
+
+	const fitToolbar = () => {
+		const row = toolRow;
+		if (!row) return;
+		for (const label of PRIORITY) {
+			const width = toolEls[label]?.getBoundingClientRect().width ?? 0;
+			if (width > 0) toolWidths[label] = width;
+		}
+		const measuredMore = moreEl?.getBoundingClientRect().width ?? 0;
+		if (measuredMore > 0) moreWidth = measuredMore;
+		if (PRIORITY.some((label) => !toolWidths[label])) return;
+		const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+		const available = row.clientWidth;
+		const all = PRIORITY.reduce((sum, label) => sum + toolWidths[label] + gap, -gap);
+		if (all <= available) {
+			visibleCount = PRIORITY.length;
+			return;
+		}
+		const budget = available - (moreWidth || toolWidths.Bold) - gap;
+		let used = -gap;
+		let count = 0;
+		for (const label of PRIORITY) {
+			if (used + gap + toolWidths[label] > budget) break;
+			used += gap + toolWidths[label];
+			count++;
+		}
+		visibleCount = count;
+	};
+
+	$effect(() => {
+		const row = toolRow;
+		if (!row) return;
+		const observer = new ResizeObserver(fitToolbar);
+		observer.observe(row);
+		return () => observer.disconnect();
+	});
 
 	onMount(() => {
 		mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -315,6 +379,14 @@
 	};
 </script>
 
+{#snippet listItems()}
+	{#each LISTS as entry (entry.kind)}
+		<DropdownItem icon={entry.icon} onclick={() => apply((s) => list(s, entry.kind))}>
+			{entry.label}
+		</DropdownItem>
+	{/each}
+{/snippet}
+
 {#snippet toolButton(tool: Tool)}
 	{@const keys = shortcutKeys(tool)}
 	<Tooltip bubbleClass={keys.length > 0 ? "pt-1" : undefined}>
@@ -347,40 +419,63 @@
 	{#if !compact}
 		<div class={classes.toolbar()}>
 			<div
+				bind:this={toolRow}
 				role="toolbar"
 				aria-label="Formatting"
 				aria-controls={textareaId}
-				class="flex min-w-0 flex-wrap items-center gap-xs"
+				class="flex min-w-0 flex-1 items-center gap-xs overflow-x-clip [overflow-clip-margin:var(--spacing-2xs)]"
 			>
-				{#each INLINE_TOOLS as tool (tool.label)}
-					{@render toolButton(tool)}
-				{/each}
-				<Tooltip content="List" disabled={listOpen}>
-					<Dropdown
-						variant="button"
-						buttonVariant="ghost"
-						size="mini"
-						label="List"
-						disabled={disabled || preview}
-						onOpenChange={(open) => (listOpen = open)}
+				{#each TOOLBAR as item (item.label)}
+					<div
+						bind:this={toolEls[item.label]}
+						class={shown(item.label) ? "flex" : "hidden"}
 					>
-						{#snippet trigger()}
-							<List class="size-3 shrink-0" aria-hidden="true" />
-							<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-						{/snippet}
-						{#each LISTS as item (item.kind)}
-							<DropdownItem
-								icon={item.icon}
-								onclick={() => apply((s) => list(s, item.kind))}
-							>
-								{item.label}
-							</DropdownItem>
-						{/each}
-					</Dropdown>
-				</Tooltip>
-				{#each BLOCK_TOOLS as tool (tool.label)}
-					{@render toolButton(tool)}
+						{#if item.tool}
+							{@render toolButton(item.tool)}
+						{:else}
+							<Tooltip content="List" disabled={listOpen}>
+								<Dropdown
+									variant="button"
+									buttonVariant="ghost"
+									size="mini"
+									label="List"
+									disabled={disabled || preview}
+									onOpenChange={(open) => (listOpen = open)}
+								>
+									{#snippet trigger()}
+										<List class="size-3 shrink-0" aria-hidden="true" />
+										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+									{/snippet}
+									{@render listItems()}
+								</Dropdown>
+							</Tooltip>
+						{/if}
+					</div>
 				{/each}
+				{#if overflowed.length > 0}
+					<div bind:this={moreEl} class="flex">
+						<MoreMenu
+							label="More formatting"
+							size="mini"
+							align="left"
+							disabled={disabled || preview}
+						>
+							{#each overflowed as item (item.label)}
+								{#if item.tool}
+									{@const tool = item.tool}
+									<DropdownItem
+										icon={tool.icon}
+										onclick={() => apply(tool.format)}
+									>
+										{tool.label}
+									</DropdownItem>
+								{:else}
+									{@render listItems()}
+								{/if}
+							{/each}
+						</MoreMenu>
+					</div>
+				{/if}
 			</div>
 			<div class="flex shrink-0 items-center gap-xs px-xs">
 				<label
@@ -388,7 +483,7 @@
 					class="flex items-center gap-1.5 typography-paragraph-regular"
 				>
 					<Eye class="size-3.5 shrink-0" aria-hidden="true" />
-					Preview
+					<span class="max-sm:sr-only">Preview</span>
 				</label>
 				<Toggle
 					id={previewId}

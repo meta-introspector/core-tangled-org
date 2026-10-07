@@ -159,7 +159,7 @@
 </Story>
 
 <Story name="Count hidden" asChild play={notStarred} parameters={{ auth: true }}>
-	<StarButton {...args} initialRkey={null} hideCount={true} />
+	<StarButton {...args} initialRkey={null} count="never" />
 </Story>
 
 <Story name="Signed out" asChild play={signedOutStars} parameters={{ auth: false }}>
