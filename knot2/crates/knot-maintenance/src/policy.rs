@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use knot_git::Repo;
 use knot_types::Oid;
 
-use crate::{Options, bitmap, commitgraph, fsio};
+use crate::{Options, bitmap, commitgraph, fsio, repack};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
@@ -16,7 +16,9 @@ pub enum Task {
     Bitmap,
 }
 
-pub struct Snapshot {
+pub struct Snapshot<'a> {
+    repo: &'a Repo,
+    opts: &'a Options,
     pub loose: Vec<(Oid, PathBuf)>,
     pub pack_count: usize,
     pub loose_refs: bool,
@@ -24,11 +26,13 @@ pub struct Snapshot {
     pub bitmap_missing: bool,
 }
 
-impl Snapshot {
-    pub fn take(repo: &Repo, opts: &Options) -> Self {
+impl<'a> Snapshot<'a> {
+    pub fn take(repo: &'a Repo, opts: &'a Options) -> Self {
         let objects_dir = repo.objects_dir();
         let pack_count = fsio::pack_idx_paths(&objects_dir).len();
         Self {
+            repo,
+            opts,
             loose: fsio::loose_objects(&objects_dir),
             pack_count,
             loose_refs: fsio::has_loose_refs(repo.git().git_dir()),
@@ -42,7 +46,15 @@ impl Snapshot {
         let any = unpacked || self.loose_refs || self.graph_missing || self.bitmap_missing;
         match task {
             Task::PackRefs => self.loose_refs,
-            Task::Repack | Task::Prune => unpacked,
+            Task::Repack => {
+                self.loose.len() > self.opts.loose_threshold.get()
+                    || repack::rolls_up(
+                        &self.repo.objects_dir(),
+                        self.repo.object_format().kind(),
+                        self.opts.geometric_factor,
+                    )
+            }
+            Task::Prune => true,
             Task::ExpireReflog | Task::CommitGraph | Task::MultiPackIndex | Task::Bitmap => any,
         }
     }

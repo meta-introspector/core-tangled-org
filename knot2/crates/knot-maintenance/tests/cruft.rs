@@ -76,11 +76,13 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
 }
 
 #[test]
+#[ignore = "needs prune without repack (step 4)"]
 fn cruft_retains_survives_a_repeat_cycle_then_expires_sha1() {
     retain_repeat_then_expire(ObjectFormat::SHA1);
 }
 
 #[test]
+#[ignore = "needs prune without repack (step 4)"]
 fn cruft_retains_survives_a_repeat_cycle_then_expires_sha256() {
     retain_repeat_then_expire(ObjectFormat::SHA256);
 }

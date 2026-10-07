@@ -74,6 +74,7 @@ impl GeometricFactor {
 pub struct Options {
     pub repack_max_objects: ObjectCount,
     pub geometric_factor: GeometricFactor,
+    pub loose_threshold: ObjectCount,
     pub prune_grace: PruneGrace,
     pub reflog_floor: ReflogRetention,
     pub commit_graph: bool,
@@ -86,6 +87,7 @@ impl Options {
         Self {
             repack_max_objects: ObjectCount::new(config.repack_max_objects as usize),
             geometric_factor: GeometricFactor::new(config.repack_geometric_factor),
+            loose_threshold: ObjectCount::new(config.repack_loose_threshold as usize),
             prune_grace: PruneGrace::from_secs(config.prune_grace_secs),
             reflog_floor: ReflogRetention::from_secs(config.reflog_expire_secs),
             commit_graph: config.commit_graph,

@@ -488,6 +488,7 @@ mod tests {
         let options = crate::Options {
             repack_max_objects: crate::ObjectCount::new(1_000_000),
             geometric_factor: crate::GeometricFactor::full_repack(),
+            loose_threshold: crate::ObjectCount::new(0),
             prune_grace: crate::PruneGrace::from_secs(0),
             reflog_floor: crate::ReflogRetention::from_secs(i64::MAX as u64 / 4),
             commit_graph: false,

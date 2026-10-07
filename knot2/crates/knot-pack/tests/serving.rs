@@ -318,6 +318,7 @@ fn maint_opts() -> knot_maintenance::Options {
     knot_maintenance::Options {
         repack_max_objects: knot_maintenance::ObjectCount::new(1_000_000),
         geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
+        loose_threshold: knot_maintenance::ObjectCount::new(0),
         prune_grace: knot_maintenance::PruneGrace::from_secs(0),
         reflog_floor: knot_maintenance::ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: false,
