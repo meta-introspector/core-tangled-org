@@ -242,7 +242,7 @@ pub fn run_repo(
 ) -> Result<Report, MaintError> {
     let objects_dir = repo.objects_dir();
     let kind = repo.object_format().kind();
-    let snapshot = Snapshot::take(repo, opts);
+    let snapshot = Snapshot::take(repo, opts, now_seconds);
     let loose = &snapshot.loose;
 
     if !opts.commit_graph {
@@ -271,30 +271,36 @@ pub fn run_repo(
         false
     };
 
-    let (repack, reachable, roots, new_stem, kept_large) = if snapshot.due(Task::Repack) {
-        let roots = collect_roots(repo, retention_floor)?;
-        let (report, reachable, new_stem, kept_large) = repack::run(
-            repo,
-            &objects_dir,
-            kind,
-            roots.iter().copied().collect(),
-            opts.repack_max_objects,
-            opts.geometric_factor,
-            loose,
-        )?;
-        (report, reachable, roots, new_stem, kept_large)
-    } else {
-        (
-            RepackReport::skipped(RepackStatus::Clean),
-            None,
-            HashSet::new(),
-            None,
-            Vec::new(),
-        )
-    };
+    let full_repack = snapshot.due(Task::FullRepack);
+    if full_repack {
+        fsio::mark_full_repack(repo.git().git_dir(), now_seconds)?;
+    }
+
+    let (repack, reachable, roots, new_stem, kept_large) =
+        if full_repack || snapshot.due(Task::Repack) {
+            let roots = collect_roots(repo, retention_floor)?;
+            let (report, reachable, new_stem, kept_large) = repack::run(
+                repo,
+                &objects_dir,
+                kind,
+                roots.iter().copied().collect(),
+                opts.repack_max_objects,
+                opts.geometric_factor,
+                loose,
+            )?;
+            (report, reachable, roots, new_stem, kept_large)
+        } else {
+            (
+                RepackReport::skipped(RepackStatus::Clean),
+                None,
+                HashSet::new(),
+                None,
+                Vec::new(),
+            )
+        };
 
     let prune = match &reachable {
-        Some(set) if snapshot.due(Task::Prune) => repo.with_ref_lock(|| {
+        Some(set) => repo.with_ref_lock(|| {
             let current = collect_roots(repo, retention_floor)?;
             if current != roots {
                 return Ok(PruneReport::skipped());
@@ -314,7 +320,7 @@ pub fn run_repo(
                 prune::run(&objects_dir, set, loose, opts.prune_grace.get())
             }
         })?,
-        _ => PruneReport::skipped(),
+        None => PruneReport::skipped(),
     };
 
     let multi_pack_index = if !opts.multi_pack_index {

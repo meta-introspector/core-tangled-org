@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use knot_git::Repo;
-use knot_types::Oid;
+use knot_types::{Oid, UnixSeconds};
 
 use crate::{Options, bitmap, commitgraph, fsio, midx, repack};
 
@@ -11,7 +11,7 @@ pub enum Task {
     ExpireReflog,
     CommitGraph,
     Repack,
-    Prune,
+    FullRepack,
     MultiPackIndex,
     Bitmap,
 }
@@ -19,6 +19,7 @@ pub enum Task {
 pub struct Snapshot<'a> {
     repo: &'a Repo,
     opts: &'a Options,
+    now: UnixSeconds,
     pub loose: Vec<(Oid, PathBuf)>,
     pub pack_count: usize,
     pub loose_refs: bool,
@@ -27,12 +28,13 @@ pub struct Snapshot<'a> {
 }
 
 impl<'a> Snapshot<'a> {
-    pub fn take(repo: &'a Repo, opts: &'a Options) -> Self {
+    pub fn take(repo: &'a Repo, opts: &'a Options, now: UnixSeconds) -> Self {
         let objects_dir = repo.objects_dir();
         let pack_count = fsio::pack_idx_paths(&objects_dir).len();
         Self {
             repo,
             opts,
+            now,
             loose: fsio::loose_objects(&objects_dir),
             pack_count,
             loose_refs: fsio::has_loose_refs(repo.git().git_dir()),
@@ -54,7 +56,12 @@ impl<'a> Snapshot<'a> {
                         self.opts.geometric_factor,
                     )
             }
-            Task::Prune => true,
+            Task::FullRepack => {
+                fsio::last_full_repack(self.repo.git().git_dir()).is_none_or(|last| {
+                    self.now.get().saturating_sub(last.get())
+                        >= self.opts.full_repack_interval.get().as_secs() as i64
+                })
+            }
             Task::MultiPackIndex => midx::is_stale(&self.repo.objects_dir()),
             Task::Bitmap => bitmap::missing(&self.repo.objects_dir()),
             Task::CommitGraph => self.repo.commit_graph_misses_a_tip().unwrap_or(true),

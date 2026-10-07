@@ -49,7 +49,17 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
     );
     assert_fsck_clean(&reopened);
 
-    run_repo(&reopened, now(), &opts(PruneGrace::from_secs(86_400))).unwrap();
+    let interval_later = |intervals: i64| now().saturating_add_secs(intervals * 432_000);
+    assert!(
+        run_repo(
+            &reopened,
+            interval_later(1),
+            &opts(PruneGrace::from_secs(86_400))
+        )
+        .unwrap()
+        .prune
+        .ran
+    );
     let recycled = Repo::open(repo.git().git_dir()).unwrap();
     assert!(
         recycled.contains(doomed),
@@ -58,10 +68,14 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
     assert_fsck_clean(&recycled);
 
     assert!(
-        run_repo(&recycled, now(), &opts(PruneGrace::from_secs(0)))
-            .unwrap()
-            .prune
-            .ran
+        run_repo(
+            &recycled,
+            interval_later(2),
+            &opts(PruneGrace::from_secs(0))
+        )
+        .unwrap()
+        .prune
+        .ran
     );
     let settled = Repo::open(repo.git().git_dir()).unwrap();
     assert!(
@@ -76,13 +90,11 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
 }
 
 #[test]
-#[ignore = "needs prune without repack (step 4)"]
 fn cruft_retains_survives_a_repeat_cycle_then_expires_sha1() {
     retain_repeat_then_expire(ObjectFormat::SHA1);
 }
 
 #[test]
-#[ignore = "needs prune without repack (step 4)"]
 fn cruft_retains_survives_a_repeat_cycle_then_expires_sha256() {
     retain_repeat_then_expire(ObjectFormat::SHA256);
 }

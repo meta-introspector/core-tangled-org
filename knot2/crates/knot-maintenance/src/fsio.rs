@@ -6,6 +6,7 @@ use knot_types::{Oid, UnixSeconds};
 use crate::MaintError;
 
 pub(crate) const MIDX_SIDECAR_PREFIX: &str = "multi-pack-index-";
+const FULL_REPACK_TIMESTAMP: &str = "knot-full-repack-timestamp";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 // Every file in a pack-set has only the one stem,
@@ -127,6 +128,28 @@ pub fn pack_mtime(idx: &Path, pack_dir: &Path) -> Option<UnixSeconds> {
         .ok()?
         .as_secs();
     Some(UnixSeconds::new(secs as i64))
+}
+
+pub fn last_full_repack(git_dir: &Path) -> Option<UnixSeconds> {
+    let modified = git_dir
+        .join(FULL_REPACK_TIMESTAMP)
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()?;
+    let secs = modified
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some(UnixSeconds::new(secs as i64))
+}
+
+pub fn mark_full_repack(git_dir: &Path, at: UnixSeconds) -> Result<(), MaintError> {
+    let path = git_dir.join(FULL_REPACK_TIMESTAMP);
+    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(at.get().max(0) as u64);
+    std::fs::File::create(&path)
+        .and_then(|file| file.set_modified(modified))
+        .map_err(|error| io_error(&path, error))
 }
 
 pub fn older_than(path: &Path, grace: Duration) -> bool {
