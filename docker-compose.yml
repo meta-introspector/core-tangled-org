@@ -211,6 +211,11 @@ services:
       KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt  # cluster root
       KNOT_XRPC_TRUSTED_PROXY_HEADER: x-forwarded-for
       KNOT_XRPC_TRUSTED_PROXIES: 11.0.0.0/24
+      # every caller reaches the knot through caddy, so hydrant's backfills all share one
+      # rate limit bucket and a burst of new repos gets 429s, which hydrant waits 1 to 3 minutes out
+      KNOT_XRPC_PREAUTH_BURST: "500"
+      KNOT_XRPC_PREAUTH_REFILL_MS: "5"
+      KNOT_XRPC_PER_PEER_INFLIGHT: "64"
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
       KNOT_TLS_HTTP3: "false"
       KNOT_CONTRIBUTION_POLICY: anyone
