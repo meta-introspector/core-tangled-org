@@ -197,4 +197,26 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
     );
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
     assert!(ok, "canonical git accepts our midx bitmap: {stderr}");
+
+    assert!(
+        !run_repo(&repo, now(), &opts).unwrap().bitmap,
+        "an unchanged pack set keeps its bitmap"
+    );
+    let pack_dir = repo.objects_dir().join("pack");
+    std::fs::read_dir(&pack_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension().is_some_and(|ext| ext == "rev")
+                && path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("multi-pack-index-")
+        })
+        .for_each(|path| std::fs::remove_file(path).unwrap());
+    assert!(
+        run_repo(&repo, now(), &opts).unwrap().bitmap,
+        "a bitmap without its .rev is rebuilt"
+    );
 }
