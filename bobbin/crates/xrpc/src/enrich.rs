@@ -7,6 +7,7 @@ use axum::{
     http::{Request, StatusCode},
     response::Response,
 };
+use bobbin_types::sh_tangled::query::enrich_response::Labels;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
@@ -29,13 +30,15 @@ pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
 /// output of upstream blue.microcosm.identity.resolveMiniDoc
 pub const TYPE_MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 pub const TYPE_REPO_VIEW_BASIC: &str = "sh.tangled.repo.defs#repoViewBasic";
+pub const TYPE_LABELS: &str = "sh.tangled.query.enrichResponse#labels";
 
-const KNOWN_TYPES: [&str; 5] = [
+const KNOWN_TYPES: [&str; 6] = [
     TYPE_COUNT,
     TYPE_DISTINCT_AUTHORS,
     TYPE_VIEWER,
     TYPE_MINIDOC,
     TYPE_REPO_VIEW_BASIC,
+    TYPE_LABELS,
 ];
 
 /// a payload type nsid, with an optional #fragment for lexicon defs. the raw
@@ -305,6 +308,27 @@ pub async fn enrich(
                         }
                     }
                 }
+                TYPE_LABELS => {
+                    let Some(moderation) = state.moderation.as_ref() else {
+                        continue;
+                    };
+                    let labels = moderation.labels(&subject);
+                    if labels.is_empty() {
+                        continue;
+                    }
+                    let payload = serde_json::to_value(Labels {
+                        labels,
+                        extra_data: None,
+                    })
+                        .map_err(|e| XrpcError::Internal(format!("labels encode: {e}")))?;
+                    put(
+                        &mut data,
+                        subject.as_str(),
+                        descriptor.source.as_str(),
+                        descriptor.ty.as_str(),
+                        payload,
+                    );
+                }
                 TYPE_REPO_VIEW_BASIC => {
                     let sources = view_targets.entry(subject).or_default();
                     if !sources.contains(&descriptor.source) {
@@ -421,6 +445,15 @@ fn descriptor_error(source: &LinkSource, msg: &str) -> XrpcError {
 }
 
 fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcError> {
+    if ty.as_str() == TYPE_LABELS {
+        return match source.path {
+            SourcePath::Itself | SourcePath::Repo => Ok(()),
+            SourcePath::Subject => Err(descriptor_error(
+                source,
+                "labels are on the record itself or its repo; try collection:. or collection:.repo",
+            )),
+        };
+    }
     match source.path {
         SourcePath::Itself => match view_type(source.collection.as_ref()) {
             Some(view) if view == ty.as_str() => Ok(()),
@@ -476,6 +509,7 @@ fn applicable_subject(
         SourcePath::Repo => Ok(repo_did(reference).map(SubjectRef::Did)),
         // repos are mostly referenced by their repo did, not their record uri
         SourcePath::Itself => Ok(match reference {
+            SubjectRef::Did(_) if descriptor.ty.as_str() == TYPE_LABELS => None,
             SubjectRef::Did(_) => Some(reference.clone()),
             SubjectRef::Uri(uri) => uri
                 .collection()
@@ -709,5 +743,15 @@ mod tests {
         assert_eq!(ty.fragment.as_deref(), Some("count"));
         assert!(PayloadType::parse("sh.tangled.query.enrichResponse#").is_err());
         assert!(PayloadType::parse("nope#count").is_err());
+    }
+
+    #[test]
+    fn labels_read_the_record_or_its_repo() {
+        let labels = PayloadType::parse(TYPE_LABELS).unwrap();
+        for ok in ["org.tangled.actor.profile:.", "org.tangled.feed.comment:.repo"] {
+            assert!(validate_source(&LinkSource::parse(ok).unwrap(), &labels).is_ok());
+        }
+        let subject = LinkSource::parse("org.tangled.feed.star:subject").unwrap();
+        assert!(validate_source(&subject, &labels).is_err());
     }
 }

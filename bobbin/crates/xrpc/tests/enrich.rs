@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, TicketStateKind};
+use bobbin_edge_index::{
+    CoverageWatch, EdgeStore, IncomingLabel, LabelIndex, LabelTarget, TicketStateKind,
+};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_types::edges::Edge;
 use bobbin_types::ids::SubjectRef;
-use bobbin_xrpc::{AppState, router};
+use bobbin_xrpc::{AppState, Moderation, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -40,6 +42,7 @@ const DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors"
 const VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
 const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 const REPO_VIEW: &str = "sh.tangled.repo.defs#repoViewBasic";
+const LABELS: &str = "sh.tangled.query.enrichResponse#labels";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()
@@ -752,4 +755,86 @@ async fn hydrates_repo_views_by_record_uri() {
     );
     // the owner did is not targeted, so it gets no view
     assert!(body["data"][owner.as_str()].is_null(), "{body}");
+}
+
+#[tokio::test]
+async fn labels_mark_records_and_their_authors() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
+        h.add_edge(
+            "org.tangled.graph.follow",
+            SubjectRef::Did(owner.clone()),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/f{i}")),
+        );
+        h.mount(
+            &did(fan),
+            "org.tangled.graph.follow",
+            &format!("f{i}"),
+            follow_body(),
+        )
+        .await;
+    }
+    let labels = Arc::new(LabelIndex::new(h.edges.clone(), RuntimeHasher::default()));
+    let followed = at("at://did:plc:b/org.tangled.graph.follow/f1");
+    for (seq, (target, val)) in [
+        (LabelTarget::Account(&did("did:plc:a")), "!hide"),
+        (LabelTarget::Record(&followed), "!warn"),
+        (LabelTarget::Account(&did("did:plc:b")), "!takedown"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        labels.apply(IncomingLabel {
+            target,
+            cid: None,
+            val,
+            neg: false,
+            cts: UnixMicros::new(1),
+            exp: None,
+            seq: seq as u64,
+        });
+    }
+    let labeler = did("did:plc:labeler");
+    let state = h.state.clone().with_moderation(Some(Moderation::new(
+        labels,
+        labeler.clone(),
+        Arc::new(SystemClock::new()),
+    )));
+
+    let app = router(state);
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.graph.listFollows",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [
+                { "source": "org.tangled.graph.follow:.", "type": LABELS },
+                { "source": "org.tangled.graph.follow:.repo", "type": LABELS }
+            ]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    let hidden = &data["did:plc:a"]["org.tangled.graph.follow:.repo"][LABELS]["labels"];
+    assert_eq!(hidden[0]["val"], json!("!hide"), "{body}");
+    assert_eq!(hidden[0]["src"], json!(labeler.as_ref()), "{body}");
+    assert_eq!(hidden[0]["uri"], json!("did:plc:a"), "{body}");
+    let warned = &data[followed.as_str()]["org.tangled.graph.follow:."][LABELS]["labels"];
+    assert_eq!(warned[0]["val"], json!("!warn"), "{body}");
+    assert!(
+        data["did:plc:b"]["org.tangled.graph.follow:.repo"]
+            .get(LABELS)
+            .is_none(),
+        "{body}"
+    );
+    assert!(
+        data["at://did:plc:a/org.tangled.graph.follow/f0"]["org.tangled.graph.follow:."]
+            .get(LABELS)
+            .is_none(),
+        "{body}"
+    );
 }

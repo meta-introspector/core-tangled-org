@@ -377,7 +377,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let ingest_coverage = coverage.clone();
 
     let labels = Arc::new(LabelIndex::new(edges.clone(), hasher.clone()));
-    let _moderation = match cfg.moderation.labeler()? {
+    let moderation = match cfg.moderation.labeler()? {
         config::Moderation::Labeler {
             did: labeler,
             url: service,
@@ -387,9 +387,9 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 %service,
                 "tailing labeler for moderation decisions",
             );
-            Some(tokio::spawn(bobbin_ingest::moderation::run(
+            tokio::spawn(bobbin_ingest::moderation::run(
                 bobbin_ingest::moderation::ModerationConfig {
-                    labeler,
+                    labeler: labeler.clone(),
                     service,
                 },
                 bobbin_ingest::moderation::ModerationRuntime {
@@ -399,7 +399,12 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                     entropy: entropy.clone(),
                     cancel: cancel.clone(),
                 },
-            )))
+            ));
+            Some(bobbin_xrpc::Moderation::new(
+                labels.clone(),
+                labeler,
+                clock.clone(),
+            ))
         }
         config::Moderation::Off => None,
     };
@@ -480,7 +485,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_settlements(settlements)
     .with_invites(invites)
     .with_claims(claims)
-    .with_stream_health(stream_health);
+    .with_stream_health(stream_health)
+    .with_moderation(moderation);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 
     let _debug_server = match (debug_bind, mem_probe) {

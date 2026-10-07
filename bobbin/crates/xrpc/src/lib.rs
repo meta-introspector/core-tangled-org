@@ -98,6 +98,7 @@ mod commit_stats;
 mod enrich;
 mod feed;
 mod filter;
+mod labels;
 mod pocket;
 mod profile_activity;
 mod recordpath;
@@ -113,6 +114,7 @@ pub use client_address::{ClientAddress, SocketPeer};
 use filter::{
     CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery, VouchNetworkFilter,
 };
+pub use labels::Moderation;
 pub use pocket::PocketProxy;
 use trusted_proxies::TrustedProxies;
 
@@ -217,6 +219,7 @@ pub struct AppState {
     pub claims: Arc<ClaimIndex>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
+    pub moderation: Option<Moderation>,
     cors: Cors,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
@@ -261,6 +264,7 @@ impl AppState {
             invites: Arc::new(InviteIndex::new()),
             claims: Arc::new(ClaimIndex::new()),
             stream_health: None,
+            moderation: None,
             cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
@@ -324,6 +328,11 @@ impl AppState {
 
     pub fn with_claims(mut self, claims: Arc<ClaimIndex>) -> Self {
         self.claims = claims;
+        self
+    }
+
+    pub fn with_moderation(mut self, moderation: Option<Moderation>) -> Self {
+        self.moderation = moderation;
         self
     }
 
