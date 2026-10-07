@@ -38,6 +38,28 @@ pub fn write(repo: &Repo) -> Result<MidxStatus, MaintError> {
     }
 }
 
+pub fn is_stale(objects_dir: &Path) -> bool {
+    let mut current: Vec<_> = fsio::pack_idx_paths(objects_dir)
+        .iter()
+        .filter_map(|idx| idx.file_name().map(ToOwned::to_owned))
+        .collect();
+    let target = objects_dir.join("pack").join(FILE_NAME);
+    if current.len() < 2 {
+        return target.exists();
+    }
+    let Ok(file) = gix_pack::multi_index::File::at(&target, Some(MIDX_ALLOC_LIMIT_BYTES)) else {
+        return true;
+    };
+    let mut indexed: Vec<_> = file
+        .index_names()
+        .iter()
+        .filter_map(|name| name.file_name().map(ToOwned::to_owned))
+        .collect();
+    current.sort();
+    indexed.sort();
+    current != indexed
+}
+
 fn write_atomic(
     idx_paths: Vec<PathBuf>,
     kind: gix::hash::Kind,
@@ -143,6 +165,32 @@ mod tests {
         assert!(repo.contains(scallop));
         assert!(repo.contains(whelk));
         assert_eq!(repo.object_format().kind(), format.kind());
+    }
+
+    #[test]
+    fn stale_tracks_the_pack_set() {
+        let format = ObjectFormat::SHA1;
+        let (_dir, repo, _, _) = two_pack_repo(format);
+        let objects_dir = repo.objects_dir();
+        assert!(is_stale(&objects_dir), "two packs without a midx");
+        write(&repo).unwrap();
+        assert!(!is_stale(&objects_dir), "a midx over the current packs");
+
+        let third = commit_on(&repo, empty_tree(format), Vec::new(), "periwinkle");
+        pack_from(&repo, third, format.kind());
+        assert!(is_stale(&objects_dir), "a pack the midx does not name");
+        write(&repo).unwrap();
+        assert!(!is_stale(&objects_dir));
+
+        fsio::pack_idx_paths(&objects_dir)
+            .iter()
+            .skip(1)
+            .for_each(|idx| {
+                fsio::remove_pack_files(idx, &objects_dir.join("pack"));
+            });
+        assert!(is_stale(&objects_dir), "a midx left over a single pack");
+        write(&repo).unwrap();
+        assert!(!is_stale(&objects_dir));
     }
 
     #[test]

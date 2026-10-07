@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use knot_git::Repo;
 use knot_types::Oid;
 
-use crate::{Options, bitmap, commitgraph, fsio, repack};
+use crate::{Options, bitmap, commitgraph, fsio, midx, repack};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
@@ -55,7 +55,8 @@ impl<'a> Snapshot<'a> {
                     )
             }
             Task::Prune => true,
-            Task::ExpireReflog | Task::CommitGraph | Task::MultiPackIndex | Task::Bitmap => any,
+            Task::MultiPackIndex => midx::is_stale(&self.repo.objects_dir()),
+            Task::ExpireReflog | Task::CommitGraph | Task::Bitmap => any,
         }
     }
 }
