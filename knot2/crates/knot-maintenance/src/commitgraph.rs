@@ -114,10 +114,6 @@ pub fn graph_path(repo: &Repo) -> std::path::PathBuf {
     repo.objects_dir().join("info").join("commit-graph")
 }
 
-pub fn exists(repo: &Repo) -> bool {
-    graph_path(repo).exists()
-}
-
 pub fn write(repo: &Repo) -> Result<bool, MaintError> {
     let kind = repo.object_format().kind();
     let Some(commits) = collect(repo, kind)? else {
