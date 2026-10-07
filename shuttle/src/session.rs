@@ -45,12 +45,9 @@ pub async fn run(host_cid: u32, port: u32) -> Result<()> {
     let _dns_proxy = DnsProxy::start(host_cid, init.dns_proxy_port)
         .await
         .context("start dns proxy")?;
-    let _cache_cfg = nix_config::configure(
-        &init,
-        read_proxy.as_ref().map(ReadCacheProxy::url).unwrap_or(""),
-    )
-    .await
-    .context("configure nix cache")?;
+    let _cache_cfg = nix_config::configure(&init, read_proxy.as_ref().map(ReadCacheProxy::url))
+        .await
+        .context("configure nix cache")?;
     let uploader = CacheUploadManager::start(
         write_proxy.as_ref().map(WriteCacheProxy::url).unwrap_or(""),
         out_tx.clone(),

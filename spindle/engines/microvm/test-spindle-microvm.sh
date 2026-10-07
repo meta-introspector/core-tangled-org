@@ -489,7 +489,7 @@ test_realize() {
     out=$(run_vm --name "realize" --timeout "60s" -- /run/current-system/sw/bin/bash -lc '
 set -euo pipefail
 store_path=$1
-cache_url=$(sed -n "s/^extra-substituters = //p" /run/spindle/nix.conf)
+cache_url=$(sed -n "s/^substituters = //p" /run/spindle/nix.conf)
 cache_url=${cache_url%% *}
 if [ -z "$cache_url" ]; then
     echo "error: cache URL not found in /run/spindle/nix.conf" >&2
