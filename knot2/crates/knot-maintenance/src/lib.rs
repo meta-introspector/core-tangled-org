@@ -276,28 +276,35 @@ pub fn run_repo(
         fsio::mark_full_repack(repo.git().git_dir(), now_seconds)?;
     }
 
-    let (repack, reachable, roots, new_stem, kept_large) =
-        if full_repack || snapshot.due(Task::Repack) {
-            let roots = collect_roots(repo, retention_floor)?;
-            let (report, reachable, new_stem, kept_large) = repack::run(
-                repo,
-                &objects_dir,
-                kind,
-                roots.iter().copied().collect(),
-                opts.repack_max_objects,
-                opts.geometric_factor,
-                loose,
-            )?;
-            (report, reachable, roots, new_stem, kept_large)
-        } else {
-            (
-                RepackReport::skipped(RepackStatus::Clean),
-                None,
-                HashSet::new(),
-                None,
-                Vec::new(),
-            )
-        };
+    let (repack, reachable, roots, new_stem, kept_large) = if full_repack {
+        let roots = collect_roots(repo, retention_floor)?;
+        let (report, reachable, new_stem, kept_large) = repack::run(
+            repo,
+            &objects_dir,
+            kind,
+            roots.iter().copied().collect(),
+            opts.repack_max_objects,
+            opts.geometric_factor,
+            loose,
+        )?;
+        (report, reachable, roots, new_stem, kept_large)
+    } else if snapshot.due(Task::Repack) {
+        (
+            repack::roll_up(&objects_dir, kind, opts.geometric_factor, loose)?,
+            None,
+            HashSet::new(),
+            None,
+            Vec::new(),
+        )
+    } else {
+        (
+            RepackReport::skipped(RepackStatus::Clean),
+            None,
+            HashSet::new(),
+            None,
+            Vec::new(),
+        )
+    };
 
     let prune = match &reachable {
         Some(set) => repo.with_ref_lock(|| {

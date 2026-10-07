@@ -202,7 +202,8 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
     delete_ref(&repo, "refs/heads/feature");
     set_ref(&repo, "refs/heads/main", commit(&repo, 2, vec![base]));
 
-    let report = run_repo(&repo, now(), &opts).unwrap();
+    let later = now().saturating_add_secs(432_000);
+    let report = run_repo(&repo, later, &opts).unwrap();
     assert!(
         report.prune.crufted.get() >= 1,
         "young unreachable object is crufted"
@@ -214,7 +215,7 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
     assert!(ok, "canonical git accepts our midx bitmap: {stderr}");
 
-    let unchanged = run_repo(&repo, now(), &opts).unwrap();
+    let unchanged = run_repo(&repo, later, &opts).unwrap();
     assert_eq!(unchanged.multi_pack_index, MidxStatus::Unchanged);
     assert!(!unchanged.bitmap, "an unchanged pack set keeps its bitmap");
     let pack_dir = repo.objects_dir().join("pack");
@@ -231,7 +232,7 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
         })
         .for_each(|path| std::fs::remove_file(path).unwrap());
     assert!(
-        run_repo(&repo, now(), &opts).unwrap().bitmap,
+        run_repo(&repo, later, &opts).unwrap().bitmap,
         "a bitmap without its .rev is rebuilt"
     );
 }
