@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import { serviceUrlFor } from "$lib/api/_request";
-	import { didOf } from "$lib/api/syntax";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import {
 		isWebhookUrl,
 		listWebhooks,
@@ -39,14 +39,14 @@
 	const repo = $derived(data.repo);
 	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/hooks`);
 	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
-	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+	const target = $derived(spindleTargetOf(repo));
 
 	const webhook = createLoad(async (): Promise<Webhook> => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this webhook.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
-		const hooks = await listWebhooks(agent, spindle, repoDid);
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
+		const hooks = await listWebhooks(agent, spindle, target);
 		const found = hooks.find((hook) => hook.id === data.id);
 		if (!found) throw new Error("Webhook not found.");
 		return found;
@@ -106,14 +106,14 @@
 		const agent = auth.agent;
 		if (!agent || !valid || editor.kind !== "editing") return;
 		if (!spindle) throw new Error("This repository has no spindle configured.");
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
 		const secret =
 			editor.secret.kind === "remove"
 				? { secret: "" }
 				: editor.secret.kind === "replace" && editor.secret.value.trim()
 					? { secret: editor.secret.value.trim() }
 					: {};
-		await updateWebhook(agent, spindle, repoDid, editor.id, {
+		await updateWebhook(agent, spindle, target, editor.id, {
 			url: editor.url.trim(),
 			events: selected,
 			active: webhookIsActive(editor.activation),

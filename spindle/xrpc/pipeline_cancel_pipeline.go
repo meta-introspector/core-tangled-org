@@ -16,7 +16,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
 		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
-		writeError(w, e, http.StatusBadRequest)
+		writeRepoRequestError(w, e)
 	}
 	l.DebugContext(r.Context(), "cancel pipeline")
 
@@ -39,7 +39,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, ok := x.resolveOwnedRepo(r.Context(), actorDid, input.Repo)
+	repoDid, xerr, ok := x.resolveOwnedRepo(r, input.Repo)
 	if !ok {
 		fail(xerr)
 		return

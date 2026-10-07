@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ResourceUri } from "@atcute/lexicons/syntax";
+import { didOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
 vi.mock("$lib/auth/agent", () => ({
@@ -9,10 +9,13 @@ vi.mock("$lib/auth/agent", () => ({
 	hostForServiceDid: () => null
 }));
 
-const { addSecret, listSecrets, removeSecret } = await import("$lib/api/secrets");
+vi.mock("$lib/api/knot", () => ({
+	knotCapabilities: async () => null
+}));
 
-const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
-const repo = "at://did:plc:owner/sh.tangled.repo/core" as ResourceUri;
+const { addSecret, listSecrets, removeSecret } = await import("$lib/api/secrets");
+const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
+const target = { repoDid: didOf("did:plc:repoproof") };
 
 const spindle = (body: unknown) => {
 	const fetch = vi.fn<typeof globalThis.fetch>(
@@ -27,30 +30,35 @@ const spindle = (body: unknown) => {
 };
 
 describe("pipeline secrets", () => {
-	it("asks the repo's spindle over https and tolerates a null list", async () => {
-		const fetch = spindle({ secrets: null });
+	it("asks the repo's spindle over https", async () => {
+		const fetch = spindle({ secrets: [] });
 
-		await expect(listSecrets(agent, "spindle.test", repo)).resolves.toEqual([]);
+		await expect(listSecrets(agent, new URL("https://spindle.test"), target)).resolves.toEqual(
+			[]
+		);
 		const asked = new URL(String(fetch.mock.calls[0][0]));
 		expect(new Headers(fetch.mock.calls[0][1]?.headers).get("authorization")).toBe(
 			"Bearer token"
 		);
 		expect(asked.origin).toBe("https://spindle.test");
-		expect(asked.pathname).toBe("/xrpc/sh.tangled.repo.listSecrets");
-		expect(asked.searchParams.get("repo")).toBe(repo);
+		expect(asked.pathname).toBe("/xrpc/org.tangled.secret.listSecrets");
+		expect(asked.searchParams.get("repo")).toBe(target.repoDid);
 	});
 
-	it("keys writes by the repo record uri", async () => {
+	it("keys writes by the repo did", async () => {
 		const fetch = spindle({});
 
-		await addSecret(agent, "https://spindle.test", repo, "API_KEY", "value");
+		await addSecret(agent, new URL("https://spindle.test"), target, "API_KEY", "value");
 		expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
-			repo,
+			repo: target.repoDid,
 			key: "API_KEY",
 			value: "value"
 		});
 
-		await removeSecret(agent, "https://spindle.test", repo, "API_KEY");
-		expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({ repo, key: "API_KEY" });
+		await removeSecret(agent, new URL("https://spindle.test"), target, "API_KEY");
+		expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
+			repo: target.repoDid,
+			key: "API_KEY"
+		});
 	});
 });

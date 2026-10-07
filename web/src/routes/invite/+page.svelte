@@ -27,10 +27,10 @@
 
 	const wanted = $derived<readonly Permission[]>([
 		{ resource: "rpc", lxm: REDEEM_NSID as Nsid, aud: serviceDidForHost(knot) as Did },
-		...[...PREFERENCES_LXMS].map((lxm): Permission => ({
+		...PREFERENCES_LXMS.map((lxm): Permission => ({
 			resource: "rpc",
 			aud: PREFERENCES_AUD as Did,
-			lxm: lxm as Nsid
+			lxm
 		}))
 	]);
 	const ungranted = $derived(

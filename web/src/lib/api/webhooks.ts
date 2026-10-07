@@ -1,7 +1,7 @@
 import { ok } from "@atcute/client";
 import type { Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { serviceClient } from "$lib/api/_request";
+import { spindleXrpc, type SpindleTarget } from "$lib/api/spindlewrite";
 import { serviceDidForHost } from "$lib/auth/agent";
 import type { Permission } from "$lib/auth/scopes";
 import { mainSchema as createWebhookSchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/createWebhook";
@@ -74,8 +74,6 @@ export const isWebhookUrl = (value: string): boolean => {
 
 type GenericUri = `${string}:${string}`;
 
-const client = (agent: OAuthUserAgent, spindle: URL) =>
-	serviceClient(agent, spindle.toString()).xrpc;
 const url = (value: string): GenericUri => {
 	const normalized = value.trim();
 	if (!isWebhookUrl(normalized)) throw new Error("Webhook URL must use HTTP or HTTPS.");
@@ -85,10 +83,12 @@ const url = (value: string): GenericUri => {
 export const listWebhooks = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did
+	target: SpindleTarget
 ): Promise<Webhook[]> => {
 	const { webhooks } = await ok(
-		client(agent, spindle).call(listWebhooksSchema, { params: { repoDid } })
+		(await spindleXrpc(agent, spindle, target)).call(listWebhooksSchema, {
+			params: { repoDid: target.repoDid }
+		})
 	);
 	return webhooks ?? [];
 };
@@ -103,12 +103,12 @@ export interface CreateWebhook {
 export const createWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	webhook: CreateWebhook
 ): Promise<number> => {
 	const { id } = await ok(
-		client(agent, spindle).call(createWebhookSchema, {
-			input: { ...webhook, repoDid, url: url(webhook.url) }
+		(await spindleXrpc(agent, spindle, target)).call(createWebhookSchema, {
+			input: { ...webhook, repoDid: target.repoDid, url: url(webhook.url) }
 		})
 	);
 	return id;
@@ -124,16 +124,16 @@ export interface UpdateWebhook {
 export const updateWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	id: number,
 	webhook: UpdateWebhook
 ): Promise<void> => {
 	const { url: webhookUrl, ...changes } = webhook;
 	await ok(
-		client(agent, spindle).call(updateWebhookSchema, {
+		(await spindleXrpc(agent, spindle, target)).call(updateWebhookSchema, {
 			input: {
 				...changes,
-				repoDid,
+				repoDid: target.repoDid,
 				id,
 				...(webhookUrl === undefined ? {} : { url: url(webhookUrl) })
 			}
@@ -144,12 +144,12 @@ export const updateWebhook = async (
 export const deleteWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	id: number
 ): Promise<void> => {
 	await ok(
-		client(agent, spindle).call(deleteWebhookSchema, {
-			input: { repoDid, id }
+		(await spindleXrpc(agent, spindle, target)).call(deleteWebhookSchema, {
+			input: { repoDid: target.repoDid, id }
 		})
 	);
 };
@@ -157,12 +157,12 @@ export const deleteWebhook = async (
 export const toggleWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	id: number
 ): Promise<boolean> => {
 	const { active } = await ok(
-		client(agent, spindle).call(toggleWebhookSchema, {
-			input: { repoDid, id }
+		(await spindleXrpc(agent, spindle, target)).call(toggleWebhookSchema, {
+			input: { repoDid: target.repoDid, id }
 		})
 	);
 	return active;
@@ -171,13 +171,13 @@ export const toggleWebhook = async (
 export const listWebhookDeliveries = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	ids: number[],
 	limit = 100
 ): Promise<Delivery[]> => {
 	const { deliveries } = await ok(
-		client(agent, spindle).call(getDeliveriesSchema, {
-			params: { repoDid, ids, limit }
+		(await spindleXrpc(agent, spindle, target)).call(getDeliveriesSchema, {
+			params: { repoDid: target.repoDid, ids, limit }
 		})
 	);
 	return deliveries ?? [];
@@ -186,13 +186,13 @@ export const listWebhookDeliveries = async (
 export const retryWebhookDelivery = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
-	repoDid: Did,
+	target: SpindleTarget,
 	webhookId: number,
 	deliveryId: string
 ): Promise<void> => {
 	await ok(
-		client(agent, spindle).call(retryDeliverySchema, {
-			input: { repoDid, webhookId, deliveryId }
+		(await spindleXrpc(agent, spindle, target)).call(retryDeliverySchema, {
+			input: { repoDid: target.repoDid, webhookId, deliveryId }
 		})
 	);
 };

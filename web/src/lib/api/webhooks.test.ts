@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Did } from "@atcute/lexicons/syntax";
+import { didOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import oauthMetadata from "$lib/oauth-client-metadata";
 import { missingPermissions } from "$lib/auth/scopes";
@@ -9,6 +9,10 @@ vi.mock("$lib/auth/agent", () => ({
 	mintServiceAuth: async () => "token",
 	serviceDidForHost: (host: string) => `did:web:${host}`,
 	hostForServiceDid: () => null
+}));
+
+vi.mock("$lib/api/knot", () => ({
+	knotCapabilities: async () => null
 }));
 
 const {
@@ -27,9 +31,9 @@ const {
 	webhookPermissions
 } = await import("$lib/api/webhooks");
 
-const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
+const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const spindle = new URL("https://spindle.test");
-const repoDid: Did = "did:plc:repo";
+const target = { repoDid: didOf("did:plc:repo") };
 
 const respond = (...bodies: unknown[]) => {
 	let request = 0;
@@ -71,14 +75,14 @@ describe("webhook settings", () => {
 		};
 		const fetch = respond({ webhooks: [hook] }, { deliveries: [delivery] });
 
-		await expect(listWebhooks(agent, spindle, repoDid)).resolves.toEqual([hook]);
-		await expect(listWebhookDeliveries(agent, spindle, repoDid, [7, 8], 25)).resolves.toEqual([
+		await expect(listWebhooks(agent, spindle, target)).resolves.toEqual([hook]);
+		await expect(listWebhookDeliveries(agent, spindle, target, [7, 8], 25)).resolves.toEqual([
 			delivery
 		]);
 
 		const listed = requestUrl(fetch);
 		expect(listed.pathname).toBe("/xrpc/org.tangled.temp.webhook.listWebhooks");
-		expect(listed.searchParams.get("repoDid")).toBe(repoDid);
+		expect(listed.searchParams.get("repoDid")).toBe(target.repoDid);
 		const deliveries = requestUrl(fetch, 1);
 		expect(deliveries.pathname).toBe("/xrpc/org.tangled.temp.webhook.getDeliveriesForWebhooks");
 		expect(deliveries.searchParams.getAll("ids")).toEqual(["7", "8"]);
@@ -89,21 +93,21 @@ describe("webhook settings", () => {
 		const fetch = respond({ id: 7 }, {}, { active: false }, {}, {});
 
 		await expect(
-			createWebhook(agent, spindle, repoDid, {
+			createWebhook(agent, spindle, target, {
 				url: "https://hooks.test/tangled",
 				events: ["push"],
 				secret: "shared",
 				active: true
 			})
 		).resolves.toBe(7);
-		await updateWebhook(agent, spindle, repoDid, 7, {
+		await updateWebhook(agent, spindle, target, 7, {
 			url: "https://hooks.test/renamed",
 			events: ["repository:renamed"],
 			secret: ""
 		});
-		await expect(toggleWebhook(agent, spindle, repoDid, 7)).resolves.toBe(false);
-		await retryWebhookDelivery(agent, spindle, repoDid, 7, "attempt");
-		await deleteWebhook(agent, spindle, repoDid, 7);
+		await expect(toggleWebhook(agent, spindle, target, 7)).resolves.toBe(false);
+		await retryWebhookDelivery(agent, spindle, target, 7, "attempt");
+		await deleteWebhook(agent, spindle, target, 7);
 
 		expect(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
 			"/xrpc/org.tangled.temp.webhook.createWebhook",
@@ -113,20 +117,24 @@ describe("webhook settings", () => {
 			"/xrpc/org.tangled.temp.webhook.deleteWebhook"
 		]);
 		expect(requestBody(fetch)).toEqual({
-			repoDid,
+			repoDid: target.repoDid,
 			url: "https://hooks.test/tangled",
 			events: ["push"],
 			secret: "shared",
 			active: true
 		});
 		expect(requestBody(fetch, 1)).toEqual({
-			repoDid,
+			repoDid: target.repoDid,
 			id: 7,
 			url: "https://hooks.test/renamed",
 			events: ["repository:renamed"],
 			secret: ""
 		});
-		expect(requestBody(fetch, 3)).toEqual({ repoDid, webhookId: 7, deliveryId: "attempt" });
+		expect(requestBody(fetch, 3)).toEqual({
+			repoDid: target.repoDid,
+			webhookId: 7,
+			deliveryId: "attempt"
+		});
 	});
 
 	it("maps event selections, permissions, and accepts only HTTP webhook URLs", () => {

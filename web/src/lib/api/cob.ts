@@ -53,7 +53,8 @@ const knotPost = async <T>(
 	repo: Did,
 	nsid: Nsid,
 	body: BodyInit,
-	contentType?: string
+	contentType?: string,
+	init?: { signal?: AbortSignal; invalidate?: boolean }
 ): Promise<T> => {
 	// the knot checks aud against the repo did, not its own did:web
 	const token = await mintServiceAuth(agent, { aud: repo, lxm: nsid });
@@ -64,10 +65,11 @@ const knotPost = async <T>(
 			accept: "application/json",
 			authorization: `Bearer ${token}`
 		},
-		body
+		body,
+		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
-	clear();
+	if (init?.invalidate !== false) clear();
 	return (await response.json()) as T;
 };
 
@@ -76,9 +78,18 @@ export const knotProcedure = async <T>(
 	knot: KnotOrigin,
 	repo: Did,
 	nsid: Nsid,
-	input: Record<string, unknown>
+	input: Record<string, unknown>,
+	init?: { signal?: AbortSignal; invalidate?: boolean }
 ): Promise<T> =>
-	knotPost<T>(agent, knot, repo, nsid, JSON.stringify({ repo, ...input }), "application/json");
+	knotPost<T>(
+		agent,
+		knot,
+		repo,
+		nsid,
+		JSON.stringify({ repo, ...input }),
+		"application/json",
+		init
+	);
 
 const refFrom = (saved: { uri: string; cid: string }): CobRef => ({
 	uri: atUriOf(saved.uri),

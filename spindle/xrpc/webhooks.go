@@ -14,33 +14,20 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/hostutil"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
-// resolveSettingsRepo resolves a repository DID and checks the actor may manage
-// its settings (the same permission gate used for secrets).
-func (x *Xrpc) resolveSettingsRepo(actorDid syntax.DID, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, int) {
-	repoDid, xerr, ok := x.resolveKnownRepoDid(repoDidStr)
+func (x *Xrpc) resolveSettingsRepo(r *http.Request, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, int) {
+	repoDid, xerr, ok := repoDidOf(repoDidStr)
 	if !ok {
-		status := http.StatusBadRequest
-		if xerr.Tag == xrpcerr.RepoNotFoundError.Tag {
-			status = http.StatusNotFound
-		}
-		return "", xerr, status
+		return "", xerr, http.StatusBadRequest
 	}
-	allowed, err := x.Enforcer.IsSettingsAllowed(actorDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil || !allowed {
-		return "", xrpcerr.AccessControlError(actorDid.String()), http.StatusForbidden
+	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
+		return "", xerr, repoRequestStatus(xerr)
 	}
 	return repoDid, xrpcerr.XrpcError{}, http.StatusOK
-}
-
-func webhookActor(r *http.Request) (syntax.DID, bool) {
-	did, ok := r.Context().Value(ActorDid).(syntax.DID)
-	return did, ok
 }
 
 func (x *Xrpc) webhookLimit(ctx context.Context, did string, fallback int64) int64 {
@@ -85,19 +72,13 @@ func validateWebhookEvents(events []string) ([]string, xrpcerr.XrpcError, bool) 
 func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookCreate")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	var input org_tangled.TempWebhookCreateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -154,19 +135,13 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookUpdate")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	var input org_tangled.TempWebhookUpdateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -215,19 +190,13 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookDelete")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	var input org_tangled.TempWebhookDeleteWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -251,19 +220,13 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookToggle")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	var input org_tangled.TempWebhookToggleWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -288,14 +251,8 @@ func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookList")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, q.Get("repoDid"))
+	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repoDid"))
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -319,14 +276,8 @@ func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookGetDeliveriesForWebhooks")
 
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, q.Get("repoDid"))
+	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repoDid"))
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -378,19 +329,13 @@ func webhookDeliveryLimit(raw string, fallback int) int {
 }
 
 func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
-	actorDid, ok := webhookActor(r)
-	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
-		return
-	}
-
 	var input org_tangled.TempWebhookRetryDelivery_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(actorDid, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return

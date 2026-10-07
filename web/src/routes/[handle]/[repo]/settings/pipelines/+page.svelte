@@ -2,10 +2,12 @@
 	import { invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "$lib/action.svelte";
+	import { serviceUrlFor } from "$lib/api/_request";
 	import { createBobbinClient } from "$lib/api/client";
 	import { getPreferences } from "$lib/api/preferences";
 	import { saveRepoRecord } from "$lib/api/repoSettings";
 	import { recordKeyOf } from "$lib/api/syntax";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
 	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -75,18 +77,21 @@
 	// spindle service auth needs the browser agent, so this cannot load in +page.ts
 	const secrets = createLoad(async (): Promise<Secret[] | null> => {
 		const agent = auth.agent;
-		const spindle = repo.spindle;
-		if (!agent || !spindle) return null;
-		return listSecrets(agent, spindle, repo.uri);
+		const spindle = repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null;
+		const target = spindleTargetOf(repo);
+		if (!agent || !spindle || !target) return null;
+		return listSecrets(agent, spindle, target);
 	});
 
 	const drop = createAction(async (key: string) => {
 		const agent = auth.agent;
-		const spindle = repo.spindle;
-		if (!agent || !spindle) return;
-		await removeSecret(agent, spindle, repo.uri, key);
+		const spindle = repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null;
+		const target = spindleTargetOf(repo);
+		if (!agent || !spindle || !target) return;
+		await removeSecret(agent, spindle, target, key);
 		secrets.update((rows) => (rows ? rows.filter((row) => row.key !== key) : rows));
 	});
+
 </script>
 
 <Pending>

@@ -1,7 +1,8 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { isNsid } from "@atcute/lexicons/syntax";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { didOf, nsidOf } from "$lib/api/syntax";
+import { didOf, nsidOf, type Nsid } from "$lib/api/syntax";
 
 export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
 export type { XRPCErrorPayload } from "@atcute/client";
@@ -21,7 +22,7 @@ export interface CreateBobbinOptions {
 	agent?: OAuthUserAgent;
 }
 
-const nsidFromUrl = (input: RequestInfo | URL): string | null => {
+export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 	const href = input instanceof Request ? input.url : String(input);
 	let pathname: string;
 	try {
@@ -30,17 +31,19 @@ const nsidFromUrl = (input: RequestInfo | URL): string | null => {
 		return null;
 	}
 	const [, prefix, nsid, ...rest] = pathname.split("/");
-	return prefix === "xrpc" && nsid && rest.length === 0 ? nsid : null;
+	return prefix === "xrpc" && nsid && rest.length === 0 && isNsid(nsid)
+		? nsidOf(nsid)
+		: null;
 };
 
 // pocket keys stored preferences by the token's `aud`
 export const PREFERENCES_AUD = didOf("did:web:tangled.org");
-export const PREFERENCES_LXMS: ReadonlySet<string> = new Set([
-	"com.bad-example.pocket.getPreferences",
-	"com.bad-example.pocket.putPreferences"
-]);
+export const PREFERENCES_LXMS: readonly Nsid[] = [
+	nsidOf("com.bad-example.pocket.getPreferences"),
+	nsidOf("com.bad-example.pocket.putPreferences")
+];
 
-const withServiceAuth = (
+export const withServiceAuth = (
 	base: typeof globalThis.fetch,
 	agent: OAuthUserAgent,
 	origin: string
@@ -49,10 +52,10 @@ const withServiceAuth = (
 		const lxm = nsidFromUrl(input);
 		if (!lxm) return base(input, init);
 
-		const aud = PREFERENCES_LXMS.has(lxm)
+		const aud = PREFERENCES_LXMS.includes(lxm)
 			? PREFERENCES_AUD
 			: serviceDidForHost(new URL(origin).host);
-		const token = await mintServiceAuth(agent, { aud, lxm: nsidOf(lxm) });
+		const token = await mintServiceAuth(agent, { aud, lxm });
 		const headers = new Headers(init?.headers);
 		headers.set("authorization", `Bearer ${token}`);
 		return base(input, { ...init, headers });

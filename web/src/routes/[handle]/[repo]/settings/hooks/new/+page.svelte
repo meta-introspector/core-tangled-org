@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { serviceUrlFor } from "$lib/api/_request";
-	import { didOf } from "$lib/api/syntax";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import {
 		createWebhook,
 		isWebhookUrl,
@@ -34,7 +34,7 @@
 	const repo = $derived(data.repo);
 	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/hooks`);
 	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
-	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+	const target = $derived(spindleTargetOf(repo));
 
 	type Secret = { kind: "none" } | { kind: "value"; value: string };
 	type Draft = {
@@ -62,9 +62,9 @@
 		const agent = auth.agent;
 		if (!agent || !valid) return;
 		if (!spindle) throw new Error("Choose a spindle before adding a webhook.");
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
 		const secret = draft.secret.kind === "value" ? draft.secret.value.trim() : "";
-		await createWebhook(agent, spindle, repoDid, {
+		await createWebhook(agent, spindle, target, {
 			url: draft.url.trim(),
 			events: selected,
 			active: webhookIsActive(draft.activation),

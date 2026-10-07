@@ -2,7 +2,9 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
+	import { serviceUrlFor } from "$lib/api/_request";
 	import { addSecret } from "$lib/api/secrets";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -29,7 +31,9 @@
 		const agent = auth.agent;
 		if (!agent || !valid) return;
 		if (!repo.spindle) throw new Error("This repository has no spindle to store secrets on.");
-		await addSecret(agent, repo.spindle, repo.uri, name.trim(), value);
+		const target = spindleTargetOf(repo);
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
+		await addSecret(agent, new URL(serviceUrlFor(repo.spindle)), target, name.trim(), value);
 		await goto(resolve(back as "/"), { invalidateAll: true });
 	});
 </script>

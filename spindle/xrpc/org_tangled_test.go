@@ -233,7 +233,7 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 			t.Fatalf("repo A secrets = %+v, %v", listed.Secrets, err)
 		}
 	}
-	if w := request(repoB); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "AccessControl") {
+	if w := request(repoB); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "AccessControl") {
 		t.Fatalf("repo B list = %d: %s", w.Code, w.Body.String())
 	}
 	removeBody, _ := json.Marshal(org_tangled.SecretRemoveSecret_Input{Repo: repoB.String(), Key: "SAME_KEY"})
@@ -241,7 +241,7 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
 	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretRemoveSecret(w, r)
-	if w.Code != http.StatusUnauthorized {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("repo B remove = %d: %s", w.Code, w.Body.String())
 	}
 	remaining, err := vault.GetSecretsUnlocked(context.Background(), secrets.RepoIdentifier(repoB))

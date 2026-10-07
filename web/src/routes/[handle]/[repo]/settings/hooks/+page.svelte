@@ -2,8 +2,8 @@
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import { serviceUrlFor } from "$lib/api/_request";
-	import { didOf } from "$lib/api/syntax";
 	import { deleteWebhook, listWebhooks, toggleWebhook, type Webhook } from "$lib/api/webhooks";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
@@ -29,20 +29,20 @@
 	const repo = $derived(data.repo);
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
 	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
-	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+	const target = $derived(spindleTargetOf(repo));
 	const path = (value: string) => resolve(value as "/");
 
 	const hooks = createLoad(async (): Promise<Webhook[] | null> => {
 		const agent = auth.agent;
 		if (!agent || !spindle) return null;
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
-		return listWebhooks(agent, spindle, repoDid);
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
+		return listWebhooks(agent, spindle, target);
 	});
 
 	const toggle = createAction(async (id: number) => {
 		const agent = auth.agent;
-		if (!agent || !spindle || !repoDid) return;
-		const active = await toggleWebhook(agent, spindle, repoDid, id);
+		if (!agent || !spindle || !target) return;
+		const active = await toggleWebhook(agent, spindle, target, id);
 		hooks.update(
 			(rows) => rows?.map((hook) => (hook.id === id ? { ...hook, active } : hook)) ?? null
 		);
@@ -50,8 +50,8 @@
 
 	const remove = createAction(async (id: number) => {
 		const agent = auth.agent;
-		if (!agent || !spindle || !repoDid) return;
-		await deleteWebhook(agent, spindle, repoDid, id);
+		if (!agent || !spindle || !target) return;
+		await deleteWebhook(agent, spindle, target, id);
 		hooks.update((rows) => rows?.filter((hook) => hook.id !== id) ?? null);
 	});
 
@@ -76,7 +76,7 @@
 		]}
 	>
 		{#snippet action()}
-			<Button icon={Plus} disabled={!spindle || !repoDid} href={path(`${base}/hooks/new`)}
+			<Button icon={Plus} disabled={!spindle || !target} href={path(`${base}/hooks/new`)}
 				>New webhook</Button
 			>
 		{/snippet}

@@ -1,7 +1,6 @@
 package xrpc
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,23 +10,17 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/rbac"
 	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
 		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
-		writeError(w, e, http.StatusBadRequest)
+		writeRepoRequestError(w, e)
 	}
 	l.DebugContext(r.Context(), "trigger pipeline")
-
-	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
-	if !ok {
-		fail(xrpcerr.MissingActorDidError)
-		return
-	}
 
 	var input tangled.CiTriggerPipeline_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -35,7 +28,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, ok := x.resolveOwnedRepo(r.Context(), actorDid, input.Repo)
+	repoDid, xerr, ok := x.resolveOwnedRepo(r, input.Repo)
 	if !ok {
 		fail(xerr)
 		return
@@ -111,7 +104,13 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineAt, err := x.Trigger.TriggerManual(r.Context(), actorDid, repoDid, sha, ref, input.Workflows, sourceRepo, pull, inputs)
+	attribution, ok := serviceauth.Attribution(r)
+	if !ok {
+		fail(xrpcerr.MissingActorDidError)
+		return
+	}
+
+	pipelineAt, err := x.Trigger.TriggerManual(r.Context(), attribution, repoDid, sha, ref, input.Workflows, sourceRepo, pull, inputs)
 	if errors.Is(err, ErrNoMatchingWorkflows) {
 		fail(xrpcerr.GenericError(err))
 		return
@@ -156,16 +155,14 @@ func ciTriggerPairsToPipelinePairs(inputs []*tangled.CiTrigger_Pair) []*tangled.
 	return pairs
 }
 
-// resolveOwnedRepo resolves a repository DID and checks push auth.
-func (x *Xrpc) resolveOwnedRepo(ctx context.Context, actorDid syntax.DID, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
-	repoDid, xerr, ok := x.resolveKnownRepoDid(repoDidStr)
+func (x *Xrpc) resolveOwnedRepo(r *http.Request, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
+	repoDid, xerr, ok := repoDidOf(repoDidStr)
 	if !ok {
 		return "", xerr, false
 	}
 
-	isPushAllowed, err := x.Enforcer.IsPushAllowed(actorDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil || !isPushAllowed {
-		return "", xrpcerr.AccessControlError(actorDid.String()), false
+	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.pushCheck); !ok {
+		return "", xerr, false
 	}
 
 	return repoDid, xrpcerr.XrpcError{}, true
@@ -183,9 +180,9 @@ func writeKnownRepoError(w http.ResponseWriter, xerr xrpcerr.XrpcError) {
 }
 
 func (x *Xrpc) resolveKnownRepoDid(repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
-	repoDid, err := syntax.ParseDID(repoDidStr)
-	if err != nil {
-		return "", invalidRequest(fmt.Errorf("invalid repo DID %q: %w", repoDidStr, err)), false
+	repoDid, xerr, ok := repoDidOf(repoDidStr)
+	if !ok {
+		return "", xerr, false
 	}
 
 	if _, err := x.Db.GetRepoByDid(repoDid); err != nil {

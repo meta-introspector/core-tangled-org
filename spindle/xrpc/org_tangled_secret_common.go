@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/rbac"
 	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 const (
@@ -22,24 +22,19 @@ func validateOrgSecretKey(key string) error {
 }
 
 func (x *Xrpc) authorizeOrgSecretRepo(w http.ResponseWriter, r *http.Request, repo string) (syntax.DID, syntax.DID, bool) {
-	actor, ok := r.Context().Value(ActorDid).(syntax.DID)
+	repoDid, xerr, ok := repoDidOf(repo)
 	if !ok {
-		writeError(w, xrpcerr.MissingActorDidError, http.StatusUnauthorized)
+		writeRepoRequestError(w, xerr)
 		return "", "", false
 	}
-	repoDid, xerr, ok := x.resolveKnownRepoDid(repo)
+	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
+		writeRepoRequestError(w, xerr)
+		return "", "", false
+	}
+	attribution, ok := serviceauth.Attribution(r)
 	if !ok {
-		writeKnownRepoError(w, xerr)
+		writeRepoRequestError(w, xrpcerr.MissingActorDidError)
 		return "", "", false
 	}
-	allowed, err := x.Enforcer.IsSettingsAllowed(actor.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return "", "", false
-	}
-	if !allowed {
-		writeError(w, xrpcerr.AccessControlError(actor.String()), http.StatusUnauthorized)
-		return "", "", false
-	}
-	return actor, repoDid, true
+	return attribution, repoDid, true
 }

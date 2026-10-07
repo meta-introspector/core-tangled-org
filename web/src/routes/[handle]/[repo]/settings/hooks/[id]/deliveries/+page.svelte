@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import { serviceUrlFor } from "$lib/api/_request";
-	import { didOf } from "$lib/api/syntax";
+	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { listWebhookDeliveries, retryWebhookDelivery, type Delivery } from "$lib/api/webhooks";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -20,14 +20,14 @@
 	const repo = $derived(data.repo);
 	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/hooks`);
 	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
-	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+	const target = $derived(spindleTargetOf(repo));
 
 	const deliveries = createLoad(async (): Promise<Delivery[]> => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to inspect webhook deliveries.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
-		return listWebhookDeliveries(agent, spindle, repoDid, [data.id]);
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
+		return listWebhookDeliveries(agent, spindle, target, [data.id]);
 	});
 
 	type RetryState = "retrying" | "queued";
@@ -36,11 +36,11 @@
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to retry this delivery.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
-		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
 		if (retries[deliveryId]) return;
 		retries[deliveryId] = "retrying";
 		try {
-			await retryWebhookDelivery(agent, spindle, repoDid, data.id, deliveryId);
+			await retryWebhookDelivery(agent, spindle, target, data.id, deliveryId);
 			retries[deliveryId] = "queued";
 		} catch (cause) {
 			delete retries[deliveryId];
