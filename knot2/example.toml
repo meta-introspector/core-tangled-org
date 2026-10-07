@@ -368,6 +368,10 @@
 # Default value: 1209600
 #prune_grace_secs = 1209600
 
+# Can also be specified via environment variable `KNOT_MAINTENANCE_FULL_REPACK_INTERVAL_SECS`.
+# Default value: 432000
+#full_repack_interval_secs = 432000
+
 # Can also be specified via environment variable `KNOT_MAINTENANCE_REFLOG_EXPIRE_SECS`.
 # Default value: 7776000
 #reflog_expire_secs = 7776000

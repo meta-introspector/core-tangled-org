@@ -7,7 +7,9 @@ use std::path::Path;
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
-use knot_maintenance::{GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention};
+use knot_maintenance::{
+    FullRepackInterval, GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention,
+};
 use knot_types::{AuthorName, BranchName, Email, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds};
 
 pub const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -43,6 +45,7 @@ pub fn options() -> Options {
         geometric_factor: GeometricFactor::full_repack(),
         loose_threshold: ObjectCount::new(0),
         prune_grace: PruneGrace::from_secs(0),
+        full_repack_interval: FullRepackInterval::from_secs(432_000),
         reflog_floor: ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: true,
         multi_pack_index: true,

@@ -85,7 +85,11 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
     );
     assert_eq!(settled.packed_refs.packed, 0);
 
-    set_ref(&reopened, "refs/heads/main", commit(&reopened, 10, vec![main_tip]));
+    set_ref(
+        &reopened,
+        "refs/heads/main",
+        commit(&reopened, 10, vec![main_tip]),
+    );
     let moved = Repo::open(repo.git().git_dir()).unwrap();
     assert!(
         run_repo(&moved, now(), &options()).unwrap().commit_graph,

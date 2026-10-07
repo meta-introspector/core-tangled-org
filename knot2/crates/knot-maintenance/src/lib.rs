@@ -76,6 +76,7 @@ pub struct Options {
     pub geometric_factor: GeometricFactor,
     pub loose_threshold: ObjectCount,
     pub prune_grace: PruneGrace,
+    pub full_repack_interval: FullRepackInterval,
     pub reflog_floor: ReflogRetention,
     pub commit_graph: bool,
     pub multi_pack_index: bool,
@@ -89,6 +90,7 @@ impl Options {
             geometric_factor: GeometricFactor::new(config.repack_geometric_factor),
             loose_threshold: ObjectCount::new(config.repack_loose_threshold as usize),
             prune_grace: PruneGrace::from_secs(config.prune_grace_secs),
+            full_repack_interval: FullRepackInterval::from_secs(config.full_repack_interval_secs),
             reflog_floor: ReflogRetention::from_secs(config.reflog_expire_secs),
             commit_graph: config.commit_graph,
             multi_pack_index: config.multi_pack_index,
@@ -125,6 +127,19 @@ impl ReflogRetention {
 pub struct PruneGrace(Duration);
 
 impl PruneGrace {
+    pub const fn from_secs(secs: u64) -> Self {
+        Self(Duration::from_secs(secs))
+    }
+
+    pub const fn get(self) -> Duration {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FullRepackInterval(Duration);
+
+impl FullRepackInterval {
     pub const fn from_secs(secs: u64) -> Self {
         Self(Duration::from_secs(secs))
     }

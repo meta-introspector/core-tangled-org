@@ -743,6 +743,7 @@ fn maintenance_options() -> knot_maintenance::Options {
         geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
         loose_threshold: knot_maintenance::ObjectCount::new(0),
         prune_grace: knot_maintenance::PruneGrace::from_secs(NO_PRUNE_EXPIRY_GRACE_SECS),
+        full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
         reflog_floor: knot_maintenance::ReflogRetention::from_secs(
             NO_REFLOG_EXPIRY_FLOOR_SECS as u64,
         ),

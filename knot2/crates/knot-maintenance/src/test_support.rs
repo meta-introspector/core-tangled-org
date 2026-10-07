@@ -1,7 +1,9 @@
 use knot_git::{EntryKind, Identity, NewCommit, Repo, StagedAction, StagedChange};
 use knot_types::{AuthorName, Email, ObjectFormat, Oid, UnixSeconds};
 
-use crate::{GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention};
+use crate::{
+    FullRepackInterval, GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention,
+};
 
 pub fn identity() -> Identity {
     Identity {
@@ -46,6 +48,7 @@ pub fn options() -> Options {
         geometric_factor: GeometricFactor::full_repack(),
         loose_threshold: ObjectCount::new(0),
         prune_grace: PruneGrace::from_secs(0),
+        full_repack_interval: FullRepackInterval::from_secs(432_000),
         reflog_floor: ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: true,
         multi_pack_index: true,

@@ -395,6 +395,9 @@ pub struct MaintenanceConfig {
     #[config(env = "KNOT_MAINTENANCE_PRUNE_GRACE_SECS", default = 1_209_600)]
     pub prune_grace_secs: u64,
 
+    #[config(env = "KNOT_MAINTENANCE_FULL_REPACK_INTERVAL_SECS", default = 432_000)]
+    pub full_repack_interval_secs: u64,
+
     #[config(env = "KNOT_MAINTENANCE_REFLOG_EXPIRE_SECS", default = 7_776_000)]
     pub reflog_expire_secs: u64,
 
@@ -1358,6 +1361,7 @@ mod tests {
                 repack_geometric_factor: 2,
                 repack_loose_threshold: 6700,
                 prune_grace_secs: 1_209_600,
+                full_repack_interval_secs: 432_000,
                 reflog_expire_secs: 7_776_000,
                 large_push_bytes: 52_428_800,
             },
