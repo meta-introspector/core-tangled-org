@@ -372,6 +372,9 @@ pub struct MaintenanceConfig {
     #[config(env = "KNOT_MAINTENANCE_REPACK_GEOMETRIC_FACTOR", default = 2)]
     pub repack_geometric_factor: u64,
 
+    #[config(env = "KNOT_MAINTENANCE_REPACK_LOOSE_THRESHOLD", default = 6700)]
+    pub repack_loose_threshold: u64,
+
     #[config(env = "KNOT_MAINTENANCE_PRUNE_GRACE_SECS", default = 1_209_600)]
     pub prune_grace_secs: u64,
 
@@ -1285,6 +1288,7 @@ mod tests {
                 interval_secs: 21_600,
                 repack_max_objects: 16_000_000,
                 repack_geometric_factor: 2,
+                repack_loose_threshold: 6700,
                 prune_grace_secs: 1_209_600,
                 reflog_expire_secs: 7_776_000,
                 large_push_bytes: 52_428_800,

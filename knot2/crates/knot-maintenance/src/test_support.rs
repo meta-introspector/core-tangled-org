@@ -44,6 +44,7 @@ pub fn options() -> Options {
     Options {
         repack_max_objects: ObjectCount::new(1_000_000),
         geometric_factor: GeometricFactor::full_repack(),
+        loose_threshold: ObjectCount::new(0),
         prune_grace: PruneGrace::from_secs(0),
         reflog_floor: ReflogRetention::from_secs(i64::MAX as u64 / 4),
         commit_graph: true,

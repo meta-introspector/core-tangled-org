@@ -341,6 +341,10 @@
 # Default value: 2
 #repack_geometric_factor = 2
 
+# Can also be specified via environment variable `KNOT_MAINTENANCE_REPACK_LOOSE_THRESHOLD`.
+# Default value: 6700
+#repack_loose_threshold = 6700
+
 # Can also be specified via environment variable `KNOT_MAINTENANCE_PRUNE_GRACE_SECS`.
 # Default value: 1209600
 #prune_grace_secs = 1209600

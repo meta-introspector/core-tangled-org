@@ -99,18 +99,18 @@ pub fn run(
     ))
 }
 
+pub fn rolls_up(objects_dir: &Path, kind: gix::hash::Kind, factor: GeometricFactor) -> bool {
+    let eligible = eligible_packs(objects_dir, kind);
+    let weights: Vec<usize> = eligible.iter().map(|(_, count)| *count).collect();
+    compute_split(&weights, factor) >= 2
+}
+
 fn kept_large_packs(
     objects_dir: &Path,
     kind: gix::hash::Kind,
     factor: GeometricFactor,
 ) -> Vec<PathBuf> {
-    let pack_dir = objects_dir.join("pack");
-    let mut eligible: Vec<(PathBuf, usize)> = fsio::pack_idx_paths(objects_dir)
-        .into_iter()
-        .filter(|idx| !is_excluded(idx, &pack_dir))
-        .filter_map(|idx| fsio::pack_object_count(&idx, kind).map(|count| (idx, count)))
-        .collect();
-    eligible.sort_by_key(|(_, count)| *count);
+    let eligible = eligible_packs(objects_dir, kind);
     let weights: Vec<usize> = eligible.iter().map(|(_, count)| *count).collect();
     let split = compute_split(&weights, factor);
     eligible
@@ -118,6 +118,17 @@ fn kept_large_packs(
         .skip(split)
         .map(|(idx, _)| idx)
         .collect()
+}
+
+fn eligible_packs(objects_dir: &Path, kind: gix::hash::Kind) -> Vec<(PathBuf, usize)> {
+    let pack_dir = objects_dir.join("pack");
+    let mut eligible: Vec<(PathBuf, usize)> = fsio::pack_idx_paths(objects_dir)
+        .into_iter()
+        .filter(|idx| !is_excluded(idx, &pack_dir))
+        .filter_map(|idx| fsio::pack_object_count(&idx, kind).map(|count| (idx, count)))
+        .collect();
+    eligible.sort_by_key(|(_, count)| *count);
+    eligible
 }
 
 fn is_excluded(idx: &Path, pack_dir: &Path) -> bool {
