@@ -2021,6 +2021,7 @@ async fn service_metadata_endpoints_answer() {
         Capability::KnotAcl,
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
+        Capability::RepoTokenMint,
         Capability::SocialWrites,
     ]
     .map(Capability::token);

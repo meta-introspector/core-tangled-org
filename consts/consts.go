@@ -14,5 +14,6 @@ const (
 	CapKnotACL          Capability = "knot-acl"
 	CapRepoDidInput     Capability = "repo-did-input"
 	CapKeepCommit       Capability = "knot-keepcommit"
+	CapRepoTokenMint    Capability = "knot-repo-token-mint"
 	CapKnotSocialWrites Capability = "knot-social-writes"
 )

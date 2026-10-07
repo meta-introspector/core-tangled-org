@@ -7,17 +7,21 @@ use knot_types::service_auth::{
 };
 use knot_types::{
     AccountDid, CowStr, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds,
+    lowercase_hex,
 };
+use serde::Serialize;
 
 pub(crate) const CLOCK_SKEW_SECS: i64 = 60;
 pub(crate) const SERVICE_TOKEN_LIFETIME_SECS: i64 = 60;
+const REPO_TOKEN_MAX_LIFETIME_SECS: i64 = 60;
 const MAX_TOKEN_LIFETIME_SECS: i64 = 300;
 const MAX_NONCE_BYTES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct JwtNonce(String);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
 pub struct ServiceJwt(String);
 
 impl std::fmt::Debug for ServiceJwt {
@@ -49,6 +53,10 @@ impl std::fmt::Display for ServiceJwt {
 }
 
 impl JwtNonce {
+    pub fn from_entropy(bytes: [u8; 16]) -> Self {
+        Self(lowercase_hex(&bytes))
+    }
+
     pub fn new(value: impl Into<String>) -> Result<Self, JwtError> {
         let value = value.into();
         let len = value.len();
@@ -105,6 +113,30 @@ pub enum JwtError {
     },
 }
 
+fn alg_of(signer: &dyn Signer) -> CowStr<'static> {
+    CowStr::new_static(match signer.scheme() {
+        SignatureScheme::Secp256k1 => "ES256K",
+        SignatureScheme::P256 => "ES256",
+    })
+}
+
+fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
+    let header = JwtHeader {
+        alg: alg_of(signer),
+        typ: CowStr::new_static("JWT"),
+    };
+    let header_b64 =
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("jwt header serializes"));
+    let payload_b64 =
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("service-auth claims serialize"));
+    let signing_input = format!("{header_b64}.{payload_b64}");
+    let signature = signer.sign(signing_input.as_bytes());
+    ServiceJwt(format!(
+        "{signing_input}.{}",
+        URL_SAFE_NO_PAD.encode(signature.as_bytes())
+    ))
+}
+
 pub(crate) fn mint(
     signer: &dyn Signer,
     issuer: &KnotId,
@@ -113,14 +145,6 @@ pub(crate) fn mint(
     nonce: JwtNonce,
     now_unix: UnixSeconds,
 ) -> ServiceJwt {
-    let alg = match signer.scheme() {
-        SignatureScheme::Secp256k1 => "ES256K",
-        SignatureScheme::P256 => "ES256",
-    };
-    let header = JwtHeader {
-        alg: CowStr::new_static(alg),
-        typ: CowStr::new_static("JWT"),
-    };
     let claims = ServiceAuthClaims {
         iss: Did::new_owned(issuer.as_str()).expect("knot DID parses as a DID"),
         aud: DidService::new_owned(audience.as_str()).expect("service DID parses as a DID"),
@@ -131,16 +155,76 @@ pub(crate) fn mint(
         jti: Some(nonce.as_str().into()),
         lxm: Some(method.clone()),
     };
-    let header_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("jwt header serializes"));
-    let payload_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).expect("service-auth claims serialize"));
-    let signing_input = format!("{header_b64}.{payload_b64}");
-    let signature = signer.sign(signing_input.as_bytes());
-    ServiceJwt(format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.as_bytes())
-    ))
+    sign_jwt(signer, &claims)
+}
+
+#[derive(Serialize)]
+struct ControllerClaim<'a> {
+    sub: &'a AccountDid,
+}
+
+#[derive(Serialize)]
+struct RepoTokenClaims<'a> {
+    iss: &'a RepoDid,
+    aud: &'a DidService,
+    exp: UnixSeconds,
+    iat: UnixSeconds,
+    jti: &'a str,
+    lxm: &'a Nsid,
+    act: ControllerClaim<'a>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MintExpiryError {
+#[error("Exp must be in the future.")]
+    NotAfterMint,
+    #[error("Exp is {lifespan} seconds after minting, past the {REPO_TOKEN_MAX_LIFETIME_SECS}-second limit.")]
+    TooLong { lifespan: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RepoTokenExpiry(UnixSeconds);
+
+impl RepoTokenExpiry {
+    pub fn mint(exp: i64, now: UnixSeconds) -> Result<Self, MintExpiryError> {
+        let requested = UnixSeconds::new(exp);
+        match requested.get().saturating_sub(now.get()) {
+            lifespan if lifespan <= 0 => Err(MintExpiryError::NotAfterMint),
+            lifespan if lifespan > REPO_TOKEN_MAX_LIFETIME_SECS => {
+                Err(MintExpiryError::TooLong { lifespan })
+            }
+            _ => Ok(Self(requested)),
+        }
+    }
+
+    pub fn get(self) -> UnixSeconds {
+        self.0
+    }
+}
+
+pub struct RepoTokenRequest<'a> {
+    pub repo: &'a RepoDid,
+    pub audience: &'a DidService,
+    pub method: &'a Nsid,
+    pub nonce: &'a JwtNonce,
+    pub controller: &'a AccountDid,
+    pub now: UnixSeconds,
+    pub expires_at: RepoTokenExpiry,
+}
+
+pub fn mint_repo_token(signer: &dyn Signer, request: RepoTokenRequest<'_>) -> ServiceJwt {
+    let claims = RepoTokenClaims {
+        iss: request.repo,
+        aud: request.audience,
+        exp: request.expires_at.get(),
+        iat: request.now,
+        jti: request.nonce.as_str(),
+        lxm: request.method,
+        act: ControllerClaim {
+            sub: request.controller,
+        },
+    };
+    sign_jwt(signer, &claims)
 }
 
 pub fn parse(token: &ServiceJwt) -> Result<ParsedJwt, JwtError> {
@@ -509,6 +593,42 @@ mod tests {
         assert_eq!(nonce.as_str(), "nonce-value");
         assert_eq!(nonce, JwtNonce::new("nonce-value".to_string()).unwrap());
         assert_ne!(nonce, JwtNonce::new("other").unwrap());
+    }
+
+    #[test]
+    fn repo_token_expiry_should_be_bounded_to_given_mint() {
+        let now = UnixSeconds::new(1_000);
+        assert_eq!(
+            RepoTokenExpiry::mint(1_060, now).unwrap().get(),
+            UnixSeconds::new(1_060)
+        );
+        assert_eq!(
+            RepoTokenExpiry::mint(1_001, now).unwrap().get(),
+            UnixSeconds::new(1_001)
+        );
+        assert!(matches!(
+            RepoTokenExpiry::mint(1_000, now),
+            Err(MintExpiryError::NotAfterMint)
+        ));
+        assert!(matches!(
+            RepoTokenExpiry::mint(999, now),
+            Err(MintExpiryError::NotAfterMint)
+        ));
+        assert!(matches!(
+            RepoTokenExpiry::mint(1_061, now),
+            Err(MintExpiryError::TooLong { lifespan: 61 })
+        ));
+    }
+
+    #[test]
+    fn entropy_ought_to_mint_hex_nonce_without_revalidating() {
+        let mut bytes = [0u8; 16];
+        bytes[0] = 0xde;
+        bytes[15] = 0xff;
+        assert_eq!(
+            JwtNonce::from_entropy(bytes).as_str(),
+            "de0000000000000000000000000000ff"
+        );
     }
 
     #[test]

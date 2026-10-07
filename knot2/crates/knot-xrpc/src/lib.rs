@@ -18,6 +18,7 @@ mod locks;
 pub mod materialize;
 mod members;
 mod merge;
+mod mint;
 mod out;
 mod patchtext;
 pub mod plc;
@@ -392,6 +393,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             post(repos::set_contribution_policy::<H, C>),
         )
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
+        .route(mint::MINT_TOKEN_ROUTE, post(mint::mint_token::<H, C>))
         .route(
             branches::SET_DEFAULT_ROUTE,
             post(branches::set_default_branch::<H, C>),

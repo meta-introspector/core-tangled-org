@@ -27,7 +27,7 @@ default = ["sh_tangled"]
 com_atproto = []
 com_bad_example = []
 org_tangled = []
-sh_tangled = ["com_atproto"]
+sh_tangled = ["com_atproto", "org_tangled"]
 streaming = []
 
 [lints.clippy]

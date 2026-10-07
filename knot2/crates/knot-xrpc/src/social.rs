@@ -2069,8 +2069,10 @@ async fn patch_open<H: HttpTransport, C: Clock>(
     let collection = patch_collection();
     let parsed = typed::<PatchDraft>(record, &collection)?.parse(&collection)?;
     let session = session(state, headers, method, repo).await?;
-    let ticket_address =
-        RecordAddress::new(ticket_collection(), RecordRkey::minted(parsed.ticket.clone()));
+    let ticket_address = RecordAddress::new(
+        ticket_collection(),
+        RecordRkey::minted(parsed.ticket.clone()),
+    );
     let record = PatchRecord::new(
         parsed.ticket.clone(),
         parsed.range,

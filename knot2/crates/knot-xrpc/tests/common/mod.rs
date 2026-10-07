@@ -623,6 +623,16 @@ impl World {
         self.collaborator(repo, change, at);
     }
 
+    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, at: i64) {
+        self.collaborator(
+            repo,
+            CollaboratorsChange::Remove(Removal {
+                subject: subject.clone(),
+            }),
+            at,
+        );
+    }
+
     fn member(&self, change: MembersChange, at: i64) {
         self.on_meta::<MembersCob>(change, at);
         self.state.index.refresh_members().unwrap();

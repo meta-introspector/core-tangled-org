@@ -12,7 +12,10 @@ pub use auth::{OauthAuthorizer, PointerAuth, PointerAuthorizer, ServiceAuth};
 pub use identity::{
     IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
-pub use jwt::{JwtError, JwtNonce, ServiceJwt, token_audience};
+pub use jwt::{
+    JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
+    mint_repo_token, token_audience,
+};
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
 pub use pubkeys::{KeyParseError, parse_authorized_key};
