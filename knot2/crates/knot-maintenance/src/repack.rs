@@ -7,7 +7,9 @@ use knot_git::{Haves, Repo, Wants};
 use knot_types::Oid;
 
 use crate::fsio::{self, PackStem};
-use crate::{FileCount, GeometricFactor, MaintError, ObjectCount, RepackReport, RepackStatus};
+use crate::{
+    FileCount, GeometricFactor, MaintError, ObjectCount, RepackReport, RepackStatus, midx,
+};
 
 type RepackOutcome = (
     RepackReport,
@@ -97,6 +99,55 @@ pub fn run(
         new_stem,
         kept_large_stems,
     ))
+}
+
+pub fn roll_up(
+    objects_dir: &Path,
+    kind: gix::hash::Kind,
+    factor: GeometricFactor,
+    loose: &[(Oid, PathBuf)],
+) -> Result<RepackReport, MaintError> {
+    let pack_dir = objects_dir.join("pack");
+    let eligible = eligible_packs(objects_dir, kind);
+    let weights: Vec<usize> = eligible.iter().map(|(_, count)| *count).collect();
+    let rolled: Vec<(PathBuf, Vec<Oid>)> = eligible
+        .into_iter()
+        .take(compute_split(&weights, factor))
+        .filter_map(|(idx, _)| fsio::pack_oids(&idx, kind).map(|oids| (idx, oids)))
+        .collect();
+    let objects: HashSet<Oid> = rolled
+        .iter()
+        .flat_map(|(_, oids)| oids.iter().copied())
+        .chain(loose.iter().map(|(oid, _)| *oid))
+        .collect();
+    if objects.is_empty() {
+        return Ok(RepackReport::skipped(RepackStatus::Clean));
+    }
+    let packed_objects = ObjectCount::new(objects.len());
+
+    let Some(new_stem) = build_and_install_pack(objects_dir, objects.into_iter().collect(), kind)?
+    else {
+        return Err(MaintError::Pack("the rollup wrote no pack".into()));
+    };
+    midx::clear(objects_dir)?;
+    let removed_packs = rolled
+        .iter()
+        .filter(|(idx, _)| PackStem::of(idx).as_ref() != Some(&new_stem))
+        .filter(|(idx, _)| fsio::remove_pack_files(idx, &pack_dir))
+        .count();
+    let removed_loose = loose
+        .iter()
+        .filter(|(_, path)| std::fs::remove_file(path).is_ok())
+        .count();
+    knot_resource::fsync_path(&pack_dir)?;
+    knot_resource::fsync_path(objects_dir)?;
+
+    Ok(RepackReport {
+        status: RepackStatus::Repacked,
+        packed_objects,
+        removed_loose: FileCount::new(removed_loose),
+        removed_packs: FileCount::new(removed_packs),
+    })
 }
 
 pub fn rolls_up(objects_dir: &Path, kind: gix::hash::Kind, factor: GeometricFactor) -> bool {

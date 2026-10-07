@@ -107,7 +107,7 @@ fn geometric_keeps_the_large_pack_while_rolling_up_then_crufting_small_packs() {
     run_repo(&repo, now(), &opts).unwrap();
     delete_ref(&repo, "refs/heads/feature");
 
-    let report = run_repo(&repo, now(), &opts).unwrap();
+    let report = run_repo(&repo, now().saturating_add_secs(432_000), &opts).unwrap();
     assert!(
         report.prune.crufted.get() >= 1,
         "young rolled-up garbage is crufted"
@@ -126,4 +126,91 @@ fn geometric_keeps_the_large_pack_while_rolling_up_then_crufting_small_packs() {
         reopened.contains(advanced) && reopened.contains(feature),
         "reachable tip and young orphan both survive"
     );
+}
+
+#[test]
+fn a_rollup_copies_in_pack_deltas_and_unreachable_objects_without_walking() {
+    if !git_available() {
+        eprintln!("skipping rollup delta test: git unavailable");
+        return;
+    }
+    let scan = tempfile::tempdir().unwrap();
+    let repo = create_repo(scan.path(), ObjectFormat::SHA1, "did:plc:nautilus");
+    set_ref(
+        &repo,
+        "refs/heads/main",
+        chain(&repo, EMPTY_TREE_SHA1, 0..2, None),
+    );
+    run_repo(&repo, now(), &options()).unwrap();
+
+    let git_dir = repo.git().git_dir();
+    let run_git = |args: &[&str], stdin: &str| {
+        let mut child = knot_fixtures::command(git_dir)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let pack_dir = git_dir.join("objects/pack");
+    let pack_prefix = pack_dir.join("pack");
+    let pack_similar_blobs = |seed: usize| -> Vec<Oid> {
+        let oids: Vec<String> = (0..4)
+            .map(|variant| {
+                let lines: String = (0..200)
+                    .map(|line| format!("line {line} of a large blob, variant {variant}\n"))
+                    .collect();
+                run_git(
+                    &["hash-object", "-w", "--stdin"],
+                    &format!("{seed}\n{lines}"),
+                )
+                .trim()
+                .to_string()
+            })
+            .collect();
+        run_git(
+            &[
+                "pack-objects",
+                "-q",
+                "--delta-base-offset",
+                pack_prefix.to_str().unwrap(),
+            ],
+            &oids.join("\n"),
+        );
+        run_git(&["prune-packed", "-q"], "");
+        oids.iter().map(|oid| Oid::from_hex(oid).unwrap()).collect()
+    };
+    let unreachable: Vec<Oid> = pack_similar_blobs(1)
+        .into_iter()
+        .chain(pack_similar_blobs(2))
+        .collect();
+    let reachable = reachable_objects(&repo);
+    assert_eq!(idx_stems(&repo).len(), 3);
+
+    let report = run_repo(&repo, now(), &options()).unwrap();
+    assert!(
+        !report.prune.ran,
+        "a rollup between full repacks never prunes"
+    );
+    let stems = idx_stems(&repo);
+    assert_eq!(stems.len(), 1, "every pack rolls into one");
+
+    let idx = pack_dir.join(format!("{}.idx", stems.first().unwrap()));
+    let listing = run_git(&["verify-pack", "-v", idx.to_str().unwrap()], "");
+    let deltas = listing
+        .lines()
+        .filter(|line| line.split_whitespace().count() == 7)
+        .count();
+    assert!(deltas >= 4, "in-pack deltas are copied, not inflated");
+
+    let reopened = Repo::open(git_dir).unwrap();
+    assert!(
+        unreachable.iter().all(|oid| reopened.contains(*oid)),
+        "unreachable objects ride along until the next full repack"
+    );
+    assert!(reachable.is_subset(&reachable_objects(&reopened)));
 }

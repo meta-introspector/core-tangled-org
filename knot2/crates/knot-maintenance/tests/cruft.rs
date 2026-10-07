@@ -37,7 +37,13 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
         commit_on(&repo, empty, 2, vec![base]),
     );
 
-    let retained = run_repo(&repo, now(), &opts(PruneGrace::from_secs(86_400))).unwrap();
+    let interval_later = |intervals: i64| now().saturating_add_secs(intervals * 432_000);
+    let retained = run_repo(
+        &repo,
+        interval_later(1),
+        &opts(PruneGrace::from_secs(86_400)),
+    )
+    .unwrap();
     assert!(
         retained.prune.crufted.get() >= 1,
         "young unreachable objects are crufted, not dropped"
@@ -49,11 +55,10 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
     );
     assert_fsck_clean(&reopened);
 
-    let interval_later = |intervals: i64| now().saturating_add_secs(intervals * 432_000);
     assert!(
         run_repo(
             &reopened,
-            interval_later(1),
+            interval_later(2),
             &opts(PruneGrace::from_secs(86_400))
         )
         .unwrap()
@@ -70,7 +75,7 @@ fn retain_repeat_then_expire(format: ObjectFormat) {
     assert!(
         run_repo(
             &recycled,
-            interval_later(2),
+            interval_later(3),
             &opts(PruneGrace::from_secs(0))
         )
         .unwrap()
