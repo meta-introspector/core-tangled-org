@@ -37,7 +37,7 @@ impl<'a> Snapshot<'a> {
             pack_count,
             loose_refs: fsio::has_loose_refs(repo.git().git_dir()),
             graph_missing: opts.commit_graph && pack_count >= 1 && !commitgraph::exists(repo),
-            bitmap_missing: opts.bitmap && pack_count == 1 && !bitmap::exists(&objects_dir),
+            bitmap_missing: opts.bitmap && bitmap::missing(&objects_dir),
         }
     }
 
@@ -56,7 +56,8 @@ impl<'a> Snapshot<'a> {
             }
             Task::Prune => true,
             Task::MultiPackIndex => midx::is_stale(&self.repo.objects_dir()),
-            Task::ExpireReflog | Task::CommitGraph | Task::Bitmap => any,
+            Task::Bitmap => bitmap::missing(&self.repo.objects_dir()),
+            Task::ExpireReflog | Task::CommitGraph => any,
         }
     }
 }

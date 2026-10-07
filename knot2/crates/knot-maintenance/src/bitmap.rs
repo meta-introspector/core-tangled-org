@@ -5,10 +5,20 @@ use knot_git::Repo;
 use crate::MaintError;
 use crate::fsio::{self, MIDX_SIDECAR_PREFIX, PackStem};
 
-pub fn exists(objects_dir: &Path) -> bool {
-    fsio::pack_idx_paths(objects_dir)
-        .iter()
-        .any(|idx| idx.with_extension("bitmap").exists())
+pub fn missing(objects_dir: &Path) -> bool {
+    let idxs = fsio::pack_idx_paths(objects_dir);
+    let (bitmap, rev) = match idxs.as_slice() {
+        [] => return false,
+        [only] => (only.with_extension("bitmap"), only.with_extension("rev")),
+        _ => {
+            let Some(stem) = current_midx_stem(objects_dir) else {
+                return true;
+            };
+            let pack_dir = objects_dir.join("pack");
+            (stem.file(&pack_dir, "bitmap"), stem.file(&pack_dir, "rev"))
+        }
+    };
+    !bitmap.exists() || !rev.exists()
 }
 
 pub fn refresh(repo: &Repo, objects_dir: &Path) -> Result<bool, MaintError> {
