@@ -74,6 +74,7 @@ type Xrpc struct {
 	Trigger        PipelineTrigger
 	QuotaStore     quota.Store
 	Wiper          RepoWiper
+	Tap            TapInterest
 }
 
 func (x *Xrpc) Router() http.Handler {
@@ -92,9 +93,6 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
 		r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
 		r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
-		r.Post("/"+tangled.RepoAddSecretNSID, x.AddSecret)
-		r.Post("/"+tangled.RepoRemoveSecretNSID, x.RemoveSecret)
-		r.Get("/"+tangled.RepoListSecretsNSID, x.ListSecrets)
 		r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
 		r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
 		r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
@@ -106,6 +104,9 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+org_tangled.TempSpindleModerationUnbanNSID, x.Unban)
 		r.Get("/"+org_tangled.TempSpindleModerationGetBanNSID, x.GetBan)
 		r.Get("/"+org_tangled.TempSpindleModerationListBansNSID, x.ListBans)
+		r.Post("/"+org_tangled.TempSpindleAllowListAddNSID, x.AllowListAdd)
+		r.Post("/"+org_tangled.TempSpindleAllowListRemoveNSID, x.AllowListRemove)
+		r.Get("/"+org_tangled.TempSpindleAllowListListNSID, x.AllowListList)
 
 		r.Post("/"+org_tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
 		r.Post("/"+org_tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)

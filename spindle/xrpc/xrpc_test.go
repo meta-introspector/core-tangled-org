@@ -157,8 +157,8 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	trigger.triggered = false
 
 	w, code = sendReq(nonPusherDid, input)
-	if code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for non-pusher, got %d", code)
+	if code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for non-pusher, got %d.", code)
 	}
 	if !strings.Contains(w.Body.String(), "AccessControl") {
 		t.Fatalf("expected AccessControl, got: %s", w.Body.String())
@@ -170,8 +170,8 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	badInput := input
 	badInput.Repo = "did:plc:unknownrepo"
 	w, code = sendReq(pusherDid, badInput)
-	if code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for unknown repo, got %d", code)
+	if code != http.StatusNotFound {
+		t.Fatalf("Expected 404 for unknown repo, got %d.", code)
 	}
 	if !strings.Contains(w.Body.String(), "RepoNotFound") {
 		t.Fatalf("expected RepoNotFound, got: %s", w.Body.String())
@@ -256,8 +256,8 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 	}
 
 	w, code = sendReq(nonPusherDid, input)
-	if code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for non-pusher, got %d", code)
+	if code != http.StatusForbidden {
+		t.Fatalf("Expected 403 for non-pusher, got %d.", code)
 	}
 	if !strings.Contains(w.Body.String(), "AccessControl") {
 		t.Fatalf("expected AccessControl, got: %s", w.Body.String())
@@ -297,143 +297,19 @@ func TestSecrets_RBAC(t *testing.T) {
 		t.Fatalf("secrets.NewSQLiteManager: %v", err)
 	}
 
-	var ts *httptest.Server
-	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/xrpc/com.atproto.repo.getRecord") {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{
-				"uri": "at://did:plc:repoowner/sh.tangled.repo/test-repo-rkey",
-				"cid": "bafybeigdyrzt5s2nuxwos7552",
-				"value": {
-					"$type": "sh.tangled.repo",
-					"knot": "knot.test",
-					"repoDid": "did:plc:testrepo123",
-					"spindle": "spindle.test",
-					"createdAt": "2026-07-26T12:00:00Z"
-				}
-			}`))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer ts.Close()
-
-	h, err := syntax.ParseHandle("repoowner.test")
-	if err != nil {
-		t.Fatalf("syntax.ParseHandle: %v", err)
-	}
-
-	mockIdent := &identity.Identity{
-		DID:    repoOwnerDid,
-		Handle: h,
-		Services: map[string]identity.ServiceEndpoint{
-			"atproto_pds": {
-				Type: "AtprotoPersonalDataServer",
-				URL:  ts.URL,
-			},
-		},
-	}
-
-	resolver := idresolver.NewMockResolver(idresolver.MockDirectory{Ident: mockIdent})
-
 	x := &Xrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
 		Config:   &config.Config{},
-		Resolver: resolver,
 		Vault:    vault,
-	}
-
-	addInput := tangled.RepoAddSecret_Input{
-		Repo:  "at://did:plc:repoowner/sh.tangled.repo/test-repo-rkey",
-		Key:   "MY_SECRET",
-		Value: "supersecret",
-	}
-
-	sendAdd := func(actor syntax.DID, input tangled.RepoAddSecret_Input) (*httptest.ResponseRecorder, int) {
-		body, _ := json.Marshal(input)
-		req := httptest.NewRequest(http.MethodPost, "/"+tangled.RepoAddSecretNSID, bytes.NewReader(body))
-		ctx := context.WithValue(req.Context(), ActorDid, actor)
-		req = req.WithContext(ctx)
-		w := httptest.NewRecorder()
-		x.AddSecret(w, req)
-		return w, w.Code
-	}
-
-	w, code := sendAdd(pusherDid, addInput)
-	if code != http.StatusOK {
-		t.Fatalf("expected 200 for add secret, got %d (body: %s)", code, w.Body.String())
-	}
-
-	w, code = sendAdd(nonPusherDid, addInput)
-	if code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for unauthorized add secret, got %d", code)
-	}
-
-	sendList := func(actor syntax.DID, repo string) (*httptest.ResponseRecorder, int) {
-		req := httptest.NewRequest(http.MethodGet, "/"+tangled.RepoListSecretsNSID+"?repo="+repo, nil)
-		ctx := context.WithValue(req.Context(), ActorDid, actor)
-		req = req.WithContext(ctx)
-		w := httptest.NewRecorder()
-		x.ListSecrets(w, req)
-		return w, w.Code
-	}
-
-	w, code = sendList(pusherDid, addInput.Repo)
-	if code != http.StatusOK {
-		t.Fatalf("expected 200 for list secrets, got %d (body: %s)", code, w.Body.String())
-	}
-
-	var listOut tangled.RepoListSecrets_Output
-	if err := json.Unmarshal(w.Body.Bytes(), &listOut); err != nil {
-		t.Fatalf("failed to decode list secrets output: %v", err)
-	}
-	if len(listOut.Secrets) != 1 || listOut.Secrets[0].Key != "MY_SECRET" {
-		t.Fatalf("unexpected secrets list: %+v", listOut.Secrets)
-	}
-
-	w, code = sendList(nonPusherDid, addInput.Repo)
-	if code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for unauthorized list secrets, got %d", code)
-	}
-
-	removeInput := tangled.RepoRemoveSecret_Input{
-		Repo: addInput.Repo,
-		Key:  "MY_SECRET",
-	}
-
-	sendRemove := func(actor syntax.DID, input tangled.RepoRemoveSecret_Input) (*httptest.ResponseRecorder, int) {
-		body, _ := json.Marshal(input)
-		req := httptest.NewRequest(http.MethodPost, "/"+tangled.RepoRemoveSecretNSID, bytes.NewReader(body))
-		ctx := context.WithValue(req.Context(), ActorDid, actor)
-		req = req.WithContext(ctx)
-		w := httptest.NewRecorder()
-		x.RemoveSecret(w, req)
-		return w, w.Code
-	}
-
-	w, code = sendRemove(pusherDid, removeInput)
-	if code != http.StatusOK {
-		t.Fatalf("expected 200 for remove secret, got %d (body: %s)", code, w.Body.String())
-	}
-
-	w, code = sendList(pusherDid, addInput.Repo)
-	if code != http.StatusOK {
-		t.Fatalf("list secrets failed: %d", code)
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &listOut); err != nil {
-		t.Fatalf("failed to decode: %v", err)
-	}
-	if len(listOut.Secrets) != 0 {
-		t.Fatal("secret was not removed")
 	}
 
 	orgAdd := org_tangled.SecretAddSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET", Value: "value"}
 	body, _ := json.Marshal(orgAdd)
 	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.SecretAddSecretNSID, bytes.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), ActorDid, pusherDid))
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretAddSecret(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("org add secret = %d: %s", w.Code, w.Body.String())
@@ -448,13 +324,12 @@ func TestSecrets_RBAC(t *testing.T) {
 		t.Fatalf("org list secrets = %d, %+v: %s", w.Code, orgList, w.Body.String())
 	}
 
-	body, _ = json.Marshal(orgAdd)
-	req = httptest.NewRequest(http.MethodPost, "/"+org_tangled.SecretAddSecretNSID, bytes.NewReader(body))
+	req = httptest.NewRequest(http.MethodGet, "/"+org_tangled.SecretListSecretsNSID+"?repo="+repoDid.String(), nil)
 	req = req.WithContext(context.WithValue(req.Context(), ActorDid, nonPusherDid))
 	w = httptest.NewRecorder()
-	x.handleOrgTangledSecretAddSecret(w, req)
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthorized org add secret = %d", w.Code)
+	x.handleOrgTangledSecretListSecrets(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("unauthorized org list secrets = %d", w.Code)
 	}
 
 	orgRemove := org_tangled.SecretRemoveSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET"}

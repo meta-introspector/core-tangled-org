@@ -1,0 +1,96 @@
+package xrpc
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/rbac"
+	xrpcerr "tangled.org/core/xrpc/errors"
+)
+
+type principalPath string
+
+const (
+	repoTokenPath principalPath = "repo-token"
+	userTokenPath principalPath = "user-token"
+)
+
+type repoCheck func(actor, repo syntax.DID) (bool, error)
+
+func (x *Xrpc) pushCheck(actor, repo syntax.DID) (bool, error) {
+	return x.Enforcer.IsPushAllowed(actor.String(), rbac.ThisServer, repo.String())
+}
+
+func (x *Xrpc) settingsCheck(actor, repo syntax.DID) (bool, error) {
+	return x.Enforcer.IsSettingsAllowed(actor.String(), rbac.ThisServer, repo.String())
+}
+
+func repoDidOf(raw string) (syntax.DID, xrpcerr.XrpcError, bool) {
+	did, err := syntax.ParseDID(raw)
+	if err != nil {
+		return "", invalidRequest(fmt.Errorf("invalid repo DID %q: %w", raw, err)), false
+	}
+	return did, xrpcerr.XrpcError{}, true
+}
+
+func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check repoCheck) (xrpcerr.XrpcError, bool) {
+	actor, ok := r.Context().Value(ActorDid).(syntax.DID)
+	if !ok {
+		x.Logger.WarnContext(r.Context(), "No actor in its context: this request is rejected.", "repo", repoDid)
+		return xrpcerr.MissingActorDidError, false
+	}
+
+	path := userTokenPath
+	if actor == repoDid {
+		path = repoTokenPath
+	}
+
+	repo, err := x.Db.GetRepoByDid(repoDid)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		x.Logger.WarnContext(r.Context(), "This repo isn't enrolled on this spindle: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
+		return xrpcerr.RepoNotFoundError, false
+	case err != nil:
+		x.Logger.ErrorContext(r.Context(), "Enrollment lookup failed; rejecting this request.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+		return xrpcerr.GenericError(err), false
+	}
+
+	if actor == repoDid {
+		ban, err := x.Db.IsBanned(repoDid, repo.Owner)
+		if err != nil {
+			x.Logger.ErrorContext(r.Context(), "This request is rejected: ban lookup failed.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+			return xrpcerr.GenericError(err), false
+		}
+		if ban != nil {
+			x.Logger.WarnContext(r.Context(), "This repo is banned on this spindle: repo token rejected.", "authPath", path, "actor", actor, "repo", repoDid)
+			return xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This repo is banned on this spindle.")), false
+		}
+	} else if allowed, err := check(actor, repoDid); err != nil || !allowed {
+		x.Logger.WarnContext(r.Context(), "User token rejected: casbin denied this actor.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+		return xrpcerr.AccessControlError(actor.String()), false
+	}
+	x.Logger.InfoContext(r.Context(), "Repo request authorized.", "authPath", path, "actor", actor, "repo", repoDid)
+	return xrpcerr.XrpcError{}, true
+}
+
+func repoRequestStatus(xerr xrpcerr.XrpcError) int {
+	status := http.StatusInternalServerError
+	switch xerr.Tag {
+	case "InvalidRequest":
+		status = http.StatusBadRequest
+	case "RepoNotFound":
+		status = http.StatusNotFound
+	case "MissingActorDid":
+		status = http.StatusUnauthorized
+	case "AccessControl":
+		status = http.StatusForbidden
+	}
+	return status
+}
+
+func writeRepoRequestError(w http.ResponseWriter, xerr xrpcerr.XrpcError) {
+	writeError(w, xerr, repoRequestStatus(xerr))
+}

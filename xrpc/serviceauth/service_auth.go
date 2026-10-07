@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/golang-jwt/jwt/v5"
 	"log/slog"
 	"net/http"
 	"path"
@@ -19,7 +20,10 @@ import (
 
 type contextKey string
 
-const ActorDid contextKey = "ActorDid"
+const (
+	ActorDid      contextKey = "ActorDid"
+	ControllerDid contextKey = "ControllerDid"
+)
 
 func DidWeb(hostname string) syntax.DID {
 	return syntax.DID("did:web:" + strings.ReplaceAll(hostname, ":", "%3A"))
@@ -83,12 +87,47 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 
 		sa.logger.Debug("valid signature", "did", did)
 
-		r = r.WithContext(
-			context.WithValue(r.Context(), ActorDid, did),
-		)
+		ctx := context.WithValue(r.Context(), ActorDid, did)
+		if controller, ok := controllerOf(token); ok {
+			ctx = context.WithValue(ctx, ControllerDid, controller)
+		}
+		r = r.WithContext(ctx)
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func controllerOf(token string) (syntax.DID, bool) {
+	parsed, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(token, jwt.MapClaims{})
+	if err != nil {
+		return "", false
+	}
+	act, ok := parsed.Claims.(jwt.MapClaims)["act"].(map[string]any)
+	if !ok {
+		return "", false
+	}
+	sub, ok := act["sub"].(string)
+	if !ok {
+		return "", false
+	}
+	did, err := syntax.ParseDID(sub)
+	if err != nil {
+		return "", false
+	}
+	return did, true
+}
+
+func Controller(r *http.Request) (syntax.DID, bool) {
+	did, ok := r.Context().Value(ControllerDid).(syntax.DID)
+	return did, ok
+}
+
+func Attribution(r *http.Request) (syntax.DID, bool) {
+	if controller, ok := Controller(r); ok {
+		return controller, true
+	}
+	did, ok := r.Context().Value(ActorDid).(syntax.DID)
+	return did, ok
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

@@ -12,6 +12,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 const (
@@ -67,6 +68,27 @@ func serve(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *sy
 	return rec, seen
 }
 
+func serveCapturing(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *syntax.DID, *syntax.DID, *syntax.DID) {
+	var seen, controller, attributed *syntax.DID
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if did, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
+			seen = &did
+		}
+		if did, ok := Controller(r); ok {
+			controller = &did
+		}
+		if did, ok := Attribution(r); ok {
+			attributed = &did
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	req := httptest.NewRequest(http.MethodPost, path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	sa.VerifyServiceAuth(next).ServeHTTP(rec, req)
+	return rec, seen, controller, attributed
+}
+
 func TestVerifyServiceAuth_MatchingLxmPasses(t *testing.T) {
 	sa, priv := newTestServiceAuth(t)
 	lxm := syntax.NSID(testLxm)
@@ -110,5 +132,53 @@ func TestVerifyServiceAuth_GarbageTokenRejected(t *testing.T) {
 	rec, _ := serve(sa, "/xrpc/"+testLxm, "not.a.jwt")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403 for an unverifiable token", rec.Code)
+	}
+}
+
+func signedActing(t *testing.T, priv atcrypto.PrivateKey, controller string) string {
+	t.Helper()
+	claims := jwt.MapClaims{
+		"iss": testIssuer,
+		"aud": testAudience,
+		"exp": time.Now().Add(time.Minute).Unix(),
+		"iat": time.Now().Unix(),
+		"jti": "acting-claim-test",
+		"lxm": testLxm,
+		"act": map[string]any{"sub": controller},
+	}
+	token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(priv)
+	if err != nil {
+		t.Fatalf("sign acting-claim token: %v", err)
+	}
+	return token
+}
+
+func TestActClaimShouldPassStockValidation(t *testing.T) {
+	sa, priv := newTestServiceAuth(t)
+	controller := "did:plc:controller"
+	rec, seen, controllerSeen, _ := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, controller))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if seen == nil || seen.String() != testIssuer {
+		t.Fatalf("ActorDid = %v, want issuer %s", seen, testIssuer)
+	}
+	if controllerSeen == nil || controllerSeen.String() != controller {
+		t.Fatalf("ControllerDid = %v, want %s", controllerSeen, controller)
+	}
+}
+
+func TestAttributionShouldPreferControllerAndFallBackToIssuer(t *testing.T) {
+	sa, priv := newTestServiceAuth(t)
+	controller := "did:plc:controller"
+	lxm := syntax.NSID(testLxm)
+
+	_, _, _, attributed := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, controller))
+	if attributed == nil || attributed.String() != controller {
+		t.Fatalf("Attribution with act = %v, want %s", attributed, controller)
+	}
+	_, _, _, fallback := serveCapturing(sa, "/xrpc/"+testLxm, signed(t, priv, &lxm))
+	if fallback == nil || fallback.String() != testIssuer {
+		t.Fatalf("Attribution without act = %v, want issuer %s", fallback, testIssuer)
 	}
 }
