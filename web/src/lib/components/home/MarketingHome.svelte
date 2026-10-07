@@ -13,7 +13,7 @@
 	setVolume(VOLUME);
 </script>
 
-<div class="font-features-['kern'_1,'liga'_1,'cv05'_1]">
+<div class="font-features-['kern'_1,'liga'_1]">
 	<Hero />
 	<FeatureStack />
 	<HackableSection />

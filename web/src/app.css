@@ -30,12 +30,12 @@ html {
 	--radius-sm: 0.375rem;
 	--radius-md: 0.5rem;
 
-	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
+	--font-sans: "TimelessSans", "system-ui", sans-serif, ui-sans-serif;
 	--font-mono:
 		"IBMPlexMono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
 		"Courier New", monospace;
 
-	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "cv05" 1, "tnum" 1;
+	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "tnum" 1;
 
 	--font-weight-medium: 510;
 	--font-weight-semibold: 590;
@@ -749,17 +749,57 @@ html {
 	}
 
 	@font-face {
-		font-family: "InterVariable";
-		src: url("/fonts/InterVariable.woff2") format("woff2-variations");
-		font-weight: 100 900;
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSansVF.woff2") format("woff2-variations");
+		font-weight: 300 800;
 		font-style: normal;
 		font-display: swap;
 	}
 
 	@font-face {
-		font-family: "InterVariable";
-		src: url("/fonts/InterVariable-Italic.woff2") format("woff2-variations");
-		font-weight: 100 900;
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskLightItalic.woff2") format("woff2");
+		font-weight: 300;
+		font-style: italic;
+		font-display: swap;
+	}
+
+	@font-face {
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskRegularItalic.woff2") format("woff2");
+		font-weight: 420;
+		font-style: italic;
+		font-display: swap;
+	}
+
+	@font-face {
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskMediumItalic.woff2") format("woff2");
+		font-weight: 500;
+		font-style: italic;
+		font-display: swap;
+	}
+
+	@font-face {
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskSemiboldItalic.woff2") format("woff2");
+		font-weight: 600;
+		font-style: italic;
+		font-display: swap;
+	}
+
+	@font-face {
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskBoldItalic.woff2") format("woff2");
+		font-weight: 700;
+		font-style: italic;
+		font-display: swap;
+	}
+
+	@font-face {
+		font-family: "TimelessSans";
+		src: url("/fonts/TimelessSans-GroteskBlackItalic.woff2") format("woff2");
+		font-weight: 800;
 		font-style: italic;
 		font-display: swap;
 	}

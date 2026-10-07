@@ -78,7 +78,7 @@
 	const TEXT = {
 		size: 12,
 		char: 6.4,
-		font: "InterVariable, system-ui, sans-serif",
+		font: "TimelessSans, system-ui, sans-serif",
 		weight: { strong: 590, plain: 400 }
 	};
 	const RING = { rise: 0.36, min: 420, floor: 190, lowest: 48, margin: 16, speed: 32, fps: 30 };
