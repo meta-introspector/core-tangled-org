@@ -57,7 +57,8 @@ impl<'a> Snapshot<'a> {
             Task::Prune => true,
             Task::MultiPackIndex => midx::is_stale(&self.repo.objects_dir()),
             Task::Bitmap => bitmap::missing(&self.repo.objects_dir()),
-            Task::ExpireReflog | Task::CommitGraph => any,
+            Task::CommitGraph => self.repo.commit_graph_misses_a_tip().unwrap_or(true),
+            Task::ExpireReflog => any,
         }
     }
 }

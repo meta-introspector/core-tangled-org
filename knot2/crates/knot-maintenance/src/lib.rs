@@ -304,10 +304,12 @@ pub fn run_repo(
         _ => PruneReport::skipped(),
     };
 
-    let multi_pack_index = if opts.multi_pack_index && snapshot.due(Task::MultiPackIndex) {
+    let multi_pack_index = if !opts.multi_pack_index {
+        MidxStatus::Absent
+    } else if snapshot.due(Task::MultiPackIndex) {
         midx::write(repo)?
     } else {
-        MidxStatus::Absent
+        MidxStatus::Unchanged
     };
 
     let bitmap = if opts.bitmap && snapshot.due(Task::Bitmap) {

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use knot_git::Repo;
-use knot_maintenance::{Options, PruneGrace, RepackStatus, run_repo};
+use knot_maintenance::{MidxStatus, Options, PruneGrace, RepackStatus, run_repo};
 use knot_types::{ObjectFormat, Oid};
 
 mod common;
@@ -84,6 +84,13 @@ fn a_single_pack_maintenance_pass_packs_graphs_bitmaps_prunes_then_settles() {
         "a settled repo is a no-op"
     );
     assert_eq!(settled.packed_refs.packed, 0);
+
+    set_ref(&reopened, "refs/heads/main", commit(&reopened, 10, vec![main_tip]));
+    let moved = Repo::open(repo.git().git_dir()).unwrap();
+    assert!(
+        run_repo(&moved, now(), &options()).unwrap().commit_graph,
+        "a tip outside the graph rewrites it"
+    );
 }
 
 #[test]
@@ -198,10 +205,9 @@ fn cruft_second_pack_gets_a_midx_bitmap_canonical_git_accepts() {
     let (ok, stderr) = git(&repo, &["rev-list", "--test-bitmap", "main"]);
     assert!(ok, "canonical git accepts our midx bitmap: {stderr}");
 
-    assert!(
-        !run_repo(&repo, now(), &opts).unwrap().bitmap,
-        "an unchanged pack set keeps its bitmap"
-    );
+    let unchanged = run_repo(&repo, now(), &opts).unwrap();
+    assert_eq!(unchanged.multi_pack_index, MidxStatus::Unchanged);
+    assert!(!unchanged.bitmap, "an unchanged pack set keeps its bitmap");
     let pack_dir = repo.objects_dir().join("pack");
     std::fs::read_dir(&pack_dir)
         .unwrap()
