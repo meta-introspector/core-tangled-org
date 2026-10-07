@@ -1,0 +1,90 @@
+/* self-hosted fonts, served from /fonts (nix/pkgs/web-static-files.nix).
+   shared with the docs site, which imports this file directly */
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSansVF.woff2") format("woff2-variations");
+	font-weight: 300 800;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskLightItalic.woff2") format("woff2");
+	font-weight: 300;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskRegularItalic.woff2") format("woff2");
+	font-weight: 420;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskMediumItalic.woff2") format("woff2");
+	font-weight: 500;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskSemiboldItalic.woff2") format("woff2");
+	font-weight: 600;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskBoldItalic.woff2") format("woff2");
+	font-weight: 700;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "TimelessSans";
+	src: url("/fonts/TimelessSans-GroteskBlackItalic.woff2") format("woff2");
+	font-weight: 800;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "IBMPlexMono";
+	src: url("/fonts/IBMPlexMono-Regular.woff2") format("woff2");
+	font-weight: normal;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "IBMPlexMono";
+	src: url("/fonts/IBMPlexMono-Italic.woff2") format("woff2");
+	font-weight: normal;
+	font-style: italic;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "IBMPlexMono";
+	src: url("/fonts/IBMPlexMono-Bold.woff2") format("woff2");
+	font-weight: bold;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "IBMPlexMono";
+	src: url("/fonts/IBMPlexMono-BoldItalic.woff2") format("woff2");
+	font-weight: bold;
+	font-style: italic;
+	font-display: swap;
+}
