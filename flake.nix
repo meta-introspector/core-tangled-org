@@ -39,6 +39,10 @@
       url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip";
       flake = false;
     };
+    timeless-fonts-src = {
+      url = "https://media.timeless.co/type/Timeless-Type-Family-1.094.zip";
+      flake = false;
+    };
     actor-typeahead-src = {
       url = "git+https://tangled.org/@jakelazaroff.com/actor-typeahead";
       flake = false;
@@ -83,6 +87,7 @@
     htmx-ws-src,
     lucide-src,
     inter-fonts-src,
+    timeless-fonts-src,
     sqlite-lib-src,
     ibm-plex-mono-src,
     actor-typeahead-src,
@@ -147,7 +152,7 @@
           inherit htmx-src htmx-ws-src lucide-src inter-fonts-src ibm-plex-mono-src actor-typeahead-src mermaid-src hls-src mathjax-src tailwindcss-animated-src;
         };
         web-static-files = self.callPackage ./nix/pkgs/web-static-files.nix {
-          inherit inter-fonts-src ibm-plex-mono-src;
+          inherit timeless-fonts-src ibm-plex-mono-src;
         };
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};

@@ -1,14 +1,14 @@
 {
   runCommandLocal,
-  inter-fonts-src,
+  timeless-fonts-src,
   ibm-plex-mono-src,
   dolly,
 }:
 runCommandLocal "web-static-files" {} ''
   mkdir -p $out/{fonts,logos}
 
-  cp -f ${inter-fonts-src}/web/InterVariable*.woff2 $out/fonts/
-  cp -f ${inter-fonts-src}/web/InterDisplay*.woff2 $out/fonts/
+  cp -f ${timeless-fonts-src}/Sans-Grotesk/TimelessSansVF.woff2 $out/fonts/
+  cp -f ${timeless-fonts-src}/Sans-Grotesk/static/woff2/TimelessSans-Grotesk*Italic.woff2 $out/fonts/
   cp -f ${ibm-plex-mono-src}/fonts/complete/woff2/IBMPlexMono*.woff2 $out/fonts/
 
   ${dolly}/bin/dolly -output $out/logos/dolly.png -size 180
