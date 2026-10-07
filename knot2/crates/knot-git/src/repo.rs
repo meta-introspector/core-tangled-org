@@ -619,6 +619,19 @@ impl Repo {
             .as_ref()
     }
 
+    pub fn commit_graph_misses_a_tip(&self) -> Result<bool, GitError> {
+        let graph = self.git.commit_graph().ok();
+        Ok(self
+            .references()?
+            .into_iter()
+            .filter_map(|record| self.peel_to_commit(record.target).ok())
+            .any(|tip| {
+                graph
+                    .as_ref()
+                    .is_none_or(|graph| graph.lookup(tip.object_id()).is_none())
+            }))
+    }
+
     pub fn with_ref_lock<R>(&self, body: impl FnOnce() -> R) -> R {
         let state = ref_state(self.git.git_dir());
         let _guard = state

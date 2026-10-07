@@ -121,6 +121,7 @@ fn build_and_compare(root: &Path, format: &str, chunks: &[&[u8; 4]]) {
     );
     let graph_file = root.join(".git/objects/info/commit-graph");
     let canonical = read_chunks(&std::fs::read(&graph_file).unwrap());
+    std::fs::remove_file(&graph_file).unwrap();
 
     assert!(
         run_repo(&Repo::open(root).unwrap(), now(), &options())
@@ -183,6 +184,7 @@ fn writing_the_graph_clears_a_pre_existing_split_chain() {
     git(root, &["commit-graph", "write", "--reachable", "--split"]);
     let chain = root.join(".git/objects/info/commit-graphs");
     assert!(chain.exists(), "git wrote a split commit-graph chain");
+    commit(root, "c.txt", "c3", "after the chain");
 
     assert!(
         run_repo(&Repo::open(root).unwrap(), now(), &options())

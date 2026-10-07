@@ -15,6 +15,7 @@ pub(crate) const MIDX_ALLOC_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 pub enum MidxStatus {
     Written(FileCount),
     Removed,
+    Unchanged,
     Absent,
 }
 
