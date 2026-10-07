@@ -98,4 +98,4 @@
 	);
 </script>
 
-<Tabs {tabs} {active} overlapBottom={true} {layered} label="profile sections" />
+<Tabs {tabs} {active} {layered} label="profile sections" />

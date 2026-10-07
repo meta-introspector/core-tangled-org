@@ -25,8 +25,8 @@
 			vertical: {
 				true: {
 					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
-					plate: "rounded-md border border-border-navigation-item-active bg-background-navigation-item",
-					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md border border-transparent px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+					plate: "rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
+					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					label: "min-w-0 truncate",
 					count: "ml-auto"
@@ -49,8 +49,7 @@
 				}
 			},
 			layered: { true: {}, false: {} },
-			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } },
-			overlapBottom: { true: { nav: "-mb-px" }, false: {} }
+			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } }
 		},
 		compoundVariants: [
 			{
@@ -58,7 +57,7 @@
 				selected: true,
 				ready: false,
 				class: {
-					item: "border-border-navigation-item-active bg-background-navigation-item"
+					item: "bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active"
 				}
 			},
 			{
@@ -106,8 +105,7 @@
 			vertical: false,
 			selected: false,
 			ready: false,
-			layered: false,
-			overlapBottom: false
+			layered: false
 		}
 	});
 
@@ -130,7 +128,6 @@
 		active: string;
 		label?: string;
 		vertical?: boolean;
-		overlapBottom?: boolean;
 		layered?: boolean;
 		class?: string;
 	}
@@ -140,7 +137,6 @@
 		active,
 		label,
 		vertical = false,
-		overlapBottom = false,
 		layered = false,
 		class: navClass
 	}: Props = $props();
@@ -220,7 +216,7 @@
 		ready = true;
 	});
 
-	const style = $derived(tabs({ vertical, ready, overlapBottom, layered }));
+	const style = $derived(tabs({ vertical, ready, layered }));
 
 	const plateStyle = $derived(
 		vertical

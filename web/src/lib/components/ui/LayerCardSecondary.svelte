@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const layerCardSecondary = tv({
-		base: "flex min-w-0 items-center gap-xs px-[calc(var(--spacing-md)+1px)] py-1.25 text-foreground-muted"
+		base: "flex min-w-0 items-center gap-xs px-md py-1 text-foreground-muted"
 	});
 </script>
 

@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const layerCardPrimary = tv({
-		base: "relative min-w-0 overflow-clip rounded-md border border-border-default bg-background-default",
+		base: "relative min-w-0 overflow-clip rounded-md bg-background-default edge-ring",
 		variants: {
 			padding: {
 				regular: "p-md",

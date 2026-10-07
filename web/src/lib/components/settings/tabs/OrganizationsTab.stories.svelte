@@ -87,7 +87,7 @@
 		await expect(canvas.getByText("Owner", { exact: true })).toBeVisible();
 		const settings = canvas.getByRole("link", { name: "Settings" });
 		await expect(settings).toHaveAttribute("href", "/tangled.org?tab=settings");
-		await expect(settings).toHaveClass("bg-transparent", "border-transparent");
+		await expect(settings).toHaveClass("bg-transparent");
 		await expect(canvas.queryByRole("button", { name: "Leave" })).not.toBeInTheDocument();
 		await userEvent.clear(search);
 		await userEvent.type(search, "microcosm.blue");

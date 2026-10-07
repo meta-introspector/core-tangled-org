@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const layerCard = tv({
-		base: "flex flex-col gap-(--layer-gap) rounded-[calc(var(--radius-md)+var(--layer-gap)+1px)] border border-border-default bg-background-subtle p-(--layer-gap) [--layer-gap:3px] dark:bg-background-canvas"
+		base: "flex flex-col gap-[calc(var(--layer-gap)+2px)] rounded-[calc(var(--radius-md)+var(--layer-gap)+1px)] bg-background-subtle p-[calc(var(--layer-gap)+1px)] edge-ring [--layer-gap:3px] dark:bg-background-canvas"
 	});
 </script>
 

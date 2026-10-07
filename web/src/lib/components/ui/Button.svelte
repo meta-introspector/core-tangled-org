@@ -4,7 +4,7 @@
 
 	const emphasis = [
 		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)]",
-		"border border-(--btn-ring) bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white shadow-[inset_0_1px_0_0_var(--btn-highlight)]",
+		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-(--btn-ring)",
 		"hover:from-(--btn-highlight) aria-expanded:from-(--btn-highlight)",
 		"focus-visible:outline-(--btn-brand)",
 		"disabled:opacity-50 aria-disabled:opacity-50"
@@ -20,37 +20,37 @@
 		variants: {
 			variant: {
 				default: [
-					"border border-alpha-dark-10 bg-background-default text-foreground-default",
+					"bg-background-default text-foreground-default edge-ring-inset",
 					"hover:bg-background-inset aria-expanded:bg-background-subtle",
 					"focus-visible:outline-border-focus",
-					"disabled:border-transparent disabled:bg-background-subtle disabled:text-foreground-subtle",
-					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
+					"disabled:bg-background-subtle disabled:text-foreground-subtle disabled:inset-ring-transparent",
+					"aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle aria-disabled:inset-ring-transparent"
 				],
 				primary: ["[--btn-brand:var(--color-background-info-emphasis)]", ...emphasis],
 				destructive: ["[--btn-brand:var(--color-red-700)]", ...emphasis],
 				ghost: [
-					"border border-transparent bg-transparent",
+					"bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
 					"focus-visible:outline-border-focus",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
 				danger: [
-					"border border-alpha-dark-10 bg-background-default text-foreground-danger",
+					"bg-background-default text-foreground-danger edge-ring-inset",
 					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-danger",
-					"disabled:border-border-subtle disabled:text-foreground-danger-disabled aria-disabled:text-foreground-danger-disabled"
+					"disabled:text-foreground-danger-disabled disabled:inset-ring-border-subtle aria-disabled:text-foreground-danger-disabled"
 				],
 				success: [
-					"border border-alpha-dark-10 bg-background-default text-foreground-success",
+					"bg-background-default text-foreground-success edge-ring-inset",
 					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-success",
-					"disabled:border-border-subtle disabled:text-foreground-success-disabled aria-disabled:text-foreground-success-disabled"
+					"disabled:text-foreground-success-disabled disabled:inset-ring-border-subtle aria-disabled:text-foreground-success-disabled"
 				],
 				warning: [
-					"border border-alpha-dark-10 bg-background-default text-foreground-warning",
+					"bg-background-default text-foreground-warning edge-ring-inset",
 					"hover:bg-background-subtle aria-expanded:bg-background-subtle",
 					"focus-visible:outline-foreground-warning",
-					"disabled:border-border-subtle disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
+					"disabled:text-foreground-warning-disabled disabled:inset-ring-border-subtle aria-disabled:text-foreground-warning-disabled"
 				]
 			},
 			size: {

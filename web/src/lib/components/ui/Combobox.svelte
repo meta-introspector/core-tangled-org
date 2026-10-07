@@ -6,7 +6,7 @@
 			root: "relative inline-block w-full",
 			trigger: "flex min-h-8 cursor-pointer items-center gap-xs px-2.5 py-2xs",
 			value: "min-w-0 flex-1 truncate text-left typography-paragraph-regular",
-			panel: "combobox-panel fixed inset-auto z-50 m-none hidden h-fit max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-md border border-border-default bg-background-default p-none text-foreground-default shadow-regular open:flex dark:shadow-none",
+			panel: "combobox-panel fixed inset-auto z-50 m-none hidden h-fit max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-md bg-background-default p-none text-foreground-default shadow-regular edge-ring open:flex dark:shadow-none",
 			search: "shrink-0 border-b border-border-default p-xs",
 			list: "min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-2xs [-webkit-overflow-scrolling:touch]",
 			groupHeading: "px-xs pt-xs pb-2xs font-semibold text-foreground-muted first:pt-2xs",

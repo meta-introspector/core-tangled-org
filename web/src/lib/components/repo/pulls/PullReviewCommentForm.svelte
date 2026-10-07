@@ -74,12 +74,12 @@
 				true: {
 					container: "flex-col",
 					textarea: "rounded-b-none",
-					button: "-mt-px h-9 w-full rounded-t-none disabled:border-border-default disabled:bg-background-default"
+					button: "-mt-px h-9 w-full rounded-t-none disabled:bg-background-default disabled:inset-ring-shadow-ring"
 				},
 				false: {
 					container: "items-stretch",
 					textarea: "rounded-r-none",
-					button: "-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:border-border-default disabled:bg-background-default"
+					button: "-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:bg-background-default disabled:inset-ring-shadow-ring"
 				}
 			}
 		}
@@ -153,7 +153,7 @@
 
 <form onsubmit={publish.run} class="flex flex-col gap-xs">
 	{#if framed}
-		<LayerCard class={disabled ? "border-border-disabled" : undefined}>
+		<LayerCard class={disabled ? "ring-border-disabled" : undefined}>
 			{#if references.length > 0}
 				<ul>
 					{#each references as reference (reference.key)}

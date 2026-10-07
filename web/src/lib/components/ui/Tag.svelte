@@ -5,17 +5,13 @@
 		base: "inline-flex items-center gap-2xs rounded-full leading-none select-none",
 		variants: {
 			color: {
-				default:
-					"border border-border-default bg-background-default text-foreground-default",
-				gray: "border border-transparent bg-background-inset text-foreground-default",
-				highlight:
-					"border border-transparent bg-background-highlight text-foreground-highlight",
-				success:
-					"border border-transparent bg-background-success-subtle text-foreground-success-strong",
-				danger: "border border-transparent bg-background-danger-subtle text-foreground-danger-strong",
-				warning:
-					"border border-transparent bg-background-warning-subtle text-foreground-warning",
-				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
+				default: "bg-background-default text-foreground-default edge-ring-inset",
+				gray: "bg-background-inset text-foreground-default",
+				highlight: "bg-background-highlight text-foreground-highlight",
+				success: "bg-background-success-subtle text-foreground-success-strong",
+				danger: "bg-background-danger-subtle text-foreground-danger-strong",
+				warning: "bg-background-warning-subtle text-foreground-warning",
+				info: "bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
 				mini: "px-2xs py-xs typography-paragraph-mini",

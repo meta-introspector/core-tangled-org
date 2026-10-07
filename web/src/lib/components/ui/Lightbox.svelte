@@ -8,7 +8,7 @@
 			flight: "absolute inset-0 flex items-center justify-center p-4 sm:p-14",
 			image: "size-auto max-h-full max-w-full",
 			bar: "pointer-events-none absolute inset-0 flex items-start gap-2 p-3 sm:p-4",
-			badge: "flex min-h-9.5 items-center rounded-md border border-border-default bg-background-default px-3 typography-paragraph-small text-foreground-default",
+			badge: "flex min-h-9.5 items-center rounded-md bg-background-default px-3 typography-paragraph-small text-foreground-default edge-ring-inset",
 			controls: "pointer-events-auto ml-auto flex items-center gap-2",
 			button: "pointer-events-auto min-h-9 w-9 px-0"
 		},

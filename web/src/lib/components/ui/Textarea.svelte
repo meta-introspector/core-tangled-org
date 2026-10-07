@@ -8,7 +8,7 @@
 
 	export const textareaField = tv({
 		slots: {
-			root: "relative flex items-start gap-2xs rounded-md border bg-background-default transition-colors",
+			root: "relative flex items-start gap-2xs rounded-md bg-background-default edge-ring-inset transition-colors",
 			textarea:
 				"flex-1 self-stretch bg-transparent py-xs outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
@@ -16,29 +16,29 @@
 			// `regular` keeps textareaMinHeight above in sync — it's 2px shorter because the
 			// root's border sits outside it.
 			size: {
-				regular: { textarea: "min-h-63.5" },
+				regular: { textarea: textareaMinHeight },
 				small: { textarea: "min-h-20" },
 				unsized: { textarea: "" }
 			},
 			error: {
 				false: {
-					root: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+					root: "focus-within:ring-1 focus-within:ring-border-strong focus-within:inset-ring-border-strong"
 				},
 				true: {
-					root: "border-border-danger bg-background-danger-subtle text-foreground-danger focus-within:border-border-focus-danger focus-within:ring-1 focus-within:ring-border-focus-danger",
+					root: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger focus-within:ring-1 focus-within:ring-border-focus-danger focus-within:inset-ring-border-focus-danger",
 					textarea: "placeholder:text-foreground-danger"
 				}
 			},
 			disabled: {
 				false: "",
 				true: {
-					root: "cursor-not-allowed border-border-disabled bg-background-subtle text-foreground-muted"
+					root: "cursor-not-allowed bg-background-subtle text-foreground-muted inset-ring-border-disabled"
 				}
 			},
 			readonly: {
 				false: "",
 				true: {
-					root: "cursor-default border-border-disabled bg-background-subtle text-foreground-muted"
+					root: "cursor-default bg-background-subtle text-foreground-muted inset-ring-border-disabled"
 				}
 			},
 			resizeable: {

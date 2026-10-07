@@ -11,7 +11,7 @@
 </script>
 
 <div
-	class="flex flex-wrap items-center gap-xs rounded-md border border-background-info-subtle-hover bg-background-info-subtle p-md"
+	class="flex flex-wrap items-center gap-xs rounded-md bg-background-info-subtle p-md edge-ring ring-background-info-subtle-hover"
 >
 	<Button variant="primary" href={resolve("/signup")}>Sign up</Button>
 	<span>

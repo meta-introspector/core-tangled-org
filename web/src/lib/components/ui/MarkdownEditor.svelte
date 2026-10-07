@@ -9,7 +9,7 @@
 			toolbar:
 				"flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
 			body: "relative flex [&:has([data-preview-ready])_textarea]:invisible",
-			field: "rounded-none border-0 bg-transparent focus-within:ring-0"
+			field: "rounded-none bg-transparent inset-ring-0 focus-within:ring-0 forced-colors:outline-none"
 		},
 		variants: {
 			transparent: {
@@ -33,7 +33,7 @@
 					toolbar: "border-b-0 bg-transparent p-px",
 					body: layerCardPrimary({
 						padding: "none",
-						class: "focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+						class: "focus-within:ring-2 focus-within:ring-border-strong"
 					})
 				},
 				false: ""
@@ -44,19 +44,18 @@
 			}
 		},
 		compoundVariants: [
-			{ compact: false, layered: false, class: { root: "rounded-md border" } },
+			{ compact: false, layered: false, class: { root: "rounded-md edge-ring" } },
 			{
 				compact: false,
 				disabled: true,
-				class: { root: "cursor-not-allowed border-border-disabled" }
+				class: { root: "cursor-not-allowed ring-border-disabled" }
 			},
-			{ compact: false, disabled: false, class: { root: "border-border-default" } },
 			{
 				compact: false,
 				layered: false,
 				disabled: false,
 				class: {
-					root: "focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+					root: "focus-within:ring-2 focus-within:ring-border-strong"
 				}
 			}
 		],

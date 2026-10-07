@@ -348,7 +348,7 @@
 			<!-- the rows paint over the fill below them, so the outline rides above instead -->
 			{@render bandBox(
 				rowsOf(selectedRange, whole),
-				"relative z-10 rounded-md border border-border-default dark:border-border-strong"
+				"relative z-10 rounded-md edge-ring-inset inset-ring-border-default dark:inset-ring-border-strong"
 			)}
 		{/if}
 		{@render pill(displayRows)}

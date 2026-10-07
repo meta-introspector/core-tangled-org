@@ -24,7 +24,7 @@ export const TAG_COMMIT_CHARS: Record<TagCommitKey, string> = {
 };
 
 export const inputField = tv({
-	base: "flex items-center rounded-md border bg-background-default transition-colors",
+	base: "flex items-center rounded-md bg-background-default edge-ring-inset transition-colors",
 	variants: {
 		size: {
 			mini: "min-h-6 gap-2xs rounded typography-paragraph-mini",
@@ -33,15 +33,15 @@ export const inputField = tv({
 			large: "min-h-9 gap-2.5 typography-paragraph-large"
 		},
 		error: {
-			false: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
-			true: "border-border-danger bg-background-danger-subtle text-foreground-danger focus-within:border-border-focus-danger focus-within:ring-1 focus-within:ring-border-focus-danger"
+			false: "focus-within:ring-1 focus-within:ring-border-strong focus-within:inset-ring-border-strong",
+			true: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger focus-within:ring-1 focus-within:ring-border-focus-danger focus-within:inset-ring-border-focus-danger"
 		},
 		disabled: {
 			false: "",
 			true: "cursor-not-allowed bg-background-inset text-foreground-disabled"
 		},
 		rich: {
-			true: "items-center p-[3px]",
+			true: "items-center p-1",
 			false: ""
 		}
 	},

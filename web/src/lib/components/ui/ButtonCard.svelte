@@ -10,11 +10,8 @@
 		],
 		variants: {
 			variant: {
-				default: [
-					"border border-border-default bg-background-default",
-					"hover:bg-background-subtle"
-				],
-				ghost: ["border border-transparent bg-transparent", "hover:bg-background-inset"]
+				default: ["bg-background-default edge-ring", "hover:bg-background-subtle"],
+				ghost: ["bg-transparent", "hover:bg-background-inset"]
 			},
 			insetShadow: {
 				true: "",
@@ -26,7 +23,7 @@
 				variant: "default",
 				insetShadow: true,
 				class: [
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:content-['']",
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-(--btn-radius) before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:content-['']",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
 					"disabled:active:translate-y-0"

@@ -29,13 +29,12 @@
 				class: [
 					"relative items-stretch gap-none overflow-hidden rounded-md bg-background-subtle dark:bg-background-canvas",
 					"after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-md after:border after:border-border-default after:content-['']",
-					"*:relative *:border-y-transparent",
+					"*:relative",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",
 					// a Dropdown keeps its trigger one level down, and the radius vars only
 					// inherit that far — Button re-declares them on itself, so the wrapper's
 					// value loses. reach the nested trigger directly.
-					"[&>*>button]:border-y-transparent",
 					"[&>*:not(:first-child)>button]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)>button]:[--btn-radius-r:0px]",
 					"[&>*:not([data-variant=ghost])]:z-10",
@@ -62,7 +61,7 @@
 		return selected
 			? {
 					variant: "default",
-					class: "border-alpha-dark-10 shadow-sm hover:bg-background-default"
+					class: "shadow-sm hover:bg-background-default"
 				}
 			: {
 					variant: "ghost",

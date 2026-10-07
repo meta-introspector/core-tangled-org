@@ -352,8 +352,9 @@
 {/snippet}
 
 {#snippet tabsDemo()}
-	<div class="w-full border-b border-border-default">
-		<Tabs {tabs} active="repos" overlapBottom />
+	<div class="w-full">
+		<Tabs {tabs} active="repos" />
+		<div class="h-8 rounded-md bg-background-default edge-ring"></div>
 	</div>
 {/snippet}
 
