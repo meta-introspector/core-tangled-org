@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.spindle.allowList.add",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Add a DID to this given spindle's enrollment-allow-list. This is callable only by a server owner. Sending an empty list will cause enrollment to be open to anyone who isn't directly banned.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["did"],
+          "properties": {
+            "did": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of account that should be allowed to enroll repos on this here spindle."
+            }
+          }
+        }
+      }
+    }
+  }
+}

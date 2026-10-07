@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +22,7 @@ type DB struct {
 }
 
 type DBTX interface {
+	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
 	Exec(query string, args ...any) (sql.Result, error)
 }
@@ -48,10 +48,10 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			last_time_us integer not null
 		);
 
-		create table if not exists known_dids (
-			did text primary key
+		create table if not exists instance_allowlist (
+			did        text primary key,
+			created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 		);
-
 		create table if not exists repos (
 			id         integer primary key autoincrement,
 			knot       text not null,
@@ -88,16 +88,6 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			addedAt   text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
 
 			unique(owner_did, rkey)
-		);
-
-		create table if not exists spindle_members (
-			id integer primary key autoincrement,
-			did text not null,
-			rkey text not null,
-			instance text not null,
-			subject text not null,
-			created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-			unique (did, rkey)
 		);
 
 		create table if not exists nixos_toplevel_cache (
@@ -374,53 +364,6 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			create index if not exists idx_repos_owner_repo_did on repos(owner, repo_did);
 			create index if not exists idx_repo_collaborators_repo_did
 				on repo_collaborators(repo_did);
-		`)
-		return err
-	}); err != nil {
-		return err
-	}
-
-	if err := orm.RunMigration(conn, logger, "spindle-members-unique-on-rkey", func(tx *sql.Tx) error {
-		hasTarget, err := hasUniqueIndex(tx, "spindle_members", []string{"did", "rkey"})
-		if err != nil {
-			return err
-		}
-		if hasTarget {
-			return nil
-		}
-
-		var totalRows, distinctRows int
-		if err := tx.QueryRow(`select count(*) from spindle_members`).Scan(&totalRows); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(`select count(*) from (select 1 from spindle_members group by did, rkey)`).Scan(&distinctRows); err != nil {
-			return err
-		}
-		if dropped := totalRows - distinctRows; dropped > 0 {
-			logger.Warn("dropping duplicate (did, rkey) rows during spindle_members rebuild", "dropped", dropped, "kept", distinctRows)
-		}
-
-		_, err = tx.Exec(`
-			create table spindle_members_new (
-				id integer primary key autoincrement,
-				did text not null,
-				rkey text not null,
-				instance text not null,
-				subject text not null,
-				created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-				unique (did, rkey)
-			);
-
-			insert into spindle_members_new (id, did, rkey, instance, subject, created)
-			select id, did, rkey, instance, subject, created
-			from spindle_members sm
-			where id = (
-				select max(id) from spindle_members
-				where did = sm.did and rkey = sm.rkey
-			);
-
-			drop table spindle_members;
-			alter table spindle_members_new rename to spindle_members;
 		`)
 		return err
 	}); err != nil {
@@ -1126,6 +1069,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "drop-spindle-members-and-known-dids", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			drop table if exists spindle_members;
+			drop table if exists known_dids;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1169,57 +1121,6 @@ func migratePipelineIdentityColumns(tx *sql.Tx) error {
 		}
 	}
 	return nil
-}
-
-func hasUniqueIndex(tx *sql.Tx, table string, cols []string) (bool, error) {
-	rows, err := tx.Query(
-		`select name from pragma_index_list(?) where "unique" = 1`,
-		table,
-	)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-
-	var indexNames []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return false, err
-		}
-		indexNames = append(indexNames, name)
-	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-
-	wantSorted := slices.Clone(cols)
-	slices.Sort(wantSorted)
-
-	for _, name := range indexNames {
-		colRows, err := tx.Query(
-			`select name from pragma_index_info(?) order by seqno`,
-			name,
-		)
-		if err != nil {
-			return false, err
-		}
-		var got []string
-		for colRows.Next() {
-			var c string
-			if err := colRows.Scan(&c); err != nil {
-				colRows.Close()
-				return false, err
-			}
-			got = append(got, c)
-		}
-		colRows.Close()
-		slices.Sort(got)
-		if slices.Equal(got, wantSorted) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (d *DB) SaveLastTimeUs(lastTimeUs int64) error {

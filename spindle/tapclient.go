@@ -161,12 +161,12 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return nil
 		}
 
-		isMember, err := t.spindle.e.IsSpindleMember(ownerDid.String(), rbac.ThisServer)
+		enrolled, err := db.Enrolls(t.spindle.db, ownerDid)
 		if err != nil {
-			return fmt.Errorf("checking spindle membership: %w", err)
+			return fmt.Errorf("checking enrollment: %w", err)
 		}
-		if !isMember {
-			l.Warn("rejecting repo record: owner is not a spindle member", "owner", ownerDid)
+		if !enrolled {
+			l.Warn("Rejecting this repo record: owner isn't on allow-list.", "owner", ownerDid)
 			return nil
 		}
 

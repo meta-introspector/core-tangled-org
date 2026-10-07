@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.spindle.allowList.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Read this given spindle's enrollment-allow-list. Allowed for only server-owners. Empty output indicates that enrollment is open to anyone who isn't directly banned.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["dids"],
+          "properties": {
+            "dids": {
+              "type": "array",
+              "description": "Allow-list entries.",
+              "items": { "type": "string", "format": "did" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

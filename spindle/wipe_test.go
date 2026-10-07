@@ -83,9 +83,7 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if err := s.db.AddRepo(db.Repo{Knot: "knot.example.com", Owner: owner, Rkey: syntax.RecordKey("r" + sfx), RepoDid: repoDid}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddDid(s.db, owner.String()); err != nil {
-		t.Fatal(err)
-	}
+
 	if err := s.db.AddRepoCollaborator(db.RepoCollaborator{OwnerDid: owner, Rkey: syntax.RecordKey("c" + sfx), Subject: "did:plc:collab", RepoDid: repoDid}); err != nil {
 		t.Fatal(err)
 	}
@@ -188,32 +186,19 @@ func TestWipeRepoRemovesAllState(t *testing.T) {
 		t.Fatal("expected log artifact gone")
 	}
 
-	dids, err := s.db.GetAllDids()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(dids) != 0 {
-		t.Fatalf("expected owner did released, got %v", dids)
-	}
-
 	if err := s.WipeRepo(ctx, repoDid, "test again"); err != nil {
 		t.Fatalf("second WipeRepo: %v", err)
 	}
 }
 
-func TestWipeRepoKeepsMemberInterest(t *testing.T) {
+func TestWipeShouldKeepAllowListedOwners(t *testing.T) {
 	s := newWipeTestSpindle(t)
 	ctx := context.Background()
 	repoDid := syntax.DID("did:plc:repo1")
 	owner := syntax.DID("did:plc:owner1")
 
 	seedWipeRepo(t, s, repoDid, owner)
-	if err := db.AddSpindleMember(s.db, db.SpindleMember{
-		Did:      owner,
-		Rkey:     "m1",
-		Instance: "spindle.example.com",
-		Subject:  owner,
-	}); err != nil {
+	if err := db.AddToAllowlist(s.db, owner); err != nil {
 		t.Fatal(err)
 	}
 
@@ -221,36 +206,12 @@ func TestWipeRepoKeepsMemberInterest(t *testing.T) {
 		t.Fatalf("WipeRepo: %v", err)
 	}
 
-	dids, err := s.db.GetAllDids()
+	onList, err := db.AllowlistContains(s.db, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(dids) != 1 || dids[0] != owner.String() {
-		t.Fatalf("expected member did kept, got %v", dids)
-	}
-}
-
-func TestWipeRepoKeepsCasbinMemberInterest(t *testing.T) {
-	s := newWipeTestSpindle(t)
-	repoDid := syntax.DID("did:plc:repo1")
-	owner := syntax.DID("did:plc:owner1")
-
-	seedWipeRepo(t, s, repoDid, owner)
-	// the server owner inherits membership via casbin without a members row
-	if err := s.e.AddSpindleMember(rbac.ThisServer, owner.String()); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := s.WipeRepo(context.Background(), repoDid, "test"); err != nil {
-		t.Fatalf("WipeRepo: %v", err)
-	}
-
-	dids, err := s.db.GetAllDids()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(dids) != 1 || dids[0] != owner.String() {
-		t.Fatalf("expected casbin member did kept, got %v", dids)
+	if !onList {
+		t.Fatal("A wipe mustn't take the owner off the allow-list.")
 	}
 }
 

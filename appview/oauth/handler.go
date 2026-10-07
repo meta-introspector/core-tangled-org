@@ -25,7 +25,6 @@ import (
 	"tangled.org/core/appview/models"
 	"tangled.org/core/consts"
 	"tangled.org/core/idresolver"
-	"tangled.org/core/orm"
 	"tangled.org/core/tid"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -120,7 +119,6 @@ func (o *OAuth) callback(w http.ResponseWriter, r *http.Request) {
 	o.ensureProfileRecord(sessData.AccountDID, sessData.SessionID)
 
 	go o.addToDefaultKnot(sessData.AccountDID, sessData.SessionID)
-	go o.addToDefaultSpindle(sessData.AccountDID.String())
 	go o.autoClaimTnglShDomain(sessData.AccountDID.String())
 
 	if !o.Config.Core.Dev {
@@ -166,48 +164,6 @@ func (o *OAuth) isAccountDeactivated(sessData *oauth.ClientSessionData) bool {
 	return errors.As(err, &xrpcErr) &&
 		errors.As(xrpcErr.Wrapped, &xrpcBody) &&
 		xrpcBody.ErrStr == "RepoDeactivated"
-}
-
-func (o *OAuth) addToDefaultSpindle(did string) {
-	l := o.Logger.With("subject", did)
-
-	// use the tangled.sh app password to get an accessJwt
-	// and create an sh.tangled.spindle.member record with that
-	spindleMembers, err := db.GetSpindleMembers(
-		o.Db,
-		orm.FilterEq("instance", "spindle.tangled.sh"),
-		orm.FilterEq("subject", did),
-	)
-	if err != nil {
-		l.Error("failed to get spindle members", "err", err)
-		return
-	}
-
-	if len(spindleMembers) != 0 {
-		l.Warn("already a member of the default spindle")
-		return
-	}
-
-	l.Debug("adding to default spindle")
-	session, err := o.getAppPasswordSession()
-	if err != nil {
-		l.Error("failed to create session", "err", err)
-		return
-	}
-
-	record := tangled.SpindleMember{
-		LexiconTypeID: tangled.SpindleMemberNSID,
-		Subject:       did,
-		Instance:      consts.DefaultSpindle,
-		CreatedAt:     time.Now().Format(time.RFC3339),
-	}
-
-	if err := session.putRecord(record, tangled.SpindleMemberNSID); err != nil {
-		l.Error("failed to add to default spindle", "err", err)
-		return
-	}
-
-	l.Debug("successfully added to default spindle", "did", did)
 }
 
 type onboardAction int

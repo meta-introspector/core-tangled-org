@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.spindle.allowList.remove",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Remove a DID from this given spindle's enrollment-allow-list. Only callable by server-owner. By removing the last entry, it means reopening enrollment to everyone that's not directly banned.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["did"],
+          "properties": {
+            "did": {
+              "type": "string",
+              "format": "did",
+              "description": "DID to remove from allow-list."
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -61,6 +61,36 @@ func TestLastSeenTracksEveryEventPreFilter(t *testing.T) {
 	}
 }
 
+func TestExemptCollectionShouldBypassDidFilter(t *testing.T) {
+	j := &JetstreamClient{
+		wantedDids:      Set[string]{"did:plc:boltless": {}},
+		unfilteredNsids: make(Set[string]),
+	}
+	j.ExemptCollection("sh.tangled.repo")
+
+	var processed int
+	wrapped := j.withDidFilter(func(context.Context, *models.Event) error {
+		processed++
+		return nil
+	})
+
+	_ = wrapped(context.Background(), &models.Event{
+		Did: "did:plc:akshay", TimeUS: 100,
+		Commit: &models.Commit{Collection: "sh.tangled.repo"},
+	})
+	if processed != 1 {
+		t.Fatal("An exempt collection must reach this processor from an unwanted DID; enrollment is decided later, not by this filter.")
+	}
+
+	_ = wrapped(context.Background(), &models.Event{
+		Did: "did:plc:akshay", TimeUS: 200,
+		Commit: &models.Commit{Collection: "sh.tangled.repo.pull"},
+	})
+	if processed != 1 {
+		t.Fatal("A non-exempt collection must still be filtered by DID.")
+	}
+}
+
 func TestLastSeenAdvancesAfterProcessing(t *testing.T) {
 	j := &JetstreamClient{wantedDids: make(Set[string])}
 

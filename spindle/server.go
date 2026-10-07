@@ -267,7 +267,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	collections := []string{
-		tangled.SpindleMemberNSID,
 		tangled.RepoNSID,
 		tangled.RepoCollaboratorNSID,
 		tangled.RepoPullNSID,
@@ -279,17 +278,17 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	spindle.jc = jc
 	jc.AddDid(cfg.Server.Owner)
-	// pull (status) records are created by arbitrary users too, same hack as in tap
+	// repo and pull (status) records are created by arbitrary users too, same hack as in tap
+	jc.ExemptCollection(tangled.RepoNSID)
 	jc.ExemptCollection(tangled.RepoPullNSID)
 	jc.ExemptCollection(tangled.RepoPullStatusNSID)
 
-	// Check if the spindle knows about any Dids;
-	dids, err := d.GetAllDids()
+	allowlisted, err := db.ListAllowlist(d)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get all dids: %w", err)
+		return nil, fmt.Errorf("failed to load the allow-list: %w", err)
 	}
-	for _, d := range dids {
-		jc.AddDid(d)
+	for _, did := range allowlisted {
+		jc.AddDid(did.String())
 	}
 
 	knownRepos, err := d.AllRepos()
@@ -545,11 +544,10 @@ func (s *Spindle) declareTapInterest(ctx context.Context) {
 	if reposErr != nil {
 		s.l.Warn("tap declare: failed to load known repos", "err", reposErr)
 	}
-	members, membersErr := s.db.GetAllDids()
+	members, membersErr := db.ListAllowlist(s.db)
 	if membersErr != nil {
-		s.l.Warn("tap declare: failed to load known members", "err", membersErr)
+		s.l.Warn("tap declare: failed to load the allow-list", "err", membersErr)
 	}
-
 	seen := make(map[syntax.DID]struct{}, len(repos)+len(members)+1)
 	dids := make([]syntax.DID, 0, len(repos)+len(members)+1)
 	add := func(did syntax.DID) {
@@ -570,12 +568,7 @@ func (s *Spindle) declareTapInterest(ctx context.Context) {
 		add(owner)
 	}
 	for _, member := range members {
-		did, err := syntax.ParseDID(member)
-		if err != nil {
-			s.l.Warn("tap declare: invalid known member", "did", member, "err", err)
-			continue
-		}
-		add(did)
+		add(member)
 	}
 	for _, repo := range repos {
 		add(repo.Owner)
@@ -835,6 +828,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Trigger:        s,
 		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
 		Wiper:          s,
+		Tap:            s.tap,
 	}
 
 	return x.Router()

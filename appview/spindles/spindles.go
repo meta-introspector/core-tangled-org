@@ -2,7 +2,6 @@ package spindles
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -21,7 +20,6 @@ import (
 	"tangled.org/core/idresolver"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
-	"tangled.org/core/tid"
 	"tangled.org/core/xrpc/xrpcclient"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
@@ -49,8 +47,6 @@ func (s *Spindles) Router() http.Handler {
 	r.With(middleware.AuthMiddleware(s.OAuth)).Delete("/{instance}", s.delete)
 
 	r.With(middleware.AuthMiddleware(s.OAuth)).Post("/{instance}/retry", s.retry)
-	r.With(middleware.AuthMiddleware(s.OAuth)).Post("/{instance}/add", s.addMember)
-	r.With(middleware.AuthMiddleware(s.OAuth)).Post("/{instance}/remove", s.removeMember)
 
 	return r
 }
@@ -426,180 +422,4 @@ func (s *Spindles) retry(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("HX-Reswap", "outerHTML")
 	s.Pages.SpindleListing(w, pages.SpindleListingParams{Spindle: verifiedSpindle[0]})
-}
-
-func (s *Spindles) addMember(w http.ResponseWriter, r *http.Request) {
-	user := s.OAuth.GetMultiAccountUser(r)
-	l := s.Logger.With("handler", "addMember")
-
-	instance := chi.URLParam(r, "instance")
-	if instance == "" {
-		l.Error("empty instance")
-		http.Error(w, "Not found", http.StatusNotFound)
-		return
-	}
-	l = l.With("instance", instance)
-	l = l.With("user", user.Did)
-
-	spindles, err := db.GetSpindles(
-		r.Context(),
-		s.Db,
-		orm.FilterEq("owner", user.Did),
-		orm.FilterEq("instance", instance),
-	)
-	if err != nil || len(spindles) != 1 {
-		l.Error("failed to retrieve instance", "err", err, "len(spindles)", len(spindles))
-		http.Error(w, "Not found", http.StatusNotFound)
-		return
-	}
-
-	noticeId := fmt.Sprintf("add-member-error-%d", spindles[0].Id)
-	defaultErr := "Failed to add member. Try again later."
-	fail := func() {
-		s.Pages.Notice(w, noticeId, defaultErr)
-	}
-
-	if string(spindles[0].Owner) != user.Did {
-		l.Error("unauthorized", "user", user.Did, "owner", spindles[0].Owner)
-		s.Pages.Notice(w, noticeId, "Failed to add member, unauthorized attempt.")
-		return
-	}
-
-	member := r.FormValue("member")
-	member = strings.TrimPrefix(member, "@")
-	if member == "" {
-		l.Error("empty member")
-		s.Pages.Notice(w, noticeId, "Failed to add member, empty form.")
-		return
-	}
-	l = l.With("member", member)
-
-	memberId, err := s.IdResolver.ResolveIdent(r.Context(), member)
-	if err != nil {
-		l.Error("failed to resolve member identity to handle", "err", err)
-		s.Pages.Notice(w, noticeId, "Failed to add member, identity resolution failed.")
-		return
-	}
-	if memberId.Handle.IsInvalidHandle() {
-		l.Error("failed to resolve member identity to handle")
-		s.Pages.Notice(w, noticeId, "Failed to add member, identity resolution failed.")
-		return
-	}
-
-	// write to pds
-	client, err := s.OAuth.AuthorizedClient(r)
-	if err != nil {
-		l.Error("failed to authorize client", "err", err)
-		fail()
-		return
-	}
-
-	rkey := tid.TID()
-
-	_, err = comatproto.RepoPutRecord(r.Context(), client, &comatproto.RepoPutRecord_Input{
-		Collection: tangled.SpindleMemberNSID,
-		Repo:       user.Did,
-		Rkey:       rkey,
-		Record: &lexutil.LexiconTypeDecoder{
-			Val: &tangled.SpindleMember{
-				CreatedAt: time.Now().Format(time.RFC3339),
-				Instance:  instance,
-				Subject:   memberId.DID.String(),
-			},
-		},
-	})
-	if err != nil {
-		l.Error("failed to add record to PDS", "err", err)
-		s.Pages.Notice(w, noticeId, "Failed to add record to PDS, try again later.")
-		return
-	}
-
-	// success
-	s.Pages.HxRedirect(w, fmt.Sprintf("/settings/spindles/%s", instance))
-}
-
-func (s *Spindles) removeMember(w http.ResponseWriter, r *http.Request) {
-	user := s.OAuth.GetMultiAccountUser(r)
-	l := s.Logger.With("handler", "removeMember")
-
-	noticeId := "operation-error"
-	defaultErr := "Failed to remove member. Try again later."
-	fail := func() {
-		s.Pages.Notice(w, noticeId, defaultErr)
-	}
-
-	instance := chi.URLParam(r, "instance")
-	if instance == "" {
-		l.Error("empty instance")
-		fail()
-		return
-	}
-	l = l.With("instance", instance)
-	l = l.With("user", user.Did)
-
-	spindles, err := db.GetSpindles(
-		r.Context(),
-		s.Db,
-		orm.FilterEq("owner", user.Did),
-		orm.FilterEq("instance", instance),
-	)
-	if err != nil || len(spindles) != 1 {
-		l.Error("failed to retrieve instance", "err", err, "len(spindles)", len(spindles))
-		fail()
-		return
-	}
-
-	if string(spindles[0].Owner) != user.Did {
-		l.Error("unauthorized", "user", user.Did, "owner", spindles[0].Owner)
-		s.Pages.Notice(w, noticeId, "Failed to remove member, unauthorized attempt.")
-		return
-	}
-
-	member := r.FormValue("member")
-	member = strings.TrimPrefix(member, "@")
-	if member == "" {
-		l.Error("empty member")
-		s.Pages.Notice(w, noticeId, "Failed to remove member, empty form.")
-		return
-	}
-	l = l.With("member", member)
-
-	memberId, err := s.IdResolver.ResolveIdent(r.Context(), member)
-	if err != nil {
-		l.Error("failed to resolve member identity to handle", "err", err)
-		s.Pages.Notice(w, noticeId, "Failed to remove member, identity resolution failed.")
-		return
-	}
-
-	members, err := db.GetSpindleMembers(
-		s.Db,
-		orm.FilterEq("did", user.Did),
-		orm.FilterEq("instance", instance),
-		orm.FilterEq("subject", memberId.DID),
-	)
-	if err != nil || len(members) != 1 {
-		l.Error("failed to get member", "err", err)
-		fail()
-		return
-	}
-
-	client, err := s.OAuth.AuthorizedClient(r)
-	if err != nil {
-		l.Error("failed to authorize client", "err", err)
-		fail()
-		return
-	}
-
-	_, err = comatproto.RepoDeleteRecord(r.Context(), client, &comatproto.RepoDeleteRecord_Input{
-		Collection: tangled.SpindleMemberNSID,
-		Repo:       user.Did,
-		Rkey:       members[0].Rkey,
-	})
-	if err != nil {
-		l.Error("failed to delete record", "err", err)
-		fail()
-		return
-	}
-
-	s.Pages.HxRefresh(w)
 }

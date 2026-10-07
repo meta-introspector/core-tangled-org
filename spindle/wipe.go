@@ -196,23 +196,19 @@ func (s *Spindle) releaseOwnerInterest(ctx context.Context, ownerDid syntax.DID)
 	if n > 0 {
 		return nil
 	}
-	members, err := db.CountSpindleMembersBySubject(s.db, ownerDid.String())
+	onList, err := db.AllowlistContains(s.db, ownerDid)
 	if err != nil {
 		return err
 	}
-	if members > 0 {
+	if onList {
 		return nil
 	}
-	// the server owner inherits membership via casbin without a members row
-	if ok, err := s.e.IsSpindleMember(ownerDid.String(), rbac.ThisServer); err != nil {
+	// the server owner inherits membership via casbin without an allow-list entry
+	if ok, err := s.e.IsSpindleOwner(ownerDid.String(), rbac.ThisServer); err != nil {
 		return err
 	} else if ok {
 		return nil
 	}
-	if err := db.RemoveDid(s.db, ownerDid.String()); err != nil {
-		return err
-	}
-	s.jc.RemoveDid(ownerDid.String())
 	if s.tap != nil {
 		return s.tap.RemoveOwnerDIDs(ctx, []syntax.DID{ownerDid})
 	}

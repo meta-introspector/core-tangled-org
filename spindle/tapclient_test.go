@@ -109,13 +109,9 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	nonMemberDid := syntax.DID("did:plc:nonmemberowner")
 	repoDid := "did:plc:testrepo123"
 
-	err := e.AddSpindle(rbac.ThisServer)
+	err := db.AddToAllowlist(d, ownerDid)
 	if err != nil {
-		t.Fatalf("AddSpindle: %v", err)
-	}
-	err = e.AddSpindleMember(rbac.ThisServer, ownerDid.String())
-	if err != nil {
-		t.Fatalf("AddSpindleMember: %v", err)
+		t.Fatalf("AddToAllowlist: %v", err)
 	}
 
 	recNonMember := tangled.Repo{
@@ -334,17 +330,13 @@ func TestProcessRepo_HijackRepoDidCheck(t *testing.T) {
 	bobDid := syntax.DID("did:plc:bob")
 	repoDid := "did:plc:sharedrepo"
 
-	err := e.AddSpindle(rbac.ThisServer)
+	err := db.AddToAllowlist(d, aliceDid)
 	if err != nil {
-		t.Fatalf("AddSpindle: %v", err)
+		t.Fatalf("AddToAllowlist %s: %v", aliceDid, err)
 	}
-	err = e.AddSpindleMember(rbac.ThisServer, aliceDid.String())
+	err = db.AddToAllowlist(d, bobDid)
 	if err != nil {
-		t.Fatalf("AddSpindleMember alice: %v", err)
-	}
-	err = e.AddSpindleMember(rbac.ThisServer, bobDid.String())
-	if err != nil {
-		t.Fatalf("AddSpindleMember bob: %v", err)
+		t.Fatalf("AddToAllowlist %s: %v", bobDid, err)
 	}
 
 	err = d.AddRepo(db.Repo{
