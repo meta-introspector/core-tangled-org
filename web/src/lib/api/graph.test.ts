@@ -1,6 +1,19 @@
+import { is } from "@atcute/lexicons/validations";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
-import { listNetworkVouches } from "$lib/api/graph";
+import { createEntitySubscription, listNetworkVouches } from "$lib/api/graph";
+import { mainSchema as subscriptionSchema } from "$lib/api/lexicons/types/org/tangled/feed/subscription";
+import { createRecord } from "$lib/api/write";
+
+vi.mock("$lib/api/write", () => ({
+	createRecord: vi.fn(async () => ({
+		uri: "at://did:plc:alice/org.tangled.feed.subscription/3l7abc",
+		cid: "bafytest"
+	})),
+	deleteRecord: vi.fn(),
+	putRecord: vi.fn()
+}));
 
 const response = (items: unknown[] = []) =>
 	new Response(JSON.stringify({ items }), {
@@ -42,5 +55,14 @@ describe("network vouches", () => {
 		const result = await listNetworkVouches(ctx, [alice, bob]);
 		expect(result.items[alice]).toHaveLength(1);
 		expect(result.items[bob]).toHaveLength(2);
+	});
+});
+
+describe("entity subscriptions", () => {
+	it("writes a record the subscription lexicon accepts", async () => {
+		const agent = { sub: "did:plc:alice" } as unknown as OAuthUserAgent;
+		await createEntitySubscription(agent, "at://did:plc:bob/org.tangled.track.ticket/3l7xyz");
+		const [, , record] = vi.mocked(createRecord).mock.calls[0];
+		expect(is(subscriptionSchema, record)).toBe(true);
 	});
 });

@@ -149,7 +149,7 @@ export const createEntitySubscription = async (
 	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {
-			$type: "org.tangled.feed.subscription#uri",
+			$type: "org.tangled.feed.subscription#record",
 			uri: entityUri
 		},
 		createdAt: new Date().toISOString()
