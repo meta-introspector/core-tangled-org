@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Download from "$icon/download";
+	import Button from "$lib/components/ui/Button.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
+	import { mobile } from "$lib/mobile.svelte";
 	import { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
@@ -25,6 +28,7 @@
 	const origin = $derived(page.url.origin);
 
 	let permalink = $state(false);
+	let sheetOpen = $state(false);
 
 	const urls = $derived([
 		{
@@ -49,18 +53,12 @@
 	};
 </script>
 
-<Dropdown
-	variant="button"
-	buttonVariant="primary"
-	align="right"
-	label="Clone this repository"
-	menuClass="w-96 divide-y-0 p-md"
->
-	{#snippet trigger()}
-		<Download class={buttonIcon()} aria-hidden="true" />
-		<span class="hidden md:inline">Code</span>
-	{/snippet}
+{#snippet trigger()}
+	<Download class={buttonIcon()} aria-hidden="true" />
+	<span class="hidden md:inline">Code</span>
+{/snippet}
 
+{#snippet content()}
 	<div class="flex items-center justify-between">
 		<h3 class="typography-paragraph-small font-medium text-foreground-default">
 			Clone this repository
@@ -115,4 +113,30 @@
 			</a>
 		{/each}
 	</div>
-</Dropdown>
+{/snippet}
+
+{#if mobile.current}
+	<Button
+		variant="primary"
+		aria-label="Clone this repository"
+		aria-haspopup="dialog"
+		aria-expanded={sheetOpen}
+		onclick={() => (sheetOpen = true)}
+	>
+		{@render trigger()}
+	</Button>
+	<Modal drawer bind:open={sheetOpen}>
+		<div>{@render content()}</div>
+	</Modal>
+{:else}
+	<Dropdown
+		variant="button"
+		buttonVariant="primary"
+		align="right"
+		label="Clone this repository"
+		menuClass="w-96 divide-y-0 p-md"
+		{trigger}
+	>
+		{@render content()}
+	</Dropdown>
+{/if}
