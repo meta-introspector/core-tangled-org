@@ -44,7 +44,11 @@
 <section class="w-full max-w-compact">
 	<div class="mb-md flex flex-col items-center">
 		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
-			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
+			<img
+				src="/logos/logotype.svg"
+				alt="tangled"
+				class="h-24 w-48 translate-x-2 dark:invert"
+			/>
 		</a>
 		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
 			tightly-knit social coding.
@@ -89,6 +93,7 @@
 
 		<Button
 			type="submit"
+			variant="primary"
 			loading={login.loading}
 			spinnerClass="size-4"
 			aria-label={login.loading ? "Logging in" : undefined}
