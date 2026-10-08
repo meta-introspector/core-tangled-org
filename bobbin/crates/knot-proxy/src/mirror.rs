@@ -38,6 +38,23 @@ impl MirrorProxy {
         clock: Arc<dyn Clock>,
         hasher: RuntimeHasher,
     ) -> Result<Self, MirrorProxyError> {
+        Self::with_breaker(
+            url,
+            clock,
+            hasher,
+            FailureThreshold::new(3).expect("nonzero literal"),
+            KnotProxyConfig::default().cooldown,
+        )
+    }
+
+    /// `failure_threshold` failures in a row stop requests to the mirror for `cooldown`
+    pub fn with_breaker(
+        url: &Url,
+        clock: Arc<dyn Clock>,
+        hasher: RuntimeHasher,
+        failure_threshold: FailureThreshold,
+        cooldown: Duration,
+    ) -> Result<Self, MirrorProxyError> {
         let host = KnotHost::parse(url.as_str())?;
         match beyond_origin(url) {
             Some(extra) => Err(MirrorProxyError::NotAnOrigin(extra)),
@@ -46,8 +63,8 @@ impl MirrorProxy {
                     KnotProxyConfig {
                         allow_private_hosts: true,
                         require_https: false,
-                        failure_threshold: FailureThreshold::new(3).expect("nonzero literal"),
-                        ..KnotProxyConfig::default()
+                        failure_threshold,
+                        cooldown,
                     },
                     MIRROR_HTTP,
                     clock,

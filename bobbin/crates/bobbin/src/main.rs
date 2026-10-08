@@ -12,7 +12,7 @@ use bobbin_edge_index::{
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
 };
-use bobbin_knot_proxy::MirrorProxy;
+use bobbin_knot_proxy::{FailureThreshold, MirrorProxy};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
@@ -256,11 +256,23 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         limiter: limiter.clone(),
         budget,
     });
+    let breaker_threshold = FailureThreshold::new(cfg.mirror.breaker_threshold)
+        .context("mirror.breaker_threshold")?;
+    let breaker_cooldown = Duration::from_secs(cfg.mirror.breaker_cooldown_secs);
     let mirror = cfg
         .mirror
         .url
         .as_ref()
-        .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
+        .map(|url| {
+            MirrorProxy::with_breaker(
+                url,
+                clock.clone(),
+                hasher.clone(),
+                breaker_threshold,
+                breaker_cooldown,
+            )
+            .map(Arc::new)
+        })
         .transpose()
         .context("mirror.url")?;
     match mirror.as_ref() {

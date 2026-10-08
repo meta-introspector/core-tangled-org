@@ -187,6 +187,21 @@
 # Can also be specified via environment variable `BOBBIN_MIRROR_URL`.
 #url =
 
+# failures in a row before requests to the mirror stop for the cooldown
+# and answer `knot circuit breaker open` straight away.
+#
+# Can also be specified via environment variable `BOBBIN_MIRROR_BREAKER_THRESHOLD`.
+#
+# Default value: 3
+#breaker_threshold = 3
+
+# seconds requests to the mirror stay stopped after the breaker opens.
+#
+# Can also be specified via environment variable `BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS`.
+#
+# Default value: 30
+#breaker_cooldown_secs = 30
+
 [log]
 # Log emitter format. `text` produces human-readable output for local
 # development. `json` emits one structured object per line for log

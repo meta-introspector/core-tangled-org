@@ -39,6 +39,8 @@ const KNOWN_KEYS: &[&str] = &[
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
+    "mirror.breaker_threshold",
+    "mirror.breaker_cooldown_secs",
     "pocket.url",
     "log.format",
     "log.filter",
@@ -73,6 +75,8 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
+    "BOBBIN_MIRROR_BREAKER_THRESHOLD",
+    "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS",
     "BOBBIN_POCKET_URL",
     "BOBBIN_LOG_FORMAT",
     "BOBBIN_LOG",
@@ -318,6 +322,15 @@ pub struct MirrorConfig {
     /// Origin of the mirror (gitmirror) XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
+
+    /// failures in a row before requests to the mirror stop for the cooldown
+    /// and answer `knot circuit breaker open` straight away.
+    #[config(env = "BOBBIN_MIRROR_BREAKER_THRESHOLD", default = 3)]
+    pub breaker_threshold: u32,
+
+    /// seconds requests to the mirror stay stopped after the breaker opens.
+    #[config(env = "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS", default = 30)]
+    pub breaker_cooldown_secs: u64,
 }
 
 #[derive(Debug, Config)]
