@@ -15,6 +15,7 @@
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
@@ -49,6 +50,11 @@
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
 	const reporting = createReporting();
+	const selfGate = createAuthorGate(
+		() => thread.self.moderation,
+		() => thread.self.authorDid,
+		() => thread.self.uri
+	);
 
 	let editingUri = $state<string | null>(null);
 
@@ -203,11 +209,13 @@
 		data-testid="commentCard"
 		data-uri={thread.self.uri}
 		data-handle={thread.self.authorHandle}
-		class="group overflow-clip rounded-t-md"
+		class="group overflow-clip rounded-t-md last:rounded-b-md last:*:border-b-0"
 	>
 		<Comment
 			authorHandle={thread.self.authorHandle}
 			authorDid={thread.self.authorDid}
+			moderation={thread.self.moderation}
+			gate={selfGate}
 			createdAt={thread.self.createdAt}
 			body={thread.self.body}
 			bodyHtml={thread.self.bodyHtml}
@@ -234,7 +242,7 @@
 				{#snippet replyActions()}
 					{@render commentActions(reply, "reply")}
 				{/snippet}
-				<div class="group relative isolate -ml-md">
+				<div class="group relative isolate -ml-lg">
 					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
 					<div
 						class={`pointer-events-none absolute top-0 left-4 -z-10 w-px -translate-x-1 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
@@ -242,6 +250,7 @@
 					<Comment
 						authorHandle={reply.authorHandle}
 						authorDid={reply.authorDid}
+						moderation={reply.moderation}
 						createdAt={reply.createdAt}
 						body={reply.body}
 						bodyHtml={reply.bodyHtml}
@@ -265,7 +274,7 @@
 		</div>
 	{/if}
 
-	{#if thread.self.deleted && !thread.self.cid}
+	{#if (thread.self.deleted && !thread.self.cid) || selfGate.masked}
 		<!-- deleted parent with no recoverable strongRef; nothing to reply against -->
 	{:else if currentUser}
 		<div class={thread.replies.length ? "border-t border-border-default" : ""}>

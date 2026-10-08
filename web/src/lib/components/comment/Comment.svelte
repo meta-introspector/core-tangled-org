@@ -20,8 +20,12 @@
 			},
 			deleted: {
 				true: { root: "block text-foreground-muted italic" }
+			},
+			masked: {
+				true: {}
 			}
 		},
+		compoundVariants: [{ variant: "top", masked: true, class: { root: "pb-sm" } }],
 		defaultVariants: {
 			variant: "top"
 		}
@@ -32,8 +36,13 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { KnotOrigin } from "$lib/api/syntax";
+	import TriangleAlert from "$icon/triangle-alert";
+	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate, type ModerationGate } from "$lib/components/moderation/gate.svelte";
 	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
+	import { avatar } from "$lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import User from "$lib/components/ui/User.svelte";
@@ -46,6 +55,8 @@
 	interface Props {
 		authorHandle: string;
 		authorDid: string;
+		moderation?: Moderation;
+		gate?: ModerationGate;
 		createdAt: string;
 		body: string;
 		bodyHtml: string | null;
@@ -63,6 +74,8 @@
 	let {
 		authorHandle,
 		authorDid,
+		moderation,
+		gate: sharedGate,
 		createdAt,
 		body,
 		bodyHtml,
@@ -78,10 +91,23 @@
 	}: Props = $props();
 
 	const classes = $derived(comment({ variant, deleted }));
+
+	const ownGate = createAuthorGate(
+		() => moderation,
+		() => authorDid
+	);
+	const gate = $derived(sharedGate ?? ownGate);
 </script>
 
 {#if deleted}
 	<div data-testid="deletedCommentNotice" class={classes.root()}>This comment was deleted.</div>
+{:else if gate.masked}
+	<div class={comment({ variant, masked: true }).root()}>
+		<span class={avatar({ size: "large", class: classes.avatar() })}>
+			<TriangleAlert class="size-1/2" aria-hidden="true" />
+		</span>
+		<ModerationNotice {gate} icon={false} />
+	</div>
 {:else}
 	<div class={classes.root()}>
 		<div class={classes.avatar()}>

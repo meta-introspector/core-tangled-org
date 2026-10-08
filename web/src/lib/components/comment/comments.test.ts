@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+	commentModerationOf,
 	countCommentsByCommit,
 	filterCommentsByCommit,
 	groupCommentsByVersion,
 	type CommentView
 } from "$lib/components/comment/comments";
 import type { CommitSummary } from "$lib/api/repo";
+import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
+import { COMMENT_COLLECTION } from "$lib/api/comment";
+import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
+import { labeled } from "$fixtures/labels";
 
 const comment = (rkey: string, createdAt: string): CommentView => ({
 	uri: `at://did:plc:alice/sh.tangled.feed.comment/${rkey}`,
@@ -139,5 +144,44 @@ describe("filterCommentsByCommit", () => {
 	it("filters nothing without a filter", () => {
 		const comments = [pinned("gone", "d00d9999"), comment("loose", "2026-01-02T00:00:00Z")];
 		expect(filterCommentsByCommit(comments, commits)).toBe(comments);
+	});
+});
+
+describe("commentModerationOf", () => {
+	const item: { uri: ResourceUri; editor: Did } = {
+		uri: "at://did:plc:repo/org.tangled.feed.comment/3c",
+		editor: "did:plc:bob"
+	};
+	const commentLabels = recordModeration(COMMENT_COLLECTION);
+
+	it("covers just the comment when only the comment is labeled", () => {
+		expect(commentModerationOf(labeled(item.uri, commentLabels, "!hide"), item)).toEqual({
+			level: "hide",
+			target: item.uri
+		});
+	});
+
+	it("reads the editor's account, not the repo the uri names", () => {
+		const docs = {
+			...labeled("did:plc:repo", ACCOUNT_MODERATION, "!hide"),
+			...labeled(item.editor, ACCOUNT_MODERATION, "!warn")
+		};
+		expect(commentModerationOf(docs, item)).toEqual({ level: "warn", target: item.editor });
+	});
+
+	it("lets the stronger decision win", () => {
+		const docs = {
+			...labeled(item.uri, commentLabels, "!hide"),
+			...labeled(item.editor, ACCOUNT_MODERATION, "!warn")
+		};
+		expect(commentModerationOf(docs, item)).toEqual({ level: "hide", target: item.uri });
+	});
+
+	it("prefers the author's account on a tie", () => {
+		const docs = {
+			...labeled(item.uri, commentLabels, "!warn"),
+			...labeled(item.editor, ACCOUNT_MODERATION, "!warn")
+		};
+		expect(commentModerationOf(docs, item)).toEqual({ level: "warn", target: item.editor });
 	});
 });

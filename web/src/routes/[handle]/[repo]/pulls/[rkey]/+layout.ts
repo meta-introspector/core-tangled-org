@@ -2,8 +2,7 @@ import { browser } from "$app/environment";
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { enrich, target } from "$lib/api/enrich";
+import { enrich } from "$lib/api/enrich";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -11,7 +10,8 @@ import { settle, stream } from "$lib/api/load";
 import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommentListPage } from "$lib/api/comment";
 import {
-	COMMENT_AUTHOR_TARGETS,
+	COMMENT_ENRICH,
+	commentModerationOf,
 	commentAuthorOf,
 	type CommentView
 } from "$lib/components/comment/comments";
@@ -47,7 +47,7 @@ export const load: LayoutLoad = async (event) => {
 			enrich<CommentListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
-				enrich: [target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS)]
+				enrich: COMMENT_ENRICH
 			}).catch(() => null)
 		]);
 
@@ -68,6 +68,7 @@ export const load: LayoutLoad = async (event) => {
 					rkey: rkeyFromUri(item.uri),
 					authorDid: author.did,
 					authorHandle: author.handle,
+					moderation: commentModerationOf(page?.data ?? {}, item),
 					createdAt: item.createdAt,
 					embed: item.embed,
 					body,

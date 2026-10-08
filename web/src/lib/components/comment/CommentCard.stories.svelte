@@ -10,9 +10,45 @@
 		sampleThread,
 		soloThread
 	} from "$fixtures/comments";
+	import type { ModerationLevel, ModerationTarget } from "$lib/api/moderationLabels";
+	import type { CommentView } from "$lib/components/comment/comments";
 
 	// a thread the logged-in user owns, so the edit affordance shows
 	const myThread = { self: sampleComments.mine, replies: [] };
+
+	const moderated = (
+		comment: CommentView,
+		level: ModerationLevel,
+		target: ModerationTarget
+	): CommentView => ({ ...comment, moderation: { level, target } });
+
+	const flaggedThread = {
+		self: moderated(sampleComments.byjp, "warn", "did:plc:byjp"),
+		replies: [sampleComments.cam, sampleComments.samuel]
+	};
+	const flaggedSoloThread = {
+		self: moderated(sampleComments.byjp, "warn", "did:plc:byjp"),
+		replies: []
+	};
+	const hiddenThread = {
+		self: moderated(sampleComments.byjp, "hide", "did:plc:byjp"),
+		replies: [sampleComments.cam]
+	};
+	const flaggedReplyThread = {
+		self: sampleComments.byjp,
+		replies: [moderated(sampleComments.cam, "warn", "did:plc:cam"), sampleComments.samuel]
+	};
+	const flaggedCommentThread = {
+		self: sampleComments.byjp,
+		replies: [
+			moderated(sampleComments.cam, "warn", "at://did:plc:cam/org.tangled.feed.comment/cam"),
+			sampleComments.samuel
+		]
+	};
+	const myFlaggedThread = {
+		self: moderated(sampleComments.mine, "hide", "did:plc:alice"),
+		replies: []
+	};
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentCard",
@@ -114,5 +150,71 @@
 		await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		expect(canvas.queryByRole("button", { name: /comment as/i })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Flagged author"
+	args={{ thread: flaggedThread }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("This account has been flagged.")).toBeInTheDocument();
+		expect(canvas.queryByText(/on the cusp/)).toBeNull();
+		expect(canvas.queryByPlaceholderText("Leave a reply...")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Flagged author without replies"
+	args={{ thread: flaggedSoloThread }}
+	parameters={{ auth: true }}
+/>
+
+<Story
+	name="Flagged author revealed"
+	args={{ thread: flaggedThread }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Show anyway" }));
+		await expect(canvas.getByText(/on the cusp/)).toBeInTheDocument();
+		await expect(canvas.getByPlaceholderText("Leave a reply...")).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Hidden author"
+	args={{ thread: hiddenThread }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			canvas.getByText("This account has been hidden by moderators.")
+		).toBeInTheDocument();
+		expect(canvas.queryByRole("button", { name: "Show anyway" })).toBeNull();
+		expect(canvas.queryByText(/to leave a reply/)).toBeNull();
+	}}
+/>
+
+<Story name="Flagged reply" args={{ thread: flaggedReplyThread }} parameters={{ auth: true }} />
+
+<Story
+	name="Own hidden comment"
+	args={{ thread: myFlaggedThread }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		expect(canvas.queryByText("This account has been hidden by moderators.")).toBeNull();
+		await expect(canvas.getByPlaceholderText("Leave a reply...")).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Flagged comment"
+	args={{ thread: flaggedCommentThread }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("This comment has been flagged.")).toBeInTheDocument();
 	}}
 />

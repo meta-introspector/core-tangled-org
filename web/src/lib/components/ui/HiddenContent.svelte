@@ -26,10 +26,11 @@
 		message: string;
 		action?: { label: string; onclick: () => void };
 		size?: HiddenContentSize;
+		icon?: boolean;
 		class?: string;
 	}
 
-	let { message, action, size = "small", class: className }: Props = $props();
+	let { message, action, size = "small", icon = true, class: className }: Props = $props();
 </script>
 
 <Card
@@ -40,7 +41,9 @@
 	class={hiddenContent({ size, class: className })}
 >
 	<span class="flex min-w-0 flex-[1_1_12rem] items-center gap-xs">
-		<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+		{#if icon}
+			<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+		{/if}
 		<span class="min-w-0">{message}</span>
 	</span>
 	{#if action}

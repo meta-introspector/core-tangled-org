@@ -3,6 +3,8 @@ import type { CommentListPage } from "$lib/api/comment";
 import type * as ShTangledEmbedCommit from "$lib/api/lexicons/types/sh/tangled/embed/commit";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
+import { COMMENT_COLLECTION } from "$lib/api/comment";
+import { moderationTargets, subjectModeration, type Moderation } from "$lib/api/moderationLabels";
 import { INVALID_HANDLE } from "$lib/api/identity";
 import { orNull } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
@@ -16,6 +18,7 @@ export interface CommentView {
 	rkey: string;
 	authorDid: string;
 	authorHandle: string;
+	moderation?: Moderation;
 	createdAt: string;
 	// the appview's comment header shows "Edited <time>" in place of the created one
 	editedAt?: string;
@@ -148,13 +151,29 @@ export function filterCommentsByCommit(
 // knot comment uris name the repo, so the enrich has to fetch the editor's doc too
 export const COMMENT_AUTHOR_TARGETS = ["items[].uri", "items[].editor"];
 
+export const COMMENT_ENRICH = [
+	target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS),
+	...moderationTargets(COMMENT_COLLECTION, {
+		records: ["items[].uri"],
+		authors: COMMENT_AUTHOR_TARGETS
+	})
+];
+
+type CommentRef = Pick<CommentListPage["items"][number], "uri" | "editor">;
+
 export const commentAuthorOf = (
 	docs: Sidecar,
-	item: CommentListPage["items"][number]
+	item: CommentRef
 ): { did: string; handle: string } => {
 	const did = item.editor ?? didFromUri(item.uri);
 	return { did, handle: handleOf(docs, did, COMMENT_AUTHOR_DOCS) };
 };
+
+export const commentModerationOf = (docs: Sidecar, item: CommentRef): Moderation | undefined =>
+	subjectModeration(docs, COMMENT_COLLECTION, {
+		uri: item.uri,
+		author: commentAuthorOf(docs, item).did
+	});
 
 export const toThreadInputs = async (
 	items: CommentListPage["items"],
@@ -173,6 +192,7 @@ export const toThreadInputs = async (
 					rkey: rkeyFromUri(item.uri),
 					authorDid: author.did,
 					authorHandle: author.handle ?? INVALID_HANDLE,
+					moderation: commentModerationOf(docs, item),
 					createdAt: item.createdAt,
 					body,
 					bodyHtml: body ? await orNull(renderMarkup(body, markupCtx)) : null,
@@ -197,7 +217,7 @@ export const listCommentItems = async (
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
 			params: { subject: subjectUri, order: "asc", limit: 100 },
-			enrich: [target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS)]
+			enrich: COMMENT_ENRICH
 		})
 	);
 
