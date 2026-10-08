@@ -14,6 +14,7 @@
 	import { renderMarkup } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
+	import { getAuth } from "$lib/auth.svelte";
 
 	interface Props {
 		comment: CommentView;
@@ -36,6 +37,8 @@
 		onedit,
 		onreactionschange
 	}: Props = $props();
+
+	const auth = getAuth();
 
 	async function submit(body: string) {
 		const bodyHtml = await renderMarkup(body, markup);
@@ -72,7 +75,7 @@
 					<TimeAgo value={comment.createdAt} />
 				{/if}
 			</a>
-			{#if !comment.deleted}
+			{#if !comment.deleted && auth?.currentUser?.did === comment.authorDid}
 				<Button
 					variant="ghost"
 					size="small"
