@@ -11,7 +11,7 @@
 		tags: ["autodocs"],
 		args: {
 			options: [
-				{ label: "Merge (rebase)", icon: GitMerge },
+				{ label: "Rebase & merge", icon: GitMerge },
 				{
 					label: "Manually mark as merged",
 					buttonLabel: "Merge (manual)",
@@ -38,7 +38,7 @@
 	name="With a danger option"
 	args={{
 		options: [
-			{ label: "Merge (rebase)", icon: GitMerge },
+			{ label: "Rebase & merge", icon: GitMerge },
 			{ label: "Close without merging", icon: Trash2, danger: true }
 		]
 	}}

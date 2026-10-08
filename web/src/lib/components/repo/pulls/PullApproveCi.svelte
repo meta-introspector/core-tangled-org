@@ -89,7 +89,7 @@
 				loading={run.loading}
 				onclick={() => run.run()}
 			>
-				Approve
+				Approve CI run
 			</Button>
 		{/if}
 	{/snippet}

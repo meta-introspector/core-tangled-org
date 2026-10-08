@@ -6,7 +6,7 @@
 		style: MergeStyle;
 		label: string;
 		buttonLabel: string;
-	}[] = [{ style: "rebase", label: "Rebase", buttonLabel: "Merge (rebase)" }];
+	}[] = [{ style: "rebase", label: "Rebase", buttonLabel: "Rebase & merge" }];
 </script>
 
 <script lang="ts">
@@ -94,7 +94,7 @@
 				{loading}
 				onclick={onDeleteBranch}
 			>
-				Delete Branch
+				Delete branch
 			</Button>
 		{/if}
 	{/if}

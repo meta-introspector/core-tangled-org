@@ -219,7 +219,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: "Resubmit" })).toBeDisabled()
 		);
-		await expect(canvas.getByRole("button", { name: /merge \(rebase\)/i })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: /rebase & merge/i })).toBeEnabled();
 	}}
 />
 
@@ -239,7 +239,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 	play={async ({ canvas }) => {
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /merge \(rebase\)/i })).toBeDisabled()
+			expect(canvas.getByRole("button", { name: /rebase & merge/i })).toBeDisabled()
 		);
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
@@ -310,7 +310,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asReviewer }}
 	play={async (context) => {
 		const dialog = await openApproval(context);
-		await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Approve CI run" }));
 		await waitFor(() => expect(within(dialog).getByText("CI approved")).toBeVisible());
 		await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 		await waitFor(() =>
@@ -332,11 +332,11 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asReviewer }}
 	play={async (context) => {
 		const dialog = await openApproval(context);
-		await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Approve CI run" }));
 		await waitFor(() =>
 			expect(within(dialog).getByText("spindle rejected the trigger")).toBeVisible()
 		);
-		await expect(within(dialog).getByRole("button", { name: "Approve" })).toBeVisible();
+		await expect(within(dialog).getByRole("button", { name: "Approve CI run" })).toBeVisible();
 	}}
 />
 
@@ -347,7 +347,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	play={async ({ canvas }) => {
 		await expect(canvas.getAllByText("Merged").at(-1)!).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
-		await expect(canvas.getByRole("button", { name: "Delete Branch" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Delete branch" })).toBeVisible();
 	}}
 />
 

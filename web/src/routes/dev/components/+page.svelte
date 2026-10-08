@@ -462,7 +462,7 @@
 	<SplitButton
 		variant="primary"
 		options={[
-			{ label: "Merge (rebase)", icon: GitMerge },
+			{ label: "Rebase & merge", icon: GitMerge },
 			{ label: "Manually mark as merged", buttonLabel: "Merge (manual)", icon: CircleCheck },
 			{ label: "Close without merging", icon: Trash2, danger: true }
 		]}

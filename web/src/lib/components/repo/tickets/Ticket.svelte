@@ -210,7 +210,7 @@
 	bind:open={deleteConfirmOpen}
 	title={isPull ? "Delete this pull request?" : "Delete this issue?"}
 	description="This cannot be undone."
-	confirmLabel="Delete"
+	confirmLabel={isPull ? "Delete pull request" : "Delete issue"}
 	loading={remove.loading}
 	onconfirm={confirmRemove}
 />
