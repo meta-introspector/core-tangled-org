@@ -657,6 +657,9 @@ services:
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_SERVICE_DID: did:web:bobbin.tngl.boltless.dev
       BOBBIN_MIRROR_URL: http://gitmirror:9001
+      # parallel e2e workers send bursts of git reads, which must not keep the mirror cut off for 30 s
+      BOBBIN_MIRROR_BREAKER_THRESHOLD: "20"
+      BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS: "3"
       BOBBIN_POCKET_URL: http://pocket:3000
       BOBBIN_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
       BOBBIN_LOG: info
