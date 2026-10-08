@@ -15,6 +15,8 @@
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+	import { mobile } from "$lib/mobile.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SplitButton from "$lib/components/ui/SplitButton.svelte";
 	import type { TicketState } from "$lib/api/records";
@@ -27,6 +29,7 @@
 		conflicted?: boolean;
 		/** the viewer may push to the source repo and the branch is still there */
 		canDeleteBranch?: boolean;
+		branch?: string;
 		onChangeState?: (state: Exclude<TicketState, "completed">) => void;
 		onMerge?: (style: MergeStyle) => void;
 		onDeleteBranch?: () => void;
@@ -40,6 +43,7 @@
 		canMerge = false,
 		conflicted = false,
 		canDeleteBranch = false,
+		branch = "",
 		onChangeState,
 		onMerge,
 		onDeleteBranch,
@@ -48,6 +52,18 @@
 	}: Props = $props();
 
 	let mergeChoice = $state(0);
+	let deleteConfirmOpen = $state(false);
+	let closeConfirmOpen = $state(false);
+
+	const requestClose = () => {
+		if (mobile.current) closeConfirmOpen = true;
+		else onChangeState?.("closed");
+	};
+
+	const confirmClose = () => {
+		closeConfirmOpen = false;
+		onChangeState?.("closed");
+	};
 
 	const options = $derived(
 		MERGE_STYLES.map((option) => ({
@@ -62,11 +78,7 @@
 <div class="flex gap-1.5">
 	{#if pullState === "open"}
 		{#if canChangeState}
-			<Button
-				icon={GitPullRequestClosed}
-				disabled={loading}
-				onclick={() => onChangeState?.("closed")}
-			>
+			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}>
 				Close
 			</Button>
 		{/if}
@@ -92,7 +104,7 @@
 				class="flex-1"
 				icon={Trash2}
 				{loading}
-				onclick={onDeleteBranch}
+				onclick={() => (deleteConfirmOpen = true)}
 			>
 				Delete branch
 			</Button>
@@ -100,3 +112,20 @@
 	{/if}
 </div>
 <ErrorAlert label={error} />
+<ConfirmModal
+	bind:open={deleteConfirmOpen}
+	title="Delete branch {branch}?"
+	confirmLabel="Delete branch"
+	{loading}
+	onconfirm={() => {
+		deleteConfirmOpen = false;
+		onDeleteBranch?.();
+	}}
+/>
+<ConfirmModal
+	bind:open={closeConfirmOpen}
+	title="Close this pull request?"
+	description="You can reopen it at any time."
+	confirmLabel="Close pull request"
+	onconfirm={confirmClose}
+/>

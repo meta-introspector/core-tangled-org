@@ -49,7 +49,7 @@
 	const groups = $derived(groupCommentsByVersion(visible, versions));
 </script>
 
-<div class="space-y-md px-xs pt-xs pb-48">
+<div class="space-y-md px-xs pt-xs pb-48 max-sm:pb-xs">
 	{#if !visible.length}
 		<EmptyState size="inline" message="No comments yet." class="p-xs" />
 	{:else}

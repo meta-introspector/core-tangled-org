@@ -536,3 +536,15 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull();
 	}}
 />
+
+<Story
+	name="Narrow screen"
+	globals={{ viewport: { value: "mobile1", isRotated: false } }}
+	parameters={{ auth: asAuthor }}
+/>
+
+<Story
+	name="Narrow screen, conflicted"
+	globals={{ viewport: { value: "mobile1", isRotated: false } }}
+	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
+/>

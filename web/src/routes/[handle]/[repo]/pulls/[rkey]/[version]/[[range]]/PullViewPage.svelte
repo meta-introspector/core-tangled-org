@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { browser } from "$app/environment";
+	import { tick } from "svelte";
+	import { MediaQuery } from "svelte/reactivity";
+	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import { pullCard } from "$lib/seo/og";
 	import { goto, replaceState } from "$app/navigation";
@@ -8,6 +11,11 @@
 	import BellPlus from "$icon/bell-plus";
 	import BellMinus from "$icon/bell-minus";
 	import ChevronUp from "$icon/chevron-up";
+	import ChevronDown from "$icon/chevron-down";
+	import ChevronsLeftRightEllipsis from "$icon/chevrons-left-right-ellipsis";
+	import FileDiff from "$icon/file-diff";
+	import Layers from "$icon/layers";
+	import TriangleAlert from "$icon/triangle-alert";
 	import ArrowDown from "$icon/arrow-down";
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
@@ -47,6 +55,9 @@
 	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
@@ -61,6 +72,7 @@
 	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
+	import PullVersionSheet from "$lib/components/repo/pulls/PullVersionSheet.svelte";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
@@ -376,7 +388,8 @@
 		// a hash on the page we are already on: nothing to resolve, nothing to load
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		replaceState(anchor, page.state);
-		diffView?.jumpToFile(filename);
+		tab = "files";
+		void tick().then(() => diffView?.jumpToFile(filename));
 	};
 
 	let discussionOpen = $state(true);
@@ -386,6 +399,44 @@
 	let discussionWidth = $state(DISCUSSION_WIDTH);
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
+
+	const narrow = new MediaQuery("width < 40rem");
+	const tabs = [
+		{ id: "comments", label: "Comments", icon: MessagesSquare },
+		{ id: "commits", label: "Commits", icon: Layers },
+		{ id: "files", label: "Files", icon: FileDiff }
+	] as const;
+	let tab = $state<(typeof tabs)[number]["id"]>("comments");
+	let detailsOpen = $state(true);
+	let versionSheetOpen = $state(false);
+
+	const versionLabel = $derived(
+		isInterdiff
+			? `Version #${versionRange.start} → #${versionRange.end}`
+			: `Version #${versionRange.end}`
+	);
+
+	$effect(() => {
+		const root = document.documentElement;
+		root.style.setProperty("--pull-dock", `${formHeight}px`);
+		return () => root.style.removeProperty("--pull-dock");
+	});
+
+	const JUMP_MIN_COMMENTS = 10;
+	let atDiscussionEnd = $state(true);
+	const watchDiscussionEnd = (node: HTMLElement) => {
+		const observer = new IntersectionObserver(
+			([entry]) => (atDiscussionEnd = entry.isIntersecting),
+			{ rootMargin: `0px 0px -${formHeight}px 0px` }
+		);
+		observer.observe(node);
+		return () => observer.disconnect();
+	};
+	const jumpToBottom = () =>
+		window.scrollTo({
+			top: document.documentElement.scrollHeight,
+			behavior: prefersReducedMotion.current ? "instant" : "smooth"
+		});
 
 	const knot = $derived(knotFor(data.repo.knot));
 	const pullUri = $derived(atUriOf(data.uri));
@@ -590,9 +641,38 @@
 	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
 />
 
-<div class="flex items-stretch gap-none">
-	<div class="min-w-0 flex-1 space-y-xs py-md">
-		<RepoTabs repo={data.repo} counts={data.counts} access={data.viewerAccess} active="pulls" />
+{#snippet commitActions()}
+	{#if isAuthor && pullState === "open" && sourceBranch && canResubmit}
+		<Button
+			icon={IterationCcw}
+			title="Resubmit pull request"
+			disabled={resubmit.loading}
+			loading={resubmit.loading}
+			onclick={() => resubmit.run()}
+		>
+			Resubmit
+		</Button>
+	{/if}
+	{#if ciApproval}
+		<PullApproveCi
+			changedWorkflows={ciApproval.changedWorkflows}
+			approve={ciApproval.approve}
+		/>
+	{/if}
+{/snippet}
+
+<div
+	class="flex items-stretch gap-none max-sm:flex-col max-sm:px-2xs max-sm:[--dock-bottom:calc(var(--pull-dock)+var(--spacing-xs))]"
+>
+	<div class="min-w-0 flex-1 space-y-xs py-md max-sm:pb-xs">
+		<div class="max-sm:mb-0">
+			<RepoTabs
+				repo={data.repo}
+				counts={data.counts}
+				access={data.viewerAccess}
+				active="pulls"
+			/>
+		</div>
 		<!-- PR Body -->
 		<Card class="space-y-lg">
 			<Ticket
@@ -608,11 +688,13 @@
 				onAssigneeChange={(person) => (mockAssignee = person)}
 				onedit={updatePull}
 				ondelete={removePull}
+				collapsed={narrow.current && !detailsOpen}
 			>
 				{#snippet extraActions()}
 					<Button
 						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
 						disabled={subLoading || subToggling}
+						class="max-sm:hidden"
 						onclick={toggleSubscription}
 					>
 						{#if subToggling}
@@ -621,6 +703,14 @@
 							{subscribed ? "Unsubscribe" : "Subscribe"}
 						{/if}
 					</Button>
+					<Button
+						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+						disabled={subLoading || subToggling}
+						aria-label={subscribed ? "Unsubscribe" : "Subscribe"}
+						title={subscribed ? "Unsubscribe" : "Subscribe"}
+						class="sm:hidden"
+						onclick={toggleSubscription}
+					/>
 					{#if subError}
 						<span
 							role="status"
@@ -632,54 +722,78 @@
 						<Button
 							variant="ghost"
 							icon={MessagesSquare}
+							class="max-sm:hidden"
 							onclick={() => (discussionOpen = true)}
 						/>
 					{/if}
 				{/snippet}
+				{#snippet footer()}
+					<SubjectLabelPanel
+						subject={data.uri}
+						repoUri={data.repo.uri}
+						knot={data.repo.knot ? knot : undefined}
+						{labels}
+						listHref={pullsBase}
+						settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
+						canEdit={canPush}
+						onwritten={(cid) => (pull = { ...pull, cid })}
+					/>
+				{/snippet}
 			</Ticket>
-			<SubjectLabelPanel
-				subject={data.uri}
-				repoUri={data.repo.uri}
-				knot={data.repo.knot ? knot : undefined}
-				{labels}
-				listHref={pullsBase}
-				settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
-				canEdit={canPush}
-				onwritten={(cid) => (pull = { ...pull, cid })}
-			/>
+			<div class="flex flex-col items-end gap-sm sm:hidden">
+				<Separator />
+				<Button
+					variant="ghost"
+					icon={detailsOpen ? ChevronUp : ChevronDown}
+					iconSide="right"
+					onclick={() => (detailsOpen = !detailsOpen)}
+				>
+					{detailsOpen ? "Collapse details" : "Expand details"}
+				</Button>
+			</div>
 		</Card>
+		<ButtonGroup segmented class="flex w-full sm:hidden">
+			{#each tabs as { id, label, icon } (id)}
+				{@const segment = segmentProps(tab === id)}
+				<Button
+					{icon}
+					{...segment}
+					class="{segment.class} flex-1"
+					aria-pressed={tab === id}
+					onclick={() => (tab = id)}
+				>
+					{label}
+				</Button>
+			{/each}
+		</ButtonGroup>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
-			<Card padding="small" class="space-y-xs">
-				<PullCommitListHeader
-					versions={pull.versions}
-					{commits}
-					{versionRange}
-					bind:showChangeIds
-					oncommitVersions={confirmVersions}
-				>
-					{#snippet actions()}
-						{#if isAuthor && pullState === "open" && sourceBranch && canResubmit}
-							<Button
-								icon={IterationCcw}
-								title={canResubmit
-									? "Resubmit pull request"
-									: "Update the source branch to resubmit this pull request"}
-								disabled={!canResubmit || resubmit.loading}
-								loading={resubmit.loading}
-								onclick={() => resubmit.run()}
-							>
-								Resubmit
-							</Button>
-						{/if}
-						{#if ciApproval}
-							<PullApproveCi
-								changedWorkflows={ciApproval.changedWorkflows}
-								approve={ciApproval.approve}
-							/>
-						{/if}
-					{/snippet}
-				</PullCommitListHeader>
+			<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
+				<div class="max-sm:hidden">
+					<PullCommitListHeader
+						versions={pull.versions}
+						{commits}
+						{versionRange}
+						bind:showChangeIds
+						oncommitVersions={confirmVersions}
+						actions={commitActions}
+					/>
+				</div>
+				<div class="flex flex-col gap-sm sm:hidden">
+					<div class="flex gap-xs">
+						{@render commitActions()}
+						<Button
+							icon={FileDiff}
+							iconSide="left"
+							class="flex-1"
+							onclick={() => (versionSheetOpen = true)}
+						>
+							{versionLabel}
+							<ChevronDown class="size-3.5" aria-hidden="true" />
+						</Button>
+					</div>
+					<Separator />
+				</div>
 				<ErrorAlert label={resubmit.error} />
 				<PullCommitList
 					{commits}
@@ -698,8 +812,15 @@
 							}}
 				/>
 			</Card>
+			<PullVersionSheet
+				bind:open={versionSheetOpen}
+				versions={pull.versions}
+				{comments}
+				range={versionRange}
+				oncommit={confirmVersions}
+			/>
 		{:else}
-			<Card padding="small" class="space-y-xs">
+			<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
 				<p class="text-foreground-subtle">
 					This pull request has no versions submitted yet.
 				</p>
@@ -724,19 +845,21 @@
 		{/if}
 		<!-- PR Diff -->
 		{#if pull.versions.length}
-			<DiffView
-				deps={diffDeps}
-				diff={diff.data}
-				error={diff.error}
-				loading={diff.loading}
-				{patchUrl}
-				{patch}
-				bind:this={diffView}
-			/>
+			<div class={[tab !== "files" && "max-sm:hidden"]}>
+				<DiffView
+					deps={diffDeps}
+					diff={diff.data}
+					error={diff.error}
+					loading={diff.loading}
+					{patchUrl}
+					{patch}
+					bind:this={diffView}
+				/>
+			</div>
 		{/if}
 	</div>
 	{#if discussionOpen}
-		<div class="flex shrink-0 px-2xs pt-[45px]">
+		<div class="flex shrink-0 px-2xs pt-[45px] max-sm:hidden">
 			<div class="sticky top-0 flex h-screen">
 				<ResizeHandle
 					bind:width={discussionWidth}
@@ -749,153 +872,195 @@
 				/>
 			</div>
 		</div>
-		<!-- discussion sidebar -->
-		<div class="relative shrink-0 pt-[45px]" style:width="{discussionWidth}px">
-			<aside
-				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default"
-			>
-				<div class="sticky top-0 flex h-screen flex-col">
-					<header class="h-11 border-b border-border-default">
-						<div class="flex h-full items-center justify-between px-xs">
-							<h2 class="flex items-center gap-xs px-sm typography-paragraph-regular">
-								<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
-								Comments
-							</h2>
-							<Button
-								variant="ghost"
-								icon={PanelRightClose}
-								onclick={() => (discussionOpen = false)}
-							/>
-						</div>
-					</header>
-
-					<div class="min-h-0 flex-1 overflow-y-auto">
-						<PullDiscussion
-							markup={data.markup}
-							currentVersion={view.version}
-							versions={pull.versions}
-							{comments}
-							{commits}
-							filter={view.mode === "diff" ? inCommitRange : undefined}
-							knot={data.repo.knot ? knot : undefined}
-							onUpdateComment={updateComment}
-						/>
-						<div aria-hidden="true" style:height="{formHeight}px"></div>
-					</div>
-				</div>
-			</aside>
-			<!-- action form -->
-			<div
-				bind:clientHeight={formHeight}
-				style:width="{discussionWidth}px"
-				class="fixed right-0 bottom-0 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs"
-			>
-				{#if conflicts.length}
-					<details
-						class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
-						style:--rail-duration="{CROSSFADE_DURATION}ms"
-						style:--rail-easing={CROSSFADE_EASING}
-					>
-						<summary
-							class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
-						>
-							<span class="flex flex-row items-center gap-xs px-3xs">
-								<ChevronUp
-									class="size-3.5 transition-transform duration-150 group-open:rotate-180"
-								/>
-								Conflicts
-							</span>
-							<span class="typography-paragraph-regular font-normal"
-								>{conflicts.length}
-								{plural(conflicts.length, "file", "files")}</span
-							>
-						</summary>
-						<div class="min-h-0 overflow-hidden">
-							<div
-								bind:clientHeight={conflictsPreviewHeight}
-								class={["h-fit", allConflictsShown && "overflow-auto"]}
-								style={allConflictsShown && conflictsPreviewHeight
-									? `max-height: ${conflictsPreviewHeight}px`
-									: ""}
-							>
-								<div class="flex flex-col gap-xs py-xs">
-									{#each shownConflicts as conflict (conflict.filename)}
-										{@const anchor = conflictAnchor(conflict.filename)}
-										{#if anchor}
-											<!-- eslint-disable svelte/no-navigation-without-resolve -->
-											<a
-												href={anchor}
-												onclick={(event) =>
-													jumpToConflict(
-														event,
-														conflict.filename,
-														anchor
-													)}
-												class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
-												title={conflict.filename}
-											>
-												{conflict.filename}
-											</a>
-											<!-- eslint-enable svelte/no-navigation-without-resolve -->
-										{:else}
-											<span
-												class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
-												title={conflict.filename}
-											>
-												{conflict.filename}
-											</span>
-										{/if}
-									{/each}
-									{#if hiddenConflictCount > 0}
-										<div class="w-full flex-1 px-xs">
-											<Button
-												variant="ghost"
-												size="small"
-												onclick={() => (allConflictsShown = true)}
-												class="w-full"
-												icon={ArrowDown}
-											>
-												Load {hiddenConflictCount} more {plural(
-													hiddenConflictCount,
-													"conflict",
-													"conflicts"
-												)}
-											</Button>
-										</div>
-									{/if}
-								</div>
-							</div>
-							<div class="border-t border-border-default"></div>
-						</div>
-					</details>
-				{/if}
-
-				<!-- off because the knot refuses commit embeds -->
-				<PullReviewCommentForm
-					{currentCommit}
-					allowPinToCommit={false}
-					onsubmit={insertComment}
-					disabled={!auth.currentUser}
-				/>
-
-				<PullActions
-					pullState={pull.state}
-					conflicted={check.data?.isConflicted ?? false}
-					canChangeState={isAuthor || canPush}
-					canMerge={canPush && !!head}
-					{canDeleteBranch}
-					onChangeState={setStatus.run}
-					onMerge={() => doMerge.run()}
-					onDeleteBranch={deleteSourceBranch.run}
-					loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
-					error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
-				/>
-			</div>
-		</div>
 	{/if}
+	<!-- discussion sidebar -->
+	<div
+		class={[
+			"relative shrink-0 pt-[45px] max-sm:w-full! max-sm:pt-0",
+			!discussionOpen && "sm:hidden",
+			tab !== "comments" && "max-sm:hidden"
+		]}
+		style:width="{discussionWidth}px"
+	>
+		<aside
+			class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+		>
+			<div class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto">
+				<header class="h-11 border-b border-border-default max-sm:hidden">
+					<div class="flex h-full items-center justify-between px-xs">
+						<h2 class="flex items-center gap-xs px-sm typography-paragraph-regular">
+							<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
+							Comments
+						</h2>
+						<Button
+							variant="ghost"
+							icon={PanelRightClose}
+							onclick={() => (discussionOpen = false)}
+						/>
+					</div>
+				</header>
+
+				<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
+					<PullDiscussion
+						markup={data.markup}
+						currentVersion={view.version}
+						versions={pull.versions}
+						{comments}
+						{commits}
+						filter={view.mode === "diff" ? inCommitRange : undefined}
+						knot={data.repo.knot ? knot : undefined}
+						onUpdateComment={updateComment}
+					/>
+					<div
+						aria-hidden="true"
+						class="max-sm:hidden"
+						style:height="{formHeight}px"
+					></div>
+					<div aria-hidden="true" class="sm:hidden" {@attach watchDiscussionEnd}></div>
+				</div>
+			</div>
+		</aside>
+	</div>
+	<!-- action form -->
+	<div
+		bind:clientHeight={formHeight}
+		style:width="{discussionWidth}px"
+		class={[
+			"fixed right-0 bottom-0 z-30 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs",
+			"max-sm:left-0 max-sm:w-full! max-sm:rounded-t-xl max-sm:border-x max-sm:border-t max-sm:pt-xs max-sm:pb-[calc(env(safe-area-inset-bottom)+var(--spacing-xs))]",
+			!discussionOpen && "sm:hidden"
+		]}
+	>
+		{#if tab === "comments" && comments.length > JUMP_MIN_COMMENTS && !atDiscussionEnd}
+			<Button
+				icon={ArrowDown}
+				class="absolute bottom-full left-1/2 mb-xs -translate-x-1/2 shadow-regular sm:hidden"
+				onclick={jumpToBottom}
+			>
+				Jump to bottom
+			</Button>
+		{/if}
+		{#if isInterdiff}
+			<Tag
+				icon={ChevronsLeftRightEllipsis}
+				color="highlight"
+				class="w-full justify-center rounded-sm p-2xs sm:hidden"
+			>
+				Interdiff #{versionRange.start} → #{versionRange.end}
+			</Tag>
+		{/if}
+		{#if conflicts.length}
+			<details
+				class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
+				style:--rail-duration="{CROSSFADE_DURATION}ms"
+				style:--rail-easing={CROSSFADE_EASING}
+			>
+				<summary
+					class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
+				>
+					<span class="flex flex-row items-center gap-xs px-3xs">
+						<ChevronUp
+							class="size-3.5 transition-transform duration-150 group-open:rotate-180"
+						/>
+						<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
+						<span class="sm:hidden">Merge conflicts detected</span>
+						<span class="max-sm:hidden">Conflicts</span>
+					</span>
+					<span class="typography-paragraph-regular font-normal"
+						>{conflicts.length}
+						{plural(conflicts.length, "file", "files")}</span
+					>
+				</summary>
+				<div class="min-h-0 overflow-hidden">
+					<div
+						bind:clientHeight={conflictsPreviewHeight}
+						class={["h-fit", allConflictsShown && "overflow-auto"]}
+						style={allConflictsShown && conflictsPreviewHeight
+							? `max-height: ${conflictsPreviewHeight}px`
+							: ""}
+					>
+						<div class="flex flex-col gap-xs py-xs">
+							{#each shownConflicts as conflict (conflict.filename)}
+								{@const anchor = conflictAnchor(conflict.filename)}
+								{#if anchor}
+									<!-- eslint-disable svelte/no-navigation-without-resolve -->
+									<a
+										href={anchor}
+										onclick={(event) =>
+											jumpToConflict(event, conflict.filename, anchor)}
+										class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
+										title={conflict.filename}
+									>
+										{conflict.filename}
+									</a>
+									<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								{:else}
+									<span
+										class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
+										title={conflict.filename}
+									>
+										{conflict.filename}
+									</span>
+								{/if}
+							{/each}
+							{#if hiddenConflictCount > 0}
+								<div class="w-full flex-1 px-xs">
+									<Button
+										variant="ghost"
+										size="small"
+										onclick={() => (allConflictsShown = true)}
+										class="w-full"
+										icon={ArrowDown}
+									>
+										Load {hiddenConflictCount} more {plural(
+											hiddenConflictCount,
+											"conflict",
+											"conflicts"
+										)}
+									</Button>
+								</div>
+							{/if}
+						</div>
+					</div>
+					<div class="border-t border-border-default"></div>
+				</div>
+			</details>
+		{/if}
+		{#if isInterdiff || conflicts.length}
+			<Separator class="sm:hidden" />
+		{/if}
+
+		<!-- off because the knot refuses commit embeds -->
+		<PullReviewCommentForm
+			{currentCommit}
+			allowPinToCommit={false}
+			onsubmit={insertComment}
+			disabled={!auth.currentUser}
+		/>
+
+		<PullActions
+			pullState={pull.state}
+			conflicted={check.data?.isConflicted ?? false}
+			canChangeState={isAuthor || canPush}
+			canMerge={canPush && !!head}
+			{canDeleteBranch}
+			branch={sourceBranch}
+			onChangeState={setStatus.run}
+			onMerge={() => doMerge.run()}
+			onDeleteBranch={deleteSourceBranch.run}
+			loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+			error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
+		/>
+	</div>
 </div>
 
 <style>
+	@media (width < 40rem) {
+		:global(body) {
+			padding-bottom: var(--pull-dock, 0px);
+		}
+	}
+
 	.conflicts::details-content {
 		display: grid;
 		grid-template-rows: 0fr;
