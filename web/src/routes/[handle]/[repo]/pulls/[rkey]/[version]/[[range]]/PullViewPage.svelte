@@ -106,6 +106,9 @@
 
 	const canPush = $derived((await data.viewerAccess).canPush);
 	const labels = $derived(await data.labels);
+	const hasLabels = $derived(
+		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
+	);
 
 	const pullState = $derived(pull.state);
 	const head = $derived(pull.versions.at(-1)?.head);
@@ -641,6 +644,19 @@
 	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
 />
 
+{#snippet labelPanel()}
+	<SubjectLabelPanel
+		subject={data.uri}
+		repoUri={data.repo.uri}
+		knot={data.repo.knot ? knot : undefined}
+		{labels}
+		listHref={pullsBase}
+		settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
+		canEdit={canPush}
+		onwritten={(cid) => (pull = { ...pull, cid })}
+	/>
+{/snippet}
+
 {#snippet commitActions()}
 	{#if isAuthor && pullState === "open" && sourceBranch && canResubmit}
 		<Button
@@ -665,93 +681,82 @@
 	class="flex items-stretch gap-none max-sm:flex-col max-sm:px-2xs max-sm:[--dock-bottom:calc(var(--pull-dock)+var(--spacing-xs))]"
 >
 	<div class="min-w-0 flex-1 space-y-xs py-md max-sm:pb-xs">
-		<div class="max-sm:mb-0">
+		<div>
 			<RepoTabs
 				repo={data.repo}
 				counts={data.counts}
 				access={data.viewerAccess}
 				active="pulls"
 			/>
-		</div>
-		<!-- PR Body -->
-		<Card class="space-y-lg">
-			<Ticket
-				ticket={pull}
-				markup={data.markup}
-				knot={data.repo.knot ? knot : undefined}
-				{targetBranchHref}
-				branches={targetBranches.data?.map((branch) => branch.name)}
-				defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
-				assignee={mockAssignee ?? pull.author}
-				assigneeOptions={participants}
-				canEditAssignee={canPush}
-				onAssigneeChange={(person) => (mockAssignee = person)}
-				onedit={updatePull}
-				ondelete={removePull}
-				collapsed={narrow.current && !detailsOpen}
-			>
-				{#snippet extraActions()}
-					<Button
-						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-						disabled={subLoading || subToggling}
-						class="max-sm:hidden"
-						onclick={toggleSubscription}
-					>
-						{#if subToggling}
-							{subscribed ? "Unsubscribing..." : "Subscribing..."}
-						{:else}
-							{subscribed ? "Unsubscribe" : "Subscribe"}
-						{/if}
-					</Button>
-					<Button
-						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-						disabled={subLoading || subToggling}
-						aria-label={subscribed ? "Unsubscribe" : "Subscribe"}
-						title={subscribed ? "Unsubscribe" : "Subscribe"}
-						class="sm:hidden"
-						onclick={toggleSubscription}
-					/>
-					{#if subError}
-						<span
-							role="status"
-							class="typography-paragraph-regular text-foreground-danger"
-							>{subError}</span
-						>
-					{/if}
-					{#if !discussionOpen}
-						<Button
-							variant="ghost"
-							icon={MessagesSquare}
-							class="max-sm:hidden"
-							onclick={() => (discussionOpen = true)}
-						/>
-					{/if}
-				{/snippet}
-				{#snippet footer()}
-					<SubjectLabelPanel
-						subject={data.uri}
-						repoUri={data.repo.uri}
-						knot={data.repo.knot ? knot : undefined}
-						{labels}
-						listHref={pullsBase}
-						settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
-						canEdit={canPush}
-						onwritten={(cid) => (pull = { ...pull, cid })}
-					/>
-				{/snippet}
-			</Ticket>
-			<div class="flex flex-col items-end gap-sm sm:hidden">
-				<Separator />
-				<Button
-					variant="ghost"
-					icon={detailsOpen ? ChevronUp : ChevronDown}
-					iconSide="right"
-					onclick={() => (detailsOpen = !detailsOpen)}
+			<!-- PR Body -->
+			<Card class="space-y-lg">
+				<Ticket
+					ticket={pull}
+					markup={data.markup}
+					knot={data.repo.knot ? knot : undefined}
+					{targetBranchHref}
+					branches={targetBranches.data?.map((branch) => branch.name)}
+					defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
+					assignee={mockAssignee ?? pull.author}
+					assigneeOptions={participants}
+					canEditAssignee={canPush}
+					onAssigneeChange={(person) => (mockAssignee = person)}
+					onedit={updatePull}
+					ondelete={removePull}
+					collapsed={narrow.current && !detailsOpen}
+					footer={canPush || hasLabels ? labelPanel : undefined}
 				>
-					{detailsOpen ? "Collapse details" : "Expand details"}
-				</Button>
-			</div>
-		</Card>
+					{#snippet extraActions()}
+						<Button
+							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+							disabled={subLoading || subToggling}
+							class="max-sm:hidden"
+							onclick={toggleSubscription}
+						>
+							{#if subToggling}
+								{subscribed ? "Unsubscribing..." : "Subscribing..."}
+							{:else}
+								{subscribed ? "Unsubscribe" : "Subscribe"}
+							{/if}
+						</Button>
+						<Button
+							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+							disabled={subLoading || subToggling}
+							aria-label={subscribed ? "Unsubscribe" : "Subscribe"}
+							title={subscribed ? "Unsubscribe" : "Subscribe"}
+							class="sm:hidden"
+							onclick={toggleSubscription}
+						/>
+						{#if subError}
+							<span
+								role="status"
+								class="typography-paragraph-regular text-foreground-danger"
+								>{subError}</span
+							>
+						{/if}
+						{#if !discussionOpen}
+							<Button
+								variant="ghost"
+								icon={MessagesSquare}
+								class="max-sm:hidden"
+								onclick={() => (discussionOpen = true)}
+							/>
+						{/if}
+					{/snippet}
+				</Ticket>
+				<div class="flex flex-col items-end gap-sm sm:hidden">
+					<Separator />
+					<Button
+						variant="ghost"
+						icon={detailsOpen ? ChevronUp : ChevronDown}
+						iconSide="right"
+						onclick={() => (detailsOpen = !detailsOpen)}
+					>
+						{detailsOpen ? "Collapse details" : "Expand details"}
+					</Button>
+				</div>
+			</Card>
+		</div>
 		<ButtonGroup segmented class="flex w-full sm:hidden">
 			{#each tabs as { id, label, icon } (id)}
 				{@const segment = segmentProps(tab === id)}

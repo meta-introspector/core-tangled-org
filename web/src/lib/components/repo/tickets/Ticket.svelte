@@ -205,6 +205,7 @@
 				{:else if ticket.body}
 					<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 				{/if}
+				{@render footer?.()}
 				{#if !editing && showActionRow}
 					<Reactions
 						{reactions}
@@ -216,9 +217,6 @@
 				{/if}
 				<ErrorAlert label={remove.error} />
 			</div>
-			{#if footer}
-				<div class="pt-lg">{@render footer()}</div>
-			{/if}
 		</div>
 	</div>
 </div>

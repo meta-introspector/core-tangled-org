@@ -18,6 +18,7 @@
 
 <script lang="ts">
 	import { untrack } from "svelte";
+	import { MediaQuery } from "svelte/reactivity";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import BellMinus from "$icon/bell-minus";
@@ -158,6 +159,12 @@
 
 	const knot = $derived(knotFor(props.repo.knot));
 
+	const narrow = new MediaQuery("width < 40rem");
+	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
+	const hasLabels = $derived(
+		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
+	);
+
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
@@ -215,6 +222,24 @@
 	>
 </svelte:head>
 
+{#snippet labelPanel(direction: "horizontal" | "vertical")}
+	<SubjectLabelPanel
+		{direction}
+		subject={issue.uri}
+		repoUri={props.repo.uri}
+		knot={props.repo.knot ? knot : undefined}
+		{labels}
+		listHref={issuesBase}
+		settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
+		canEdit={props.canPush}
+		onwritten={(cid) => (issue = { ...issue, cid })}
+	/>
+{/snippet}
+
+{#snippet footer()}
+	{@render labelPanel("horizontal")}
+{/snippet}
+
 <div class="flex flex-col gap-md lg:flex-row lg:items-start">
 	<div class="min-w-0 flex-1">
 		<Card class="space-y-lg">
@@ -237,6 +262,7 @@
 				reactionsAlwaysShow
 				onedit={updateIssue}
 				ondelete={removeIssue}
+				footer={narrow.current && (props.canPush || hasLabels) ? footer : undefined}
 			>
 				{#snippet extraActions()}
 					{#if canChangeState}
@@ -301,17 +327,7 @@
 			class="mt-md"
 		/>
 	</div>
-	<aside class="pt-xs lg:w-48 lg:shrink-0">
-		<SubjectLabelPanel
-			direction="vertical"
-			subject={issue.uri}
-			repoUri={props.repo.uri}
-			knot={props.repo.knot ? knot : undefined}
-			labels={props.labels ?? NO_SUBJECT_LABELS}
-			listHref={issuesBase}
-			settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
-			canEdit={props.canPush}
-			onwritten={(cid) => (issue = { ...issue, cid })}
-		/>
+	<aside class="pt-xs max-sm:hidden lg:w-48 lg:shrink-0">
+		{@render labelPanel("vertical")}
 	</aside>
 </div>
