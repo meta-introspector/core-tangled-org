@@ -2,6 +2,7 @@
 	import { twMerge } from "tailwind-merge";
 	import { resolve } from "$app/paths";
 	import LinkIcon from "$icon/link";
+	import MapPin from "$icon/map-pin";
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "$lib/api/records";
 	import Link, { link } from "$lib/components/ui/Link.svelte";
@@ -63,6 +64,13 @@
 			</Link>
 		{/if}
 	</div>
+
+	{#if profile.location}
+		<div class="flex items-center gap-xs px-xs py-2xs">
+			<MapPin class="size-3.5 shrink-0" aria-hidden="true" />
+			<span class="max-w-48 truncate">{profile.location}</span>
+		</div>
+	{/if}
 
 	{#each links as profileLink (profileLink)}
 		<a
