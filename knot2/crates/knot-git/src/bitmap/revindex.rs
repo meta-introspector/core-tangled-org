@@ -211,6 +211,10 @@ impl RevIndex {
         Ok(IndexPosition::new(position))
     }
 
+    pub(crate) fn index_of(&self, oid: Oid) -> Option<IndexPosition> {
+        self.positions.lookup(oid)
+    }
+
     pub(crate) fn oid_at_bit(&self, bit: BitPosition) -> Result<Oid, GitError> {
         Ok(self.positions.oid_at(self.index_at_bit(bit)?))
     }

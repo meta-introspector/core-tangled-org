@@ -79,6 +79,16 @@ impl Bitset {
             .for_each(|(slot, bits)| *slot |= *bits);
     }
 
+    pub(crate) fn ones(&self) -> impl Iterator<Item = BitPosition> + '_ {
+        self.words
+            .iter()
+            .enumerate()
+            .flat_map(|(word, bits)| WordBits {
+                remaining: *bits,
+                base: (word as u32) * 64,
+            })
+    }
+
     pub(crate) fn difference_indices<'a>(
         &'a self,
         other: &'a Bitset,

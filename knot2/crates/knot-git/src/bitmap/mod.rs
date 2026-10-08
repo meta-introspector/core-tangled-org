@@ -23,12 +23,23 @@ knot_types::scalar_newtype! {
     pub(crate) struct BitmapEntryOffset(u64);
 }
 
-pub fn write_bitmap(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
-    writer::write(repo, pack_idx)
+pub fn write_bitmap(
+    repo: &Repo,
+    pack_idx: &Path,
+    previous: Option<&BitmapIndex>,
+) -> Result<bool, GitError> {
+    writer::write(repo, pack_idx, previous)
 }
 
-pub fn write_midx_bitmap(repo: &Repo) -> Result<bool, GitError> {
-    midx::write(repo)
+pub fn write_midx_bitmap(repo: &Repo, previous: Option<&BitmapIndex>) -> Result<bool, GitError> {
+    midx::write(repo, previous)
+}
+
+pub fn open_bitmap_index(repo: &Repo) -> Result<Option<BitmapIndex>, GitError> {
+    match single_pack(repo)? {
+        Some(loaded) => Ok(Some(loaded)),
+        None => midx::open(repo),
+    }
 }
 
 pub fn reachable_via_bitmap(
@@ -36,12 +47,8 @@ pub fn reachable_via_bitmap(
     wants: Wants<'_>,
     haves: Haves<'_>,
 ) -> Result<Option<Vec<Oid>>, GitError> {
-    let loaded = match single_pack(repo)? {
-        Some(loaded) => loaded,
-        None => match midx::open(repo)? {
-            Some(loaded) => loaded,
-            None => return Ok(None),
-        },
+    let Some(loaded) = open_bitmap_index(repo)? else {
+        return Ok(None);
     };
     Ok(loaded.resolve(repo, wants, haves)?.map(|mut resolved| {
         resolved.in_bitmap.extend(resolved.outside);
@@ -49,12 +56,12 @@ pub fn reachable_via_bitmap(
     }))
 }
 
-pub(crate) struct Loaded {
+pub struct BitmapIndex {
     rev: RevIndex,
-    bytes: Vec<u8>,
+    bytes: memmap2::Mmap,
 }
 
-impl Loaded {
+impl BitmapIndex {
     fn resolve(
         &self,
         repo: &Repo,
@@ -77,12 +84,12 @@ impl Loaded {
     }
 }
 
-fn single_pack(repo: &Repo) -> Result<Option<Loaded>, GitError> {
+fn single_pack(repo: &Repo) -> Result<Option<BitmapIndex>, GitError> {
     let kind = repo.object_format().kind();
     let Some(pack_idx) = bitmapped_pack(&repo.objects_dir()) else {
         return Ok(None);
     };
-    let Ok(bytes) = std::fs::read(pack_idx.with_extension("bitmap")) else {
+    let Some(bytes) = map_file(&pack_idx.with_extension("bitmap")) else {
         return Ok(None);
     };
     let index = gix_pack::index::File::at(&pack_idx, kind)
@@ -94,7 +101,12 @@ fn single_pack(repo: &Repo) -> Result<Option<Loaded>, GitError> {
         kind,
         &checksum,
     )?
-    .map(|rev| Loaded { rev, bytes }))
+    .map(|rev| BitmapIndex { rev, bytes }))
+}
+
+fn map_file(path: &Path) -> Option<memmap2::Mmap> {
+    let file = std::fs::File::open(path).ok()?;
+    unsafe { memmap2::Mmap::map(&file) }.ok()
 }
 
 pub fn verbatim_clone_pack(

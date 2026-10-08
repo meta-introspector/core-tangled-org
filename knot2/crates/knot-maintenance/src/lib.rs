@@ -244,6 +244,14 @@ pub fn run_repo(
     let kind = repo.object_format().kind();
     let snapshot = Snapshot::take(repo, opts, now_seconds);
     let loose = &snapshot.loose;
+    // open previous bitmap before repack. rollup and cruft clear the midx and delete packs but old
+    // midx is needed to map the old bitmap's positions to OIDs.
+    // TODO(boltless): follow git's flow instead
+    let previous_bitmap = if opts.bitmap {
+        knot_git::open_bitmap_index(repo).ok().flatten()
+    } else {
+        None
+    };
 
     if !opts.commit_graph {
         commitgraph::remove(repo)?;
@@ -339,7 +347,7 @@ pub fn run_repo(
     };
 
     let bitmap = if opts.bitmap && snapshot.due(Task::Bitmap) {
-        bitmap::refresh(repo, &objects_dir)?
+        bitmap::refresh(repo, &objects_dir, previous_bitmap.as_ref())?
     } else {
         false
     };

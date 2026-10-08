@@ -3,7 +3,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use knot_git::{
-    Haves, Repo, Wants, reachable_via_bitmap, verbatim_clone_pack, write_bitmap, write_midx_bitmap,
+    Haves, Repo, Wants, open_bitmap_index, reachable_via_bitmap, verbatim_clone_pack, write_bitmap,
+    write_midx_bitmap,
 };
 use knot_types::Oid;
 
@@ -125,7 +126,7 @@ fn run_lifecycle(format: &str) {
     let repo = Repo::open(path).unwrap();
     let idx = find_pack(path, ".idx");
     assert!(
-        write_bitmap(&repo, &idx).unwrap(),
+        write_bitmap(&repo, &idx, None).unwrap(),
         "a single-pack repo gets a bitmap"
     );
     test_bitmap(path);
@@ -216,6 +217,9 @@ fn run_lifecycle(format: &str) {
         "a have without a bitmap is walked"
     );
 
+    let previous = open_bitmap_index(&repo)
+        .unwrap()
+        .expect("the pack bitmap opens");
     std::fs::remove_file(idx.with_extension("bitmap")).unwrap();
     commit(path, "e.txt", "epsilon\n", "post-bitmap growth");
     commit(path, "f.txt", "zeta\n", "more growth");
@@ -225,8 +229,16 @@ fn run_lifecycle(format: &str) {
 
     let repo = Repo::open(path).unwrap();
     assert!(
-        write_midx_bitmap(&repo).unwrap(),
+        write_midx_bitmap(&repo, None).unwrap(),
         "a multi-pack repo gets a midx bitmap"
+    );
+    let midx_bitmap = find_pack(path, ".bitmap");
+    let rebuilt = std::fs::read(&midx_bitmap).unwrap();
+    assert!(write_midx_bitmap(&repo, Some(&previous)).unwrap());
+    assert_eq!(
+        std::fs::read(&midx_bitmap).unwrap(),
+        rebuilt,
+        "reusing the pack bitmap writes the same midx bitmap"
     );
     test_bitmap(path);
     let head = rev_parse(path, "HEAD");

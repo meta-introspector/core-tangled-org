@@ -3,10 +3,10 @@ use std::path::Path;
 
 use knot_types::{Oid, UnixSeconds};
 
-use super::Bitset;
 use super::ewah::Ewah;
+use super::reader::{self, Bitmaps};
 use super::revindex::{self, Order, OrderTable};
-use super::{BitPosition, BitmapEntryOffset, IndexPosition};
+use super::{BitPosition, BitmapEntryOffset, BitmapIndex, Bitset, IndexPosition};
 use crate::error::GitError;
 use crate::objects::MAX_TREE_DEPTH;
 use crate::repo::Repo;
@@ -18,6 +18,7 @@ const CAT_COMMIT: u8 = 0;
 const CAT_TREE: u8 = 1;
 const CAT_BLOB: u8 = 2;
 const CAT_TAG: u8 = 3;
+const CAT_UNKNOWN: u8 = u8::MAX;
 
 const MAX_XOR_OFFSET_SEARCH: usize = 10;
 
@@ -39,7 +40,61 @@ pub(super) struct Selected {
     bits: Ewah,
 }
 
-pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
+pub(super) struct Previous<'a> {
+    index: &'a BitmapIndex,
+    maps: Bitmaps<'a>,
+    to_new: Vec<Option<BitPosition>>,
+}
+
+impl<'a> Previous<'a> {
+    pub(super) fn new<R: Order>(
+        index: &'a BitmapIndex,
+        kind: gix::hash::Kind,
+        rev: &R,
+    ) -> Option<Self> {
+        let maps = reader::parse(&index.bytes, kind, index.rev.len()).ok()?;
+        let to_new = (0..index.rev.len())
+            .map(|bit| {
+                let oid = index.rev.oid_at_bit(BitPosition::new(bit as u32))?;
+                Ok(rev.index_of(oid).map(|position| rev.bit_at_index(position)))
+            })
+            .collect::<Result<_, GitError>>()
+            .ok()?;
+        Some(Self {
+            index,
+            maps,
+            to_new,
+        })
+    }
+
+    fn categories(&self, num_bits: usize) -> Result<Vec<u8>, GitError> {
+        let mut categories = vec![CAT_UNKNOWN; num_bits];
+        let old_len = self.index.rev.len();
+        for (category, vector) in (CAT_COMMIT..).zip(self.maps.types()?) {
+            let mut old = Bitset::zeros(old_len);
+            old.union_ewah(&vector, old_len)?;
+            old.ones()
+                .filter_map(|bit| self.to_new[bit.get() as usize])
+                .for_each(|bit| categories[bit.get() as usize] = category);
+        }
+        Ok(categories)
+    }
+
+    fn bits(&self, commit: Oid, num_bits: usize) -> Option<Bitset> {
+        let old = self.maps.bitmap(self.index.rev.index_of(commit)?).ok()??;
+        let mut bits = Bitset::zeros(num_bits);
+        for bit in old.ones() {
+            bits.set(self.to_new[bit.get() as usize]?);
+        }
+        Some(bits)
+    }
+}
+
+pub(crate) fn write(
+    repo: &Repo,
+    pack_idx: &Path,
+    previous: Option<&BitmapIndex>,
+) -> Result<bool, GitError> {
     let kind = repo.object_format().kind();
     let index = gix_pack::index::File::at(pack_idx, kind)
         .map_err(|error| GitError::Backend(format!("open pack index: {error}")))?;
@@ -49,9 +104,10 @@ pub(crate) fn write(repo: &Repo, pack_idx: &Path) -> Result<bool, GitError> {
     }
 
     let _boost = knot_resource::saturate();
-    let categories = categories_in_bit_order(repo, &rev)?;
+    let previous = previous.and_then(|index| Previous::new(index, kind, &rev));
+    let categories = categories_in_bit_order(repo, &rev, previous.as_ref())?;
     let types = type_index_bits(&categories)?;
-    let selected = selected_entries(repo, &rev, &categories)?;
+    let selected = selected_entries(repo, &rev, &categories, previous.as_ref())?;
     if selected.is_empty() {
         return Ok(false);
     }
@@ -84,12 +140,19 @@ pub(super) fn type_index_bits(categories: &[u8]) -> Result<TypeBits, GitError> {
 pub(super) fn categories_in_bit_order<R: Order + Sync>(
     repo: &Repo,
     rev: &R,
+    previous: Option<&Previous>,
 ) -> Result<Vec<u8>, GitError> {
+    let known = previous
+        .and_then(|previous| previous.categories(rev.len()).ok())
+        .unwrap_or_else(|| vec![CAT_UNKNOWN; rev.len()]);
     let path = repo.path().to_owned();
     knot_resource::map_spans(rev.len(), |start, end| {
         let local = Repo::open(&path)?;
         (start..end)
-            .map(|bit| object_category(&local, rev.oid_at_bit(BitPosition(bit as u32))))
+            .map(|bit| match known[bit] {
+                CAT_UNKNOWN => object_category(&local, rev.oid_at_bit(BitPosition(bit as u32))),
+                category => Ok(category),
+            })
             .collect::<Result<Vec<u8>, GitError>>()
     })
 }
@@ -114,6 +177,7 @@ pub(super) fn selected_entries<R: Order>(
     repo: &Repo,
     rev: &R,
     categories: &[u8],
+    previous: Option<&Previous>,
 ) -> Result<Vec<Selected>, GitError> {
     let tips: HashSet<Oid> = repo
         .references()?
@@ -136,13 +200,13 @@ pub(super) fn selected_entries<R: Order>(
         .filter_map(|commit| rev.index_of(commit).map(|position| (position, commit)))
         .map(|(position, commit)| Ok((repo.commit_time(commit.object_id())?, position, commit)))
         .collect::<Result<_, GitError>>()?;
-    tips.sort_by_key(|(time, _, _)| *time);
+    tips.sort_by_key(|(time, position, _)| (*time, *position));
 
     let mut built: HashMap<Oid, Ewah> = HashMap::new();
     let mut recent: VecDeque<Bitset> = VecDeque::new();
     let mut entries = Vec::new();
     for (_, commit_pos, commit) in tips {
-        let bits = closure_bits(repo, rev, commit, &built)?;
+        let bits = closure_bits(repo, rev, commit, &built, previous)?;
         let full = bits.to_ewah(rev.len())?;
         let (xor_offset, write_as) = recent.iter().rev().zip(1u8..).try_fold(
             (0, full.clone()),
@@ -243,6 +307,7 @@ fn closure_bits<R: Order>(
     rev: &R,
     tip: Oid,
     built: &HashMap<Oid, Ewah>,
+    previous: Option<&Previous>,
 ) -> Result<Bitset, GitError> {
     let mut bits = Bitset::zeros(rev.len());
     let mut commits = vec![tip];
@@ -254,6 +319,10 @@ fn closure_bits<R: Order>(
         }
         if let Some(ancestor) = built.get(&commit) {
             bits.union_ewah(ancestor, rev.len())?;
+            continue;
+        }
+        if let Some(old) = previous.and_then(|previous| previous.bits(commit, rev.len())) {
+            bits.union_with(&old);
             continue;
         }
         bits.set(bit);
