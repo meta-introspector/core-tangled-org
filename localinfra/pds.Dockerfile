@@ -11,11 +11,12 @@ RUN set -eu; \
     sed -i "s/ttl: 600e3/ttl: 1e3/g" "$f"; \
     ! grep -q "ttl: 600e3" "$f"
 
-ADD https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip /tmp/pds-theme/inter.zip
+ADD --checksum=sha256:510685dfce6010b74a1a250af7de1204e1b9901be152a39f5dd6be85fc6d6084 \
+    https://media.timeless.co/type/Timeless-Type-Family-1.094.zip /tmp/pds-theme/timeless.zip
 COPY pds-theme.mjs pds-theme.css /tmp/pds-theme/
 RUN set -eu; \
     cd /tmp/pds-theme; \
-    unzip -q -j inter.zip web/InterVariable.woff2; \
+    unzip -q -j timeless.zip Timeless-Type-Family-1.094/Sans-Grotesk/TimelessSansVF.woff2; \
     m=$(find /app/node_modules/.pnpm \
           -path '*@atproto/oauth-provider-ui/dist/bundle-manifest.json' \
         | head -1); \
@@ -24,6 +25,6 @@ RUN set -eu; \
           -path '*@atproto/oauth-provider/dist/router/assets/assets.js' \
         | head -1); \
     [ -n "$p" ] || { echo "oauth-provider assets not found; pds layout changed" >&2; exit 1; }; \
-    node pds-theme.mjs "$m" "${p%/router/assets/assets.js}" pds-theme.css InterVariable.woff2; \
+    node pds-theme.mjs "$m" "${p%/router/assets/assets.js}" pds-theme.css TimelessSansVF.woff2; \
     cd /; \
     rm -r /tmp/pds-theme

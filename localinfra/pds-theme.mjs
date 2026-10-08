@@ -37,7 +37,7 @@ for (const [filename, asset] of styles) {
 	const css = patch(
 		join(uiDir, filename),
 		[
-			["--radius:.625rem", "--radius:.25rem"],
+			["--radius:.625rem", "--radius:.5rem"],
 			["calc(var(--radius) + 4px)", "var(--radius)"],
 			["calc(var(--radius) - 2px)", "var(--radius)"],
 			["calc(var(--radius) - 4px)", "var(--radius)"],
