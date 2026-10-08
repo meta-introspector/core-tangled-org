@@ -7,6 +7,7 @@
 	import { formFromProfile, profileFromForm } from "$lib/api/profileSettings";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
+	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -60,6 +61,7 @@
 	});
 
 	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	guardUnsavedChanges(() => dirty);
 	const reset = () => (form = structuredClone(initial));
 	const save = createAction(() => onsave(profileFromForm($state.snapshot(form), profile)));
 </script>

@@ -8,6 +8,7 @@
 	import type { RecordView, RepoRecord } from "$lib/api/records";
 	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
+	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -127,6 +128,7 @@
 		confirmDelete = false;
 		await goto(resolve(`/${repo.ownerHandle}` as "/"), { invalidateAll: true });
 	});
+	guardUnsavedChanges(() => dirty && !destroy.loading);
 </script>
 
 <SettingsHeader title="General">

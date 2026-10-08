@@ -3,6 +3,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
+	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import { createDeliberiClient } from "$lib/api/deliberi";
 	import {
 		getNotificationPreferences,
@@ -119,6 +120,7 @@
 	let baseline = $state<NotificationPreferences | null>(null);
 
 	const dirty = $derived(baseline !== null && prefs.some((p) => p.enabled !== baseline![p.key]));
+	guardUnsavedChanges(() => dirty);
 
 	const loaded = createLoad(async () => {
 		const agent = auth.agent;
@@ -168,7 +170,10 @@
 		<div class="flex w-full items-center justify-between gap-md">
 			<div class="flex min-w-0 flex-col gap-2xs">
 				<span class="flex items-center gap-xs">
-					<Glyph class="size-3.5 ml-3xs shrink-0 text-foreground-default" aria-hidden="true" />
+					<Glyph
+						class="ml-3xs size-3.5 shrink-0 text-foreground-default"
+						aria-hidden="true"
+					/>
 					<span class="typography-paragraph-regular text-foreground-default"
 						>{pref.label}</span
 					>
