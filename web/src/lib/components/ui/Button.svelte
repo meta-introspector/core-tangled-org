@@ -68,6 +68,10 @@
 			square: {
 				true: "min-w-0 px-0",
 				false: ""
+			},
+			hideLabelOnMobile: {
+				true: "mobile:min-w-0 mobile:px-0",
+				false: ""
 			}
 		},
 		compoundVariants: [
@@ -75,6 +79,26 @@
 			{ square: true, size: "small", class: "w-[calc(1.75rem-var(--seg-inset,0px))]" },
 			{ square: true, size: "regular", class: "w-[calc(2rem-var(--seg-inset,0px))]" },
 			{ square: true, size: "large", class: "w-[calc(2.25rem-var(--seg-inset,0px))]" },
+			{
+				hideLabelOnMobile: true,
+				size: "mini",
+				class: "mobile:w-[calc(1.5rem-var(--seg-inset,0px))]"
+			},
+			{
+				hideLabelOnMobile: true,
+				size: "small",
+				class: "mobile:w-[calc(1.75rem-var(--seg-inset,0px))]"
+			},
+			{
+				hideLabelOnMobile: true,
+				size: "regular",
+				class: "mobile:w-[calc(2rem-var(--seg-inset,0px))]"
+			},
+			{
+				hideLabelOnMobile: true,
+				size: "large",
+				class: "mobile:w-[calc(2.25rem-var(--seg-inset,0px))]"
+			},
 			{ size: "mini", iconSide: "left", class: "pl-1" },
 			{ size: "mini", iconSide: "right", class: "pr-1" },
 			{ size: "small", iconSide: "left", class: "pl-1.75" },
@@ -88,7 +112,8 @@
 			variant: "default",
 			size: "regular",
 			iconSide: "none",
-			square: false
+			square: false,
+			hideLabelOnMobile: false
 		}
 	});
 
@@ -142,6 +167,7 @@
 		disabled?: boolean;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		iconSide?: "left" | "right";
+		hideLabelOnMobile?: boolean;
 		class?: string;
 		loading?: boolean;
 		holdToConfirm?: boolean;
@@ -160,6 +186,7 @@
 		disabled = false,
 		icon,
 		iconSide = "left",
+		hideLabelOnMobile = false,
 		class: className,
 		loading = false,
 		holdToConfirm = false,
@@ -176,6 +203,7 @@
 			size,
 			square: square ?? Boolean(icon && !children),
 			iconSide: icon && children ? iconSide : "none",
+			hideLabelOnMobile: Boolean(icon && children && hideLabelOnMobile),
 			class: className
 		})
 	);
@@ -364,7 +392,9 @@
 			{#if Icon && iconSide == "left"}
 				<Icon class={iconClasses} aria-hidden="true" />
 			{/if}
-			{#if children}
+			{#if children && Icon && hideLabelOnMobile}
+				<span class="mobile:sr-only">{@render children()}</span>
+			{:else if children}
 				{@render children()}
 			{/if}
 			{#if Icon && iconSide == "right"}
