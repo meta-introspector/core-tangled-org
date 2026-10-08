@@ -8,11 +8,20 @@ const TRIPLET_LEN: usize = 16;
 
 pub(crate) struct Bitmaps<'a> {
     body: &'a [u8],
+    types: &'a [u8],
     table: Vec<(IndexPosition, BitmapEntryOffset, u32)>,
     num_objects: usize,
 }
 
 impl Bitmaps<'_> {
+    pub(crate) fn types(&self) -> Result<[Ewah; 4], GitError> {
+        let (commits, rest) = Ewah::decode(self.types)?;
+        let (trees, rest) = Ewah::decode(rest)?;
+        let (blobs, rest) = Ewah::decode(rest)?;
+        let (tags, _) = Ewah::decode(rest)?;
+        Ok([commits, trees, blobs, tags])
+    }
+
     pub(crate) fn bitmap(&self, position: IndexPosition) -> Result<Option<Bitset>, GitError> {
         match self
             .table
@@ -125,6 +134,7 @@ pub(crate) fn parse(
 
     Ok(Bitmaps {
         body,
+        types: &body[header_len..],
         table,
         num_objects,
     })

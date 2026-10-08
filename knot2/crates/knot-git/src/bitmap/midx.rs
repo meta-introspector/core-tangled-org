@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::Loaded;
+use super::BitmapIndex;
 use super::revindex::{self, Order, OrderTable, Positions, RevIndex};
 use super::writer;
 use crate::error::GitError;
@@ -18,7 +18,7 @@ fn sidecar(objects_dir: &Path, checksum: &gix_hash::ObjectId, ext: &str) -> Path
         .join(format!("multi-pack-index-{}.{ext}", checksum.to_hex()))
 }
 
-pub(super) fn write(repo: &Repo) -> Result<bool, GitError> {
+pub(super) fn write(repo: &Repo, previous: Option<&BitmapIndex>) -> Result<bool, GitError> {
     let kind = repo.object_format().kind();
     let objects_dir = repo.objects_dir();
     let file = match gix_pack::multi_index::File::at(
@@ -34,9 +34,10 @@ pub(super) fn write(repo: &Repo) -> Result<bool, GitError> {
     }
 
     let _boost = knot_resource::saturate();
-    let categories = writer::categories_in_bit_order(repo, &order)?;
+    let previous = previous.and_then(|index| writer::Previous::new(index, kind, &order));
+    let categories = writer::categories_in_bit_order(repo, &order, previous.as_ref())?;
     let types = writer::type_index_bits(&categories)?;
-    let selected = writer::selected_entries(repo, &order, &categories)?;
+    let selected = writer::selected_entries(repo, &order, &categories, previous.as_ref())?;
     if selected.is_empty() {
         return Ok(false);
     }
@@ -54,7 +55,7 @@ pub(super) fn write(repo: &Repo) -> Result<bool, GitError> {
     Ok(true)
 }
 
-pub(super) fn open(repo: &Repo) -> Result<Option<Loaded>, GitError> {
+pub(super) fn open(repo: &Repo) -> Result<Option<BitmapIndex>, GitError> {
     let kind = repo.object_format().kind();
     let objects_dir = repo.objects_dir();
     let file = match gix_pack::multi_index::File::at(
@@ -65,12 +66,12 @@ pub(super) fn open(repo: &Repo) -> Result<Option<Loaded>, GitError> {
         Err(_) => return Ok(None),
     };
     let checksum = file.checksum();
-    let Ok(bytes) = std::fs::read(sidecar(&objects_dir, &checksum, "bitmap")) else {
+    let Some(bytes) = super::map_file(&sidecar(&objects_dir, &checksum, "bitmap")) else {
         return Ok(None);
     };
     let rev_path = sidecar(&objects_dir, &checksum, "rev");
     Ok(
         RevIndex::open(&rev_path, Positions::Midx(file), kind, &checksum)?
-            .map(|rev| Loaded { rev, bytes }),
+            .map(|rev| BitmapIndex { rev, bytes }),
     )
 }
