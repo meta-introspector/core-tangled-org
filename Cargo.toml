@@ -228,6 +228,8 @@ clap = { version = "4", features = ["derive", "env"] }
 toml = { version = "0.9", default-features = false, features = ["parse"] }
 
 [patch.crates-io]
+gix-chunk = { path = "crates/gix-chunk" }
+gix-commitgraph = { path = "crates/gix-commitgraph" }
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
 jacquard = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
