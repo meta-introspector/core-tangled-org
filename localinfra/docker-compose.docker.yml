@@ -1,0 +1,9 @@
+# docker publishes no ports from an internal-only network (podman does), so
+# caddy needs a normal bridge next to tngl to be reachable from the host
+services:
+  caddy:
+    networks:
+      edge: {}
+
+networks:
+  edge: {}

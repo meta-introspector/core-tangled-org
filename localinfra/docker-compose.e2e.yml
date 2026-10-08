@@ -1,0 +1,16 @@
+# spindle on a machine without kvm (a mac running colima, say). the dummy engine runs
+# workflows without a vm, so the devices aren't needed, and the debug ssh port moves
+# off 2223, which knot2 already publishes. use with --profile linux and the base file.
+services:
+  spindle:
+    devices: !reset []
+    ports: !override
+      - "127.0.0.1:2224:2223"
+    depends_on: !override
+      dns:
+        condition: service_started
+      plc:
+        condition: service_started
+      hydrant:
+        condition: service_healthy
+
