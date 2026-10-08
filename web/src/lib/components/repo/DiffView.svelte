@@ -15,6 +15,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
@@ -30,44 +31,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { plural } from "$lib/format";
-	import { browser } from "$app/environment";
 	import { tick, untrack } from "svelte";
-	import { tv } from "tailwind-variants";
-
-	const diffLayout = tv({
-		slots: {
-			aside: "min-h-0 w-full shrink-0 flex-col sm:w-(--tree-width)",
-			resizeHandle: "",
-			column: "min-h-0 min-w-0 flex-1 flex-col",
-			toolbar: "flex items-center gap-sm",
-			expandButton: ""
-		},
-		variants: {
-			tree: {
-				both: {
-					aside: "hidden sm:flex",
-					resizeHandle: "hidden sm:flex",
-					column: "flex",
-					toolbar: "sm:pl-2xs",
-					expandButton: "sm:hidden"
-				},
-				tree: {
-					aside: "flex",
-					resizeHandle: "flex",
-					column: "hidden sm:flex",
-					toolbar: "sm:pl-2xs",
-					expandButton: "sm:hidden"
-				},
-				diff: {
-					aside: "",
-					resizeHandle: "",
-					column: "flex",
-					toolbar: "",
-					expandButton: ""
-				}
-			}
-		}
-	});
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -105,10 +69,8 @@
 		treeCollapsed = false
 	}: Props = $props();
 
-	const SM = 640;
-	let treeToggled = $state<boolean | null>(untrack(() => (treeCollapsed ? false : null)));
-	const treeState = $derived(treeToggled === null ? "both" : treeToggled ? "tree" : "diff");
-	const layout = $derived(diffLayout({ tree: treeState }));
+	let treeOpen = $state(untrack(() => !treeCollapsed));
+	let treeSheetOpen = $state(false);
 	const TREE_WIDTH = 250;
 	const TREE_MIN_WIDTH = 200;
 	const TREE_MAX_WIDTH = 560;
@@ -150,17 +112,9 @@
 	}>();
 	export const jumpToFile = (path: string): number | undefined => files?.jumpToFile(path);
 
-	const selectFromTree = (path: string): number | undefined => {
-		if (!browser || window.innerWidth >= SM) return jumpToFile(path);
-		treeToggled = false;
-		void (async () => {
-			await tick();
-			files?.resync();
-			await tick();
-			measureDock();
-			jumpToFile(path);
-		})();
-		return undefined;
+	const selectFromSheet = (path: string) => {
+		treeSheetOpen = false;
+		void tick().then(() => jumpToFile(path));
 	};
 
 	let openStates = $state<Record<string, boolean>>({});
@@ -171,21 +125,75 @@
 	};
 </script>
 
+{#snippet download(size: "small" | "regular")}
+	{#if downloadUrls}
+		<Dropdown
+			variant="button"
+			buttonVariant="ghost"
+			{size}
+			align="right"
+			label="Download commit"
+			title="Download commit"
+			triggerClass={iconOnlyNarrow}
+		>
+			{#snippet trigger()}
+				<FileDown class={buttonIcon({ size })} aria-hidden="true" />
+				<span class="hidden @min-[42rem]/toolbar:inline">Download commit</span>
+			{/snippet}
+			<DropdownItem href={downloadUrls.patch as "/"} data-sveltekit-reload icon={FileCode}
+				>As a patch file</DropdownItem
+			>
+			<DropdownItem href={downloadUrls.diff as "/"} data-sveltekit-reload icon={FileDiff}
+				>As a diff file</DropdownItem
+			>
+		</Dropdown>
+	{/if}
+{/snippet}
+
+{#snippet styleSwitch(size: "small" | "regular", narrow: string)}
+	<ButtonGroup segmented>
+		{#each ["unified", "split"] as const as style (style)}
+			{@const segment = segmentProps(diffStyle === style)}
+			<Button
+				icon={style === "split" ? SquareSplitHorizontal : SquareSplitVertical}
+				title="{style === 'split' ? 'Split' : 'Unified'} diff"
+				href={styleHref ? (styleHref(style) as "/") : undefined}
+				data-sveltekit-replacestate
+				data-sveltekit-noscroll
+				onclick={styleHref ? undefined : () => (localStyle = style)}
+				{size}
+				{...segment}
+				class="{segment.class} {narrow}"
+			>
+				<span class={[narrow && "hidden @min-[42rem]/toolbar:inline"]}
+					>{style === "split" ? "Split" : "Unified"}</span
+				>
+			</Button>
+		{/each}
+	</ButtonGroup>
+{/snippet}
+
 {#if loading && !diff}
 	<Bones
 		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
 	/>
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
-		<Card padding="none" class="sticky top-0 flex max-h-svh gap-xs px-xs">
+		<Card
+			padding="none"
+			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] gap-xs px-xs"
+		>
 			<!-- file tree -->
-			{#if treeToggled !== false}
-				<aside class={layout.aside()} style:--tree-width="{treeWidth}px">
+			{#if treeOpen}
+				<aside
+					class="hidden min-h-0 w-(--tree-width) shrink-0 flex-col sm:flex"
+					style:--tree-width="{treeWidth}px"
+				>
 					<div class="flex min-h-12 items-center bg-background-default py-xs">
 						<Button
 							icon={PanelLeftClose}
 							title="Collapse file tree"
-							onclick={() => (treeToggled = false)}
+							onclick={() => (treeOpen = false)}
 							variant="ghost"
 							size="small"
 						/>
@@ -194,12 +202,12 @@
 						class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
 					>
 						{#if diff}
-							<DiffFileTree files={diff.files} onSelect={selectFromTree} />
+							<DiffFileTree files={diff.files} onSelect={jumpToFile} />
 						{/if}
 					</div>
 				</aside>
 				<ResizeHandle
-					class={layout.resizeHandle()}
+					class="hidden sm:flex"
 					bind:width={treeWidth}
 					bind:resizing
 					min={TREE_MIN_WIDTH}
@@ -210,22 +218,60 @@
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
-			<div class={layout.column()}>
+			<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+				<div
+					class="relative z-10 flex flex-col gap-sm bg-background-default py-xs sm:hidden"
+				>
+					<div class="flex items-center justify-between gap-xs">
+						<div class="flex items-center gap-xs">
+							{#if diff}
+								<DiffStatPill stat={diff.stat} />
+								<span class="text-foreground-muted">
+									{diff.files.length} changed {plural(
+										diff.files.length,
+										"file",
+										"files"
+									)}
+								</span>
+							{/if}
+						</div>
+						<div class="flex items-center gap-xs">
+							{@render download("regular")}
+							<Button
+								icon={ListTree}
+								disabled={!diff}
+								onclick={() => (treeSheetOpen = true)}
+							>
+								Tree
+							</Button>
+						</div>
+					</div>
+					<div class="flex items-center gap-xs">
+						{@render styleSwitch("regular", "")}
+						<Button
+							icon={allOpen ? FoldVertical : UnfoldVertical}
+							title={allOpen ? "Collapse all" : "Expand all"}
+							onclick={() => setAllOpen(!allOpen)}
+						/>
+						<Toggle bind:checked={wrap} class="ml-auto px-xs text-foreground-muted"
+							>Wrap</Toggle
+						>
+					</div>
+				</div>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
-					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs"
+					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs max-sm:hidden"
 				>
-					<div class={layout.toolbar()}>
-						{#if treeToggled !== true}
+					<div class={["flex items-center gap-sm", treeOpen && "pl-2xs"]}>
+						{#if !treeOpen}
 							<Button
 								title="Expand file tree"
 								icon={ListTree}
-								onclick={() => (treeToggled = true)}
+								onclick={() => (treeOpen = true)}
 								variant="ghost"
 								size="small"
-								class={layout.expandButton()}
 							/>
 						{/if}
 						{#if diff}
@@ -252,37 +298,7 @@
 								>{allOpen ? "Collapse" : "Expand"}</span
 							>
 						</Button>
-						{#if downloadUrls}
-							<Dropdown
-								variant="button"
-								buttonVariant="ghost"
-								size="small"
-								align="right"
-								label="Download commit"
-								title="Download commit"
-								triggerClass={iconOnlyNarrow}
-							>
-								{#snippet trigger()}
-									<FileDown
-										class={buttonIcon({ size: "small" })}
-										aria-hidden="true"
-									/>
-									<span class="hidden @min-[42rem]/toolbar:inline"
-										>Download commit</span
-									>
-								{/snippet}
-								<DropdownItem
-									href={downloadUrls.patch as "/"}
-									data-sveltekit-reload
-									icon={FileCode}>As a patch file</DropdownItem
-								>
-								<DropdownItem
-									href={downloadUrls.diff as "/"}
-									data-sveltekit-reload
-									icon={FileDiff}>As a diff file</DropdownItem
-								>
-							</Dropdown>
-						{/if}
+						{@render download("small")}
 						<Toggle
 							bind:checked={wrap}
 							size="small"
@@ -290,28 +306,7 @@
 						>
 							Wrap
 						</Toggle>
-						<ButtonGroup segmented>
-							{#each ["unified", "split"] as const as style (style)}
-								{@const segment = segmentProps(diffStyle === style)}
-								<Button
-									icon={style === "split"
-										? SquareSplitHorizontal
-										: SquareSplitVertical}
-									title="{style === 'split' ? 'Split' : 'Unified'} diff"
-									href={styleHref ? (styleHref(style) as "/") : undefined}
-									data-sveltekit-replacestate
-									data-sveltekit-noscroll
-									onclick={styleHref ? undefined : () => (localStyle = style)}
-									size="small"
-									{...segment}
-									class="{segment.class} {iconOnlyNarrow}"
-								>
-									<span class="hidden @min-[42rem]/toolbar:inline"
-										>{style === "split" ? "Split" : "Unified"}</span
-									>
-								</Button>
-							{/each}
-						</ButtonGroup>
+						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>
 				{#if error}
@@ -352,4 +347,9 @@
 		</Card>
 		<div aria-hidden="true" style:height="{diffScroll}px"></div>
 	</div>
+	{#if diff}
+		<Modal drawer bind:open={treeSheetOpen}>
+			<DiffFileTree files={diff.files} onSelect={selectFromSheet} />
+		</Modal>
+	{/if}
 {/if}
