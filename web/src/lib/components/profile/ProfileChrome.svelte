@@ -4,6 +4,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
 	import { getAuth } from "$lib/auth.svelte";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ProfileRecord } from "$lib/api/records";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
@@ -23,6 +24,7 @@
 		bobbinUrl: string;
 		delegationDid?: string;
 		activeTab: string;
+		moderation?: Moderation;
 		content: Snippet;
 	}
 
@@ -35,6 +37,7 @@
 		bobbinUrl,
 		delegationDid,
 		activeTab,
+		moderation,
 		content
 	}: Props = $props();
 
@@ -91,6 +94,7 @@
 			{viewerFollowRkey}
 			{delegationDid}
 			{activeTab}
+			{moderation}
 			{content}
 		/>
 	{:else}
@@ -102,6 +106,7 @@
 			{viewerVouch}
 			{networkVouches}
 			{activeTab}
+			{moderation}
 			{content}
 		/>
 	{/if}

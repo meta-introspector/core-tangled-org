@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ProfileRecord } from "$lib/api/records";
 	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
 	import type { ProfileCounts } from "$lib/components/profile/types";
@@ -18,6 +19,7 @@
 		bobbinUrl: string;
 		delegationDid?: string;
 		activeTab: string;
+		moderation?: Moderation | Promise<Moderation | undefined>;
 		content: Snippet;
 	}
 
@@ -30,6 +32,7 @@
 		bobbinUrl,
 		delegationDid,
 		activeTab,
+		moderation: moderationProp,
 		content
 	}: Props = $props();
 
@@ -39,6 +42,7 @@
 	const loadedCounts = $derived(await countsProp);
 	const viewerFollowRkey = $derived(await viewerFollowRkeyProp);
 	const notJoined = $derived(await notJoinedProp);
+	const moderation = $derived(await moderationProp);
 </script>
 
 <ProfileChrome
@@ -50,5 +54,6 @@
 	{bobbinUrl}
 	{delegationDid}
 	{activeTab}
+	{moderation}
 	{content}
 />

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { load as handleLayoutLoad } from "$routes/[handle]/+layout";
 import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
+import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "$lib/api/moderationLabels";
 import { TYPE_MINIDOC } from "$lib/api/enrich";
+import { labeled } from "$fixtures/labels";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
@@ -136,5 +138,65 @@ describe("/[handle] repoDID navigation", () => {
 			status: 307,
 			location: "/tangled.org/core/issues"
 		});
+	});
+});
+
+describe("/[handle] moderation", () => {
+	const PROFILE_URI = `at://${OWNER_DID}/org.tangled.actor.profile/self`;
+
+	const load = (labels: { account?: string; profile?: string; noProfile?: boolean }) =>
+		handleLayoutLoad({
+			url: new URL("http://web.test/tangled.org"),
+			params: { handle: "tangled.org" },
+			fetch: vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+				const body = String(init?.body);
+				if (body.includes("resolveMiniDoc")) {
+					return jsonResponse({
+						output: { did: OWNER_DID, handle: "tangled.org" },
+						data: labels.account
+							? labeled(OWNER_DID, ACCOUNT_MODERATION, labels.account)
+							: {}
+					});
+				}
+				if (body.includes("getProfile") && !labels.noProfile) {
+					return jsonResponse({
+						output: { uri: PROFILE_URI, value: { $type: "org.tangled.actor.profile" } },
+						data: labels.profile
+							? labeled(PROFILE_URI, PROFILE_MODERATION, labels.profile)
+							: {}
+					});
+				}
+				return jsonResponse({}, 404);
+			}),
+			parent: async () => ({
+				publicConfig: { bobbinUrl: "https://bobbin.test" },
+				auth: null
+			}),
+			route: { id: "/[handle]" }
+		} as never) as Promise<{ moderation: Promise<unknown> }>;
+
+	it("reads account labels without a profile record", async () => {
+		const data = await load({ account: "!warn", noProfile: true });
+		await expect(data.moderation).resolves.toEqual({ level: "warn", target: OWNER_DID });
+	});
+
+	it("reads labels on the profile record alone", async () => {
+		const data = await load({ profile: "!hide" });
+		await expect(data.moderation).resolves.toEqual({ level: "hide", target: PROFILE_URI });
+	});
+
+	it("lets the stronger decision win", async () => {
+		const data = await load({ account: "!warn", profile: "!hide" });
+		await expect(data.moderation).resolves.toEqual({ level: "hide", target: PROFILE_URI });
+	});
+
+	it("prefers the account's decision on a tie", async () => {
+		const data = await load({ account: "!warn", profile: "!warn" });
+		await expect(data.moderation).resolves.toEqual({ level: "warn", target: OWNER_DID });
+	});
+
+	it("leaves unlabeled profiles alone", async () => {
+		const data = await load({});
+		await expect(data.moderation).resolves.toBeUndefined();
 	});
 });

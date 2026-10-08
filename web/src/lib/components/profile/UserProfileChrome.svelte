@@ -1,8 +1,11 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Pencil from "$icon/pencil";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
+	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
 	import ProfileEditForm from "$lib/components/profile/ProfileEditForm.svelte";
@@ -28,6 +31,7 @@
 		viewerVouch: DirectVouch | null;
 		networkVouches: NetworkVouch[];
 		activeTab: string;
+		moderation?: Moderation;
 		content: Snippet;
 	}
 
@@ -39,6 +43,7 @@
 		viewerVouch,
 		networkVouches,
 		activeTab,
+		moderation,
 		content
 	}: Props = $props();
 
@@ -47,7 +52,20 @@
 	let editing = $state(false);
 	let saved = $state<ProfileRecord | null>(null);
 	const shown = $derived(saved ?? profile);
+
+	const gate = createAuthorGate(
+		() => moderation,
+		() => identity.did
+	);
 </script>
+
+{#snippet gatedContent()}
+	{#if gate.masked}
+		<ModerationNotice {gate} />
+	{:else}
+		{@render content()}
+	{/if}
+{/snippet}
 
 <ProfileTabs
 	handle={identity.handle}
@@ -61,8 +79,12 @@
 		<LayerCardPrimary padding="none" class="static overflow-visible">
 			<button
 				type="button"
-				class="absolute top-5.25 left-1/2 size-32 -translate-x-1/2 cursor-zoom-in rounded-full bg-background-default sm:left-6 sm:translate-x-0"
+				class={[
+					"absolute top-5.25 left-1/2 size-32 -translate-x-1/2 rounded-full bg-background-default sm:left-6 sm:translate-x-0",
+					!gate.masked && "cursor-zoom-in"
+				]}
 				aria-label="View {identity.handle}'s avatar"
+				disabled={gate.masked}
 				onclick={(event) =>
 					lightbox.show(
 						[
@@ -76,7 +98,12 @@
 						0
 					)}
 			>
-				<Avatar did={identity.did} handle={identity.handle} size="full" />
+				<Avatar
+					did={identity.did}
+					handle={identity.handle}
+					size="full"
+					moderation={gate.moderation}
+				/>
 			</button>
 			<div
 				class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:top-8.5 sm:left-auto sm:justify-end"
@@ -112,7 +139,7 @@
 				class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:absolute sm:top-9.25 sm:right-4 sm:left-43 sm:w-fit sm:px-none sm:pt-none"
 			>
 				{identity.handle}
-				{#if shown?.pronouns}
+				{#if shown?.pronouns && !gate.masked}
 					<span
 						data-testid="profilePronouns"
 						data-pronouns={shown.pronouns}
@@ -137,6 +164,8 @@
 							onCancel={() => (editing = false)}
 						/>
 					</div>
+				{:else if gate.masked}
+					<ModerationNotice {gate} class="w-full sm:py-2xs" />
 				{:else}
 					{#if shown?.description}
 						<ProfileBio
@@ -156,16 +185,18 @@
 				{/if}
 			</div>
 
-			{#if networkVouches.length > 0}
+			{#if networkVouches.length > 0 && !gate.masked}
 				<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
-			<div class="p-md">{@render content()}</div>
+			{#if !gate.masked}
+				<div class="p-md">{@render content()}</div>
+			{/if}
 		</LayerCardPrimary>
 	</LayerCard>
 {:else}
 	<Card padding="none" class="overflow-hidden">
-		<div class="p-md">{@render content()}</div>
+		<div class="p-md">{@render gatedContent()}</div>
 	</Card>
 {/if}

@@ -2,6 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ProfileRecord } from "$lib/api/records";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -58,14 +59,32 @@
 	});
 	const resolvedIdentity = $derived(asyncIdentity ?? synchronousIdentity);
 
+	const synchronousModeration = $derived(
+		data.moderation instanceof Promise ? undefined : data.moderation
+	);
+	let asyncModeration = $state<Moderation | undefined>();
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.moderation)
+			.then((res) => {
+				if (active) asyncModeration = res;
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
+	const labeled = $derived((asyncModeration ?? synchronousModeration) !== undefined);
+
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
 	const handle = $derived(resolvedIdentity?.handle ?? rawHandle);
+	const shownProfile = $derived(labeled ? null : resolvedProfile);
 	const displayName = $derived(
-		((resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined) ||
-			resolvedProfile?.preferredHandle ||
+		((shownProfile as Record<string, unknown> | null)?.displayName as string | undefined) ||
+			shownProfile?.preferredHandle ||
 			handle
 	);
-	const profileBio = $derived(resolvedProfile?.description?.trim());
+	const profileBio = $derived(shownProfile?.description?.trim());
 	const metaDescription = $derived(
 		profileBio && profileBio.length > 0
 			? profileBio
@@ -145,6 +164,7 @@
 				{counts}
 				{viewerFollowRkey}
 				{notJoined}
+				moderation={data.moderation}
 				bobbinUrl={data.publicConfig.bobbinUrl}
 				delegationDid={data.publicConfig.delegationDid}
 				{activeTab}

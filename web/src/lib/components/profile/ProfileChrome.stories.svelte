@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
+	import type { CanonicalResourceUri } from "@atcute/lexicons/syntax";
 	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import { clear as clearCache } from "$lib/api/cache";
 	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
@@ -12,7 +13,8 @@
 		RepoCardData
 	} from "$lib/components/profile/types";
 
-	const identity = { did: "did:plc:david", handle: "david.tngl.sh" };
+	const identity = { did: "did:plc:david" as const, handle: "david.tngl.sh" };
+	const profileUri: CanonicalResourceUri = "at://did:plc:david/org.tangled.actor.profile/self";
 	const profile = {
 		$type: "org.tangled.actor.profile",
 		description: "building distributed systems, rust backends, and strange social software.",
@@ -196,5 +198,74 @@
 		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={organizationContent}
+	/>
+</Story>
+
+<Story name="Flagged user" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		moderation={{ level: "warn", target: identity.did }}
+		{content}
+	/>
+</Story>
+
+<Story name="Hidden user" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		moderation={{ level: "hide", target: identity.did }}
+		{content}
+	/>
+</Story>
+
+<Story
+	name="Own hidden profile"
+	asChild
+	parameters={{ auth: { accounts: [{ did: identity.did, handle: identity.handle }] } }}
+>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		moderation={{ level: "hide", target: identity.did }}
+		{content}
+	/>
+</Story>
+
+<Story name="Hidden user on another tab" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="repos"
+		moderation={{ level: "hide", target: identity.did }}
+		{content}
+	/>
+</Story>
+
+<Story name="Flagged profile record" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		moderation={{ level: "warn", target: profileUri }}
+		{content}
 	/>
 </Story>

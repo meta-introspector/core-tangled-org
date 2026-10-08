@@ -5,16 +5,22 @@ import {
 	type Did,
 	type Nsid
 } from "@atcute/lexicons/syntax";
+import type { BobbinContext } from "$lib/api/client";
 import {
+	enrich,
 	labelsOf,
 	target,
 	TYPE_LABELS,
+	type Enriched,
 	type Label,
 	type LabelsDescriptor,
 	type RecordPath,
 	type Sidecar
 } from "$lib/api/enrich";
 import { PROFILE_COLLECTION } from "$lib/api/profile";
+import type { ProfileRecord, RecordView } from "$lib/api/records";
+
+export type LabeledProfile = Enriched<RecordView<ProfileRecord>>;
 
 const SEVERITY = ["hide", "warn"] as const;
 
@@ -85,4 +91,20 @@ export const subjectModeration = (
 	strongestModeration(
 		accountModerationOf(data, subject.author),
 		recordModerationOf(data, collection, subject.uri)
+	);
+
+export const getLabeledProfile = (ctx: BobbinContext, did: string): Promise<LabeledProfile> =>
+	enrich<RecordView<ProfileRecord>>(ctx, {
+		xrpc: "sh.tangled.actor.getProfile",
+		params: { actor: `at://${did}/${PROFILE_COLLECTION}/self` },
+		enrich: [target(PROFILE_MODERATION, ["uri"])]
+	});
+
+export const profileModeration = (
+	account?: Moderation,
+	profile?: LabeledProfile
+): Moderation | undefined =>
+	strongestModeration(
+		account,
+		profile && recordModerationOf(profile.data, PROFILE_COLLECTION, profile.output.uri)
 	);

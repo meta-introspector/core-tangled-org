@@ -5,8 +5,11 @@
 	import Building2 from "$icon/building-2";
 	import { createLoad } from "$lib/action.svelte";
 	import { viewerControlsOrganization } from "$lib/api/organizations";
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
+	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
+	import { createModerationGate } from "$lib/components/moderation/gate.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import ProfileBio from "$lib/components/profile/ProfileBio.svelte";
 	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
@@ -26,6 +29,7 @@
 		viewerFollowRkey?: string | null;
 		delegationDid?: string;
 		activeTab: string;
+		moderation?: Moderation;
 		content: Snippet;
 	}
 
@@ -36,6 +40,7 @@
 		viewerFollowRkey,
 		delegationDid = "",
 		activeTab,
+		moderation,
 		content
 	}: Props = $props();
 
@@ -45,6 +50,11 @@
 		if (!agent || !delegationDid) return false;
 		return viewerControlsOrganization(agent, delegationDid, identity.did);
 	});
+
+	const gate = createModerationGate(
+		() => moderation,
+		() => auth.currentDid === identity.did || controls.data === true
+	);
 
 	const blurLayers = [1.5, 2, 4, 6];
 
@@ -57,6 +67,14 @@
 		})}`
 	);
 </script>
+
+{#snippet gatedContent()}
+	{#if gate.masked}
+		<ModerationNotice {gate} />
+	{:else}
+		{@render content()}
+	{/if}
+{/snippet}
 
 <ProfileTabs
 	handle={identity.handle}
@@ -74,7 +92,7 @@
 				aria-hidden="true"
 			>
 				{#each Array(160) as _, index (index)}
-					<Avatar did={identity.did} size="regular" />
+					<Avatar did={identity.did} size="regular" moderation={gate.moderation} />
 				{/each}
 			</div>
 
@@ -90,6 +108,7 @@
 			<Avatar
 				did={identity.did}
 				handle={identity.handle}
+				moderation={gate.moderation}
 				size="full"
 				class="absolute top-20 left-1/2 z-10 size-34 -translate-x-1/2 bg-background-default sm:top-14.25"
 			/>
@@ -105,7 +124,9 @@
 						{identity.handle}
 					</h1>
 
-					{#if profile.description}
+					{#if gate.masked}
+						<ModerationNotice {gate} />
+					{:else if profile.description}
 						<ProfileBio
 							text={profile.description}
 							class="max-w-137 typography-paragraph-regular"
@@ -122,17 +143,21 @@
 					<ProfileMoreMenu {identity} />
 				</div>
 
-				<ProfileSocialLinks
-					{identity}
-					{profile}
-					followers={counts.followers}
-					{followersHref}
-					class="justify-center gap-xs max-sm:w-full max-sm:flex-col max-sm:items-start"
-				/>
+				{#if !gate.masked}
+					<ProfileSocialLinks
+						{identity}
+						{profile}
+						followers={counts.followers}
+						{followersHref}
+						class="justify-center gap-xs max-sm:w-full max-sm:flex-col max-sm:items-start"
+					/>
+				{/if}
 			</div>
 
-			<Separator class="sm:hidden" />
-			{@render content()}
+			{#if !gate.masked}
+				<Separator class="sm:hidden" />
+				{@render content()}
+			{/if}
 		</LayerCardPrimary>
 	</LayerCard>
 {:else}
@@ -140,7 +165,7 @@
 		{#if activeTab === "settings"}
 			{@render content()}
 		{:else}
-			<div class="p-md">{@render content()}</div>
+			<div class="p-md">{@render gatedContent()}</div>
 		{/if}
 	</Card>
 {/if}

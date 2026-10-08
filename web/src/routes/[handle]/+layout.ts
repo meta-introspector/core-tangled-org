@@ -2,8 +2,13 @@ import { browser } from "$app/environment";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import type { MiniDoc } from "$lib/api/identity";
-import { getProfile, type ProfileRecord } from "$lib/api/records";
-import { enrich, countOf, targetAll, viewerRkeyOf } from "$lib/api/enrich";
+import { enrich, countOf, target, targetAll, viewerRkeyOf } from "$lib/api/enrich";
+import {
+	ACCOUNT_MODERATION,
+	accountModerationOf,
+	getLabeledProfile,
+	profileModeration
+} from "$lib/api/moderationLabels";
 import {
 	FOLLOWER_COUNT,
 	FOLLOWING_COUNT,
@@ -49,7 +54,10 @@ export const load: LayoutLoad = async (event) => {
 		const enriched = await enrich<MiniDoc>(ctx, {
 			xrpc: "blue.microcosm.identity.resolveMiniDoc",
 			params: { identifier },
-			enrich: targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
+			enrich: [
+				...targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
+				target(ACCOUNT_MODERATION, ["did"])
+			],
 			viewer: viewerDid
 		}).catch(async (cause) => {
 			if (isDid(identifier)) {
@@ -79,6 +87,7 @@ export const load: LayoutLoad = async (event) => {
 				viewerDid && viewerDid !== did
 					? viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER)
 					: null,
+			accountModeration: accountModerationOf(enriched.data, did),
 			canonical: doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null
 		};
 	})();
@@ -88,15 +97,18 @@ export const load: LayoutLoad = async (event) => {
 	const countsPromise = stream(resolved.then(({ counts }) => counts));
 	const followPromise = stream(resolved.then(({ viewerFollowRkey }) => viewerFollowRkey));
 
-	const profilePromise = stream(
-		resolved.then(({ identity }): Promise<ProfileRecord | null> =>
-			getProfile(ctx, identity.did)
-				.then((view) => view.value)
-				.catch((cause) => {
-					if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
-						return null;
-					return toHttpError(cause, "Could not load profile");
-				})
+	const profileView = resolved.then(({ identity }) =>
+		getLabeledProfile(ctx, identity.did).catch((cause) => {
+			if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
+				return undefined;
+			return toHttpError(cause, "Could not load profile");
+		})
+	);
+	const profilePromise = stream(profileView.then((view) => view?.output.value ?? null));
+
+	const moderationPromise = stream(
+		Promise.all([resolved, profileView]).then(([{ accountModeration }, view]) =>
+			profileModeration(accountModeration, view)
 		)
 	);
 
@@ -117,7 +129,8 @@ export const load: LayoutLoad = async (event) => {
 			profile: profilePromise,
 			counts: countsPromise,
 			viewerFollowRkey: followPromise,
-			notJoined: notJoinedPromise
+			notJoined: notJoinedPromise,
+			moderation: moderationPromise
 		});
 	}
 
@@ -126,6 +139,7 @@ export const load: LayoutLoad = async (event) => {
 		profile: profilePromise,
 		counts: countsPromise,
 		viewerFollowRkey: followPromise,
-		notJoined: notJoinedPromise
+		notJoined: notJoinedPromise,
+		moderation: moderationPromise
 	});
 };
