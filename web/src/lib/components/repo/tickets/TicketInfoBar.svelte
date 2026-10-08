@@ -60,11 +60,32 @@
 	{/if}
 {/snippet}
 
+{#snippet branch(name: string)}
+	{#if targetBranchHref}
+		<Link href={targetBranchHref} variant="inherit"><Tag>{name}</Tag></Link>
+	{:else}
+		<Tag>{name}</Tag>
+	{/if}
+{/snippet}
+
 <div
 	class="flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm"
 >
 	<span class={row}>
-		<TicketStatePill {isPull} {state} />
+		{#if stacked}
+			<span class="flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents">
+				<TicketStatePill {isPull} {state} />
+				<span class="ml-2xs flex flex-wrap items-center gap-x-xs sm:hidden">
+					{#if targetBranch}
+						{@render branch(targetBranch)}
+						<Separator variant="dot" />
+					{/if}
+					<TimeAgo value={createdAt} />
+				</span>
+			</span>
+		{:else}
+			<TicketStatePill {isPull} {state} />
+		{/if}
 
 		<span class={["ml-2xs flex flex-wrap items-center gap-1.5", stacked && "max-sm:ml-0"]}>
 			{#if openedBy}
@@ -73,9 +94,6 @@
 				</span>
 			{/if}
 			{@render person({ did: authorDid, handle: authorHandle })}
-			{#if stacked}
-				<TimeAgo value={createdAt} class="sm:hidden" />
-			{/if}
 		</span>
 	</span>
 
@@ -93,13 +111,9 @@
 
 		{#if targetBranch}
 			<Separator variant="dot" class={stacked ? "max-sm:hidden" : undefined} />
-			<span class={["ml-2xs", stacked && "max-sm:ml-0"]}>
+			<span class={["ml-2xs", stacked && "max-sm:hidden"]}>
 				targeting
-				{#if targetBranchHref}
-					<Link href={targetBranchHref} variant="inherit"><Tag>{targetBranch}</Tag></Link>
-				{:else}
-					<Tag>{targetBranch}</Tag>
-				{/if}
+				{@render branch(targetBranch)}
 			</span>
 		{/if}
 
