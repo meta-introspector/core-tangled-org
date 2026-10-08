@@ -45,6 +45,8 @@
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+	import { mobile } from "$lib/mobile.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
@@ -182,6 +184,18 @@
 		issue = { ...issue, state: next, cid: written.cid };
 	});
 
+	let closeConfirmOpen = $state(false);
+
+	const requestStateChange = () => {
+		if (issue.state === "open" && mobile.current) closeConfirmOpen = true;
+		else changeState.run();
+	};
+
+	const confirmClose = () => {
+		closeConfirmOpen = false;
+		changeState.run();
+	};
+
 	const removeIssue = async () => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to delete this issue.");
@@ -233,7 +247,8 @@
 									? Ban
 									: CircleDot}
 							disabled={changeState.loading}
-							onclick={() => changeState.run()}
+							hideLabelOnMobile
+							onclick={requestStateChange}
 						>
 							{issue.state === "open" ? "Close issue" : "Reopen issue"}
 						</Button>
@@ -249,6 +264,7 @@
 						<Button
 							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
 							disabled={subLoading || subToggling}
+							hideLabelOnMobile
 							onclick={toggleSubscription}
 						>
 							{#if subToggling}
@@ -268,6 +284,13 @@
 				{/snippet}
 			</Ticket>
 		</Card>
+		<ConfirmModal
+			bind:open={closeConfirmOpen}
+			title="Close this issue?"
+			description="You can reopen it at any time."
+			confirmLabel="Close issue"
+			onconfirm={confirmClose}
+		/>
 
 		<CommentSection
 			bind:threads={comments}
