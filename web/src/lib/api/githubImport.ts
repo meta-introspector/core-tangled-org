@@ -37,7 +37,7 @@ export const invalidateGitHubAccount = (fetcher: typeof fetch = fetch) =>
 	accountCache.delete(fetcher);
 
 const PROFILE_COLLECTION = nsidOf("org.tangled.actor.profile");
-const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
+const PUBLIC_KEY_COLLECTION = "org.tangled.key.sshKey" as Nsid;
 const SELF_RKEY = recordKeyOf("self");
 
 const GITHUB_REPO_GRAMMAR = /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/;
@@ -365,9 +365,9 @@ export const importGitHubProfile = async (
 					})
 				);
 				for (const rec of page.records) {
-					const val = rec.value as { key?: unknown };
-					if (typeof val?.key === "string") {
-						const token = normalizeSshKey(val.key);
+					const val = rec.value as { payload?: unknown };
+					if (typeof val?.payload === "string") {
+						const token = normalizeSshKey(val.payload);
 						if (token) existingTokens.add(token);
 					}
 				}

@@ -6,11 +6,11 @@ import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord } from "$lib/api/write";
-import type * as ShTangledPublicKey from "$lib/api/lexicons/types/sh/tangled/publicKey";
+import type * as OrgTangledKeySshKey from "$lib/api/lexicons/types/org/tangled/key/sshKey";
 
-export type PublicKeyRecord = ShTangledPublicKey.Main;
+export type PublicKeyRecord = OrgTangledKeySshKey.Main;
 
-const PUBLIC_KEY_COLLECTION = nsidOf("sh.tangled.publicKey");
+const PUBLIC_KEY_COLLECTION = nsidOf("org.tangled.key.sshKey");
 // ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
 export const sshFingerprint = async (pubkey: string): Promise<string | null> => {
 	const parts = pubkey.trim().split(/\s+/);
@@ -70,9 +70,9 @@ export const createPubKey = async (
 		agent,
 		PUBLIC_KEY_COLLECTION,
 		{
-			$type: "sh.tangled.publicKey",
+			$type: "org.tangled.key.sshKey",
 			name,
-			key,
+			payload: key,
 			createdAt: new Date().toISOString()
 		},
 		rkey

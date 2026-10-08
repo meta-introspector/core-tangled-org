@@ -33,7 +33,7 @@ export const load: PageLoad = async (event) => {
 			keys.map(async ({ rkey, value }) => ({
 				rkey,
 				name: value.name,
-				fingerprint: (await sshFingerprint(value.key)) ?? undefined,
+				fingerprint: (await sshFingerprint(value.payload)) ?? undefined,
 				createdAt: value.createdAt
 			}))
 		);

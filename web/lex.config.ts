@@ -30,6 +30,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/feed/*.json",
 			"../lexicons/org/tangled/git/*.json",
 			"../lexicons/org/tangled/graph/*.json",
+			"../lexicons/org/tangled/key/*.json",
 			"../lexicons/org/tangled/knot/*.json",
 			"../lexicons/org/tangled/label/*.json",
 			"../lexicons/org/tangled/markup/*.json",

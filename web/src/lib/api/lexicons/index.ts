@@ -25,6 +25,7 @@ export * as OrgTangledGraphAttestation from "./types/org/tangled/graph/attestati
 export * as OrgTangledGraphCollaborator from "./types/org/tangled/graph/collaborator.js";
 export * as OrgTangledGraphFollow from "./types/org/tangled/graph/follow.js";
 export * as OrgTangledGraphVouch from "./types/org/tangled/graph/vouch.js";
+export * as OrgTangledKeySshKey from "./types/org/tangled/key/sshKey.js";
 export * as OrgTangledKnotDescribeKnot from "./types/org/tangled/knot/describeKnot.js";
 export * as OrgTangledLabelDefinition from "./types/org/tangled/label/definition.js";
 export * as OrgTangledLabelDefs from "./types/org/tangled/label/defs.js";

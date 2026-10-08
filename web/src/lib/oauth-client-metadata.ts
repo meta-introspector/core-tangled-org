@@ -13,6 +13,7 @@ const scopes = [
 	"repo:org.tangled.graph.vouch",
 	"repo:org.tangled.graph.attestation",
 	"repo:org.tangled.repo.declaration",
+	"repo:org.tangled.key.sshKey",
 	"repo:sh.tangled.publicKey",
 	"repo:sh.tangled.knot",
 	"repo:sh.tangled.knot.member",

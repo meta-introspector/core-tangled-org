@@ -159,10 +159,10 @@ fn did_document(did: &str, pds: &str) -> Vec<u8> {
 fn list_records_body(public_line: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "records": [{
-            "uri": format!("at://{OWNER_DID}/sh.tangled.publicKey/1"),
+            "uri": format!("at://{OWNER_DID}/org.tangled.key.sshKey/1"),
             "value": {
-                "$type": "sh.tangled.publicKey",
-                "key": public_line,
+                "$type": "org.tangled.key.sshKey",
+                "payload": public_line,
                 "name": "laptop",
                 "createdAt": "2026-07-01T00:00:00Z"
             }

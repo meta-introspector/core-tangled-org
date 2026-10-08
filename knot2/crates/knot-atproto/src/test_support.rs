@@ -128,8 +128,8 @@ pub(crate) fn list_body(lines: &[String], cursor: Option<&str>) -> Bytes {
         .enumerate()
         .map(|(index, line)| {
             serde_json::json!({
-                "uri": format!("at://{SQUID}/sh.tangled.publicKey/{index}"),
-                "value": { "$type": "sh.tangled.publicKey", "key": line, "name": "k", "createdAt": "2026-06-08T00:00:00Z" }
+                "uri": format!("at://{SQUID}/org.tangled.key.sshKey/{index}"),
+                "value": { "$type": "org.tangled.key.sshKey", "payload": line, "name": "k", "createdAt": "2026-06-08T00:00:00Z" }
             })
         })
         .collect();

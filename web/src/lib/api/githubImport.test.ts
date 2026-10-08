@@ -386,7 +386,7 @@ describe("importGitHubProfile", () => {
 		mockReadRecord.mockResolvedValue(null);
 		mockCreatePubKey.mockReset();
 		mockCreatePubKey.mockImplementation(async (agent, name) => ({
-			uri: `at://${agent.sub}/sh.tangled.publicKey/${name}`,
+			uri: `at://${agent.sub}/org.tangled.key.sshKey/${name}`,
 			cid: "bafycreated",
 			rkey: `rkey-${name}`
 		}));
@@ -539,7 +539,7 @@ describe("importGitHubProfile", () => {
 			records: [
 				{
 					value: {
-						key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG123 old-comment"
+						payload: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG123 old-comment"
 					}
 				}
 			],
@@ -551,7 +551,7 @@ describe("importGitHubProfile", () => {
 		};
 
 		mockRpcCall.mockImplementation(async (_schema, options) => {
-			if (options?.params?.collection === "sh.tangled.publicKey") {
+			if (options?.params?.collection === "org.tangled.key.sshKey") {
 				if (options?.params?.cursor === "cursor-2") {
 					return { ok: true, data: pdsPage2 };
 				}

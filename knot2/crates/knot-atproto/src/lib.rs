@@ -820,7 +820,7 @@ fn list_records_url(
 ) -> Result<Url, AtprotoError> {
     let method: Nsid =
         Nsid::new_static("com.atproto.repo.listRecords").expect("Literal NSID parses");
-    let collection: Nsid = Nsid::new_static("sh.tangled.publicKey").expect("Literal NSID parses");
+    let collection: Nsid = Nsid::new_static("org.tangled.key.sshKey").expect("Literal NSID parses");
     let mut url = xrpc_url(pds, &method)?;
     url.query_pairs_mut()
         .append_pair("repo", did.as_str())
@@ -1416,7 +1416,7 @@ mod tests {
                     .url
                     .query()
                     .unwrap()
-                    .contains("sh.tangled.publicKey")
+                    .contains("org.tangled.key.sshKey")
             );
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(ok(body.clone()))
@@ -1670,7 +1670,7 @@ mod tests {
         assert_eq!(url.path(), "/xrpc/com.atproto.repo.listRecords");
         let query = url.query().unwrap();
         assert!(query.contains("repo=did%3Aplc%3Asquid"));
-        assert!(query.contains("collection=sh.tangled.publicKey"));
+        assert!(query.contains("collection=org.tangled.key.sshKey"));
     }
 
     #[test]
