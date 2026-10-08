@@ -40,7 +40,7 @@
 		const ctx = createBobbinClient({ serviceUrl });
 		const keys = await listPubKeys(ctx, did);
 		const entries = await Promise.all(
-			keys.map(async (k) => [k.rkey, await sshFingerprint(k.value.payload)] as const)
+			keys.map(async (k) => [k.rkey, await sshFingerprint(k.value.publicKey)] as const)
 		);
 		const fingerprints = Object.fromEntries(
 			entries.filter(([, fp]) => fp !== null) as [string, string][]

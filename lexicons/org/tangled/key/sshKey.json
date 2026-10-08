@@ -10,7 +10,7 @@
         "type": "object",
         "required": [
           "name",
-          "payload",
+          "publicKey",
           "createdAt"
         ],
         "properties": {
@@ -19,9 +19,10 @@
             "maxLength": 255,
             "description": "human-readable name for this key"
           },
-          "payload": {
+          "publicKey": {
             "type": "string",
-            "maxLength": 4096
+            "maxLength": 4096,
+            "description": "public key in OpenSSH authorized_keys format"
           },
           "usages": {
             "type": "array",

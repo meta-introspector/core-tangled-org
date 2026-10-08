@@ -1016,7 +1016,7 @@ mod tests {
         let cases = [
             (
                 "org.tangled.key.sshKey",
-                json!({"$type": "org.tangled.key.sshKey", "createdAt": "2026-05-01T00:00:00Z", "payload": "ssh-ed25519 AAA", "name": "laptop"}),
+                json!({"$type": "org.tangled.key.sshKey", "createdAt": "2026-05-01T00:00:00Z", "publicKey": "ssh-ed25519 AAA", "name": "laptop"}),
             ),
             (
                 "org.tangled.snippet.string",

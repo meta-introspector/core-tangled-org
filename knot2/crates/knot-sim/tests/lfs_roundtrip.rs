@@ -162,7 +162,7 @@ fn list_records_body(public_line: &str) -> Vec<u8> {
             "uri": format!("at://{OWNER_DID}/org.tangled.key.sshKey/1"),
             "value": {
                 "$type": "org.tangled.key.sshKey",
-                "payload": public_line,
+                "publicKey": public_line,
                 "name": "laptop",
                 "createdAt": "2026-07-01T00:00:00Z"
             }

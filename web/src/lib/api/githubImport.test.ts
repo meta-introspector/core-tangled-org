@@ -539,7 +539,7 @@ describe("importGitHubProfile", () => {
 			records: [
 				{
 					value: {
-						payload: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG123 old-comment"
+						publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG123 old-comment"
 					}
 				}
 			],

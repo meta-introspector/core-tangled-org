@@ -365,9 +365,9 @@ export const importGitHubProfile = async (
 					})
 				);
 				for (const rec of page.records) {
-					const val = rec.value as { payload?: unknown };
-					if (typeof val?.payload === "string") {
-						const token = normalizeSshKey(val.payload);
+					const val = rec.value as { publicKey?: unknown };
+					if (typeof val?.publicKey === "string") {
+						const token = normalizeSshKey(val.publicKey);
 						if (token) existingTokens.add(token);
 					}
 				}

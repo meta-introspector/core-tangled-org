@@ -15,9 +15,10 @@ const _mainSchema = /*#__PURE__*/ v.record(
       /*#__PURE__*/ v.stringLength(0, 255),
     ]),
     /**
+     * public key in OpenSSH authorized_keys format
      * @maxLength 4096
      */
-    payload: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+    publicKey: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
       /*#__PURE__*/ v.stringLength(0, 4096),
     ]),
     /**

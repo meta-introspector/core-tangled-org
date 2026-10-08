@@ -99,7 +99,7 @@ fn list_records_body(lines: &[&str]) -> Vec<u8> {
             serde_json::json!({
                 "value": {
                     "$type": "org.tangled.key.sshKey",
-                    "payload": line,
+                    "publicKey": line,
                     "name": "laptop",
                     "createdAt": "2026-06-08T00:00:00Z"
                 }

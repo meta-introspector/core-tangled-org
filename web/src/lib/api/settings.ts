@@ -72,7 +72,7 @@ export const createPubKey = async (
 		{
 			$type: "org.tangled.key.sshKey",
 			name,
-			payload: key,
+			publicKey: key,
 			createdAt: new Date().toISOString()
 		},
 		rkey

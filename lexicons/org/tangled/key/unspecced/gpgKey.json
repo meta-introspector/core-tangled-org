@@ -10,7 +10,7 @@
         "type": "object",
         "required": [
           "name",
-          "payload",
+          "publicKey",
           "createdAt"
         ],
         "properties": {
@@ -19,9 +19,10 @@
             "maxLength": 255,
             "description": "human-readable name for this key"
           },
-          "payload": {
+          "publicKey": {
             "type": "string",
-            "maxLength": 8192
+            "maxLength": 8192,
+            "description": "ASCII-armored public key block"
           },
           "createdAt": {
             "type": "string",

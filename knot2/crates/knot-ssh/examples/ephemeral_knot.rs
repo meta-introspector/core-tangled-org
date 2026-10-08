@@ -89,7 +89,7 @@ fn list_records_body(published_line: &str) -> Vec<u8> {
         "records": [{
             "value": {
                 "$type": "org.tangled.key.sshKey",
-                "payload": published_line,
+                "publicKey": published_line,
                 "name": "laptop",
                 "createdAt": "2026-06-08T00:00:00Z"
             }

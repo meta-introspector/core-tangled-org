@@ -71,7 +71,8 @@ struct Envelope {
 
 #[derive(Deserialize)]
 struct KeyRecord {
-    payload: String,
+    #[serde(rename = "publicKey")]
+    public_key: String,
     #[serde(default)]
     usages: Option<Vec<String>>,
 }
@@ -96,7 +97,7 @@ pub(crate) fn offered_page(body: &[u8], max_keys: usize) -> Result<PubkeyPage, s
         .iter()
         .take(max_keys)
         .filter(|envelope| envelope.value.authenticates())
-        .filter_map(|envelope| parse_authorized_key(&envelope.value.payload).ok())
+        .filter_map(|envelope| parse_authorized_key(&envelope.value.public_key).ok())
         .collect();
     Ok(PubkeyPage {
         keys,
@@ -197,10 +198,10 @@ mod tests {
         let signing_only = ssh_line("ssh-ed25519", &[3u8; 32], "three");
         let body = serde_json::json!({
             "records": [
-                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/a", "value": { "$type": "org.tangled.key.sshKey", "payload": good_one, "name": "laptop", "createdAt": "2026-06-08T00:00:00Z" } },
-                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/b", "value": { "$type": "org.tangled.key.sshKey", "payload": "garbage line", "name": "broken", "createdAt": "2026-06-08T00:00:00Z" } },
-                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/c", "value": { "$type": "org.tangled.key.sshKey", "payload": good_two, "name": "desktop", "usages": ["sign", "auth"], "createdAt": "2026-06-08T00:00:00Z" } },
-                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/d", "value": { "$type": "org.tangled.key.sshKey", "payload": signing_only, "name": "signer", "usages": ["sign"], "createdAt": "2026-06-08T00:00:00Z" } }
+                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/a", "value": { "$type": "org.tangled.key.sshKey", "publicKey": good_one, "name": "laptop", "createdAt": "2026-06-08T00:00:00Z" } },
+                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/b", "value": { "$type": "org.tangled.key.sshKey", "publicKey": "garbage line", "name": "broken", "createdAt": "2026-06-08T00:00:00Z" } },
+                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/c", "value": { "$type": "org.tangled.key.sshKey", "publicKey": good_two, "name": "desktop", "usages": ["sign", "auth"], "createdAt": "2026-06-08T00:00:00Z" } },
+                { "uri": "at://did:plc:squid/org.tangled.key.sshKey/d", "value": { "$type": "org.tangled.key.sshKey", "publicKey": signing_only, "name": "signer", "usages": ["sign"], "createdAt": "2026-06-08T00:00:00Z" } }
             ],
             "cursor": "c"
         });
@@ -229,7 +230,7 @@ mod tests {
                 let line = ssh_line("ssh-ed25519", &material, "k");
                 serde_json::json!({
                     "uri": "at://did:plc:squid/org.tangled.key.sshKey/x",
-                    "value": { "$type": "org.tangled.key.sshKey", "payload": line, "name": "k", "createdAt": "2026-06-08T00:00:00Z" }
+                    "value": { "$type": "org.tangled.key.sshKey", "publicKey": line, "name": "k", "createdAt": "2026-06-08T00:00:00Z" }
                 })
             })
             .collect();
