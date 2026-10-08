@@ -248,3 +248,52 @@ fn changed_path_filter_matches_git_for_high_byte_names() {
     commit(root, "café/résumé.txt", "2", "edit non-ascii");
     build_and_compare(root, "sha1", &[b"BIDX", b"BDAT"]);
 }
+
+fn chain_layers(root: &Path) -> usize {
+    std::fs::read_to_string(root.join(".git/objects/info/commit-graphs/commit-graph-chain"))
+        .map_or(0, |chain| chain.lines().count())
+}
+
+fn maintain(root: &Path, at: knot_types::UnixSeconds) -> bool {
+    run_repo(&Repo::open(root).unwrap(), at, &options())
+        .unwrap()
+        .commit_graph
+}
+
+#[test]
+fn later_passes_write_layers_and_the_full_repack_collapses_them() {
+    if skip() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let single = root.join(".git/objects/info/commit-graph");
+    seed_history(root, "sha1");
+
+    assert!(maintain(root, now()));
+    assert!(single.exists());
+    assert_eq!(chain_layers(root), 0);
+
+    commit(root, "dir1/a.txt", "a2", "first layer");
+    assert!(maintain(root, now()));
+    assert!(!single.exists(), "the single graph migrates into the chain");
+    assert_eq!(chain_layers(root), 2);
+    let (ok, stderr) = graph_verify(root);
+    assert!(ok, "verify after the first layer: {stderr}");
+
+    commit(root, "dir2/d.txt", "d2", "second layer");
+    assert!(maintain(root, now()));
+    assert_eq!(chain_layers(root), 2, "the small top layers merge");
+    let (ok, stderr) = graph_verify(root);
+    assert!(ok, "verify after the second layer: {stderr}");
+    ["dir1/a.txt", "dir2", "c.txt"].iter().for_each(|path| {
+        assert_eq!(path_log(root, path, true), path_log(root, path, false));
+    });
+
+    let later = knot_types::UnixSeconds::new(now().get() + 432_000);
+    assert!(maintain(root, later));
+    assert!(single.exists());
+    assert!(!root.join(".git/objects/info/commit-graphs").exists());
+    let (ok, stderr) = graph_verify(root);
+    assert!(ok, "verify after the full repack: {stderr}");
+}
