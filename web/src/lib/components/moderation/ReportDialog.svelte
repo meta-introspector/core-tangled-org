@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Check from "$icon/check";
-	import X from "$icon/x";
+	import Hammer from "$icon/hammer";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { createAction } from "$lib/action.svelte";
 	import { createReport, reportErrorMessage, type ReportSubject } from "$lib/api/moderation";
@@ -112,17 +112,8 @@
 			</Button>
 		{:else}
 			<Button
-				variant="default"
-				class="flex-1"
-				icon={X}
-				disabled={submit.loading}
-				onclick={() => (open = false)}
-			>
-				Cancel
-			</Button>
-			<Button
-				variant="danger"
-				icon={Check}
+				variant="destructive"
+				icon={Hammer}
 				class="flex-1"
 				loading={submit.loading}
 				disabled={!reasonType}
