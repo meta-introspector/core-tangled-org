@@ -6,7 +6,7 @@ use knot_sim::{Outcome, Step, Trace};
 
 fn status_of(step: &Step) -> Option<u16> {
     match step.outcome {
-        Outcome::Answered { status, .. } => Some(status.get()),
+        Outcome::Served { status, .. } => Some(status.get()),
         Outcome::Killed => None,
     }
 }

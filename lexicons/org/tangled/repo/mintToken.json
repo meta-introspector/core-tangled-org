@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Mint a service-auth JWT whose issuer is this repo's DID, signed by the knot that owns the repo's signing key. The session calling it needs what a push needs: the repo owner, an accepted collaborator, or a knot admin. The token puts the caller in its act claim, for audit at the receiving service; authorization there reads the issuer alone.",
+      "description": "Mint a service-auth JWT whose issuer is this repo's DID, signed by the knot that owns the repo's signing key. When calling this, you'll need the same perms as git push, ie. being repo owner/collaborator/knot-admin.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -19,22 +19,22 @@
             "repo": {
               "type": "string",
               "format": "did",
-              "description": "DID of the repo that becomes the token's issuer. Must equal the audience of the calling session."
+              "description": "DID of the repo that becomes the token's issuer. Must be the audience of a given calling session."
             },
             "aud": {
               "type": "string",
               "format": "did",
-              "description": "Audience of the minted token: a DID service reference for the service the token is addressed to. The knot checks only well-formedness, as a PDS does."
+              "description": "Audience of the minted token, a DID service ref for the service, that the token is addressed to."
             },
             "lxm": {
               "type": "string",
               "format": "nsid",
-              "description": "Lexicon method the minted token binds to."
+              "description": "Lexicon method to which minted token binds."
             },
             "exp": {
               "type": "integer",
               "format": "int64",
-              "description": "Unix seconds. Must be in the future and at most 60 seconds past the minting."
+              "description": "Unix seconds. Must be in the future, and at most 60s after mint time."
             }
           }
         }

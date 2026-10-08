@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -26,7 +25,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, AuthorName, BranchName, Email, KnotHostname, KnotId,
-    KnotServiceUrl, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    KnotServiceUrl, Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, Committer, GlobalInflight,
@@ -93,6 +92,55 @@ impl Faults {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SocialStage {
+    Ticket,
+    Patch,
+    Merge,
+}
+
+#[derive(Clone)]
+pub(crate) struct SocialProgress {
+    pub(crate) stage: SocialStage,
+    pub(crate) base: Oid,
+    pub(crate) head: Oid,
+    pub(crate) ticket: Option<RecordRkey>,
+    pub(crate) pull: Option<RecordRkey>,
+}
+
+impl SocialProgress {
+    pub(crate) fn new(base: Oid, head: Oid) -> Self {
+        Self {
+            stage: SocialStage::Ticket,
+            base,
+            head,
+            ticket: None,
+            pull: None,
+        }
+    }
+
+    pub(crate) fn record(&mut self, stage: SocialStage, rkey: Option<RecordRkey>) -> bool {
+        match stage {
+            SocialStage::Ticket => {
+                self.ticket = rkey;
+                self.stage = SocialStage::Patch;
+                false
+            }
+            SocialStage::Patch => {
+                self.pull = rkey;
+                self.stage = SocialStage::Merge;
+                false
+            }
+            SocialStage::Merge => {
+                self.ticket = None;
+                self.pull = None;
+                self.stage = SocialStage::Ticket;
+                true
+            }
+        }
+    }
+}
+
 pub(crate) struct Harness {
     _dir: Option<TempDir>,
     pub clock: Arc<ManualClock>,
@@ -101,10 +149,12 @@ pub(crate) struct Harness {
     pub index: Arc<Index>,
     pub knot_aud: KnotId,
     router: Router,
+    boot_state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     pub admin: Actor,
     pub strangers: Vec<Actor>,
     pub subjects: Vec<AccountDid>,
     pub seed_repo: RepoDid,
+    pub social: Mutex<HashMap<RepoDid, SocialProgress>>,
     options: knot_maintenance::Options,
     maintain_lock: Mutex<()>,
 }
@@ -165,7 +215,7 @@ impl Harness {
         );
         let knot_aud = knot.clone();
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
-        let router = assemble_router(StateParts {
+        let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
             responder,
@@ -192,10 +242,12 @@ impl Harness {
             index,
             knot_aud,
             router,
+            boot_state,
             admin,
             strangers,
             subjects,
             seed_repo,
+            social: Mutex::new(HashMap::new()),
             options,
             maintain_lock: Mutex::new(()),
         }
@@ -230,9 +282,7 @@ impl Harness {
                 .map_err(|_| OpenError::MasterKeyDecode)?,
         )?;
 
-        let scratch = materialize_scratch(target, &knot)?;
-        let root = scratch.path().to_path_buf();
-
+        let root = target.to_path_buf();
         let layout = Layout::new(root.join("repos"))
             .with_default_branch(default_branch)
             .with_object_format(object_format)
@@ -304,7 +354,7 @@ impl Harness {
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
         let knot_aud = knot.clone();
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
-        let router = assemble_router(StateParts {
+        let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
             responder,
@@ -322,22 +372,50 @@ impl Harness {
             did_document,
         });
 
+        let social: Mutex<HashMap<RepoDid, SocialProgress>> = Mutex::new(
+            owner_repos
+                .iter()
+                .filter_map(|(repo, _)| {
+                    let opened = layout.open(repo).ok()?;
+                    let main = RefName::new("refs/heads/main").expect("main ref");
+                    let pull = RefName::new("refs/heads/pull").expect("pull ref");
+                    let base = opened.find_ref(&main).ok()??;
+                    let head = opened.find_ref(&pull).ok()??;
+                    Some((repo.clone(), SocialProgress::new(base, head)))
+                })
+                .collect(),
+        );
+
         let harness = Self {
-            _dir: Some(scratch),
+            _dir: None,
             clock,
             faults,
             layout,
             index,
             knot_aud,
             router,
+            boot_state,
             admin,
             strangers,
             subjects,
             seed_repo,
+            social,
             options: maintenance_options(),
             maintain_lock: Mutex::new(()),
         };
         Ok((harness, RealActors { owner_repos, seed }))
+    }
+
+    pub(crate) async fn boot_surfaces(&self) {
+        let boot = Arc::clone(&self.boot_state);
+        let failed =
+            tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&boot))
+                .await
+                .expect("enable_surfaces must finish");
+        assert_eq!(
+            failed, 0,
+            "enable_surfaces must report zero failures"
+        );
     }
 
     pub(crate) fn router(&self) -> Router {
@@ -352,7 +430,7 @@ impl Harness {
         self.clock.advance(delta);
     }
 
-    pub(crate) fn maintain(&self, repo: &RepoDid) -> Result<(), String> {
+    pub(crate) fn maintain(&self, repo: &RepoDid) -> Result<(), knot_maintenance::MaintError> {
         let _serialized = self.maintain_lock.lock().expect("maintenance lock");
         let now = self.now_seconds();
         let attempt = || -> Result<(), knot_maintenance::MaintError> {
@@ -362,14 +440,21 @@ impl Harness {
                 .map_err(knot_maintenance::MaintError::from)?;
             knot_maintenance::run_repo(&opened, now, &self.options).map(|_| ())
         };
-        (1..MAINTAIN_ATTEMPTS)
-            .fold(attempt(), |result, _| result.or_else(|_| attempt()))
-            .map_err(|error| error.to_string())
+        (1..MAINTAIN_ATTEMPTS).fold(attempt(), |result, _| result.or_else(|_| attempt()))
     }
 
     pub(crate) fn populate(&self, repo: &RepoDid) {
         let opened = self.layout.open(repo).expect("open created repo");
-        write_history(&opened, repo.as_str());
+        write_history(&opened, repo);
+    }
+
+    pub(crate) fn seed_social(&self, repo: &RepoDid) {
+        let opened = self.layout.open(repo).expect("open created repo");
+        let (base, head) = write_pull(&opened, repo);
+        self.social
+            .lock()
+            .expect("social lock")
+            .insert(repo.clone(), SocialProgress::new(base, head));
     }
 
     pub(crate) fn snapshot(&self, round: RoundNumber, repos: &[RepoDid]) -> Snapshot {
@@ -472,7 +557,6 @@ fn build_responder(
 }
 
 fn did_doc(did: &AccountDid, sec1: &PublicKeyBytes) -> Bytes {
-    let did = did.as_str();
     let multikey = knot_types::crypto::multikey(0xe7, sec1.as_bytes());
     Bytes::from(
         serde_json::to_vec(&json!({
@@ -504,16 +588,20 @@ fn ok_body(body: Bytes) -> HttpResponse {
 
 fn seed_on_disk(layout: &Layout, did: &RepoDid) {
     let repo = layout.create(did).expect("create seed repo");
-    write_history(&repo, "reef");
+    write_history(&repo, did);
 }
 
-fn write_history(repo: &Repo, marker: &str) {
-    let identity = Identity {
+fn identity() -> Identity {
+    Identity {
         name: AuthorName::new("nel"),
         email: Email::new("nel@oyster.cafe"),
         time: UnixSeconds::new(1_700_000_000),
         offset_seconds: 0,
-    };
+    }
+}
+
+fn write_history(repo: &Repo, did: &RepoDid) {
+    let identity = identity();
     let main = RefName::new("refs/heads/main").expect("main ref");
     let first_tree = repo
         .write_staged_tree(
@@ -521,7 +609,7 @@ fn write_history(repo: &Repo, marker: &str) {
             &[StagedChange {
                 path: knot_types::RepoPath::new("README.md").unwrap(),
                 action: StagedAction::Put {
-                    content: format!("# {marker}\n").into_bytes(),
+                    content: format!("# {did}\n").into_bytes(),
                     kind: EntryKind::Blob,
                 },
             }],
@@ -567,6 +655,44 @@ fn write_history(repo: &Repo, marker: &str) {
     repo.set_head(&main).expect("set head");
 }
 
+pub fn write_pull(repo: &Repo, did: &RepoDid) -> (Oid, Oid) {
+    let main = RefName::new("refs/heads/main").expect("main ref");
+    if repo.find_ref(&main).ok().flatten().is_none() {
+        write_history(repo, did);
+    }
+    let pull = RefName::new("refs/heads/pull").expect("pull ref");
+    let base = repo
+        .find_ref(&main)
+        .expect("main exists")
+        .expect("main tip");
+    let base_tree = repo.find_commit(base).expect("base commit").tree;
+    let identity = identity();
+    let head_tree = repo
+        .write_staged_tree(
+            base_tree,
+            &[StagedChange {
+                path: knot_types::RepoPath::new("feature.txt").unwrap(),
+                action: StagedAction::Put {
+                    content: b"feature\n".to_vec(),
+                    kind: EntryKind::Blob,
+                },
+            }],
+        )
+        .expect("head tree");
+    let head = repo
+        .write_commit(&NewCommit {
+            tree: head_tree,
+            parents: vec![base],
+            author: identity.clone(),
+            committer: identity,
+            message: "feature".to_string(),
+            extra_headers: Vec::new(),
+        })
+        .expect("head commit");
+    repo.set_reference(&pull, head).expect("set pull");
+    (base, head)
+}
+
 fn register_seed_repo(
     meta_path: &std::path::Path,
     knot: &KnotId,
@@ -581,7 +707,7 @@ fn register_seed_repo(
         .create(
             &CobHome::from(knot),
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(owner.as_str()).expect("owner did"),
+                owner: OwnerDid::from(owner.clone()),
                 rkey: RepoRkey::new("anemone").expect("rkey"),
                 name: RepoName::new("anemone").expect("name"),
                 repo: repo.clone(),
@@ -603,53 +729,6 @@ fn subjects(resolved: Resolved<Vec<AccountDid>>) -> Vec<AccountDid> {
 
 fn distinct_members(index: &Index) -> Vec<AccountDid> {
     subjects(index.effective_members())
-}
-
-fn materialize_scratch(target: &Path, knot: &KnotId) -> Result<TempDir, OpenError> {
-    let base = target
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let source_repos = target.join("repos");
-    let source_meta = Layout::new(source_repos.clone()).meta_path(knot)?;
-    let scratch = tempfile::tempdir_in(&base).map_err(OpenError::Scratch)?;
-    let root = scratch.path();
-    let scratch_repos = root.join("repos");
-    let scratch_meta = Layout::new(scratch_repos.clone()).meta_path(knot)?;
-    fs::copy(target.join("sealed-keys"), root.join("sealed-keys")).map_err(OpenError::Scratch)?;
-    hardlink_tree(&source_repos, &scratch_repos).map_err(OpenError::Scratch)?;
-    fs::remove_dir_all(&scratch_meta).map_err(OpenError::Scratch)?;
-    copy_tree(&source_meta, &scratch_meta).map_err(OpenError::Scratch)?;
-    Ok(scratch)
-}
-
-fn hardlink_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dst)?;
-    fs::read_dir(src)?.try_for_each(|entry| {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            hardlink_tree(&from, &to)
-        } else {
-            fs::hard_link(&from, &to).map(|_| ())
-        }
-    })
-}
-
-fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dst)?;
-    fs::read_dir(src)?.try_for_each(|entry| {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_tree(&from, &to)
-        } else {
-            fs::copy(&from, &to).map(|_| ())
-        }
-    })
 }
 
 fn maintenance_options() -> knot_maintenance::Options {
@@ -684,7 +763,12 @@ struct StateParts {
     did_document: serde_json::Value,
 }
 
-fn assemble_router(parts: StateParts) -> Router {
+fn assemble_router(
+    parts: StateParts,
+) -> (
+    Router,
+    Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
+) {
     let StateParts {
         layout,
         index,
@@ -801,15 +885,18 @@ fn assemble_router(parts: StateParts) -> Router {
             }
         })
     };
-    knot_pack::router(layout, resolver, Arc::clone(&clock) as Arc<dyn Clock>)
-        .merge(knot_xrpc::router(Arc::clone(&state)))
-        .route(
-            "/.well-known/did.json",
-            get(move || {
-                let document = did_document.clone();
-                async move { Json(document) }
-            }),
-        )
+    (
+        knot_pack::router(layout, resolver, Arc::clone(&clock) as Arc<dyn Clock>)
+            .merge(knot_xrpc::router(Arc::clone(&state)))
+            .route(
+                "/.well-known/did.json",
+                get(move || {
+                    let document = did_document.clone();
+                    async move { Json(document) }
+                }),
+            ),
+        state,
+    )
 }
 
 #[derive(Debug)]
@@ -818,7 +905,6 @@ pub enum OpenError {
     MasterKeyDecode,
     NoAdmin,
     NoRepos,
-    Scratch(std::io::Error),
     Hostname,
     ObjectFormat,
     DefaultBranch,
@@ -835,9 +921,6 @@ impl std::fmt::Display for OpenError {
             Self::MasterKeyDecode => write!(f, "master key is not valid base64"),
             Self::NoAdmin => write!(f, "config lists no admin"),
             Self::NoRepos => write!(f, "target hosts no repos to sample"),
-            Self::Scratch(error) => {
-                write!(f, "materialize disposable scratch copy of target: {error}")
-            }
             Self::Hostname => write!(f, "config hostname is not a valid knot hostname"),
             Self::ObjectFormat => {
                 write!(f, "config git.object_format is not a valid object format")

@@ -467,18 +467,13 @@ async fn run_op(
     match planned {
         Planned::Mutate(Mutation::Maintain { repo }) => {
             let repo = repo_at(repos, repo);
-            let outcome = match harness.maintain(repo) {
-                Ok(()) => Outcome::Answered {
-                    status: HttpStatus::new(200),
-                    body: 0,
-                },
-                Err(message) => Outcome::Answered {
-                    status: HttpStatus::new(500),
-                    body: fnv1a(message.as_bytes()),
-                },
-            };
             OpResult {
-                step: make("maintain", "knot".to_string(), "none", outcome),
+                step: make(
+                    "maintain",
+                    "knot".to_string(),
+                    "none",
+                    maintain_outcome(harness, repo),
+                ),
                 created: None,
             }
         }
@@ -504,7 +499,7 @@ async fn run_op(
                     op.name(),
                     request.actor,
                     "none",
-                    Outcome::Answered {
+                    Outcome::Served {
                         status,
                         body: body_digest(&body),
                     },
@@ -531,7 +526,7 @@ async fn run_op(
                     op.name(),
                     request.actor,
                     if skew { "clock_skew" } else { "none" },
-                    Outcome::Answered {
+                    Outcome::Served {
                         status,
                         body: body_digest(&body),
                     },
@@ -554,7 +549,7 @@ async fn run_op(
                     "probe",
                     request.actor,
                     if drop { "drop_identity" } else { "none" },
-                    Outcome::Answered {
+                    Outcome::Served {
                         status,
                         body: body_digest(&body),
                     },
@@ -573,6 +568,18 @@ pub(crate) struct Request {
     pub(crate) actor: String,
 }
 
+impl Request {
+    pub(crate) fn get(uri: impl Into<String>) -> Self {
+        Self {
+            method: Method::GET,
+            uri: uri.into(),
+            token: None,
+            body: Bytes::new(),
+            actor: "anon".to_string(),
+        }
+    }
+}
+
 fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
     match op {
         ReadOp::Version => get("/xrpc/org.tangled.knot.describeKnot"),
@@ -585,7 +592,7 @@ fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
             method: Method::GET,
             uri: format!(
                 "/{}/info/refs?service=git-upload-pack",
-                repo_at(repos, repo).as_str()
+                repo_at(repos, repo)
             ),
             token: None,
             body: Bytes::new(),
@@ -603,7 +610,7 @@ fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
             method: Method::GET,
             uri: format!(
                 "/xrpc/sh.tangled.repo.blob?repo={}&path=README.md",
-                enc(repo_at(repos, repo).as_str())
+                enc(repo_at(repos, repo))
             ),
             token: None,
             body: Bytes::new(),
@@ -626,7 +633,7 @@ fn admin_request(
             harness,
             "addMember",
             "sh.tangled.knot.addMember",
-            json!({ "subject": subjects[subject.0].as_str() }),
+            json!({ "subject": subjects[subject.0] }),
             skew,
             round,
             index,
@@ -635,7 +642,7 @@ fn admin_request(
             harness,
             "removeMember",
             "sh.tangled.knot.removeMember",
-            json!({ "subject": subjects[subject.0].as_str() }),
+            json!({ "subject": subjects[subject.0] }),
             skew,
             round,
             index,
@@ -644,7 +651,7 @@ fn admin_request(
             harness,
             "ban",
             "sh.tangled.knot.ban",
-            json!({ "subject": subjects[subject.0].as_str() }),
+            json!({ "subject": subjects[subject.0] }),
             skew,
             round,
             index,
@@ -653,7 +660,7 @@ fn admin_request(
             harness,
             "unban",
             "sh.tangled.knot.unban",
-            json!({ "subject": subjects[subject.0].as_str() }),
+            json!({ "subject": subjects[subject.0] }),
             skew,
             round,
             index,
@@ -675,8 +682,8 @@ fn admin_request(
             "addCollaborator",
             "sh.tangled.repo.addCollaborator",
             json!({
-                "repo": repo_at(repos, repo).as_str(),
-                "subject": subjects[subject.0].as_str(),
+                "repo": repo_at(repos, repo),
+                "subject": subjects[subject.0],
             }),
             skew,
             round,
@@ -692,44 +699,71 @@ fn probe_request(
     index: OperationIndex,
 ) -> Request {
     let actor = &harness.strangers[stranger.0];
-    let token = mint(
+    let mut request = signed_post(
+        harness,
         &actor.signer,
         &actor.did,
-        &harness.knot_aud,
         "sh.tangled.knot.addMember",
-        jwt_window(harness, false),
+        &harness.knot_aud,
+        json!({ "subject": harness.subjects[0] }),
+        false,
         round,
-        index,
+        index.get() as usize,
     );
-    Request {
-        method: Method::POST,
-        uri: "/xrpc/sh.tangled.knot.addMember".to_string(),
-        token: Some(token),
-        body: encode_body(json!({ "subject": harness.subjects[0].as_str() })),
-        actor: actor.host.to_string(),
-    }
+    request.actor = actor.host.to_string();
+    request
 }
 
 fn get(path: &str) -> Request {
-    Request {
-        method: Method::GET,
-        uri: path.to_string(),
-        token: None,
-        body: Bytes::new(),
-        actor: "anon".to_string(),
-    }
+    Request::get(path)
 }
 
 fn repo_get(method: &str, param: &str, repo: &RepoDid) -> Request {
+    Request::get(format!(
+        "/xrpc/sh.tangled.repo.{method}?{param}={}",
+        enc(repo)
+    ))
+}
+
+pub(crate) fn signed_post(
+    harness: &Harness,
+    signer: &K256Signer,
+    did: &AccountDid,
+    nsid: &'static str,
+    aud: &impl AsRef<str>,
+    body: Value,
+    skew: bool,
+    round: RoundNumber,
+    slot: usize,
+) -> Request {
+    let token = mint(
+        signer,
+        did,
+        aud,
+        nsid,
+        jwt_window(harness, skew),
+        round,
+        OperationIndex::new(slot as u32),
+    );
     Request {
-        method: Method::GET,
-        uri: format!(
-            "/xrpc/sh.tangled.repo.{method}?{param}={}",
-            enc(repo.as_str())
-        ),
-        token: None,
-        body: Bytes::new(),
-        actor: "anon".to_string(),
+        method: Method::POST,
+        uri: format!("/xrpc/{nsid}"),
+        token: Some(token),
+        body: encode_body(body),
+        actor: String::new(),
+    }
+}
+
+pub(crate) fn maintain_outcome(harness: &Harness, repo: &RepoDid) -> Outcome {
+    match harness.maintain(repo) {
+        Ok(()) => Outcome::Served {
+            status: HttpStatus::new(200),
+            body: 0,
+        },
+        Err(error) => Outcome::Served {
+            status: HttpStatus::new(500),
+            body: fnv1a(error.to_string().as_bytes()),
+        },
     }
 }
 
@@ -742,23 +776,19 @@ fn admin_post(
     round: RoundNumber,
     index: OperationIndex,
 ) -> Request {
-    let admin = &harness.admin;
-    let token = mint(
-        &admin.signer,
-        &admin.did,
-        &harness.knot_aud,
+    let mut request = signed_post(
+        harness,
+        &harness.admin.signer,
+        &harness.admin.did,
         nsid,
-        jwt_window(harness, skew),
+        &harness.knot_aud,
+        body,
+        skew,
         round,
-        index,
+        index.get() as usize,
     );
-    Request {
-        method: Method::POST,
-        uri: format!("/xrpc/{nsid}"),
-        token: Some(token),
-        body: encode_body(body),
-        actor: format!("admin:{method_short}"),
-    }
+    request.actor = format!("admin:{method_short}");
+    request
 }
 
 pub(crate) fn jwt_window(harness: &Harness, skew: bool) -> (UnixSeconds, UnixSeconds) {
@@ -785,7 +815,7 @@ pub(crate) fn mint(
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let payload = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&json!({
-            "iss": issuer.as_str(),
+            "iss": issuer,
             "aud": aud.as_ref(),
             "iat": window.0.get(),
             "exp": window.1.get(),
@@ -826,7 +856,7 @@ pub(crate) async fn http_call(
             [127, 0, 0, 1],
             4242,
         ))));
-    let response = router.oneshot(request).await.expect("router answers");
+    let response = router.oneshot(request).await.expect("router must return a response");
     let status = HttpStatus::from(response.status());
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -876,8 +906,8 @@ pub(crate) fn encode_body(value: Value) -> Bytes {
     Bytes::from(serde_json::to_vec(&value).expect("request body serializes"))
 }
 
-pub(crate) fn enc(did: &str) -> String {
-    did.replace(':', "%3A")
+pub(crate) fn enc(value: impl std::fmt::Display) -> String {
+    value.to_string().replace(':', "%3A")
 }
 
 fn repo_at(repos: &[RepoDid], index: RepoIndex) -> &RepoDid {

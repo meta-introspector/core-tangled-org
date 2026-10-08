@@ -2,6 +2,7 @@
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dump = args.iter().any(|arg| arg == "dump");
+    let in_place = args.iter().any(|arg| arg == "--in-place");
     let target_flag = args.iter().position(|arg| arg == "--target");
     let target = match target_flag {
         Some(position) => match args.get(position + 1) {
@@ -24,14 +25,21 @@ async fn main() {
     let seed = numbers.first().copied().unwrap_or(1);
     let rounds = numbers.get(1).copied().unwrap_or(12) as u32;
     let trace = match target {
-        Some(path) => match knot_sim::run_realdata(std::path::Path::new(&path), seed, rounds).await
-        {
-            Ok(trace) => trace,
-            Err(error) => {
-                eprintln!("knot-sim: {error}");
+        Some(path) => {
+            if !in_place {
+                eprintln!(
+                    "knot-sim: --target writes the knot in place; pass --in-place to accept that"
+                );
                 std::process::exit(1);
             }
-        },
+            match knot_sim::run_realdata(std::path::Path::new(&path), seed, rounds).await {
+                Ok(trace) => trace,
+                Err(error) => {
+                    eprintln!("knot-sim: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         None => knot_sim::run(seed, rounds).await,
     };
     if dump {

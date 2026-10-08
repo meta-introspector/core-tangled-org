@@ -26,23 +26,27 @@ fn announce_unframed<H: HttpTransport, C: Clock>(
     }
 }
 
-pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
+pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) -> usize {
     let now = state.now();
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
             tracing::error!(%error, "the signing key wouldn't load, so the atproto surfaces stay off");
-            return;
+            return 1;
         }
     };
     let knot_did =
         RepoDid::new(state.knot_did.as_str()).expect("Knot's did heads the members chain");
     let mut commits = 0;
+    let mut failed = 0;
     {
         let _guard = state.cob_locks.meta();
         match Repo::open(&state.meta_path) {
             Ok(meta) => announce_unframed(state, &meta, &knot_did, now),
-            Err(error) => tracing::error!(%error, "the members chain failed to enable"),
+            Err(error) => {
+                tracing::error!(%error, "the members chain failed to enable");
+                failed += 1;
+            }
         }
     }
     for did in state.index.hosted_repos() {
@@ -50,7 +54,9 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             Ok(git) => {
                 {
                     let _guard = state.cob_locks.repo(&did);
-                    commits += reconcile_social(state, &git, &did, &signer, now);
+                    let (round, failure) = reconcile_social(state, &git, &did, &signer, now);
+                    commits += round;
+                    failed += failure;
                     announce_unframed(state, &git, &did, now);
                 }
                 commits += crate::refrecords::sync_refs(
@@ -63,11 +69,13 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                 );
             }
             Err(error) => {
-                tracing::warn!(repo = did.as_str(), %error, "a collaborator chain failed to enable")
+                tracing::warn!(repo = did.as_str(), %error, "a collaborator chain failed to enable");
+                failed += 1;
             }
         }
     }
-    tracing::info!(commits, "atproto surfaces enabled");
+    tracing::info!(commits, failed, "atproto surfaces enabled");
+    failed
 }
 
 fn reconcile_social<H: HttpTransport, C: Clock>(
@@ -76,7 +84,7 @@ fn reconcile_social<H: HttpTransport, C: Clock>(
     did: &RepoDid,
     signer: &dyn Signer,
     now: UnixSeconds,
-) -> usize {
+) -> (usize, usize) {
     match crate::social::reconcile(state, git, did, signer, now) {
         Ok(reconciled) => {
             if reconciled.commits > 0 {
@@ -86,7 +94,7 @@ fn reconcile_social<H: HttpTransport, C: Clock>(
                     "social records had drifted from their projection and were reconciled at boot"
                 );
             }
-            reconciled.commits
+            (reconciled.commits, 0)
         }
         Err(error) => {
             tracing::error!(
@@ -94,7 +102,7 @@ fn reconcile_social<H: HttpTransport, C: Clock>(
                 %error,
                 "social records wouldn't reconcile at boot; the next restart retries"
             );
-            0
+            (0, 1)
         }
     }
 }

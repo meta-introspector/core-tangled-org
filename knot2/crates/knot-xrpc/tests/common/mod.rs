@@ -15,6 +15,81 @@ pub async fn serve(world: &World) -> std::net::SocketAddr {
     addr
 }
 
+async fn serve_router(router: axum::Router) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router.into_make_service()).await.unwrap();
+    });
+    addr
+}
+
+fn knot_multikey(world: &World) -> String {
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let sec1 = knot_runtime::Signer::public_key(&signer).as_bytes().to_vec();
+    knot_types::crypto::multikey(0xe7, &sec1)
+}
+
+pub async fn serve_local_plc(world: &World) -> std::net::SocketAddr {
+    let multikey = knot_multikey(world);
+    let endpoint = world.state.knot_service_url.as_str().to_string();
+    serve_router(
+        axum::Router::new().route(
+            "/{did}",
+            axum::routing::get(
+                move |axum::extract::Path(did): axum::extract::Path<String>| {
+                    let multikey = multikey.clone();
+                    let endpoint = endpoint.clone();
+                    async move {
+                        let doc = did_doc(&did, &multikey, &endpoint);
+                        let mut headers = axum::http::HeaderMap::new();
+                        headers.insert(
+                            axum::http::header::CONTENT_TYPE,
+                            axum::http::HeaderValue::from_static("application/did+json"),
+                        );
+                        (headers, axum::Json(doc))
+                    }
+                },
+            ),
+        ),
+    )
+    .await
+}
+
+pub async fn serve_bob_pds(
+    bob_did: &str,
+    attestation_rkey: &str,
+    subject_uri: &str,
+    subject_cid: &str,
+) -> std::net::SocketAddr {
+    let collection = "org.tangled.graph.attestation";
+    let uri = format!("at://{bob_did}/{collection}/{attestation_rkey}");
+    let cid = subject_cid.to_string();
+    let value = serde_json::json!({
+        "$type": collection,
+        "createdAt": "2026-09-11T00:00:00Z",
+        "subject": { "uri": subject_uri, "cid": subject_cid }
+    });
+    serve_router(
+        axum::Router::new().route(
+            "/xrpc/com.atproto.repo.getRecord",
+            axum::routing::get(move || {
+                let uri = uri.clone();
+                let cid = cid.clone();
+                let value = value.clone();
+                async move {
+                    axum::Json(serde_json::json!({
+                        "uri": uri,
+                        "cid": cid,
+                        "value": value,
+                    }))
+                }
+            }),
+        ),
+    )
+    .await
+}
+
 pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&world.state.index);
@@ -552,7 +627,18 @@ impl World {
             import_jobs,
             shutdown.1,
         ));
-        let router = knot_xrpc::router(Arc::clone(&state));
+        let did_document = knot_atproto::knot_did_document(
+            &state.knot_did,
+            &knot_runtime::Signer::public_key(&state.secrets.signer(&state.knot_did).unwrap()),
+            &state.knot_service_url,
+        );
+        let router = knot_xrpc::router(Arc::clone(&state)).route(
+            "/.well-known/did.json",
+            axum::routing::get(move || {
+                let document = did_document.clone();
+                async move { axum::Json(document) }
+            }),
+        );
         Self {
             _dir: dir,
             _shutdown: shutdown.0,
@@ -843,13 +929,9 @@ pub fn enable_chain(world: &World, did: &RepoDid) {
 }
 
 pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let sec1 = knot_runtime::Signer::public_key(&signer)
-        .as_bytes()
-        .to_vec();
     did_doc(
         did.as_str(),
-        &knot_types::crypto::multikey(0xe7, &sec1),
+        &knot_multikey(world),
         world.state.knot_service_url.as_str(),
     )
 }

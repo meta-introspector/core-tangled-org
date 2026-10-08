@@ -60,11 +60,17 @@ func knotClient(t *testing.T) *indigoxrpc.Client {
 	}
 }
 
-func directory(t *testing.T, didEnv, docEnv string) identity.Directory {
+func directory(t *testing.T, didEnv string) identity.Directory {
 	t.Helper()
+	did, err := syntax.ParseDID(os.Getenv(didEnv))
+	require.NoError(t, err, "%s must be a did", didEnv)
+	resp, err := http.Get(os.Getenv("KNOT_TEST_BASE_URL") + "/.well-known/did.json")
+	require.NoError(t, err, "did.json must be reachable over http")
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "did.json fetch must return 200")
 	var doc identity.DIDDocument
-	require.NoError(t, json.Unmarshal([]byte(os.Getenv(docEnv)), &doc))
-	require.Equal(t, os.Getenv(didEnv), doc.DID.String())
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&doc), "did.json must parse as a did document")
+	require.Equal(t, did, doc.DID, "served did.json must match the knot did")
 	dir := identity.NewMockDirectory()
 	dir.Insert(identity.ParseIdentity(&doc))
 	return dir
@@ -73,7 +79,7 @@ func directory(t *testing.T, didEnv, docEnv string) identity.Directory {
 func provenRecord(t *testing.T, ctx context.Context, xc *indigoxrpc.Client, dir identity.Directory, did syntax.DID, collection syntax.NSID, rkey syntax.RecordKey) (*repo.Commit, *repo.Repo, cid.Cid) {
 	t.Helper()
 	repoCar, err := comatproto.SyncGetRepo(ctx, xc, did.String(), "")
-	require.NoError(t, err, "sync.getRepo answers an unmodified client for %s", did)
+	require.NoError(t, err, "sync.getRepo must succeed for an unmodified client, did %s", did)
 
 	commit, err := repo.VerifyCommitSignatureFromCar(ctx, dir, repoCar)
 	require.NoError(t, err, "the signed commit verifies against the did document key")
@@ -86,7 +92,7 @@ func provenRecord(t *testing.T, ctx context.Context, xc *indigoxrpc.Client, dir 
 	require.NotNil(t, recordCID)
 
 	proofCar, err := comatproto.SyncGetRecord(ctx, xc, collection.String(), did.String(), rkey.String())
-	require.NoError(t, err, "sync.getRecord answers an unmodified client")
+	require.NoError(t, err, "sync.getRecord must succeed for an unmodified client")
 	proofCommit, _, err := repo.LoadCommitFromCAR(ctx, bytes.NewReader(proofCar))
 	require.NoError(t, err, "the proof car roots at the signed commit")
 	assert.Equal(t, commit.Data.String(), proofCommit.Data.String())
@@ -110,23 +116,23 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 	require.NoError(t, err, "KNOT_TEST_RKEY must be a record key")
 
 	latest, err := comatproto.SyncGetLatestCommit(ctx, xc, did.String())
-	require.NoError(t, err, "sync.getLatestCommit answers an unmodified client")
+	require.NoError(t, err, "sync.getLatestCommit must return a commit for an unmodified client")
 	assert.NotEmpty(t, latest.Rev)
 
-	dir := directory(t, "KNOT_TEST_DID", "KNOT_TEST_DID_DOC")
+	dir := directory(t, "KNOT_TEST_DID")
 	commit, full, recordCID := provenRecord(t, ctx, xc, dir, did, collection, rkey)
 	assert.Equal(t, latest.Rev, commit.Rev)
 
 	blocksCar, err := comatproto.SyncGetBlocks(ctx, xc, []string{commit.Data.String()}, did.String())
-	require.NoError(t, err, "sync.getBlocks answers an unmodified client")
+	require.NoError(t, err, "sync.getBlocks must succeed for an unmodified client")
 	_, blocksRepo, err := repo.LoadRepoFromCAR(ctx, bytes.NewReader(blocksCar))
 	require.NoError(t, err, "the mst root arrives by name")
-	namedCID, err := blocksRepo.GetRecordCID(ctx, collection, rkey)
+	blockCID, err := blocksRepo.GetRecordCID(ctx, collection, rkey)
 	require.NoError(t, err)
-	assert.Equal(t, recordCID.String(), namedCID.String())
+	assert.Equal(t, recordCID.String(), blockCID.String())
 
 	listed, err := comatproto.SyncListRepos(ctx, xc, "", 100)
-	require.NoError(t, err, "sync.listRepos answers an unmodified client")
+	require.NoError(t, err, "sync.listRepos must succeed for an unmodified client")
 	assert.True(t, lo.ContainsBy(listed.Repos, func(row *comatproto.SyncListRepos_Repo) bool {
 		return row.Did == did.String()
 	}))
@@ -144,7 +150,7 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 		"collection": collection.String(),
 		"limit":      50,
 	}, nil, &records)
-	require.NoError(t, err, "repo.listRecords answers an unmodified client")
+	require.NoError(t, err, "repo.listRecords must succeed for an unmodified client")
 	require.NotEmpty(t, records.Records)
 	assert.Equal(t, "at://"+did.String()+"/"+collection.String()+"/"+rkey.String(), records.Records[0].Uri)
 	assert.Equal(t, "1970-01-01T00:18:20Z", records.Records[0].Value.CreatedAt)
@@ -157,16 +163,16 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 	assert.Equal(t, "1970-01-01T00:18:20Z", stored["createdAt"])
 
 	describe, err := comatproto.RepoDescribeRepo(ctx, xc, did.String())
-	require.NoError(t, err, "repo.describeRepo answers an unmodified client")
+	require.NoError(t, err, "repo.describeRepo must succeed for an unmodified client")
 	assert.Equal(t, did.String(), describe.Did)
 	assert.Contains(t, lo.Map(describe.Collections, func(row string, _ int) string { return row }), collection.String())
 
 	status, err := comatproto.SyncGetRepoStatus(ctx, xc, did.String())
-	require.NoError(t, err, "sync.getRepoStatus answers an unmodified client")
+	require.NoError(t, err, "sync.getRepoStatus must succeed for an unmodified client")
 	require.NotNil(t, status.Rev)
 	assert.Equal(t, latest.Rev, *status.Rev)
 
 	resolved, err := comatproto.IdentityResolveHandle(ctx, xc, os.Getenv("KNOT_TEST_HANDLE"))
-	require.NoError(t, err, "identity.resolveHandle answers an unmodified client")
+	require.NoError(t, err, "identity.resolveHandle must succeed for an unmodified client")
 	assert.Equal(t, did.String(), resolved.Did)
 }

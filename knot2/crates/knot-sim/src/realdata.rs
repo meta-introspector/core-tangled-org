@@ -4,17 +4,16 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use futures::future::join_all;
 use futures::stream::StreamExt;
-use http::Method;
 use serde_json::json;
 
 use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{AccountDid, HttpStatus, KnotHostname, OwnerDid, RepoDid};
+use knot_types::{AccountDid, HttpStatus, KnotHostname, OwnerDid, RecordRkey, RepoDid};
 
-use crate::harness::Harness;
+use crate::harness::{Harness, SocialProgress, SocialStage};
 use crate::trace::{OperationIndex, Outcome, RoundNumber, Snapshot, Step, Trace, fnv1a};
 use crate::workload::{
-    Request, Rng, body_digest, drive_kill, enc, encode_body, http_call, jwt_window, mint,
-    repo_did_of,
+    Request, Rng, body_digest, drive_kill, enc, http_call, maintain_outcome, repo_did_of,
+    signed_post,
 };
 
 pub(crate) const SAMPLE_TAG: u64 = 0x5a3d_e005;
@@ -23,6 +22,10 @@ pub(crate) const SUBJECT_POOL: SubjectPool = SubjectPool(16);
 pub(crate) const STRANGER_POOL: StrangerPool = StrangerPool(32);
 const ADMIN_SIGNER_TAG: u64 = 0x0ad0_0001;
 const DRIVE_TAG: u64 = 0x11c7_0005;
+const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
+const PATCH_COLLECTION: &str = "org.tangled.review.patch";
+const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
+const PULL_MERGE_NSID: &str = "sh.tangled.repo.pull.merge";
 
 #[derive(Clone, Copy)]
 pub(crate) struct SampledRepos(usize);
@@ -87,12 +90,20 @@ pub async fn run(
     rounds: u32,
 ) -> Result<Trace, crate::harness::OpenError> {
     let (harness, actors) = Harness::open(target, seed)?;
+    harness.boot_surfaces().await;
     Ok(drive(Arc::new(harness), actors, rounds).await)
 }
 
 struct OpResult {
     step: Step,
     created: Option<RepoDid>,
+    social: Option<SocialOutcome>,
+}
+
+struct SocialOutcome {
+    repo: RepoDid,
+    stage: SocialStage,
+    rkey: Option<RecordRkey>,
 }
 
 enum Exec {
@@ -103,6 +114,7 @@ enum Exec {
         request: Request,
         killed: bool,
         capture_create: bool,
+        social: Option<(RepoDid, SocialStage)>,
     },
     Maintain {
         repo: RepoDid,
@@ -163,7 +175,22 @@ async fn drive(harness: Arc<Harness>, actors: RealActors, rounds: u32) -> Trace 
                         .iter()
                         .filter_map(|result| result.created.clone())
                         .collect();
-                    fresh.iter().for_each(|did| harness.populate(did));
+                    fresh.iter().for_each(|did| harness.seed_social(did));
+                    results
+                        .iter()
+                        .filter_map(|result| result.social.as_ref())
+                        .for_each(|outcome| {
+                            let complete = harness
+                                .social
+                                .lock()
+                                .expect("social lock")
+                                .get_mut(&outcome.repo)
+                                .map(|progress| progress.record(outcome.stage, outcome.rkey.clone()))
+                                .unwrap_or(false);
+                            if complete {
+                                harness.seed_social(&outcome.repo);
+                            }
+                        });
                     steps.extend(results.into_iter().map(|result| result.step));
 
                     let mut created = created;
@@ -214,38 +241,6 @@ fn member_verb(draw: u64) -> (&'static str, &'static str) {
     }
 }
 
-struct Caller<'a> {
-    signer: &'a K256Signer,
-    did: &'a AccountDid,
-}
-
-fn signed_post(
-    harness: &Harness,
-    caller: Caller<'_>,
-    nsid: &'static str,
-    body: serde_json::Value,
-    skew: bool,
-    round: RoundNumber,
-    slot: usize,
-) -> Request {
-    let token = mint(
-        caller.signer,
-        caller.did,
-        &harness.knot_aud,
-        nsid,
-        jwt_window(harness, skew),
-        round,
-        OperationIndex::new(slot as u32),
-    );
-    Request {
-        method: Method::POST,
-        uri: format!("/xrpc/{nsid}"),
-        token: Some(token),
-        body: encode_body(body),
-        actor: String::new(),
-    }
-}
-
 fn mutate(
     harness: &Harness,
     actors: &RealActors,
@@ -264,12 +259,11 @@ fn mutate(
             let skew = rng.chance(1, 5);
             let request = signed_post(
                 harness,
-                Caller {
-                    signer: &harness.admin.signer,
-                    did: &harness.admin.did,
-                },
+                &harness.admin.signer,
+                &harness.admin.did,
                 nsid,
-                json!({ "subject": subject.as_str() }),
+                &harness.knot_aud,
+                json!({ "subject": subject }),
                 skew,
                 round,
                 execs.len(),
@@ -281,6 +275,7 @@ fn mutate(
                 request,
                 killed: false,
                 capture_create: false,
+                social: None,
             });
         });
 
@@ -296,23 +291,23 @@ fn mutate(
                 let skew = rng.chance(1, 6);
                 let request = signed_post(
                     harness,
-                    Caller {
-                        signer: &owner_signer(actors.seed, owner),
-                        did: &AccountDid::from(owner.clone()),
-                    },
+                    &owner_signer(actors.seed, owner),
+                    &AccountDid::from(owner.clone()),
                     "sh.tangled.repo.addCollaborator",
-                    json!({ "repo": repo.as_str(), "subject": subject.as_str() }),
+                    &harness.knot_aud,
+                    json!({ "repo": repo, "subject": subject }),
                     skew,
                     round,
                     execs.len(),
                 );
                 execs.push(Exec::Http {
                     op: "addCollaborator",
-                    actor: format!("owner:{}", owner.as_str()),
+                    actor: format!("owner:{owner}"),
                     fault: skew_fault(skew),
                     request,
                     killed: false,
                     capture_create: false,
+                    social: None,
                 });
                 repo.clone()
             })
@@ -330,11 +325,10 @@ fn mutate(
         let skew = rng.chance(1, 8);
         let request = signed_post(
             harness,
-            Caller {
-                signer: &harness.admin.signer,
-                did: &harness.admin.did,
-            },
+            &harness.admin.signer,
+            &harness.admin.did,
             "org.tangled.repo.createRepo",
+            &harness.knot_aud,
             json!({ "name": name }),
             skew,
             round,
@@ -347,6 +341,7 @@ fn mutate(
             request,
             killed: false,
             capture_create: !skew,
+            social: None,
         });
     });
 
@@ -358,12 +353,11 @@ fn mutate(
             let drop = rng.chance(1, 2);
             let request = signed_post(
                 harness,
-                Caller {
-                    signer: &stranger.signer,
-                    did: &stranger.did,
-                },
+                &stranger.signer,
+                &stranger.did,
                 "sh.tangled.knot.addMember",
-                json!({ "subject": subjects[0].as_str() }),
+                &harness.knot_aud,
+                json!({ "subject": subjects[0] }),
                 false,
                 round,
                 execs.len(),
@@ -375,9 +369,99 @@ fn mutate(
                 request,
                 killed: false,
                 capture_create: false,
+                social: None,
             });
         });
     }
+
+    let social_repos: Vec<(RepoDid, SocialProgress)> = {
+        let social = harness.social.lock().expect("social lock");
+        let mut repos: Vec<_> = social
+            .iter()
+            .map(|(repo, progress)| (repo.clone(), progress.clone()))
+            .collect();
+        repos.sort_by(|a, b| a.0.cmp(&b.0));
+        repos
+    };
+
+    social_repos
+        .into_iter()
+        .for_each(|(repo, progress)| {
+            let SocialProgress {
+                stage,
+                base,
+                head,
+                ticket,
+                pull,
+            } = progress;
+            let (signer, did) = actors
+                .owner_repos
+                .iter()
+                .find(|(candidate, _)| candidate == &repo)
+                .map(|(_, owner)| (owner_signer(actors.seed, owner), AccountDid::from(owner.clone())))
+                .unwrap_or_else(|| (admin_signer(actors.seed), harness.admin.did.clone()));
+            let (op, nsid, body) = match stage {
+                SocialStage::Ticket => (
+                    "createTicket",
+                    CREATE_RECORD_NSID,
+                    json!({
+                        "repo": repo,
+                        "collection": TICKET_COLLECTION,
+                        "record": {
+                            "$type": TICKET_COLLECTION,
+                            "repo": repo,
+                            "title": "sim ticket",
+                            "body": "a ticket from the sim",
+                            "state": "open",
+                            "createdAt": "2026-09-11T00:00:00Z"
+                        }
+                    }),
+                ),
+                SocialStage::Patch => (
+                    "createPatch",
+                    CREATE_RECORD_NSID,
+                    json!({
+                        "repo": repo,
+                        "collection": PATCH_COLLECTION,
+                        "record": {
+                            "$type": PATCH_COLLECTION,
+                            "ticket": ticket.expect("ticket rkey"),
+                            "base": { "oid": base.to_hex() },
+                            "head": { "oid": head.to_hex() },
+                            "createdAt": "2026-09-11T00:00:00Z"
+                        }
+                    }),
+                ),
+                SocialStage::Merge => (
+                    "mergePull",
+                    PULL_MERGE_NSID,
+                    json!({
+                        "repo": repo,
+                        "rkey": pull.expect("pull rkey")
+                    }),
+                ),
+            };
+            let request = signed_post(
+                harness,
+                &signer,
+                &did,
+                nsid,
+                &repo,
+                body,
+                false,
+                round,
+                execs.len(),
+            );
+            execs.push(Exec::Http {
+                op,
+                actor: format!("owner:{op}"),
+                fault: "none",
+                request,
+                killed: false,
+                capture_create: false,
+                social: Some((repo, stage)),
+            });
+        });
 
     execs
 }
@@ -407,7 +491,7 @@ fn reads(working: &[RepoDid], rng: &Rng) -> Vec<Exec> {
                 2 => repo_read("describeRepo", "repoDid", repo, killed),
                 3 => anon_read(
                     "infoRefs",
-                    &format!("/{}/info/refs?service=git-upload-pack", repo.as_str()),
+                    &format!("/{}/info/refs?service=git-upload-pack", repo),
                     killed,
                 ),
                 4 => repo_read("tree", "repo", repo, killed),
@@ -424,22 +508,17 @@ fn anon_read(op: &'static str, uri: &str, killed: bool) -> Exec {
         op,
         actor: "anon".to_string(),
         fault: if killed { "killed" } else { "none" },
-        request: Request {
-            method: Method::GET,
-            uri: uri.to_string(),
-            token: None,
-            body: Bytes::new(),
-            actor: "anon".to_string(),
-        },
+        request: Request::get(uri),
         killed,
         capture_create: false,
+        social: None,
     }
 }
 
 fn repo_read(op: &'static str, param: &str, repo: &RepoDid, killed: bool) -> Exec {
     anon_read(
         op,
-        &format!("/xrpc/sh.tangled.repo.{op}?{param}={}", enc(repo.as_str())),
+        &format!("/xrpc/sh.tangled.repo.{op}?{param}={}", enc(repo)),
         killed,
     )
 }
@@ -449,7 +528,7 @@ fn blob_read(repo: &RepoDid, killed: bool) -> Exec {
         "blob",
         &format!(
             "/xrpc/sh.tangled.repo.blob?repo={}&path=README.md",
-            enc(repo.as_str())
+            enc(repo)
         ),
         killed,
     )
@@ -462,29 +541,18 @@ async fn run_op(
     exec: Exec,
 ) -> OpResult {
     match exec {
-        Exec::Maintain { repo } => {
-            let outcome = match harness.maintain(&repo) {
-                Ok(()) => Outcome::Answered {
-                    status: HttpStatus::new(200),
-                    body: 0,
-                },
-                Err(message) => Outcome::Answered {
-                    status: HttpStatus::new(500),
-                    body: fnv1a(message.as_bytes()),
-                },
-            };
-            OpResult {
-                step: Step {
-                    round,
-                    index,
-                    op: "maintain",
-                    actor: "knot".to_string(),
-                    fault: "none",
-                    outcome,
-                },
-                created: None,
-            }
-        }
+        Exec::Maintain { repo } => OpResult {
+            step: Step {
+                round,
+                index,
+                op: "maintain",
+                actor: "knot".to_string(),
+                fault: "none",
+                outcome: maintain_outcome(harness, &repo),
+            },
+            created: None,
+            social: None,
+        },
         Exec::Http {
             op,
             actor,
@@ -492,6 +560,7 @@ async fn run_op(
             request,
             killed,
             capture_create,
+            social,
         } => {
             if killed {
                 drive_kill(harness.router(), request.method, &request.uri, request.body).await;
@@ -505,6 +574,7 @@ async fn run_op(
                         outcome: Outcome::Killed,
                     },
                     created: None,
+                    social: None,
                 };
             }
             let (status, body) = http_call(
@@ -516,7 +586,14 @@ async fn run_op(
             )
             .await;
             let created = (capture_create && status == HttpStatus::new(200))
-                .then(|| repo_did_of(&body).expect("200 createRepo response carries a did"));
+                .then(|| repo_did_of(&body).expect("200 createRepo response must include a did"));
+            let social = social.and_then(|(repo, stage)| {
+                (status == HttpStatus::new(200)).then(|| SocialOutcome {
+                    repo,
+                    stage,
+                    rkey: rkey_of(&body),
+                })
+            });
             OpResult {
                 step: Step {
                     round,
@@ -524,13 +601,27 @@ async fn run_op(
                     op,
                     actor,
                     fault,
-                    outcome: Outcome::Answered {
+                    outcome: Outcome::Served {
                         status,
                         body: body_digest(&body),
                     },
                 },
                 created,
+                social,
             }
         }
     }
+}
+
+fn rkey_of(body: &Bytes) -> Option<RecordRkey> {
+    serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("uri")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        })
+        .and_then(|uri| uri.rsplit('/').next().map(str::to_string))
+        .and_then(|rkey| RecordRkey::new(rkey).ok())
 }

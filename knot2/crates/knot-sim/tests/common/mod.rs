@@ -301,3 +301,24 @@ pub async fn h3_request(
     drive.abort();
     (status, out)
 }
+
+pub fn kill_delays(full: Duration) -> Vec<Duration> {
+    let fractions = [0.20, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95];
+    std::iter::once(Duration::from_millis(1))
+        .chain(std::iter::once(Duration::from_millis(3)))
+        .chain(fractions.iter().map(|fraction| full.mul_f64(*fraction)))
+        .chain(std::iter::once(full.mul_f64(2.0)))
+        .collect()
+}
+
+pub fn spawn_worker(test: &str, envs: &[(&str, &str)]) -> std::process::Child {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test, "--nocapture"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    for (key, value) in envs {
+        command.env(key, value);
+    }
+    command.spawn().expect("spawn chaos worker")
+}

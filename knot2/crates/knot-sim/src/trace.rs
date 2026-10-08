@@ -42,7 +42,7 @@ impl OperationIndex {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Outcome {
-    Answered { status: HttpStatus, body: u64 },
+    Served { status: HttpStatus, body: u64 },
     Killed,
 }
 

@@ -1,6 +1,7 @@
+mod common;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use knot_cob::{CobHome, CobStore};
@@ -104,17 +105,16 @@ fn build_fixture(root: &Path) -> Paths {
 }
 
 fn spawn_worker(paths: &Paths) -> std::process::Child {
-    Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "chaos_delete_worker", "--nocapture"])
-        .env("KNOT_CHAOS_ROLE", "delete")
-        .env("KNOT_CHAOS_META", &paths.meta)
-        .env("KNOT_CHAOS_SCAN", &paths.scan)
-        .env("KNOT_CHAOS_STORE", &paths.store)
-        .env("KNOT_CHAOS_KEYS", &paths.keys)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn chaos worker")
+    common::spawn_worker(
+        "chaos_delete_worker",
+        &[
+            ("KNOT_CHAOS_ROLE", "delete"),
+            ("KNOT_CHAOS_META", paths.meta.to_str().unwrap()),
+            ("KNOT_CHAOS_SCAN", paths.scan.to_str().unwrap()),
+            ("KNOT_CHAOS_STORE", paths.store.to_str().unwrap()),
+            ("KNOT_CHAOS_KEYS", paths.keys.to_str().unwrap()),
+        ],
+    )
 }
 
 #[test]
@@ -171,12 +171,7 @@ fn kill9_between_delete_steps_never_strands_the_store_prefix() {
         "an uninterrupted delete removes the store prefix itself"
     );
 
-    let fractions = [0.20, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95];
-    let delays: Vec<Duration> = std::iter::once(Duration::from_millis(1))
-        .chain(std::iter::once(Duration::from_millis(3)))
-        .chain(fractions.iter().map(|fraction| full.mul_f64(*fraction)))
-        .chain(std::iter::once(full.mul_f64(2.0)))
-        .collect();
+    let delays = common::kill_delays(full);
 
     let outcomes: Vec<bool> = delays
         .iter()
