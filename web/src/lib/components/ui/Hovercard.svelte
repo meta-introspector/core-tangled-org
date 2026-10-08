@@ -46,6 +46,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
+	import { MediaQuery } from "svelte/reactivity";
 	import { popoverExit } from "$lib/popoverExit";
 
 	interface Props {
@@ -85,6 +86,9 @@
 
 	const classes = $derived(hovercard({ align }));
 
+	const noHover = new MediaQuery("(hover: none)");
+	const inactive = $derived(disabled || noHover.current);
+
 	let wrapperEl = $state<HTMLElement>();
 	let cardEl = $state<HTMLElement>();
 
@@ -122,7 +126,7 @@
 
 	const scheduleShow = (event: PointerEvent) => {
 		// touch has no hover; a tap would open the card and swallow the tap's own action
-		if (disabled || event.pointerType === "touch") return;
+		if (inactive || event.pointerType === "touch") return;
 		clearTimeout(closeTimer);
 		openTimer = setTimeout(show, openDelay);
 	};
@@ -165,7 +169,7 @@
 	});
 
 	$effect(() => {
-		if (disabled) hide();
+		if (inactive) hide();
 	});
 
 	$effect(() => {
@@ -186,7 +190,7 @@
 	{@render children()}
 </span>
 
-{#if !disabled}
+{#if !inactive}
 	<div
 		bind:this={cardEl}
 		id={cardId}
