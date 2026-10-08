@@ -263,7 +263,7 @@ describe("resolveForkRepoLabels", () => {
 					uri: "at://did:plc:forkrepo/org.tangled.repo.manifest/self",
 					value: {
 						$type: "org.tangled.repo.manifest",
-						declaration: { owner: "did:plc:forkowner", slug: "core" }
+						declaration: { owner: "did:plc:forkowner", name: "core" }
 					}
 				}
 			]
@@ -310,7 +310,7 @@ describe("resolveRepoByRepoDid", () => {
 			uri: "at://did:plc:j5hmlfdrwkvtxm7cjmu7j2is/org.tangled.repo.manifest/self",
 			value: {
 				$type: "org.tangled.repo.manifest",
-				declaration: { owner: "did:plc:owner", slug: "core" }
+				declaration: { owner: "did:plc:owner", name: "core" }
 			}
 		},
 		data: {
@@ -347,7 +347,7 @@ describe("resolveRepoByRepoDid", () => {
 				uri: "at://did:plc:j5hmlfdrwkvtxm7cjmu7j2is/org.tangled.repo.manifest/self",
 				value: {
 					$type: "org.tangled.repo.manifest",
-					declaration: { owner: "did:plc:owner", slug: "core" }
+					declaration: { owner: "did:plc:owner", name: "core" }
 				}
 			},
 			data: {

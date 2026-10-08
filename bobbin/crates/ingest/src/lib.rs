@@ -1067,10 +1067,10 @@ async fn claim_repo<S: SearchSink + 'static>(
     let Some(repo_did) = owner_did_from_aturi(source) else {
         return;
     };
-    let ident = RepoIdent::new(
-        repo.declaration.owner.clone(),
-        repo.declaration.slug.0.clone(),
-    );
+    let Ok(slug) = Rkey::new_owned(repo.declaration.name.0.to_lowercase()) else {
+        return;
+    };
+    let ident = RepoIdent::new(repo.declaration.owner.clone(), slug);
     if let Some(shadow) = ctx.shadow {
         shadow.note_observed(&ident.owner, &ident.rkey).await;
     }
@@ -3614,7 +3614,7 @@ mod tests {
             3,
             manifest_frame(
                 "did:plc:abalone",
-                json!({ "declaration": { "owner": "did:plc:bob", "slug": "bar" } }),
+                json!({ "declaration": { "owner": "did:plc:bob", "name": "bar" } }),
             )
         );
         assert!(listed(did_subj("did:plc:nel")).is_empty());
@@ -3695,7 +3695,7 @@ mod tests {
         let mut record = json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:nel", "slug": "abalone" }
+            "declaration": { "owner": "did:plc:nel", "name": "abalone" }
         });
         record
             .as_object_mut()
@@ -4214,7 +4214,7 @@ mod tests {
                 "record": {
                     "$type": "org.tangled.repo.manifest",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "declaration": { "owner": "did:plc:olaren", "slug": "reporkeyabcde" },
+                    "declaration": { "owner": "did:plc:olaren", "name": "reporkeyabcde" },
                 }
             }
         }));

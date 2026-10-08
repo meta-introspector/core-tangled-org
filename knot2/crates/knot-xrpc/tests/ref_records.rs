@@ -449,7 +449,7 @@ async fn create_repo_writes_its_manifest_into_the_repo_account() {
     let value = &record["value"];
     assert_eq!(value["$type"], "org.tangled.repo.manifest");
     assert_eq!(value["declaration"]["owner"], OWNER);
-    assert_eq!(value["declaration"]["slug"], "lagoon");
+    assert_eq!(value["declaration"]["name"], "Lagoon");
     assert_eq!(value["description"], "a shallow lagoon");
     assert_eq!(value["topics"], serde_json::json!(["reef", "tide"]));
     assert_eq!(value["website"], "https://lagoon.example/");

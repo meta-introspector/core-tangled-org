@@ -150,7 +150,7 @@ fn build_frame_log(replay: usize, live: usize) -> Vec<(bool, String)> {
                 let record = serde_json::json!({
                     "$type": "org.tangled.repo.manifest",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "declaration": { "owner": owner, "slug": slug }
+                    "declaration": { "owner": owner, "name": slug }
                 });
                 (repo, "org.tangled.repo.manifest", "self".to_owned(), record)
             } else {

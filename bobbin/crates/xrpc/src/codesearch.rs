@@ -305,7 +305,7 @@ mod tests {
                     "cid": CID,
                     "value": {
                         "$type": "org.tangled.repo.manifest",
-                        "declaration": { "owner": OWNER, "slug": "core" },
+                        "declaration": { "owner": OWNER, "name": "core" },
                         "createdAt": "2026-05-01T00:00:00Z",
                     },
                 })))

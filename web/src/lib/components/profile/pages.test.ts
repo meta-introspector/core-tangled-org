@@ -112,7 +112,7 @@ describe("fetchStarredPage", () => {
 						{
 							uri: "at://did:plc:reef/org.tangled.repo.manifest/self",
 							value: {
-								declaration: { owner: "did:plc:alice", slug: "reef" },
+								declaration: { owner: "did:plc:alice", name: "reef" },
 								createdAt: "2026-08-01T00:00:00Z"
 							}
 						}
@@ -234,21 +234,21 @@ describe("fetchStarredPage", () => {
 						{
 							uri: "at://did:plc:repo-one/org.tangled.repo.manifest/self",
 							value: {
-								declaration: { owner: "did:plc:alice", slug: "repo-one" },
+								declaration: { owner: "did:plc:alice", name: "repo-one" },
 								createdAt: "2026-08-01T00:00:00Z"
 							}
 						},
 						{
 							uri: "at://did:plc:repo-one/org.tangled.repo.manifest/self",
 							value: {
-								declaration: { owner: "did:plc:alice", slug: "repo-one-dup" },
+								declaration: { owner: "did:plc:alice", name: "repo-one-dup" },
 								createdAt: "2026-08-02T00:00:00Z"
 							}
 						},
 						{
 							uri: "at://did:plc:repo-two/org.tangled.repo.manifest/self",
 							value: {
-								declaration: { owner: "did:plc:alice", slug: "repo-two" },
+								declaration: { owner: "did:plc:alice", name: "repo-two" },
 								createdAt: "2026-08-03T00:00:00Z"
 							}
 						}

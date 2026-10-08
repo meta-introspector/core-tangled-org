@@ -150,7 +150,7 @@ export const loadCompose = async (args: {
 									uri: item.uri,
 									repoDid: didFromUri(item.uri),
 									owner: viewer.handle,
-									name: item.value.declaration.slug,
+									name: item.value.declaration.name,
 									knot:
 										(await resolveRepoKnot(ctx, didOf(didFromUri(item.uri)))) ??
 										""

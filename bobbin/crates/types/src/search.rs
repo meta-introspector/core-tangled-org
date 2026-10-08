@@ -172,7 +172,7 @@ fn repo_doc(source: &AtUri<DefaultStr>, r: &Manifest<DefaultStr>) -> SearchDoc {
         ..doc(
             source,
             "org.tangled.repo.manifest",
-            r.declaration.slug.0.as_str(),
+            r.declaration.name.0.as_str(),
             parts,
             Some(r.created_at.timestamp()),
             author_of(source),
@@ -301,7 +301,7 @@ mod tests {
             &at("at://did:plc:scallop/org.tangled.repo.manifest/self"),
             json!({
                 "$type": "org.tangled.repo.manifest",
-                "declaration": { "owner": "did:plc:teq", "slug": "scallop" },
+                "declaration": { "owner": "did:plc:teq", "name": "scallop" },
                 "description": "shell index for tide pools",
                 "topics": ["intertidal", "molluscs"],
                 "createdAt": "2026-05-01T00:00:00Z"

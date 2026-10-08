@@ -172,7 +172,7 @@ fn repo_body(slug: &str) -> Value {
     json!({
         "$type": "org.tangled.repo.manifest",
         "createdAt": "2026-05-01T00:00:00Z",
-        "declaration": { "owner": "did:plc:nel", "slug": slug }
+        "declaration": { "owner": "did:plc:nel", "name": slug }
     })
 }
 
@@ -219,7 +219,7 @@ async fn get_repos_returns_all_resolved_records() {
     assert_eq!(items.len(), 2);
     let names: Vec<&str> = items
         .iter()
-        .map(|v| v["value"]["declaration"]["slug"].as_str().unwrap())
+        .map(|v| v["value"]["declaration"]["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"abalone"));
     assert!(names.contains(&"limpet"));
@@ -258,7 +258,7 @@ async fn get_repos_drops_unclaimed_repos() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["declaration"]["slug"], "abalone");
+    assert_eq!(items[0]["value"]["declaration"]["name"], "abalone");
 }
 
 #[tokio::test]
@@ -388,7 +388,7 @@ async fn missing_records_are_dropped_silently() {
         1,
         "missing records must be dropped not fail the bulk call"
     );
-    assert_eq!(items[0]["value"]["declaration"]["slug"], json!("abalone"));
+    assert_eq!(items[0]["value"]["declaration"]["name"], json!("abalone"));
 }
 
 #[tokio::test]
@@ -430,7 +430,7 @@ async fn transient_failure_drops_only_that_record() {
         1,
         "transient upstream failure drops that record, it must not fail the bulk call"
     );
-    assert_eq!(items[0]["value"]["declaration"]["slug"], json!("conch"));
+    assert_eq!(items[0]["value"]["declaration"]["name"], json!("conch"));
 }
 
 #[tokio::test]
@@ -569,7 +569,7 @@ async fn get_repos_by_repo_dids_returns_resolved_repos() {
     assert_eq!(items.len(), 2, "{body}");
     let names: Vec<&str> = items
         .iter()
-        .map(|v| v["value"]["declaration"]["slug"].as_str().unwrap())
+        .map(|v| v["value"]["declaration"]["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"abalone"));
     assert!(names.contains(&"coral"));
@@ -600,7 +600,7 @@ async fn get_repos_by_repo_dids_skips_dids_without_a_manifest() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "{body}");
-    assert_eq!(items[0]["value"]["declaration"]["slug"], "abalone");
+    assert_eq!(items[0]["value"]["declaration"]["name"], "abalone");
 }
 
 #[tokio::test]

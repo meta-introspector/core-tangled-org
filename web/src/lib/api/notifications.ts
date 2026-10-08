@@ -156,7 +156,7 @@ export const hydrateNotifications = async (
 		const ownerHandle = ownerMap.get(ownerDid) ?? ownerDid;
 		repoMap.set(repoDid, {
 			ownerHandle,
-			name: record.value.declaration.slug
+			name: record.value.declaration.name
 		});
 	}
 	for (const repoDid of repoDids) {

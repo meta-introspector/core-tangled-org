@@ -563,7 +563,7 @@ mod tests {
             "org.tangled.repo.manifest",
             json!({
                 "$type": "org.tangled.repo.manifest", "createdAt": "2026-05-01T00:00:00Z",
-                "declaration": {"owner": DAWN, "slug": "abalone"},
+                "declaration": {"owner": DAWN, "name": "abalone"},
             }),
         );
         assert!(mapped(&op, &MapStore::default()).is_none());

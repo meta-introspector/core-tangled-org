@@ -167,7 +167,7 @@ fn build_frame_log(count: usize) -> Vec<(u64, String)> {
                     "record": {
                         "$type": "org.tangled.repo.manifest",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "declaration": { "owner": authority.as_ref(), "slug": format!("repo-{i}") }
+                        "declaration": { "owner": authority.as_ref(), "name": format!("repo-{i}") }
                     }
                 }
             })

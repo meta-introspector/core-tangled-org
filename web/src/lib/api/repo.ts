@@ -101,7 +101,7 @@ export const resolveForkRepoLabels = async (
 	const labels: Record<string, string> = {};
 	for (const item of page.output.items ?? []) {
 		const owner = repoOwnerOf(page.data, item);
-		const slug = item.value.declaration.slug.toLowerCase();
+		const slug = item.value.declaration.name.toLowerCase();
 		labels[didFromUri(item.uri)] = `${owner.handle}/${slug}`;
 	}
 	return labels;
@@ -135,7 +135,7 @@ export const resolveRepoByRepoDid = async (
 			owner.handle && !owner.handle.endsWith(".invalid") ? owner.handle : owner.did;
 		return {
 			owner: ownerIdentifier,
-			name: view.value.declaration.slug
+			name: view.value.declaration.name
 		};
 	} catch (cause) {
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;

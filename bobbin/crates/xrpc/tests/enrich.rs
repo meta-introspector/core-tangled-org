@@ -137,7 +137,7 @@ async fn json_response(resp: axum::response::Response) -> (StatusCode, Value) {
 fn repo_body(slug: &str, owner: &Did<DefaultStr>) -> Value {
     json!({
         "$type": "org.tangled.repo.manifest",
-        "declaration": { "owner": owner.as_ref(), "slug": slug },
+        "declaration": { "owner": owner.as_ref(), "name": slug },
         "createdAt": "2026-05-01T00:00:00Z"
     })
 }

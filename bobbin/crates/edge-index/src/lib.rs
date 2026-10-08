@@ -1553,7 +1553,7 @@ pub fn upsert_record_indexes(
             claims.upsert_manifest(
                 source,
                 m.declaration.owner.as_ref(),
-                m.declaration.slug.0.as_str(),
+                m.declaration.name.0.as_str(),
                 record_edges,
             ),
         ),

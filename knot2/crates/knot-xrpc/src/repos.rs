@@ -165,6 +165,8 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let input: CreateInput = decode(&body)?;
     let head = input.default_branch.map(|branch| branch.head_ref());
+    RepoRkey::new(input.name.as_str())
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let rkey = RepoRkey::new(input.name.as_str().to_lowercase())
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let source = match &input.source {
@@ -230,7 +232,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
     let manifest =
-        ManifestRecord::new(owner.clone(), rkey.clone(), meta, now, actor.clone())?.body()?;
+        ManifestRecord::new(owner.clone(), input.name.clone(), meta, now, actor.clone())?.body()?;
     let registration = Registration {
         owner,
         rkey,

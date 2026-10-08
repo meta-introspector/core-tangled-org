@@ -368,7 +368,7 @@ async fn repo_ref_from_record(
         did: owner_did_from_aturi(uri),
         owner_did: owner.did,
         owner_handle: owner.handle,
-        name: DefaultStr::from(record.declaration.slug.0.as_str()),
+        name: DefaultStr::from(record.declaration.name.0.as_str()),
         extra_data: None,
     })
 }

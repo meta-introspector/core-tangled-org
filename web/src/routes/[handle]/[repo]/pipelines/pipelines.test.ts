@@ -165,7 +165,7 @@ describe("pipelines load", () => {
 								uri: "at://did:plc:forkrepo/org.tangled.repo.manifest/self",
 								value: {
 									$type: "org.tangled.repo.manifest",
-									declaration: { owner: "did:plc:forkowner", slug: "core" }
+									declaration: { owner: "did:plc:forkowner", name: "core" }
 								}
 							}
 						]

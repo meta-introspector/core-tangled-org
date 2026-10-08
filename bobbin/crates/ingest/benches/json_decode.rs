@@ -104,7 +104,7 @@ fn repo_text() -> &'static str {
             "record": {
                 "$type": "org.tangled.repo.manifest",
                 "createdAt": "2026-05-01T00:00:00Z",
-                "declaration": { "owner": "did:plc:nel", "slug": "limpet" },
+                "declaration": { "owner": "did:plc:nel", "name": "limpet" },
                 "description": "demonstration repository for the bench corpus",
                 "topics": ["bench", "corpus"]
             }

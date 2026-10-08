@@ -543,7 +543,7 @@ mod tests {
         let mut body = json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:nel", "slug": "abalone" }
+            "declaration": { "owner": "did:plc:nel", "name": "abalone" }
         });
         if let Some(upstream) = upstream {
             body["source"] = upstream;

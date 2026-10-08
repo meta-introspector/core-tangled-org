@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
 use knot_types::{
-    AccountDid, OwnerDid, RecordBody, RecordBodyError, RepoDid, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, OwnerDid, RecordBody, RecordBodyError, RepoDid, RepoName, ServiceDid, UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;
@@ -107,7 +107,7 @@ pub struct ManifestMeta {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestRecord {
     owner: OwnerDid,
-    slug: RepoRkey,
+    name: RepoName,
     meta: ManifestMeta,
     created_at: CreatedAt,
     editor: AccountDid,
@@ -116,14 +116,14 @@ pub struct ManifestRecord {
 impl ManifestRecord {
     pub fn new(
         owner: OwnerDid,
-        slug: RepoRkey,
+        name: RepoName,
         meta: ManifestMeta,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
         Ok(Self {
             owner,
-            slug,
+            name,
             meta,
             created_at: CreatedAt::at(created_at)?,
             editor,
@@ -138,7 +138,7 @@ impl ManifestRecord {
 #[derive(Serialize)]
 struct DeclarationEncoding<'a> {
     owner: &'a OwnerDid,
-    slug: &'a RepoRkey,
+    name: &'a RepoName,
 }
 
 #[derive(Serialize)]
@@ -168,7 +168,7 @@ impl Serialize for ManifestRecord {
             record_type: manifest_collection(),
             declaration: DeclarationEncoding {
                 owner: &self.owner,
-                slug: &self.slug,
+                name: &self.name,
             },
             spindle: &self.meta.spindle,
             description: &self.meta.description,
@@ -198,7 +198,7 @@ mod tests {
     fn manifest_record_embeds_declaration_meta_and_editor() {
         let record = ManifestRecord::new(
             OwnerDid::new(owner().as_str()).unwrap(),
-            RepoRkey::new("anemone").unwrap(),
+            RepoName::new("Anemone").unwrap(),
             ManifestMeta {
                 description: Some(RepoDescription::new("tidepool").unwrap()),
                 website: Some(Url::parse("https://tangled.org").unwrap()),
@@ -215,7 +215,7 @@ mod tests {
         let value = decoded(&record);
         assert_eq!(value["$type"], MANIFEST_COLLECTION);
         assert_eq!(value["declaration"]["owner"], owner().as_str());
-        assert_eq!(value["declaration"]["slug"], "anemone");
+        assert_eq!(value["declaration"]["name"], "Anemone");
         assert_eq!(value["description"], "tidepool");
         assert_eq!(value["website"], "https://tangled.org/");
         assert_eq!(value["topics"], serde_json::json!(["git"]));

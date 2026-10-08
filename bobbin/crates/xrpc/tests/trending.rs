@@ -105,7 +105,7 @@ impl Harness {
                 "cid": CID,
                 "value": {
                     "$type": "org.tangled.repo.manifest",
-                    "declaration": { "owner": owner.as_ref(), "slug": slug },
+                    "declaration": { "owner": owner.as_ref(), "name": slug },
                     "createdAt": "2026-08-01T00:00:00Z"
                 }
             })))

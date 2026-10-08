@@ -2103,7 +2103,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         &rkey("self"),
         json!({
             "$type": "org.tangled.repo.manifest",
-            "declaration": { "owner": actor.as_ref(), "slug": "fresh" },
+            "declaration": { "owner": actor.as_ref(), "name": "fresh" },
             "createdAt": Utc::now().to_rfc3339(),
         }),
     )
@@ -2690,7 +2690,7 @@ async fn ticket_view_names_the_last_editor_as_author() {
         &rkey("self"),
         json!({
             "$type": "org.tangled.repo.manifest",
-            "declaration": { "owner": "did:plc:nel", "slug": "core" },
+            "declaration": { "owner": "did:plc:nel", "name": "core" },
             "createdAt": "2026-05-01T00:00:00Z",
         }),
     )

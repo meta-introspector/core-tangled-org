@@ -229,7 +229,7 @@ fn build_frame_script(cfg: &SlingshotFlapConfig, started_unix: UnixMicros) -> Ve
                     "record": {
                         "$type": "org.tangled.repo.manifest",
                         "createdAt": "2026-05-01T00:00:00Z",
-                        "declaration": { "owner": owner, "slug": format_rkey(i) },
+                        "declaration": { "owner": owner, "name": format_rkey(i) },
                     }
                 }
             })
@@ -262,7 +262,7 @@ fn build_frame_script(cfg: &SlingshotFlapConfig, started_unix: UnixMicros) -> Ve
                 "record": {
                     "$type": "org.tangled.repo.manifest",
                     "createdAt": "2026-05-01T00:00:00Z",
-                    "declaration": { "owner": promoter_did, "slug": promoter_rkey },
+                    "declaration": { "owner": promoter_did, "name": promoter_rkey },
                 }
             }
         })

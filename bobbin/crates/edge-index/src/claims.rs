@@ -68,14 +68,14 @@ impl ClaimIndex {
         &self,
         source: &AtUri<DefaultStr>,
         owner: &str,
-        slug: &str,
+        name: &str,
         edges: Vec<Edge>,
     ) -> ClaimDelta {
         let Some((repo, _, _)) = split(source.as_ref()) else {
             return ClaimDelta::default();
         };
         let mut inner = self.inner.lock();
-        let ident = (owner.to_owned(), slug.to_owned());
+        let ident = (owner.to_owned(), name.to_lowercase());
         inner.manifests.insert(
             repo.to_owned(),
             Manifest {
@@ -247,6 +247,16 @@ mod tests {
         assert_eq!(d.transitions[0].previous, None);
         assert_eq!(idx.repo(R), Some((ALICE.into(), "foo".into())));
         assert_eq!(idx.repo_by_name(ALICE, "foo").as_deref(), Some(R));
+        assert!(idx.is_claimed(&m));
+    }
+
+    #[test]
+    fn manifest_name_is_claimed_by_its_lowercase_slug() {
+        let idx = ClaimIndex::new();
+        let m = manifest_uri(R);
+        idx.upsert_manifest(&m, ALICE, "Foo", edge(&m, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        assert_eq!(idx.repo(R), Some((ALICE.into(), "foo".into())));
         assert!(idx.is_claimed(&m));
     }
 

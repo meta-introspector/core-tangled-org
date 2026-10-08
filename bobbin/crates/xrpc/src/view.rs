@@ -110,7 +110,7 @@ pub(crate) async fn build_repo_view_basic_from_record(
     repo_did: Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
     let owner = build_profile_basic(state, viewer, &repo_record.declaration.owner).await;
-    let slug = DefaultStr::from(repo_record.declaration.slug.0.as_str());
+    let slug = DefaultStr::from(repo_record.declaration.name.0.to_lowercase());
     let subject = SubjectRef::Did(repo_did.clone());
     let star_key = EdgeKey::new(nsid_static(StarRecord::NSID), subject.clone());
     let star_count = state.edges.count(&star_key) as i64;

@@ -33,7 +33,7 @@ const makeMockFetch = () =>
 					uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 					value: {
 						$type: "org.tangled.repo.manifest",
-						declaration: { owner: OWNER_DID, slug: "core" }
+						declaration: { owner: OWNER_DID, name: "core" }
 					}
 				},
 				data: {

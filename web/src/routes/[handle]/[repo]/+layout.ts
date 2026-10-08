@@ -72,8 +72,8 @@ export const load: LayoutLoad = async (event) => {
 
 		const repo: RepoInfo = {
 			uri: view.uri,
-			rkey: record.declaration.slug,
-			name: record.declaration.slug,
+			rkey: record.declaration.name.toLowerCase(),
+			name: record.declaration.name,
 			ownerDid: doc.did,
 			ownerHandle: doc.handle,
 			repoDid,

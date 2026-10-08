@@ -7,8 +7,11 @@ const _declarationSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.repo.manifest#declaration"),
   ),
+  /**
+   * repository name; the slug (rkey of org.tangled.repo.declaration) is lowercase(name)
+   */
+  name: /*#__PURE__*/ v.recordKeyString(),
   owner: /*#__PURE__*/ v.didString(),
-  slug: /*#__PURE__*/ v.recordKeyString(),
 });
 const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.literal("self"),

@@ -130,7 +130,7 @@ async fn cold_start_serves_all_four_point_lookups() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }),
     )
     .await;
@@ -297,7 +297,7 @@ async fn second_call_is_served_from_lru() {
             "value": {
                 "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }
         })))
         .expect(1)
@@ -426,7 +426,7 @@ async fn get_repo_returns_default_branch_from_refs() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }),
     )
     .mount(&server)
@@ -535,7 +535,7 @@ async fn upstream_uri_mismatch_routes_to_invalid_record() {
             "value": {
                 "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }
         })))
         .mount(&server)
@@ -566,7 +566,7 @@ async fn upstream_garbage_cid_routes_to_invalid_record() {
             "value": {
                 "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }
         })))
         .mount(&server)
@@ -649,7 +649,7 @@ async fn get_repo_by_repo_did_returns_the_manifest() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "scallop" }
+            "declaration": { "owner": "did:plc:scallop", "name": "scallop" }
         }),
     )
     .await;
@@ -669,7 +669,7 @@ async fn get_repo_by_repo_did_returns_the_manifest() {
         body["uri"],
         format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref())
     );
-    assert_eq!(body["value"]["declaration"]["slug"], "scallop");
+    assert_eq!(body["value"]["declaration"]["name"], "scallop");
 }
 
 #[tokio::test]
@@ -686,7 +686,7 @@ async fn get_repo_by_name_returns_observed_record() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": owner_did.as_ref(), "slug": "core" }
+            "declaration": { "owner": owner_did.as_ref(), "name": "core" }
         }),
     )
     .await;
@@ -711,7 +711,7 @@ async fn get_repo_by_name_returns_observed_record() {
         body["uri"],
         format!("at://{}/org.tangled.repo.manifest/self", repo_did.as_ref())
     );
-    assert_eq!(body["value"]["declaration"]["slug"], "core");
+    assert_eq!(body["value"]["declaration"]["name"], "core");
 }
 
 #[tokio::test]
@@ -726,7 +726,7 @@ async fn get_repo_404_until_declared() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "whelk" }
+            "declaration": { "owner": "did:plc:scallop", "name": "whelk" }
         }),
     )
     .await;
@@ -843,7 +843,7 @@ async fn record_values_serialize_a_single_type_key() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "createdAt": "2026-05-01T00:00:00Z",
-            "declaration": { "owner": "did:plc:scallop", "slug": "clam" }
+            "declaration": { "owner": "did:plc:scallop", "name": "clam" }
         }),
     )
     .await;

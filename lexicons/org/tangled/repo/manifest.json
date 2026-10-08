@@ -57,10 +57,14 @@
     },
     "declaration": {
       "type": "object",
-      "required": ["owner", "slug"],
+      "required": ["owner", "name"],
       "properties": {
         "owner": { "type": "string", "format": "did" },
-        "slug": { "type": "string", "format": "record-key" }
+        "name": {
+          "type": "string",
+          "format": "record-key",
+          "description": "repository name; the slug (rkey of org.tangled.repo.declaration) is lowercase(name)"
+        }
       }
     }
   }

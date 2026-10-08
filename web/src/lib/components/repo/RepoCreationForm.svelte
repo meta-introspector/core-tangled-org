@@ -193,7 +193,7 @@
 			},
 			{ user: selectedOwner, agent }
 		);
-		await goto(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
+		await goto(resolve(`/${repo.ownerHandle}/${repo.name.toLowerCase()}` as "/"));
 	});
 
 	const makeKnotList = (knots: string[] = []): string[] => [
