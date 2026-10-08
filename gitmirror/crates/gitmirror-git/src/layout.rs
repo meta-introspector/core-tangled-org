@@ -53,8 +53,16 @@ impl Layout {
             })
             .collect::<Result<String, _>>()?;
 
+        let object_hash = self.open(dids[0])?.object_hash();
         let scratch = tempfile::tempdir()?;
-        gix::init_bare(scratch.path())?;
+        gix::ThreadSafeRepository::init(
+            scratch.path(),
+            gix::create::Kind::Bare,
+            gix::create::Options {
+                object_hash: Some(object_hash),
+                ..Default::default()
+            },
+        )?;
 
         let info_dir = scratch.path().join("objects").join("info");
         std::fs::create_dir_all(&info_dir)?;
