@@ -26,6 +26,7 @@
 		targetBranchHref?: ResolvedPathname;
 		assignee?: Person;
 		openedBy?: boolean;
+		stacked?: boolean;
 		extraInfo?: Snippet;
 	}
 
@@ -39,9 +40,13 @@
 		targetBranchHref,
 		assignee,
 		openedBy = false,
+		stacked = false,
 		extraInfo
 	}: Props = $props();
 
+	const row = $derived(
+		stacked ? "contents" : "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents"
+	);
 	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
 </script>
 
@@ -55,40 +60,51 @@
 	{/if}
 {/snippet}
 
-<div class="flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted">
-	<TicketStatePill {isPull} {state} />
+<div
+	class="flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm"
+>
+	<span class={row}>
+		<TicketStatePill {isPull} {state} />
 
-	<span class="ml-2xs flex items-center gap-1.5">
-		{#if openedBy}
-			{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
-		{/if}
-		{@render person({ did: authorDid, handle: authorHandle })}
+		<span class={["ml-2xs flex flex-wrap items-center gap-1.5", stacked && "max-sm:ml-0"]}>
+			{#if openedBy}
+				<span class="whitespace-nowrap">
+					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
+				</span>
+			{/if}
+			{@render person({ did: authorDid, handle: authorHandle })}
+			{#if stacked}
+				<TimeAgo value={createdAt} class="sm:hidden" />
+			{/if}
+		</span>
 	</span>
 
 	{#if assignee && !assignedToAuthor}
-		<Separator variant="dot" />
-		<span class="flex items-center gap-1.5">
-			assigned to
+		<Separator variant="dot" class="max-sm:hidden" />
+		<span class="flex flex-wrap items-center gap-1.5">
+			<span class="whitespace-nowrap">assigned to</span>
 			{@render person(assignee)}
 		</span>
 	{/if}
 
-	<Separator variant="dot" />
-	<TimeAgo value={createdAt} />
+	<span class={row}>
+		<Separator variant="dot" class="max-sm:hidden" />
+		<TimeAgo value={createdAt} class={stacked ? "max-sm:hidden" : undefined} />
 
-	{#if targetBranch}
-		<Separator variant="dot" />
-		<span class="ml-2xs">
-			targeting
-			{#if targetBranchHref}
-				<Link href={targetBranchHref} variant="inherit"><Tag>{targetBranch}</Tag></Link>
-			{:else}
-				<Tag>{targetBranch}</Tag>
-			{/if}
-		</span>
-	{/if}
+		{#if targetBranch}
+			<Separator variant="dot" class={stacked ? "max-sm:hidden" : undefined} />
+			<span class={["ml-2xs", stacked && "max-sm:ml-0"]}>
+				targeting
+				{#if targetBranchHref}
+					<Link href={targetBranchHref} variant="inherit"><Tag>{targetBranch}</Tag></Link>
+				{:else}
+					<Tag>{targetBranch}</Tag>
+				{/if}
+			</span>
+		{/if}
 
-	{#if extraInfo}
-		{@render extraInfo()}
-	{/if}
+		{#if extraInfo}
+			{@render extraInfo()}
+		{/if}
+	</span>
 </div>
