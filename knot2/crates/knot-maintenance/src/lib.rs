@@ -273,12 +273,6 @@ pub fn run_repo(
         }
     };
 
-    let commit_graph = if opts.commit_graph && snapshot.due(Task::CommitGraph) {
-        commitgraph::write(repo)?
-    } else {
-        false
-    };
-
     let full_repack = snapshot.due(Task::FullRepack);
     if full_repack {
         fsio::mark_full_repack(repo.git().git_dir(), now_seconds)?;
@@ -336,6 +330,16 @@ pub fn run_repo(
             }
         })?,
         None => PruneReport::skipped(),
+    };
+
+    let commit_graph = if !opts.commit_graph {
+        false
+    } else if full_repack {
+        commitgraph::write(repo)?
+    } else if snapshot.due(Task::CommitGraph) {
+        commitgraph::write_layer(repo)?
+    } else {
+        false
     };
 
     let multi_pack_index = if !opts.multi_pack_index {

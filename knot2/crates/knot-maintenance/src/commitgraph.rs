@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use gix::ObjectId;
+use gix::commitgraph::{Graph, write};
 use gix::objs::tree::EntryKind as TreeEntryKind;
 use gix::objs::{CommitRef, Kind, TagRefIter, TreeRef};
 use gix::prelude::FindExt;
@@ -130,6 +131,39 @@ pub fn write(repo: &Repo) -> Result<bool, MaintError> {
     clear_chain(&info_dir)?;
     knot_resource::atomic_write_bytes(&path, &bytes, knot_resource::FileMode::Inherited)?;
     Ok(true)
+}
+
+pub fn write_layer(repo: &Repo) -> Result<bool, MaintError> {
+    let kind = repo.object_format().kind();
+    let odb = repo.git().objects.clone();
+    let tips: Vec<ObjectId> = repo
+        .references()?
+        .into_iter()
+        .filter_map(|record| peel_to_commit(&odb, record.target.object_id(), kind, MAX_PEEL_DEPTH))
+        .collect();
+    let info_dir = repo.objects_dir().join("info");
+    let graph = Graph::from_info_dir(&info_dir).ok();
+    let options = write::Options {
+        object_hash: kind,
+        bloom_settings: write::bloom_filter_settings(
+            graph.as_ref(),
+            true,
+            Some(BLOOM_HASH_VERSION),
+        ),
+        max_new_filters: None,
+        thread_limit: knot_resource::gix_thread_limit().map(knot_resource::ThreadCount::get),
+        split: write::Split::Merge {
+            size_multiple: 2,
+            max_commits: None,
+        },
+    };
+    match write::write_to_info_dir(&odb, &info_dir, graph, tips, options, None) {
+        Ok(outcome) => Ok(outcome.is_some()),
+        Err(error) => {
+            tracing::warn!(repo = %repo.path().display(), %error, "commit-graph layer write failed");
+            Ok(false)
+        }
+    }
 }
 
 pub fn remove(repo: &Repo) -> Result<(), MaintError> {

@@ -115,7 +115,8 @@ fn the_written_graph_verifies_and_accelerates_selection_through_an_octopus_merge
     let tip = commit(&repo, 6, vec![pair, octopus]);
     set_ref(&repo, "refs/heads/main", tip);
 
-    let graph = repo.git().git_dir().join("objects/info/commit-graph");
+    let info = repo.git().git_dir().join("objects/info");
+    let has_graph = || info.join("commit-graph").exists() || info.join("commit-graphs").exists();
     let closure = |r: &Repo| -> HashSet<Oid> {
         r.select_pack_objects(knot_git::Wants::new(&[tip]), knot_git::Haves::new(&[]))
             .unwrap()
@@ -123,9 +124,9 @@ fn the_written_graph_verifies_and_accelerates_selection_through_an_octopus_merge
             .collect()
     };
     let decode_closure = closure(&repo);
-    assert!(!graph.exists());
+    assert!(!has_graph());
 
-    assert!(run_repo(&repo, now(), &options()).unwrap().commit_graph && graph.exists());
+    assert!(run_repo(&repo, now(), &options()).unwrap().commit_graph && has_graph());
     let (ok, stderr) = git(&repo, &["commit-graph", "verify"]);
     assert!(
         ok,
@@ -152,19 +153,20 @@ fn commit_graph_knob_lifecycle_skips_backfills_and_sweeps() {
         commit_graph: false,
         ..options()
     };
-    let graph = repo.git().git_dir().join("objects/info/commit-graph");
+    let info = repo.git().git_dir().join("objects/info");
+    let has_graph = || info.join("commit-graph").exists() || info.join("commit-graphs").exists();
 
     let first = run_repo(&repo, now(), &off).unwrap();
     assert_eq!(first.repack.status, RepackStatus::Repacked);
     assert!(
-        !first.commit_graph && !graph.exists(),
+        !first.commit_graph && !has_graph(),
         "no graph is written when the knob is off"
     );
 
     let reopened = Repo::open(repo.git().git_dir()).unwrap();
     let backfill = run_repo(&reopened, now(), &options()).unwrap();
     assert!(
-        backfill.commit_graph && graph.exists(),
+        backfill.commit_graph && has_graph(),
         "a packed repo with no graph backfills it"
     );
     assert_eq!(backfill.repack.status, RepackStatus::Clean);
@@ -178,7 +180,7 @@ fn commit_graph_knob_lifecycle_skips_backfills_and_sweeps() {
     let swept = Repo::open(repo.git().git_dir()).unwrap();
     assert!(!run_repo(&swept, now(), &off).unwrap().commit_graph);
     assert!(
-        !graph.exists(),
+        !has_graph(),
         "flipping the knob off sweeps the orphan graph"
     );
 }
