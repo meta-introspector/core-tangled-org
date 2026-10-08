@@ -1,0 +1,13 @@
+# serves the web as a production build instead of the vite dev server, so no page waits on a module
+# compiling the first time it is asked for. the build runs when the container starts
+services:
+  web:
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        corepack pnpm install --frozen-lockfile --store-dir /src/node_modules/.pnpm-store
+        corepack pnpm exec vite build
+        exec corepack pnpm exec vite preview --host 0.0.0.0 --port 5174 --strictPort
+    healthcheck:
+      start_period: 480s
