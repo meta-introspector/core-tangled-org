@@ -16,12 +16,14 @@
 		starButton = true,
 		showOwner = true,
 		uniformHeight = false,
+		layout = "card",
 		onStar
 	}: {
 		repo: RepoCardData;
 		starButton?: boolean;
 		showOwner?: boolean;
 		uniformHeight?: boolean;
+		layout?: "card" | "row";
 		onStar?: (change: StarChange) => void;
 	} = $props();
 
@@ -40,9 +42,25 @@
 	);
 </script>
 
-<div class="flex h-full flex-1 flex-col gap-2xs">
-	<div class="flex items-start justify-between font-medium text-foreground-default">
-		<div class="mt-2xs mr-xs flex min-w-0 flex-1 items-center">
+<div
+	class={layout === "row"
+		? "flex flex-col gap-2xs sm:flex-row sm:items-center sm:gap-md"
+		: "flex h-full flex-1 flex-col gap-2xs"}
+>
+	<div
+		class={[
+			"flex items-start justify-between font-medium text-foreground-default",
+			layout === "row" && "sm:contents"
+		]}
+	>
+		<div
+			class={[
+				"mr-xs flex min-w-0 flex-1 items-center",
+				layout === "card" && "mt-2xs",
+				layout === "row" && "self-center"
+			]}
+			data-vt="move"
+		>
 			<BookMarked
 				class="mr-1.5 size-3.5 shrink-0 text-foreground-subtle"
 				aria-hidden="true"
@@ -55,7 +73,7 @@
 			</a>
 		</div>
 		{#if starButton}
-			<div class="ml-md shrink-0">
+			<div class={["ml-md shrink-0", layout === "row" && "sm:order-last"]} data-vt="move">
 				<StarButton
 					subject={{
 						kind: "repo",
@@ -75,8 +93,9 @@
 
 	<!-- in a grid the description and footer keep their space even when empty, so a card
 	     with nothing to show doesn't sit shorter than the ones around it -->
-	{#if repo.description || uniformHeight}
+	{#if layout === "card" && (repo.description || uniformHeight)}
 		<p
+			data-vt="fade"
 			class={[
 				"line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted",
 				uniformHeight && "min-h-[2lh]"
@@ -86,12 +105,14 @@
 		</p>
 	{/if}
 
-	{#if repo.language || stats.length > 0 || uniformHeight}
+	{#if repo.language || stats.length > 0 || (layout === "card" && uniformHeight)}
 		<div
 			class={[
-				"mt-auto flex flex-wrap items-center gap-md pt-xs typography-monospace-small text-foreground-muted",
-				uniformHeight && "box-content min-h-lh"
+				"flex flex-wrap items-center gap-md typography-monospace-small text-foreground-muted",
+				layout === "card" && "mt-auto pt-xs",
+				layout === "card" && uniformHeight && "box-content min-h-lh"
 			]}
+			data-vt="move"
 		>
 			{#if repo.language}
 				<span class="flex items-center gap-xs">

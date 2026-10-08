@@ -6,6 +6,7 @@
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { listView } from "$lib/components/profile/listView.svelte";
 	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "$lib/components/profile/pages";
 	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
@@ -41,17 +42,23 @@
 	{pages}
 	{total}
 	title="Starred"
+	switchable
 	emptyMessage="No stars yet."
 	rowCapture={repoRepocardWithStarButton}
 	key={(star) => star.uri}
 >
 	{#snippet row(star)}
 		{#if star.kind === "repo"}
-			<RepoCard repo={star.repo} uniformHeight />
+			<RepoCard
+				repo={star.repo}
+				uniformHeight
+				layout={listView.current === "cards" ? "card" : "row"}
+			/>
 		{:else}
 			<Card class="flex items-center gap-xs">
 				<a
 					href={stringHref(star.ownerHandle, star.rkey)}
+					data-vt="move"
 					class="truncate font-bold text-foreground-default no-underline hover:underline"
 				>
 					{star.ownerHandle}/{star.rkey}

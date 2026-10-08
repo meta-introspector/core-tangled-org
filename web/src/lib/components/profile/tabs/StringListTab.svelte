@@ -4,6 +4,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import StringCard from "$lib/components/profile/StringCard.svelte";
 	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { listView } from "$lib/components/profile/listView.svelte";
 	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "$lib/components/profile/pages";
 	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
@@ -36,11 +37,12 @@
 	{pages}
 	{total}
 	title="Strings"
+	switchable
 	emptyMessage="No strings yet."
 	rowCapture={profileStringcardDefault}
 	key={(entry) => entry.rkey}
 >
 	{#snippet row(entry)}
-		<StringCard {entry} />
+		<StringCard {entry} layout={listView.current === "cards" ? "card" : "row"} />
 	{/snippet}
 </PagedList>

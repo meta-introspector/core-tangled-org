@@ -10,6 +10,7 @@
 	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
 	import { getAuth } from "$lib/auth.svelte";
+	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -46,6 +47,7 @@
 	let picked = $state<string>();
 	const chosen = $derived(picked ?? current);
 	const dirty = $derived(chosen !== current);
+	guardUnsavedChanges(() => dirty);
 	const reset = () => (picked = undefined);
 
 	let confirming = $state(false);
@@ -91,7 +93,6 @@
 		await removeSecret(agent, spindle, target, key);
 		secrets.update((rows) => (rows ? rows.filter((row) => row.key !== key) : rows));
 	});
-
 </script>
 
 <Pending>

@@ -5,6 +5,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { listView } from "$lib/components/profile/listView.svelte";
 	import RepoSearchForm from "$lib/components/profile/RepoSearchForm.svelte";
 	import {
 		createOffsetPager,
@@ -55,6 +56,7 @@
 	{pages}
 	total={listed}
 	title="Repositories"
+	switchable
 	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={searchQuery
@@ -65,6 +67,11 @@
 		<RepoSearchForm />
 	{/snippet}
 	{#snippet row(repo)}
-		<RepoCard {repo} showOwner={false} uniformHeight />
+		<RepoCard
+			{repo}
+			showOwner={false}
+			uniformHeight
+			layout={listView.current === "cards" ? "card" : "row"}
+		/>
 	{/snippet}
 </PagedList>

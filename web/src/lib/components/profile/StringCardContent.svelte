@@ -4,13 +4,18 @@
 	import { compactRelativeTime } from "$lib/format";
 	import type { StringCardData } from "$lib/components/profile/types";
 
-	let { entry }: { entry: StringCardData } = $props();
+	let { entry, layout = "card" }: { entry: StringCardData; layout?: "card" | "row" } = $props();
 </script>
 
-<div class="flex min-h-24 flex-col justify-between gap-2xs">
-	<div class="flex flex-1 flex-col gap-xs">
+<div
+	class={layout === "row"
+		? "flex flex-col gap-2xs sm:flex-row sm:items-center sm:gap-md"
+		: "flex min-h-24 flex-col justify-between gap-2xs"}
+>
+	<div class={layout === "row" ? "min-w-0 flex-1" : "flex flex-1 flex-col gap-xs"}>
 		<div
 			class="flex min-w-0 items-center justify-between pr-xs font-medium text-foreground-default"
+			data-vt="move"
 		>
 			<a
 				href={stringHref(entry.ownerHandle, entry.rkey)}
@@ -20,8 +25,11 @@
 			</a>
 		</div>
 
-		{#if entry.description}
-			<p class="line-clamp-2 typography-paragraph-small text-foreground-muted pr-24 text-pretty">
+		{#if layout === "card" && entry.description}
+			<p
+				data-vt="fade"
+				class="line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted"
+			>
 				{entry.description}
 			</p>
 		{/if}
@@ -29,6 +37,7 @@
 
 	<div
 		class="flex flex-wrap items-center gap-2xs typography-monospace-small text-foreground-muted"
+		data-vt="move"
 	>
 		{#if entry.sizeLabel}
 			<span class="shrink-0">{entry.sizeLabel}</span>

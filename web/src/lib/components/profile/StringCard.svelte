@@ -5,15 +5,17 @@
 
 	let {
 		entry,
+		layout = "card",
 		border = true,
 		background = true
 	}: {
 		entry: StringCardData;
+		layout?: "card" | "row";
 		border?: CardVariants["border"];
 		background?: CardVariants["background"];
 	} = $props();
 </script>
 
 <Card {border} {background}>
-	<StringCardContent {entry} />
+	<StringCardContent {entry} {layout} />
 </Card>

@@ -48,6 +48,7 @@
 		{#snippet skeleton()}
 			<PagedListSkeleton
 				title="Repositories"
+				switchable
 				rowCapture={repoRepocardWithStarButton}
 				rows={PROFILE_PAGE_LIMIT}
 			>
@@ -70,6 +71,7 @@
 		{#snippet skeleton()}
 			<PagedListSkeleton
 				title="Starred"
+				switchable
 				rowCapture={repoRepocardWithStarButton}
 				rows={PROFILE_PAGE_LIMIT}
 			/>
@@ -83,6 +85,7 @@
 		{#snippet skeleton()}
 			<PagedListSkeleton
 				title="Strings"
+				switchable
 				rowCapture={profileStringcardDefault}
 				rows={PROFILE_PAGE_LIMIT}
 			/>

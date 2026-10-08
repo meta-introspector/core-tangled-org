@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
@@ -36,6 +37,7 @@
 	};
 	let form = $state({ ...initial });
 	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	guardUnsavedChanges(() => dirty);
 	const reset = () => (form = { ...initial });
 
 	$effect(() => {
