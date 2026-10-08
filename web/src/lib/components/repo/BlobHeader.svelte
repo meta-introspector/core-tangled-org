@@ -7,7 +7,9 @@
 	import type { ResolvedPathname } from "$app/types";
 	import { hasRenderedView, hasTextView, type BlobKind, type BlobViewMode } from "$lib/api/blob";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
@@ -156,24 +158,20 @@
 							</Toggle>
 						{/if}
 						{#if hasRenderedView(kind)}
-							<ButtonGroup segmented>
-								<Button
+							<SegmentedControl bind:value={view} label="View">
+								<Segment
+									value="code"
 									size="small"
 									icon={CodeXml}
-									aria-pressed={view === "code"}
-									{...segmentProps(view === "code")}
-									onclick={() => (view = "code")}
 									title="View source"
 								/>
-								<Button
+								<Segment
+									value="rendered"
 									size="small"
 									icon={Eye}
-									aria-pressed={view === "rendered"}
-									{...segmentProps(view === "rendered")}
-									onclick={() => (view = "rendered")}
 									title="View rendered"
 								/>
-							</ButtonGroup>
+							</SegmentedControl>
 						{/if}
 					</div>
 				{/if}

@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import type { Component } from "svelte";
-	import type { SvelteHTMLElements } from "svelte/elements";
 	import CheckCheck from "$icon/check-check";
 	import Cog from "$icon/cog";
 	import Glasses from "$icon/glasses";
 	import Inbox from "$icon/inbox";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import type { CategoryFilter, ReadFilter } from "$lib/components/notifications/types";
 
 	interface Props {
@@ -39,27 +38,20 @@
 	const categories: CategoryFilter[] = ["all", "work", "social"];
 </script>
 
-{#snippet readSegment(
-	filter: ReadFilter,
-	label: string,
-	icon: Component<SvelteHTMLElements["svg"]>
-)}
-	<Button
-		{...segmentProps(readFilter === filter)}
-		{icon}
-		href={onReadFilter ? undefined : pageHref(filter, categoryFilter)}
-		onclick={onReadFilter ? () => onReadFilter(filter) : undefined}
-	>
-		{label}
-	</Button>
-{/snippet}
-
 <div class="flex flex-wrap items-center justify-between gap-xs">
 	<div class="flex flex-wrap items-center gap-xs">
-		<ButtonGroup segmented>
-			{@render readSegment("inbox", "Inbox", Inbox)}
-			{@render readSegment("unread", "Unread", Glasses)}
-		</ButtonGroup>
+		<SegmentedControl
+			value={readFilter}
+			href={onReadFilter ? undefined : (filter) => pageHref(filter, categoryFilter)}
+			label="Read state"
+		>
+			<Segment value="inbox" icon={Inbox} onclick={() => onReadFilter?.("inbox")}
+				>Inbox</Segment
+			>
+			<Segment value="unread" icon={Glasses} onclick={() => onReadFilter?.("unread")}
+				>Unread</Segment
+			>
+		</SegmentedControl>
 
 		{#if hasNotifications}
 			<Button
@@ -74,18 +66,17 @@
 	</div>
 
 	{#if onCategoryFilter}
-		<ButtonGroup segmented>
+		<SegmentedControl value={categoryFilter} label="Category">
 			{#each categories as category (category)}
-				{@const segment = segmentProps(categoryFilter === category)}
-				<Button
-					{...segment}
-					class={[segment.class, "capitalize"].filter(Boolean).join(" ")}
+				<Segment
+					value={category}
+					class="capitalize"
 					onclick={() => onCategoryFilter(category)}
 				>
 					{category}
-				</Button>
+				</Segment>
 			{/each}
-		</ButtonGroup>
+		</SegmentedControl>
 	{/if}
 
 	{#if preferences}

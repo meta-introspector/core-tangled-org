@@ -55,7 +55,8 @@
 	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -757,20 +758,13 @@
 				</div>
 			</Card>
 		</div>
-		<ButtonGroup segmented class="flex w-full sm:hidden">
+		<SegmentedControl bind:value={tab} label="Section" class="flex w-full sm:hidden">
 			{#each tabs as { id, label, icon } (id)}
-				{@const segment = segmentProps(tab === id)}
-				<Button
-					{icon}
-					{...segment}
-					class="{segment.class} flex-1"
-					aria-pressed={tab === id}
-					onclick={() => (tab = id)}
-				>
+				<Segment value={id} {icon} class="flex-1">
 					{label}
-				</Button>
+				</Segment>
 			{/each}
-		</ButtonGroup>
+		</SegmentedControl>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
 			<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">

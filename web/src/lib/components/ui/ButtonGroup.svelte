@@ -1,32 +1,12 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import type { ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	export const buttonGroup = tv({
 		base: "inline-flex items-center",
 		variants: {
 			spaced: {
 				true: "gap-xs",
-				false: ""
-			},
-			segmented: {
-				true: [
-					"items-stretch rounded-md bg-background-inset p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
-					"[--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
-					"[&>*:focus-visible]:-outline-offset-2"
-				],
-				false: ""
-			},
-			direction: {
-				horizontal: [""],
-				vertical: ["flex-col"]
-			}
-		},
-		compoundVariants: [
-			{
-				spaced: false,
-				segmented: false,
-				class: [
+				false: [
 					"relative items-stretch gap-none overflow-hidden rounded-md bg-background-subtle dark:bg-background-canvas",
 					"after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-md after:border after:border-border-default after:content-['']",
 					"*:relative",
@@ -40,43 +20,19 @@
 					"[&>*:not([data-variant=ghost])]:z-10",
 					"[&>*:focus-visible]:-outline-offset-2"
 				]
+			},
+			direction: {
+				horizontal: [""],
+				vertical: ["flex-col"]
 			}
-		],
+		},
 		defaultVariants: {
 			spaced: false,
-			segmented: false,
 			direction: "horizontal"
 		}
 	});
 
 	export type ButtonGroupVariants = VariantProps<typeof buttonGroup>;
-
-	export function segmentProps(
-		selected: boolean,
-		collapsible = false
-	): {
-		variant: ButtonVariants["variant"];
-		class?: string;
-	} {
-		return selected
-			? {
-					variant: "default",
-					class: "shadow-sm hover:bg-background-default"
-				}
-			: {
-					variant: "ghost",
-					class: [
-						"text-foreground-muted hover:bg-transparent hover:text-foreground-default",
-						collapsible && "max-sm:pr-2.25"
-					]
-						.filter(Boolean)
-						.join(" ")
-				};
-	}
-
-	export function segmentLabel(selected: boolean): string | undefined {
-		return selected ? undefined : "max-sm:sr-only";
-	}
 </script>
 
 <script lang="ts">
@@ -84,7 +40,6 @@
 
 	interface Props {
 		spaced?: ButtonGroupVariants["spaced"];
-		segmented?: ButtonGroupVariants["segmented"];
 		direction?: ButtonGroupVariants["direction"];
 		class?: string;
 		children: Snippet;
@@ -92,14 +47,13 @@
 
 	let {
 		spaced = false,
-		segmented = false,
 		direction = "horizontal",
 		class: className,
 		children,
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(buttonGroup({ spaced, segmented, direction, class: className }));
+	const classes = $derived(buttonGroup({ spaced, direction, class: className }));
 </script>
 
 <div class={classes} {...rest}>

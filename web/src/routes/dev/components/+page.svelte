@@ -25,7 +25,9 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonCard from "$lib/components/ui/ButtonCard.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
@@ -139,6 +141,7 @@
 	let radio = $state("spindle.tangled.sh");
 	let select = $state("");
 	let combobox = $state("main");
+	let segmented = $state("push");
 	let pageNumber = $state(3);
 	let tags = $state<InputTag[]>([{ value: "oppi.li" }]);
 	let modalOpen = $state(false);
@@ -159,6 +162,7 @@
 		{ name: "Input", demo: input },
 		{ name: "Select", demo: selectDemo },
 		{ name: "ButtonGroup", demo: buttonGroup },
+		{ name: "SegmentedControl", demo: segmentedControlDemo },
 		{ name: "Combobox", demo: comboboxDemo },
 		{ name: "Toggle", demo: toggle },
 		{ name: "Field", demo: field },
@@ -240,11 +244,19 @@
 {/snippet}
 
 {#snippet buttonGroup()}
-	<ButtonGroup segmented>
-		<Button {...segmentProps(false)}>All</Button>
-		<Button {...segmentProps(true)}>Push</Button>
-		<Button {...segmentProps(false)}>Pull request</Button>
+	<ButtonGroup>
+		<Button>Button</Button>
+		<Button>Button</Button>
+		<Button>Button</Button>
 	</ButtonGroup>
+{/snippet}
+
+{#snippet segmentedControlDemo()}
+	<SegmentedControl bind:value={segmented} label="Trigger">
+		<Segment value="all">All</Segment>
+		<Segment value="push">Push</Segment>
+		<Segment value="pull_request">Pull request</Segment>
+	</SegmentedControl>
 {/snippet}
 
 {#snippet comboboxDemo()}

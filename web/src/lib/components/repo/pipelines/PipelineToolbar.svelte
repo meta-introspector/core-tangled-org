@@ -5,8 +5,8 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Play from "$icon/play";
 	import Layers2 from "$icon/layers-2";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentLabel, segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -42,32 +42,14 @@
 	{/snippet}
 
 	{#snippet filters()}
-		<ButtonGroup segmented>
-			<Button
-				href={segmentHref("all")}
-				{...segmentProps(filter === "all", true)}
-				icon={Layers2}
-			>
-				<span class={segmentLabel(filter === "all")}>All</span>
-			</Button>
-			<Button
-				href={segmentHref("push")}
-				{...segmentProps(filter === "push", true)}
-				icon={GitCommitHorizontal}
-			>
-				<span class={segmentLabel(filter === "push")}>Push</span>
-			</Button>
-			<Button
-				href={segmentHref("pull_request")}
-				{...segmentProps(filter === "pull_request", true)}
-				icon={GitPullRequest}
-			>
+		<SegmentedControl value={filter} href={segmentHref} label="Trigger">
+			<Segment value="all" collapsible icon={Layers2}>All</Segment>
+			<Segment value="push" collapsible icon={GitCommitHorizontal}>Push</Segment>
+			<Segment value="pull_request" collapsible icon={GitPullRequest}>
 				<!-- nbsp: a plain space between the spans gets collapsed away -->
-				<span class={segmentLabel(filter === "pull_request")}
-					>Pull<span class="hidden sm:inline">&nbsp;request</span></span
-				>
-			</Button>
-		</ButtonGroup>
+				Pull<span class="hidden sm:inline">&nbsp;request</span>
+			</Segment>
+		</SegmentedControl>
 	{/snippet}
 
 	{#snippet trailing()}

@@ -13,7 +13,8 @@
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
@@ -151,26 +152,28 @@
 {/snippet}
 
 {#snippet styleSwitch(size: "small" | "regular", narrow: string)}
-	<ButtonGroup segmented>
+	<SegmentedControl
+		value={diffStyle}
+		href={styleHref ? (style) => styleHref(style) as "/" : undefined}
+		label="Diff style"
+	>
 		{#each ["unified", "split"] as const as style (style)}
-			{@const segment = segmentProps(diffStyle === style)}
-			<Button
+			<Segment
+				value={style}
 				icon={style === "split" ? SquareSplitHorizontal : SquareSplitVertical}
 				title="{style === 'split' ? 'Split' : 'Unified'} diff"
-				href={styleHref ? (styleHref(style) as "/") : undefined}
 				data-sveltekit-replacestate
 				data-sveltekit-noscroll
 				onclick={styleHref ? undefined : () => (localStyle = style)}
 				{size}
-				{...segment}
-				class="{segment.class} {narrow}"
+				class={narrow}
 			>
 				<span class={[narrow && "hidden @min-[42rem]/toolbar:inline"]}
 					>{style === "split" ? "Split" : "Unified"}</span
 				>
-			</Button>
+			</Segment>
 		{/each}
-	</ButtonGroup>
+	</SegmentedControl>
 {/snippet}
 
 {#if loading && !diff}

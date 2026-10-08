@@ -7,7 +7,8 @@
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentLabel, segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Segment from "$lib/components/ui/Segment.svelte";
+	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
 	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -44,42 +45,27 @@
 	{/snippet}
 
 	{#snippet filters()}
-		<ButtonGroup segmented>
-			<Button
-				href={resolve(`${base}?state=open` as "/")}
-				{...segmentProps(state === "open", true)}
-				icon={isPull ? GitPullRequest : CircleDot}
-			>
-				<span class={segmentLabel(state === "open")}>
-					<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
-					Open
-				</span>
-			</Button>
+		<SegmentedControl
+			value={state}
+			href={(value) => resolve(`${base}?state=${value}` as "/")}
+			label="State"
+		>
+			<Segment value="open" collapsible icon={isPull ? GitPullRequest : CircleDot}>
+				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
+				Open
+			</Segment>
 			{#if isPull}
-				<Button
-					href={resolve(`${base}?state=completed` as "/")}
-					{...segmentProps(state === "completed", true)}
-					icon={GitMerge}
-				>
-					<span class={segmentLabel(state === "completed")}>
-						<span class="hidden sm:inline"
-							>{@render pendingCount(completedCount ?? 0)}</span
-						>
-						Merged
-					</span>
-				</Button>
+				<Segment value="completed" collapsible icon={GitMerge}>
+					<span class="hidden sm:inline">{@render pendingCount(completedCount ?? 0)}</span
+					>
+					Merged
+				</Segment>
 			{/if}
-			<Button
-				href={resolve(`${base}?state=closed` as "/")}
-				{...segmentProps(state === "closed", true)}
-				icon={isPull ? GitPullRequestClosed : Ban}
-			>
-				<span class={segmentLabel(state === "closed")}>
-					<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
-					Closed
-				</span>
-			</Button>
-		</ButtonGroup>
+			<Segment value="closed" collapsible icon={isPull ? GitPullRequestClosed : Ban}>
+				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
+				Closed
+			</Segment>
+		</SegmentedControl>
 	{/snippet}
 
 	{#snippet trailing()}

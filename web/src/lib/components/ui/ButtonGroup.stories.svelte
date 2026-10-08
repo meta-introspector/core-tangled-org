@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ButtonGroup",
@@ -49,34 +49,9 @@
 	</div>
 </Story>
 
-<!--
-	The tab/segment-switcher recipe (Open/Closed issue filters, Write/Preview editor tabs):
-	the selected segment gets the `default` variant, unselected segments are
-	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
--->
-<Story name="Tab Switcher">
-	<div class="flex flex-col items-start gap-md">
-		<ButtonGroup segmented>
-			<Button {...segmentProps(true)}>Open</Button>
-			<Button {...segmentProps(false)}>Closed</Button>
-		</ButtonGroup>
-		<!-- selected in the middle: hovering either neighbour used to rub out the border on the
-		     edge they share, so this is the case to check when touching the group's layering -->
-		<ButtonGroup segmented>
-			<Button {...segmentProps(false)}>All</Button>
-			<Button {...segmentProps(true)}>Push</Button>
-			<Button {...segmentProps(false)}>Pull request</Button>
-		</ButtonGroup>
-	</div>
-</Story>
-
 <Story name="Vertical">
-	{#snippet template()}
-		<div class="">
-			<ButtonGroup segmented direction="vertical">
-				<Button {...segmentProps(true)}>Open</Button>
-				<Button {...segmentProps(true)}>Closed</Button>
-			</ButtonGroup>
-		</div>
-	{/snippet}
+	<ButtonGroup direction="vertical">
+		<Button>Button</Button>
+		<Button>Button</Button>
+	</ButtonGroup>
 </Story>
