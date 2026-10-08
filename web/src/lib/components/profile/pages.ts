@@ -23,10 +23,15 @@ import {
 	REPO_VIEW,
 	STAR_SUBJECT_DOCS
 } from "$lib/api/descriptors";
+import {
+	ACCOUNT_MODERATION,
+	accountModerationOf,
+	getLabeledProfile,
+	profileModeration
+} from "$lib/api/moderationLabels";
 import { fetchPage } from "$lib/api/pagination";
 import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import {
-	getProfile,
 	getProfileActivity,
 	getProfiles,
 	type ProfileActivityRepoRef,
@@ -366,16 +371,15 @@ export const fetchProfileCard = async (
 	const enriched = await enrich<MiniDoc>(ctx, {
 		xrpc: "blue.microcosm.identity.resolveMiniDoc",
 		params: { identifier },
-		enrich: targetAll(FOLLOW_STATS, ["did"]),
+		enrich: [...targetAll(FOLLOW_STATS, ["did"]), target(ACCOUNT_MODERATION, ["did"])],
 		viewer: viewerDid
 	});
 	const doc = enriched.output;
 	const did = doc.did;
 	const isSelf = viewerDid === did;
 
-	const profile = await getProfile(ctx, did)
-		.then((view) => view.value)
-		.catch(() => null);
+	const view = await getLabeledProfile(ctx, did).catch(() => undefined);
+	const profile = view?.output.value;
 
 	const viewerFollowRkey = isSelf ? null : viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER);
 
@@ -387,7 +391,8 @@ export const fetchProfileCard = async (
 		followers: countOf(enriched.data, did, FOLLOWER_COUNT),
 		following: countOf(enriched.data, did, FOLLOWING_COUNT),
 		viewerFollowRkey,
-		isSelf
+		isSelf,
+		moderation: profileModeration(accountModerationOf(enriched.data, did), view)
 	};
 };
 

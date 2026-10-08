@@ -7,6 +7,8 @@
 	import VouchButton from "$lib/components/profile/VouchButton.svelte";
 	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
 	import FollowerFollowing from "$lib/components/profile/FollowerFollowing.svelte";
+	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
@@ -45,6 +47,11 @@
 	let viewerVouch = $state<DirectVouch | null>(null);
 	let vouchesLoading = $state(false);
 	let requested = false;
+
+	const gate = createAuthorGate(
+		() => card?.moderation,
+		() => card?.did
+	);
 
 	const load = async () => {
 		if (requested) return;
@@ -98,7 +105,9 @@
 
 <Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-sm" onOpen={load}>
 	{#snippet content()}
-		{#if status === "loaded" && card}
+		{#if status === "loaded" && gate.masked}
+			<ModerationNotice {gate} />
+		{:else if status === "loaded" && card}
 			{@const cardHandle = card.handle}
 			<div class="flex flex-col gap-xs">
 				<div class="flex items-center gap-xs">

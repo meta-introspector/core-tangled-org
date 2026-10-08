@@ -6,7 +6,7 @@
 
 	// the trigger's own display handle — the card resolves its own from the did
 	const HANDLE = "example.tngl.sh";
-	const DID = "did:plc:3p7ejjxnufohsygt5vbyxb2i";
+	const DID = "did:plc:3p7ejjxnufohsygt5vbyxb2i" as const;
 
 	// mock payloads so the card renders populated offline. pass one via `preview` to
 	// skip the on-demand bobbin fetch; leave it off to exercise the live loading/error
@@ -46,6 +46,22 @@
 		following: 1_200_000
 	};
 
+	const flaggedCard: ProfileCardData = {
+		...fullCard,
+		moderation: { level: "warn", target: DID }
+	};
+	const hiddenCard: ProfileCardData = {
+		...fullCard,
+		moderation: { level: "hide", target: DID }
+	};
+	const flaggedProfileCard: ProfileCardData = {
+		...fullCard,
+		moderation: {
+			level: "warn",
+			target: "at://did:plc:3p7ejjxnufohsygt5vbyxb2i/org.tangled.actor.profile/self"
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/ProfilePopover",
 		component: ProfilePopover,
@@ -56,7 +72,6 @@
 	});
 </script>
 
-<!-- populated card behind an avatar trigger -->
 <Story name="Avatar trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
@@ -70,7 +85,6 @@
 	{/snippet}
 </Story>
 
-<!-- the same populated card behind an inline handle -->
 <Story name="Name trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
@@ -84,7 +98,6 @@
 	{/snippet}
 </Story>
 
-<!-- sparse profile: no bio or pronouns, no network vouches -->
 <Story name="Minimal card" parameters={{ auth: true }}>
 	{#snippet template()}
 		<div class="flex justify-center p-24">
@@ -95,7 +108,6 @@
 	{/snippet}
 </Story>
 
-<!-- signed-out viewer: follow becomes a login CTA, vouch button hidden -->
 <Story name="Signed out" parameters={{ auth: false }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
@@ -106,7 +118,6 @@
 	{/snippet}
 </Story>
 
-<!-- disabled skips the card without changing the markup around the trigger -->
 <Story name="Disabled" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
@@ -117,7 +128,6 @@
 	{/snippet}
 </Story>
 
-<!-- large follow counts abbreviate instead of overflowing the card -->
 <Story name="Large counts" parameters={{ auth: true }}>
 	{#snippet template()}
 		<div class="flex justify-center p-24">
@@ -126,6 +136,39 @@
 				preview={{ card: popularCard, networkVouches }}
 			>
 				<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
+			</ProfilePopover>
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Flagged" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<div class="flex justify-center p-24">
+			<ProfilePopover
+				identifier={args.identifier}
+				preview={{ card: flaggedCard, networkVouches }}
+			>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
+			</ProfilePopover>
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Hidden" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<div class="flex justify-center p-24">
+			<ProfilePopover identifier={args.identifier} preview={{ card: hiddenCard }}>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
+			</ProfilePopover>
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Flagged profile record" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<div class="flex justify-center p-24">
+			<ProfilePopover identifier={args.identifier} preview={{ card: flaggedProfileCard }}>
+				<Avatar did={args.identifier} handle={HANDLE} size="large" />
 			</ProfilePopover>
 		</div>
 	{/snippet}

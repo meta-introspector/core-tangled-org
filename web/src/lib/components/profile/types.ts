@@ -1,3 +1,4 @@
+import type { Moderation } from "$lib/api/moderationLabels";
 export interface ProfileCounts {
 	repos: number;
 	stars: number;
@@ -96,6 +97,7 @@ export interface ProfileCardData {
 	following: number;
 	viewerFollowRkey?: string | null;
 	isSelf: boolean;
+	moderation?: Moderation;
 }
 
 export type StarData =
