@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
+import type { Sidecar } from "$lib/api/enrich";
+import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
+import { TICKET_COLLECTION } from "$lib/api/ticket";
+import { labeled } from "$fixtures/labels";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
@@ -12,25 +16,30 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 		headers: { "content-type": "application/json" }
 	});
 
-const issueResponse = () =>
+const issueResponse = (data: Sidecar = {}) =>
 	jsonResponse({
-		uri: ISSUE_URI,
-		cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
-		repo: { did: REPO_DID },
-		author: { did: AUTHOR_DID, handle: "bob.tngl.sh" },
-		title: { text: "bug: login fails" },
-		body: { text: "steps to reproduce" },
-		state: "open",
-		createdAt: "2026-08-04T09:00:00.000Z"
+		output: issueView,
+		data
 	});
 
-const makeEvent = (fetchOverride?: typeof fetch) => {
+const issueView = {
+	uri: ISSUE_URI,
+	cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
+	repo: { did: REPO_DID },
+	author: { did: AUTHOR_DID, handle: "bob.tngl.sh" },
+	title: { text: "bug: login fails" },
+	body: { text: "steps to reproduce" },
+	state: "open",
+	createdAt: "2026-08-04T09:00:00.000Z"
+};
+
+const makeEvent = (fetchOverride?: typeof fetch, ticketData: Sidecar = {}) => {
 	const fetchMock =
 		fetchOverride ??
 		vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
 			const str = String(input);
 			const bodyStr = init?.body ? String(init.body) : "";
-			if (str.includes("getTicketView")) return issueResponse();
+			if (bodyStr.includes("getTicketView")) return issueResponse(ticketData);
 			if (bodyStr.includes("listComments") || str.includes("listComments"))
 				return jsonResponse({ output: { items: [] }, data: {} });
 			if (bodyStr.includes("listReactions") || str.includes("listReactions"))
@@ -104,6 +113,47 @@ describe("issue detail load", () => {
 		await expect(load(event)).rejects.toMatchObject({
 			status: 500,
 			body: { message: "db down" }
+		});
+	});
+
+	describe("moderation", () => {
+		const issueOf = async (ticketData: Sidecar) => {
+			const { event } = makeEvent(undefined, ticketData);
+			const result = await (await load(event))!.page;
+			if (result.kind !== "ok") throw new Error(`got ${result.kind}`);
+			return result.issue;
+		};
+		const ticketLabels = recordModeration(TICKET_COLLECTION);
+
+		it("marks an issue whose record is labeled", async () => {
+			const issue = await issueOf(labeled(ISSUE_URI, ticketLabels, "!warn"));
+			expect(issue.moderation).toEqual({ level: "warn", target: ISSUE_URI });
+		});
+
+		it("marks an issue whose author is labeled", async () => {
+			const issue = await issueOf(labeled(AUTHOR_DID, ACCOUNT_MODERATION, "!hide"));
+			expect(issue.moderation).toEqual({ level: "hide", target: AUTHOR_DID });
+		});
+
+		it("lets the stronger decision win", async () => {
+			const issue = await issueOf({
+				...labeled(ISSUE_URI, ticketLabels, "!hide"),
+				...labeled(AUTHOR_DID, ACCOUNT_MODERATION, "!warn")
+			});
+			expect(issue.moderation).toEqual({ level: "hide", target: ISSUE_URI });
+		});
+
+		it("prefers the author's account on a tie", async () => {
+			const issue = await issueOf({
+				...labeled(ISSUE_URI, ticketLabels, "!warn"),
+				...labeled(AUTHOR_DID, ACCOUNT_MODERATION, "!warn")
+			});
+			expect(issue.moderation).toEqual({ level: "warn", target: AUTHOR_DID });
+		});
+
+		it("leaves unlabeled issues alone", async () => {
+			const issue = await issueOf({});
+			expect(issue.moderation).toBeUndefined();
 		});
 	});
 });

@@ -1,3 +1,4 @@
+import type { Moderation } from "$lib/api/moderationLabels";
 import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "$lib/api/repo";
 
 export type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary };
@@ -52,6 +53,7 @@ export interface IssueSummary {
 	authorDid: string;
 	createdAt: string;
 	commentCount: number;
+	moderation?: Moderation;
 }
 
 export type PullState = "open" | "closed" | "completed";
@@ -65,6 +67,7 @@ export interface PullSummary {
 	authorDid: string;
 	createdAt: string;
 	commentCount: number;
+	moderation?: Moderation;
 }
 
 export type PipelineStatus = "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";

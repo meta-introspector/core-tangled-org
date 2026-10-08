@@ -3,6 +3,8 @@ import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
+import { moderationTargets, subjectModeration } from "$lib/api/moderationLabels";
+import { TICKET_COLLECTION } from "$lib/api/ticket";
 import type { IssueListPage } from "$lib/api/issue";
 import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -11,6 +13,7 @@ import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
 const ISSUE_LIMIT = 30;
+const AUTHOR_TARGETS = ["items[].value.x-tngl-editor", "items[].uri"];
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
@@ -31,7 +34,13 @@ export const load: PageLoad = async (event) => {
 			enrich<IssueListPage>(ctx, {
 				xrpc: "sh.tangled.repo.listIssues",
 				params: { subject: repoDid, state, limit: ISSUE_LIMIT, offset },
-				enrich: [target(TICKET_AUTHOR_DOCS, ["items[].value.x-tngl-editor", "items[].uri"])]
+				enrich: [
+					target(TICKET_AUTHOR_DOCS, AUTHOR_TARGETS),
+					...moderationTargets(TICKET_COLLECTION, {
+						records: ["items[].uri"],
+						authors: AUTHOR_TARGETS
+					})
+				]
 			})
 		);
 	});
@@ -48,7 +57,11 @@ export const load: PageLoad = async (event) => {
 				authorDid: author.did,
 				authorHandle: author.handle,
 				createdAt: item.value.createdAt,
-				commentCount: item.commentCount
+				commentCount: item.commentCount,
+				moderation: subjectModeration(result!.data, TICKET_COLLECTION, {
+					uri: item.uri,
+					author: author.did
+				})
 			};
 		})
 	);

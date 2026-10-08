@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { Moderation } from "$lib/api/moderationLabels";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
 	export interface IssueData {
@@ -13,6 +14,7 @@
 		authorHandle: string;
 		createdAt: string;
 		reactions: ReactionGroup[];
+		moderation?: Moderation;
 	}
 </script>
 
@@ -40,6 +42,8 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
 	import CommentSection from "$lib/components/comment/CommentSection.svelte";
+	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
 	import type { CommentThread } from "$lib/components/comment/comments";
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "$lib/api/labels";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
@@ -76,6 +80,12 @@
 		issue = props.issue;
 		comments = props.comments;
 	});
+
+	const gate = createAuthorGate(
+		() => issue.moderation,
+		() => issue.authorDid,
+		() => issue.uri
+	);
 
 	const participants = $derived.by(() => {
 		const people: MentionPerson[] = [{ did: issue.authorDid, handle: issue.authorHandle }];
@@ -217,8 +227,8 @@
 
 <svelte:head>
 	<title
-		>{issue.title} &middot; Issue #{issue.rkey} &middot; {props.repo.ownerHandle}/{props.repo
-			.name} &middot; Tangled</title
+		>{gate.masked ? "Issue" : issue.title} &middot; Issue #{issue.rkey} &middot; {props.repo
+			.ownerHandle}/{props.repo.name} &middot; Tangled</title
 	>
 </svelte:head>
 
@@ -242,78 +252,84 @@
 
 <div class="flex flex-col gap-md lg:flex-row lg:items-start">
 	<div class="min-w-0 flex-1">
-		<Card class="space-y-lg">
-			<Ticket
-				ticket={{
-					uri: issue.uri,
-					cid: issue.cid ?? "",
-					rkey: issue.rkey,
-					title: issue.title,
-					body: issue.body,
-					bodyHtml: issue.bodyHtml,
-					state: issue.state,
-					author: { did: issue.authorDid, handle: issue.authorHandle },
-					createdAt: issue.createdAt,
-					targetBranch: undefined
-				}}
-				markup={props.markup}
-				knot={props.repo.knot ? knot : undefined}
-				reactions={issue.reactions}
-				reactionsAlwaysShow
-				onedit={updateIssue}
-				ondelete={removeIssue}
-				footer={narrow.current && (props.canPush || hasLabels) ? footer : undefined}
-			>
-				{#snippet extraActions()}
-					{#if canChangeState}
-						<Button
-							icon={changeState.loading
-								? Spinner
-								: issue.state === "open"
-									? Ban
-									: CircleDot}
-							disabled={changeState.loading}
-							hideLabelOnMobile
-							onclick={requestStateChange}
-							data-state={issue.state}
-						>
-							{issue.state === "open" ? "Close issue" : "Reopen issue"}
-						</Button>
-						{#if changeState.error}
-							<span
-								data-testid="stateChangeError"
-								role="status"
-								class="typography-paragraph-small text-foreground-danger"
-								>{changeState.error}</span
+		{#if gate.masked}
+			<Card>
+				<ModerationNotice {gate} size="regular" />
+			</Card>
+		{:else}
+			<Card class="space-y-lg">
+				<Ticket
+					ticket={{
+						uri: issue.uri,
+						cid: issue.cid ?? "",
+						rkey: issue.rkey,
+						title: issue.title,
+						body: issue.body,
+						bodyHtml: issue.bodyHtml,
+						state: issue.state,
+						author: { did: issue.authorDid, handle: issue.authorHandle },
+						createdAt: issue.createdAt,
+						targetBranch: undefined
+					}}
+					markup={props.markup}
+					knot={props.repo.knot ? knot : undefined}
+					reactions={issue.reactions}
+					reactionsAlwaysShow
+					onedit={updateIssue}
+					ondelete={removeIssue}
+					footer={narrow.current && (props.canPush || hasLabels) ? footer : undefined}
+				>
+					{#snippet extraActions()}
+						{#if canChangeState}
+							<Button
+								icon={changeState.loading
+									? Spinner
+									: issue.state === "open"
+										? Ban
+										: CircleDot}
+								disabled={changeState.loading}
+								hideLabelOnMobile
+								onclick={requestStateChange}
+								data-state={issue.state}
 							>
-						{/if}
-					{/if}
-					{#if auth.currentDid}
-						<Button
-							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-							disabled={subLoading || subToggling}
-							hideLabelOnMobile
-							onclick={toggleSubscription}
-							data-subscribed={subscribed}
-							data-pending={subToggling}
-						>
-							{#if subToggling}
-								{subscribed ? "Unsubscribing..." : "Subscribing..."}
-							{:else}
-								{subscribed ? "Unsubscribe" : "Subscribe"}
+								{issue.state === "open" ? "Close issue" : "Reopen issue"}
+							</Button>
+							{#if changeState.error}
+								<span
+									data-testid="stateChangeError"
+									role="status"
+									class="typography-paragraph-small text-foreground-danger"
+									>{changeState.error}</span
+								>
 							{/if}
-						</Button>
-						{#if subError}
-							<span
-								role="status"
-								class="typography-paragraph-small text-foreground-danger"
-								>{subError}</span
-							>
 						{/if}
-					{/if}
-				{/snippet}
-			</Ticket>
-		</Card>
+						{#if auth.currentDid}
+							<Button
+								icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+								disabled={subLoading || subToggling}
+								hideLabelOnMobile
+								onclick={toggleSubscription}
+								data-subscribed={subscribed}
+								data-pending={subToggling}
+							>
+								{#if subToggling}
+									{subscribed ? "Unsubscribing..." : "Subscribing..."}
+								{:else}
+									{subscribed ? "Unsubscribe" : "Subscribe"}
+								{/if}
+							</Button>
+							{#if subError}
+								<span
+									role="status"
+									class="typography-paragraph-small text-foreground-danger"
+									>{subError}</span
+								>
+							{/if}
+						{/if}
+					{/snippet}
+				</Ticket>
+			</Card>
+		{/if}
 		<ConfirmModal
 			bind:open={closeConfirmOpen}
 			title="Close this issue?"

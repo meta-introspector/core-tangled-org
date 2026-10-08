@@ -3,11 +3,13 @@ import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { enrich, miniDocOf, target } from "$lib/api/enrich";
+import { enrich, miniDocOf, target, type Enriched } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
-import { getTicketView, type RecordView, type TicketViewDetailed } from "$lib/api/records";
+import { moderationTargets, subjectModeration } from "$lib/api/moderationLabels";
+import { TICKET_COLLECTION } from "$lib/api/ticket";
+import type { RecordView, TicketViewDetailed } from "$lib/api/records";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
 import { renderMarkup } from "$lib/markup";
@@ -42,16 +44,17 @@ export type IssueThreadResult =
 
 const loadThread = async (
 	ctx: BobbinContext,
-	ticket: Promise<TicketViewDetailed | null>,
+	ticket: Promise<Enriched<TicketViewDetailed> | undefined>,
 	repoPromise: Promise<RepoInfo>,
 	host: string,
 	camo: boolean,
 	viewerDid: string | undefined
 ): Promise<IssueThreadResult> => {
 	try {
-		const [record, resolvedRepo] = await Promise.all([ticket, repoPromise]);
+		const [enriched, resolvedRepo] = await Promise.all([ticket, repoPromise]);
 		// a ticket with a target branch is a PR
-		if (!record || record.targetBranch) return { kind: "not-found" };
+		if (!enriched || enriched.output.targetBranch) return { kind: "not-found" };
+		const record = enriched.output;
 
 		const ref = (await resolvedRepo.defaultBranch) ?? "main";
 		const markupOpts: MarkupContext = {
@@ -125,7 +128,11 @@ const loadThread = async (
 				authorDid: record.author.did,
 				authorHandle: record.author.handle ?? INVALID_HANDLE,
 				createdAt: record.createdAt,
-				reactions: reactionsFor(record.uri)
+				reactions: reactionsFor(record.uri),
+				moderation: subjectModeration(enriched.data, TICKET_COLLECTION, {
+					uri: record.uri,
+					author: record.author.did
+				})
 			},
 			comments: buildCommentThreads(threadInputs),
 			markup: markupOpts
@@ -163,14 +170,21 @@ export const load: PageLoad = async (event) => {
 	const ticket = Promise.resolve(parent.repo)
 		.then((repo) => {
 			if (!repo.repoDid) error(500, "Repository has no DID");
-			return getTicketView(ctx, `at://${repo.repoDid}/org.tangled.track.ticket/${rkey}`);
+			return enrich<TicketViewDetailed>(ctx, {
+				xrpc: "org.tangled.track.getTicketView",
+				params: { uri: `at://${repo.repoDid}/${TICKET_COLLECTION}/${rkey}` },
+				enrich: moderationTargets(TICKET_COLLECTION, {
+					records: ["uri"],
+					authors: ["author.did"]
+				})
+			});
 		})
 		.catch((cause: unknown) => {
 			if (
 				cause instanceof ClientResponseError &&
 				(cause.status === 404 || httpStatusFor(cause) === 404)
 			) {
-				return null;
+				return undefined;
 			}
 			throw cause;
 		});
@@ -194,7 +208,7 @@ export const load: PageLoad = async (event) => {
 	const labels = Promise.all([parent.repo, ticket])
 		.then(([repo, record]) =>
 			repo.repoDid
-				? loadSubjectLabels(ctx, repo.repoDid, record?.tangledLabels ?? [])
+				? loadSubjectLabels(ctx, repo.repoDid, record?.output.tangledLabels ?? [])
 				: NO_SUBJECT_LABELS
 		)
 		.catch(() => NO_SUBJECT_LABELS);

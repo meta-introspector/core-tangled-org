@@ -35,10 +35,11 @@
 	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const currentResult = $derived(asyncPageResult ?? data.initialResult);
 	const issueData = $derived(currentResult?.kind === "ok" ? currentResult.issue : null);
-	const issueTitle = $derived(issueData?.title || "Issue");
+	const labeled = $derived(issueData?.moderation !== undefined);
+	const issueTitle = $derived((!labeled && issueData?.title) || "Issue");
 	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
 	const issueDesc = $derived(
-		issueData?.body?.trim()
+		!labeled && issueData?.body?.trim()
 			? issueData.body.trim().slice(0, 160).replace(/\s+/g, " ")
 			: `Issue${issueData?.rkey ? ` #${issueData.rkey}` : ""} in ${repoName} on Tangled.`
 	);
@@ -48,7 +49,7 @@
 	title={pageTitle}
 	description={issueDesc}
 	type="article"
-	image={issueData && resolvedRepo
+	image={issueData && resolvedRepo && !labeled
 		? issueCard(
 				resolvedRepo,
 				{
