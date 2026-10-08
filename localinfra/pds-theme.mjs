@@ -1,16 +1,31 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 
-const [uiManifestPath, providerDir, themePath, fontPath] = process.argv.slice(2);
+const [appDir, themePath, fontPath] = process.argv.slice(2);
+
+function packageDir(from, name) {
+	for (const dir of createRequire(join(from, "/")).resolve.paths(name)) {
+		const candidate = join(dir, name);
+		if (existsSync(candidate)) return realpathSync(candidate);
+	}
+	throw new Error(`${name} not resolvable from ${from}`);
+}
+
+const providerDir = join(packageDir(packageDir(appDir, "@atproto/pds"), "@atproto/oauth-provider"), "dist");
+const uiManifestPath = createRequire(join(providerDir, "router/assets/assets.js")).resolve(
+	"@atproto/oauth-provider-ui/bundle-manifest.json",
+);
 
 const sha256 = (data) => createHash("sha256").update(data).digest("base64");
 
-function patch(path, replacements, append = "") {
+function patch(path, replacements, { all = false, append = "" } = {}) {
 	let text = readFileSync(path, "utf8");
 	for (const [from, to] of replacements) {
-		if (!text.includes(from)) throw new Error(`${path}: ${from} not found`);
-		text = text.replaceAll(from, to);
+		const count = text.split(from).length - 1;
+		if (all ? count === 0 : count !== 1) throw new Error(`${path}: expected ${all ? "some" : "one"} ${from}, found ${count}`);
+		text = text.replaceAll(from, () => to);
 	}
 	text += append;
 	writeFileSync(path, text);
@@ -24,6 +39,7 @@ patch(join(providerDir, "router/assets/assets.js"), [
 patch(join(providerDir, "router/assets/assets.js"), [["'img-src': ['https:'],", "'img-src': ['https:', 'data:'],"]]);
 patch(join(providerDir, "router/assets/assets-manifest.js"), [
 	["[null, 'document', 'style', 'script']", "[null, 'document', 'style', 'script', 'font']"],
+	["'public, max-age=31536000, immutable'", "'no-cache'"],
 ]);
 
 const uiDir = dirname(uiManifestPath);
@@ -42,7 +58,7 @@ for (const [filename, asset] of styles) {
 			["calc(var(--radius) - 2px)", "var(--radius)"],
 			["calc(var(--radius) - 4px)", "var(--radius)"],
 		],
-		theme,
+		{ all: true, append: theme },
 	);
 	asset.sha256 = sha256(css);
 }

@@ -17,14 +17,6 @@ COPY pds-theme.mjs pds-theme.css /tmp/pds-theme/
 RUN set -eu; \
     cd /tmp/pds-theme; \
     unzip -q -j timeless.zip Timeless-Type-Family-1.094/Sans-Grotesk/TimelessSansVF.woff2; \
-    m=$(find /app/node_modules/.pnpm \
-          -path '*@atproto/oauth-provider-ui/dist/bundle-manifest.json' \
-        | head -1); \
-    [ -n "$m" ] || { echo "oauth-provider-ui manifest not found; pds layout changed" >&2; exit 1; }; \
-    p=$(find /app/node_modules/.pnpm \
-          -path '*@atproto/oauth-provider/dist/router/assets/assets.js' \
-        | head -1); \
-    [ -n "$p" ] || { echo "oauth-provider assets not found; pds layout changed" >&2; exit 1; }; \
-    node pds-theme.mjs "$m" "${p%/router/assets/assets.js}" pds-theme.css TimelessSansVF.woff2; \
+    node pds-theme.mjs /app pds-theme.css TimelessSansVF.woff2; \
     cd /; \
     rm -r /tmp/pds-theme
