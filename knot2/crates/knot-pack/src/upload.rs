@@ -180,9 +180,10 @@ pub(crate) fn fuzz(body: &[u8]) {
 
 pub fn plan(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
     let peek = pkt::data_payloads(body)?;
-    match peek.first() {
-        Some(line) if line.starts_with(b"command=") => plan_v2(repo, &peek),
-        _ => plan_v0(repo, body),
+    if peek.iter().any(|line| line.starts_with(b"command=")) {
+        plan_v2(repo, &peek)
+    } else {
+        plan_v0(repo, body)
     }
 }
 
@@ -228,11 +229,15 @@ pub fn streamed(
 }
 
 fn plan_v2(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackError> {
-    match lines.first().copied().unwrap_or_default() {
-        command if command.starts_with(b"command=ls-refs") => {
+    let command = lines
+        .iter()
+        .find(|line| line.starts_with(b"command="))
+        .map(|line| &line[..]);
+    match command {
+        Some(command) if command.starts_with(b"command=ls-refs") => {
             Ok(UploadOutcome::Buffered(ls_refs(repo, lines)?))
         }
-        command if command.starts_with(b"command=fetch") => plan_v2_fetch(repo, lines),
+        Some(command) if command.starts_with(b"command=fetch") => plan_v2_fetch(repo, lines),
         _ => Err(PackError::Protocol(
             "unsupported protocol v2 command".to_string(),
         )),

@@ -134,6 +134,31 @@ fn pack_with_missing_parent_is_now_rejected() {
 }
 
 #[test]
+fn a_v2_capability_before_the_command_still_gets_a_v2_response() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let (bare, _path, _old, tip, _blob) = pushed_history(&layout, &did);
+
+    // Google's fetch worker (git/2.30.2) sends object-format ahead of command.
+    let mut req = pkt(b"object-format=sha256\n");
+    req.extend(pkt(b"command=fetch\n"));
+    req.extend_from_slice(b"0001");
+    req.extend(pkt(b"agent=git/2.30.2\n"));
+    req.extend(pkt(format!("want {tip}\n").as_bytes()));
+    req.extend(pkt(b"sideband-all\n"));
+    req.extend(pkt(b"done\n"));
+    req.extend_from_slice(b"0000");
+
+    let resp = knot_pack::upload_pack(&bare, &req).unwrap();
+    let payloads = pkt_payloads(&resp);
+    assert!(
+        banded(&payloads, b"packfile"),
+        "a v2 request whose object-format line precedes command= must still be answered in v2 framing, not a v0 NAK plus raw pack"
+    );
+}
+
+#[test]
 fn ls_refs_prefix_and_cob_hiding() {
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
