@@ -511,8 +511,10 @@
           export TANGLED_OAUTH_CLIENT_SECRET="$(${packages'.goat}/bin/goat key generate -t P-256 | grep -A1 "Secret Key" | tail -n1 | awk '{print $1}')"
           # Make xcrun (Nix stub) able to find ld from the system Command Line Tools.
           # Without this, worker-build/cargo fails with "error: tool 'ld' not found".
+          # it goes last because its make is a shim that looks for gnumake inside
+          # DEVELOPER_DIR, which is a nix sdk without one, so it broke every C build.
           if [ -d /Library/Developer/CommandLineTools/usr/bin ]; then
-            export PATH=/Library/Developer/CommandLineTools/usr/bin:$PATH
+            export PATH=$PATH:/Library/Developer/CommandLineTools/usr/bin
           fi
         '';
         env.CGO_ENABLED = 1;
