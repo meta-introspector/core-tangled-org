@@ -26,6 +26,23 @@
 <Story name="With image" args={{ src: "https://avatars.githubusercontent.com/u/1" }} />
 <Story name="Broken image" args={{ src: "https://example.invalid/broken.png" }} />
 
+<Story
+	name="Flagged"
+	args={{
+		src: "https://avatars.githubusercontent.com/u/1",
+		size: "large",
+		moderation: { level: "warn", target: "did:plc:flagged" }
+	}}
+/>
+<Story
+	name="Hidden"
+	args={{
+		src: "https://avatars.githubusercontent.com/u/1",
+		size: "large",
+		moderation: { level: "hide", target: "did:plc:hidden" }
+	}}
+/>
+
 <Story name="Sizes" asChild>
 	<div class="flex items-end gap-sm">
 		{#each scale as size (size)}

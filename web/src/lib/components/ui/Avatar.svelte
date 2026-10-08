@@ -35,6 +35,7 @@
 <script lang="ts">
 	import UserRound from "$icon/user-round";
 	import { avatarUrl } from "$lib/avatar";
+	import type { Moderation } from "$lib/api/moderationLabels";
 
 	interface Props {
 		did?: string;
@@ -42,13 +43,16 @@
 		handle?: string;
 		size?: AvatarSize;
 		class?: string;
+		moderation?: Moderation;
 	}
 
-	let { did, src, handle, size = "regular", class: className = "" }: Props = $props();
+	let { did, src, handle, size = "regular", class: className = "", moderation }: Props = $props();
 
 	const px = $derived(sizePx[size]);
 	const source = $derived(
-		src ?? (did ? avatarUrl(did, px === undefined ? undefined : px * 2) : undefined)
+		moderation?.level === "hide"
+			? undefined
+			: (src ?? (did ? avatarUrl(did, px === undefined ? undefined : px * 2) : undefined))
 	);
 
 	// hidden with a style, not state, a page full of 404s would write state mid-render
@@ -73,7 +77,10 @@
 		<img
 			src={source}
 			alt=""
-			class="absolute inset-0 size-full object-cover"
+			class={[
+				"absolute inset-0 size-full object-cover",
+				moderation?.level === "warn" && "scale-125 blur-md"
+			]}
 			onerror={hide}
 			onload={show}
 		/>
