@@ -4,15 +4,21 @@ import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { jsonPost } from "$lib/api/_request";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
+import type * as ShTangledQueryEnrichResponse from "$lib/api/lexicons/types/sh/tangled/query/enrichResponse";
 
 // payload types, also the keys payloads land under in the data sidecar
 export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";
 export const TYPE_VIEWER = "sh.tangled.query.enrichResponse#viewer";
 export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
 export const TYPE_REPO_VIEW = "sh.tangled.repo.defs#repoViewBasic";
+export const TYPE_LABELS = "sh.tangled.query.enrichResponse#labels";
 
 export type PayloadType =
-	typeof TYPE_COUNT | typeof TYPE_VIEWER | typeof TYPE_MINIDOC | typeof TYPE_REPO_VIEW;
+	| typeof TYPE_COUNT
+	| typeof TYPE_VIEWER
+	| typeof TYPE_MINIDOC
+	| typeof TYPE_REPO_VIEW
+	| typeof TYPE_LABELS;
 
 export type RecordPath = string & {};
 export type EnvelopePath = ".repo" | ".collection" | ".rkey" | ".";
@@ -30,6 +36,7 @@ export type CountDescriptor = LinkDescriptor<typeof TYPE_COUNT>;
 export type ViewerDescriptor = LinkDescriptor<typeof TYPE_VIEWER>;
 export type DocDescriptor = LinkDescriptor<typeof TYPE_MINIDOC>;
 export type RepoViewDescriptor = LinkDescriptor<typeof TYPE_REPO_VIEW>;
+export type LabelsDescriptor = LinkDescriptor<typeof TYPE_LABELS>;
 
 // data[ref][source][type] = payload, payload shape depends on the type
 export type Sidecar = Record<string, Record<string, Record<string, unknown>>>;
@@ -125,3 +132,8 @@ export const authorOf = (
 	const did = authorDidOf(record);
 	return { did, handle: handleOf(data, did, of) };
 };
+
+export type Label = ShTangledQueryEnrichResponse.Labels["labels"][number];
+
+export const labelsOf = (data: Sidecar, ref: string | undefined, of: LabelsDescriptor): Label[] =>
+	(payloadOf(data, ref, of) as ShTangledQueryEnrichResponse.Labels | undefined)?.labels ?? [];

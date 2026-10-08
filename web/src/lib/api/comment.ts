@@ -40,7 +40,7 @@ import type * as ShTangledFeedDefs from "$lib/api/lexicons/types/sh/tangled/feed
 export type CommentRecord = OrgTangledFeedComment.Main;
 export type LegacyCommentRecord = ShTangledFeedComment.Main;
 
-const COMMENT_COLLECTION = nsidOf("org.tangled.feed.comment");
+export const COMMENT_COLLECTION = nsidOf("org.tangled.feed.comment");
 const LEGACY_COMMENT_COLLECTION = nsidOf("sh.tangled.feed.comment");
 
 // subject and replyTo have to name the current version or the knot refuses

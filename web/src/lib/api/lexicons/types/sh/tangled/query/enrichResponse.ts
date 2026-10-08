@@ -1,7 +1,16 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
+import * as ComAtprotoLabelDefs from "@atcute/atproto/types/label/defs";
 
+const _labelsSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.query.enrichResponse#labels"),
+  ),
+  get labels() {
+    return /*#__PURE__*/ v.array(ComAtprotoLabelDefs.labelSchema);
+  },
+});
 const _linkDescriptorSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.query.enrichResponse#linkDescriptor"),
@@ -23,6 +32,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     | "blue.microcosm.identity.resolveMiniDoc"
     | "sh.tangled.query.enrichResponse#count"
     | "sh.tangled.query.enrichResponse#distinctAuthors"
+    | "sh.tangled.query.enrichResponse#labels"
     | "sh.tangled.query.enrichResponse#viewer"
     | "sh.tangled.repo.defs#repoViewBasic"
     | (string & {})
@@ -71,16 +81,20 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
   },
 );
 
+type labels$schematype = typeof _labelsSchema;
 type linkDescriptor$schematype = typeof _linkDescriptorSchema;
 type main$schematype = typeof _mainSchema;
 
+export interface labelsSchema extends labels$schematype {}
 export interface linkDescriptorSchema extends linkDescriptor$schematype {}
 export interface mainSchema extends main$schematype {}
 
+export const labelsSchema = _labelsSchema as labelsSchema;
 export const linkDescriptorSchema =
   _linkDescriptorSchema as linkDescriptorSchema;
 export const mainSchema = _mainSchema as mainSchema;
 
+export interface Labels extends v.InferInput<typeof labelsSchema> {}
 export interface LinkDescriptor extends v.InferInput<
   typeof linkDescriptorSchema
 > {}
