@@ -2,12 +2,13 @@
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import ThemePreview from "$lib/components/settings/ThemePreview.svelte";
 	import SunMoon from "$icon/sun-moon";
+	import type { Theme } from "$lib/theme";
 
 	interface Props {
-		value?: "auto" | "light" | "dark";
+		value?: Theme;
 	}
 
-	let { value = $bindable("light") }: Props = $props();
+	let { value = $bindable("auto") }: Props = $props();
 
 	const name = $props.id();
 </script>

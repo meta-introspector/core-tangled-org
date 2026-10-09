@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from "$app/environment";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createLoad } from "$lib/action.svelte";
 	import { createBobbinClient } from "$lib/api/client";
@@ -10,6 +11,7 @@
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
 	import ThemePicker from "$lib/components/settings/ThemePicker.svelte";
+	import { applyTheme, readTheme, type Theme } from "$lib/theme";
 	import Key from "$icon/key";
 	import Pause from "$icon/pause";
 	import Trash from "$icon/trash-2";
@@ -27,7 +29,8 @@
 		profile.update(() => record);
 	};
 
-	let theme = $state<"auto" | "light" | "dark">("light");
+	let theme = $state<Theme>(browser ? readTheme() : "auto");
+	$effect(() => applyTheme(theme));
 </script>
 
 <ProfileSettingsForm

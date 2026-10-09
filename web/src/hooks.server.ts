@@ -1,5 +1,6 @@
 import type { Handle } from "@sveltejs/kit";
 import { getConfig } from "$lib/server/config";
+import { themeAttribute, themeFromCookies } from "$lib/theme";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
 // browser decode it again
@@ -38,7 +39,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
 
+	// stamp the saved theme onto <html> so the first paint is already right
+	const theme = themeAttribute(themeFromCookies(event.request.headers.get("cookie")));
+
 	return resolve(event, {
+		transformPageChunk: ({ html }) => html.replace("%tangled.theme%", theme),
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.
 		// this happens when during CSR we run a fetch that was the same
