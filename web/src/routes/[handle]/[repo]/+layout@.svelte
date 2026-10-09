@@ -205,7 +205,7 @@
 	class={standalone
 		? "contents"
 		: fullWidth
-			? "w-full pt-xs sm:pl-xs"
+			? `w-full pt-xs ${bare ? "sm:pl-xs" : "sm:px-xs"}`
 			: "mx-auto w-full max-w-page py-xl"}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
