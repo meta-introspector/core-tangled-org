@@ -159,6 +159,7 @@ func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 			"rpc:sh.tangled.repo.create?aud=*",
 			"rpc:sh.tangled.repo.describeRepo?aud=*",
 			"repo:sh.tangled.repo?action=create",
+			"repo:sh.tangled.repo?action=update",
 		},
 		AccessToken: "pds-oauth-old", RefreshToken: "refresh-old", DPoPPrivateKeyMultibase: dpopKey.Multibase(),
 	}); err != nil {

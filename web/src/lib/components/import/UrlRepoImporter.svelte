@@ -3,6 +3,7 @@
 	import { onDestroy } from "svelte";
 	import { replaceState } from "$app/navigation";
 	import RefreshCw from "$icon/refresh-cw";
+	import UserKey from "$icon/user-key";
 	import { getAuth } from "$lib/auth.svelte";
 	import { importFromUrl, type StartedMigration } from "$lib/api/githubImport";
 	import {
@@ -61,6 +62,7 @@
 	let urlKnot = $state("");
 	let urlError = $state("");
 	let needsSignIn = $state(false);
+	let grantUrl = $state<string | null>(null);
 	let running = $state(false);
 	let fetched = $state(false);
 	let defaultBranch = $state("");
@@ -151,6 +153,7 @@
 			url = cloneUrl;
 			running = true;
 			urlError = "";
+			grantUrl = null;
 			const user = auth.currentUser;
 			if (!user) throw new Error("Sign in first.");
 			const agent = await auth.agentFor(user.did);
@@ -167,24 +170,27 @@
 		} catch (cause) {
 			fetched = false;
 			defaultBranch = "";
-			if (await stashAndAskForGrant(cause)) return;
+			if (askForGrant(cause)) return;
 			urlError = messageOf(cause);
 		} finally {
 			running = false;
 		}
 	};
 
-	const stashAndAskForGrant = async (cause: unknown): Promise<boolean> => {
+	const askForGrant = (cause: unknown): boolean => {
 		if (!(cause instanceof MigrationGrantRequired)) return false;
-		stashDraft();
-		if (cause.startUrl) {
-			window.location.assign(cause.startUrl);
-		} else {
-			urlError =
-				"The migrator needs your authorization, but its start URL is unknown. Try again.";
-		}
+		grantUrl = cause.startUrl;
+		urlError = cause.startUrl
+			? "The migrator needs your authorization before it can import this repository."
+			: "The migrator needs your authorization, but its start URL is unknown. Try again.";
 		migration = { status: "idle" };
 		return true;
+	};
+
+	const grant = () => {
+		if (!grantUrl) return;
+		stashDraft();
+		window.location.assign(grantUrl);
 	};
 
 	// existing sessions cannot widen scope without re-authenticating
@@ -248,6 +254,7 @@
 			if (!urlKnot) throw new Error("Select a knot.");
 			running = true;
 			urlError = "";
+			grantUrl = null;
 			migration = { status: "submitting" };
 			const agent = await auth.agentFor(user.did);
 			const task = await importFromUrl(
@@ -267,7 +274,7 @@
 			pollDelay = POLL_MIN_MS;
 			schedulePoll();
 		} catch (cause) {
-			if (await stashAndAskForGrant(cause)) return;
+			if (askForGrant(cause)) return;
 			urlError = messageOf(cause);
 			migration = { status: "error", error: urlError };
 		} finally {
@@ -304,6 +311,11 @@
 	{/if}
 </p>
 <ErrorAlert label={urlError} class="mt-xs" />
+{#if grantUrl}
+	<div class="mt-xs">
+		<Button size="small" icon={UserKey} onclick={grant}>Authorize the migrator</Button>
+	</div>
+{/if}
 {#if needsSignIn}
 	<div class="mt-xs flex flex-wrap items-center gap-xs">
 		<Button size="small" onclick={() => void signInAgain()}>Sign in again</Button>

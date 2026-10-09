@@ -37,6 +37,7 @@ var scopes = []string{
 	"rpc:sh.tangled.repo.create?aud=*",
 	"rpc:sh.tangled.repo.describeRepo?aud=*",
 	"repo:sh.tangled.repo?action=create",
+	"repo:sh.tangled.repo?action=update",
 }
 
 type Client struct {
@@ -206,7 +207,8 @@ func (c *Client) withOwnerSession(ctx context.Context, ownerDid string, fn func(
 	return nil
 }
 
-// auth server already revoked the token family, so upstream revoke is omitted
+// the auth server already revoked the token family, or the grant lacks a scope and a new one
+// replaces it, so upstream revoke is omitted
 func (c *Client) dropSession(ctx context.Context, ownerDid string) {
 	c.sessions.Delete(ownerDid)
 	did, err := syntax.ParseDID(ownerDid)
@@ -259,12 +261,13 @@ func (c *Client) UsableGrant(ctx context.Context, ownerDid string) error {
 	})
 }
 
-// invalid_grant is terminal because the auth server invalidates the entire token family
+// invalid_grant is terminal because the auth server invalidates the entire token family, and a
+// pds refusing a scope means the grant predates a scope the migrator now asks for
 func grantErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	if strings.Contains(err.Error(), "invalid_grant") {
+	if strings.Contains(err.Error(), "invalid_grant") || strings.Contains(err.Error(), "ScopeMissingError") {
 		return fmt.Errorf("%w: %s", ErrGrantRequired, err)
 	}
 	return err
@@ -414,23 +417,51 @@ func (c *Client) putRepoRecord(ctx context.Context, session *indigooauth.ClientS
 		return err
 	}
 
-	body, err := json.Marshal(map[string]any{
+	// the app writes a record without repoDid before the import starts, keeping fields
+	// the migrator never sees (spindle, source), so fill that in rather than replace it
+	existing, found := c.existingRepoRecord(ctx, session, pds, ownerDid, rkey)
+	if !found {
+		return c.writeRecord(ctx, session, pds, "com.atproto.repo.createRecord", map[string]any{
+			"repo":       ownerDid,
+			"collection": tangled.RepoNSID,
+			"rkey":       rkey,
+			"record":     repoRecord(rkey, name, description, host, repoDid, time.Now().UTC()),
+		})
+	}
+	if existing.repoDid == repoDid {
+		c.logger.Info("repo record was already written by an earlier attempt", "rkey", rkey, "repoDid", repoDid)
+		return nil
+	}
+	if existing.repoDid != "" {
+		return fmt.Errorf("a record for %q already names repository %s", rkey, existing.repoDid)
+	}
+	record := existing.value
+	if record == nil {
+		record = make(map[string]any)
+	}
+	record["repoDid"] = repoDid
+	return c.writeRecord(ctx, session, pds, "com.atproto.repo.putRecord", map[string]any{
 		"repo":       ownerDid,
 		"collection": tangled.RepoNSID,
 		"rkey":       rkey,
-		"record":     repoRecord(rkey, name, description, host, repoDid, time.Now().UTC()),
+		"record":     record,
+		"swapRecord": existing.cid,
 	})
+}
+
+func (c *Client) writeRecord(ctx context.Context, session *indigooauth.ClientSession, pds, nsid string, input map[string]any) error {
+	body, err := json.Marshal(input)
 	if err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimSuffix(pds, "/")+"/xrpc/"+"com.atproto.repo.createRecord", bytes.NewReader(body))
+		strings.TrimSuffix(pds, "/")+"/xrpc/"+nsid, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	lxm, err := syntax.ParseNSID("com.atproto.repo.createRecord")
+	lxm, err := syntax.ParseNSID(nsid)
 	if err != nil {
 		return err
 	}
@@ -439,34 +470,10 @@ func (c *Client) putRepoRecord(ctx context.Context, session *indigooauth.ClientS
 		return fmt.Errorf("writing repo record: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return responseError("repo record write", resp)
 	}
-
-	if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusConflict {
-		// The record already exists; retry swaps lost to concurrent writers.
-		for attempt := 0; attempt < swapConflictAttempts; attempt++ {
-			existing, found := c.existingRepoRecord(ctx, session, pds, ownerDid, rkey)
-			if !found {
-				break
-			}
-			if existing.repoDid == repoDid {
-				c.logger.Info("repo record was already written by an earlier attempt", "rkey", rkey, "repoDid", repoDid)
-				return nil
-			}
-			if existing.repoDid != "" {
-				return fmt.Errorf("a record for %q already names repository %s", rkey, existing.repoDid)
-			}
-			retry, err := c.patchRepoRecord(ctx, session, pds, ownerDid, rkey, repoDid, existing)
-			if err != nil {
-				return err
-			}
-			if !retry {
-				return nil
-			}
-		}
-	}
-	return responseError("repo record write", resp)
+	return nil
 }
 
 // knot field stores the knot's host, not its DID; a DID breaks knot and mirror reads
@@ -492,48 +499,6 @@ var defaultLabels = []string{
 	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/duplicate",
 	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/documentation",
 	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/assignee",
-}
-
-const swapConflictAttempts = 3
-
-func (c *Client) patchRepoRecord(ctx context.Context, session *indigooauth.ClientSession, pds, ownerDid, rkey, repoDid string, existing *existingRepoRecord) (bool, error) {
-	record := existing.value
-	if record == nil {
-		record = make(map[string]any)
-	}
-	record["repoDid"] = repoDid
-	putBody, err := json.Marshal(map[string]any{
-		"repo":       ownerDid,
-		"collection": tangled.RepoNSID,
-		"rkey":       rkey,
-		"record":     record,
-		"swapRecord": existing.cid,
-	})
-	if err != nil {
-		return false, err
-	}
-	putReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		strings.TrimSuffix(pds, "/")+"/xrpc/com.atproto.repo.putRecord", bytes.NewReader(putBody))
-	if err != nil {
-		return false, err
-	}
-	putReq.Header.Set("Content-Type", "application/json")
-	putLxm, err := syntax.ParseNSID("com.atproto.repo.putRecord")
-	if err != nil {
-		return false, err
-	}
-	putResp, err := session.DoWithAuth(c.http, putReq, putLxm)
-	if err != nil {
-		return false, fmt.Errorf("updating repo record: %w", err)
-	}
-	defer putResp.Body.Close()
-	if putResp.StatusCode >= 200 && putResp.StatusCode < 300 {
-		return false, nil
-	}
-	if putResp.StatusCode == http.StatusBadRequest || putResp.StatusCode == http.StatusConflict {
-		return true, nil
-	}
-	return false, responseError("repo record update", putResp)
 }
 
 func repoRecord(rkey, name, description, knotHost, repoDid string, now time.Time) *tangled.Repo {

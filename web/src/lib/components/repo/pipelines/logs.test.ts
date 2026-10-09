@@ -21,9 +21,9 @@ const start = (step: number, name: string, over: Record<string, unknown> = {}): 
 	}
 });
 
-const end = (step: number, time: string): LogFrame => ({
+const end = (step: number, time: string, outcome?: "success" | "failed"): LogFrame => ({
 	kind: "control",
-	control: { time, workflow: "build", step, content: "", status: "end" }
+	control: { time, workflow: "build", step, content: "", status: "end", outcome }
 });
 
 const line = (step: number, content: string): LogFrame => ({
@@ -194,6 +194,42 @@ describe("stepStatuses", () => {
 	it("returns an empty list when there are no steps", () => {
 		expect(stepStatuses([], "running")).toEqual([]);
 	});
+
+	const debugged = () =>
+		drain([
+			start(3, "build"),
+			end(3, "2026-08-06T12:00:10Z", "success"),
+			start(4, "deploy"),
+			start(6, "Debug shell", { kind: "system" }),
+			end(6, "2026-08-06T12:00:20Z"),
+			end(4, "2026-08-06T12:00:20Z", "failed")
+		]);
+
+	it("marks the step the spindle says failed, not the runner step after it", () => {
+		expect(stepStatuses(debugged(), "failed")).toEqual(["done", "error", "done"]);
+	});
+
+	it("shows a reported failure while the workflow still says running", () => {
+		expect(stepStatuses(debugged(), "running")).toEqual(["done", "error", "done"]);
+	});
+
+	it("keeps the open last step active when outcomes are reported", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z", "success"),
+			start(2, "Two")
+		]);
+		expect(stepStatuses(steps, "running")).toEqual(["done", "active"]);
+	});
+
+	it("blames an open last step when a reporting run ends badly without saying why", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z", "success"),
+			start(2, "Two")
+		]);
+		expect(stepStatuses(steps, "timeout")).toEqual(["done", "error"]);
+	});
 });
 
 describe("narrate", () => {
@@ -242,6 +278,16 @@ describe("narrate", () => {
 			end(2, "2026-08-06T12:00:20Z")
 		]);
 		expect(narrate(steps, "timeout")).toBe("Timed out at build the site");
+	});
+
+	it("says failed, not running, when a step failed before the workflow status caught up", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z", "success"),
+			start(2, "deploy"),
+			end(2, "2026-08-06T12:00:20Z", "failed")
+		]);
+		expect(narrate(steps, "running")).toBe("Failed at deploy");
 	});
 
 	it("announces completion once every step is done and the workflow succeeded", () => {

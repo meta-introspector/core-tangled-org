@@ -92,6 +92,9 @@ type Mill struct {
 	protoStrikes     map[string]int
 	pending          int
 	changeCh         chan struct{}
+	changeGen        uint64
+	waiters          map[*placeWaiter]struct{}
+	waiterSeq        uint64
 
 	cacheDeleteOnce  sync.Once
 	cacheDeleteMu    sync.Mutex
@@ -135,6 +138,7 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		nodeSeqno:    make(map[string]uint64),
 		changeCh:     make(chan struct{}),
 		quotaLeases:  make(map[string]*RemoteLease),
+		waiters:      make(map[*placeWaiter]struct{}),
 	}
 	m.startCacheDeletionWorker()
 	return m
@@ -179,10 +183,13 @@ func (m *Mill) ensureCacheSentinel(store storage.Storage) {
 
 func (m *Mill) nextLeaseID() string {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.nextLeaseIDLocked()
+}
+
+func (m *Mill) nextLeaseIDLocked() string {
 	m.leaseSeq++
-	seq := m.leaseSeq
-	m.mu.Unlock()
-	return fmt.Sprintf("%s-%d", tid.TID(), seq)
+	return fmt.Sprintf("%s-%d", tid.TID(), m.leaseSeq)
 }
 
 func (m *Mill) dropReservation(id string) {
@@ -198,6 +205,11 @@ func (m *Mill) notifyChange() {
 }
 
 func (m *Mill) notifyChangeLocked() {
+	m.changeGen++
+	m.wakeWaitersLocked()
+}
+
+func (m *Mill) wakeWaitersLocked() {
 	close(m.changeCh)
 	m.changeCh = make(chan struct{})
 }
@@ -459,6 +471,13 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		m.mu.Unlock()
 	}()
 
+	owner, repo := wf.OwnerDID, wf.RepoDID
+	if id, ok := m.quotaIdentity(wf); ok {
+		owner, repo = id.OwnerDID, id.RepoDID
+	}
+	w := m.joinPlacement(owner, repo, engineName)
+	defer m.leavePlacement(w)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			placementResult = "cancelled"
@@ -468,30 +487,35 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 			return nil, err
 		}
 
-		// capture the channel before bidding
-		// a change during the bid makes the next wait return immediately
-		ch := m.currentChangeCh()
-
-		lease, err := m.bid(ctx, engineName, wid, wf)
-		if err != nil {
-			return nil, err
-		}
-		if lease != nil {
-			wf.CacheNamespace = lease.cacheNamespace
-			slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
+		// the channel comes from before the bid, so a change during the bid
+		// makes the next wait return immediately
+		turn, gen, ch := m.placementTurn(w)
+		if turn {
+			lease, err := m.bid(ctx, engineName, wid, wf)
 			if err != nil {
-				var failure *engine.WorkflowFailure
-				if errors.As(err, &failure) && failure.Class == engine.FailureClassPolicy {
-					placementResult = "rejected"
-				}
 				return nil, err
 			}
-			if slot != nil {
-				placementResult = "success"
-				return slot, nil
-			}
-			if retry {
-				continue
+			if lease == nil {
+				m.passTurn(w, gen)
+			} else {
+				wf.CacheNamespace = lease.cacheNamespace
+				m.setAdmitting(w, true)
+				slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
+				m.setAdmitting(w, false)
+				if err != nil {
+					var failure *engine.WorkflowFailure
+					if errors.As(err, &failure) && failure.Class == engine.FailureClassPolicy {
+						placementResult = "rejected"
+					}
+					return nil, err
+				}
+				if slot != nil {
+					placementResult = "success"
+					return slot, nil
+				}
+				if retry {
+					continue
+				}
 			}
 		}
 
@@ -1013,6 +1037,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		Tracestate:                 tracestate,
 		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
 		CacheBindings:              cacheBindingsToProto(wf.CacheBindings),
+		AcceptsAttemptOutcome:      true,
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1105,6 +1130,33 @@ func (m *Mill) waitCommitRetry(ctx context.Context, lease *RemoteLease) (bool, e
 	case <-ch:
 		return false, nil
 	}
+}
+
+func terminalStatusString(status millv1.TerminalStatus) (string, error) {
+	switch status {
+	case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
+		return string(models.StatusKindSuccess), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_FAILED:
+		return string(models.StatusKindFailed), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
+		return string(models.StatusKindTimeout), nil
+	case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
+		return string(models.StatusKindCancelled), nil
+	default:
+		return "", protoErrf("unsupported terminal status %v", status)
+	}
+}
+
+func statusDetails(errMsg string, exitCode int64) (*string, *int64) {
+	var e *string
+	if errMsg != "" {
+		e = &errMsg
+	}
+	var c *int64
+	if exitCode != 0 {
+		c = &exitCode
+	}
+	return e, c
 }
 
 func terminalError(status millv1.TerminalStatus) error {
@@ -1632,32 +1684,30 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 					}
 				}
 
+			case entry.GetAttemptOutcome() != nil:
+				out := entry.GetAttemptOutcome()
+				statusStr, err := terminalStatusString(out.GetStatus())
+				if err != nil {
+					return batchApply{}, err
+				}
+				if tx != nil {
+					errMsg, exitCode := statusDetails(out.GetError(), out.GetExitCode())
+					if err := tx.InsertStatusChange(lease.wid, statusStr, errMsg, exitCode); err != nil {
+						return batchApply{}, err
+					}
+				}
+
 			case entry.GetAttemptResult() != nil:
 				ar := entry.GetAttemptResult()
-				statusStr := "success"
-				switch ar.Status {
-				case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
-					statusStr = "success"
-				case millv1.TerminalStatus_TERMINAL_STATUS_FAILED:
-					statusStr = "failed"
-				case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
-					statusStr = "timeout"
-				case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
-					statusStr = "cancelled"
-				default:
-					return batchApply{}, protoErrf("unsupported terminal status %v", ar.Status)
-				}
-				var errMsg *string
-				if e := ar.GetError(); e != "" {
-					errMsg = &e
-				}
-				var exitCode *int64
-				if c := ar.GetExitCode(); c != 0 {
-					exitCode = &c
+				statusStr, err := terminalStatusString(ar.GetStatus())
+				if err != nil {
+					return batchApply{}, err
 				}
 				finishedInBatch[lease.id] = struct{}{}
 				if tx != nil {
-					if err := tx.InsertStatusEvent(lease.wid, statusStr, errMsg, exitCode); err != nil {
+					// an AttemptOutcome may have published this status already
+					errMsg, exitCode := statusDetails(ar.GetError(), ar.GetExitCode())
+					if err := tx.InsertStatusChange(lease.wid, statusStr, errMsg, exitCode); err != nil {
 						return batchApply{}, err
 					}
 					if err := tx.DeleteLease(lease.id); err != nil {
@@ -2124,6 +2174,7 @@ func (m *Mill) RegisterMetrics(metrics *observability.Metrics) {
 			return float64(disconnected)
 		},
 	)
+	metrics.RegisterMillWorkflows(m.workflowCounts)
 }
 
 func (m *Mill) authorizeAndLockQuota(s *millSession, reservationID, requestedLeaseID string) (*RemoteLease, error) {

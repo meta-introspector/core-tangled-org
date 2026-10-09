@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { JetstreamEvent } from '@atcute/jetstream';
 import { parseConfigLimits, syncFromHydrant, type SyncDeps } from '../src/index';
+import type { Repos } from '../src/identity';
 import type { Env } from '../src/types';
 import { TestD1 } from './d1';
 import { commit, deadJetstream, fakeJetstream, identity } from './events';
-import { gzipDecompress } from '../src/xml';
+import { buildUrlsetXml, gzipDecompress, measureXmlBytes } from '../src/xml';
 
 class MockR2Object {
   constructor(private buffer: ArrayBuffer, public httpMetadata?: any) {}
@@ -49,8 +50,54 @@ class MockR2Bucket {
   }
 }
 
-function deps(subscribe: SyncDeps['subscribe']): SyncDeps {
-  return { subscribe, idleMs: 5, closeMs: 5 };
+// hydrant's repos as the tunnel serves them, where nobody has a handle unless a test
+// gives them one. changing `handles` later is someone changing theirs
+function hydrant(handles: Record<string, string | null> = {}): Repos & { asked: string[]; pages: (string | undefined)[] } {
+  const fake = {
+    asked: [] as string[],
+    pages: [] as (string | undefined)[],
+    async list(after: string | undefined, limit: number) {
+      fake.pages.push(after);
+      return Object.keys(handles)
+        .sort()
+        .filter((did) => after === undefined || did > after)
+        .slice(0, limit)
+        .map((did) => ({ did, handle: handles[did] }));
+    },
+    async get(did: string) {
+      fake.asked.push(did);
+      return handles[did] ?? null;
+    },
+  };
+  return fake;
+}
+
+const down: Repos = {
+  async list() {
+    throw new Error('hydrant is down');
+  },
+  async get() {
+    throw new Error('hydrant is down');
+  },
+};
+
+function deps(subscribe: SyncDeps['subscribe'], repos: Repos = hydrant()): SyncDeps {
+  return { subscribe, repos: () => repos, idleMs: 5, closeMs: 5 };
+}
+
+function users(count: number): Record<string, string> {
+  return Object.fromEntries(
+    Array.from({ length: count }, (_, i) => [`did:plc:user${String(i).padStart(4, '0')}`, `user${i}.test`]),
+  );
+}
+
+async function shardXml(bucket: MockR2Bucket, shard: number): Promise<string> {
+  const obj = await bucket.get(`sitemaps/sitemap-${String(shard).padStart(4, '0')}.xml.gz`);
+  return gzipDecompress(await obj!.arrayBuffer());
+}
+
+function handleRow(db: TestD1, did: string): { handle: string | null; stale: number } | undefined {
+  return db.query<{ handle: string | null; stale: number }>('SELECT handle, stale FROM handles WHERE did = ?', did)[0];
 }
 
 function shardOf(db: TestD1, url: string): number | undefined {
@@ -280,5 +327,250 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
       maxUrls: 1000,
       maxBytes: 52428800,
     });
+  });
+});
+
+const EMPTY_SHARD = measureXmlBytes(buildUrlsetXml([]));
+
+// what `applyChanges` thinks a shard weighs has to match what it renders to
+async function expectSizesTracked(db: TestD1, bucket: MockR2Bucket): Promise<void> {
+  for (const { shard, bytes } of db.query<{ shard: number; bytes: number }>(
+    'SELECT shard, sum(bytes) AS bytes FROM urls GROUP BY shard',
+  )) {
+    // `urlBytes` counts a joining newline for every url, and there's one fewer
+    expect(measureXmlBytes(await shardXml(bucket, shard))).toBe(EMPTY_SHARD + bytes - 1);
+  }
+}
+
+describe('handles', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const startedAt = new Date('2026-10-01T00:00:00Z');
+  const env = (db: TestD1, bucket: MockR2Bucket, vars: Partial<Env> = {}): Env => ({
+    SITEMAP_DB: db.asD1(),
+    SITEMAP_BUCKET: bucket as any,
+    BASE_URL: 'https://tangled.org',
+    ...vars,
+  });
+
+  it('renders owners as their handles and keeps the did when there is none', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const jetstream = fakeJetstream(() => [
+      commit(1, 'did:plc:alice', 'sh.tangled.actor.profile', 'self'),
+      commit(2, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'create', { name: 'tool' }),
+      commit(3, 'did:plc:alice', 'sh.tangled.string', '3mtid2'),
+      commit(4, 'did:plc:bob', 'sh.tangled.repo', 'thing'),
+    ]);
+    const repos = hydrant({ 'did:plc:alice': 'alice.test' });
+
+    const res = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos));
+    expect(res.walkedRepos).toBe(1);
+    // the walk had alice, bob is the one it didn't know
+    expect(repos.asked).toEqual(['did:plc:bob']);
+    expect(res.lookedUpHandles).toBe(1);
+
+    const xml = await shardXml(bucket, 1);
+    expect(xml).toContain('<loc>https://tangled.org/alice.test</loc>');
+    expect(xml).toContain('<loc>https://tangled.org/alice.test/tool</loc>');
+    expect(xml).toContain('<loc>https://tangled.org/strings/alice.test/3mtid2</loc>');
+    expect(xml).toContain('<loc>https://tangled.org/did:plc:bob/thing</loc>');
+    expect(xml).not.toContain('did:plc:alice');
+    // stored by did, so a handle change never moves them
+    expect(shardOf(db, 'https://tangled.org/did:plc:alice/tool')).toBe(1);
+    await expectSizesTracked(db, bucket);
+  });
+
+  it('walks every repo once, and again after a reset', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const handles = users(2500);
+    const jetstream = fakeJetstream(() => [
+      commit(1, 'did:plc:user0042', 'sh.tangled.repo', 'tool'),
+      commit(2, 'did:plc:user2499', 'sh.tangled.repo', 'tool'),
+    ]);
+    const repos = hydrant(handles);
+
+    const res = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos));
+    expect(res.walkedRepos).toBe(2500);
+    expect(repos.pages).toEqual([undefined, 'did:plc:user0999', 'did:plc:user1999']);
+    expect(repos.asked).toEqual([]);
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/user2499.test/tool</loc>');
+
+    const again = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos));
+    expect(again.walkedRepos).toBe(0);
+    expect(repos.pages).toHaveLength(3);
+
+    await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos), undefined, { reset: true });
+    expect(repos.pages).toHaveLength(6);
+    expect(repos.asked).toEqual([]);
+  });
+
+  it('carries on a walk that broke off from where it got to', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const jetstream = fakeJetstream(() => [commit(1, 'did:plc:user2000', 'sh.tangled.repo', 'tool')]);
+    const repos = hydrant(users(2500));
+    let calls = 0;
+    const flaky: Repos = {
+      list: (after, limit) => (++calls === 2 ? down.list(after, limit) : repos.list(after, limit)),
+      get: (did) => repos.get(did),
+    };
+
+    const res = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, flaky));
+    expect(res.walkedRepos).toBe(1000);
+    // the rest of the walk will have most owners, so nobody gets read one by one yet
+    expect(res.lookedUpHandles).toBe(0);
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/did:plc:user2000/tool</loc>');
+
+    const next = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, flaky));
+    expect(next.walkedRepos).toBe(1500);
+    expect(repos.pages).toEqual([undefined, 'did:plc:user0999', 'did:plc:user1999']);
+    expect(db.query('SELECT did FROM handles')).toHaveLength(2500);
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/user2000.test/tool</loc>');
+  });
+
+  it('rerenders only the shards of an owner whose handle changed', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [
+      commit(1, 'did:plc:alice', 'sh.tangled.repo', 'alice-1'),
+      commit(2, 'did:plc:bob', 'sh.tangled.repo', 'bob-1'),
+      commit(3, 'did:plc:bob', 'sh.tangled.repo', 'bob-2'),
+      commit(4, 'did:plc:bob', 'sh.tangled.repo', 'bob-3'),
+      commit(5, 'did:plc:alice', 'sh.tangled.repo', 'alice-2'),
+    ];
+    const jetstream = fakeJetstream(() => events);
+    const vars = { SHARD_MAX_URLS: '3' };
+    const handles: Record<string, string> = { 'did:plc:alice': 'alice.test', 'did:plc:bob': 'bob.test' };
+    const repos = hydrant(handles);
+
+    await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, { startedAt });
+    expect(shardCounts(db)).toEqual([3, 3, 1]);
+
+    handles['did:plc:alice'] = 'alice.example.com';
+    events = [identity(10, 'did:plc:alice', 'alice.example.com')];
+    const puts = bucket.putCount;
+    await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, {
+      startedAt: new Date(startedAt.getTime() + day),
+    });
+
+    expect(repos.asked).toEqual(['did:plc:alice']);
+    expect(bucket.putCount - puts).toBe(3);
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/alice.example.com/alice-1</loc>');
+    expect(await shardXml(bucket, 3)).toContain('<loc>https://tangled.org/alice.example.com/alice-2</loc>');
+    expect(await shardXml(bucket, 2)).not.toContain('alice');
+    await expectSizesTracked(db, bucket);
+  });
+
+  it('keeps the old handle when a read fails and tries again next run', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [commit(1, 'did:plc:alice', 'sh.tangled.repo', 'tool')];
+    const jetstream = fakeJetstream(() => events);
+    const handles: Record<string, string> = { 'did:plc:alice': 'alice.test' };
+    const repos = hydrant(handles);
+    await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos), undefined, { startedAt });
+
+    handles['did:plc:alice'] = 'alice.example.com';
+    events = [identity(10, 'did:plc:alice', 'alice.example.com')];
+    await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, down), undefined, { startedAt });
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/alice.test/tool</loc>');
+    expect(handleRow(db, 'did:plc:alice')).toEqual({ handle: 'alice.test', stale: 1 });
+
+    events = [];
+    await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, repos), undefined, { startedAt });
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/alice.example.com/tool</loc>');
+    expect(handleRow(db, 'did:plc:alice')).toEqual({ handle: 'alice.example.com', stale: 0 });
+  });
+
+  it('reads each owner at most once a run, even one that keeps failing', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const owners = Object.keys(users(450));
+    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'sh.tangled.actor.profile', 'self')));
+    const repos = hydrant();
+    const asked: string[] = [];
+    const broken: Repos = {
+      list: (after, limit) => repos.list(after, limit),
+      async get(did) {
+        asked.push(did);
+        if (did === owners[0]) throw new Error('bad doc');
+        return null;
+      },
+    };
+
+    const res = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, broken), undefined, { startedAt });
+    expect(res.lookedUpHandles).toBe(450);
+    expect(asked.sort()).toEqual(owners);
+    expect(handleRow(db, owners[0])).toBeUndefined();
+  });
+
+  it('stops reading after a page where nothing answered', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const owners = Object.keys(users(250));
+    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'sh.tangled.actor.profile', 'self')));
+    const asked: string[] = [];
+    const flaky: Repos = {
+      list: async () => [],
+      async get(did) {
+        asked.push(did);
+        throw new Error('hydrant is down');
+      },
+    };
+
+    const res = await syncFromHydrant(env(db, bucket), deps(jetstream.subscribe, flaky), undefined, { startedAt });
+    expect(asked).toHaveLength(200);
+    expect(res.lookedUpHandles).toBe(200);
+    expect(db.query('SELECT did FROM handles')).toEqual([]);
+    expect(bucket.store.has('sitemaps/sitemap-0001.xml.gz')).toBe(true);
+  });
+
+  it('sizes new urls with the handle they render with', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    const handle = 'a-very-long-handle-that-takes-up-a-lot-of-room.example.com';
+    let events = [commit(1, 'did:plc:alice', 'sh.tangled.actor.profile', 'self')];
+    const jetstream = fakeJetstream(() => events);
+    const repos = hydrant({ 'did:plc:alice': handle });
+    const vars = { SHARD_MAX_BYTES: '700' };
+    await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, { startedAt });
+
+    events = [1, 2, 3, 4].map((i) => commit(10 + i, 'did:plc:alice', 'sh.tangled.repo', `repo-${i}`));
+    await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, { startedAt });
+
+    expect(shardCounts(db).length).toBeGreaterThan(2);
+    for (const { shard } of db.query<{ shard: number }>('SELECT DISTINCT shard FROM urls')) {
+      const xml = await shardXml(bucket, shard);
+      expect(measureXmlBytes(xml)).toBeLessThanOrEqual(700);
+    }
+    expect(await shardXml(bucket, 1)).toContain(`<loc>https://tangled.org/${handle}</loc>`);
+    await expectSizesTracked(db, bucket);
+  });
+});
+
+describe('0002_handles migration', () => {
+  it('fills in owner dids and leaves the handles to the walk', () => {
+    const db = new TestD1('0002_handles.sql');
+    const urls = [
+      'https://tangled.org/',
+      'https://tangled.org/did:plc:alice',
+      'https://tangled.org/did:plc:alice/tool',
+      'https://tangled.org/strings/did:plc:bob/3mtid',
+      'https://tangled.org/did:web:example.com/thing',
+    ];
+    for (const url of urls) {
+      db.sqlite.prepare("INSERT INTO urls (url, shard, lastmod, bytes) VALUES (?, 1, '2026-10-01', 100)").run(url);
+    }
+    db.migrate('0002_handles.sql');
+
+    expect(db.query('SELECT url, did FROM urls ORDER BY url')).toEqual([
+      { url: 'https://tangled.org/', did: null },
+      { url: 'https://tangled.org/did:plc:alice', did: 'did:plc:alice' },
+      { url: 'https://tangled.org/did:plc:alice/tool', did: 'did:plc:alice' },
+      { url: 'https://tangled.org/did:web:example.com/thing', did: 'did:web:example.com' },
+      { url: 'https://tangled.org/strings/did:plc:bob/3mtid', did: 'did:plc:bob' },
+    ]);
+    expect(db.query('SELECT did FROM handles')).toEqual([]);
   });
 });

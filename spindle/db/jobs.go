@@ -14,6 +14,7 @@ import (
 
 type JobRow struct {
 	Id          int64
+	Owner       string // the repo owner, or the repo itself if it isn't known yet
 	RepoDid     string
 	PipelineId  models.PipelineId
 	SourceRepo  *tangled.Pipeline_TriggerRepo
@@ -126,23 +127,61 @@ func (d *DB) enqueueJob(
 	}
 	return nil
 }
-func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
-	var row JobRow
+
+// takes the oldest job of the owner with the fewest jobs running, so one
+// owner's burst of pipelines can't hold every job worker
+func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		select owner, min(id) from (
+			select id, coalesce(
+				(select r.owner from repos r where r.repo_did = jobs.repo_did limit 1),
+				repo_did
+			) as owner
+			from jobs
+		)
+		group by owner
+	`)
+	if err != nil {
+		return nil, err
+	}
+	var owner string
+	var id int64
+	found := false
+	for rows.Next() {
+		var o string
+		var i int64
+		if err := rows.Scan(&o, &i); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if !found || running[o] < running[owner] || (running[o] == running[owner] && i < id) {
+			owner, id, found = o, i, true
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, nil
+	}
+
+	row := JobRow{Owner: owner}
 	var sourceRepoStr *string
 	var tplJson string
-	err := d.QueryRowContext(ctx, `
-		delete from jobs
-		where id = (
-			select id from jobs
-			order by id asc
-			limit 1
-		)
+	err = tx.QueryRowContext(ctx, `
+		delete from jobs where id = ?
 		returning id, repo_did, pipeline_id, source_repo, tpl, traceparent, tracestate, created_at_ns
-	`).Scan(&row.Id, &row.RepoDid, &row.PipelineId, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
+	`, id).Scan(&row.Id, &row.RepoDid, &row.PipelineId, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(tplJson), &row.Tpl); err != nil {

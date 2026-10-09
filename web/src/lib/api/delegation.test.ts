@@ -54,7 +54,6 @@ describe("delegate provisioning", () => {
 	});
 	it.each([
 		["VerifiedEmailRequired", /Verify an email/],
-		["InvalidDelegation", /reached the limit/],
 		["UpstreamUnavailable", /temporarily unavailable/]
 	])("explains %s", async (error, message) => {
 		const { agent } = makeAgent();
@@ -80,6 +79,19 @@ describe("delegate provisioning", () => {
 				)
 			})
 		).rejects.toThrow(/Handle already taken/);
+	});
+	it("shows Tranquil's reason for InvalidDelegation, which is not only the delegate cap", async () => {
+		const { agent } = makeAgent();
+		const message = "Invite-only registration requires an existing account on this PDS";
+		await expect(
+			provisionDelegate(agent, "org.example", {
+				serviceUrl: "https://gate.example",
+				serviceDid: "did:web:tranquil.example",
+				fetch: vi.fn(async () =>
+					Response.json({ error: "InvalidDelegation", message }, { status: 400 })
+				)
+			})
+		).rejects.toThrow(message);
 	});
 	it("does not request a token when the sidecar is not configured", async () => {
 		const { agent, handle } = makeAgent();

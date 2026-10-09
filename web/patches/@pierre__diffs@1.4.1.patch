@@ -84,3 +84,24 @@ index 804fb157d278ec26787fc0aede422ad205096780..8da1f56f3a672aee29046e0feab4c5b7
  function tokenizeLine(grammar, colorMap, lineText, stateStack, timeLimit, collectBracketIgnoredRanges = true, resolveTokens = true) {
  	const result = grammar.tokenizeLine2(lineText, stateStack, timeLimit);
  	if (result.stoppedEarly) console.warn(`[diffs] Time limit reached when tokenizing line: ${lineText.substring(0, 100)}`);
+diff --git a/dist/highlighter/shared_highlighter.js b/dist/highlighter/shared_highlighter.js
+index e231d3c2396b82a0aa7dee8d3c3352dbcae4adb6..f84d7ee85829eea7cf1df28da33d58c05c9be106 100644
+--- a/dist/highlighter/shared_highlighter.js
++++ b/dist/highlighter/shared_highlighter.js
+@@ -11,11 +11,15 @@ import { createHighlighter, createJavaScriptRegexEngine, createOnigurumaEngine }
+ import { pierreThemes } from "@pierre/theming/themes";
+ //#region src/highlighter/shared_highlighter.ts
+ let highlighter;
++// tangled patch: the js regex engine can backtrack forever on some grammars (go
++// struct literals among them), which blocks the server's event loop for good.
++// on node the shared highlighter is always oniguruma, whatever the caller asks for
++const isNode = globalThis.process?.versions?.node != null;
+ async function getSharedHighlighter({ themes, langs, preferredHighlighter = "shiki-js" }) {
+ 	highlighter ??= createHighlighter({
+ 		themes: [],
+ 		langs: ["text"],
+-		engine: preferredHighlighter === "shiki-wasm" ? createOnigurumaEngine(import("shiki/wasm")) : createJavaScriptRegexEngine()
++		engine: isNode || preferredHighlighter === "shiki-wasm" ? createOnigurumaEngine(import("shiki/wasm")) : createJavaScriptRegexEngine()
+ 	});
+ 	const instance = isHighlighterLoading(highlighter) ? await highlighter : highlighter;
+ 	highlighter = instance;

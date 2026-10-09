@@ -14,6 +14,7 @@ type WorkflowLogger interface {
 	Close() error
 	DataWriter(idx int, stream string) io.Writer
 	ControlWriter(idx int, step Step, stepStatus StepStatus) io.Writer
+	EndWriter(idx int, step Step, outcome StepOutcome) io.Writer
 }
 
 type NullLogger struct{}
@@ -21,6 +22,9 @@ type NullLogger struct{}
 func (l NullLogger) Close() error                                { return nil }
 func (l NullLogger) DataWriter(idx int, stream string) io.Writer { return io.Discard }
 func (l NullLogger) ControlWriter(idx int, step Step, stepStatus StepStatus) io.Writer {
+	return io.Discard
+}
+func (l NullLogger) EndWriter(idx int, step Step, outcome StepOutcome) io.Writer {
 	return io.Discard
 }
 
@@ -91,6 +95,16 @@ func (l *FileWorkflowLogger) ControlWriter(idx int, step Step, stepStatus StepSt
 	}
 }
 
+func (l *FileWorkflowLogger) EndWriter(idx int, step Step, outcome StepOutcome) io.Writer {
+	return &controlWriter{
+		logger:     l,
+		idx:        idx,
+		step:       step,
+		stepStatus: StepStatusEnd,
+		outcome:    outcome,
+	}
+}
+
 type dataWriter struct {
 	logger *FileWorkflowLogger
 	idx    int
@@ -154,10 +168,12 @@ type controlWriter struct {
 	idx        int
 	step       Step
 	stepStatus StepStatus
+	outcome    StepOutcome
 }
 
 func (w *controlWriter) Write(_ []byte) (int, error) {
 	entry := NewControlLogLine(w.idx, w.step, w.stepStatus)
+	entry.StepOutcome = w.outcome
 	if err := w.logger.encoder.Encode(entry); err != nil {
 		return 0, err
 	}

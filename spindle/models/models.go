@@ -82,6 +82,20 @@ var (
 	StepStatusEnd   StepStatus = "end"
 )
 
+type StepOutcome string
+
+var (
+	StepOutcomeSuccess StepOutcome = "success"
+	StepOutcomeFailed  StepOutcome = "failed"
+)
+
+func OutcomeOf(err error) StepOutcome {
+	if err != nil {
+		return StepOutcomeFailed
+	}
+	return StepOutcomeSuccess
+}
+
 type LogLine struct {
 	Kind    LogKind   `json:"kind"`
 	Content string    `json:"content"`
@@ -92,9 +106,10 @@ type LogLine struct {
 	Stream string `json:"stream,omitempty"`
 
 	// fields if kind is "control"
-	StepStatus  StepStatus `json:"step_status,omitempty"`
-	StepKind    StepKind   `json:"step_kind,omitempty"`
-	StepCommand string     `json:"step_command,omitempty"`
+	StepStatus  StepStatus  `json:"step_status,omitempty"`
+	StepKind    StepKind    `json:"step_kind,omitempty"`
+	StepCommand string      `json:"step_command,omitempty"`
+	StepOutcome StepOutcome `json:"step_outcome,omitempty"`
 }
 
 func NewDataLogLine(idx int, content, stream string) LogLine {

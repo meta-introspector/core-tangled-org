@@ -92,6 +92,14 @@
             "user"
           ],
           "description": "Step kind"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "success",
+            "failed"
+          ],
+          "description": "How the step ended, only set on end frames for steps that can fail"
         }
       }
     },

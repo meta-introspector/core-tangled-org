@@ -134,6 +134,18 @@ func (d *DB) GetRepoByDid(repoDid syntax.DID) (*Repo, error) {
 	))
 }
 
+// forks and repos this spindle doesn't track fall back to their did
+func (d *DB) RepoName(repoDid string) string {
+	if d == nil || repoDid == "" {
+		return repoDid
+	}
+	repo, err := d.GetRepoByDid(syntax.DID(repoDid))
+	if err != nil || repo.Name == "" {
+		return repoDid
+	}
+	return repo.Name
+}
+
 func (d *DB) GetRepoByOwnerRkey(owner syntax.DID, rkey syntax.RecordKey) (*Repo, error) {
 	return scanRepo(d.QueryRow(
 		`select knot, owner, rkey, coalesce(repo_did, ''), coalesce(name, '') from repos where owner = ? and rkey = ?`,

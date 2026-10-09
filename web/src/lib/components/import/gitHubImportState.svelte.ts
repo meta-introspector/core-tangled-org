@@ -1,7 +1,7 @@
 import { page } from "$app/state";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { getAuth } from "$lib/auth.svelte";
-import { serviceDidForHost } from "$lib/auth/agent";
+import { hostForServiceDid, serviceDidForHost } from "$lib/auth/agent";
 import { validateRepoName } from "$lib/api/repoCreate";
 import type { GitHubAccount, GitHubRepo } from "$lib/github";
 import { flowReturnPath, returnPathFrom, startUrlFrom } from "$lib/api/migrator";
@@ -14,6 +14,7 @@ import {
 } from "$lib/api/githubImport";
 import {
 	getMigrationTask,
+	grantRefused,
 	listMigrationTasks,
 	migrationRunning,
 	MigrationGrantRequired,
@@ -144,6 +145,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	let fetchedKnots = $state<readonly string[]>([]);
 	let grantConfirmed = $state(false);
 	let loadedTasks = $state<MigrationTask[]>([]);
+	let grantAsked = $state(false);
+	let grantedNow = $state(false);
 	let running = $state(false);
 	let sessionTaskCreated = $state(false);
 
@@ -217,13 +220,25 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		})
 	);
 
+	// a grant made on this visit outranks the failures of jobs that ran before it
+	const grantNeeded = $derived(
+		grantAsked ||
+			(!grantedNow &&
+				migrationItems.some(
+					(item) =>
+						item.migration.status === "success" &&
+						grantRefused(item.migration.jobStatus, item.migration.jobError)
+				))
+	);
+
 	const authorized = $derived(
-		hasGrantEvidence({
-			granted: grantConfirmed,
-			url: page.url,
-			tasks: loadedTasks,
-			sessionCreated: sessionTaskCreated
-		})
+		!grantNeeded &&
+			hasGrantEvidence({
+				granted: grantConfirmed,
+				url: page.url,
+				tasks: loadedTasks,
+				sessionCreated: sessionTaskCreated
+			})
 	);
 
 	const connectUrl = $derived(
@@ -427,6 +442,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			expanded = new Set();
 			grantConfirmed = false;
 			sessionTaskCreated = false;
+			grantAsked = false;
+			grantedNow = false;
 		}
 		if (did) {
 			void loadAccount(did, version);
@@ -446,6 +463,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const settleGrantLatch = (oauthError: string | null) => {
 		if (page.url.searchParams.get("migrator") === "granted" && !oauthError) {
 			grantConfirmed = true;
+			grantedNow = true;
 			grantLatch.confirm();
 			return;
 		}
@@ -523,6 +541,18 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		window.location.assign(startUrl);
 	};
 
+	// a refused grant only asks: the picks go back to being selected, and authorize() takes them
+	// along to the migrator once the user says so
+	const askForGrant = (startUrl: string | null, picked: GitHubRepo[]) => {
+		if (!startUrl) {
+			redirectToGrant(startUrl, picked);
+			return;
+		}
+		for (const repo of picked)
+			updateDraft(repo.id, { selected: true, migration: { status: "idle" } });
+		grantAsked = true;
+	};
+
 	const authorize = () => {
 		if (running) return;
 		const did = auth.currentUser?.did;
@@ -574,7 +604,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		} catch (cause) {
 			if (superseded(version, owner.did)) return "stale";
 			if (cause instanceof MigrationGrantRequired) {
-				redirectToGrant(cause.startUrl, batch);
+				askForGrant(cause.startUrl, picked.slice(start));
 				return "grant";
 			}
 			failMigrations(batch, messageOf(cause));
@@ -593,6 +623,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			validateSelections(picked);
 			running = true;
 			errorMessage = "";
+			grantAsked = false;
 			const agent = await auth.agentFor(owner.did);
 			assertOwner(owner.did, version);
 			markSubmitting(picked);
@@ -615,7 +646,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		} catch (cause) {
 			if (superseded(version, owner.did)) return;
 			if (cause instanceof MigrationGrantRequired) {
-				redirectToGrant(cause.startUrl, picked);
+				askForGrant(cause.startUrl, picked);
 				return;
 			}
 			failMigrations(picked, messageOf(cause));
@@ -627,6 +658,23 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	};
 
 	const migrate = () => void runQueue([...migratable]);
+
+	// a failed repo goes through createTask again, which brings a fresh grant and github token,
+	// and picks up the knot repo and placeholder record the failed attempt left behind, so it
+	// keeps that attempt's knot
+	const retry = (item: MigrationItem) => {
+		const repo = findRepoForJob({ id: item.migration.jobId, name: item.name });
+		if (!repo) {
+			errorMessage = `Connect the GitHub account that owns ${item.name} to retry it.`;
+			return;
+		}
+		const failed = loadedTasks
+			.flatMap((task) => task.jobs)
+			.find((job) => job.id === item.migration.jobId);
+		const knot = failed ? hostForServiceDid(failed.knotDid) : null;
+		if (knot) updateDraft(repo.id, { knot });
+		void runQueue([repo]);
+	};
 
 	const statusFingerprint = () =>
 		JSON.stringify(
@@ -731,6 +779,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		get authorized() {
 			return authorized;
 		},
+		get grantNeeded() {
+			return grantNeeded;
+		},
 		authorize,
 		disconnect,
 
@@ -766,6 +817,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		select,
 		setAll: setAllSelected,
 		toggleExpand,
-		migrate
+		migrate,
+		retry
 	};
 };

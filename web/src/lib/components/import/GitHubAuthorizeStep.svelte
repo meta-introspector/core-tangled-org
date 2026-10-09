@@ -7,11 +7,13 @@
 	interface Props {
 		number: number;
 		authorized: boolean;
+		// the migrator refused a grant it had, so it has to be given a new one
+		again?: boolean;
 		disabled?: boolean;
 		onAuthorize: () => void;
 	}
 
-	let { number, authorized, disabled = false, onAuthorize }: Props = $props();
+	let { number, authorized, again = false, disabled = false, onAuthorize }: Props = $props();
 </script>
 
 <FormStep
@@ -20,6 +22,11 @@
 	description="The migrator needs your permission to create the imported repositories in your account."
 	class={disabled && !authorized ? "pointer-events-none opacity-50" : undefined}
 >
+	{#if again}
+		<p class="mb-sm typography-paragraph-small text-foreground-danger">
+			It lost access to your account, so authorize it again before migrating.
+		</p>
+	{/if}
 	<div class="flex flex-wrap items-center gap-md" aria-disabled={disabled && !authorized}>
 		<Button disabled={disabled || authorized} onclick={onAuthorize} icon={UserKey}>
 			Authorize the migrator

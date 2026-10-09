@@ -32,6 +32,22 @@ type debugTarget struct {
 	maxAliveAt time.Time
 	connected  chan struct{} // closed when the user first ssh's in, ending the grace window
 	released   chan struct{} // closed when the user exits the debug shell, to tear down early
+	evicted    chan struct{} // closed when a newer failure takes over the hold
+	holdRepo   string
+	actor      string
+}
+
+func (t debugTarget) sharesHoldWith(other debugTarget) bool {
+	return (t.holdRepo != "" && t.holdRepo == other.holdRepo) || (t.actor != "" && t.actor == other.actor)
+}
+
+func isClosed(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 var debugHandleSafe = regexp.MustCompile(`[^a-zA-Z0-9_.-]`)
@@ -53,6 +69,30 @@ func (e *Engine) registerDebugTarget(wid models.WorkflowId, t debugTarget) {
 	e.debug[newDebugHandle(wid)] = t
 }
 
+// a held VM keeps its whole seat, so each repo and each pusher get one at a
+// time. a newer failure replaces a hold nobody has connected to yet, and
+// false means someone is already debugging one
+func (e *Engine) claimDebugHold(wid models.WorkflowId, t debugTarget) bool {
+	e.debugMu.Lock()
+	defer e.debugMu.Unlock()
+	var replaced []string
+	for handle, held := range e.debug {
+		if !held.sharesHoldWith(t) {
+			continue
+		}
+		if isClosed(held.connected) {
+			return false
+		}
+		replaced = append(replaced, handle)
+	}
+	for _, handle := range replaced {
+		close(e.debug[handle].evicted)
+		delete(e.debug, handle)
+	}
+	e.debug[newDebugHandle(wid)] = t
+	return true
+}
+
 func (e *Engine) unregisterDebugTarget(wid models.WorkflowId) {
 	e.debugMu.Lock()
 	defer e.debugMu.Unlock()
@@ -60,16 +100,18 @@ func (e *Engine) unregisterDebugTarget(wid models.WorkflowId) {
 }
 
 // ends the grace window so we hold the VM until the shell exits instead.
-func (e *Engine) markDebugConnected(handle string) {
+// false means a newer failure replaced this hold while the shell was opening
+func (e *Engine) markDebugConnected(handle string) bool {
 	e.debugMu.Lock()
 	defer e.debugMu.Unlock()
-	if t, ok := e.debug[handle]; ok {
-		select {
-		case <-t.connected: // already signalled
-		default:
-			close(t.connected)
-		}
+	t, ok := e.debug[handle]
+	if !ok {
+		return false
 	}
+	if !isClosed(t.connected) {
+		close(t.connected)
+	}
+	return true
 }
 
 func (e *Engine) releaseDebugTarget(handle string) {
@@ -128,12 +170,16 @@ func (e *Engine) OpenDebugSession(ctx context.Context, jobID, term string, rows,
 		return nil, fmt.Errorf("accept debug shell connection: %w", err)
 	}
 
-	e.markDebugConnected(jobID)
+	if !e.markDebugConnected(jobID) {
+		_ = conn.Close()
+		_ = ln.Close()
+		return nil, fmt.Errorf("a newer failed run replaced the microVM for job %q", jobID)
+	}
 
 	return newDebugSession(conn, ln, e.l), nil
 }
 
-func (e *Engine) writeDebugHint(wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) {
+func (e *Engine) writeDebugHint(wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger, held bool) {
 	if wfLogger == nil {
 		wfLogger = models.NullLogger{}
 	}
@@ -142,11 +188,14 @@ func (e *Engine) writeDebugHint(wid models.WorkflowId, idx int, wfLogger models.
 	wfLogger.ControlWriter(idx, step, models.StepStatusStart).Write([]byte{0})
 	defer wfLogger.ControlWriter(idx, step, models.StepStatusEnd).Write([]byte{0})
 
-	ssh := e.cfg.MicroVMPipelines.DebugSSH
-	grace := ssh.GracePeriod
-	cmd := debugSSHCommand(ssh.ListenAddr, e.cfg.Server.Hostname, ssh.Host, ssh.JumpHost, newDebugHandle(wid))
 	out := wfLogger.DataWriter(idx, "stdout")
-	fmt.Fprintf(out, "Workflow failed, connect within %s to debug until shell exit or workflow timeout:\n", grace)
+	if !held {
+		fmt.Fprintln(out, "Workflow failed, but someone is already debugging another failed run from this repo or pusher, so this VM won't be kept.")
+		return
+	}
+	ssh := e.cfg.MicroVMPipelines.DebugSSH
+	cmd := debugSSHCommand(ssh.ListenAddr, e.cfg.Server.Hostname, ssh.Host, ssh.JumpHost, newDebugHandle(wid))
+	fmt.Fprintf(out, "Workflow failed, connect within %s to debug until shell exit or workflow timeout:\n", ssh.GracePeriod)
 	fmt.Fprintf(out, "    %s\n", cmd)
 }
 
@@ -174,6 +223,9 @@ func (e *Engine) maybeRetainForDebug(ctx context.Context, wid models.WorkflowId)
 		return
 	case <-graceTimer.C:
 		e.l.Info("nobody ssh'd in within grace; tearing down microVM", "workflow", wid)
+		return
+	case <-target.evicted:
+		e.l.Info("a newer failed run took the debug hold; tearing down microVM", "workflow", wid)
 		return
 	case <-target.connected:
 		e.l.Info("debug shell connected; holding microVM until exit", "workflow", wid)

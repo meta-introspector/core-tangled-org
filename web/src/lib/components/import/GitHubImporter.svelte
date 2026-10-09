@@ -63,6 +63,7 @@
 	<GitHubAuthorizeStep
 		number={firstStep + 1}
 		authorized={importer.authorized}
+		again={importer.grantNeeded}
 		disabled={isAuthorizeGated({ account: importer.account, disabled: importer.disabled })}
 		onAuthorize={importer.authorize}
 	/>
@@ -91,5 +92,7 @@
 		running={importer.anyRunning}
 		userHandle={importer.userHandle}
 		bannerNote={migrationsNote}
+		onRetry={importer.retry}
+		onAuthorize={importer.grantNeeded ? importer.authorize : undefined}
 	/>
 </div>

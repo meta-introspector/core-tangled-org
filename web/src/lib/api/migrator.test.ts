@@ -8,6 +8,7 @@ import {
 	createMigrationTask,
 	describeSource,
 	getMigrationTask,
+	grantRefused,
 	listMigrationTasks,
 	migrationRunning,
 	describeSourcePermission,
@@ -236,6 +237,14 @@ describe("migrator client", () => {
 		for (const running of ["queued", "cloning", "importing"])
 			expect(migrationRunning(running)).toBe(true);
 		expect(migrationRunning("fetching_from_the_future")).toBe(true);
+	});
+
+	it("asks for a new grant on jobs a pds refused a scope for, old failures included", () => {
+		expect(grantRefused("authorization_required")).toBe(true);
+		const refused = `repo record write returned HTTP 403: {"error":"ScopeMissingError"}`;
+		expect(grantRefused("failed", refused)).toBe(true);
+		expect(grantRefused("failed", "repo record write returned HTTP 500")).toBe(false);
+		expect(grantRefused("failed")).toBe(false);
 	});
 });
 

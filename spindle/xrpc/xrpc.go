@@ -11,6 +11,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/cors"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
@@ -79,6 +80,17 @@ type Xrpc struct {
 
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
+
+	// browsers preflight anything carrying a service auth header, and without an
+	// answer they drop the real request before it leaves
+	if x.Config != nil && len(x.Config.Server.CorsOrigins) > 0 {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins: x.Config.Server.CorsOrigins,
+			AllowedMethods: []string{http.MethodGet, http.MethodPost},
+			AllowedHeaders: []string{"Authorization", "Content-Type"},
+			MaxAge:         86400,
+		}))
+	}
 
 	r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
 	r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)

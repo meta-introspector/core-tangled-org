@@ -14,6 +14,7 @@ export interface LogStep {
 	system: boolean;
 	startedAt: number;
 	finishedAt?: number;
+	outcome?: "success" | "failed";
 	// ansi resolved to html
 	lines: string[];
 }
@@ -64,6 +65,7 @@ export const createLogAccumulator = (): LogAccumulator => {
 				}
 				if (c.status === "end") {
 					step.finishedAt = stamp(c.time);
+					step.outcome = c.outcome;
 					return true;
 				}
 				return false;
@@ -130,6 +132,15 @@ export const stepStatuses = (steps: LogStep[], workflow: PipelineStatus): StepSt
 	if (steps.length === 0) return [];
 	const last = steps.length - 1;
 
+	if (steps.some((step) => step.outcome)) {
+		return steps.map((step, i) => {
+			if (step.outcome === "failed") return "error";
+			if (step.finishedAt || i !== last) return "done";
+			if (isLive(workflow)) return "active";
+			return workflow === "success" ? "done" : "error";
+		});
+	}
+
 	if (isLive(workflow)) {
 		return steps.map((step, i) => (step.finishedAt || i !== last ? "done" : "active"));
 	}
@@ -150,7 +161,11 @@ export const narrate = (steps: LogStep[], workflow: PipelineStatus): string => {
 	}
 
 	const errorIndex = statuses.indexOf("error");
-	if (errorIndex !== -1) return `${STATUS_LABELS[workflow]} at ${steps[errorIndex].name}`;
+	if (errorIndex !== -1) {
+		// a step can report its failure before the workflow status catches up
+		const label = isLive(workflow) ? STATUS_LABELS.failed : STATUS_LABELS[workflow];
+		return `${label} at ${steps[errorIndex].name}`;
+	}
 
 	if (workflow === "success" && statuses.every((status) => status === "done")) {
 		return `All ${steps.length} ${plural(steps.length, "step", "steps")} complete`;

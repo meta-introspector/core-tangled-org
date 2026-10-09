@@ -500,30 +500,33 @@ func TestPutRepoRecordDifferentRepoDidIsError(t *testing.T) {
 	}
 }
 
-func TestPutRepoRecordRetriesALostSwap(t *testing.T) {
-	client, getRecord, putCalls := setupPutRecordTestWithSwaps(
-		t, &mockPdsRecord{cid: "bafy-initial", repoDid: nil, name: "repo"}, 1)
+func TestPutRepoRecordWithoutARecordCreatesOne(t *testing.T) {
+	client, getRecord, putCalls := setupPutRecordTest(t, nil)
 	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new-repo")
 	if err != nil {
-		t.Fatalf("PutRepoRecord error = %v, want the retry to settle the record", err)
+		t.Fatalf("PutRepoRecord error = %v, want the record created", err)
 	}
 	current := getRecord()
 	if current == nil || current.repoDid == nil || *current.repoDid != "did:plc:new-repo" {
-		t.Fatalf("record = %v, want it to name did:plc:new-repo after the retry", current)
+		t.Fatalf("record = %v, want it to name did:plc:new-repo", current)
 	}
-	if len(*putCalls) != 2 {
-		t.Fatalf("putRecord attempts = %d, want 2 (one lost swap, one retry)", len(*putCalls))
+	if len(*putCalls) != 0 {
+		t.Fatalf("putRecord calls = %d, want 0", len(*putCalls))
 	}
 }
 
-func TestPutRepoRecordGivesUpAfterRepeatedLostSwaps(t *testing.T) {
-	client, _, putCalls := setupPutRecordTestWithSwaps(
-		t, &mockPdsRecord{cid: "bafy-initial", repoDid: nil, name: "repo"}, 9)
+func TestPutRepoRecordLostSwapIsError(t *testing.T) {
+	// a record changed under us is left alone, the job's own retry reads it again
+	client, getRecord, putCalls := setupPutRecordTestWithSwaps(
+		t, &mockPdsRecord{cid: "bafy-initial", repoDid: nil, name: "repo"}, 1)
 	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new-repo")
 	if err == nil {
-		t.Fatal("PutRepoRecord error = nil, want a bounded failure rather than an endless retry")
+		t.Fatal("PutRepoRecord error = nil, want the lost swap reported")
 	}
-	if len(*putCalls) != 3 {
-		t.Fatalf("putRecord attempts = %d, want the bound of 3", len(*putCalls))
+	if current := getRecord(); current.repoDid != nil {
+		t.Fatalf("record repoDid = %v, want it untouched", *current.repoDid)
+	}
+	if len(*putCalls) != 1 {
+		t.Fatalf("putRecord attempts = %d, want 1", len(*putCalls))
 	}
 }

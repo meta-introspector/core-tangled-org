@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -278,6 +279,23 @@ type EventBatchTx struct {
 
 func (tx *EventBatchTx) InsertStatusEvent(wid models.WorkflowId, status string, workflowError *string, exitCode *int64) error {
 	return insertStatusTx(tx.tx, wid, models.StatusKind(status), workflowError, exitCode)
+}
+
+func (tx *EventBatchTx) InsertStatusChange(wid models.WorkflowId, status string, workflowError *string, exitCode *int64) error {
+	var latest string
+	err := tx.tx.QueryRow(
+		`select status from workflow_statuses
+		 where pipeline_id = ? and workflow = ?
+		 order by id desc limit 1`,
+		string(wid.PipelineId), wid.Name,
+	).Scan(&latest)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if latest == status {
+		return nil
+	}
+	return tx.InsertStatusEvent(wid, status, workflowError, exitCode)
 }
 
 func (tx *EventBatchTx) DeleteLease(leaseID string) error {

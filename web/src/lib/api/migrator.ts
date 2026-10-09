@@ -203,6 +203,11 @@ export const retryMigrationJob = async (
 export const migrationRunning = (status: string): boolean =>
 	!["completed", "failed", "authorization_required"].includes(status);
 
+// jobs that failed on a scope the pds refused, from before the migrator stopped them as
+// authorization_required, need a new grant too
+export const grantRefused = (status: string | undefined, error?: string): boolean =>
+	status === "authorization_required" || /ScopeMissingError|invalid_grant/.test(error ?? "");
+
 export const migrationsInFlight = (tasks: MigrationTask[]): boolean =>
 	tasks.some((task) => task.jobs.some((job) => migrationRunning(job.status)));
 

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -418,6 +420,59 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 	}
 }
 
+func TestStartWorkflows_EndLinesCarryStepOutcome(t *testing.T) {
+	t.Parallel()
+
+	testDB := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logDir := t.TempDir()
+
+	eng := &mockEngine{
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error {
+			if idx == 1 {
+				hint := mockStep{name: "Debug shell"}
+				wfLogger.ControlWriter(2, hint, models.StepStatusStart).Write([]byte{0})
+				wfLogger.ControlWriter(2, hint, models.StepStatusEnd).Write([]byte{0})
+				return errors.New("exited with code 1")
+			}
+			return nil
+		},
+	}
+
+	pipelineId := models.PipelineId("outcome-rkey")
+	wid := models.WorkflowId{PipelineId: pipelineId, Name: "outcome"}
+	pipeline := &models.Pipeline{
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {{Name: wid.Name, Steps: []models.Step{mockStep{name: "build"}, mockStep{name: "test"}}}},
+		},
+	}
+	cfg := &config.Config{Server: config.Server{LogDir: logDir}}
+	StartWorkflows(logger, emptyVault{}, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+
+	raw, err := os.ReadFile(models.LogFilePath(logDir, wid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]models.StepOutcome{}
+	for _, encoded := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var line models.LogLine
+		if err := json.Unmarshal([]byte(encoded), &line); err != nil {
+			t.Fatalf("decode log line %q: %v", encoded, err)
+		}
+		if line.Kind == models.LogKindControl && line.StepStatus == models.StepStatusEnd {
+			got[line.Content] = line.StepOutcome
+		}
+	}
+	want := map[string]models.StepOutcome{
+		"build":       models.StepOutcomeSuccess,
+		"test":        models.StepOutcomeFailed,
+		"Debug shell": "",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("end line outcomes = %v, want %v", got, want)
+	}
+}
+
 func TestStartWorkflowsCapsTheWorkflowTimeBudget(t *testing.T) {
 	deadline := make(chan time.Time, 1)
 	eng := &mockEngine{
@@ -726,6 +781,15 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 	}
 	if getAttr(finishedLog, "actual_memory_peak_bytes") != uint64(4096) {
 		t.Errorf("finished log actual_memory_peak_bytes = %v, want 4096", getAttr(finishedLog, "actual_memory_peak_bytes"))
+	}
+	if getAttr(finishedLog, "error") != "" || getAttr(finishedLog, "failure_class") != string(FailureClassNone) {
+		t.Errorf("finished log error = %q, failure_class = %q, want no error", getAttr(finishedLog, "error"), getAttr(finishedLog, "failure_class"))
+	}
+	duration, _ := getAttr(finishedLog, "duration_seconds").(float64)
+	waited, _ := getAttr(finishedLog, "wait_seconds").(float64)
+	ran, _ := getAttr(finishedLog, "run_seconds").(float64)
+	if waited < 0 || ran < 0 || math.Abs(waited+ran-duration) > 1e-6 {
+		t.Errorf("finished log wait %v + run %v, want both >= 0 adding up to duration %v", waited, ran, duration)
 	}
 
 	spans := recorder.Ended()

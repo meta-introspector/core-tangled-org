@@ -1,6 +1,7 @@
 import type { JetstreamEvent } from '@atcute/jetstream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { extractUrlAction } from '../src/hydrant';
+import { hydrantRepos, withHandle } from '../src/identity';
 import { formatShardFilename, getStaticUrls } from '../src/sitemap';
 import type { ShardInfo, UrlEntry } from '../src/types';
 import { commit, identity } from './events';
@@ -82,6 +83,7 @@ describe('Hydrant Event Processing', () => {
     const action = extractUrlAction(event, baseUrl, now);
     expect(action?.type).toBe('upsert');
     expect(action?.uri).toBe('at://did:plc:alice123/sh.tangled.repo/3mhgx3cxdfq22');
+    expect(action?.did).toBe('did:plc:alice123');
     expect(action?.url).toBe('https://tangled.org/did:plc:alice123/cool-tool');
     expect(action?.type === 'upsert' && action.entry.lastmod).toBe('2026-07-15');
     expect(action?.type === 'upsert' && action.entry.priority).toBe(0.8);
@@ -132,6 +134,59 @@ describe('Hydrant Event Processing', () => {
     expect(extractUrlAction(commit(106, 'did:plc:alice123', 'sh.tangled.feed.comment', 'c-1'), baseUrl, now)).toBeNull();
     expect(extractUrlAction(identity(100, 'did:plc:alice123', 'alice.tangled.org'), baseUrl, now)).toBeNull();
     expect(extractUrlAction(account, baseUrl, now)).toBeNull();
+  });
+});
+
+describe('handles', () => {
+  function hydrant(status: number, body: unknown) {
+    const fetch = vi.fn(async (_url: URL, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    return { fetch, repos: hydrantRepos({ fetch } as any, 'https://hydrant.test') };
+  }
+
+  it('swaps the owner segment for the handle and nothing else', () => {
+    expect(withHandle('https://tangled.org/did:plc:alice/tool', 'did:plc:alice', 'alice.test')).toBe(
+      'https://tangled.org/alice.test/tool',
+    );
+    expect(withHandle('https://tangled.org/strings/did:plc:alice/3mtid', 'did:plc:alice', 'alice.test')).toBe(
+      'https://tangled.org/strings/alice.test/3mtid',
+    );
+    expect(withHandle('https://tangled.org/did:plc:alice/did:plc:alicex', 'did:plc:alice', 'alice.test')).toBe(
+      'https://tangled.org/alice.test/did:plc:alicex',
+    );
+    expect(withHandle('https://tangled.org/did:plc:alice', 'did:plc:alice', null)).toBe('https://tangled.org/did:plc:alice');
+    expect(withHandle('https://tangled.org/about', undefined, undefined)).toBe('https://tangled.org/about');
+  });
+
+  it('pages through the repos as json', async () => {
+    const { fetch, repos } = hydrant(200, [
+      { did: 'did:plc:alice', handle: 'Alice.Test', status: 'synced' },
+      { did: 'did:plc:bob', status: 'synced' },
+      { did: 'did:plc:carol', handle: 'handle.invalid' },
+    ]);
+    expect(await repos.list(undefined, 1000)).toEqual([
+      { did: 'did:plc:alice', handle: 'alice.test' },
+      { did: 'did:plc:bob', handle: null },
+      { did: 'did:plc:carol', handle: null },
+    ]);
+    expect(String(fetch.mock.calls[0][0])).toBe('https://hydrant.test/repos?limit=1000');
+    expect(fetch.mock.calls[0][1]?.headers).toEqual({ accept: 'application/json' });
+
+    await repos.list('did:plc:carol', 2);
+    expect(String(fetch.mock.calls[1][0])).toBe('https://hydrant.test/repos?limit=2&cursor=did%3Aplc%3Acarol');
+  });
+
+  it('reads one repo, with no handle for one hydrant never saw', async () => {
+    const found = hydrant(200, { did: 'did:plc:alice', handle: 'Alice.Test' });
+    expect(await found.repos.get('did:plc:alice')).toBe('alice.test');
+    expect(String(found.fetch.mock.calls[0][0])).toBe('https://hydrant.test/repos/did:plc:alice');
+
+    expect(await hydrant(404, 'repository not found').repos.get('did:plc:alice')).toBeNull();
+  });
+
+  it('throws when hydrant has no answer', async () => {
+    const { repos } = hydrant(502, 'bad gateway');
+    await expect(repos.get('did:plc:alice')).rejects.toThrow('http 502');
+    await expect(repos.list(undefined, 1000)).rejects.toThrow('http 502');
   });
 });
 

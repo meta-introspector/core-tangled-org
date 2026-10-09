@@ -1,13 +1,23 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+
+const MIGRATIONS = new URL('../migrations/', import.meta.url);
 
 // enough of d1 over node's sqlite to run the real migration and queries
 export class TestD1 {
   sqlite = new DatabaseSync(':memory:');
   writes = 0;
 
-  constructor() {
-    this.sqlite.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
+  // `stopAt` leaves the later migrations out, to test one against older data
+  constructor(stopAt?: string) {
+    for (const name of readdirSync(MIGRATIONS).sort()) {
+      if (name === stopAt) break;
+      this.migrate(name);
+    }
+  }
+
+  migrate(name: string): void {
+    this.sqlite.exec(readFileSync(new URL(name, MIGRATIONS), 'utf8'));
   }
 
   prepare(sql: string): TestStatement {

@@ -8,7 +8,7 @@ overrides:
   aria-query: 5.3.2
 
 patchedDependencies:
-  '@pierre/diffs@1.4.1': b08596641b783a2c462c36e037f02db2505428aaa2f439c216330d5a09553f3f
+  '@pierre/diffs@1.4.1': 9878b5f3ecdacb7c23c56f1f24e8c7d95670f0563b14739c06746b8aa5c7a419
   boneyard-js@1.9.0: e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f
 
 importers:
@@ -50,7 +50,7 @@ importers:
         version: 1.0.1(markdown-it@14.3.0)
       '@pierre/diffs':
         specifier: ^1.4.1
-        version: 1.4.1(patch_hash=b08596641b783a2c462c36e037f02db2505428aaa2f439c216330d5a09553f3f)(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        version: 1.4.1(patch_hash=9878b5f3ecdacb7c23c56f1f24e8c7d95670f0563b14739c06746b8aa5c7a419)(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@tanstack/svelte-virtual':
         specifier: ^3.13.35
         version: 3.13.35(svelte@5.56.9(@typescript-eslint/types@8.64.0))
@@ -4538,7 +4538,7 @@ snapshots:
   '@oxc-resolver/binding-win32-x64-msvc@11.24.2':
     optional: true
 
-  '@pierre/diffs@1.4.1(patch_hash=b08596641b783a2c462c36e037f02db2505428aaa2f439c216330d5a09553f3f)(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@pierre/diffs@1.4.1(patch_hash=9878b5f3ecdacb7c23c56f1f24e8c7d95670f0563b14739c06746b8aa5c7a419)(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
       '@pierre/theme': 2.0.0
       '@pierre/theming': 1.0.1(@pierre/theme@2.0.0)(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(shiki@4.3.1)

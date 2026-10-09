@@ -15,6 +15,8 @@ type CiSubscribePipelineLogs_Control struct {
 	Content string  `json:"content" cborgen:"content"`
 	// kind: Step kind
 	Kind *string `json:"kind,omitempty" cborgen:"kind,omitempty"`
+	// outcome: How the step ended, only set on end frames for steps that can fail
+	Outcome *string `json:"outcome,omitempty" cborgen:"outcome,omitempty"`
 	// status: Step status
 	Status *string `json:"status,omitempty" cborgen:"status,omitempty"`
 	// step: Step ID

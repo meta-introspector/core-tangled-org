@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	job, err := database.DequeueJob(ctx)
+	job, err := database.DequeueJob(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
 	if status != models.StatusKindPending {
 		t.Fatalf("status = %q, want pending", status)
 	}
-	job, err := database.DequeueJob(ctx)
+	job, err := database.DequeueJob(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,11 +130,52 @@ func TestMakeMigratesLegacyJobTimestampToNanoseconds(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	job, err := database.DequeueJob(ctx)
+	job, err := database.DequeueJob(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if job == nil || job.CreatedAtNs != 1700000000*int64(time.Second) {
 		t.Fatalf("created_at_ns = %v, want converted legacy seconds", job)
+	}
+}
+
+func TestDequeueJobPrefersTheOwnerWithFewerRunning(t *testing.T) {
+	ctx := context.Background()
+	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+
+	if err := database.AddRepo(Repo{Knot: "knot.example.com", Owner: "did:plc:busy", Rkey: "busy", RepoDid: "did:plc:busyrepo"}); err != nil {
+		t.Fatal(err)
+	}
+	enqueue := func(repoDid, pipeline string) {
+		t.Helper()
+		if err := database.EnqueueJob(ctx, repoDid, models.PipelineId(pipeline), nil, tangled.Pipeline{}, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enqueue("did:plc:busyrepo", "busy-1")
+	enqueue("did:plc:busyrepo", "busy-2")
+	// no repo row yet, so the repo stands in for its owner
+	enqueue("did:plc:quietrepo", "quiet-1")
+
+	running := map[string]int{"did:plc:busy": 1}
+	var order []string
+	for {
+		job, err := database.DequeueJob(ctx, running)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job == nil {
+			break
+		}
+		order = append(order, string(job.PipelineId))
+		running[job.Owner]++
+	}
+	want := []string{"quiet-1", "busy-1", "busy-2"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("dequeue order = %v, want %v", order, want)
 	}
 }

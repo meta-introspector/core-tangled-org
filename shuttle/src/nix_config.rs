@@ -45,10 +45,12 @@ pub struct RuntimeCacheConfig {
 }
 
 // configures nix daemon with the configuration passed from host
-pub async fn configure(init: &v1::Init, read_proxy_url: &str) -> Result<RuntimeCacheConfig> {
-    let read_urls = vec![read_proxy_url.to_owned()];
+pub async fn configure(
+    init: &v1::Init,
+    read_proxy_url: Option<&str>,
+) -> Result<RuntimeCacheConfig> {
     let cfg = RuntimeCacheConfig {
-        read_urls,
+        read_urls: read_proxy_url.map(str::to_owned).into_iter().collect(),
         trusted_public_keys: clean_strings(&init.cache_trusted_public_keys),
     };
 
@@ -64,13 +66,10 @@ pub async fn configure(init: &v1::Init, read_proxy_url: &str) -> Result<RuntimeC
     write_file_atomic(SPINDLE_CACHE_CONFIG, &cache_json, 0o600)?;
 
     let mut nix_conf = String::new();
+    // not extra-substituters, so nix drops its default cache.nixos.org and
+    // every fetch goes through the proxy
     if !cfg.read_urls.is_empty() {
-        writeln!(
-            &mut nix_conf,
-            "extra-substituters = {}",
-            cfg.read_urls.join(" ")
-        )
-        .unwrap();
+        writeln!(&mut nix_conf, "substituters = {}", cfg.read_urls.join(" ")).unwrap();
     }
     if !cfg.trusted_public_keys.is_empty() {
         writeln!(

@@ -57,10 +57,52 @@ func (e *Executor) onStatusRow(st *db.StatusRow) error {
 	}
 
 	if models.StatusKind(st.Status).IsFinish() {
-		return e.finishJob(res, st)
+		reported, err := e.reportOutcome(res, st)
+		if err != nil {
+			e.l.Error("report outcome failed", "lease", res.leaseID, "err", err)
+		}
+		if !reported {
+			return e.finishJob(res, st)
+		}
+		// a debug shell can hold the VM for minutes, and waiting here stalls every other job's status
+		e.finishWG.Add(1)
+		go func() {
+			defer e.finishWG.Done()
+			if err := e.finishJob(res, st); err != nil {
+				e.l.Error("finish job failed", "lease", res.leaseID, "err", err)
+			}
+		}()
+		return nil
 	}
 
 	return e.appendStatus(res.leaseID, st)
+}
+
+// false when the run already ended or the mill predates outcomes
+func (e *Executor) reportOutcome(res *reservation, st *db.StatusRow) (bool, error) {
+	e.mu.Lock()
+	if e.active[res.leaseID] != res || !res.millAcceptsOutcome || res.runDone == nil {
+		e.mu.Unlock()
+		return false, nil
+	}
+	select {
+	case <-res.runDone:
+		e.mu.Unlock()
+		return false, nil
+	default:
+	}
+	status := st.Status
+	if res.cancelled {
+		status = string(models.StatusKindCancelled)
+	}
+	res.reportedStatus = status
+	e.mu.Unlock()
+
+	// every log line has to reach the mill before the status does
+	if res.stopTail != nil {
+		res.stopTail()
+	}
+	return true, e.appendOutcome(res.leaseID, status, st)
 }
 
 func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
@@ -70,6 +112,7 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 		return nil
 	}
 	cancelled := res.cancelled
+	reported := res.reportedStatus
 	runDone := res.runDone
 	e.mu.Unlock()
 
@@ -91,7 +134,11 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	if cancelled {
 		terminalStatus = string(models.StatusKindCancelled)
 	}
-	if cancelled {
+	if reported != "" {
+		// the mill already published it, so a late cancel can't change it
+		terminalStatus = reported
+	}
+	if cancelled && terminalStatus == string(models.StatusKindCancelled) {
 		failureClass = string(engine.FailureClassUser)
 		failureReason = string(engine.FailureReasonCancelled)
 	}

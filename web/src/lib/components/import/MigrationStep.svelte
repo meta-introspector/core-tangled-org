@@ -18,7 +18,9 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import CircleUserRound from "$icon/circle-user-round";
-	import { migrationRunning } from "$lib/api/migrator";
+	import RotateCcw from "$icon/rotate-ccw";
+	import UserKey from "$icon/user-key";
+	import { grantRefused, migrationRunning } from "$lib/api/migrator";
 	import Button from "$lib/components/ui/Button.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import MigrationRow, { stageLabel } from "./MigrationRow.svelte";
@@ -32,6 +34,9 @@
 		running?: boolean;
 		userHandle?: string;
 		bannerNote?: string;
+		onRetry?: (item: MigrationItem) => void;
+		// set while a job needs a new grant, which puts an authorize button in the footer
+		onAuthorize?: () => void;
 	}
 
 	let {
@@ -41,7 +46,9 @@
 		items,
 		running,
 		userHandle,
-		bannerNote
+		bannerNote,
+		onRetry,
+		onAuthorize
 	}: Props = $props();
 
 	let bannerVisible = $state(true);
@@ -103,26 +110,35 @@
 							? resolve(`/${userHandle}/${m.task.name}` as "/")
 							: undefined}
 					/>
-					{#if itemFailed && m.status === "error"}
-						<p
-							class="mt-3xs px-3xs typography-paragraph-small break-all text-foreground-danger"
-						>
-							{m.error}
-						</p>
-					{:else if itemFailed && m.status === "success"}
-						<p
-							class="mt-3xs px-3xs typography-paragraph-small break-all text-foreground-danger"
-						>
-							{m.jobStatus === "authorization_required"
-								? "The source rejected its saved credential. Reconnect GitHub and start the import again."
-								: (m.jobError ?? "The migration failed")}
-						</p>
+					{#if itemFailed}
+						<div class="mt-3xs flex items-start justify-between gap-xs px-3xs">
+							<p class="typography-paragraph-small break-all text-foreground-danger">
+								{m.status === "error"
+									? m.error
+									: grantRefused(m.jobStatus, m.jobError)
+										? "The migrator lost access to your account or to the source. Authorize it again, then retry."
+										: (m.jobError ?? "The migration failed")}
+							</p>
+							{#if onRetry}
+								<Button
+									size="small"
+									icon={RotateCcw}
+									disabled={isRunning}
+									onclick={() => onRetry(item)}
+								>
+									Retry
+								</Button>
+							{/if}
+						</div>
 					{/if}
 				</div>
 			{/each}
 		</div>
 		{#if !isRunning}
-			<div class="mt-md flex">
+			<div class="mt-md flex gap-xs">
+				{#if onAuthorize}
+					<Button icon={UserKey} onclick={onAuthorize}>Authorize the migrator</Button>
+				{/if}
 				<Button
 					href={userHandle
 						? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)

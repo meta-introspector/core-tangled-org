@@ -264,12 +264,15 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonConfigurationFailed, err)
 	}
 
-	var ownerDID, repoDID string
+	var ownerDID, repoDID, actor string
 	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
 		ownerDID = md.Repo.Did
 		repoDID = ownerDID
 		if md.Repo.RepoDid != nil && *md.Repo.RepoDid != "" {
 			repoDID = *md.Repo.RepoDid
+		}
+		if md.Actor != nil {
+			actor = *md.Actor
 		}
 	}
 	if ownerDID == "" {
@@ -301,6 +304,7 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		OwnerDID:                     ownerDID,
 		QuotaStore:                   e.quotaStore,
 		RepoDID:                      repoDID,
+		Actor:                        actor,
 	}
 	return swf, nil
 }
@@ -322,7 +326,9 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	setupStep := Step{name: "microVM setup", kind: models.StepKindSystem}
 
 	wfLogger.ControlWriter(-1, setupStep, models.StepStatusStart).Write([]byte{0})
-	defer wfLogger.ControlWriter(-1, setupStep, models.StepStatusEnd).Write([]byte{0})
+	defer func() {
+		wfLogger.EndWriter(-1, setupStep, models.OutcomeOf(err)).Write([]byte{0})
+	}()
 
 	category := "Failed to setup VM"
 	defer func() {
@@ -551,7 +557,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	if exitCode != 0 {
 		e.l.Debug("step exited non-zero", "workflow", wid, "step", step.Name(), "exitCode", exitCode)
 		if e.cfg.MicroVMPipelines.DebugSSH.Enabled {
-			e.registerDebugTarget(wid, debugTarget{
+			held := e.claimDebugHold(wid, debugTarget{
 				cid:        state.CID,
 				agent:      state.Agent,
 				knot:       w.Environment["TANGLED_REPO_KNOT"],
@@ -560,8 +566,11 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 				maxAliveAt: state.StartedAt.Add(e.WorkflowTimeout()),
 				connected:  make(chan struct{}),
 				released:   make(chan struct{}),
+				evicted:    make(chan struct{}),
+				holdRepo:   state.RepoDID,
+				actor:      state.Actor,
 			})
-			e.writeDebugHint(wid, len(w.Steps), wfLogger)
+			e.writeDebugHint(wid, len(w.Steps), wfLogger, held)
 		}
 		return engine.ClassifiedFailure(
 			engine.FailureClassUser,

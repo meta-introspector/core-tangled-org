@@ -113,20 +113,21 @@ in
           StateDirectory = "migrator";
           Path = [pkgs.git pkgs.git-lfs];
           EnvironmentFile = mkIf (cfg.environmentFile != null) cfg.environmentFile;
-          Environment = [
-            "MIGRATOR_LISTEN_ADDR=${cfg.listenAddr}"
-            "MIGRATOR_HOSTNAME=${cfg.hostname}"
-            "MIGRATOR_DB_PATH=${cfg.dbPath}"
-            "MIGRATOR_WORK_DIR=${cfg.workDir}"
-            "MIGRATOR_CONCURRENCY=${toString cfg.concurrency}"
-            "MIGRATOR_JOB_TIMEOUT=${cfg.jobTimeout}"
-            "MIGRATOR_MAX_DISK_BYTES=${toString cfg.maxDiskBytes}"
-            "MIGRATOR_MAX_PACK_BYTES=${toString cfg.maxPackBytes}"
-            "MIGRATOR_PLC_URL=${cfg.plcUrl}"
-          ]
-          ++ lib.optionals (cfg.appUrl != null) [
-            "MIGRATOR_APP_URL=${cfg.appUrl}"
-          ];
+          Environment =
+            [
+              "MIGRATOR_LISTEN_ADDR=${cfg.listenAddr}"
+              "MIGRATOR_HOSTNAME=${cfg.hostname}"
+              "MIGRATOR_DB_PATH=${cfg.dbPath}"
+              "MIGRATOR_WORK_DIR=${cfg.workDir}"
+              "MIGRATOR_CONCURRENCY=${toString cfg.concurrency}"
+              "MIGRATOR_JOB_TIMEOUT=${cfg.jobTimeout}"
+              "MIGRATOR_MAX_DISK_BYTES=${toString cfg.maxDiskBytes}"
+              "MIGRATOR_MAX_PACK_BYTES=${toString cfg.maxPackBytes}"
+              "MIGRATOR_PLC_URL=${cfg.plcUrl}"
+            ]
+            ++ lib.optionals (cfg.appUrl != null) [
+              "MIGRATOR_APP_URL=${cfg.appUrl}"
+            ];
           LoadCredential = [
             "master-key:${cfg.masterKeyFile}"
             "private-key:${cfg.privateKeyFile}"

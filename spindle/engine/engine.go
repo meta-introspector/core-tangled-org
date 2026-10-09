@@ -207,6 +207,14 @@ func workflowResult(ctx context.Context, err error) string {
 	return "success"
 }
 
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
 func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
 	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
 
@@ -288,8 +296,10 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				wl := l.With(
 					"owner_did", w.OwnerDID,
 					"repo_did", repoDID,
+					"repo", db.RepoName(repoDID),
 					"pipeline_id", pipelineId.String(),
 					"workflow_id", wid.String(),
+					"workflow", wid.Name,
 				)
 
 				if st, err := db.GetStatus(wid); err == nil && st.IsFinish() {
@@ -342,6 +352,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					metrics.RecordWorkflowStart(engName)
 				}
 				startTime := time.Now()
+				var runStart time.Time
 				result := "success"
 				remoteExecutionStarted := false
 
@@ -382,9 +393,24 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						}
 					}
 
+					waited := duration
+					if !runStart.IsZero() {
+						waited = runStart.Sub(startTime)
+					}
+					failureClass, failureReason := FailureAttribution(resStr, err)
+					var errMsg string
+					if err != nil {
+						errMsg = truncateRunes(err.Error(), 300)
+					}
+
 					wl.InfoContext(wfCtx, "workflow finished",
 						"result", resStr,
+						"failure_class", failureClass,
+						"failure_reason", failureReason,
+						"error", errMsg,
 						"duration_seconds", duration.Seconds(),
+						"wait_seconds", waited.Seconds(),
+						"run_seconds", (duration - waited).Seconds(),
 						"requested_workflows", reqWorkflows,
 						"requested_vcpus", reqVCPUs,
 						"requested_memory_mib", reqMemoryMiB,
@@ -415,7 +441,6 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						)
 					}
 
-					failureClass, failureReason := FailureAttribution(resStr, err)
 					if remoteStatus {
 						if !remoteExecutionStarted {
 							metrics.RecordWorkflowTerminal(engName, resStr, failureClass, failureReason)
@@ -530,6 +555,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					slotAcquired = true
 					remoteExecutionStarted = true
 				}
+				runStart = time.Now()
 
 				// the run's ID token is a credential for this workflow alone: it is
 				// minted now, with the workflow holding its slot, and handed to the
@@ -671,7 +697,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 					if wfLogger != nil {
 						wfLogger.
-							ControlWriter(stepIdx, step, models.StepStatusEnd).
+							EndWriter(stepIdx, step, models.OutcomeOf(err)).
 							Write([]byte{0})
 					}
 

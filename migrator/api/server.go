@@ -214,19 +214,8 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if s.grants == nil || !s.grants.HasSession(r.Context(), owner) {
-		s.writeError(w, grantRequired(s.cfg.ServiceURL(), owner), http.StatusPreconditionRequired)
+	if !s.requireGrant(w, r, owner) {
 		return
-	}
-	if prober, ok := s.grants.(GrantProber); ok {
-		if err := prober.UsableGrant(r.Context(), owner); err != nil {
-			if errors.Is(err, migratoroauth.ErrGrantRequired) {
-				s.writeError(w, grantRequired(s.cfg.ServiceURL(), owner), http.StatusPreconditionRequired)
-				return
-			}
-			// transient probe failures do not block creation; retried at job time
-			s.logger.Error("grant probe failed", "ownerDid", owner, "err", err)
-		}
 	}
 
 	taskID := uuid.New().String()
@@ -377,6 +366,9 @@ func (s *Server) handleRetryJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if !job.Status.CanRetry() {
 		s.writeError(w, jobNotRetryable(job.Status), http.StatusBadRequest)
+		return
+	}
+	if !s.requireGrant(w, r, owner) {
 		return
 	}
 
@@ -542,6 +534,25 @@ func taskConflict() xrpcerr.XrpcError {
 		xrpcerr.WithTag("TaskConflict"),
 		xrpcerr.WithMessage("requestId was used before with different jobs"),
 	)
+}
+
+// answers 428 with the grant's start url when the owner has no usable grant
+func (s *Server) requireGrant(w http.ResponseWriter, r *http.Request, owner string) bool {
+	if s.grants == nil || !s.grants.HasSession(r.Context(), owner) {
+		s.writeError(w, grantRequired(s.cfg.ServiceURL(), owner), http.StatusPreconditionRequired)
+		return false
+	}
+	if prober, ok := s.grants.(GrantProber); ok {
+		if err := prober.UsableGrant(r.Context(), owner); err != nil {
+			if errors.Is(err, migratoroauth.ErrGrantRequired) {
+				s.writeError(w, grantRequired(s.cfg.ServiceURL(), owner), http.StatusPreconditionRequired)
+				return false
+			}
+			// transient probe failures don't block the request; the job checks again
+			s.logger.Error("grant probe failed", "ownerDid", owner, "err", err)
+		}
+	}
+	return true
 }
 
 func grantRequired(serviceURL, did string) xrpcerr.XrpcError {

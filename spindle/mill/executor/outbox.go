@@ -74,6 +74,8 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 		entry.Payload = payload
 	case *millv1.Event_AttemptResult:
 		entry.Payload = payload
+	case *millv1.Event_AttemptOutcome:
+		entry.Payload = payload
 	case *millv1.Event_CacheUpdate:
 		entry.Payload = payload
 	default:
@@ -85,7 +87,7 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 	case *millv1.Event_AttemptResult:
 		durable = true
 		isTerminal = true
-	case *millv1.Event_CacheUpdate:
+	case *millv1.Event_AttemptOutcome, *millv1.Event_CacheUpdate:
 		durable = true
 	}
 	entry.Seqno = ^uint64(0)
@@ -186,24 +188,44 @@ func defaultTerminalAttribution(status string) (string, string) {
 	}
 }
 
+func terminalStatusProto(status string) (millv1.TerminalStatus, error) {
+	switch status {
+	case string(models.StatusKindSuccess):
+		return millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS, nil
+	case string(models.StatusKindFailed):
+		return millv1.TerminalStatus_TERMINAL_STATUS_FAILED, nil
+	case string(models.StatusKindTimeout):
+		return millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT, nil
+	case string(models.StatusKindCancelled):
+		return millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED, nil
+	default:
+		return 0, fmt.Errorf("unsupported terminal status %q", status)
+	}
+}
+
+func (e *Executor) appendOutcome(leaseID, status string, st *db.StatusRow) error {
+	terminalStatus, err := terminalStatusProto(status)
+	if err != nil {
+		return err
+	}
+	exit, errStr := parseStatusExitAndError(st)
+	payload := &millv1.Event_AttemptOutcome{AttemptOutcome: &millv1.AttemptOutcome{
+		Status:   terminalStatus,
+		Error:    errStr,
+		ExitCode: exit,
+	}}
+	return e.appendAndSend(leaseID, payload, true)
+}
+
 func (e *Executor) appendTerminalWithArtifact(
 	leaseID, status string,
 	st *db.StatusRow,
 	ref, hash, failureClass, failureReason string,
 	millRecordsTerminalMetrics bool,
 ) error {
-	var terminalStatus millv1.TerminalStatus
-	switch status {
-	case string(models.StatusKindSuccess):
-		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS
-	case string(models.StatusKindFailed):
-		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_FAILED
-	case string(models.StatusKindTimeout):
-		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT
-	case string(models.StatusKindCancelled):
-		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED
-	default:
-		return fmt.Errorf("unsupported terminal status %q", status)
+	terminalStatus, err := terminalStatusProto(status)
+	if err != nil {
+		return err
 	}
 
 	exit, errStr := parseStatusExitAndError(st)
