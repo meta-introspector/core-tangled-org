@@ -233,13 +233,23 @@ You can't use this directly unfortunately since all requests are signed and may 
           actor: actor,
         });
 
-        const profileResponse = await fetch(
-          `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${actor}`,
-        );
+        // bluesky being down or unreachable just means no avatar there
+        try {
+          const profileResponse = await fetch(
+            `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${actor}`,
+          );
 
-        if (profileResponse.ok) {
-          const profile = await profileResponse.json();
-          avatarUrl = profile.avatar;
+          if (profileResponse.ok) {
+            const profile = await profileResponse.json();
+            avatarUrl = profile.avatar;
+          }
+        } catch (e) {
+          console.log({
+            level: "warn",
+            message: "bluesky avatar lookup failed",
+            actor: actor,
+            error: e.message,
+          });
         }
       }
 
