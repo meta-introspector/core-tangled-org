@@ -9,5 +9,8 @@ services:
         corepack pnpm install --frozen-lockfile --store-dir /src/node_modules/.pnpm-store
         corepack pnpm exec vite build
         exec corepack pnpm exec vite preview --host 0.0.0.0 --port 5174 --strictPort
+    # a changed hash recreates the container, which builds again. e2e/up sets it
+    labels:
+      e2e.web-src: ${E2E_WEB_SRC:-}
     healthcheck:
       start_period: 480s

@@ -1,0 +1,391 @@
+import { expect } from "@playwright/test";
+
+import { pdsCall } from "../harness/api";
+import { type Account, config } from "../harness/config";
+import {
+	bobbin,
+	button,
+	commentId,
+	type Ctx,
+	discussion,
+	field,
+	flow,
+	followId,
+	heading,
+	hydrant,
+	knot,
+	not,
+	page,
+	pds,
+	rkeyOf,
+	starCount,
+	starId,
+	subscriptionId,
+	target,
+	text,
+	through,
+	ticketId,
+	where
+} from "../harness/flow";
+import { get, until, xrpc } from "../harness/net";
+import { type Notice, noticesOf } from "../harness/services";
+import { deletesIssue, pdsRecordUrl, recall, remember } from "../harness/shared";
+import { type Follow } from "../harness/lexicons";
+
+const noticeFor = async (ctx: Ctx, type: string, about: (notice: Notice) => boolean) =>
+	until(`deliberi should list a ${type} notice for ${ctx.actor.handle}`, 20_000, async () => {
+		const found = (await noticesOf(ctx.actor)).filter(
+			(notice) => notice.type === type && about(notice)
+		);
+		return [
+			found.length > 0,
+			`it lists ${JSON.stringify((await noticesOf(ctx.actor)).map((notice) => notice.type))}`,
+			found[0]
+		];
+	});
+
+const notices = where("the notifications page", () => "/notifications");
+const bell = (unread: number) =>
+	target(`the bell saying ${unread} unread`, (tab) =>
+		tab.getByRole("button", { name: `Notifications, ${unread} unread`, exact: true })
+	);
+const noticeLink = (phrase: string) =>
+	target(`the notice "${phrase}"`, (tab, ctx) =>
+		tab.getByRole("link", { name: `${phrase} ${ctx.repo.path.slice(1)}`, exact: true })
+	);
+
+const starsOwner = (ctx: Ctx) => ({
+	record: { subject: { $type: "org.tangled.feed.star#repo", identity: ctx.repo.did } }
+});
+
+flow("a star notifies the repo owner and opening the notice marks it read")
+	.actor("fan")
+	.step("remember the fan", remember("fan"))
+	.actor("owner")
+	.repo()
+	.actor("fan")
+	.open(page.repo)
+	.click(button("Star"))
+	.sends(starId, pds, starsOwner, "create")
+	.trace(starId, through(pds, hydrant, bobbin))
+
+	.actor("owner")
+	.step("deliberi lists the star as unread", async (ctx) => {
+		const notice = await noticeFor(
+			ctx,
+			"repo_starred",
+			(n) => n.actorDid === recall(ctx, "fan").did
+		);
+		expect(notice.read).toBe(false);
+	})
+	.open(notices)
+	.sees(noticeLink("starred"))
+	.sees(bell(1))
+	.click(noticeLink("starred"))
+	.at(page.repo)
+	.step("deliberi lists the star as read", async (ctx) => {
+		await until("deliberi should list the star as read", 10_000, async () => {
+			const found = (await noticesOf(ctx.actor)).find((n) => n.type === "repo_starred");
+			return [found?.read === true, `it lists ${JSON.stringify(found)}`];
+		});
+	})
+	.sees(bell(0))
+	.open(notices)
+	.sees(noticeLink("starred"))
+	.sees(bell(0));
+
+const issueTitle = "somebody will answer";
+
+// deliberi only tells subscribers, so the owner has to open the issue in the browser first
+const commentedByAFan = (name: string) =>
+	flow(name)
+		.actor("fan")
+		.step("remember the fan", remember("fan"))
+		.actor("owner")
+		.repo()
+		.open(page.newIssue)
+		.fill(field("Title"), issueTitle)
+		.click(button("Create issue"))
+		.trace(ticketId, through(knot, hydrant, bobbin))
+		.trace(subscriptionId, through(pds, hydrant, bobbin))
+		.actor("fan")
+		.open(page.issue(ticketId))
+		.fill(discussion, "me too")
+		.click(button("Comment"))
+		.trace(commentId, through(knot, hydrant, bobbin))
+		.trace(subscriptionId, through(pds))
+		.actor("owner")
+		.step("deliberi lists the comment as unread", async (ctx) => {
+			const notice = await noticeFor(
+				ctx,
+				"issue_commented",
+				(n) => n.actorDid === recall(ctx, "fan").did
+			);
+			expect(notice.issueAt).toBe(ctx.get(ticketId).uri);
+		});
+
+commentedByAFan("the notice for a comment on an issue opens that issue")
+	.open(notices)
+	.click(noticeLink("commented on an issue on"))
+	.at(page.issue(ticketId))
+	.sees(heading(issueTitle));
+
+commentedByAFan("deleting an issue takes the notice about it away")
+	.open(page.issue(ticketId))
+	.use(deletesIssue)
+	.step("deliberi no longer lists the comment", async (ctx) => {
+		await until("deliberi should drop the notice about the erased issue", 15_000, async () => {
+			const left = (await noticesOf(ctx.actor)).filter(
+				(n) => n.issueAt === ctx.get(ticketId).uri
+			);
+			return [left.length === 0, `it still lists ${JSON.stringify(left)}`];
+		});
+	})
+	.open(notices)
+	.sees(not(noticeLink("commented on an issue on")));
+
+const stargazers = where("the stargazers page", (ctx) => `${ctx.repo.path}/stars`);
+const handleLink = (who: (ctx: Ctx) => Account) =>
+	target("the stargazer's link", (tab, ctx) =>
+		tab.getByRole("link", { name: who(ctx).handle, exact: true })
+	);
+
+flow("a star shows on the repo's stargazers page")
+	.actor("owner")
+	.repo()
+	.actor("fan")
+
+	.open(stargazers)
+	.sees(text("No stars yet."))
+	.open(page.repo)
+	.click(button("Star"))
+	.sends(starId, pds, starsOwner, "create")
+	.trace(starId, through(pds, hydrant, bobbin))
+	.open(stargazers)
+	.sees(handleLink((ctx) => ctx.actor))
+	.sees(not(text("No stars yet.")))
+	.reload()
+	.sees(handleLink((ctx) => ctx.actor));
+
+const repoPaths = new WeakMap<Ctx, Record<string, string>>();
+const rememberRepo = (label: string) => async (ctx: Ctx) => {
+	repoPaths.set(ctx, { ...repoPaths.get(ctx), [label]: ctx.repo.path });
+};
+const repoRow = (label: string) =>
+	target(`the ${label}'s repo in the feed`, (tab, ctx) =>
+		tab.locator(`a[href="${repoPaths.get(ctx)![label]}"]`).first()
+	);
+
+const followingFeed = where("the following timeline", () => "/timeline?following=true");
+
+flow("the following timeline shows a followed account's repo and not a stranger's")
+	.actor("maker")
+	.step("remember the maker", remember("maker"))
+	.repo()
+	.step("remember the maker's repo", rememberRepo("maker"))
+	.actor("rando")
+	.repo()
+	.step("remember the rando's repo", rememberRepo("rando"))
+	.actor("fan")
+	.step("the fan follows the maker", async (ctx) => {
+		const written = await pdsCall(ctx.actor, "com.atproto.repo.putRecord", {
+			collection: followId.nsid,
+			rkey: recall(ctx, "maker").did,
+			record: { $type: followId.nsid, createdAt: new Date().toISOString() } satisfies Follow
+		});
+		await bobbin.indexed(written);
+	})
+
+	.open(followingFeed)
+	.sees(repoRow("maker"))
+	.sees(not(repoRow("rando")))
+	.reload()
+	.sees(repoRow("maker"))
+	.sees(not(repoRow("rando")));
+
+// one flow at a time per worker, so a module-level let is safe
+let star: Account;
+
+const profile = where("the followee's profile", () => `/${star.handle}`);
+
+const followersAre = (count: number) => async () => {
+	await until(`bobbin should count ${count} followers of ${star.handle}`, 15_000, async () => {
+		const { status, body } = await get(
+			xrpc(config.bobbinUrl, "sh.tangled.graph.countFollows", { subject: star.did })
+		);
+		return [
+			status === 200 && body.count === count,
+			`countFollows answered ${status} ${JSON.stringify(body)}`
+		];
+	});
+};
+
+// the follow record has no subject, the followee's did is the rkey
+const followedBy = (rkey: () => string) => (ctx: { actor: Account }) => ({
+	collection: "org.tangled.graph.follow",
+	repo: ctx.actor.did,
+	rkey: rkey()
+});
+
+flow("following someone and unfollowing them")
+	.actor("star")
+	.step("remember who is being followed", async (ctx) => {
+		star = ctx.actor;
+	})
+	.actor("fan")
+
+	.open(profile)
+	.sees(text("0 followers"))
+	.click(button("Follow"))
+	.sends(
+		followId,
+		pds,
+		followedBy(() => star.did),
+		"put"
+	)
+	// the button waits on the server, so the state doesn't flip yet
+	.sees(button("Follow"))
+	.trace(followId, through(pds, hydrant, bobbin))
+	.step("the follow record has no subject, its rkey is the followee", async (ctx) => {
+		const { body } = await get(pdsRecordUrl(ctx.actor.did, followId.nsid, star.did));
+		expect(Object.keys(body.value).sort()).toEqual(["$type", "createdAt"]);
+	})
+	.step("bobbin counts one follower", followersAre(1))
+	.sees(button("Unfollow"))
+	.sees(text("1 follower"))
+	.reload()
+	.sees(button("Unfollow"))
+	.sees(text("1 follower"))
+
+	.click(button("Unfollow"))
+	.sends(
+		followId,
+		pds,
+		followedBy(() => star.did),
+		"delete"
+	)
+	.sees(button("Unfollow"))
+	.trace(followId, through(pds, hydrant, bobbin))
+	.step("bobbin counts no followers", followersAre(0))
+	.sees(button("Follow"))
+	.reload()
+	.sees(button("Follow"))
+	.sees(text("0 followers"));
+
+flow("starring and unstarring a repo")
+	.actor("owner")
+	.repo()
+	.actor("fan")
+
+	.open(page.repo)
+	.click(button("Star"))
+	.sends(starId, pds, starsOwner, "create")
+	// optimistic ui, the server hasn't seen the write yet
+	.sees(button("Starred"))
+	.sees(starCount, "1")
+	.step("bobbin has not counted it", async (ctx) =>
+		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
+	)
+	.trace(starId, through(pds, hydrant, bobbin))
+	.step("bobbin counts one star", async (ctx) =>
+		expect(await bobbin.countStars(ctx.repo.did)).toBe(1)
+	)
+	.reload()
+	.sees(button("Starred"))
+	.sees(starCount, "1")
+
+	.click(button("Starred"))
+	.sends(starId, pds, (ctx) => ({ rkey: rkeyOf(ctx, starId) }), "delete")
+	.sees(button("Star"))
+	.sees(starCount, "0")
+	.trace(starId, through(pds, hydrant, bobbin))
+	.step("bobbin counts no stars", async (ctx) =>
+		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
+	)
+	.reload()
+	.sees(button("Star"))
+	.sees(starCount, "0");
+
+// bobbin answers 404 when there is no subscription
+const subscribed = (subject: (ctx: Ctx) => string, yes: boolean) => async (ctx: Ctx) => {
+	const { status, body } = await get(
+		xrpc(config.bobbinUrl, "org.tangled.feed.subscription.getForActor", {
+			actor: ctx.actor.did,
+			subject: subject(ctx)
+		})
+	);
+	expect(status, `getForActor answered ${status} ${JSON.stringify(body)}`).toBe(yes ? 200 : 404);
+};
+
+flow("watching a repo and giving it up again")
+	.actor("owner")
+	.repo()
+	.actor("fan")
+
+	.open(page.repo)
+	.click(button("Watch"))
+	.sends(
+		subscriptionId,
+		pds,
+		(ctx) => ({
+			record: { subject: { $type: "org.tangled.feed.subscription#repo", did: ctx.repo.did } }
+		}),
+		"create"
+	)
+	// the watch button doesn't wait for the server
+	.sees(button("Watching"))
+	.trace(subscriptionId, through(pds, hydrant, bobbin))
+	.step(
+		"bobbin lists the watch",
+		subscribed((ctx) => ctx.repo.did, true)
+	)
+	.reload()
+	.sees(button("Watching"))
+
+	.click(button("Watching"))
+	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
+	.sees(button("Watch"))
+	.trace(subscriptionId, through(pds, hydrant, bobbin))
+	.step(
+		"bobbin no longer lists the watch",
+		subscribed((ctx) => ctx.repo.did, false)
+	)
+	.reload()
+	.sees(button("Watch"));
+
+const issueUri = (ctx: Ctx) => ctx.get(ticketId).uri;
+
+flow("subscribing to an issue and unsubscribing again")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: "follow along" })
+	.actor("fan")
+
+	.open(page.issue(ticketId))
+	.click(button("Subscribe"))
+	.sends(
+		subscriptionId,
+		pds,
+		(ctx) => ({
+			record: {
+				subject: { $type: "org.tangled.feed.subscription#record", uri: issueUri(ctx) }
+			}
+		}),
+		"create"
+	)
+	// the subscribe button waits for the server
+	.sees(button("Subscribing..."))
+	.trace(subscriptionId, through(pds, hydrant, bobbin))
+	.step("bobbin lists the subscription", subscribed(issueUri, true))
+	.sees(button("Unsubscribe"))
+	.reload()
+	.sees(button("Unsubscribe"))
+
+	.click(button("Unsubscribe"))
+	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
+	.sees(button("Unsubscribing..."))
+	.trace(subscriptionId, through(pds, hydrant, bobbin))
+	.step("bobbin no longer lists the subscription", subscribed(issueUri, false))
+	.sees(button("Subscribe"))
+	.reload()
+	.sees(button("Subscribe"));

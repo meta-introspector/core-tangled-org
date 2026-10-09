@@ -1,0 +1,323 @@
+import { expect } from "@playwright/test";
+
+import { knotReply, knotRecordFor, labels, ticketRecord, tickets } from "./api";
+import { config, type Account } from "./config";
+import { flow, type Flow } from "./flow";
+import { deleteBranch, lsRemote, pushAnnotatedTag } from "./git";
+import { ok, selfUri, until, xrpc, type Reply, type Written } from "./net";
+import { bobbin, hydrant, knot, pds, refsNaming, spindle } from "./services";
+import {
+	alerts,
+	attestationId,
+	button,
+	commentId,
+	commentMenu,
+	confirmDelete,
+	dialogButton,
+	discussion,
+	editLabels,
+	labelOption,
+	manifestId,
+	menuItem,
+	mergeButton,
+	moreActions,
+	not,
+	page,
+	patchId,
+	pullId,
+	refsId,
+	rkeyOf,
+	replacing,
+	resolve,
+	saveButton,
+	subscriptionId,
+	text,
+	through,
+	ticketId,
+	triage,
+	triageChip,
+	triageToken,
+	type Ctx,
+	type Lazy,
+	type Slot
+} from "./vocabulary";
+
+const remembered = new WeakMap<Ctx, Record<string, Account>>();
+export const remember = (label: string) => async (ctx: Ctx) => {
+	remembered.set(ctx, { ...remembered.get(ctx), [label]: ctx.actor });
+};
+export const recall = (ctx: Ctx, label: string) => {
+	const who = remembered.get(ctx)?.[label];
+	if (!who) throw new Error(`no ${label} was remembered`);
+	return who;
+};
+
+// the login lives in cookies and web storage, so both have to go
+export const forgetTheLogin = async (ctx: Ctx) => {
+	await ctx.page.context().clearCookies();
+	await ctx.page.evaluate(() => {
+		localStorage.clear();
+		sessionStorage.clear();
+	});
+};
+
+export const acceptConfirm = async (ctx: Ctx) => {
+	ctx.page.once("dialog", (dialog) => void dialog.accept());
+};
+
+export const jsonError = (status: number, error: string, message: string) => ({
+	status,
+	contentType: "application/json",
+	headers: { "access-control-allow-origin": "*" },
+	body: JSON.stringify({ error, message })
+});
+
+// only this page fails, and page routes run before the held writes, so the knot never sees it
+export const answerWith =
+	(pattern: string | RegExp, status: number, error: string, message: string) => (ctx: Ctx) =>
+		ctx.page.route(pattern, (route) => route.fulfill(jsonError(status, error, message)));
+
+export const finished = async (ctx: Ctx, what: string, done: Promise<unknown>) =>
+	done.catch(async (cause) => {
+		const said = await alerts.locate(ctx.page, ctx).allInnerTexts();
+		throw new Error(`${what}, the page said: ${said.join(" | ") || "nothing"}`, { cause });
+	});
+
+export const saveFinishes = (ctx: Ctx) =>
+	finished(
+		ctx,
+		"the save did not finish",
+		expect(saveButton.locate(ctx.page, ctx)).toBeDisabled()
+	);
+
+export const learnRefs = (ref: string, there: boolean) => async (ctx: Ctx) => {
+	const uri = selfUri(ctx.repo.did, refsId.nsid);
+	const stored = await refsNaming(
+		uri,
+		`the knot should ${there ? "list" : "drop"} ${ref} in ${uri}`,
+		(named) => named.some(([, name]) => name === ref) === there
+	);
+	ctx.get(refsId).cid = stored.cid;
+};
+
+export const deletesBranch = (branch: string) => async (ctx: Ctx) =>
+	deleteBranch(ctx.actor, ctx.repo.did, branch);
+
+export const pushesTag = (tag: string, message: string) => async (ctx: Ctx) =>
+	pushAnnotatedTag(ctx.actor, ctx.repo.did, tag, message);
+
+// bobbin lags the knot by a few seconds, so this polls
+export const mirrorLists =
+	(kind: "Branches" | "Tags", name: string, there: boolean) => async (ctx: Ctx) =>
+		until(`bobbin should ${there ? "list" : "drop"} ${name}`, 60_000, async () => {
+			const { status, names } = await bobbin.list(kind, ctx.repo.did);
+			return [
+				status === 200 && names.includes(name) === there,
+				`it answered ${status} ${names}`
+			];
+		});
+
+// the sidebar can't make a label on a new repo, so this goes through the api
+export const defineLabel = (name: string) => async (ctx: Ctx) => {
+	const made = await labels.define(ctx.actor, ctx.repo.did, name);
+	expect(made.status, `creating the label answered ${JSON.stringify(made.body)}`).toBe(200);
+	await bobbin.indexed({ uri: made.body.uri, cid: made.body.cid });
+};
+
+export const labelOn = (slot: Slot, noun: string) => (flow: Flow) =>
+	flow
+		.sees(not(triageChip))
+		.click(editLabels)
+		.click(labelOption)
+		.sends(slot, knot, replacing(slot, { tangledLabels: [triageToken] }), "put")
+		// the chip shows before the knot has the label
+		.sees(triageChip)
+		.trace(slot, through(knot, hydrant, bobbin))
+		.step(`the knot's ${noun} carries the label`, async (ctx) =>
+			expect(await labelsOnKnot(ctx, slot)).toEqual([triage])
+		)
+		.reload()
+		.sees(triageChip);
+
+export const labelOff = (slot: Slot, noun: string) => (flow: Flow) =>
+	flow
+		.click(editLabels)
+		.click(labelOption)
+		.sends(slot, knot, replacing(slot), "put")
+		.sees(not(triageChip))
+		.trace(slot, through(knot, hydrant, bobbin))
+		.step(`the knot's ${noun} has no label left`, async (ctx) =>
+			expect(await labelsOnKnot(ctx, slot)).toEqual([])
+		)
+		.reload()
+		.sees(not(triageChip));
+
+export const labelsOnKnot = async (ctx: Ctx, on: Slot) =>
+	((await knot.has(ctx.get(on))).tangledLabels ?? []).map((token: { key: string }) => token.key);
+
+export const manifestOf = async (ctx: Ctx) =>
+	(await knotRecordFor(selfUri(ctx.repo.did, manifestId.nsid), "read")).value;
+
+export const topicsOnKnot = async (ctx: Ctx) => (await manifestOf(ctx)).topics ?? [];
+
+export const picture = {
+	name: "me.png",
+	mimeType: "image/png",
+	buffer: Buffer.from(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+		"base64"
+	)
+};
+
+export const pdsRecordUrl = (repo: string, collection: string, rkey: string) =>
+	xrpc(config.pdsUrl, "com.atproto.repo.getRecord", { repo, collection, rkey });
+
+export const made = (what: string, reply: Reply): Written => {
+	const { uri, cid } = ok(what, reply);
+	return { uri, cid };
+};
+
+interface IssueOptions {
+	title: string;
+	body?: Lazy<string>;
+	state?: "open" | "closed";
+	wait?: boolean;
+}
+
+export const issue = (slot: Slot, options: IssueOptions) => async (ctx: Ctx) => {
+	const body = options.body === undefined ? undefined : resolve(options.body, ctx);
+	const reply = await knotReply(ctx.actor, ctx.repo.did, "com.atproto.repo.createRecord", {
+		collection: ticketId.nsid,
+		record: ticketRecord(
+			options.title,
+			body === undefined ? {} : { body: { $type: "org.tangled.markup.markdown", text: body } }
+		)
+	});
+	let written = made(`opening ${options.title}`, reply);
+	// the knot only creates tickets open, so closing takes a second call
+	if (options.state === "closed") written = await tickets.setState(ctx.actor, written, "closed");
+	ctx.adopt(slot, written);
+	if (options.wait !== false) await bobbin.indexed(written);
+};
+
+export const stillStored =
+	(slot: Slot, said: (value: any) => string, words: string) => async (ctx: Ctx) => {
+		const stored = await knot.has(ctx.get(slot));
+		expect(said(stored)).toBe(words);
+		await hydrant.has(ctx.get(slot));
+	};
+
+export const workflow = `engine: dummy
+when:
+  - event: ["push", "pull_request"]
+    branch: ["main"]
+steps:
+  - name: hello
+    command: echo "build ok"
+`;
+
+export const workflowPath = ".tangled/workflows/ci.yml";
+
+export const pipelineFor =
+	(event: "push" | "pullRequest", sha: (ctx: Ctx) => string) => (ctx: Ctx) =>
+		spindle.hasPipeline(ctx.repo.did, sha(ctx), event);
+
+export const base = { "e2e/base.txt": "base\n" };
+
+// the knot only takes patches whose commits are already in the repo, so pulls stay inside one repo
+export const branches = { from: "feature", into: "main" };
+
+// the pull pages read git through the mirror, so the repo has to be mirrored
+export const onBranches = (name: string, options: { ci?: boolean } = {}) =>
+	flow(name)
+		.actor("owner")
+		.repo(options.ci ? { spindle: config.spindleDid } : {})
+		.push(options.ci ? { ...base, [workflowPath]: workflow } : base)
+		.push({ "e2e/feature.txt": "feature\n" }, { branch: branches.from, base: branches.into })
+		.mirrored();
+
+export const sendsPatch =
+	({ fork = false } = {}) =>
+	(flow: Flow) =>
+		flow
+			.sends(
+				patchId,
+				knot,
+				(ctx) => ({
+					...(fork ? { repo: ctx.upstream.did } : {}),
+					record: {
+						ticket: rkeyOf(ctx, pullId),
+						base: { oid: (fork ? ctx.upstream : ctx.repo).heads[branches.into] },
+						head: { oid: ctx.repo.heads[branches.from] }
+					}
+				}),
+				"create"
+			)
+			.trace(patchId, through(knot, hydrant, bobbin))
+			.sends(
+				attestationId,
+				pds,
+				(ctx) => ({
+					record: { subject: { uri: ctx.get(patchId).uri, cid: ctx.get(patchId).cid } }
+				}),
+				"put"
+			)
+			.trace(attestationId, through(pds));
+
+export const subscribesToPull = (flow: Flow) =>
+	flow
+		.sends(
+			subscriptionId,
+			pds,
+			(ctx) => ({ record: { subject: { uri: ctx.get(pullId).uri } } }),
+			"create"
+		)
+		.trace(subscriptionId, through(pds));
+
+export const merges = (flow: Flow) =>
+	flow
+		.click(mergeButton)
+		.sees(text("Merged"))
+		.learn(pullId)
+		.follow(pullId, through(knot, hydrant, bobbin));
+
+export const targetIsAt =
+	(branch: string, who = (ctx: Ctx) => ctx.actor) =>
+	async (ctx: Ctx) => {
+		const heads = await lsRemote(who(ctx), ctx.repo.did);
+		expect(heads[`refs/heads/${branches.into}`]).toBe(ctx.repo.heads[branch]);
+	};
+
+export const commented = "needs a comment";
+export const note = "same here";
+
+export const onCommentedIssue = (
+	name: string,
+	{ title = commented, words = note, subscription = through(pds) } = {}
+) =>
+	flow(name)
+		.actor("owner")
+		.repo()
+		.ticket(ticketId, { title })
+		.open(page.issue(ticketId))
+		.fill(discussion, words)
+		.click(button("Comment"))
+		.trace(commentId, through(knot, hydrant, bobbin))
+		.trace(subscriptionId, subscription)
+		.sees(text(words));
+
+export const deletesComment = (flow: Flow) =>
+	flow
+		.click(commentMenu)
+		.click(menuItem("Delete comment"))
+		.click(confirmDelete)
+		.sends(commentId, knot, replacing(commentId), "delete")
+		.trace(commentId, through(knot, hydrant, bobbin));
+
+export const deletesIssue = (flow: Flow) =>
+	flow
+		.click(moreActions)
+		.click(menuItem("Delete"))
+		.click(dialogButton("Delete issue"))
+		.sends(ticketId, knot, replacing(ticketId), "delete")
+		.trace(ticketId, through(knot, hydrant, bobbin));

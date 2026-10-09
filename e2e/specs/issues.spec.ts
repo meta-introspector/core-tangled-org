@@ -1,0 +1,339 @@
+import { expect } from "@playwright/test";
+
+import {
+	bobbin,
+	button,
+	commentId,
+	type Ctx,
+	field,
+	flow,
+	hydrant,
+	knot,
+	link,
+	menuItem,
+	moreActions,
+	not,
+	page,
+	patchId,
+	pds,
+	placeholder,
+	pullId,
+	record,
+	replacing,
+	subscriptionId,
+	target,
+	text,
+	through,
+	ticketId,
+	unique
+} from "../harness/flow";
+import {
+	branches,
+	deletesComment,
+	deletesIssue,
+	issue,
+	note,
+	onBranches,
+	stillStored
+} from "../harness/shared";
+
+const closedTab = target("the closed tab", (tab) => tab.getByRole("link", { name: "Closed" }));
+
+const hostile = [
+	"before the html",
+	'<img src="x" onerror="window.__e2e=1"> <script>window.__e2e=2</script>',
+	'<a href="javascript:window.__e2e=3">click me</a> <b onmouseover="window.__e2e=4">bold</b>',
+	"after the html"
+].join(" ");
+
+// scope to the body, the page's data scripts hold the raw text too
+const bodyParagraph = (tab: Ctx["page"]) => tab.locator("p", { hasText: "after the html" });
+const unsafeInBody = target("something unsafe in the body", (tab) =>
+	bodyParagraph(tab).locator("script, [onerror], [onmouseover], a[href^='javascript']")
+);
+
+flow("an issue body with raw html renders inert")
+	.actor("owner")
+	.repo()
+	.step(
+		"an issue whose body is raw html",
+		issue(ticketId, { title: "html in the body", body: hostile })
+	)
+
+	.open(page.issue(ticketId))
+	.sees(target("the body", bodyParagraph))
+	.sees(not(unsafeInBody))
+	.sees(target("the bold word", (tab) => bodyParagraph(tab).locator("b", { hasText: "bold" })))
+	.step("no handler ran", async (ctx) =>
+		expect(await ctx.page.evaluate("window.__e2e")).toBeUndefined()
+	);
+
+const mention = target("the mention link", (tab, ctx) =>
+	tab.locator(`a.mention[href="/${ctx.actor.handle}"]`, { hasText: `@${ctx.actor.handle}` })
+);
+
+flow("a mention in an issue body links to that person's profile")
+	.actor("owner")
+	.repo()
+	.step(
+		"an issue that mentions its author",
+		issue(ticketId, {
+			title: "mind the mention",
+			body: (ctx) => `thanks to @${ctx.actor.handle} for this`
+		})
+	)
+
+	.open(page.issue(ticketId))
+	.sees(mention)
+	.click(mention)
+	.at(page.profile);
+
+flow("a closed tab with nothing closed says so")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: "still open" })
+
+	.open(page.issues)
+	.sees(link("still open"))
+	.click(closedTab)
+	.sees(not(link("still open")))
+	.sees(text("No closed issues"));
+
+const pageItemNumbers = async (ctx: Ctx) => {
+	const names = await ctx.page.getByRole("link", { name: /page item \d+/ }).allInnerTexts();
+	return names.map((name) => /page item (\d+)/.exec(name)![1]);
+};
+const onFirstPage = new WeakMap<Ctx, string[]>();
+
+const many = 31;
+const pageSize = 30;
+
+flow("paging past the first thirty issues keeps the closed tab")
+	.actor("owner")
+	.repo()
+	.step(`${many} closed issues`, async (ctx) => {
+		for (let at = 1; at <= many; at++) {
+			await issue(ticketId, {
+				title: `page item ${String(at).padStart(2, "0")}`,
+				state: "closed",
+				wait: at === many
+			})(ctx);
+		}
+	})
+
+	.open(page.issues)
+	.sees(text("No issues yet."))
+	.click(closedTab)
+	.sees(target("the next page button", (tab) => tab.getByRole("button", { name: "Next page" })))
+	.step("the first page lists thirty", async (ctx) => {
+		const first = await pageItemNumbers(ctx);
+		expect(first).toHaveLength(pageSize);
+		onFirstPage.set(ctx, first);
+	})
+
+	.click(button("Next page"))
+	.step("the second page is still the closed tab", async (ctx) => {
+		await expect(ctx.page).toHaveURL(/state=closed&page=2|page=2&state=closed/);
+		await expect(ctx.page.getByRole("link", { name: `${many} Closed` })).toBeVisible();
+	})
+	.step("the second page lists the one that is left", async (ctx) => {
+		await expect.poll(async () => (await pageItemNumbers(ctx)).length).toBe(many - pageSize);
+		const everything = [...onFirstPage.get(ctx)!, ...(await pageItemNumbers(ctx))];
+		expect(new Set(everything).size, "an issue is on both pages or missing").toBe(many);
+	});
+
+const other = record("org.tangled.track.ticket");
+
+const searchIssues = field("Search issues");
+
+const needle = unique("search needle");
+const hay = unique("unrelated");
+
+flow("searching the issue list finds the issue you named")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: needle })
+	.ticket(other, { title: hay })
+
+	.open(page.issues)
+	.sees(link(needle))
+	.sees(link(hay))
+	.fill(searchIssues, needle)
+	.press("Enter")
+	.sees(link(needle))
+	.sees(not(link(hay)));
+
+const pulled = unique("a pull that is not an issue");
+const issued = unique("an issue that is not a pull");
+
+onBranches("the issues list leaves out pull requests")
+	.pull(pullId, patchId, { ...branches, title: pulled })
+	.ticket(ticketId, { title: issued })
+
+	.open(page.issues)
+	.sees(link(issued))
+	.sees(not(link(pulled)))
+	.open(page.issue(pullId))
+	.sees(text("Page not found"));
+
+const countMe = unique("count me");
+
+flow("the comment count on the issue list follows comments and their erase")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: countMe })
+
+	.open(page.issues)
+	.sees(text("0 comments"))
+
+	.open(page.issue(ticketId))
+	.fill(placeholder("Add to the discussion. Markdown is supported."), note)
+	.click(button("Comment"))
+	.trace(commentId, through(knot, hydrant, bobbin))
+	.trace(subscriptionId, through(pds))
+	.sees(text(note))
+	.open(page.issues)
+	.sees(text("1 comment"))
+
+	.open(page.issue(ticketId))
+	.use(deletesComment)
+	.sees(not(text(note)))
+	.open(page.issues)
+	.sees(text("0 comments"));
+
+const title = "the build is broken";
+const body = "it says no";
+
+const fixedTitle = "a typo in the title";
+
+flow("opening an issue")
+	.actor("owner")
+	.repo()
+
+	.open(page.newIssue)
+	.fill(field("Title"), title)
+	.fill(field("Body"), body)
+	.click(button("Create issue"))
+	.sends(
+		ticketId,
+		knot,
+		(ctx) => ({
+			repo: ctx.repo.did,
+			record: { state: "open", title: { text: title }, body: { text: body } }
+		}),
+		"create"
+	)
+	.at(page.newIssue)
+	.trace(ticketId, through(knot, hydrant, bobbin))
+	.at(page.issues)
+	.sees(link(title))
+
+	.sends(
+		subscriptionId,
+		pds,
+		(ctx) => ({ record: { subject: { uri: ctx.get(ticketId).uri } } }),
+		"create"
+	)
+	.trace(subscriptionId, through(pds));
+
+for (const [verb, from, to, label, settled] of [
+	["closing", "open", "closed", "Close issue", "Reopen issue"],
+	["reopening", "closed", "open", "Reopen issue", "Close issue"]
+] as const) {
+	flow(`${verb} an issue`)
+		.actor("owner")
+		.repo()
+		.ticket(ticketId, { title: `${verb} this`, state: from })
+
+		.open(page.issue(ticketId))
+		.changeState(ticketId, to, button(label), button(settled))
+		.reload()
+		.sees(button(settled));
+}
+
+flow("editing an issue")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: "a typo in the titel" })
+
+	.open(page.issue(ticketId))
+	.click(moreActions)
+	.click(menuItem("Edit"))
+	.fill(field("Title"), fixedTitle)
+	.click(button("Save"))
+	.sends(ticketId, knot, replacing(ticketId, { title: { text: fixedTitle } }), "put")
+	.trace(ticketId, through(knot, hydrant, bobbin))
+	.sees(text(fixedTitle))
+	.reload()
+	.sees(text(fixedTitle));
+
+// the kept ticket proves the list rendered, or "gone" would pass on an empty list
+const kept = record("org.tangled.track.ticket");
+
+flow("deleting an issue")
+	.actor("owner")
+	.repo()
+	.ticket(kept, { title: "keep this one" })
+	.ticket(ticketId, { title: "delete this one" })
+
+	.open(page.issue(ticketId))
+	.use(deletesIssue)
+	.at(page.issues)
+	.sees(link("keep this one"))
+	.sees(not(link("delete this one")));
+
+const oldTitle = "a typo in the titel";
+const newTitle = "a typo in the title";
+
+const cancel = button("Cancel");
+
+flow("cancelling an issue edit leaves the issue as it was")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: oldTitle })
+
+	.open(page.issue(ticketId))
+	.click(moreActions)
+	.click(menuItem("Edit"))
+	.fill(field("Title"), newTitle)
+	.click(cancel)
+	.sendsNothing(ticketId)
+	.sees(text(oldTitle))
+	.sees(not(text(newTitle)))
+	.reload()
+	.sees(text(oldTitle))
+	.step(
+		"the knot and hydrant still have the first version",
+		stillStored(ticketId, (value) => value.title.text, oldTitle)
+	);
+
+flow("cancelling a new issue writes nothing")
+	.actor("owner")
+	.repo()
+
+	.open(page.newIssue)
+	.fill(field("Title"), newTitle)
+	.fill(field("Body"), "never mind")
+	.click(cancel)
+	.at(page.issues)
+	.sendsNothing(ticketId)
+	.sees(not(link(newTitle)))
+	.reload()
+	.sees(not(link(newTitle)));
+
+flow("an issue closed in another window shows closed after a reload")
+	.actor("owner")
+	.repo()
+	.ticket(ticketId, { title: "closed from the other window" })
+
+	.open(page.issue(ticketId))
+	.sees(button("Close issue"))
+
+	.window("second")
+	.open(page.issue(ticketId))
+	.changeState(ticketId, "closed", button("Close issue"), button("Reopen issue"))
+
+	.window()
+	.sees(button("Close issue"))
+	.reload()
+	.sees(button("Reopen issue"));

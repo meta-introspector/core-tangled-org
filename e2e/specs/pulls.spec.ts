@@ -1,0 +1,388 @@
+import { expect } from "@playwright/test";
+
+import { comments, editCob } from "../harness/api";
+import { seeded } from "../harness/config";
+import {
+	bobbin,
+	button,
+	commentId,
+	type Ctx,
+	field,
+	hydrant,
+	knot,
+	link,
+	menuItem,
+	moreActionsOn,
+	not,
+	page,
+	patchId,
+	pds,
+	pullDiscussion,
+	pullId,
+	record,
+	refusal,
+	replacing,
+	rkeyOf,
+	subscriptionId,
+	target,
+	text,
+	through,
+	triage,
+	unique
+} from "../harness/flow";
+import { lsRemote } from "../harness/git";
+import {
+	branches,
+	defineLabel,
+	labelOff,
+	labelOn,
+	merges,
+	onBranches,
+	pipelineFor,
+	recall,
+	remember,
+	sendsPatch,
+	stillStored,
+	subscribesToPull
+} from "../harness/shared";
+
+const title = unique("add a feature");
+
+onBranches("opening a pull request", { ci: true })
+	.open(page.newPull(branches))
+	.fill(field("Title"), title)
+	.click(button("Create pull request"))
+	.sends(
+		pullId,
+		knot,
+		(ctx) => ({
+			repo: ctx.repo.did,
+			record: {
+				state: "open",
+				title: { text: title },
+				targetBranch: branches.into
+			}
+		}),
+		"create"
+	)
+	.trace(pullId, through(knot, hydrant, bobbin))
+	.use(sendsPatch())
+	.use(subscribesToPull)
+	.at(page.pulls)
+	.sees(link(title))
+	.checkpoint("the pull is listed")
+	.step(
+		"spindle has a pipeline for the pull",
+		pipelineFor("pullRequest", (ctx) => ctx.repo.heads[branches.from])
+	)
+	.open(page.pull(pullId))
+	.sees(text("ci.yml"));
+
+onBranches("closing and reopening a pull request")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.changeState(pullId, "closed", button("Close"), button("Reopen"))
+	.changeState(pullId, "open", button("Reopen"), button("Close"))
+	.reload()
+	.sees(button("Close"));
+
+// the diff lists a file only once the mirror can read the commits between the branches
+const diffedFile = target("the new file in the diff", (tab) =>
+	tab.getByText("/feature.txt").first()
+);
+
+onBranches("the new pull form lists the branch's file in its diff")
+	.open(page.newPull(branches))
+	.sees(diffedFile)
+	.sees(button("Create pull request"));
+
+const viewedTitle = unique("a pull to view");
+
+onBranches("the pull page shows the pull's title")
+	.pull(pullId, patchId, { ...branches, title: viewedTitle })
+	.open(page.pull(pullId))
+	.sees(not(text("Internal Error")))
+	.sees(text(viewedTitle));
+
+const otherPull = record("org.tangled.track.ticket");
+const otherPatch = record("org.tangled.review.patch");
+
+const searchPulls = field("Search pull requests");
+
+const pullNeedle = unique("search needle");
+const pullHay = unique("unrelated");
+
+const onTwoPulls = (name: string) =>
+	onBranches(name)
+		.pull(pullId, patchId, { ...branches, title: pullNeedle })
+		.pull(otherPull, otherPatch, { ...branches, title: pullHay });
+
+onTwoPulls("searching the pull list finds the pull you named")
+	.open(page.pulls)
+	.sees(link(pullNeedle))
+	.sees(link(pullHay))
+	.fill(searchPulls, pullNeedle)
+	.press("Enter")
+	.sees(link(pullNeedle))
+	.sees(not(link(pullHay)));
+
+const note = "first thoughts";
+const secondThoughts = "second thoughts";
+const editComment = target("edit comment", (tab) =>
+	tab.getByRole("button", { name: "Edit comment", exact: true })
+);
+const editor = target("the comment editor", (tab) => tab.locator('textarea[name="body"]'));
+
+const commented = (name: string) =>
+	onBranches(name)
+		.pull(pullId, patchId, branches)
+		.open(page.pull(pullId))
+		.fill(pullDiscussion, note)
+		.click(button("Send comment"))
+		.sends(
+			commentId,
+			knot,
+			(ctx) => ({ record: { subject: { uri: ctx.get(pullId).uri } } }),
+			"create"
+		)
+		.trace(commentId, through(knot, hydrant, bobbin))
+		.trace(subscriptionId, through(pds))
+		.sees(text(note));
+
+commented("commenting on a pull request").reload().sees(text(note));
+
+const startEdit = <T extends ReturnType<typeof commented>>(flowSoFar: T) =>
+	flowSoFar
+		.click(editComment)
+		.fill(editor, secondThoughts)
+		.click(button("Save"))
+		.sends(
+			commentId,
+			knot,
+			replacing(commentId, (ctx) => ({
+				subject: { uri: ctx.get(pullId).uri },
+				body: { text: secondThoughts }
+			})),
+			"put"
+		)
+		.trace(commentId, through(knot, hydrant, bobbin));
+
+startEdit(commented("editing a comment on a pull request"))
+	.reload()
+	.sees(text(secondThoughts))
+	.sees(not(text(note)));
+
+startEdit(commented("an edited pull comment shows without a reload")).sees(text(secondThoughts));
+
+const bugTitle = unique("a pull to resubmit");
+const pushedFile = target("the file pushed after the pull was made", (tab) =>
+	tab.getByText("/more.txt").first()
+);
+const version = (label: string) =>
+	target(`the version ${label}`, (tab) => tab.getByText(label, { exact: true }).first());
+onBranches("resubmitting a pull request after pushing to its source branch", { ci: true })
+	.pull(pullId, patchId, { ...branches, title: bugTitle })
+	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
+	.mirrored()
+	.open(page.pull(pullId))
+	.sees(not(pushedFile))
+	.sees(button("Resubmit"))
+	.click(button("Resubmit"))
+	.sends(patchId, knot, (ctx) => ({ record: { ticket: rkeyOf(ctx, pullId) } }), "create")
+	.trace(patchId, through(knot, hydrant, bobbin))
+	.reload()
+	.sees(pushedFile)
+	.sees(version("v1"))
+	.sees(version("v0"))
+	.checkpoint("the resubmitted round shows in the diff")
+	.step(
+		"spindle has a pipeline for the new commit",
+		pipelineFor("pullRequest", (ctx) => ctx.repo.heads[branches.from])
+	);
+
+const moreActions = moreActionsOn("pull request");
+const editPull = menuItem("Edit");
+
+const strangerTitle = "a pull from someone who can't contribute";
+
+onBranches(
+	"a stranger's pull is refused when only collaborators may contribute and the page says so"
+)
+	.policy("collaborators")
+
+	.actor(seeded.charlie)
+	.open(page.newPull(branches))
+	.fill(field("Title"), strangerTitle)
+	.click(button("Create pull request"))
+	.refused(pullId, 403)
+	.sees(refusal("where contribution policy is collaborators"))
+	.open(page.pulls)
+	.sees(not(link(strangerTitle)));
+
+const otherBranch = "other";
+
+// keep it in its own folder, a shared file makes the knot refuse the merge
+const withOtherBranch = (name: string) =>
+	onBranches(name)
+		.push({ "other/other.txt": "other\n" }, { branch: otherBranch, base: branches.into })
+		.mirrored()
+		.pull(pullId, patchId, branches);
+
+const targetBranchPicker = target("the target branch picker", (tab) =>
+	tab.getByRole("button", { name: "Target branch", exact: true })
+);
+const otherOption = target("the other branch in the picker", (tab) =>
+	tab.getByRole("option", { name: otherBranch, exact: true })
+);
+const targeting = (branch: string) =>
+	target(`the target branch ${branch}`, (tab) =>
+		tab.getByText(branch, { exact: true }).filter({ visible: true }).first()
+	);
+
+withOtherBranch("retargeting a pull request to another branch")
+	.open(page.pull(pullId))
+	.sees(targeting(branches.into))
+	.click(moreActions)
+	.click(editPull)
+	.click(targetBranchPicker)
+	.click(otherOption)
+	.click(button("Save"))
+	.sends(pullId, knot, replacing(pullId, { targetBranch: otherBranch }), "put")
+	.trace(pullId, through(knot, hydrant, bobbin))
+	.sees(targeting(otherBranch))
+	.step("the knot's copy targets the other branch", async (ctx) =>
+		expect((await knot.has(ctx.get(pullId))).targetBranch).toBe(otherBranch)
+	)
+	.reload()
+	.sees(targeting(otherBranch))
+	.sees(not(targeting(branches.into)));
+
+// the page won't see this, so the knot's copy is edited directly
+const retargetOnKnot = async (ctx: Ctx) => {
+	const reply = await editCob(ctx.actor, ctx.get(pullId).uri, "retarget", (stored) => ({
+		...stored,
+		targetBranch: otherBranch
+	}));
+	expect(reply.status, `the retarget answered ${JSON.stringify(reply.body)}`).toBe(200);
+	ctx.set(pullId, { uri: reply.body.uri, cid: reply.body.cid });
+};
+
+withOtherBranch("a retargeted pull merges into its new branch and leaves the old one alone")
+	.step("the pull is retargeted", retargetOnKnot)
+	.open(page.pull(pullId))
+	.sees(targeting(otherBranch))
+	.use(merges)
+	.knotStored(pullId, "completed")
+	.step("only the other branch moved", async (ctx) => {
+		const heads = await lsRemote(ctx.actor, ctx.repo.did, "refs/heads/");
+		expect(heads[`refs/heads/${branches.into}`]).toBe(ctx.repo.heads[branches.into]);
+		expect(heads[`refs/heads/${otherBranch}`]).not.toBe(ctx.repo.heads[otherBranch]);
+	});
+
+onBranches("putting a label on a pull request and taking it off")
+	.pull(pullId, patchId, branches)
+	.step("define the label", defineLabel(triage))
+
+	.open(page.pull(pullId))
+	.use(labelOn(pullId, "pull"))
+	.sees(targeting(branches.into))
+	.use(labelOff(pullId, "pull"));
+
+const reviewNote = "looks fine to me";
+const peerSays = async (ctx: Ctx) => {
+	const reply = await comments.add(ctx.actor, ctx.repo.did, ctx.get(pullId), reviewNote);
+	expect(reply.status, `the review comment answered ${JSON.stringify(reply.body)}`).toBe(200);
+	await bobbin.indexed({ uri: reply.body.uri, cid: reply.body.cid });
+};
+
+const assigneePicker = target("the assignee picker", (tab) =>
+	tab.getByRole("button", { name: "Assignee", exact: true })
+);
+const peerOption = target("the peer in the picker", (tab, ctx) =>
+	tab.getByRole("option").filter({ hasText: recall(ctx, "peer").handle })
+);
+const assignedTo = target("the assignee in the pull's header", (tab, ctx) =>
+	tab.getByText("assigned to").locator("..").getByText(recall(ctx, "peer").handle)
+);
+
+onBranches("assigning a pull request to a peer keeps the assignee after a reload")
+	.pull(pullId, patchId, branches)
+	.actor("peer")
+	.step("remember the peer", remember("peer"))
+	.member()
+	.step("the peer comments on the pull", peerSays)
+
+	.actor("owner")
+	.open(page.pull(pullId))
+	.click(moreActions)
+	.click(editPull)
+	.click(assigneePicker)
+	.click(peerOption)
+	.click(button("Save"))
+	.sends(pullId, knot, replacing(pullId), "put")
+	.trace(pullId, through(knot, hydrant, bobbin))
+	.sees(assignedTo)
+	.reload()
+	.sees(assignedTo);
+
+const afterWords = "a note on the second round";
+const inRound = (round: string, words: string) =>
+	target(`${words} under ${round}`, (tab) =>
+		tab
+			.locator("aside div.space-y-xs")
+			.filter({ has: tab.getByText(round, { exact: true }) })
+			.getByText(words)
+	);
+
+onBranches("a comment written after a resubmit files under the new round")
+	.pull(pullId, patchId, branches)
+	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
+	.mirrored()
+	.open(page.pull(pullId))
+	.sees(button("Resubmit"))
+	.click(button("Resubmit"))
+	.use(sendsPatch())
+	.sees(text("v1"))
+
+	.fill(pullDiscussion, afterWords)
+	.click(button("Send comment"))
+	.sends(
+		commentId,
+		knot,
+		(ctx) => ({ record: { subject: { uri: ctx.get(pullId).uri } } }),
+		"create"
+	)
+	.trace(commentId, through(knot, hydrant, bobbin))
+	.trace(subscriptionId, through(pds))
+	.sees(inRound("v1", afterWords))
+	.sees(not(inRound("v0", afterWords)))
+	.reload()
+	.sees(inRound("v1", afterWords))
+	.sees(not(inRound("v0", afterWords)));
+
+const edited = "same here, again";
+
+const cancel = button("Cancel");
+
+onBranches("cancelling a pull comment edit leaves the comment as it was")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.fill(pullDiscussion, note)
+	.click(button("Send comment"))
+	.trace(commentId, through(knot, hydrant, bobbin))
+	.trace(subscriptionId, through(pds))
+	.sees(text(note))
+
+	.click(editComment)
+	.fill(editor, edited)
+	.click(cancel)
+	.sendsNothing(commentId)
+	.sees(text(note))
+	.sees(not(text(edited)))
+	.reload()
+	.sees(text(note))
+	.sees(not(text(edited)))
+	.step(
+		"the knot and hydrant still have the first version",
+		stillStored(commentId, (value) => value.body.text, note)
+	);

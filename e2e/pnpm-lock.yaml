@@ -1,0 +1,346 @@
+lockfileVersion: "9.0"
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+  .:
+    devDependencies:
+      "@atcute/atproto":
+        specifier: ^4.0.4
+        version: 4.0.4(@atcute/lexicons@2.1.1)
+      "@atcute/cbor":
+        specifier: ^2.3.8
+        version: 2.3.8(@atcute/cid@2.5.0)
+      "@atcute/cid":
+        specifier: ^2.5.0
+        version: 2.5.0
+      "@atcute/firehose":
+        specifier: ^1.2.0
+        version: 1.2.0(@atcute/cid@2.5.0)(@atcute/lexicons@2.1.1)
+      "@atcute/lexicons":
+        specifier: ^2.1.1
+        version: 2.1.1
+      "@atcute/oauth-crypto":
+        specifier: ^1.0.1
+        version: 1.0.1(typescript@5.9.3)
+      "@playwright/test":
+        specifier: ^1.61.1
+        version: 1.63.0
+      "@types/node":
+        specifier: ^24
+        version: 24.19.1
+      prettier:
+        specifier: ^3.9.9
+        version: 3.9.9
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      undici:
+        specifier: ^8.11.2
+        version: 8.11.2
+
+packages:
+  "@atcute/atproto@4.0.4":
+    resolution:
+      {
+        integrity: sha512-aEp5wQVPVbZcFJUwoi54tyT+ehRI/xtPe9T0zIvcryHAVXF/zxHtNboM+htbZLOAGsDFsqzgCyxph0Bafw7L8w==
+      }
+    peerDependencies:
+      "@atcute/lexicons": ^2.0.0
+
+  "@atcute/cbor@2.3.8":
+    resolution:
+      {
+        integrity: sha512-gazXBcNTr2U3cRaCjfRbq2GKHJnWapUUA3mgehL+0tbVXEty2wf/LIwF9z46gjqjX2DYGGwkybF8lTI3dzHaNQ==
+      }
+    peerDependencies:
+      "@atcute/cid": ^2.5.0
+
+  "@atcute/cid@2.5.0":
+    resolution:
+      {
+        integrity: sha512-CAZyzUdaQhuC+S7tGjoC7vgyDI2X4JU+CPO/7WjEU7HlNsAGXjSkD++5TlfnSWGDqUeqpjMZjUfFBZYHKzPHew==
+      }
+
+  "@atcute/firehose@1.2.0":
+    resolution:
+      {
+        integrity: sha512-u6Oh137haGOzWNFbJzakUjjDOHvVNORY5r5H4v9OfHqVzFOYwSDptMYsD2TlRf4BbdtmHfjCb7pL1/D0eMfh6Q==
+      }
+    peerDependencies:
+      "@atcute/lexicons": ^2.1.0
+
+  "@atcute/lexicons@2.1.1":
+    resolution:
+      {
+        integrity: sha512-kHyqUW8g/Fq9LTctGh0TVBx0AmtecV6VSrRprrSbqKqHe9q8C6y+YPL3EMNq2l93XA1iDHkkvYwLdTcKL/lNbA==
+      }
+
+  "@atcute/multibase@1.2.5":
+    resolution:
+      {
+        integrity: sha512-cReTONgYpQo/VHD3ZmzPNoyBKJgSk1J4h//cvvdVVJBMar+SjlQ/sUXeTjQfuyfmDKv+TLKhmutLcvbMcQ9Rvw==
+      }
+
+  "@atcute/oauth-crypto@1.0.1":
+    resolution:
+      {
+        integrity: sha512-ghC8ceFx0r6pi5X3dNoET1K6PNg8afeAOZLD4PKLhrpVYdRtRrgY4uqAe3ojtSIjoS6GXmVm063CoJ2xtg/MoQ==
+      }
+
+  "@atcute/uint8array@1.2.0":
+    resolution:
+      {
+        integrity: sha512-KoBGTbV4lS8zXNu91osM3FecrH3NUnxNPsBAkaNtn6uf/p240245qoLn7keFpRM0npX522X8R+XBBb2rvtE7Rg==
+      }
+
+  "@atcute/util-text@1.3.4":
+    resolution:
+      {
+        integrity: sha512-u2UAM7iSM09sQaSG9jtxWFSPgB8boVj50/BoyMvYnhVgGBu+nXIuAcdDUQCsZA44YZgTPPhN/b86JX+jH7SPzQ==
+      }
+
+  "@mary-ext/event-iterator@1.1.0":
+    resolution:
+      {
+        integrity: sha512-uL6XFBsfAq+h6wnmioLTDMKzgbuKKQTo/2k512W1w1M5SgVroS6+D4MOD+j1K0loEYUJD9rIKV0Fo5ETZlgafw==
+      }
+
+  "@mary-ext/simple-event-emitter@1.0.2":
+    resolution:
+      {
+        integrity: sha512-A644JdOf+KfTGyX/EYf8AI1Y18mM7369KrhtOVkdEwRa2QIC0Botv7XWnK6/XU7HuQfvtFpCufmHJC3hi4YMuw==
+      }
+
+  "@oomfware/eval@0.1.0":
+    resolution:
+      {
+        integrity: sha512-EIkukTd3zDQEHUjcfFRDq79Jgm4OEyUrEUvp/SwgjfoH2POaE5cvaswIonFwdt8fSzJF5xtAdgcgIoKD8sPpjg==
+      }
+
+  "@playwright/test@1.63.0":
+    resolution:
+      {
+        integrity: sha512-oxMK4vllB9RK5NQ2l1pq1IfOf2AvnEuj/vYGDj0H2nMtmtZpKtCwt/l00GEO6xjGfpBNAvjovvYdCm50dRQkpQ==
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
+  "@standard-schema/spec@1.1.0":
+    resolution:
+      {
+        integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==
+      }
+
+  "@types/node@24.19.1":
+    resolution:
+      {
+        integrity: sha512-aS3/DG0oM05K0RIXXP+hKjinGG5IgSSVGzswZxW3O0sS3pH4/fycXundUC9XsszgKCk4gHXylTEK6hyFxVxnoQ==
+      }
+
+  esm-env@1.2.2:
+    resolution:
+      {
+        integrity: sha512-Epxrv+Nr/CaL4ZcFGPJIYLWFom+YeV1DqMLHJoEd9SYRxNbaFruBwfEX/kkHUJf55j2+TUbmDcmuilbP1TmXHA==
+      }
+
+  event-target-polyfill@0.0.4:
+    resolution:
+      {
+        integrity: sha512-Gs6RLjzlLRdT8X9ZipJdIZI/Y6/HhRLyq9RdDlCsnpxr/+Nn6bU2EFGuC94GjxqhM+Nmij2Vcq98yoHrU8uNFQ==
+      }
+
+  nanoid@5.1.16:
+    resolution:
+      {
+        integrity: sha512-kVrnsrJqMR8+oLJnGEmSWw9BivK5mt7H3FZatVRjrc5wGqFYuBxX1yG7+A7Gi5AefkX6t/oCkizcQgpu0cY1dQ==
+      }
+    engines: { node: ^18 || >=20 }
+    hasBin: true
+
+  partysocket@1.3.0:
+    resolution:
+      {
+        integrity: sha512-1zToNyolZFK/7nuAw/K2bZrNzFqaZyRoCEkS+9vG6WSC5ikrN6qWRe96q6ImU51uptz2r+dAwSkwhJVdQi4LiA==
+      }
+    peerDependencies:
+      react: ">=17"
+    peerDependenciesMeta:
+      react:
+        optional: true
+
+  playwright-core@1.63.0:
+    resolution:
+      {
+        integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
+  playwright@1.63.0:
+    resolution:
+      {
+        integrity: sha512-+7ziBLidS4NaNCdt57SUDT+wYmmd5fmiQejUic/kb+YsYSCPyOOE9sebzMjNmQrsnNpDJqd4WHvV/8lfKfUDUg==
+      }
+    engines: { node: ">=20" }
+    hasBin: true
+
+  prettier@3.9.9:
+    resolution:
+      {
+        integrity: sha512-Z/CJHIkdujO/OtN7nXUii0Rf3VT5SRuhjBA82Xvu2XhBUgX3nhP67T0LHceBdQLex7OOFGTox+Q5Yg8Jk2Qivg==
+      }
+    engines: { node: ">=14" }
+    hasBin: true
+
+  typescript@5.9.3:
+    resolution:
+      {
+        integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==
+      }
+    engines: { node: ">=14.17" }
+    hasBin: true
+
+  undici-types@7.24.6:
+    resolution:
+      {
+        integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==
+      }
+
+  undici@8.11.2:
+    resolution:
+      {
+        integrity: sha512-u4UB2/IrKdU6lFxumHmmo1a3fCQO5tzQllRorfoRS63txhrB7xTpSn1PftwC4qEHkOaqP95fCWW4lJzwErwzhQ==
+      }
+    engines: { node: ">=22.19.0" }
+
+  unicode-segmenter@0.17.3:
+    resolution:
+      {
+        integrity: sha512-hKZwqBjJDmqNrq1+LjDxck1qLzJFcLLJM2Xq92ORRHOuau6GSHeELmn+uyk6zNH1CK9mogrUJGP9WJCJUQXMAw==
+      }
+
+  valibot@1.5.0:
+    resolution:
+      {
+        integrity: sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ==
+      }
+    peerDependencies:
+      typescript: ">=5"
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  yocto-queue@1.2.2:
+    resolution:
+      {
+        integrity: sha512-4LCcse/U2MHZ63HAJVE+v71o7yOdIe4cZ70Wpf8D/IyjDKYQLV5GD46B+hSTjJsvV5PztjvHoU580EftxjDZFQ==
+      }
+    engines: { node: ">=12.20" }
+
+snapshots:
+  "@atcute/atproto@4.0.4(@atcute/lexicons@2.1.1)":
+    dependencies:
+      "@atcute/lexicons": 2.1.1
+
+  "@atcute/cbor@2.3.8(@atcute/cid@2.5.0)":
+    dependencies:
+      "@atcute/cid": 2.5.0
+      "@atcute/multibase": 1.2.5
+      "@atcute/uint8array": 1.2.0
+
+  "@atcute/cid@2.5.0":
+    dependencies:
+      "@atcute/multibase": 1.2.5
+      "@atcute/uint8array": 1.2.0
+
+  "@atcute/firehose@1.2.0(@atcute/cid@2.5.0)(@atcute/lexicons@2.1.1)":
+    dependencies:
+      "@atcute/cbor": 2.3.8(@atcute/cid@2.5.0)
+      "@atcute/lexicons": 2.1.1
+      "@atcute/uint8array": 1.2.0
+      "@mary-ext/event-iterator": 1.1.0
+      "@mary-ext/simple-event-emitter": 1.0.2
+      partysocket: 1.3.0
+    transitivePeerDependencies:
+      - "@atcute/cid"
+      - react
+
+  "@atcute/lexicons@2.1.1":
+    dependencies:
+      "@atcute/uint8array": 1.2.0
+      "@atcute/util-text": 1.3.4
+      "@oomfware/eval": 0.1.0
+      "@standard-schema/spec": 1.1.0
+      esm-env: 1.2.2
+
+  "@atcute/multibase@1.2.5":
+    dependencies:
+      "@atcute/uint8array": 1.2.0
+
+  "@atcute/oauth-crypto@1.0.1(typescript@5.9.3)":
+    dependencies:
+      "@atcute/multibase": 1.2.5
+      "@atcute/uint8array": 1.2.0
+      nanoid: 5.1.16
+      valibot: 1.5.0(typescript@5.9.3)
+    transitivePeerDependencies:
+      - typescript
+
+  "@atcute/uint8array@1.2.0": {}
+
+  "@atcute/util-text@1.3.4":
+    dependencies:
+      unicode-segmenter: 0.17.3
+
+  "@mary-ext/event-iterator@1.1.0":
+    dependencies:
+      yocto-queue: 1.2.2
+
+  "@mary-ext/simple-event-emitter@1.0.2": {}
+
+  "@oomfware/eval@0.1.0": {}
+
+  "@playwright/test@1.63.0":
+    dependencies:
+      playwright: 1.63.0
+
+  "@standard-schema/spec@1.1.0": {}
+
+  "@types/node@24.19.1":
+    dependencies:
+      undici-types: 7.24.6
+
+  esm-env@1.2.2: {}
+
+  event-target-polyfill@0.0.4: {}
+
+  nanoid@5.1.16: {}
+
+  partysocket@1.3.0:
+    dependencies:
+      event-target-polyfill: 0.0.4
+
+  playwright-core@1.63.0: {}
+
+  playwright@1.63.0:
+    dependencies:
+      playwright-core: 1.63.0
+
+  prettier@3.9.9: {}
+
+  typescript@5.9.3: {}
+
+  undici-types@7.24.6: {}
+
+  undici@8.11.2: {}
+
+  unicode-segmenter@0.17.3: {}
+
+  valibot@1.5.0(typescript@5.9.3):
+    optionalDependencies:
+      typescript: 5.9.3
+
+  yocto-queue@1.2.2: {}

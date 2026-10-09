@@ -1,0 +1,45 @@
+#!/bin/sh
+# starts the localinfra stack the way e2e needs it, with the web as a production build.
+# --check says whether it is up and its web build is current: 0 yes, 1 not up, 2 web out of date
+set -eu
+here="$(cd "$(dirname "$0")" && pwd)"
+cd "$here/.."
+
+# the web container builds what is in web/ when it starts, so it is recreated when web/ changes
+E2E_WEB_SRC="$(node "$here/harness/web-hash.ts")"
+export E2E_WEB_SRC
+
+# the web is a production build here, so no page waits on a module compiling when it is first asked for
+web="-f localinfra/docker-compose.web-build.yml"
+if command -v podman >/dev/null 2>&1; then
+	engine=podman
+	compose="podman compose -f docker-compose.yml $web"
+else
+	# docker doesn't publish ports from an internal network, which caddy sits on
+	engine=docker
+	compose="docker compose -f docker-compose.yml -f localinfra/docker-compose.docker.yml $web"
+fi
+
+if [ "${1:-}" = "--check" ]; then
+	id=$($compose ps --status running -q web 2>/dev/null || true)
+	[ -n "$id" ] || exit 1
+	# the dev server answers too, but every first page waits on it compiling
+	$engine inspect --format '{{join .Config.Cmd " "}}' "$id" | grep -q "vite build" || exit 1
+	built="$($engine inspect --format '{{index .Config.Labels "e2e.web-src"}}' "$id")"
+	[ "$built" = "$E2E_WEB_SRC" ] || exit 2
+	exit
+fi
+
+if [ ! -f localinfra/certs/root.crt ]; then
+	echo "no dev ca yet, run ./localinfra/scripts/make-certs.sh and trust localinfra/certs/root.crt" >&2
+	exit 1
+fi
+
+$compose up -d --wait
+
+# the browser resolves the stack's names itself, node and curl need the host's caddy
+if ! curl -sf --cacert localinfra/certs/root.crt --resolve pds.tngl.boltless.dev:443:127.0.0.1 \
+	"https://pds.tngl.boltless.dev/xrpc/com.atproto.identity.resolveHandle?handle=alice.pds.tngl.boltless.dev" >/dev/null; then
+	echo "alice doesn't resolve, the stack's init-data hasn't run" >&2
+	exit 1
+fi

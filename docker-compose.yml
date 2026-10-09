@@ -216,6 +216,8 @@ services:
       KNOT_XRPC_PREAUTH_BURST: "500"
       KNOT_XRPC_PREAUTH_REFILL_MS: "5"
       KNOT_XRPC_PER_PEER_INFLIGHT: "64"
+      # same caddy peer for everyone, and e2e opens a firehose per worker on top of hydrant's
+      KNOT_XRPC_EVENTS_MAX_PER_PEER: "64"
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
       KNOT_TLS_HTTP3: "false"
       KNOT_CONTRIBUTION_POLICY: anyone

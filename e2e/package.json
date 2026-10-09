@@ -1,0 +1,26 @@
+{
+	"name": "e2e",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@11.17.0",
+	"scripts": {
+		"e2e": "./run",
+		"e2e:up": "./up",
+		"e2e:sweep": "./run --sweep",
+		"test": "playwright test"
+	},
+	"devDependencies": {
+		"@atcute/atproto": "^4.0.4",
+		"@atcute/cbor": "^2.3.8",
+		"@atcute/cid": "^2.5.0",
+		"@atcute/firehose": "^1.2.0",
+		"@atcute/lexicons": "^2.1.1",
+		"@atcute/oauth-crypto": "^1.0.1",
+		"@playwright/test": "^1.61.1",
+		"@types/node": "^24",
+		"prettier": "^3.9.9",
+		"typescript": "^5",
+		"undici": "^8.11.2"
+	}
+}
