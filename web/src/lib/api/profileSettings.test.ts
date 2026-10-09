@@ -90,7 +90,7 @@ describe("formFromProfile", () => {
 			description: "Social coding.",
 			pronouns: "they/them",
 			location: "Helsinki",
-			links: ["https://tangled.org/", "", ""],
+			links: ["https://tangled.org/", "", "", "", ""],
 			isOrganization: true
 		});
 	});
@@ -100,7 +100,7 @@ describe("formFromProfile", () => {
 			description: "",
 			pronouns: "",
 			location: "",
-			links: ["", "", ""],
+			links: ["", "", "", "", ""],
 			isOrganization: false
 		});
 	});

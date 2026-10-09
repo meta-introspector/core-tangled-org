@@ -31,7 +31,7 @@ export interface ProfileForm {
 	isOrganization: boolean;
 }
 
-export const LINK_SLOTS = 3;
+export const LINK_SLOTS = 5;
 
 export const loadProfile = (ctx: BobbinContext, did: string): Promise<ProfileRecord | null> =>
 	getProfile(ctx, did)
