@@ -43,6 +43,7 @@ export interface PendingAttestation {
 	knot?: KnotOrigin;
 	change?: GitOid;
 	createdAt: Datetime;
+	failedAt?: Datetime;
 }
 
 const parsePending = (raw: string | null): PendingAttestation | undefined => {
@@ -53,7 +54,7 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 		return undefined;
 	}
 	if (typeof value !== "object" || value === null) return undefined;
-	const { rkey, subject, knot, change, createdAt } = value as Record<string, unknown>;
+	const { rkey, subject, knot, change, createdAt, failedAt } = value as Record<string, unknown>;
 	const typed = subject as Record<string, unknown> | null;
 	if (typeof rkey !== "string" || typeof createdAt !== "string") return undefined;
 	if (typeof typed?.uri !== "string" || typeof typed.cid !== "string") return undefined;
@@ -63,7 +64,8 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 			subject: { uri: atUriOf(typed.uri), cid: cidOf(typed.cid) },
 			...(typeof knot === "string" ? { knot: knotOf(knot) } : {}),
 			...(typeof change === "string" ? { change: gitOidOf(change) } : {}),
-			createdAt: datetimeOf(createdAt)
+			createdAt: datetimeOf(createdAt),
+			...(typeof failedAt === "string" ? { failedAt: datetimeOf(failedAt) } : {})
 		};
 	} catch {
 		return undefined;
@@ -114,6 +116,11 @@ const isQueued = (entries: readonly Claim[], claim: Claim): boolean =>
 
 const isSettled = (did: Did, claim: Claim): boolean => isQueued(readSettled(did), claim);
 
+// every write queues before it flushes, so the queue alone is mostly in-flight work;
+// only entries a flush gave up on are worth surfacing
+export const failedAttestations = (did: Did): readonly PendingAttestation[] =>
+	read(did).filter((entry) => entry.failedAt !== undefined);
+
 const announce = (): void =>
 	guarded(() => window.dispatchEvent(new CustomEvent(ATTESTATIONS_CHANGED)));
 
@@ -130,6 +137,15 @@ export const dismissAttestations = (did: Did): void =>
 const storePending = (did: Did, entry: PendingAttestation): void =>
 	guarded(() => {
 		localStorage.setItem(`${under(STORAGE_PREFIX, did)}${entry.rkey}`, JSON.stringify(entry));
+		announce();
+	});
+
+const markFailed = (did: Did, entry: PendingAttestation): void =>
+	guarded(() => {
+		const key = `${under(STORAGE_PREFIX, did)}${entry.rkey}`;
+		if (localStorage.getItem(key) === null) return;
+		const failed = { ...entry, failedAt: datetimeOf(new Date().toISOString()) };
+		localStorage.setItem(key, JSON.stringify(failed));
 		announce();
 	});
 
@@ -212,6 +228,7 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 					});
 					settle(did, entry);
 				} catch (cause) {
+					markFailed(did, entry);
 					failures.push(cause instanceof Error ? cause.message : String(cause));
 				}
 			}

@@ -141,6 +141,27 @@ describe("attest and flushAttestations", () => {
 		expect(() => attestation.attest(agent, subject)).not.toThrow();
 	});
 
+	it("only reports entries as failed once a write for them has failed", async () => {
+		let go: (() => void) | undefined;
+		const until = new Promise<void>((resolve) => {
+			go = resolve;
+		});
+		const { attestation, attempts, queued } = await loadWith(async () => {
+			await until;
+			return fail();
+		});
+		const did = didOf(agent.sub);
+		attestation.attest(agent, subject);
+		await queued(1);
+		expect(attestation.failedAttestations(did)).toHaveLength(0);
+		go?.();
+		await vi.waitFor(() => expect(attempts.count).toBe(1));
+		await vi.waitFor(() => expect(attestation.failedAttestations(did)).toHaveLength(1));
+		expect(attestation.pendingAttestations(did)[0]?.rkey).toBe(
+			attestation.failedAttestations(did)[0]?.rkey
+		);
+	});
+
 	it("takes the newest change listCobVersions has for a cid, and writes without one when the listing fails", async () => {
 		const pages = [
 			{

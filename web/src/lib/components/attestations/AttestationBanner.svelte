@@ -5,6 +5,7 @@
 	import {
 		ATTESTATION_COLLECTION,
 		dismissAttestations,
+		failedAttestations,
 		flushAttestations,
 		pendingAttestations,
 		type PendingAttestation
@@ -36,7 +37,7 @@
 		);
 
 	const refresh = () => {
-		pending = queuedAccounts().flatMap((account) => pendingAttestations(didOf(account.did)));
+		pending = queuedAccounts().flatMap((account) => failedAttestations(didOf(account.did)));
 	};
 	const messageOf = (cause: unknown): string =>
 		cause instanceof Error ? cause.message : String(cause);
