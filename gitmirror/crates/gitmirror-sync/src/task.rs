@@ -136,7 +136,6 @@ async fn knot_host(
     Ok(host)
 }
 
-// TODO: move this to gitmirror-db & gitmirror-ingest maybe, so we can verify on ingest
 fn parse_refs(
     blob: &[u8],
     kind: gix_hash::Kind,
@@ -144,10 +143,15 @@ fn parse_refs(
     let malformed = |e: &dyn std::fmt::Display| BackfillError::MalformedRefs(e.to_string());
     let mut refs = gix::refs::packed::Iter::new(blob, kind)
         .map_err(|e| malformed(&e))?
-        .map(|entry| {
-            let entry = entry.map_err(|e| malformed(&e))?;
-            Ok((entry.target(), entry.name.to_owned()))
+        .map(|entry| entry.map_err(|e| malformed(&e)))
+        // only branches and tags; e.g. nixpkgs' 400k+ `refs/pull/*` overflow the fetch request
+        .filter(|entry| {
+            entry.as_ref().map_or(true, |entry| {
+                let name = entry.name.as_bstr();
+                name.starts_with(b"refs/heads/") || name.starts_with(b"refs/tags/")
+            })
         })
+        .map(|entry| entry.map(|entry| (entry.target(), entry.name.to_owned())))
         .collect::<Result<Vec<_>, BackfillError>>()?;
     refs.sort_by(|(_, a), (_, b)| a.cmp(b));
     if let Some(pair) = refs.windows(2).find(|pair| pair[0].1 == pair[1].1) {
