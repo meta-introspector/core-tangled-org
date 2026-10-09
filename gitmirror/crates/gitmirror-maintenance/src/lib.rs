@@ -1,7 +1,7 @@
 //! periodic repository maintenance (repack, prune, commit-graph, midx)
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
 use gitmirror_db::Db;
@@ -48,12 +48,20 @@ impl MaintenanceWorker {
                     continue;
                 }
             };
+            let started = Instant::now();
+            let count = repos.len();
+            info!(repos = count, "maintenance pass started");
             for did in repos {
                 if self.rt.cancel.is_cancelled() {
                     break;
                 }
                 self.maintain_one(did).await;
             }
+            info!(
+                repos = count,
+                duration_ms = started.elapsed().as_millis() as u64,
+                "maintenance pass finished"
+            );
         }
         info!("maintenance worker stopped");
     }
