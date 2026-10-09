@@ -41,7 +41,7 @@
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "$lib/api/labels";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
-	import TicketSubscribeButton from "$lib/components/repo/tickets/TicketSubscribeButton.svelte";
+	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -238,9 +238,7 @@
 								>
 							{/if}
 						{/if}
-						{#if auth.currentDid}
-							<TicketSubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} />
-						{/if}
+						<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} />
 					{/snippet}
 				</Ticket>
 			</Card>

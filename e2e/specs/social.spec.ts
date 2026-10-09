@@ -371,8 +371,8 @@ flow("subscribing to an issue and unsubscribing again")
 		}),
 		"create"
 	)
-	// the subscribe button waits for the server
-	.sees(testid("toggleSubscription", { subscribed: "false", pending: "true" }))
+	// the subscribe button flips before the server answers
+	.sees(testid("toggleSubscription", { subscribed: "true", pending: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step("bobbin lists the subscription", subscribed(issueUri, true))
 	.sees(testid("toggleSubscription", { subscribed: "true" }))
@@ -381,7 +381,7 @@ flow("subscribing to an issue and unsubscribing again")
 
 	.click(testid("toggleSubscription", { subscribed: "true" }))
 	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
-	.sees(testid("toggleSubscription", { subscribed: "true", pending: "true" }))
+	.sees(testid("toggleSubscription", { subscribed: "false", pending: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step("bobbin no longer lists the subscription", subscribed(issueUri, false))
 	.sees(testid("toggleSubscription", { subscribed: "false" }))

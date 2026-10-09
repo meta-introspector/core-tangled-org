@@ -16,23 +16,24 @@
 	interface Props {
 		entityUri: string;
 		bobbinUrl?: string;
+		class?: string;
 	}
 
-	let { entityUri, bobbinUrl }: Props = $props();
+	let { entityUri, bobbinUrl, class: className }: Props = $props();
 
 	const auth = getAuth();
 
 	let subscribed = $state(false);
 	let known = $state(false);
 	let toggling = $state(false);
-	let subRkey = $state<string | null>(null);
+	let rkey = $state<string | null>(null);
 	let error = $state<string | null>(null);
 
 	$effect(() => {
 		const did = auth.currentDid;
 		if (!bobbinUrl || !did) {
 			subscribed = false;
-			subRkey = null;
+			rkey = null;
 			known = true;
 			return;
 		}
@@ -40,14 +41,17 @@
 		known = false;
 		error = null;
 		getSubscriptionRkey(createBobbinClient({ serviceUrl: bobbinUrl }), did, entityUri)
-			.then((rkey) => {
+			.then((found) => {
 				if (cancelled) return;
-				subRkey = rkey;
-				subscribed = !!rkey;
+				rkey = found;
+				subscribed = !!found;
 				known = true;
 			})
 			.catch(() => {
-				if (!cancelled) error = "Could not load subscription state";
+				if (cancelled) return;
+				// subscribing re-checks before it writes, so the button can stay usable
+				known = true;
+				error = "Could not load subscription state";
 			});
 		return () => {
 			cancelled = true;
@@ -62,30 +66,27 @@
 		return () => clearTimeout(timer);
 	});
 
+	// flips first so the faces swap on click, and flips back if the write fails
 	const toggle = async () => {
 		const agent = auth.agent;
 		const did = auth.currentDid;
 		if (!agent || !did || !bobbinUrl || !known || toggling) return;
 		const wasSubscribed = subscribed;
-		const wasRkey = subRkey;
+		const wasRkey = rkey;
 		error = null;
 		toggling = true;
 		subscribed = !wasSubscribed;
 		try {
 			if (wasSubscribed && wasRkey) {
 				await deleteSubscription(agent, wasRkey);
-				subRkey = null;
+				rkey = null;
 			} else {
-				subRkey = await ensureEntitySubscription(
-					agent,
-					createBobbinClient({ serviceUrl: bobbinUrl }),
-					did,
-					entityUri
-				);
+				const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+				rkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
 			}
 		} catch {
 			subscribed = wasSubscribed;
-			subRkey = wasRkey;
+			rkey = wasRkey;
 			error = "Failed to update subscription";
 		} finally {
 			toggling = false;
@@ -93,33 +94,36 @@
 	};
 </script>
 
-<Tooltip content={error ?? ""} disabled={!error}>
-	<Button
-		data-subscribed={subscribed}
-		variant={error ? "danger" : "default"}
-		class="max-sm:w-8 max-sm:min-w-0 max-sm:px-0"
-		disabled={!known && !error}
-		aria-busy={toggling}
-		onclick={toggle}
-	>
-		<ToggleFaces
-			on={subscribed}
-			failed={Boolean(error)}
-			size="regular"
-			offLabel="Subscribe"
-			onLabel="Unsubscribe"
-			labelClass="max-sm:hidden"
+{#if auth.currentDid}
+	<Tooltip content={error ?? ""} disabled={!error} class={className}>
+		<Button
+			variant={error ? "danger" : "default"}
+			class="max-sm:w-8 max-sm:px-0 sm:min-w-30"
+			disabled={!known}
+			aria-busy={toggling}
+			onclick={toggle}
+			data-testid="toggleSubscription"
+			data-subscribed={subscribed}
+			data-pending={toggling}
 		>
-			{#snippet off(cls)}
-				<BellPlus class={cls} />
-			{/snippet}
-			{#snippet onIcon(cls)}
-				<BellMinus class={cls} />
-			{/snippet}
-			{#snippet err(cls)}
-				<TriangleAlert class={cls} />
-			{/snippet}
-		</ToggleFaces>
-	</Button>
-</Tooltip>
-<span role="status" aria-live="polite" class="sr-only">{error ?? ""}</span>
+			<ToggleFaces
+				on={subscribed}
+				failed={Boolean(error)}
+				offLabel="Subscribe"
+				onLabel="Unsubscribe"
+				labelClass="max-sm:hidden"
+			>
+				{#snippet off(cls)}
+					<BellPlus class={cls} />
+				{/snippet}
+				{#snippet onIcon(cls)}
+					<BellMinus class={cls} />
+				{/snippet}
+				{#snippet err(cls)}
+					<TriangleAlert class={cls} />
+				{/snippet}
+			</ToggleFaces>
+		</Button>
+	</Tooltip>
+	<span role="status" aria-live="polite" class="sr-only">{error ?? ""}</span>
+{/if}

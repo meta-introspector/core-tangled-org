@@ -41,7 +41,6 @@
 	import { renderPreview } from "$lib/markup";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
-	import TicketSubscribeButton from "$lib/components/repo/tickets/TicketSubscribeButton.svelte";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -52,6 +51,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Segment from "$lib/components/ui/Segment.svelte";
 	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
+	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -650,7 +650,7 @@
 					footer={canPush || hasLabels ? labelPanel : undefined}
 				>
 					{#snippet extraActions()}
-						<TicketSubscribeButton
+						<EntitySubscribeButton
 							{entityUri}
 							bobbinUrl={data.publicConfig?.bobbinUrl}
 						/>
