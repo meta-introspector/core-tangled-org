@@ -11,6 +11,9 @@
 	import SquareSplitVertical from "$icon/square-split-vertical";
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { RAIL_DURATION, railEasing } from "$lib/motion/spring";
+	import { revealWidth } from "$lib/motion/revealWidth";
 	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Segment from "$lib/components/ui/Segment.svelte";
@@ -184,40 +187,49 @@
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] gap-xs px-xs"
+			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs"
 		>
 			<!-- file tree -->
 			{#if treeOpen}
-				<aside
-					class="hidden min-h-0 w-(--tree-width) shrink-0 flex-col sm:flex"
-					style:--tree-width="{treeWidth}px"
+				<div
+					class="hidden min-h-0 shrink-0 justify-end sm:flex"
+					transition:revealWidth={{
+						duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+						easing: railEasing
+					}}
 				>
-					<div class="flex min-h-12 items-center bg-background-default py-xs">
-						<Button
-							icon={PanelLeftClose}
-							title="Collapse file tree"
-							onclick={() => (treeOpen = false)}
-							variant="ghost"
-							size="small"
+					<div class="flex min-h-0 shrink-0 gap-xs pr-xs">
+						<aside
+							class="flex min-h-0 w-(--tree-width) shrink-0 flex-col"
+							style:--tree-width="{treeWidth}px"
+						>
+							<div class="flex min-h-12 items-center bg-background-default py-xs">
+								<Button
+									icon={PanelLeftClose}
+									title="Collapse file tree"
+									onclick={() => (treeOpen = false)}
+									variant="ghost"
+									size="small"
+								/>
+							</div>
+							<div
+								class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
+							>
+								{#if diff}
+									<DiffFileTree files={diff.files} onSelect={jumpToFile} />
+								{/if}
+							</div>
+						</aside>
+						<ResizeHandle
+							bind:width={treeWidth}
+							bind:resizing
+							min={TREE_MIN_WIDTH}
+							max={TREE_MAX_WIDTH}
+							resetTo={TREE_WIDTH}
+							side="before"
 						/>
 					</div>
-					<div
-						class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
-					>
-						{#if diff}
-							<DiffFileTree files={diff.files} onSelect={jumpToFile} />
-						{/if}
-					</div>
-				</aside>
-				<ResizeHandle
-					class="hidden sm:flex"
-					bind:width={treeWidth}
-					bind:resizing
-					min={TREE_MIN_WIDTH}
-					max={TREE_MAX_WIDTH}
-					resetTo={TREE_WIDTH}
-					side="before"
-				/>
+				</div>
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->

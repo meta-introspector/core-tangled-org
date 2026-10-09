@@ -76,7 +76,14 @@
 	import PullVersionSheet from "$lib/components/repo/pulls/PullVersionSheet.svelte";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
+	import {
+		CROSSFADE_DURATION,
+		CROSSFADE_EASING,
+		RAIL_DURATION,
+		RAIL_EASING,
+		railEasing
+	} from "$lib/motion/spring";
+	import { revealWidth } from "$lib/motion/revealWidth";
 	import { plural } from "$lib/format";
 
 	type PullViewData = PageData &
@@ -405,6 +412,7 @@
 	let formHeight = $state(0);
 
 	const narrow = new MediaQuery("width < 40rem");
+	const panelDuration = $derived(prefersReducedMotion.current ? 0 : RAIL_DURATION);
 	const tabs = [
 		{ id: "comments", label: "Comments", icon: MessagesSquare },
 		{ id: "commits", label: "Commits", icon: Layers },
@@ -857,77 +865,90 @@
 			</div>
 		{/if}
 	</div>
-	{#if discussionOpen}
-		<div class="flex shrink-0 px-2xs pt-[45px] max-sm:hidden">
-			<div class="sticky top-0 flex h-screen">
-				<ResizeHandle
-					bind:width={discussionWidth}
-					min={DISCUSSION_MIN_WIDTH}
-					max={DISCUSSION_MAX_WIDTH}
-					resetTo={DISCUSSION_WIDTH}
-					side="after"
-					aria-label="Resize discussion panel"
-					class="*:opacity-0 hover:*:opacity-100 data-resizing:*:opacity-100"
-				/>
+	{#if discussionOpen || narrow.current}
+		<div
+			class="flex shrink-0"
+			transition:revealWidth={{ duration: panelDuration, easing: railEasing }}
+		>
+			<div class="flex shrink-0 px-2xs pt-[45px] max-sm:hidden">
+				<div class="sticky top-0 flex h-screen">
+					<ResizeHandle
+						bind:width={discussionWidth}
+						min={DISCUSSION_MIN_WIDTH}
+						max={DISCUSSION_MAX_WIDTH}
+						resetTo={DISCUSSION_WIDTH}
+						side="after"
+						aria-label="Resize discussion panel"
+						class="*:opacity-0 hover:*:opacity-100 data-resizing:*:opacity-100"
+					/>
+				</div>
+			</div>
+			<!-- discussion sidebar -->
+			<div
+				class={[
+					"relative shrink-0 pt-[45px] max-sm:w-full! max-sm:pt-0",
+					tab !== "comments" && "max-sm:hidden"
+				]}
+				style:width="{discussionWidth}px"
+			>
+				<aside
+					class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+				>
+					<div class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto">
+						<header class="h-11 border-b border-border-default max-sm:hidden">
+							<div class="flex h-full items-center justify-between px-xs">
+								<h2
+									class="flex items-center gap-xs px-sm typography-paragraph-regular"
+								>
+									<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
+									Comments
+								</h2>
+								<Button
+									variant="ghost"
+									icon={PanelRightClose}
+									onclick={() => (discussionOpen = false)}
+								/>
+							</div>
+						</header>
+
+						<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
+							<PullDiscussion
+								markup={data.markup}
+								currentVersion={view.version}
+								versions={pull.versions}
+								{comments}
+								{commits}
+								filter={view.mode === "diff" ? inCommitRange : undefined}
+								knot={data.repo.knot ? knot : undefined}
+								onUpdateComment={updateComment}
+							/>
+							<div
+								aria-hidden="true"
+								class="max-sm:hidden"
+								style:height="{formHeight}px"
+							></div>
+							<div
+								aria-hidden="true"
+								class="sm:hidden"
+								{@attach watchDiscussionEnd}
+							></div>
+						</div>
+					</div>
+				</aside>
 			</div>
 		</div>
 	{/if}
-	<!-- discussion sidebar -->
-	<div
-		class={[
-			"relative shrink-0 pt-[45px] max-sm:w-full! max-sm:pt-0",
-			!discussionOpen && "sm:hidden",
-			tab !== "comments" && "max-sm:hidden"
-		]}
-		style:width="{discussionWidth}px"
-	>
-		<aside
-			class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
-		>
-			<div class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto">
-				<header class="h-11 border-b border-border-default max-sm:hidden">
-					<div class="flex h-full items-center justify-between px-xs">
-						<h2 class="flex items-center gap-xs px-sm typography-paragraph-regular">
-							<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
-							Comments
-						</h2>
-						<Button
-							variant="ghost"
-							icon={PanelRightClose}
-							onclick={() => (discussionOpen = false)}
-						/>
-					</div>
-				</header>
-
-				<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
-					<PullDiscussion
-						markup={data.markup}
-						currentVersion={view.version}
-						versions={pull.versions}
-						{comments}
-						{commits}
-						filter={view.mode === "diff" ? inCommitRange : undefined}
-						knot={data.repo.knot ? knot : undefined}
-						onUpdateComment={updateComment}
-					/>
-					<div
-						aria-hidden="true"
-						class="max-sm:hidden"
-						style:height="{formHeight}px"
-					></div>
-					<div aria-hidden="true" class="sm:hidden" {@attach watchDiscussionEnd}></div>
-				</div>
-			</div>
-		</aside>
-	</div>
 	<!-- action form -->
 	<div
 		bind:clientHeight={formHeight}
 		style:width="{discussionWidth}px"
+		style:transition-duration="{panelDuration}ms"
+		style:transition-timing-function={RAIL_EASING}
+		inert={!discussionOpen && !narrow.current}
 		class={[
-			"fixed right-0 bottom-0 z-30 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs",
+			"fixed right-0 bottom-0 z-30 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs sm:transition-[translate,visibility]",
 			"max-sm:left-0 max-sm:w-full! max-sm:rounded-t-xl max-sm:border-x max-sm:border-t max-sm:pt-xs max-sm:pb-[calc(env(safe-area-inset-bottom)+var(--spacing-xs))]",
-			!discussionOpen && "sm:hidden"
+			!discussionOpen && "sm:invisible sm:translate-x-full"
 		]}
 	>
 		{#if tab === "comments" && comments.length > JUMP_MIN_COMMENTS && !atDiscussionEnd}
