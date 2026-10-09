@@ -13,7 +13,7 @@
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { RAIL_DURATION, railEasing } from "$lib/motion/spring";
-	import { revealWidth } from "$lib/motion/revealWidth";
+	import { revealWidth } from "$lib/motion/reveal";
 	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Segment from "$lib/components/ui/Segment.svelte";

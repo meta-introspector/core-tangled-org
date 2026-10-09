@@ -83,7 +83,7 @@
 		RAIL_EASING,
 		railEasing
 	} from "$lib/motion/spring";
-	import { revealWidth } from "$lib/motion/revealWidth";
+	import { revealWidth } from "$lib/motion/reveal";
 	import { plural } from "$lib/format";
 
 	type PullViewData = PageData &

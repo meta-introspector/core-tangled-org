@@ -12,7 +12,8 @@
 		variants: {
 			kind: {
 				dir: {
-					row: "cursor-pointer list-none",
+					row: "cursor-pointer text-left",
+					icon: "transition-[rotate] duration-(--fold-duration) ease-(--fold-easing) group-aria-expanded:rotate-90",
 					name: "text-foreground-muted group-hover:text-inherit"
 				},
 				file: { row: "flex items-center gap-xs" }
@@ -61,8 +62,10 @@
 <script lang="ts">
 	import File from "$icon/file";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
-	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING, crossfadeEasing } from "$lib/motion/spring";
+	import { revealHeight } from "$lib/motion/reveal";
 
 	interface Props {
 		/** full slash-separated paths, linked as the diff's own file anchors */
@@ -77,6 +80,9 @@
 
 	let closed = $state<Record<string, boolean>>({});
 
+	const uid = $props.id();
+	const duration = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
+
 	const dir = treeRow({ kind: "dir" });
 	const file = treeRow({ kind: "file" });
 </script>
@@ -85,19 +91,26 @@
 	{#each list as node (`${node.type}:${node.path}`)}
 		{#if node.type === "dir"}
 			{@const open = !closed[node.path]}
-			<details {open} ontoggle={(e) => (closed[node.path] = !e.currentTarget.open)}>
-				<summary class={dir.row()}>
-					{#if open}
-						<ChevronDown class={dir.icon()} aria-hidden="true" />
-					{:else}
-						<ChevronRight class={dir.icon()} aria-hidden="true" />
-					{/if}
-					<span class={dir.name()}>{node.name}</span>
-				</summary>
-				<div class={dir.children()}>
+			{@const id = `${uid}-${node.path}`}
+			<button
+				type="button"
+				class={dir.row()}
+				aria-expanded={open}
+				aria-controls={open ? id : undefined}
+				onclick={() => (closed[node.path] = open)}
+			>
+				<ChevronRight class={dir.icon()} aria-hidden="true" />
+				<span class={dir.name()}>{node.name}</span>
+			</button>
+			{#if open}
+				<div
+					{id}
+					class={dir.children()}
+					transition:revealHeight={{ duration, easing: crossfadeEasing }}
+				>
 					{@render nodes(node.children)}
 				</div>
-			</details>
+			{/if}
 		{:else}
 			<!-- an in-page anchor the scroller honours, so there is no route to resolve -->
 			<!-- eslint-disable svelte/no-navigation-without-resolve -->
@@ -119,6 +132,6 @@
 	{/each}
 {/snippet}
 
-<div class={dir.root()}>
+<div class={dir.root()} style:--fold-duration="{duration}ms" style:--fold-easing={CROSSFADE_EASING}>
 	{@render nodes(tree)}
 </div>

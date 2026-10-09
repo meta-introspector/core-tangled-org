@@ -25,16 +25,16 @@
 			"#file-package.json"
 		);
 		await expect(canvas.getByText("repo")).toBeVisible();
-		expect(canvasElement.querySelectorAll("details").length).toBe(5);
+		expect(canvasElement.querySelectorAll("[aria-expanded]").length).toBe(5);
 
-		const firstDir = canvasElement.querySelector("details")!;
-		expect(firstDir.open).toBe(true);
-		await userEvent.click(firstDir.querySelector("summary")!);
-		expect(firstDir.open).toBe(false);
+		const firstDir = canvas.getByRole("button", { name: "src" });
+		await expect(firstDir).toHaveAttribute("aria-expanded", "true");
+		await userEvent.click(firstDir);
+		await expect(firstDir).toHaveAttribute("aria-expanded", "false");
 	};
 
 	const flatList = async ({ canvas, canvasElement }: PlayContext) => {
-		expect(canvasElement.querySelector("details")).toBeNull();
+		expect(canvasElement.querySelector("[aria-expanded]")).toBeNull();
 		await expect(canvas.getAllByRole("link")).toHaveLength(2);
 	};
 
