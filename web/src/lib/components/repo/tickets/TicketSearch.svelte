@@ -31,7 +31,7 @@
 			placeholder="{label}..."
 			aria-label={label}
 			iconLeft={Search}
-			class={value ? "h-full w-full pr-9" : "h-full w-full"}
+			class={value ? "size-full  pr-9" : "size-full "}
 		/>
 		{#if value}
 			<Button

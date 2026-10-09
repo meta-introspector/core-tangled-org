@@ -20,7 +20,7 @@ const load = async ({
 	recordError,
 	putError,
 	readError,
-	existing = null,
+	existing = null
 }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const events: string[] = [];

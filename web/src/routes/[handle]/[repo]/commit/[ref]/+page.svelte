@@ -5,7 +5,6 @@
 	import { formatPatchUrl } from "$lib/api/knotmirror";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import type { CommitDetail } from "$lib/api/repo";
-	import type { RepoInfo } from "$lib/components/repo/types";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
@@ -18,25 +17,6 @@
 		page.url.searchParams.get("diff") === "split" ? "split" : "unified"
 	);
 
-	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoInfo | null>(null);
-	let asyncCommitPage = $state<Awaited<typeof data.commitPage> | null>(null);
-
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.repo).then((r) => {
-			if (active) asyncRepo = r;
-		});
-		void Promise.resolve(data.commitPage).then((cp) => {
-			if (active) asyncCommitPage = cp;
-		});
-		return () => {
-			active = false;
-		};
-	});
-
-	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const pipelineStatuses = liveCommitStatuses(() =>
 		Promise.all([data.repo, data.commitPage]).then(([repo, commitPage]) => ({
 			repo,

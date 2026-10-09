@@ -34,7 +34,10 @@
 	import Hourglass from "$icon/hourglass";
 	import Send from "$icon/send";
 	import X from "$icon/x";
-	import { hasUnverifiedEmails, recheckUnverifiedEmails } from "./emailRecheck";
+	import {
+		hasUnverifiedEmails,
+		recheckUnverifiedEmails
+	} from "$lib/components/settings/tabs/emailRecheck";
 
 	interface Props {
 		embedded?: boolean;

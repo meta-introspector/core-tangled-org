@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import GitHubConnectStep from "./GitHubConnectStep.svelte";
-	import GitHubAuthorizeStep from "./GitHubAuthorizeStep.svelte";
-	import GitHubRepoSelectStep from "./GitHubRepoSelectStep.svelte";
-	import MigrationStep from "./MigrationStep.svelte";
-	import { createGitHubImporter } from "./gitHubImportState.svelte";
-	import { isAuthorizeGated } from "./stepGating";
+	import GitHubConnectStep from "$lib/components/import/GitHubConnectStep.svelte";
+	import GitHubAuthorizeStep from "$lib/components/import/GitHubAuthorizeStep.svelte";
+	import GitHubRepoSelectStep from "$lib/components/import/GitHubRepoSelectStep.svelte";
+	import MigrationStep from "$lib/components/import/MigrationStep.svelte";
+	import { createGitHubImporter } from "$lib/components/import/gitHubImportState.svelte";
+	import { isAuthorizeGated } from "$lib/components/import/stepGating";
 
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;

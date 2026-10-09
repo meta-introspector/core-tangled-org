@@ -1,5 +1,5 @@
 import type { Cookies } from "@sveltejs/kit";
-import { isSecureRequest } from "./http";
+import { isSecureRequest } from "$lib/server/github/http";
 
 export const GITHUB_TOKEN_COOKIE = "tangled.github.token";
 export const GITHUB_STATE_COOKIE = "tangled.github.state";

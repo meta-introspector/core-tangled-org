@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import repoRepoforkformSkeletonFixture from "$lib/bones/repo-repoforkform--skeleton-fixture.bones.json";
 	import RepoForkForm from "$lib/components/repo/RepoForkForm.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";

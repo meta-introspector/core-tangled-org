@@ -1,14 +1,19 @@
 export { seal, open } from "$lib/server/sealed";
-export { githubEnv } from "./env";
-export { noStore, redirectTo, requestOrigin } from "./http";
+export { githubEnv } from "$lib/server/github/env";
+export { noStore, redirectTo, requestOrigin } from "$lib/server/github/http";
 export {
 	githubCookies,
 	GITHUB_STATE_COOKIE,
 	GITHUB_TOKEN_COOKIE,
 	TOKEN_TTL_SECONDS
-} from "./cookies";
-export { sessionActor, sessionToken, claimedServiceAuthDid } from "./session";
-export { account, hasInstallations, avatarSource, GitHubUpstreamError } from "./api";
+} from "$lib/server/github/cookies";
+export { sessionActor, sessionToken, claimedServiceAuthDid } from "$lib/server/github/session";
+export {
+	account,
+	hasInstallations,
+	avatarSource,
+	GitHubUpstreamError
+} from "$lib/server/github/api";
 export {
 	CALLBACK_PATH,
 	authorizeUrl,
@@ -22,4 +27,4 @@ export {
 	sealState,
 	tokenFromCode,
 	type GitHubState
-} from "./oauth";
+} from "$lib/server/github/oauth";

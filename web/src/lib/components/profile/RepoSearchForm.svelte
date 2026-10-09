@@ -20,7 +20,7 @@
 			placeholder="Search repositories..."
 			aria-label="Search repositories"
 			iconLeft={Search}
-			class={hasQuery ? "h-full w-full pr-9" : "h-full w-full"}
+			class={hasQuery ? "size-full  pr-9" : "size-full "}
 		/>
 		{#if hasQuery}
 			<Button

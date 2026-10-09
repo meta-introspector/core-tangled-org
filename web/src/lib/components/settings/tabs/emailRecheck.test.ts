@@ -59,7 +59,12 @@ describe("recheckUnverifiedEmails", () => {
 		const { channel } = fakeChannel();
 		const initial = [email("alice@example.com", false)];
 		const fetchLatest = vi.fn().mockResolvedValue(initial);
-		const stop = recheckUnverifiedEmails(() => initial, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => initial,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		expect(fetchLatest).not.toHaveBeenCalled();
 		visible();
@@ -73,7 +78,12 @@ describe("recheckUnverifiedEmails", () => {
 		const { channel } = fakeChannel();
 		const initial = [email("alice@example.com", false)];
 		const fetchLatest = vi.fn().mockResolvedValue(initial);
-		const stop = recheckUnverifiedEmails(() => initial, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => initial,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		focus();
 		await settled();
@@ -109,7 +119,12 @@ describe("recheckUnverifiedEmails", () => {
 		const { channel } = fakeChannel();
 		const initial = [email("alice@example.com", false)];
 		const fetchLatest = vi.fn().mockResolvedValue(initial);
-		const stop = recheckUnverifiedEmails(() => initial, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => initial,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		visible();
 		await settled();
@@ -123,9 +138,17 @@ describe("recheckUnverifiedEmails", () => {
 		const initial = [email("alice@example.com", false)];
 		let release: (rows: ListEmailItem[]) => void = () => {};
 		const fetchLatest = vi.fn(
-			() => new Promise<ListEmailItem[]>((resolve) => { release = resolve; })
+			() =>
+				new Promise<ListEmailItem[]>((resolve) => {
+					release = resolve;
+				})
 		);
-		const stop = recheckUnverifiedEmails(() => initial, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => initial,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		visible();
 		await settled();
@@ -146,7 +169,12 @@ describe("recheckUnverifiedEmails", () => {
 		const { channel, verifiedElsewhere, wasUnsubscribed } = fakeChannel();
 		const initial = [email("alice@example.com", false)];
 		const fetchLatest = vi.fn().mockResolvedValue(initial);
-		const stop = recheckUnverifiedEmails(() => initial, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => initial,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		stop();
 		expect(wasUnsubscribed()).toBe(true);
@@ -162,7 +190,12 @@ describe("recheckUnverifiedEmails", () => {
 		const { channel } = fakeChannel();
 		const verified = [email("alice@example.com", true)];
 		const fetchLatest = vi.fn().mockResolvedValue(verified);
-		const stop = recheckUnverifiedEmails(() => verified, fetchLatest, () => {}, { visibility, channel });
+		const stop = recheckUnverifiedEmails(
+			() => verified,
+			fetchLatest,
+			() => {},
+			{ visibility, channel }
+		);
 
 		visible();
 		await settled();
@@ -183,7 +216,9 @@ describe("EmailsTab rows", () => {
 			[
 				AUTH_KEY,
 				{
-					agent: { session: { token: { sub: "did:plc:alice" } } } as unknown as OAuthUserAgent,
+					agent: {
+						session: { token: { sub: "did:plc:alice" } }
+					} as unknown as OAuthUserAgent,
 					currentDid: "did:plc:alice",
 					agentPending: false
 				} as unknown as Auth

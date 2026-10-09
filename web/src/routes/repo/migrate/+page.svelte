@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import GitHubImporter from "$lib/components/import/GitHubImporter.svelte";
 	import MethodPicker from "$lib/components/import/MethodPicker.svelte";
@@ -73,7 +74,7 @@
 			</p>
 			<p class="typography-paragraph-small text-foreground-subtle">
 				You can also
-				<a class="underline" href="/repo/new">create a new repository</a> instead.
+				<a class="underline" href={resolve("/repo/new")}>create a new repository</a> instead.
 			</p>
 		</span>
 	</div>

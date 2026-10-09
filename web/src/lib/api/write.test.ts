@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { cidOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type * as Write from "./write";
+import type * as Write from "$lib/api/write";
 
 const agent = { sub: "did:plc:writer" } as unknown as OAuthUserAgent;
 const collection = nsidOf("sh.tangled.repo.issue");
@@ -26,7 +26,7 @@ const load = async () => {
 			}
 		})
 	}));
-	return { cache: await import("./cache"), write: await import("./write"), inputs };
+	return { cache: await import("./cache"), write: await import("$lib/api/write"), inputs };
 };
 
 describe("record writes", () => {
@@ -80,7 +80,7 @@ describe("record writes", () => {
 			})
 		}));
 		const cache = await import("./cache");
-		const write = await import("./write");
+		const write = await import("$lib/api/write");
 		const read = vi.fn().mockResolvedValue("fresh");
 
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
@@ -107,7 +107,7 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("./write");
+		const write = await import("$lib/api/write");
 		const result = await write.readRecord<{ title: string }>(
 			agent,
 			collection,
@@ -130,7 +130,7 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("./write");
+		const write = await import("$lib/api/write");
 		const result = await write.readRecord(agent, collection, recordKeyOf("3lk"));
 		expect(result).toBeNull();
 	});
@@ -147,7 +147,7 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("./write");
+		const write = await import("$lib/api/write");
 		await expect(write.readRecord(agent, collection, recordKeyOf("3lk"))).rejects.toThrow();
 	});
 });

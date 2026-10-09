@@ -1,5 +1,4 @@
 import {
-	isCanonicalResourceUri,
 	isCid,
 	isDatetime,
 	isDid,

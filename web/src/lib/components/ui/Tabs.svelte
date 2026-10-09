@@ -25,8 +25,7 @@
 			vertical: {
 				true: {
 					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
-					plate:
-						"rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
+					plate: "rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					label: "min-w-0 truncate",
@@ -46,8 +45,7 @@
 					count: "bg-background-muted"
 				},
 				false: {
-					count:
-						"bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
+					count: "bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
 				}
 			},
 			layered: { true: {}, false: {} },
@@ -146,7 +144,9 @@
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
-			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
+			url: (tab.href.startsWith("/")
+				? resolve(tab.href as "/")
+				: tab.href) as ResolvedPathname
 		}))
 	);
 
@@ -217,9 +217,12 @@
 	let placed = false;
 	$effect(() => {
 		if (!box) return;
-		plate.set(vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width }, {
-			instant: !placed || prefersReducedMotion.current
-		});
+		plate.set(
+			vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width },
+			{
+				instant: !placed || prefersReducedMotion.current
+			}
+		);
 		placed = true;
 		ready = true;
 	});
@@ -266,11 +269,15 @@
 						{/snippet}
 						{@const count = await tab.count}
 						{#if count}
-							<span class={style.count({ selected: isSelected })}>{formatCount(count)}</span>
+							<span class={style.count({ selected: isSelected })}
+								>{formatCount(count)}</span
+							>
 						{/if}
 					</Pending>
 				{:else if tab.count}
-					<span class={style.count({ selected: isSelected })}>{formatCount(tab.count)}</span>
+					<span class={style.count({ selected: isSelected })}
+						>{formatCount(tab.count)}</span
+					>
 				{/if}
 			{/if}
 		</a>

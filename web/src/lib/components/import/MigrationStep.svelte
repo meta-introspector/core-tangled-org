@@ -23,8 +23,8 @@
 	import { grantRefused, migrationRunning } from "$lib/api/migrator";
 	import Button from "$lib/components/ui/Button.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import MigrationRow, { stageLabel } from "./MigrationRow.svelte";
-	import StartedBanner from "./StartedBanner.svelte";
+	import MigrationRow, { stageLabel } from "$lib/components/import/MigrationRow.svelte";
+	import StartedBanner from "$lib/components/import/StartedBanner.svelte";
 
 	interface Props {
 		number: number;

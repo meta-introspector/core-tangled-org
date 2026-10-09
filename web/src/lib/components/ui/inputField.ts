@@ -27,7 +27,7 @@ export const inputField = tv({
 	base: "flex items-center rounded-md bg-background-default edge-ring-inset transition-colors",
 	variants: {
 		size: {
-			mini: "min-h-6 gap-2xs rounded typography-paragraph-mini",
+			mini: "min-h-6 gap-2xs rounded-sm typography-paragraph-mini",
 			small: "min-h-7 gap-1.5 rounded-sm typography-paragraph-small",
 			regular: "min-h-8 gap-xs typography-paragraph-regular",
 			large: "min-h-9 gap-2.5 typography-paragraph-large"

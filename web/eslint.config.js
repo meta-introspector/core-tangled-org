@@ -39,6 +39,7 @@ export default defineConfig(
 		rules: {
 			// typescript owns undefined-name checks.
 			"no-undef": "off",
+			"no-empty": ["error", { allowEmptyCatch: true }],
 			"@typescript-eslint/no-unused-vars": [
 				"error",
 				{ argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrorsIgnorePattern: "^_" }
@@ -54,7 +55,8 @@ export default defineConfig(
 						".storybook/MockAuth.svelte",
 						".storybook/MockNotifications.svelte",
 						".storybook/BoneCaptureDecorator.svelte",
-						".storybook/WorkflowRunReplay.svelte"
+						".storybook/WorkflowRunReplay.svelte",
+						".storybook/SimulatedRepoSettings.svelte"
 					]
 				},
 				extraFileExtensions: [".svelte"],

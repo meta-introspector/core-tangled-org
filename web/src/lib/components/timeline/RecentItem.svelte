@@ -81,7 +81,7 @@
 
 <a
 	href={resolve(recentPath(item) as "/")}
-	class="relative grid grid-cols-[1.75rem_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] px-sm py-sm typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
+	class="relative grid grid-cols-[1.75rem_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-3 typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 >
 	{#if item.kind === "repo"}
 		<span class="relative z-10 col-start-1 row-span-2 row-start-1 self-center">

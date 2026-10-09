@@ -59,12 +59,7 @@
 		<Error size="large" label={controls.error} />
 	</div>
 {:else if controls.data}
-	<SettingsPanel
-		{items}
-		{active}
-		label="Organization"
-		framed={false}
-	>
+	<SettingsPanel {items} {active} label="Organization" framed={false}>
 		{#if section === "avatar"}
 			<OrganizationAvatar {identity} {profile} />
 		{:else if section === "knots"}

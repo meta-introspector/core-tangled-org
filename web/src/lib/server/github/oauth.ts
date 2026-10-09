@@ -1,6 +1,6 @@
 import { seal, sha256Base64Url } from "$lib/server/sealed";
 import { internalUrl } from "$lib/auth/returnTo";
-import type { GitHubEnv } from "./env";
+import type { GitHubEnv } from "$lib/server/github/env";
 
 export const CALLBACK_PATH = "/_internal/github/callback";
 

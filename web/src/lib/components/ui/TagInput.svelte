@@ -7,17 +7,17 @@
 			list: "flex min-w-0 flex-1 flex-wrap content-center items-center",
 			item: "flex min-w-0",
 			draftItem: "flex min-w-0 flex-1 items-center",
-			chip: "max-w-full rounded py-0 ring-1 inset-ring-0 ring-border-default",
+			chip: "max-w-full rounded-sm py-0 ring-1 inset-ring-0 ring-border-default",
 			icon: "shrink-0 text-foreground-subtle",
 			spinner: "shrink-0 self-start",
 			field: "shrink-0 opacity-70",
 			label: "truncate",
-			remove: "text-foreground-inherit flex min-h-0 min-w-0 shrink-0 rounded p-none shadow-none hover:bg-alpha-dark-10 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
+			remove: "text-foreground-inherit flex min-h-0 min-w-0 shrink-0 rounded-sm p-none shadow-none hover:bg-alpha-dark-10 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
 			draft: "w-full min-w-0 bg-transparent px-1 outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
 			panel: "tag-panel fixed inset-auto z-50 m-none hidden h-fit max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-md bg-background-default p-none text-foreground-default edge-ring open:flex",
 			options:
 				"min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-2xs [-webkit-overflow-scrolling:touch]",
-			option: "flex w-full cursor-pointer items-center gap-xs rounded bg-transparent px-xs py-1.5 text-left data-active:bg-background-subtle",
+			option: "flex w-full cursor-pointer items-center gap-xs rounded-sm bg-transparent px-xs py-1.5 text-left data-active:bg-background-subtle",
 			optionLabel: "min-w-0 flex-1 truncate",
 			empty: "px-xs py-xl text-center text-foreground-muted",
 			footer: "mt-1.5 flex items-start gap-xs",
@@ -32,7 +32,7 @@
 				mini: {
 					icon: "ml-0.5",
 					spinner: "m-0.5",
-					chip: "h-4 gap-1 pr-px pl-1 typography-paragraph-mini leading-3",
+					chip: "h-4 gap-1 pr-px pl-1 text-[10px]/3",
 					remove: "size-3",
 					list: "gap-2xs",
 					draftItem: "basis-16",
@@ -40,8 +40,8 @@
 					panel: "typography-paragraph-mini"
 				},
 				small: {
-					icon: "ml-[3px]",
-					spinner: "m-[3px]",
+					icon: "ml-0.75",
+					spinner: "m-0.75",
 					chip: "h-5 gap-1.5 pr-0.5 pl-1.5 typography-paragraph-mini leading-4",
 					remove: "size-3.5",
 					list: "gap-2xs",
@@ -52,9 +52,9 @@
 					panel: "typography-paragraph-small"
 				},
 				regular: {
-					icon: "ml-[5px]",
-					spinner: "m-[5px]",
-					chip: "h-6 gap-2.5 pr-[3px] pl-2 typography-paragraph-small leading-4",
+					icon: "ml-1.25",
+					spinner: "m-1.25",
+					chip: "h-6 gap-2.5 pr-0.75 pl-2 typography-paragraph-small leading-4",
 					remove: "size-3.5",
 					list: "gap-1.5",
 					draftItem: "basis-20",

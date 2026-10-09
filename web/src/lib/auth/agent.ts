@@ -1,7 +1,7 @@
 import { Client, ok } from "@atcute/client";
 import { mainSchema as getServiceAuthSchema } from "@atcute/atproto/types/server/getServiceAuth";
 import { isDid, type AtprotoAudience } from "@atcute/lexicons/syntax";
-import { didOf, nsidOf, type Did, type Nsid } from "$lib/api/syntax";
+import { didOf, type Did, type Nsid } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
 export const createClient = (agent: OAuthUserAgent, proxy?: AtprotoAudience): Client =>

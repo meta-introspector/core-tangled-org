@@ -5,7 +5,7 @@
 		slots: {
 			form: "flex w-full",
 			field: "relative flex w-full items-center",
-			input: "h-full w-full",
+			input: "size-full",
 			clear: "absolute right-0.5"
 		},
 		variants: {

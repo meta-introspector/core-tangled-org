@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createRememberedGrant, createRunGuard, isMigratable, matchJobToRepo, resolveKnotOptions } from "./gitHubImportState.svelte";
+import {
+	createRememberedGrant,
+	createRunGuard,
+	isMigratable,
+	matchJobToRepo,
+	resolveKnotOptions
+} from "$lib/components/import/gitHubImportState.svelte";
 
 describe("matchJobToRepo", () => {
 	const repos = [
@@ -77,7 +83,11 @@ describe("isMigratable", () => {
 		["submitting", { status: "submitting" }, false],
 		["landed", { status: "success", jobStatus: "completed" }, false],
 		["landed but failed", { status: "success", jobStatus: "failed" }, true],
-		["landed but needs authorization", { status: "success", jobStatus: "authorization_required" }, true]
+		[
+			"landed but needs authorization",
+			{ status: "success", jobStatus: "authorization_required" },
+			true
+		]
 	])("treats a row with %s as migratable: %s", (_name, migration, expected) => {
 		expect(isMigratable(migration as never)).toBe(expected);
 	});

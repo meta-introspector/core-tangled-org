@@ -385,7 +385,7 @@ describe("importGitHubProfile", () => {
 		mockReadRecord.mockReset();
 		mockReadRecord.mockResolvedValue(null);
 		mockCreatePubKey.mockReset();
-		mockCreatePubKey.mockImplementation(async (agent, name, key) => ({
+		mockCreatePubKey.mockImplementation(async (agent, name) => ({
 			uri: `at://${agent.sub}/sh.tangled.publicKey/${name}`,
 			cid: "bafycreated",
 			rkey: `rkey-${name}`

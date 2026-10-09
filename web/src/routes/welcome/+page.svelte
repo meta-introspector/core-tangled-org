@@ -5,6 +5,7 @@
 	import { resolve } from "$app/paths";
 	import { onDestroy } from "svelte";
 	import { page } from "$app/state";
+	import type { ResolvedPathname } from "$app/types";
 	import X from "$icon/x";
 	import Github from "$icon/github";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -258,7 +259,9 @@
 			return;
 		}
 		const returnTo = encodeURIComponent("/welcome?github=import");
-		await goto(`${resolve("/_internal/github/connect")}?return_to=${returnTo}`).catch(() => {
+		await goto(
+			`${resolve("/_internal/github/connect")}?return_to=${returnTo}` as ResolvedPathname
+		).catch(() => {
 			githubImport = "idle";
 		});
 	};
@@ -304,7 +307,7 @@
 		if (!browser || page.url.searchParams.get("github") !== "import" || !agent) return;
 		if (importingFor === agent.sub) return;
 		importingFor = agent.sub;
-		replaceState(`${resolve("/welcome")}`, {});
+		replaceState(resolve("/welcome"), {});
 		void importFromGitHub();
 	});
 
@@ -346,7 +349,7 @@
 					You have an unfinished repository migration from GitHub.
 				</p>
 				<a
-					href={`${resolve("/repo/migrate")}#migrations`}
+					href={`${resolve("/repo/migrate")}#migrations` as ResolvedPathname}
 					class="hover:text-foreground-strong shrink-0 font-medium text-foreground-default underline"
 				>
 					View migration

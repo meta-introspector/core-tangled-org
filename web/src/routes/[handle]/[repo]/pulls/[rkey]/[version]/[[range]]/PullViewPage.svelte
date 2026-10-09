@@ -870,7 +870,7 @@
 			class="flex shrink-0"
 			transition:revealWidth={{ duration: panelDuration, easing: railEasing }}
 		>
-			<div class="flex shrink-0 px-2xs pt-[45px] max-sm:hidden">
+			<div class="flex shrink-0 px-2xs pt-11.25 max-sm:hidden">
 				<div class="sticky top-0 flex h-screen">
 					<ResizeHandle
 						bind:width={discussionWidth}
@@ -886,7 +886,7 @@
 			<!-- discussion sidebar -->
 			<div
 				class={[
-					"relative shrink-0 pt-[45px] max-sm:w-full! max-sm:pt-0",
+					"relative shrink-0 pt-11.25 max-sm:w-full! max-sm:pt-0",
 					tab !== "comments" && "max-sm:hidden"
 				]}
 				style:width="{discussionWidth}px"

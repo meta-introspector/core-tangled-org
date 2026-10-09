@@ -31,9 +31,7 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 		return null;
 	}
 	const [, prefix, nsid, ...rest] = pathname.split("/");
-	return prefix === "xrpc" && nsid && rest.length === 0 && isNsid(nsid)
-		? nsidOf(nsid)
-		: null;
+	return prefix === "xrpc" && nsid && rest.length === 0 && isNsid(nsid) ? nsidOf(nsid) : null;
 };
 
 // pocket keys stored preferences by the token's `aud`

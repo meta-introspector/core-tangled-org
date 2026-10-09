@@ -7,7 +7,6 @@
 	import PullVersionList from "$lib/components/repo/pulls/PullVersionList.svelte";
 	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { PullSubmission } from "$lib/api";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import TextSwap from "$lib/components/ui/TextSwap.svelte";
 
 	interface Props {

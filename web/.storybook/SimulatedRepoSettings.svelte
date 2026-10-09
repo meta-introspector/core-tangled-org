@@ -16,7 +16,14 @@
 	let loadDelay = $state(600); // ms
 	let statusLog = $state<string[]>([]);
 
-	let pageData = $state<any>({
+	type Collaborator = { did: string; handle: string; role: string };
+	type TabData = {
+		labels?: string[] | Promise<string[]>;
+		collaborators?: Collaborator[] | Promise<Collaborator[]>;
+		spindles?: string[] | Promise<string[]>;
+	};
+
+	let pageData = $state<TabData>({
 		labels: ["bug", "enhancement"]
 	});
 
@@ -34,14 +41,14 @@
 		log(`Navigating to ${id}`);
 		const start = performance.now();
 
-		let rawData: any;
+		let rawData: TabData = {};
 		if (id === "general") {
 			const p = new Promise<string[]>((res) =>
 				setTimeout(() => res(["bug", "enhancement", "feature"]), loadDelay)
 			);
 			rawData = { labels: stream(p) };
 		} else if (id === "access") {
-			const p = new Promise<{ did: string; handle: string; role: string }[]>((res) =>
+			const p = new Promise<Collaborator[]>((res) =>
 				setTimeout(
 					() =>
 						res([
@@ -72,12 +79,12 @@
 
 <div class="flex w-full flex-col gap-md p-md">
 	<div
-		class="flex items-center gap-md rounded border border-border-default bg-background-subtle p-sm"
+		class="flex items-center gap-md rounded-sm border border-border-default bg-background-subtle p-sm"
 	>
 		<span class="text-sm font-medium">Request Delay:</span>
 		<button
 			id="delay-100"
-			class="rounded border px-xs py-2xs text-xs {loadDelay === 100
+			class="rounded-sm border px-xs py-2xs text-xs {loadDelay === 100
 				? 'bg-black text-white'
 				: 'bg-white'}"
 			onclick={() => (loadDelay = 100)}
@@ -86,7 +93,7 @@
 		</button>
 		<button
 			id="delay-600"
-			class="rounded border px-xs py-2xs text-xs {loadDelay === 600
+			class="rounded-sm border px-xs py-2xs text-xs {loadDelay === 600
 				? 'bg-black text-white'
 				: 'bg-white'}"
 			onclick={() => (loadDelay = 600)}
@@ -98,19 +105,19 @@
 	<!-- Log display -->
 	<div
 		id="status-log"
-		class="h-20 overflow-auto rounded bg-black p-xs font-mono text-xs text-green-400"
+		class="h-20 overflow-auto rounded-sm bg-black p-xs font-mono text-xs text-green-400"
 	>
-		{#each statusLog as entry}
+		{#each statusLog as entry, i (i)}
 			<div>{entry}</div>
 		{/each}
 	</div>
 
 	<!-- Custom nav buttons -->
 	<div class="flex gap-xs">
-		{#each items as item}
+		{#each items as item (item.id)}
 			<button
 				id="btn-nav-{item.id}"
-				class="rounded border px-sm py-1.5 text-sm font-medium {activeTab === item.id
+				class="rounded-sm border px-sm py-1.5 text-sm font-medium {activeTab === item.id
 					? 'bg-black text-white'
 					: 'bg-background-default'}"
 				onclick={() => navigateTab(item.id)}
@@ -139,7 +146,7 @@
 						/>
 						<SettingsBlock title="Labels" description="Issue and PR labels">
 							<SettingsList>
-								{#each labels as label}
+								{#each labels as label (label)}
 									<SettingsRow title={label} />
 								{/each}
 							</SettingsList>
@@ -162,7 +169,7 @@
 							description="Manage repository collaborators"
 						>
 							<SettingsList>
-								{#each collaborators as c}
+								{#each collaborators as c (c.did)}
 									<SettingsRow title={c.handle}>
 										{#snippet label()}
 											<span>{c.handle} ({c.role})</span>
@@ -188,7 +195,7 @@
 						<SettingsHeader title="Pipelines" />
 						<SettingsBlock title="Spindles" description="Configured spindles">
 							<SettingsList>
-								{#each spindles as s}
+								{#each spindles as s (s)}
 									<SettingsRow title={s} />
 								{/each}
 							</SettingsList>

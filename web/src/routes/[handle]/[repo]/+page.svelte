@@ -25,22 +25,24 @@
 		let cancelled = false;
 		let stopPoll: (() => void) | undefined;
 
-		Promise.all([data.repo, Promise.resolve(data.importStatus)]).then(([repo, initialStatus]) => {
-			if (cancelled) return;
-			importStatus = initialStatus;
-			const inFlight =
-				initialStatus?.content === "fetching" || initialStatus?.content === "partial";
-			if (!inFlight || !repo.repoDid) return;
+		Promise.all([data.repo, Promise.resolve(data.importStatus)]).then(
+			([repo, initialStatus]) => {
+				if (cancelled) return;
+				importStatus = initialStatus;
+				const inFlight =
+					initialStatus?.content === "fetching" || initialStatus?.content === "partial";
+				if (!inFlight || !repo.repoDid) return;
 
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			stopPoll = startImportPoll({
-				fetchState: () => orNull(importState(ctx, repo)),
-				onState: (next) => {
-					importStatus = next;
-				},
-				onSettled: () => void invalidateAll()
-			});
-		});
+				const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+				stopPoll = startImportPoll({
+					fetchState: () => orNull(importState(ctx, repo)),
+					onState: (next) => {
+						importStatus = next;
+					},
+					onSettled: () => void invalidateAll()
+				});
+			}
+		);
 
 		return () => {
 			cancelled = true;

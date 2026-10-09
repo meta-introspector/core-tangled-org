@@ -6,7 +6,7 @@
 	import Fuse from "fuse.js";
 	import { tick } from "svelte";
 	import type { GitHubAccount, GitHubRepo } from "$lib/github";
-	import type { Draft } from "./gitHubImportState.svelte";
+	import type { Draft } from "$lib/components/import/gitHubImportState.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import LayerCard from "$lib/components/ui/LayerCard.svelte";
@@ -15,9 +15,9 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import { plural } from "$lib/format";
-	import RepoRow, { repoTableGrid } from "./RepoRow.svelte";
-	import { isMigratable } from "./gitHubImportState.svelte";
-	import { isMigrateDisabled, isRepoSelectGated } from "./stepGating";
+	import RepoRow, { repoTableGrid } from "$lib/components/import/RepoRow.svelte";
+	import { isMigratable } from "$lib/components/import/gitHubImportState.svelte";
+	import { isMigrateDisabled, isRepoSelectGated } from "$lib/components/import/stepGating";
 
 	interface Props {
 		number: number;
@@ -74,7 +74,11 @@
 				name: drafts[repo.id]?.name ?? repo.name,
 				description: drafts[repo.id]?.description ?? repo.description ?? ""
 			})),
-			{ keys: [{ name: "name", weight: 2 }, "description"], threshold: 0.4, ignoreLocation: true }
+			{
+				keys: [{ name: "name", weight: 2 }, "description"],
+				threshold: 0.4,
+				ignoreLocation: true
+			}
 		)
 	);
 	const filtered = $derived(
@@ -142,7 +146,9 @@
 						indeterminate={selectedCount > 0 && !allSelected}
 						disabled={stepDisabled}
 						onchange={() => onSelectAll(!allSelected)}
-						aria-label={allSelected ? "Deselect all repositories" : "Select all repositories"}
+						aria-label={allSelected
+							? "Deselect all repositories"
+							: "Select all repositories"}
 					/>
 					{#if searching}
 						<Input
@@ -171,7 +177,9 @@
 						/>
 					{:else}
 						{#if selectedCount > 0}
-							<span class="md:col-span-5">{selectedCount}/{repos.length} selected</span>
+							<span class="md:col-span-5"
+								>{selectedCount}/{repos.length} selected</span
+							>
 						{:else}
 							<span>Name</span>
 							<span class="hidden md:block"></span>
@@ -222,7 +230,9 @@
 					/>
 				{:else}
 					<p class="p-sm typography-paragraph-small text-foreground-muted">
-						{query.trim() ? "No repositories match your search." : "No public repositories found."}
+						{query.trim()
+							? "No repositories match your search."
+							: "No public repositories found."}
 					</p>
 				{/each}
 			</LayerCardPrimary>

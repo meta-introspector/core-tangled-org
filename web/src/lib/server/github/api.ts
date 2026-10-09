@@ -1,5 +1,5 @@
 import type { GitHubAccount, GitHubKey, GitHubRepo } from "$lib/github";
-import { type GitHubEnv, hostOf } from "./env";
+import { type GitHubEnv, hostOf } from "$lib/server/github/env";
 
 export class GitHubUpstreamError extends Error {
 	constructor(public status: number) {

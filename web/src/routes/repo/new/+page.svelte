@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import BookPlus from "$icon/book-plus";
 	import { createRepo } from "$lib/api/repoCreate";
@@ -31,7 +32,9 @@
 			</p>
 			<p class="typography-paragraph-small text-foreground-subtle">
 				You can also
-				<a class="underline" href="/repo/migrate">migrate an existing repository</a> instead.
+				<a class="underline" href={resolve("/repo/migrate")}
+					>migrate an existing repository</a
+				> instead.
 			</p>
 		</span>
 	</div>

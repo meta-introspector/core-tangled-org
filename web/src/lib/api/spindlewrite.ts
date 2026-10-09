@@ -4,14 +4,7 @@ import { knotProcedure } from "$lib/api/cob";
 import { nsidFromUrl, withServiceAuth } from "$lib/api/client";
 import { knotCapabilities } from "$lib/api/knot";
 import { knotFor } from "$lib/api/repo";
-import {
-	capabilityOf,
-	didOf,
-	nsidOf,
-	type Did,
-	type KnotOrigin,
-	type Nsid
-} from "$lib/api/syntax";
+import { capabilityOf, didOf, nsidOf, type Did, type KnotOrigin, type Nsid } from "$lib/api/syntax";
 import { serviceDidForHost } from "$lib/auth/agent";
 
 export const REPO_TOKEN_MINT_CAPABILITY = capabilityOf("knot-repo-token-mint");
@@ -84,7 +77,14 @@ export const spindleXrpc = async (
 	const userToken = withServiceAuth(globalThis.fetch, agent, origin);
 	const authenticated =
 		target.knot && (await knotCapabilities(target.knot))?.includes(REPO_TOKEN_MINT_CAPABILITY)
-			? withRepoToken(globalThis.fetch, agent, target.knot, target.repoDid, spindle, userToken)
+			? withRepoToken(
+					globalThis.fetch,
+					agent,
+					target.knot,
+					target.repoDid,
+					spindle,
+					userToken
+				)
 			: userToken;
 	return new Client({ handler: simpleFetchHandler({ service: origin, fetch: authenticated }) });
 };

@@ -2,6 +2,7 @@
 	import { page } from "$app/state";
 	import { onDestroy } from "svelte";
 	import { replaceState } from "$app/navigation";
+	import type { ResolvedPathname } from "$app/types";
 	import RefreshCw from "$icon/refresh-cw";
 	import UserKey from "$icon/user-key";
 	import { getAuth } from "$lib/auth.svelte";
@@ -14,7 +15,7 @@
 		MigrationGrantRequired,
 		type MigrationJobStatus
 	} from "$lib/api/migrator";
-	import RepoConfig from "./RepoConfig.svelte";
+	import RepoConfig from "$lib/components/import/RepoConfig.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
@@ -102,7 +103,7 @@
 		if (hasTransportParams) {
 			const clean = new URL(page.url);
 			for (const p of ["return_to", "oauth_error", "migrator"]) clean.searchParams.delete(p);
-			replaceState(clean, {});
+			replaceState(`${clean.pathname}${clean.search}${clean.hash}` as ResolvedPathname, {});
 		}
 	});
 

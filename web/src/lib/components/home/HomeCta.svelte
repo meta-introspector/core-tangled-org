@@ -17,7 +17,7 @@
 	});
 </script>
 
-<section bind:this={stage} class="relative px-md pt-44 pb-36 md:pt-56 md:pb-56">
+<section bind:this={stage} class="relative px-md pt-44 pb-36 md:py-56">
 	<svg
 		width={size.width}
 		{height}

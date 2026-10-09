@@ -12,7 +12,7 @@
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 	import VouchButton from "$lib/components/profile/VouchButton.svelte";
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
-	import Avatar, { avatar } from "$lib/components/ui/Avatar.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import { avatarUrl } from "$lib/avatar.ts";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";

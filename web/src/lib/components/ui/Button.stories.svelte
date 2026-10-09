@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fireEvent, fn, waitFor } from "storybook/test";
 	import ChevronRight from "$icon/chevron-right";
-	import GitFork from "$icon/git-fork";
 	import Star from "$icon/star";
 	import Button from "$lib/components/ui/Button.svelte";
 

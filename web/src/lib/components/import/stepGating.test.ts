@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isAuthorizeGated, isMigrateDisabled, isRepoSelectGated } from "./stepGating";
+import {
+	isAuthorizeGated,
+	isMigrateDisabled,
+	isRepoSelectGated
+} from "$lib/components/import/stepGating";
 
 describe("stepGating", () => {
 	const dummyAccount = { login: "octocat" };

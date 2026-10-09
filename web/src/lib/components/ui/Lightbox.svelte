@@ -35,7 +35,7 @@
 	import ZoomOut from "$icon/zoom-out";
 	import { CELL, HOME, Motion, VEIL } from "$lib/motion/value.svelte";
 	import type { LightboxImage } from "$lib/lightbox.svelte";
-	import ButtonGroup from "./ButtonGroup.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 
 	interface Props {
 		open: boolean;

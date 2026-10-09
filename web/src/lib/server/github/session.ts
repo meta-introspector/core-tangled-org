@@ -1,8 +1,8 @@
 import type { Cookies } from "@sveltejs/kit";
 import { CURRENT_DID_KEY } from "$lib/auth/accounts";
 import { open } from "$lib/server/sealed";
-import { githubEnv } from "./env";
-import { GITHUB_TOKEN_COOKIE } from "./cookies";
+import { githubEnv } from "$lib/server/github/env";
+import { GITHUB_TOKEN_COOKIE } from "$lib/server/github/cookies";
 
 interface GitHubSession {
 	token: string;

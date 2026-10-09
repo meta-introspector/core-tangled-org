@@ -211,9 +211,7 @@
 				subtitle="Pick a name for your organization."
 				for="organization-handle"
 			>
-				{#snippet children()}
-					{@render field()}
-				{/snippet}
+				{@render field()}
 			</Field>
 			{#if accounts.length > 1}
 				<Field
@@ -221,9 +219,7 @@
 					subtitle="The account that will own this organization."
 					class="mt-xs"
 				>
-					{#snippet children()}
-						{@render owner()}
-					{/snippet}
+					{@render owner()}
 				</Field>
 			{/if}
 			<div class="mt-md flex flex-col gap-md">

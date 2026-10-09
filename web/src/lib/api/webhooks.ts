@@ -1,5 +1,5 @@
 import { ok } from "@atcute/client";
-import type { Did, Nsid } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { spindleXrpc, type SpindleTarget } from "$lib/api/spindlewrite";
 import { serviceDidForHost } from "$lib/auth/agent";

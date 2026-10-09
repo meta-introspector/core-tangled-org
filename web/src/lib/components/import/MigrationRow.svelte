@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import Check from "$icon/check";
 	import Download from "$icon/download";
 	import ExternalLink from "$icon/external-link";
@@ -22,8 +23,8 @@
 		label: string;
 		state: "running" | "done" | "failed";
 		eta?: string;
-		href?: string;
-		logsHref?: string;
+		href?: ResolvedPathname;
+		logsHref?: ResolvedPathname;
 	}
 
 	let { label, percent, state, stage, eta, href, logsHref }: Props = $props();

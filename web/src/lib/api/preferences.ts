@@ -33,7 +33,10 @@ export const getPreferences = async (ctx: BobbinContext): Promise<Preferences> =
 	}
 };
 
-export const putPreferences = async (ctx: BobbinContext, preferences: Preferences): Promise<void> => {
+export const putPreferences = async (
+	ctx: BobbinContext,
+	preferences: Preferences
+): Promise<void> => {
 	const items = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
 	await ok(
 		ctx.xrpc.call(putPreferencesSchema, {

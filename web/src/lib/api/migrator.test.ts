@@ -6,22 +6,18 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { Did } from "@atcute/lexicons/syntax";
 import {
 	createMigrationTask,
-	describeSource,
-	getMigrationTask,
 	grantRefused,
-	listMigrationTasks,
 	migrationRunning,
 	describeSourcePermission,
 	missingDescribeSourceScope,
 	migrationsInFlight,
 	migrationsUnfinished,
-	retryMigrationJob,
 	flowReturnPath,
 	returnPathFrom,
 	startUrlFrom,
 	MigrationGrantRequired
-} from "./migrator";
-import type { MigrationTask } from "./migrator";
+} from "$lib/api/migrator";
+import type { MigrationTask } from "$lib/api/migrator";
 
 const agent = {
 	sub: "did:plc:alice" as Did
@@ -136,7 +132,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { getMigrationTask: getTask } = await import("./migrator");
+		const { getMigrationTask: getTask } = await import("$lib/api/migrator");
 		let caught: unknown;
 		try {
 			await getTask(agent, host, "task-1");
@@ -161,7 +157,7 @@ describe("migrator client", () => {
 			jsonGet
 		}));
 
-		const { describeSource: describe } = await import("./migrator");
+		const { describeSource: describe } = await import("$lib/api/migrator");
 		const out = await describe(agent, host, "https://example.com/a/repo.git");
 
 		expect(jsonGet).toHaveBeenCalledTimes(1);
@@ -186,7 +182,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { describeSource: describe } = await import("./migrator");
+		const { describeSource: describe } = await import("$lib/api/migrator");
 		let caught: unknown;
 		try {
 			await describe(agent, host, "https://example.com/a/repo.git");
@@ -218,7 +214,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { describeSource: describe } = await import("./migrator");
+		const { describeSource: describe } = await import("$lib/api/migrator");
 		let caught: unknown;
 		try {
 			await describe(agent, host, "https://example.com/a/repo.git");
@@ -273,9 +269,7 @@ describe("grant return path", () => {
 		}) as unknown as MigrationTask;
 
 	it("drops the migrator's own transport params and keeps the rest", () => {
-		expect(returnPathFrom({ pathname: "/repo/migrate", search: "" })).toBe(
-			"/repo/migrate"
-		);
+		expect(returnPathFrom({ pathname: "/repo/migrate", search: "" })).toBe("/repo/migrate");
 		expect(
 			returnPathFrom({
 				pathname: "/repo/migrate",
@@ -297,9 +291,9 @@ describe("grant return path", () => {
 		expect(
 			flowReturnPath({ pathname: "/welcome", search: "?step=github&github_error=denied" })
 		).toBe("/welcome?step=github");
-		expect(
-			flowReturnPath({ pathname: "/repo/migrate", search: "?github_error=denied" })
-		).toBe("/repo/migrate");
+		expect(flowReturnPath({ pathname: "/repo/migrate", search: "?github_error=denied" })).toBe(
+			"/repo/migrate"
+		);
 		expect(flowReturnPath({ pathname: "/welcome", search: "" })).toBe("/welcome");
 	});
 

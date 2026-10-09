@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import GitHubImporterFixture from "$lib/components/import/GitHubImporterFixture.svelte";
 
 	const { Story } = defineMeta({
@@ -37,7 +37,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await waitFor(() => expect(canvas.getByText("ada/alpha")).toBeVisible());
-		await waitFor(() => expect(canvas.getByRole("checkbox", { name: "Select ada/alpha" })).toBeEnabled());
+		await waitFor(() =>
+			expect(canvas.getByRole("checkbox", { name: "Select ada/alpha" })).toBeEnabled()
+		);
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/alpha" }));
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/beta" }));
 		await waitFor(() =>

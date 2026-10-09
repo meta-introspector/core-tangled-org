@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { page } from "$app/state";
-	import type { RepoInfo } from "$lib/components/repo/types";
 	import FileTree from "$lib/components/repo/FileTree.svelte";
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 	import Readme from "$lib/components/repo/Readme.svelte";
@@ -12,22 +10,6 @@
 	import Card from "$lib/components/ui/Card.svelte";
 
 	let { data } = $props();
-
-	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoInfo | null>(null);
-
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.repo).then((r) => {
-			if (active) asyncRepo = r;
-		});
-		return () => {
-			active = false;
-		};
-	});
-
-	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 </script>
 
 <!-- shared boundary avoids reserving a skeleton card for directories without a readme -->

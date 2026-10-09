@@ -14,7 +14,13 @@ describe("startImportPoll", () => {
 		const fetchState = vi.fn().mockResolvedValueOnce(importing).mockResolvedValue(null);
 		const onState = vi.fn();
 		const onSettled = vi.fn();
-		const stop = startImportPoll({ fetchState, onState, onSettled, minDelayMs: 100, maxDelayMs: 200 });
+		const stop = startImportPoll({
+			fetchState,
+			onState,
+			onSettled,
+			minDelayMs: 100,
+			maxDelayMs: 200
+		});
 
 		await vi.advanceTimersByTimeAsync(100);
 		expect(onState).toHaveBeenLastCalledWith(importing);

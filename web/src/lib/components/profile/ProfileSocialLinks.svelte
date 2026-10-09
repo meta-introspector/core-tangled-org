@@ -9,7 +9,7 @@
 	import { formatCount, pluralize } from "$lib/format";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { handle: string };
 		profile: ProfileRecord;
 		followers: number;
 		following?: number;

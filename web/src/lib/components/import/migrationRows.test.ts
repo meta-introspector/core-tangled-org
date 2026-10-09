@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MigrationTask } from "$lib/api/migrator";
-import { migrationRows } from "./migrationRows";
+import { migrationRows } from "$lib/components/import/migrationRows";
 
 const makeTask = (
 	id: string,

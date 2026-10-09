@@ -190,20 +190,20 @@
 						<Link
 							href={label.href}
 							variant="inherit"
-							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-[3px] hover:bg-background-subtle hover:no-underline"
+							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75 hover:bg-background-subtle hover:no-underline"
 						>
 							{@render labelBall(label)}
 						</Link>
 					{:else}
 						<span
-							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-[3px]"
+							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75"
 						>
 							{@render labelBall(label)}
 						</span>
 					{/if}
 				</li>
 			{:else}
-				<li class="flex py-[3px] typography-paragraph-small text-foreground-muted">
+				<li class="flex py-0.75 typography-paragraph-small text-foreground-muted">
 					No labels
 				</li>
 			{/each}

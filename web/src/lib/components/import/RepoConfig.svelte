@@ -26,10 +26,7 @@
 	}: Props = $props();
 
 	// mirror knot through local state for Radio bind:group
-	let selectedKnot = $state<string>();
-	$effect(() => {
-		selectedKnot = knot;
-	});
+	let selectedKnot = $derived(knot);
 	$effect(() => {
 		if (selectedKnot !== undefined && selectedKnot !== knot) onKnot(selectedKnot);
 	});

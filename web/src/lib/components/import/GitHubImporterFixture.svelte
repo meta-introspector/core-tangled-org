@@ -1,9 +1,6 @@
 <script lang="ts">
 	import GitHubImporter from "$lib/components/import/GitHubImporter.svelte";
 
-	interface Props {}
-
-
 	const account = {
 		publicOrigin: "https://github.com",
 		login: "ada",
@@ -60,7 +57,11 @@
 	};
 	globalThis.fetch = (async (input, init) => {
 		const href =
-			typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+			typeof input === "string"
+				? input
+				: input instanceof Request
+					? input.url
+					: String(input);
 		if (href.includes("migrator.example.test") && href.includes("listTasks")) {
 			return Response.json({ tasks: [earlierTask] });
 		}

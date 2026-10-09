@@ -237,9 +237,7 @@
 		await waitFor(() =>
 			expect(canvas.getByText("The import from GitHub failed.")).toBeVisible()
 		);
-		await waitFor(() =>
-			expect(canvas.getByText("clone timed out after 300s")).toBeVisible()
-		);
+		await waitFor(() => expect(canvas.getByText("clone timed out after 300s")).toBeVisible());
 		expect(canvas.queryByText("This is an empty repository.")).toBeNull();
 	}}
 />

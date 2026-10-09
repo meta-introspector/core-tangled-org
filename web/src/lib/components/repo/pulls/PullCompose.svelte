@@ -17,12 +17,7 @@
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
-	import {
-		composeQuery,
-		loadCompose,
-		type ComposeData,
-		type PullSource
-	} from "$lib/api/pullCompose";
+	import { composeQuery, loadCompose, type ComposeData } from "$lib/api/pullCompose";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
@@ -35,7 +30,6 @@
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import StepMarker from "$lib/components/ui/StepMarker.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";

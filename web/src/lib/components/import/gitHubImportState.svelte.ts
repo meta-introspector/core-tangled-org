@@ -1,11 +1,12 @@
 import { page } from "$app/state";
+import { SvelteSet } from "svelte/reactivity";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { getAuth } from "$lib/auth.svelte";
 import { hostForServiceDid, serviceDidForHost } from "$lib/auth/agent";
 import { validateRepoName } from "$lib/api/repoCreate";
 import type { GitHubAccount, GitHubRepo } from "$lib/github";
 import { flowReturnPath, returnPathFrom, startUrlFrom } from "$lib/api/migrator";
-import { hasGrantEvidence } from "./grantEvidence";
+import { hasGrantEvidence } from "$lib/components/import/grantEvidence";
 import {
 	findRepoCollisions,
 	fetchGitHubAccount,
@@ -21,8 +22,8 @@ import {
 	type MigrationJobStatus,
 	type MigrationTask
 } from "$lib/api/migrator";
-import type { MigrationItem } from "./MigrationStep.svelte";
-import { migrationRows } from "./migrationRows";
+import type { MigrationItem } from "$lib/components/import/MigrationStep.svelte";
+import { migrationRows } from "$lib/components/import/migrationRows";
 
 type Migration =
 	| { status: "idle" }
@@ -140,7 +141,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	let account = $state<GitHubAccount | null>(null);
 	let accountLoading = $state(false);
 	let drafts = $state<Record<number, Draft>>({});
-	let expanded = $state<Set<number>>(new Set());
+	const expanded = new SvelteSet<number>();
 	let errorMessage = $state("");
 	let fetchedKnots = $state<readonly string[]>([]);
 	let grantConfirmed = $state(false);
@@ -349,10 +350,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	};
 
 	const toggleExpand = (id: number) => {
-		const next = new Set(expanded);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
-		expanded = next;
+		if (expanded.has(id)) expanded.delete(id);
+		else expanded.add(id);
 	};
 
 	const collidingNames = (names: string[]): string[] =>
@@ -439,7 +438,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			drafts = {};
 			loadedTasks = [];
 			running = false;
-			expanded = new Set();
+			expanded.clear();
 			grantConfirmed = false;
 			sessionTaskCreated = false;
 			grantAsked = false;
@@ -724,7 +723,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		}
 
 		let reached = 0;
-		for (const taskId of new Set(watched)) {
+		for (const taskId of watched.filter((id, i) => watched.indexOf(id) === i)) {
 			if (stale(version)) return;
 			try {
 				const task = await getMigrationTask(agent, options.migratorUrl(), taskId);

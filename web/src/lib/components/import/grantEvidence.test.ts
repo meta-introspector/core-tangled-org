@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasGrantEvidence } from "./grantEvidence";
+import { hasGrantEvidence } from "$lib/components/import/grantEvidence";
 
 const url = (search: string) => ({ searchParams: new URLSearchParams(search) });
 
@@ -19,9 +19,9 @@ describe("hasGrantEvidence", () => {
 
 	it("trusts the callback's attestation only when it came back without an error", () => {
 		expect(hasGrantEvidence({ granted: true, url: url("") })).toBe(true);
-		expect(
-			hasGrantEvidence({ granted: true, url: url("?oauth_error=grant_failed") })
-		).toBe(false);
+		expect(hasGrantEvidence({ granted: true, url: url("?oauth_error=grant_failed") })).toBe(
+			false
+		);
 		expect(hasGrantEvidence({ granted: false, url: url("?page=2") })).toBe(false);
 	});
 });

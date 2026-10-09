@@ -58,12 +58,7 @@ const isUnsupported = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError && cause.status === 404;
 
 export type RepoAvailability =
-	| "ok"
-	| "empty"
-	| "needs-upgrade"
-	| "unreachable"
-	| "importing"
-	| "import-failed";
+	"ok" | "empty" | "needs-upgrade" | "unreachable" | "importing" | "import-failed";
 
 export const classifyRepoAvailability = (
 	attempts: readonly { value: unknown | null; error: unknown | null }[]
