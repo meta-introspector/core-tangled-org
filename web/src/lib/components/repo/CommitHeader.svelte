@@ -36,6 +36,7 @@
 		parent?: string;
 		changeId?: string;
 		pipelineStatuses?: Promise<CommitStatuses>;
+		refNames?: string[] | Promise<string[]>;
 	}
 
 	let {
@@ -44,7 +45,8 @@
 		commit,
 		parent = "",
 		changeId = "",
-		pipelineStatuses
+		pipelineStatuses,
+		refNames
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
@@ -65,12 +67,17 @@
 		<span class="flex min-h-9 flex-row items-center justify-between">
 			<p class={styles.headerSubject()}>
 				{commit.subject}
-				<span
-					class="ml-2xs min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
-				>
-					<!-- todo: print actual branch/bookmark name -->
-					master
-				</span>
+				{#if refNames}
+					<Pending>
+						{#each await refNames as name (name)}
+							<span
+								class="ml-2xs min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
+							>
+								{name}
+							</span>
+						{/each}
+					</Pending>
+				{/if}
 			</p>
 			{#if pipelineStatuses}
 				<Pending>

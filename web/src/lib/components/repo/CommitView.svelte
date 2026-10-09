@@ -43,6 +43,7 @@
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
 		pipelineStatuses?: Promise<CommitStatuses>;
+		refNames?: string[] | Promise<string[]>;
 	}
 
 	let {
@@ -55,7 +56,8 @@
 		changeId = "",
 		mirror,
 		diffStyle = "unified",
-		pipelineStatuses
+		pipelineStatuses,
+		refNames
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
@@ -114,9 +116,17 @@
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
 </script>
 
-<div class="flex flex-col gap-md pb-md">
-	<Card class="rounded-tl-none">
-		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
+<div class="flex flex-col gap-xs pb-md">
+	<Card>
+		<CommitHeader
+			{ownerHandle}
+			{repoName}
+			{commit}
+			{parent}
+			{changeId}
+			{pipelineStatuses}
+			{refNames}
+		/>
 	</Card>
 	<DiffView
 		deps={mirror.deps}

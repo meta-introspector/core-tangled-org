@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	coAuthorsFrom,
 	importState,
+	refNamesByCommitHash,
 	resolveForkRepoLabels,
 	resolveRepoByName,
 	resolveRepoByRepoDid,
@@ -172,6 +173,24 @@ describe("toTagSummary", () => {
 	it("a lightweight tag is its own commit", () => {
 		const summary = toTagSummary({ name: "v1.0.0", oid: "eebb477b", message: "", author });
 		expect(summary.commitHash).toBe("eebb477b");
+	});
+});
+
+describe("refNamesByCommitHash", () => {
+	it("lists tags then branches pointing at each shown commit, once per name", () => {
+		const tags = [
+			{ name: "v1.0.0", commitHash: "aaa" },
+			{ name: "gone", commitHash: "zzz" }
+		];
+		const branches = [
+			{ name: "main", hash: "aaa", isDefault: true },
+			{ name: "v1.0.0", hash: "aaa", isDefault: false },
+			{ name: "feat", hash: "bbb", isDefault: false }
+		];
+		expect(refNamesByCommitHash([{ hash: "aaa" }, { hash: "bbb" }], tags, branches)).toEqual({
+			aaa: ["v1.0.0", "main"],
+			bbb: ["feat"]
+		});
 	});
 });
 

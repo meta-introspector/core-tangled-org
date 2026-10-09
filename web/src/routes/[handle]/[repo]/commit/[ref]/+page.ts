@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { browser } from "$app/environment";
 import { createBobbinClient } from "$lib/api/client";
-import { knotMirrorTarget } from "$lib/api/gitclient";
+import { branches, knotMirrorTarget, tags } from "$lib/api/gitclient";
 import {
 	commitAtRef,
 	emptyTreeOid,
@@ -19,7 +19,8 @@ import {
 	type RepoDiffSpec
 } from "$lib/api/repoDiff";
 
-import { withAuthorHandles } from "$lib/api/repoIndex";
+import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
+import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 
@@ -110,10 +111,26 @@ export const load: PageLoad = async (event) => {
 		return { did: author.authorDid, handle: author.authorHandle };
 	});
 
+	const refNamesPromise = commitPage.then(async ({ repoDid, commit }) => {
+		const git = knotMirrorTarget(parent.publicConfig, { repoDid }, event.fetch);
+		const [tagRes, branchRes] = await Promise.all([
+			tags(git, REF_LIMIT).catch(() => ({ tags: [] })),
+			branches(git, REF_LIMIT).catch(() => ({ branches: [] }))
+		]);
+		return (
+			refNamesByCommitHash(
+				[commit],
+				(tagRes.tags ?? []).map(toTagSummary),
+				(branchRes.branches ?? []).map((b) => toBranchSummary(b))
+			)[commit.hash] ?? []
+		);
+	});
+
 	return settle({
 		ref: event.params.ref,
 		commitPage: stream(commitPage),
 		author: stream(authorPromise),
+		refNames: stream(refNamesPromise),
 		meta: {
 			title: `Commit ${event.params.ref.slice(0, 8)} · ${event.params.repo} · Tangled`,
 			description: `Commit ${event.params.ref.slice(0, 8)} in ${event.params.repo} on Tangled.`,

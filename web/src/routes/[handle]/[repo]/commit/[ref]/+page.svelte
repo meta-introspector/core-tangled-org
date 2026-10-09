@@ -78,5 +78,6 @@
 		{mirror}
 		{diffStyle}
 		{pipelineStatuses}
+		refNames={data.refNames}
 	/>
 </Pending>

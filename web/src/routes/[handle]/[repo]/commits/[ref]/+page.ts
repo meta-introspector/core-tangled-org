@@ -1,7 +1,7 @@
 import { branch, branches, gitTarget, log, tags } from "$lib/api/gitclient";
 import { toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
-import { tagsByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
+import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
 import { settle, stream } from "$lib/api/load";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
@@ -53,14 +53,12 @@ export const load: PageLoad = async (event) => {
 		.catch(() => ({ branches: [] }));
 
 	const tagsByCommit = Promise.all([commits, tagsPromise, branchesPromise]).then(
-		([commitList, tagRes, branchRes]) => {
-			const map = tagsByCommitHash(commitList, (tagRes.tags ?? []).map(toTagSummary));
-			const shown = new Set(commitList.map((commit) => commit.hash));
-			for (const branch of (branchRes.branches ?? []).map((b) => toBranchSummary(b))) {
-				if (shown.has(branch.hash)) (map[branch.hash] ??= []).push(branch.name);
-			}
-			return map;
-		}
+		([commitList, tagRes, branchRes]) =>
+			refNamesByCommitHash(
+				commitList,
+				(tagRes.tags ?? []).map(toTagSummary),
+				(branchRes.branches ?? []).map((b) => toBranchSummary(b))
+			)
 	);
 
 	return settle({

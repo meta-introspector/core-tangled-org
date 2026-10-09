@@ -347,7 +347,7 @@ export const toTreeEntrySummary = (entry: Tree.TreeEntry): TreeEntrySummary => (
 });
 
 export const tagsByCommitHash = (
-	commits: CommitSummary[],
+	commits: { hash: string }[],
 	tags: TagSummary[]
 ): Record<string, string[]> => {
 	const shown = new Set(commits.map((commit) => commit.hash));
@@ -355,6 +355,21 @@ export const tagsByCommitHash = (
 		if (shown.has(tag.commitHash)) (acc[tag.commitHash] ??= []).push(tag.name);
 		return acc;
 	}, {});
+};
+
+export const refNamesByCommitHash = (
+	commits: { hash: string }[],
+	tags: TagSummary[],
+	branches: BranchSummary[]
+): Record<string, string[]> => {
+	const map = tagsByCommitHash(commits, tags);
+	const shown = new Set(commits.map((commit) => commit.hash));
+	for (const branch of branches) {
+		if (!shown.has(branch.hash)) continue;
+		const names = (map[branch.hash] ??= []);
+		if (!names.includes(branch.name)) names.push(branch.name);
+	}
+	return map;
 };
 
 export const sortTreeEntries = (entries: TreeEntrySummary[]): TreeEntrySummary[] =>

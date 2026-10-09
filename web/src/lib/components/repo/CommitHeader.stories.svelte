@@ -75,6 +75,11 @@
 		);
 	};
 
+	const showsRefs = async ({ canvas }: PlayContext) => {
+		await expect(await canvas.findByText("main")).toBeVisible();
+		await expect(canvas.getByText("v1.0.0")).toBeVisible();
+	};
+
 	const hidesAbsentRows = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("author")).toBeVisible();
 		await expect(canvas.queryByText("committer")).toBeNull();
@@ -110,6 +115,8 @@
 		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([fullCommit.hash]))
 	}}
 />
+
+<Story name="Refs" args={{ refNames: Promise.resolve(["main", "v1.0.0"]) }} play={showsRefs} />
 
 <Story
 	name="Minimal commit"
