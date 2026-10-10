@@ -48,8 +48,8 @@ needs, each scoped to a method and an audience, so web can't obtain
 tokens for arbitrary services.
 
 SSH push trusts whatever keys your PDS publishes as
-`sh.tangled.publicKey`. The knot doesn't read the newer
-`org.tangled.key.sshKey` collection.
+`org.tangled.key.sshKey` with the `auth` usage. A key whose `usages`
+lists only `sign` can't push.
 
 Services that call each other use the same mechanism. Deliberi answers
 `sh.tangled.identity.resolveCommitters` (which returns verified emails)

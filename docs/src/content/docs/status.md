@@ -67,7 +67,6 @@ one.
 | Repository search is a placeholder ("Repository search is coming soon.").                                                                                                                                            | Use code search or the global search instead; actor typeahead works.                                             |
 | Notification settings offer "Issue closed" and "Pull request merged" toggles, but deliberi never emits state-change notifications.                                                                                   | Those toggles do nothing.                                                                                        |
 | Bobbin proxies some git methods (`org.tangled.temp.git.getBranch`, `getTag`, `mergeCommit`, `sh.tangled.git.temp.formatPatch`, `listLanguages`) that gitmirror doesn't serve.                                        | Those calls fail unless a legacy knotmirror sits in front of gitmirror.                                          |
-| The knot authenticates SSH pushes against `sh.tangled.publicKey`, not `org.tangled.key.sshKey`.                                                                                                                      | Keys must be published as `sh.tangled.publicKey` (the web key settings do this).                                 |
 
 ## Replaced components
 

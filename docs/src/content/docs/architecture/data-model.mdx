@@ -36,7 +36,7 @@ at://did:plc:r3p0…/org.tangled.track.ticket/3m2zq4c6pmk2a
 | `org.tangled.snippet.string`                 | Your PDS     | You                     | Strings                                                                         |
 | `org.tangled.repo.declaration`               | Your PDS     | You                     | Your half of the [ownership claim](/architecture/identity/#the-ownership-claim) |
 | `org.tangled.graph.attestation`              | Your PDS     | Web, as you             | Confirms you wrote a record on a knot                                           |
-| `sh.tangled.publicKey`                       | Your PDS     | You                     | SSH keys the knot accepts for push                                              |
+| `org.tangled.key.sshKey`                     | Your PDS     | You                     | SSH keys; the knot accepts those with the `auth` usage for push                 |
 | `org.tangled.repo.manifest`                  | Repo account | Knot                    | Repo metadata and the other half of the claim (`self`)                          |
 | `org.tangled.track.ticket`                   | Repo account | You, through the knot   | Issues and pull requests                                                        |
 | `org.tangled.review.patch`                   | Repo account | You, through the knot   | One round of a pull request                                                     |
@@ -170,7 +170,6 @@ collections are still written or read:
 
 | Collection                                         | Stored in           | Still used for                                                                                      |
 | -------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
-| `sh.tangled.publicKey`                             | Your PDS            | SSH push authentication; the settings page writes it                                                |
 | `sh.tangled.git.ref`                               | Repo account        | Spindle push triggers                                                                               |
 | `sh.tangled.repo`                                  | Owner's PDS         | Spindle attachment (its `spindle` hostname); web's repo settings and rename; the migrator writes it |
 | `sh.tangled.spindle.member`                        | Spindle owner's PDS | Which accounts a spindle accepts repos from                                                         |

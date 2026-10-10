@@ -88,7 +88,8 @@ spindles verify it against the caller's DID document, so they need
 outbound access to PLC and to `did:web` hosts.
 
 **SSH keys come from PDSes.** The knot accepts an SSH key for a user
-when it matches a `sh.tangled.publicKey` record in that user's PDS,
+when it matches an `org.tangled.key.sshKey` record with the `auth`
+usage in that user's PDS,
 cached for an hour. Whoever controls the account can push.
 
 **Outbound requests are filtered.** The knot refuses private, loopback,

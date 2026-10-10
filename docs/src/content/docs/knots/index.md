@@ -91,7 +91,8 @@ them. The landing URL is `https://<knot>/invite/<code>`.
 ## Pushing
 
 SSH push identifies you by matching the offered key against the
-`sh.tangled.publicKey` records in your PDS. The knot caches keys for an
+`org.tangled.key.sshKey` records in your PDS whose `usages` include
+`auth` (or omit `usages`). The knot caches keys for an
 hour (`[keyfill] ttl_secs`). If your agent offers many keys, add
 `IdentitiesOnly yes` for the knot host in `~/.ssh/config`.
 

@@ -119,7 +119,7 @@ may call, such as `sh.tangled.repo.push`. See
 ## Manifest
 
 `org.tangled.repo.manifest/self`, the record in the repository's own
-account holding its metadata and the `{owner, slug}` it claims. See
+account holding its metadata and the `{owner, name}` it claims. See
 [Data Model](/architecture/data-model/).
 
 ## Member

@@ -394,11 +394,11 @@ config and environment. Common causes: `repo.scan_path` or
 variable is unset, or the SSH host key is group- or world-readable.
 
 **Push rejected with "this ssh key doesn't match any key published".**
-The knot reads SSH keys from each user's PDS (`sh.tangled.publicKey`
-records) and caches them for an hour (`keyfill.ttl_secs`). Check that
-the key is still published. If the user's agent offers several keys,
-they should add `IdentitiesOnly yes` and an `IdentityFile` for the
-registered key in `~/.ssh/config`.
+The knot reads SSH keys from each user's PDS (`org.tangled.key.sshKey`
+records with the `auth` usage) and caches them for an hour
+(`keyfill.ttl_secs`). Check that the key is still published. If the
+user's agent offers several keys, they should add `IdentitiesOnly yes`
+and an `IdentityFile` for the registered key in `~/.ssh/config`.
 
 **Every user is rate-limited together.** The knot is behind a proxy
 without `xrpc.trusted_proxy_header` and `xrpc.trusted_proxies`.

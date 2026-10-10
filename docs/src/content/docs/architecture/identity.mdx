@@ -137,7 +137,7 @@ written by the knot:
 ```json
 {
   "$type": "org.tangled.repo.manifest",
-  "declaration": { "owner": "did:plc:alice…", "slug": "core" },
+  "declaration": { "owner": "did:plc:alice…", "name": "Core" },
   "spindle": "did:web:spindle.example.com",
   "createdAt": "2026-10-01T09:12:44Z",
   "x-tngl-editor": "did:plc:alice…"
@@ -145,7 +145,7 @@ written by the knot:
 ```
 
 In the owner's PDS, `org.tangled.repo.declaration/core`, written by you
-(the record key is the lowercased name):
+(the record key is the slug, the lowercased name):
 
 ```json
 {

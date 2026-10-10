@@ -117,7 +117,8 @@ $ git push knot.example.com:alice.bsky.social/core main
 ```
 
 **Over SSH**, the knot matches the key your client offers against the
-`sh.tangled.publicKey` records in your PDS. It keeps the keys it has
+`org.tangled.key.sshKey` records in your PDS (those with the `auth`
+usage). It keeps the keys it has
 read for an hour (`keyfill.ttl_secs`) and re-reads on a miss. If your
 PDS can't be reached, it keeps accepting the keys it last saw for up to
 six hours (`keyfill.reprieve_budget_secs`), retrying every five minutes.

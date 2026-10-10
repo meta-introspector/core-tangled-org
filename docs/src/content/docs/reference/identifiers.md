@@ -53,16 +53,17 @@ Its DID document lists the knot as both `#atproto_pds` and
 
 The repository DID is the stable handle for everything about the
 repository: its records, CI pipelines, secrets, webhooks and git mirror
-all key on it. The human name is a slug claimed by the owner:
+all key on it. The human name is claimed by the owner, under a slug that
+is the lowercased name:
 
 - The repository account holds `org.tangled.repo.manifest/self` with
-  `declaration: {owner, slug}`.
+  `declaration: {owner, name}`.
 - The owner's PDS holds `org.tangled.repo.declaration/<slug>` with
   `repo: <repoDid>`.
 
 A repository is only visible under `owner/slug` while both sides agree.
-Renaming changes the slug and the declaration; the repository DID stays
-the same.
+Renaming changes the name, the slug and the declaration; the repository
+DID stays the same.
 
 ## AT URIs and record keys
 

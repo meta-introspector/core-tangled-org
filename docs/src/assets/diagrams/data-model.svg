@@ -49,7 +49,7 @@
   <!-- repo account on the knot -->
   <rect class="box-knot" x="446" y="60" width="278" height="56" rx="6" />
   <text class="label" x="585" y="84" text-anchor="middle">Manifest</text>
-  <text class="sublabel" x="585" y="101" text-anchor="middle">owner, slug, spindle, description</text>
+  <text class="sublabel" x="585" y="101" text-anchor="middle">owner, name, spindle, description</text>
 
   <rect class="box-knot" x="446" y="136" width="130" height="56" rx="6" />
   <text class="label" x="511" y="160" text-anchor="middle">Ticket</text>
