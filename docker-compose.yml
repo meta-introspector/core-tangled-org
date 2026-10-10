@@ -40,7 +40,7 @@ services:
     restart: unless-stopped
     env_file: localinfra/pds.env
     environment:
-      PDS_DID_PLC_URL: http://plc:8080
+      PDS_DID_PLC_URL: https://plc.tngl.boltless.dev
       NODE_EXTRA_CA_CERTS: /caddy-ca/root.crt
     volumes:
       - pds-data:/pds
@@ -53,6 +53,8 @@ services:
       start_period: 5s
     depends_on:
       dns:
+        condition: service_started
+      caddy:
         condition: service_started
       plc:
         condition: service_healthy
