@@ -73,7 +73,7 @@ func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, s
 	if decl == nil || decl.Owner == "" {
 		return "", "", fmt.Errorf("manifest for %s has no declared owner", repoDid)
 	}
-	return decl.Owner, decl.Slug, nil
+	return decl.Owner, decl.Name, nil
 }
 
 const repoListCollaboratorInvitesByNSID = "sh.tangled.repo.listCollaboratorInvitesBy"

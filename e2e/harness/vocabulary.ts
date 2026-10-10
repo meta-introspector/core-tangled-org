@@ -38,7 +38,7 @@ export const profileId = record("org.tangled.actor.profile");
 export const starId = record("org.tangled.feed.star");
 export const followId = record("org.tangled.graph.follow");
 export const vouchId = record("org.tangled.graph.vouch");
-export const publicKeyId = record("sh.tangled.publicKey");
+export const publicKeyId = record("org.tangled.key.sshKey");
 
 export const labelDefinitionId = record("org.tangled.label.definition");
 

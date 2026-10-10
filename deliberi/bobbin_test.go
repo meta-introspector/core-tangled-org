@@ -110,7 +110,7 @@ func TestRepoOwnerReadsManifestDeclaration(t *testing.T) {
 	// the manifest lives in the repo's own account, so the uri authority is the
 	// repo did and must not be mistaken for the owner
 	const body = `{"uri":"at://did:plc:therepo/org.tangled.repo.manifest/self","cid":"bafyfake","knot":"did:web:knot.example",` +
-		`"value":{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"did:plc:bob","slug":"my-repo"}}}`
+		`"value":{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"did:plc:bob","name":"my-repo"}}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("repoDid"); got != "did:plc:therepo" {
 			t.Errorf("repoDid param = %q", got)

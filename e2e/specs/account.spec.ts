@@ -41,11 +41,10 @@ const addsLaptopKey = (flow: Flow) =>
 		.sends(
 			publicKeyId,
 			pds,
-			(ctx) => ({ record: { name: "laptop", key: keyOf(ctx).pub } }),
+			(ctx) => ({ record: { name: "laptop", publicKey: keyOf(ctx).pub } }),
 			"create"
 		)
-		// hydrant only follows org.tangled.*, so bobbin never sees this key record
-		.trace(publicKeyId, through(pds));
+		.trace(publicKeyId, through(pds, hydrant, bobbin));
 
 const knotTakesTheKey = (ctx: Ctx) =>
 	until("the knot should take the key", 30_000, async () => {
@@ -235,7 +234,7 @@ flow("removing a key in settings makes the knot refuse a push with it")
 	.click(button("Delete"))
 	.click(confirmDelete)
 	.sends(publicKeyId, pds, (ctx) => ({ rkey: rkeyOf(ctx, publicKeyId) }), "delete")
-	.trace(publicKeyId, through(pds))
+	.trace(publicKeyId, through(pds, hydrant, bobbin))
 	.sees(text("No keys added yet"))
 	.reload()
 	.sees(text("No keys added yet"))

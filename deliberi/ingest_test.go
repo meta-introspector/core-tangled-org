@@ -296,12 +296,12 @@ func TestCommentEditDoesNotNotify(t *testing.T) {
 	}
 }
 
-func TestManifestSeedsOwnerAndSlug(t *testing.T) {
+func TestManifestSeedsOwnerAndName(t *testing.T) {
 	calls := 0
 	i := newTestIngester(t, fakeResolver{ownerCalls: &calls})
 
 	mustProcess(t, i, commitEvent(repoDid, jmodels.CommitOperationCreate, repoManifestNSID, "self",
-		`{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"`+ownerDid+`","slug":"my-repo"}}`))
+		`{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"`+ownerDid+`","name":"my-repo"}}`))
 	mustProcess(t, i, starEvent(editorDid, repoDid, "star1"))
 
 	if got := deldb.GetRepoName(i.db, repoDid); got != "my-repo" {
@@ -335,7 +335,7 @@ func TestStarResolvesOwnerFromBobbinOnCacheMiss(t *testing.T) {
 	}
 }
 
-func TestStarKeepsCachedNameWhenSlugMissing(t *testing.T) {
+func TestStarKeepsCachedNameWhenNameMissing(t *testing.T) {
 	i := newTestIngester(t, fakeResolver{owners: map[string]string{repoDid: ownerDid}})
 	if err := deldb.PutRepoName(i.db, repoDid, "", "my-repo"); err != nil {
 		t.Fatalf("PutRepoName: %v", err)

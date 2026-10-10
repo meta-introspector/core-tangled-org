@@ -253,10 +253,10 @@ flow("a new account goes through the whole welcome wizard")
 	.sends(
 		publicKeyId,
 		pds,
-		(ctx) => ({ record: { name: wizardKey.name, key: keyOf(ctx).pub } }),
+		(ctx) => ({ record: { name: wizardKey.name, publicKey: keyOf(ctx).pub } }),
 		"create"
 	)
-	.trace(publicKeyId, through(pds))
+	.trace(publicKeyId, through(pds, hydrant, bobbin))
 	.click(next)
 	.sees(heading("You're all set!"))
 	.click(lastStep)

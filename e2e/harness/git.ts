@@ -33,7 +33,7 @@ const keygen = async (who: Account) => {
 // keyed by the key too, makeKey rewrites the same path with a new one
 const registered = new Set<string>();
 
-// the knot picks up sh.tangled.publicKey from the pds when it connects
+// the knot picks up org.tangled.key.sshKey from the pds when it connects
 const keyFileOf = async (who: Account) => {
 	const path = join(KEYS, who.name);
 	await readFile(path).catch(() => keygen(who));
@@ -42,15 +42,15 @@ const keyFileOf = async (who: Account) => {
 	const listed = await getOk(
 		xrpc(config.pdsUrl, "com.atproto.repo.listRecords", {
 			repo: who.did,
-			collection: "sh.tangled.publicKey"
+			collection: "org.tangled.key.sshKey"
 		})
 	);
-	if (!listed.records.some((r: any) => r.value.key === line)) {
+	if (!listed.records.some((r: any) => r.value.publicKey === line)) {
 		await pdsCall(who, "com.atproto.repo.createRecord", {
-			collection: "sh.tangled.publicKey",
+			collection: "org.tangled.key.sshKey",
 			record: {
-				$type: "sh.tangled.publicKey",
-				key: line,
+				$type: "org.tangled.key.sshKey",
+				publicKey: line,
 				name: `e2e-${who.name}`,
 				createdAt: new Date().toISOString()
 			} satisfies PublicKey

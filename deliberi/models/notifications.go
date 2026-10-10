@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -108,14 +109,15 @@ func (n *Notification) URL(res *idresolver.Resolver) string {
 		return ""
 	}
 	repoHandle := resolve(n.RepoDid)
+	slug := strings.ToLower(n.RepoName)
 	switch {
 	case n.EntityAt == "":
 	case n.EntityKind == EntityKindIssue:
-		return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, n.RepoName, n.EntityAt)
+		return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, slug, n.EntityAt)
 	case n.EntityKind == EntityKindPull:
-		return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, n.RepoName, n.EntityAt)
+		return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, slug, n.EntityAt)
 	}
-	return fmt.Sprintf("/%s/%s", repoHandle, n.RepoName)
+	return fmt.Sprintf("/%s/%s", repoHandle, slug)
 }
 
 func Category(t NotificationType) string {

@@ -65,7 +65,7 @@ flow("renaming a repo made today moves it to the new name")
 		expect(old?.status()).toBe(404);
 	})
 	.step("the knot's manifest names the new repo", async (ctx) => {
-		expect((await manifestOf(ctx)).declaration).toMatchObject({ slug: renamedTo });
+		expect((await manifestOf(ctx)).declaration).toMatchObject({ name: renamedTo });
 	})
 	.step("no service keeps the old declaration", async (ctx) => {
 		const old = ctx.get(declarationId);

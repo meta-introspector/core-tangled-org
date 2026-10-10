@@ -73,7 +73,7 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 		if rec.Declaration == nil || rec.Declaration.Owner == "" {
 			return nil
 		}
-		if err := deldb.PutRepoName(i.db, e.Did, rec.Declaration.Owner, rec.Declaration.Slug); err != nil {
+		if err := deldb.PutRepoName(i.db, e.Did, rec.Declaration.Owner, rec.Declaration.Name); err != nil {
 			i.logger.Warn("caching repo name", "err", err, "repoDid", e.Did)
 		}
 

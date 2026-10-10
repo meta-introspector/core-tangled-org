@@ -20,7 +20,7 @@ type markdownText struct {
 
 type repoDeclaration struct {
 	Owner string `json:"owner"`
-	Slug  string `json:"slug"`
+	Name  string `json:"name"`
 }
 
 type repoManifest struct {

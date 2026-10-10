@@ -87,7 +87,7 @@ flow("creating a repo from the new repository form")
 	.follow(manifestId, through(knotCopy, hydrant, bobbin))
 	.step("the manifest names the declaration and carries the description", async (ctx) => {
 		expect(await manifestOf(ctx)).toMatchObject({
-			declaration: { owner: ctx.actor.did, slug: made },
+			declaration: { owner: ctx.actor.did, name: made },
 			description: "made by the form"
 		});
 	})
