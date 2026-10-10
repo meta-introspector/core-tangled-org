@@ -367,7 +367,11 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
             thin,
             filter,
             shallow_commits,
-            packfile_uris: packfile_uri_candidates(repo, lines),
+            // packfile-uris require sideband-all so keepalives can precede them
+            packfile_uris: match sideband_all {
+                true => packfile_uri_candidates(repo, lines),
+                false => Vec::new(),
+            },
             emit_packfile_header: true,
         },
     })
@@ -620,78 +624,69 @@ pub fn stream_pack(
     sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<(), PackError> {
     let progress = opts.side_band && !opts.no_progress;
-    if opts.shallow_commits.is_none()
-        && haves.is_empty()
-        && opts.filter == Filter::None
-        && opts.packfile_uris.is_empty()
-    {
-        if let Ok(Some(pack)) = knot_git::verbatim_clone_pack(repo, wants.wants()) {
-            write_packfile_header(opts, sink)?;
-            return stream_verbatim_pack(pack, opts, progress, messages, knot, sink);
-        }
-        if let Ok(Some(oids)) = knot_git::reachable_via_bitmap(repo, wants.wants(), Haves::new(&[]))
+    // the `packfile` section opens before keepalives start, unless `packfile-uris` must precede it
+    if opts.packfile_uris.is_empty() {
+        write_packfile_header(opts, sink)?;
+    }
+    with_keepalive(repo, opts.side_band, KEEPALIVE, sink, |repo, sink| {
+        if opts.shallow_commits.is_none()
+            && haves.is_empty()
+            && opts.filter == Filter::None
+            && opts.packfile_uris.is_empty()
         {
-            write_packfile_header(opts, sink)?;
-            return stream_object_set(repo, oids, opts, progress, messages, knot, sink);
+            if let Ok(Some(pack)) = knot_git::verbatim_clone_pack(repo, wants.wants()) {
+                return stream_verbatim_pack(pack, opts, progress, messages, knot, sink);
+            }
+            if let Ok(Some(oids)) =
+                knot_git::reachable_via_bitmap(repo, wants.wants(), Haves::new(&[]))
+            {
+                return stream_object_set(repo, oids, opts, progress, messages, knot, sink);
+            }
+            return stream_full_clone(repo, wants.as_slice(), opts, progress, messages, knot, sink);
         }
-        write_packfile_header(opts, sink)?;
-        return stream_full_clone(repo, wants.as_slice(), opts, progress, messages, knot, sink);
-    }
-    // keepalives may only follow the `packfile` line, which must follow `packfile-uris`
-    let early_header = opts.packfile_uris.is_empty();
-    if early_header {
-        write_packfile_header(opts, sink)?;
-    }
-    let budget = selection_budget();
-    let mut selection = with_keepalive(
-        repo,
-        opts.side_band && early_header,
-        KEEPALIVE,
-        sink,
-        |repo| {
-            Ok(match &opts.shallow_commits {
-                Some(commits) => repo.select_shallow_objects(
-                    wants.wants(),
-                    ShallowCommits::new(commits),
-                    haves.haves(),
-                    opts.filter,
-                    budget,
-                )?,
-                None => repo.select_pack_objects_filtered(
-                    wants.wants(),
-                    haves.haves(),
-                    opts.filter,
-                    budget,
-                )?,
-            })
-        },
-    )?;
-    if !early_header {
-        offload_packfile_uris(
-            &mut selection.send,
-            &opts.packfile_uris,
-            opts.sideband_all,
-            sink,
-        )?;
-        write_packfile_header(opts, sink)?;
-    }
-    let count = ObjectCount::new(selection.send.len());
-    emit_preamble(progress, messages, knot, count, sink)?;
-    {
-        let mut pack_sink = PackSink {
-            side_band: opts.side_band,
-            sink: &mut *sink,
+        let budget = selection_budget();
+        let mut selection = match &opts.shallow_commits {
+            Some(commits) => repo.select_shallow_objects(
+                wants.wants(),
+                ShallowCommits::new(commits),
+                haves.haves(),
+                opts.filter,
+                budget,
+            )?,
+            None => repo.select_pack_objects_filtered(
+                wants.wants(),
+                haves.haves(),
+                opts.filter,
+                budget,
+            )?,
         };
-        let thin_bases = opts.thin.then_some(&selection.client_has);
-        objects::write_pack(
-            &repo.objects_dir(),
-            selection.send,
-            thin_bases,
-            &mut pack_sink,
-            repo.object_format().kind(),
-        )?;
-    }
-    emit_total(progress, messages, count, sink)
+        if !opts.packfile_uris.is_empty() {
+            offload_packfile_uris(
+                &mut selection.send,
+                &opts.packfile_uris,
+                opts.sideband_all,
+                sink,
+            )?;
+            write_packfile_header(opts, sink)?;
+        }
+        let count = ObjectCount::new(selection.send.len());
+        emit_preamble(progress, messages, knot, count, sink)?;
+        {
+            let mut pack_sink = PackSink {
+                side_band: opts.side_band,
+                sink: &mut *sink,
+            };
+            let thin_bases = opts.thin.then_some(&selection.client_has);
+            objects::write_pack(
+                &repo.objects_dir(),
+                selection.send,
+                thin_bases,
+                &mut pack_sink,
+                repo.object_format().kind(),
+            )?;
+        }
+        emit_total(progress, messages, count, sink)
+    })
 }
 
 fn emit_progress(
@@ -871,16 +866,14 @@ fn stream_full_clone(
 ) -> Result<(), PackError> {
     let limits = selection_limits();
     let stall = limits.time_budget;
-    let pack = with_keepalive(repo, opts.side_band, KEEPALIVE, sink, |repo| {
-        let roots = repo.clone_roots(wants, PackBudget::new(limits.max_objects, stall))?;
-        objects::count_expanded(
-            &repo.objects_dir(),
-            roots,
-            limits.max_objects,
-            stall,
-            repo.object_format().kind(),
-        )
-    })?;
+    let roots = repo.clone_roots(wants, PackBudget::new(limits.max_objects, stall))?;
+    let pack = objects::count_expanded(
+        &repo.objects_dir(),
+        roots,
+        limits.max_objects,
+        stall,
+        repo.object_format().kind(),
+    )?;
     let count = ObjectCount::new(pack.len());
     emit_preamble(progress, messages, knot, count, sink)?;
     {
@@ -893,34 +886,45 @@ fn stream_full_clone(
     emit_total(progress, messages, count, sink)
 }
 
+/// Runs `work` on a worker thread, forwarding its output to `sink` and sending an empty data
+/// band whenever it stays silent for `interval`.
 fn with_keepalive<T: Send>(
     repo: &Repo,
     keepalive: bool,
     interval: Duration,
     sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
-    work: impl FnOnce(&Repo) -> Result<T, PackError> + Send,
+    work: impl FnOnce(&Repo, &mut dyn FnMut(&[u8]) -> io::Result<()>) -> Result<T, PackError> + Send,
 ) -> Result<T, PackError> {
     if !keepalive {
-        return work(repo);
+        return work(repo, sink);
     }
     let path = repo.path().to_owned();
     std::thread::scope(|scope| {
-        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(16);
         let worker = scope.spawn(move || {
-            let _done = done;
+            let mut send = |data: &[u8]| {
+                tx.send(data.to_vec())
+                    .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
+            };
             // knot_git::Repo is not thread-safe.
-            work(&Repo::open(path)?)
+            work(&Repo::open(path)?, &mut send)
         });
-        let mut alive = Ok(());
-        while alive.is_ok()
-            && finished.recv_timeout(interval) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        {
-            alive = sink(b"0005\x01");
-        }
+        let forwarded = loop {
+            let sent = match rx.recv_timeout(interval) {
+                Ok(data) => sink(&data),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => sink(b"0005\x01"),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+            };
+            if let Err(error) = sent {
+                break Err(error);
+            }
+        };
+        // unblocks the worker if the client went away
+        drop(rx);
         let out = worker
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-        alive?;
+        forwarded?;
         out
     })
 }
@@ -1048,13 +1052,19 @@ mod tests {
                 out.extend_from_slice(chunk);
                 Ok(())
             },
-            |_| {
+            |_, sink| {
+                sink(b"first")?;
                 std::thread::sleep(interval * 5);
+                sink(b"last")?;
                 Ok(7)
             },
         )
         .unwrap();
         assert_eq!(value, 7);
-        assert!(out.len() >= 5 && out.chunks(5).all(|packet| packet == b"0005\x01"));
+        let middle = out
+            .strip_prefix(b"first")
+            .and_then(|rest| rest.strip_suffix(b"last"))
+            .unwrap();
+        assert!(middle.len() >= 5 && middle.chunks(5).all(|packet| packet == b"0005\x01"));
     }
 }
