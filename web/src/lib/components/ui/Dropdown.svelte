@@ -303,31 +303,31 @@
 			translate 260ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
-	.dropdown-menu[data-popover-origin^="bottom"] {
+	.dropdown-menu:global([data-popover-origin^="bottom"]) {
 		--menu-shift: 8px;
 	}
 
-	.dropdown-menu[data-popover-origin="top-left"] {
+	.dropdown-menu:global([data-popover-origin="top-left"]) {
 		transform-origin: top left;
 	}
 
-	.dropdown-menu[data-popover-origin="top-center"] {
+	.dropdown-menu:global([data-popover-origin="top-center"]) {
 		transform-origin: top center;
 	}
 
-	.dropdown-menu[data-popover-origin="top-right"] {
+	.dropdown-menu:global([data-popover-origin="top-right"]) {
 		transform-origin: top right;
 	}
 
-	.dropdown-menu[data-popover-origin="bottom-left"] {
+	.dropdown-menu:global([data-popover-origin="bottom-left"]) {
 		transform-origin: bottom left;
 	}
 
-	.dropdown-menu[data-popover-origin="bottom-center"] {
+	.dropdown-menu:global([data-popover-origin="bottom-center"]) {
 		transform-origin: bottom center;
 	}
 
-	.dropdown-menu[data-popover-origin="bottom-right"] {
+	.dropdown-menu:global([data-popover-origin="bottom-right"]) {
 		transform-origin: bottom right;
 	}
 
