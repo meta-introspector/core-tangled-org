@@ -190,6 +190,7 @@
 		compact?: boolean;
 		layered?: boolean;
 		trailing?: Snippet;
+		testid?: string;
 	}
 
 	let {
@@ -205,7 +206,8 @@
 		transparent = false,
 		compact = false,
 		layered = false,
-		trailing
+		trailing,
+		testid
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -496,6 +498,7 @@
 	<div class={classes.body()}>
 		<Textarea
 			id={textareaId}
+			data-testid={testid}
 			{name}
 			rows={compact ? 1 : rows}
 			size={compact ? "unsized" : "regular"}

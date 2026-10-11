@@ -31,6 +31,7 @@
 		disabled?: boolean;
 		loading?: boolean;
 		class?: string;
+		testid?: string;
 	}
 
 	let {
@@ -42,7 +43,8 @@
 		menuLabel = "More options",
 		disabled = false,
 		loading = false,
-		class: className
+		class: className,
+		testid
 	}: Props = $props();
 
 	// options can be built from a filtered list, so neither an empty array nor a
@@ -51,8 +53,9 @@
 </script>
 
 {#if current}
-	<ButtonGroup class={className}>
+	<ButtonGroup class={className} data-testid={testid}>
 		<Button
+			data-testid="primaryAction"
 			class="flex-1"
 			{variant}
 			{size}
@@ -65,12 +68,22 @@
 		</Button>
 		<!-- the menu stays open even when the armed option is disabled, so a caller
 		     can gate one option (a conflicting merge, say) without trapping the user -->
-		<Dropdown variant="button" square buttonVariant={variant} {size} {align} label={menuLabel}>
+		<Dropdown
+			variant="button"
+			square
+			buttonVariant={variant}
+			{size}
+			{align}
+			label={menuLabel}
+			testid="options"
+		>
 			{#snippet trigger()}
 				<ChevronDown class={buttonIcon({ size })} />
 			{/snippet}
 			{#each options as option, index (option.label)}
 				<DropdownItem
+					data-testid="option"
+					data-index={index}
 					icon={option.icon}
 					danger={option.danger}
 					{size}

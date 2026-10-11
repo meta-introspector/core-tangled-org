@@ -206,6 +206,8 @@
 			{#if actors.length > 0}
 				{#each actors as actor, index (actor.did)}
 					<button
+						data-handle={actor.handle}
+						data-did={actor.did}
 						id={`${resultListId}-${index}`}
 						type="button"
 						role="option"

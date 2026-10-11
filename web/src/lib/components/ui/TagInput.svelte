@@ -500,6 +500,8 @@
 			{#each rows as { tag, index, key } (key)}
 				<li class={slots.item()} animate:flip={reflow} out:chipExit>
 					<Tag
+						data-testid="tag"
+						data-value={tag.value}
 						{size}
 						color={armed === index ? "gray" : tag.color}
 						icon={tag.icon}

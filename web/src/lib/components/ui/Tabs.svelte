@@ -242,6 +242,8 @@
 		{@const isSelected = selected === tab.id}
 		{@const Glyph = tab.icon}
 		<a
+			data-testid="tab"
+			data-tab={tab.id}
 			bind:this={nodes[i]}
 			href={tab.url}
 			aria-current={selected === tab.id ? "page" : undefined}

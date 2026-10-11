@@ -11,6 +11,7 @@
 		cancelLabel?: string;
 		loading?: boolean;
 		onconfirm: () => void;
+		testid?: string;
 	}
 
 	let {
@@ -21,7 +22,8 @@
 		variant = "destructive",
 		cancelLabel = "Cancel",
 		loading = false,
-		onconfirm
+		onconfirm,
+		testid
 	}: Props = $props();
 </script>
 
@@ -34,4 +36,4 @@
 	</Button>
 {/snippet}
 
-<Modal bind:open {title} {description} {footer}></Modal>
+<Modal bind:open {title} {description} {footer} {testid}></Modal>

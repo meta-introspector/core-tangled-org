@@ -119,6 +119,7 @@
 		square={!labels}
 		icon={ChevronLeft}
 		aria-disabled={spent(current > 1)}
+		data-testid="previousPage"
 		aria-label="Previous page"
 		onclick={() => goTo(current - 1)}
 	>
@@ -139,6 +140,8 @@
 					{#if typeof item === "number"}
 						{@const isSelected = item === current}
 						<Button
+							data-testid="page"
+							data-page={item}
 							variant="ghost"
 							class={style.page({ selected: isSelected })}
 							aria-current={isSelected ? "page" : undefined}
@@ -167,6 +170,7 @@
 		icon={ChevronRight}
 		iconSide="right"
 		aria-disabled={spent(current < count)}
+		data-testid="nextPage"
 		aria-label="Next page"
 		onclick={() => goTo(current + 1)}
 	>

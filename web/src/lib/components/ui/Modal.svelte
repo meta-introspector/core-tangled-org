@@ -47,6 +47,7 @@
 		size?: ModalVariants["size"];
 		drawer?: boolean;
 		class?: string;
+		testid?: string;
 		children?: Snippet;
 		footer?: Snippet;
 	}
@@ -58,6 +59,7 @@
 		size = "regular",
 		drawer,
 		class: className,
+		testid,
 		children,
 		footer,
 		titleIcon
@@ -162,6 +164,7 @@
 
 <dialog
 	bind:this={panel}
+	data-testid={testid}
 	closedby="any"
 	onclose={() => (open = false)}
 	onclick={onClick}

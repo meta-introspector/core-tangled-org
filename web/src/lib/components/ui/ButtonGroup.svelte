@@ -37,8 +37,9 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { HTMLAttributes } from "svelte/elements";
 
-	interface Props {
+	interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "class" | "children"> {
 		spaced?: ButtonGroupVariants["spaced"];
 		direction?: ButtonGroupVariants["direction"];
 		class?: string;

@@ -30,6 +30,7 @@
 
 {#if size === "inline"}
 	<p
+		data-testid="emptyState"
 		class={[
 			"flex items-center gap-xs typography-paragraph-regular text-foreground-muted",
 			className
@@ -39,6 +40,7 @@
 	</p>
 {:else}
 	<Card
+		data-testid="emptyState"
 		{border}
 		{background}
 		padding="none"

@@ -56,6 +56,7 @@
 </script>
 
 <Button
+	data-testid="segment"
 	{...rest}
 	variant="ghost"
 	{href}

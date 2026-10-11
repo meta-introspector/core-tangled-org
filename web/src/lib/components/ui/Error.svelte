@@ -63,7 +63,7 @@
 </script>
 
 {#if label}
-	<div class={classes.root({ class: className })} role="alert" {...rest}>
+	<div class={classes.root({ class: className })} role="alert" data-testid="errorAlert" {...rest}>
 		<div class={classes.header()}>
 			<OctagonAlert class={classes.icon()} aria-hidden="true" />
 			<span class={classes.label()}>{label}</span>

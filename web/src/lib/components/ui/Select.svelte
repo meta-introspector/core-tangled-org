@@ -29,6 +29,7 @@
 		align?: SelectAlign;
 		panelClass?: string;
 		footer?: Snippet;
+		testid?: string;
 	}
 
 	let {
@@ -49,7 +50,8 @@
 		loading,
 		align,
 		panelClass,
-		footer
+		footer,
+		testid
 	}: Props = $props();
 
 	const groups = $derived(
@@ -99,6 +101,7 @@
 		{align}
 		{panelClass}
 		{footer}
+		{testid}
 		class={className}
 	/>
 {:else}
@@ -111,6 +114,7 @@
 		{/if}
 		<select
 			bind:value
+			data-testid={testid}
 			{id}
 			{disabled}
 			{onchange}

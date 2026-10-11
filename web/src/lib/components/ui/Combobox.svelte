@@ -64,6 +64,7 @@
 		align?: SelectAlign;
 		id?: string;
 		class?: string;
+		testid?: string;
 		panelClass?: string;
 		listClass?: string;
 		footer?: Snippet;
@@ -93,6 +94,7 @@
 		align = "left",
 		id,
 		class: className,
+		testid,
 		panelClass,
 		listClass,
 		footer,
@@ -325,11 +327,12 @@
 	});
 </script>
 
-<div class={classes.root({ class: className })}>
+<div class={classes.root({ class: className })} data-testid={testid}>
 	{#if trigger}
 		{@render trigger({ props: triggerProps })}
 	{:else}
 		<button
+			data-testid="trigger"
 			type="button"
 			class={field.box({ class: classes.trigger() })}
 			aria-label={label}
@@ -364,6 +367,7 @@
 		{#if filter}
 			<div class={classes.search()}>
 				<Input
+					data-testid="search"
 					bind:element={searchEl}
 					type="text"
 					value={search}
@@ -399,6 +403,8 @@
 					<Separator class="my-2xs" />
 				{/if}
 				<button
+					data-testid="option"
+					data-value={item.value}
 					id={optionId(index)}
 					type="button"
 					role="option"

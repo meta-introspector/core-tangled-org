@@ -39,6 +39,7 @@
 		triggerClass?: string;
 		matchTriggerWidth?: boolean;
 		class?: string;
+		testid?: string;
 		trigger: Snippet;
 		children: Snippet;
 		xOffset?: number;
@@ -91,6 +92,7 @@
 		triggerClass,
 		matchTriggerWidth = false,
 		class: className,
+		testid,
 		trigger,
 		children,
 		xOffset,
@@ -246,7 +248,7 @@
 	});
 </script>
 
-<div class={classes.root({ class: className })} {title}>
+<div class={classes.root({ class: className })} {title} data-testid={testid}>
 	<Button
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}
