@@ -1,12 +1,14 @@
 import cloudflareAdapter from "@sveltejs/adapter-cloudflare";
 import adapter from "@sveltejs/adapter-node";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import { testids } from "./scripts/testids.ts";
 
 const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
+const injectTestIds = process.env.E2E_TESTIDS === "true";
 const wranglerConfig = process.env.WRANGLER_CONFIG ?? "wrangler.dev.jsonc";
 
 const config = {
-	preprocess: vitePreprocess(),
+	preprocess: [vitePreprocess(), ...(injectTestIds ? [testids()] : [])],
 	compilerOptions: {
 		runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true),
 		// `await` in templates, so a page can hand a streamed promise straight to
