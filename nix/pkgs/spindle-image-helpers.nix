@@ -59,6 +59,7 @@ in {
     install -D -m 0644 ${nixConf} "$rootfs"/etc/nix/nix.conf
     install -D -m 0755 ${postBuildHook} "$rootfs"/usr/libexec/spindle-post-build-hook
     install -D -m 0755 ${systemInit} "$rootfs"/sbin/spindle-system-init
+    install -D -m 0644 ${../microvm/spindle-profile.sh} "$rootfs"/etc/profile.d/zz-spindle.sh
 
     # this is necessary for nix to work, it is not a library but nix hardcodes
     # it in it's binary

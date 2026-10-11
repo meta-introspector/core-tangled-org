@@ -190,6 +190,8 @@ in {
   xdg.icons.enable = false;
   xdg.sounds.enable = false;
 
+  environment.loginShellInit = builtins.readFile ./spindle-profile.sh;
+
   users.groups.spindle-workflow = {
     gid = 970;
   };
