@@ -124,9 +124,6 @@ pub struct OpenDebugShell {
     /// guest ignores its argv and timeout when constructing the debug shell.
     #[prost(message, optional, tag="5")]
     pub failed_step: ::core::option::Option<ExecStart>,
-    /// the same dependency-environment prelude prepended to the failed step.
-    #[prost(string, tag="6")]
-    pub shell_prelude: ::prost::alloc::string::String,
 }
 /// changes meaning based on who sends this:
 /// guest->host is shell output, host->guest is keyboard input

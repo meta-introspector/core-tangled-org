@@ -168,10 +168,9 @@ fn debug_shell_spec_for_user(
     user: &exec::ResolvedUser,
 ) -> Spec {
     let shell = user.shell().to_string_lossy().into_owned();
-    let command = format!("{}exec \"$0\" -l", open.shell_prelude);
 
     let mut request = failed_step.clone();
-    request.argv = vec![shell.clone(), "-lc".to_owned(), command, shell];
+    request.argv = vec![shell, "-l".to_owned()];
     request.timeout_seconds = 0;
     let mut spec = exec::request_spec_for_user(&request, user);
     let term = if open.term.is_empty() {
@@ -212,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn debug_shell_uses_failed_step_environment_and_devshell() {
+    fn debug_shell_is_a_login_shell_with_the_failed_step_environment() {
         let open = v1::OpenDebugShell {
             term: "xterm".to_owned(),
             failed_step: Some(v1::ExecStart {
@@ -227,7 +226,6 @@ mod tests {
                 timeout_seconds: 60,
                 stdio_vsock_port: 0,
             }),
-            shell_prelude: ". /run/spindle/devshell-env.sh; ".to_owned(),
             ..Default::default()
         };
 
@@ -253,12 +251,6 @@ mod tests {
         assert_eq!(env.get(OsStr::new("SECRET")).unwrap(), "value");
         assert_eq!(env.get(OsStr::new("TERM")).unwrap(), "xterm");
         assert_eq!(spec.timeout, None);
-        assert_eq!(spec.args[0], "-lc");
-        assert_eq!(spec.args[2], "/bin/bash");
-        assert!(
-            spec.args[1]
-                .to_string_lossy()
-                .contains(". /run/spindle/devshell-env.sh")
-        );
+        assert_eq!(spec.args, vec![OsString::from("-l")]);
     }
 }

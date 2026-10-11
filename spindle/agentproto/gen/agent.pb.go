@@ -752,9 +752,7 @@ type OpenDebugShell struct {
 	Cols      uint32                 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
 	// the exact process context used to launch the failed workflow step. the
 	// guest ignores its argv and timeout when constructing the debug shell.
-	FailedStep *ExecStart `protobuf:"bytes,5,opt,name=failed_step,json=failedStep,proto3" json:"failed_step,omitempty"`
-	// the same dependency-environment prelude prepended to the failed step.
-	ShellPrelude  string `protobuf:"bytes,6,opt,name=shell_prelude,json=shellPrelude,proto3" json:"shell_prelude,omitempty"`
+	FailedStep    *ExecStart `protobuf:"bytes,5,opt,name=failed_step,json=failedStep,proto3" json:"failed_step,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -822,13 +820,6 @@ func (x *OpenDebugShell) GetFailedStep() *ExecStart {
 		return x.FailedStep
 	}
 	return nil
-}
-
-func (x *OpenDebugShell) GetShellPrelude() string {
-	if x != nil {
-		return x.ShellPrelude
-	}
-	return ""
 }
 
 // changes meaning based on who sends this:
@@ -1153,7 +1144,7 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"\bPoweroff\"&\n" +
 	"\x0ePoweroffResult\x12\x14\n" +
-	"\x05error\x18\x01 \x01(\tR\x05error\"\xce\x01\n" +
+	"\x05error\x18\x01 \x01(\tR\x05error\"\xbe\x01\n" +
 	"\x0eOpenDebugShell\x12\x1d\n" +
 	"\n" +
 	"vsock_port\x18\x01 \x01(\rR\tvsockPort\x12\x12\n" +
@@ -1161,8 +1152,7 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\x04rows\x18\x03 \x01(\rR\x04rows\x12\x12\n" +
 	"\x04cols\x18\x04 \x01(\rR\x04cols\x12<\n" +
 	"\vfailed_step\x18\x05 \x01(\v2\x1b.spindle.agent.v1.ExecStartR\n" +
-	"failedStep\x12#\n" +
-	"\rshell_prelude\x18\x06 \x01(\tR\fshellPrelude\"\x1d\n" +
+	"failedStepJ\x04\b\x06\x10\aR\rshell_prelude\"\x1d\n" +
 	"\aPtyData\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"3\n" +
 	"\tPtyResize\x12\x12\n" +
