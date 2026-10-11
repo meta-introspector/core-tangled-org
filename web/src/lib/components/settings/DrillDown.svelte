@@ -29,9 +29,16 @@
 
 <div class="flex w-full flex-col gap-md">
 	<div class="flex flex-col gap-2xs">
-		<h1 class="typography-paragraph-large text-foreground-default">{title}</h1>
+		<h1 data-testid="drillDownTitle" class="typography-paragraph-large text-foreground-default">
+			{title}
+		</h1>
 		{#each lines as line (line)}
-			<p class="typography-paragraph-regular text-foreground-muted">{line}</p>
+			<p
+				data-testid="drillDownDescription"
+				class="typography-paragraph-regular text-foreground-muted"
+			>
+				{line}
+			</p>
 		{/each}
 	</div>
 	{@render children()}

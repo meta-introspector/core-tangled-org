@@ -984,7 +984,7 @@
 						/>
 						<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
 						<span class="sm:hidden">Merge conflicts detected</span>
-						<span class="max-sm:hidden">Conflicts</span>
+						<span data-testid="conflictsSummary" class="max-sm:hidden">Conflicts</span>
 					</span>
 					<span class="typography-paragraph-regular font-normal"
 						>{conflicts.length}
@@ -1005,6 +1005,8 @@
 								{#if anchor}
 									<!-- eslint-disable svelte/no-navigation-without-resolve -->
 									<a
+										data-testid="conflictedFile"
+										data-filename={conflict.filename}
 										href={anchor}
 										onclick={(event) =>
 											jumpToConflict(event, conflict.filename, anchor)}
@@ -1016,6 +1018,8 @@
 									<!-- eslint-enable svelte/no-navigation-without-resolve -->
 								{:else}
 									<span
+										data-testid="conflictedFile"
+										data-filename={conflict.filename}
 										class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
 										title={conflict.filename}
 									>

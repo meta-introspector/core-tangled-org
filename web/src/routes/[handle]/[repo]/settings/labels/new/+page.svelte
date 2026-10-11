@@ -99,6 +99,7 @@
 					<button
 						type="button"
 						onclick={() => (color = swatch)}
+						data-value={swatch}
 						aria-label="Use colour {swatch}"
 						aria-pressed={color === swatch}
 						class="size-sm cursor-pointer rounded-full transition-shadow {color ===

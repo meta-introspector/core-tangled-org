@@ -206,6 +206,7 @@
 							{#each labels as item (item.uri)}
 								<SettingsRow title={item.value.name}>
 									<Button
+										data-name={item.value.name}
 										variant="ghost"
 										size="small"
 										icon={Trash}
@@ -224,7 +225,7 @@
 
 		<Separator />
 
-		<SettingsSection title="Danger zone" headingGap="4">
+		<SettingsSection name="danger" title="Danger zone" headingGap="4">
 			<SettingsRow title="Rename">
 				<Button icon={Pencil} href={path(`${base}/rename`)}>Rename repository</Button>
 			</SettingsRow>

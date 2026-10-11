@@ -71,6 +71,7 @@
 	}: Props = $props();
 
 	const rkey = $derived(uri && rkeyFromUri(uri));
+	const mode = $derived(uri ? "edit" : replyToUri ? "reply" : "new");
 
 	const auth = getAuth();
 	const accounts = $derived(auth?.accounts ?? []);
@@ -158,7 +159,12 @@
 	</Button>
 {/snippet}
 
-<form onsubmit={publish.run} class="flex flex-col gap-xs">
+<form
+	data-testid="commentEditor"
+	data-mode={mode}
+	onsubmit={publish.run}
+	class="flex flex-col gap-xs"
+>
 	<MarkdownEditor
 		name="body"
 		{rows}

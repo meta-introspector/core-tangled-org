@@ -61,7 +61,11 @@
 		separator
 	>
 		{#snippet action()}
-			<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
+			<Button
+				data-testid="addCollaborator"
+				icon={UserRoundPlus}
+				href={path(`${base}/access/new`)}>Add collaborator</Button
+			>
 		{/snippet}
 
 		<SettingsList>
@@ -70,7 +74,12 @@
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-xs">
 							<Avatar did={person.did} handle={person.handle} size="regular" />
-							<span class="typography-paragraph-regular text-foreground-default">
+							<span
+								data-testid="collaboratorHandle"
+								data-handle={person.handle}
+								data-did={person.did}
+								class="typography-paragraph-regular text-foreground-default"
+							>
 								{person.handle}
 							</span>
 							{#if person.standing === "invited"}
@@ -84,6 +93,8 @@
 					{/snippet}
 					{#if person.standing !== "owner"}
 						<Button
+							data-handle={person.handle}
+							data-standing={person.standing}
 							variant="destructive"
 							icon={UserRoundMinus}
 							loading={remove.loading && remove.args?.[0] === person.did}

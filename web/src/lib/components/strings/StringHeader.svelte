@@ -88,7 +88,7 @@
 	</div>
 
 	{#if description}
-		<p class="typography-paragraph-small text-foreground-muted">
+		<p data-testid="stringDescription" class="typography-paragraph-small text-foreground-muted">
 			{description}
 		</p>
 	{:else}

@@ -76,8 +76,11 @@
 		]}
 	>
 		{#snippet action()}
-			<Button icon={Plus} disabled={!spindle || !target} href={path(`${base}/hooks/new`)}
-				>New webhook</Button
+			<Button
+				data-testid="newWebhook"
+				icon={Plus}
+				disabled={!spindle || !target}
+				href={path(`${base}/hooks/new`)}>New webhook</Button
 			>
 		{/snippet}
 
@@ -93,6 +96,8 @@
 			<SettingsList>
 				{#each hooks.data ?? [] as hook (hook.id)}
 					<div
+						data-testid="webhookRow"
+						data-url={hook.url}
 						class="flex w-full flex-col gap-md sm:flex-row sm:items-start sm:justify-between"
 					>
 						<div class="flex min-w-0 flex-col gap-2xs">
@@ -109,6 +114,8 @@
 						</div>
 						<div class="flex flex-col items-end gap-md sm:shrink-0">
 							<Toggle
+								data-testid="webhookSwitch"
+								data-url={hook.url}
 								checked={hook.active}
 								disabled={toggle.loading && toggle.args?.[0] === hook.id}
 								aria-label="Enable {hook.url}"

@@ -91,7 +91,7 @@
 			class="flex flex-wrap items-center gap-x-md gap-y-2xs typography-paragraph-small text-foreground-muted"
 		>
 			{#if repo.description}
-				<span>{repo.description}</span>
+				<span data-testid="repoDescription">{repo.description}</span>
 			{/if}
 
 			<Pending>
@@ -99,7 +99,7 @@
 				{#if resolvedSource}
 					<span class="flex items-center gap-2xs">
 						<GitFork class="size-3.5 shrink-0" aria-hidden="true" />
-						<span>forked from</span>
+						<span data-testid="forkedFromPrefix">forked from</span>
 						<a
 							href={resolve(
 								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"

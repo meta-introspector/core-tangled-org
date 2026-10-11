@@ -32,6 +32,7 @@
 			<div class="flex min-w-0 flex-col">
 				{#if title}
 					<span
+						data-testid="settingsBlockTitle"
 						class="{titleSize === 'large'
 							? 'typography-paragraph-large'
 							: 'typography-paragraph-regular'} text-foreground-default"
@@ -40,7 +41,12 @@
 					</span>
 				{/if}
 				{#each lines as line (line)}
-					<p class="typography-paragraph-regular text-foreground-muted">{line}</p>
+					<p
+						data-testid="settingsBlockDescription"
+						class="typography-paragraph-regular text-foreground-muted"
+					>
+						{line}
+					</p>
 				{/each}
 			</div>
 			{#if action}

@@ -22,7 +22,11 @@
 	const messageParts = $derived(tag.message?.split("\n\n") ?? []);
 </script>
 
-<div class="flex flex-col md:grid md:grid-cols-12 md:items-start">
+<div
+	data-testid="tagCard"
+	data-name={tag.name}
+	class="flex flex-col md:grid md:grid-cols-12 md:items-start"
+>
 	<div
 		class="w-full border-b border-border-default md:col-span-2 md:h-full md:border-r md:border-b-0"
 	>
@@ -80,7 +84,9 @@
 
 	<div class="px-xs py-sm md:col-span-10 md:py-none md:pb-xl">
 		{#if messageParts.length > 0}
-			<p class="typography-paragraph-large font-bold">{messageParts[0]}</p>
+			<p data-testid="tagMessageTitle" class="typography-paragraph-large font-bold">
+				{messageParts[0]}
+			</p>
 			{#if messageParts.length > 1}
 				<p class="cursor-text py-xs whitespace-pre-wrap">{messageParts[1]}</p>
 			{/if}

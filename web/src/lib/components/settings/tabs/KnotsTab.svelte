@@ -38,6 +38,7 @@
 </script>
 
 <SettingsHeader
+	name="knots"
 	title="Knots"
 	description="Knots are lightweight headless servers that enable users to host Git repositories with ease. The knots you save here are the ones offered to you when creating a repository."
 />
@@ -64,6 +65,7 @@
 			{#each loaded.data as knot (knot)}
 				<SettingsRow icon={Server} title={knot} stack>
 					<Button
+						data-host={knot}
 						variant="destructive"
 						icon={Trash}
 						loading={remove.loading && remove.args?.[0] === knot}

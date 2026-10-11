@@ -24,7 +24,7 @@
 </script>
 
 <header class={slot.root()}>
-	<h2 class={slot.title()}>{title}</h2>
+	<h2 data-testid="stepHeaderTitle" class={slot.title()}>{title}</h2>
 	{#if subtitle}
 		<p class={slot.subtitle()}>{subtitle}</p>
 	{/if}

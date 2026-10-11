@@ -37,7 +37,11 @@
 >
 	{#snippet extraInfo()}
 		<Separator variant="dot" />
-		<span class="text-foreground-muted">
+		<span
+			data-testid="commentCount"
+			data-count={ticket.commentCount}
+			class="text-foreground-muted"
+		>
 			{pluralize(ticket.commentCount, "comment", "comments")}
 		</span>
 	{/snippet}

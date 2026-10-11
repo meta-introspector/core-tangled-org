@@ -32,7 +32,11 @@
 
 {#snippet path(name: string)}
 	{@const cut = name.lastIndexOf("/")}
-	<span class="flex min-w-0 flex-1 items-center overflow-hidden">
+	<span
+		data-testid="diffFileName"
+		data-path={name}
+		class="flex min-w-0 flex-1 items-center overflow-hidden"
+	>
 		<span class="min-w-0 truncate">{cut === -1 ? name : name.slice(0, cut)}</span>
 		{#if cut !== -1}
 			<span class="shrink-0">{name.slice(cut)}</span>

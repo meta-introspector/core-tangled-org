@@ -13,10 +13,17 @@
 </script>
 
 {#if bodyHtml}
-	<article class="markup" use:enhanceCodeblocks={bodyHtml} use:codeblockToolbars={bodyHtml}>
+	<article
+		data-testid="ticketBody"
+		class="markup"
+		use:enhanceCodeblocks={bodyHtml}
+		use:codeblockToolbars={bodyHtml}
+	>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 		{@html bodyHtml}
 	</article>
 {:else if body}
-	<article class="whitespace-pre-wrap text-foreground-default">{body}</article>
+	<article data-testid="ticketBody" class="whitespace-pre-wrap text-foreground-default">
+		{body}
+	</article>
 {/if}

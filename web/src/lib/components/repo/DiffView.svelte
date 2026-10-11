@@ -241,7 +241,11 @@
 						<div class="flex items-center gap-xs">
 							{#if diff}
 								<DiffStatPill stat={diff.stat} />
-								<span class="text-foreground-muted">
+								<span
+									data-testid="changedFilesCount"
+									data-count={diff.files.length}
+									class="text-foreground-muted"
+								>
 									{diff.files.length} changed {plural(
 										diff.files.length,
 										"file",
@@ -291,7 +295,11 @@
 						{/if}
 						{#if diff}
 							<DiffStatPill stat={diff.stat} size="small" />
-							<span class="typography-paragraph-small text-foreground-muted">
+							<span
+								data-testid="changedFilesCount"
+								data-count={diff.files.length}
+								class="typography-paragraph-small text-foreground-muted"
+							>
 								{diff.files.length} changed {plural(
 									diff.files.length,
 									"file",

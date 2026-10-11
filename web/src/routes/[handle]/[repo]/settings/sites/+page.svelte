@@ -71,7 +71,9 @@
 
 	{#if deployed}
 		<div class="flex gap-xs">
-			<Tag color="success" icon={Check}>Live at {domain}</Tag>
+			<Tag data-testid="siteLiveTag" data-domain={domain} color="success" icon={Check}
+				>Live at {domain}</Tag
+			>
 			<Button icon={ExternalLink}>Open</Button>
 		</div>
 	{/if}

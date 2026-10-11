@@ -81,7 +81,7 @@
 </script>
 
 {#if deleted}
-	<div class={classes.root()}>This comment was deleted.</div>
+	<div data-testid="deletedCommentNotice" class={classes.root()}>This comment was deleted.</div>
 {:else}
 	<div class={classes.root()}>
 		<div class={classes.avatar()}>
@@ -104,6 +104,7 @@
 				<div class={classes.editor()}>{@render editor()}</div>
 			{:else if bodyHtml}
 				<article
+					data-testid="commentBody"
 					class={classes.markup()}
 					use:enhanceCodeblocks={bodyHtml}
 					use:codeblockToolbars={bodyHtml}
@@ -112,7 +113,7 @@
 					{@html bodyHtml}
 				</article>
 			{:else if body}
-				<article class={classes.plain()}>{body}</article>
+				<article data-testid="commentBody" class={classes.plain()}>{body}</article>
 			{/if}
 			{#if !editor}
 				<Reactions

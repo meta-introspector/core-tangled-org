@@ -140,7 +140,9 @@
 						matchTriggerWidth
 					>
 						{#snippet trigger()}
-							<span class="min-w-0 truncate">{chosen || "No spindle"}</span>
+							<span data-testid="chosenSpindle" class="min-w-0 truncate"
+								>{chosen || "No spindle"}</span
+							>
 							<ChevronDown class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
 						{/snippet}
 						{#each [NO_SPINDLE, ...options] as option (option)}
@@ -174,6 +176,7 @@
 	>
 		{#snippet action()}
 			<Button
+				data-testid="addSecret"
 				icon={Plus}
 				disabled={!repo.spindle}
 				href={path(`${base}/pipelines/secrets/new`)}>Add secret</Button
@@ -206,6 +209,8 @@
 						{#snippet label()}
 							<span class="flex min-w-0 flex-col gap-2xs">
 								<span
+									data-testid="secretName"
+									data-key={secret.key}
 									class="typography-monospace-regular break-all text-foreground-default"
 								>
 									{secret.key}

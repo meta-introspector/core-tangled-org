@@ -114,6 +114,8 @@
 				{identity.handle}
 				{#if shown?.pronouns}
 					<span
+						data-testid="profilePronouns"
+						data-pronouns={shown.pronouns}
 						class="ml-xs typography-paragraph-regular font-normal text-foreground-muted"
 					>
 						{shown.pronouns}

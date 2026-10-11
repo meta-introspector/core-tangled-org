@@ -116,6 +116,7 @@
 {#snippet composer()}
 	<div class={composerClasses.container()}>
 		<Textarea
+			data-testid="reviewComment"
 			bind:value
 			bind:element={field}
 			{placeholder}

@@ -115,6 +115,8 @@
 <Tooltip content={error ?? ""} disabled={!error} class={className}>
 	<ButtonGroup class="w-full">
 		<Button
+			data-testid="watch"
+			data-subscribed={subscribed}
 			variant={error ? "danger" : "default"}
 			href={signedIn ? undefined : loginHref}
 			class="flex-1 max-sm:px-xs! sm:min-w-24"

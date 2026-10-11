@@ -66,6 +66,8 @@
 >
 	{#if onclick}
 		<button
+			data-testid="commitRow"
+			data-hash={commit.hash}
 			type="button"
 			class="absolute inset-x-0 top-0 h-10 cursor-pointer"
 			aria-label="Show changes in {commit.shortHash}"

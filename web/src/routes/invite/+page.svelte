@@ -70,7 +70,9 @@
 			</p>
 		{:else if joined}
 			<Check class="size-8 text-foreground-success" aria-hidden="true" />
-			<h1 class="typography-heading-2 text-foreground-default">You're in</h1>
+			<h1 data-testid="youreInHeading" class="typography-heading-2 text-foreground-default">
+				You're in
+			</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				You're a member of
 				<span class="font-medium text-foreground-default">{knot}</span>, and it's saved to
@@ -78,7 +80,13 @@
 			</p>
 			<Button variant="primary" icon={Settings} href="/settings/knots">Your knots</Button>
 		{:else}
-			<h1 class="typography-heading-2 text-foreground-default">Join {knot}</h1>
+			<h1
+				data-testid="joinHeading"
+				data-knot={knot}
+				class="typography-heading-2 text-foreground-default"
+			>
+				Join {knot}
+			</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				You've been invited to this knot. Joining adds you to its member list and saves it
 				to your knots, so it's on hand when you create a repository.

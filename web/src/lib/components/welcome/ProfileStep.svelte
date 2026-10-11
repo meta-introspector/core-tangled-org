@@ -73,6 +73,7 @@
 					</span>
 				{/if}
 				<input
+					data-testid="welcomeAvatarInput"
 					type="file"
 					accept="image/png,image/jpeg"
 					class="sr-only"

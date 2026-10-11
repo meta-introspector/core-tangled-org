@@ -72,7 +72,7 @@
 	const style = $derived(statePill({ state, size }));
 </script>
 
-<span class={style.base({ class: className })}>
+<span data-testid="ticketStatePill" data-state={state} class={style.base({ class: className })}>
 	<Icon class={style.icon()} aria-hidden="true" />
 	<span>{label}</span>
 </span>

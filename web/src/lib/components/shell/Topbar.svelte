@@ -201,7 +201,7 @@
 									</DropdownItem>
 								{/each}
 							{/if}
-							<DropdownItem href={appPath(loginHref)}>
+							<DropdownItem data-testid="addAccount" href={appPath(loginHref)}>
 								<span class={style.addBall()}>
 									<Plus class="size-3" aria-hidden="true" />
 								</span>
@@ -232,8 +232,11 @@
 						</Dropdown>
 					{:else}
 						<div class={style.identity({ class: "gap-xs" })}>
-							<Button variant="ghost" size="small" href={appPath(loginHref)}
-								>Login</Button
+							<Button
+								data-testid="login"
+								variant="ghost"
+								size="small"
+								href={appPath(loginHref)}>Login</Button
 							>
 							<Button variant="primary" size="small" href={resolve("/signup")}>
 								Join now

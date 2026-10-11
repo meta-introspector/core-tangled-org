@@ -57,13 +57,17 @@
 			{#if group.version && group.version > 0}
 				<Separator variant="line" />
 			{/if}
-			<div class="space-y-xs">
+			<div data-testid="roundGroup" data-version={group.version} class="space-y-xs">
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
 					<div class="flex h-6 items-center justify-between px-xs">
 						<div class="flex items-center gap-xs">
-							<span class:text-foreground-muted={!isActive}>v{group.version}</span>
+							<span
+								data-testid="roundLabel"
+								data-version={group.version}
+								class:text-foreground-muted={!isActive}>v{group.version}</span
+							>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
 						{#if pipelineStatuses}

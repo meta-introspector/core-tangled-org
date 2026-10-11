@@ -80,7 +80,7 @@
 			<div
 				class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl typography-paragraph-small"
 			>
-				<p>This is an empty repository.</p>
+				<p data-testid="emptyRepoNote">This is an empty repository.</p>
 				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
 						…create a new repository on the command line
@@ -112,7 +112,7 @@
 			<div
 				class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl typography-paragraph-small"
 			>
-				<p>This is an empty repository. To get started:</p>
+				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
 				<p>
 					{@render bullet(1)}First, generate a new
 					<a
@@ -137,5 +137,7 @@
 		</div>
 	{/if}
 {:else}
-	<p class="py-xl text-center text-foreground-subtle">This is an empty repository.</p>
+	<p data-testid="emptyRepoNote" class="py-xl text-center text-foreground-subtle">
+		This is an empty repository.
+	</p>
 {/if}

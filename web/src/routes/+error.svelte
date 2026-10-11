@@ -55,11 +55,13 @@
 
 		<div class="space-y-md">
 			<h1
+				data-testid="errorTitle"
+				data-status={copy.status}
 				class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2"
 			>
 				{copy.status} &mdash; {copy.title}
 			</h1>
-			<p class="text-foreground-muted">{copy.message}</p>
+			<p data-testid="errorMessage" class="text-foreground-muted">{copy.message}</p>
 			<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
 				<Button href={resolve("/")} variant="default">Back to home</Button>
 			</div>

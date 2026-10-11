@@ -96,6 +96,8 @@
 {#if !isSelf}
 	{#if !signedIn}
 		<Button
+			data-testid="follow"
+			data-following={following}
 			href={resolve("/login")}
 			variant="default"
 			class="w-full gap-xs"
@@ -106,6 +108,8 @@
 	{:else}
 		<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 			<Button
+				data-testid="follow"
+				data-following={following}
 				variant={failed ? "danger" : "default"}
 				class="w-full min-w-28 gap-xs"
 				disabled={!relation.known || relation.loading}

@@ -33,6 +33,7 @@
 		{@const selected = value === method.value}
 		<button
 			type="button"
+			data-value={method.value}
 			aria-pressed={selected}
 			onclick={() => onSelect(method.value)}
 			class="cursor-pointer rounded-md border border-border-default p-md text-left transition-colors {selected

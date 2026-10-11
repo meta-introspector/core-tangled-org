@@ -35,8 +35,18 @@
 		</p>
 	{:else}
 		<TriangleAlert class="size-8 text-foreground-danger" aria-hidden="true" />
-		<h1 class="typography-heading-2 text-foreground-default">Verification failed</h1>
-		<p class="typography-paragraph-regular text-foreground-muted">{state.message}</p>
+		<h1
+			data-testid="verificationFailedHeading"
+			class="typography-heading-2 text-foreground-default"
+		>
+			Verification failed
+		</h1>
+		<p
+			data-testid="verificationErrorMessage"
+			class="typography-paragraph-regular text-foreground-muted"
+		>
+			{state.message}
+		</p>
 		<Button icon={Settings} href="/settings/emails">Go to email settings</Button>
 	{/if}
 </div>

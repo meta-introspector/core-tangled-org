@@ -62,9 +62,11 @@
 
 {#snippet branch(name: string)}
 	{#if targetBranchHref}
-		<Link href={targetBranchHref} variant="inherit"><Tag>{name}</Tag></Link>
+		<Link href={targetBranchHref} variant="inherit"
+			><Tag data-testid="targetBranchTag" data-branch={name}>{name}</Tag></Link
+		>
 	{:else}
-		<Tag>{name}</Tag>
+		<Tag data-testid="targetBranchTag" data-branch={name}>{name}</Tag>
 	{/if}
 {/snippet}
 
@@ -99,7 +101,11 @@
 
 	{#if assignee && !assignedToAuthor}
 		<Separator variant="dot" class="max-sm:hidden" />
-		<span class="flex flex-wrap items-center gap-1.5">
+		<span
+			data-testid="assignee"
+			data-handle={assignee.handle}
+			class="flex flex-wrap items-center gap-1.5"
+		>
 			<span class="whitespace-nowrap">assigned to</span>
 			{@render person(assignee)}
 		</span>

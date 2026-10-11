@@ -60,7 +60,9 @@
 
 	{#if sent}
 		<div class="mt-md flex flex-col gap-xs" role="status">
-			<h1 class="typography-heading-2 text-foreground-default">Check your email</h1>
+			<h1 data-testid="checkEmailTitle" class="typography-heading-2 text-foreground-default">
+				Check your email
+			</h1>
 			<p class="typography-paragraph-regular text-foreground-default">
 				A verification email was sent to <span class="font-medium">{sentEmail}</span>.
 			</p>
@@ -123,7 +125,11 @@
 					/>
 				</div>
 			{:else}
-				<p class="mt-md typography-paragraph-small text-foreground-danger" role="alert">
+				<p
+					data-testid="signupUnavailable"
+					class="mt-md typography-paragraph-small text-foreground-danger"
+					role="alert"
+				>
 					Signup is temporarily unavailable — the verification service is not configured.
 				</p>
 			{/if}

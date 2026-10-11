@@ -275,11 +275,13 @@
 							disabled={changeState.loading}
 							hideLabelOnMobile
 							onclick={requestStateChange}
+							data-state={issue.state}
 						>
 							{issue.state === "open" ? "Close issue" : "Reopen issue"}
 						</Button>
 						{#if changeState.error}
 							<span
+								data-testid="stateChangeError"
 								role="status"
 								class="typography-paragraph-small text-foreground-danger"
 								>{changeState.error}</span
@@ -292,6 +294,8 @@
 							disabled={subLoading || subToggling}
 							hideLabelOnMobile
 							onclick={toggleSubscription}
+							data-subscribed={subscribed}
+							data-pending={subToggling}
 						>
 							{#if subToggling}
 								{subscribed ? "Unsubscribing..." : "Subscribing..."}

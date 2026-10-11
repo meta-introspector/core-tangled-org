@@ -83,6 +83,8 @@
 				class="flex items-stretch divide-x divide-border-default rounded-md border border-border-default"
 			>
 				<span
+					data-testid="cloneUrlValue"
+					data-label={entry.label}
 					class="flex-1 overflow-x-auto bg-background-inset px-sm py-xs typography-monospace-small whitespace-nowrap text-foreground-default select-all"
 					>{value}</span
 				>
@@ -104,6 +106,8 @@
 	<div class="mt-md flex gap-xs">
 		{#each [{ format: "tar.gz" }, { format: "zip" }] as const as archive (archive.format)}
 			<a
+				data-testid="downloadArchiveLink"
+				data-format={archive.format}
 				href={archiveUrl(archive.format)}
 				rel="external noopener noreferrer"
 				class="flex flex-1 items-center justify-center gap-xs rounded-md border border-border-default px-xs py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"

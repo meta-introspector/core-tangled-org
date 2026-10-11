@@ -43,6 +43,7 @@
 	<Field label="Name">
 		{#snippet children({ id })}
 			<Input
+				data-testid="repoConfigName"
 				{id}
 				value={name}
 				maxlength={100}

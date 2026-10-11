@@ -47,6 +47,8 @@
 	<div class="flex items-center gap-xs px-xs py-2xs">
 		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
 		<Link
+			data-testid="followersCount"
+			data-count={followers}
 			href={resolve((followersHref ?? `/${identity.handle}?tab=followers`) as "/")}
 			variant="inherit"
 			size="small"
@@ -56,6 +58,8 @@
 		{#if following !== undefined}
 			<span class="text-foreground-muted">·</span>
 			<Link
+				data-testid="followingCount"
+				data-count={following}
 				href={resolve((followingHref ?? `/${identity.handle}?tab=following`) as "/")}
 				variant="inherit"
 				size="small"

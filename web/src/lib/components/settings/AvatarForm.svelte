@@ -59,6 +59,7 @@
 					{file ? file.name : "No file selected."}
 				</span>
 				<input
+					data-testid="avatarFileInput"
 					bind:this={input}
 					type="file"
 					accept="image/png,image/jpeg"
@@ -84,6 +85,7 @@
 		{/snippet}
 		<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
 		<Button
+			data-testid="uploadAvatar"
 			variant="primary"
 			icon={Upload}
 			disabled={!file || save.loading}

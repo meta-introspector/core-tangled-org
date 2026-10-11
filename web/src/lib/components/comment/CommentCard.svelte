@@ -199,7 +199,12 @@
 {/snippet}
 
 <Card padding="none" class="overflow-visible bg-background-subtle dark:bg-background-default">
-	<div class="group overflow-clip rounded-t-md">
+	<div
+		data-testid="commentCard"
+		data-uri={thread.self.uri}
+		data-handle={thread.self.authorHandle}
+		class="group overflow-clip rounded-t-md"
+	>
 		<Comment
 			authorHandle={thread.self.authorHandle}
 			authorDid={thread.self.authorDid}
@@ -221,7 +226,7 @@
 	</div>
 
 	{#if thread.replies.length}
-		<div class="ml-2xl">
+		<div data-testid="replies" class="ml-2xl">
 			{#each thread.replies as reply, i (reply.uri)}
 				{#snippet replyEditor()}
 					{@render commentEditor(reply, thread.self.uri, thread.self.cid)}

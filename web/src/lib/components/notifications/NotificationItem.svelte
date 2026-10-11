@@ -70,7 +70,12 @@
 	};
 </script>
 
-<div data-notification class={style.root()}>
+<div
+	data-testid="notificationRow"
+	data-uri={notification.uri}
+	data-notification
+	class={style.root()}
+>
 	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
 
 	<div class={style.header()}>
@@ -85,7 +90,7 @@
 		/>
 		<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-		<a {href} class={style.phrase()} onclick={open}>
+		<a data-testid="notificationPhraseLink" {href} class={style.phrase()} onclick={open}>
 			{notificationPhrase(notification)}
 			{#if target}
 				<span>{target}</span>

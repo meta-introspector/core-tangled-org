@@ -166,6 +166,8 @@
 	<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 		<ButtonGroup class="w-full">
 			<Button
+				data-testid="star"
+				data-starred={starred}
 				variant={failed ? "danger" : "default"}
 				href={signedIn ? undefined : loginHref}
 				disabled={signedIn && (!relation.known || !subjectKey)}

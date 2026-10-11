@@ -152,7 +152,11 @@
 				<span class={classes.row()}>
 					<span class={classes.name()}>
 						<PipelineStatusIcon status={workflow.status} colored />
-						<span class={classes.label()}>{workflow.name}</span>
+						<span
+							data-testid="workflowName"
+							data-name={workflow.name}
+							class={classes.label()}>{workflow.name}</span
+						>
 					</span>
 					<span class={classes.outcome()}>
 						{workflow.duration > 0

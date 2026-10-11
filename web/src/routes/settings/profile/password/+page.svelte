@@ -26,6 +26,8 @@
 	<FormActions>
 		<Button href="/settings" icon={X}>Cancel</Button>
 		<!-- mocked — the reset mail is sent by the G4 account service -->
-		<Button variant="primary" icon={Key} disabled={!valid}>Send reset code</Button>
+		<Button data-testid="sendResetCodeButton" variant="primary" icon={Key} disabled={!valid}
+			>Send reset code</Button
+		>
 	</FormActions>
 </DrillDown>

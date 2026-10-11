@@ -24,6 +24,6 @@
 	}: Props = $props();
 </script>
 
-<Card {rounded} {border} {background}>
+<Card data-testid="ticketRow" data-rkey={ticket.rkey} {rounded} {border} {background}>
 	<TicketCardContent {ownerHandle} {repoName} {ticket} {isPull} />
 </Card>

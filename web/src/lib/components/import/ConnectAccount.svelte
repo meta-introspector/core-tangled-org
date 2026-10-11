@@ -18,6 +18,7 @@
 <div class="flex flex-wrap items-center gap-md">
 	<div class="flex items-center gap-md">
 		<Button
+			data-testid="connectGithub"
 			href={connected ? undefined : (connectHref as `/${string}`)}
 			icon={Github}
 			disabled={connected || pending}
@@ -33,6 +34,7 @@
 			</span>
 		{:else if connected}
 			<span
+				data-testid="githubConnectedStatus"
 				class="flex items-center gap-2xs typography-paragraph-small text-foreground-success"
 			>
 				<Check class="size-4" aria-hidden="true" />Connected

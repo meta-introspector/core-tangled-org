@@ -50,6 +50,8 @@
 </script>
 
 <Button
+	data-testid="reactionChip"
+	data-kind={reaction.kind}
 	size="small"
 	{title}
 	disabled={pending}

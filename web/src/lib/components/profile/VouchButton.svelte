@@ -171,6 +171,8 @@
 
 {#if !isSelf}
 	<Button
+		data-testid="vouchTrigger"
+		data-standing={current?.kind ?? "none"}
 		variant={trigger.variant}
 		class="w-full gap-xs {trigger.colorClass}"
 		icon={trigger.icon}
@@ -180,7 +182,7 @@
 		<span class={hideLabelOnMobile ? "max-sm:hidden" : undefined}>{trigger.text}</span>
 	</Button>
 
-	<Modal bind:open title="Vouch for {label}" titleIcon={trigger.icon}>
+	<Modal bind:open testid="vouch" title="Vouch for {label}" titleIcon={trigger.icon}>
 		<p class="text-foreground-muted">
 			{#if current}
 				You {current.kind === "vouch" ? "vouched for" : "denounced"}
@@ -212,6 +214,7 @@
 				{@const active = choice === option.value}
 				<button
 					type="button"
+					data-value={option.value}
 					onclick={() => (choice = option.value)}
 					disabled={save.loading}
 					aria-pressed={active}

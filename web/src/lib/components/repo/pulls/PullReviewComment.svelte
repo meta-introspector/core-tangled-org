@@ -106,6 +106,8 @@
 		{:else}
 			{#if comment.bodyHtml}
 				<article
+					data-testid="reviewCommentBody"
+					data-rkey={comment.rkey}
 					class="markup mt-2xs {active ? '' : 'text-foreground-muted'}"
 					use:enhanceCodeblocks={comment.bodyHtml}
 					use:codeblockToolbars={comment.bodyHtml}
@@ -114,7 +116,11 @@
 					{@html comment.bodyHtml}
 				</article>
 			{:else if comment.body}
-				<article class="mt-2xs whitespace-pre-wrap">
+				<article
+					data-testid="reviewCommentBody"
+					data-rkey={comment.rkey}
+					class="mt-2xs whitespace-pre-wrap"
+				>
 					{comment.body}
 				</article>
 			{/if}

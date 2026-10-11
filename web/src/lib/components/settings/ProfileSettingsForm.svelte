@@ -110,6 +110,8 @@
 			<div class="flex w-full flex-col gap-xs sm:w-80">
 				{#each form.links.keys() as i (i)}
 					<Input
+						data-testid="formLink"
+						data-index={i}
 						bind:value={form.links[i]}
 						label="Link {i + 1}"
 						placeholder="https://example.com"

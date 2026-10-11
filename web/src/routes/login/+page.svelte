@@ -117,8 +117,8 @@
 		>
 			<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 			<div>
-				<h5 class="font-medium">Login error</h5>
-				<p class="typography-paragraph-small">{banner}</p>
+				<h5 data-testid="loginErrorHeading" class="font-medium">Login error</h5>
+				<p data-testid="loginErrorMessage" class="typography-paragraph-small">{banner}</p>
 			</div>
 		</div>
 	{/if}

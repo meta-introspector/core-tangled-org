@@ -186,7 +186,11 @@
 			</video>
 		</div>
 	{:else if blob.kind === "markup" && view === "rendered" && blob.renderedHtml !== null}
-		<div class="markup overflow-x-auto" use:enhanceCodeblocks={blob.renderedHtml}>
+		<div
+			data-testid="renderedMarkdownBody"
+			class="markup overflow-x-auto"
+			use:enhanceCodeblocks={blob.renderedHtml}
+		>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html blob.renderedHtml}
 		</div>

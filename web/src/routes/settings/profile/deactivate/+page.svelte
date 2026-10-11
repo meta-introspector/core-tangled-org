@@ -31,6 +31,8 @@
 	<FormActions>
 		<Button href="/settings" icon={X}>Cancel</Button>
 		<!-- mocked — account lifecycle is backed by G4 -->
-		<Button variant="warning" icon={Pause} disabled={!valid}>Deactivate</Button>
+		<Button data-testid="deactivateButton" variant="warning" icon={Pause} disabled={!valid}
+			>Deactivate</Button
+		>
 	</FormActions>
 </DrillDown>

@@ -78,6 +78,8 @@
 		<span>Social links</span>
 		{#each links as link, index (index)}
 			<Input
+				data-testid="socialLink"
+				data-index={index}
 				iconLeft={Link}
 				placeholder={`Social link ${index + 1}`}
 				bind:value={link.value}

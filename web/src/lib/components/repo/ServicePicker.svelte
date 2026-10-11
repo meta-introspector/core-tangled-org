@@ -39,7 +39,7 @@
 <div class="flex flex-col gap-2xs">
 	{#if none !== undefined}
 		<div class="flex min-h-8 items-center">
-			<Radio value="" bind:group={choice} name={kind}>{none}</Radio>
+			<Radio value="" data-value="" bind:group={choice} name={kind}>{none}</Radio>
 		</div>
 	{/if}
 	{#await hosts}
@@ -49,7 +49,7 @@
 	{:then list}
 		{#each list as host (host)}
 			<div class="flex min-h-8 items-center gap-xs">
-				<Radio value={host} bind:group={choice} name={kind}>
+				<Radio value={host} data-value={host} bind:group={choice} name={kind}>
 					{#if host === official}
 						Hosted by Tangled. <span class="sr-only">({host})</span>
 					{:else}
@@ -71,7 +71,13 @@
 	{/await}
 
 	<div class="flex min-h-8 items-center gap-xs">
-		<Radio value={OTHER_SERVICE} bind:group={choice} name={kind} aria-label="Another {kind}" />
+		<Radio
+			value={OTHER_SERVICE}
+			data-value={OTHER_SERVICE}
+			bind:group={choice}
+			name={kind}
+			aria-label="Another {kind}"
+		/>
 		<Input
 			bind:value={address}
 			placeholder="{kind}.example.com"

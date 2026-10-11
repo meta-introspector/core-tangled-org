@@ -135,7 +135,10 @@
 					>{stats.lines} {plural(stats.lines, "line", "lines")}</span
 				>
 				<Separator variant="dot" class="px-2xs" />
-				<span class="typography-monospace-small"
+				<span
+					data-testid="contentBytes"
+					data-bytes={stats.bytes}
+					class="typography-monospace-small"
 					>{stats.bytes} {plural(stats.bytes, "byte", "bytes")}</span
 				>
 			</div>

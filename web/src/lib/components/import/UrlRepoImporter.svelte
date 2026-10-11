@@ -306,8 +306,10 @@
 <p class="mt-xs typography-paragraph-small text-foreground-muted">
 	Use a publicly reachable HTTPS clone URL without credentials.
 	{#if fetched && defaultBranch}
-		Default branch on the remote: <span class="text-foreground font-medium"
-			>{defaultBranch}</span
+		Default branch on the remote: <span
+			data-testid="remoteBranchNotice"
+			data-branch={defaultBranch}
+			class="text-foreground font-medium">{defaultBranch}</span
 		>
 	{/if}
 </p>

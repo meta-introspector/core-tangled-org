@@ -100,6 +100,7 @@
 	<div class="grid grid-cols-4">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
 			<Button
+				data-kind={kind}
 				variant="ghost"
 				class="[--btn-radius:0.25rem]"
 				aria-label={`React with ${kind}`}

@@ -104,6 +104,8 @@
 					{#snippet meta()}
 						{#if data.fingerprints[k.rkey]}
 							<span
+								data-testid="keyFingerprint"
+								data-rkey={k.rkey}
 								class="typography-monospace-regular break-all text-foreground-muted"
 							>
 								{data.fingerprints[k.rkey]}

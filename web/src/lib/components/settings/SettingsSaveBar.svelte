@@ -19,7 +19,10 @@
 			class="order-last flex w-full items-center justify-between gap-md sm:order-0 sm:w-auto"
 		>
 			<Button icon={RotateCcw} onclick={onreset}>Reset</Button>
-			<span class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span>
+			<span
+				data-testid="unsavedChanges"
+				class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span
+			>
 		</div>
 	{/if}
 	<Button

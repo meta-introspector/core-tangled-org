@@ -79,7 +79,9 @@
 				{#if href}
 					<Link href={resolve(href as "/")} variant="inherit">{title}</Link>
 				{:else}
-					<span class="typography-paragraph-regular text-foreground-default">{title}</span
+					<span
+						data-testid="settingsRowTitle"
+						class="typography-paragraph-regular text-foreground-default">{title}</span
 					>
 				{/if}
 				{#if tags}

@@ -167,7 +167,11 @@
 <SettingsList>
 	{#each prefs as pref (pref.key)}
 		{@const Glyph = pref.icon}
-		<div class="flex w-full items-center justify-between gap-md">
+		<div
+			data-testid="notificationPreference"
+			data-key={pref.key}
+			class="flex w-full items-center justify-between gap-md"
+		>
 			<div class="flex min-w-0 flex-col gap-2xs">
 				<span class="flex items-center gap-xs">
 					<Glyph
@@ -186,6 +190,8 @@
 				<Bones capture={uiToggleChecked} class="w-fit shrink-0" />
 			{:else}
 				<Toggle
+					data-testid="notificationToggle"
+					data-key={pref.key}
 					bind:checked={pref.enabled}
 					disabled={save.loading}
 					aria-label={pref.label}

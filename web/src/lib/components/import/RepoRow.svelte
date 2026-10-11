@@ -96,6 +96,8 @@
 	onclick={onRowClick}
 >
 	<Checkbox
+		data-testid="repoRowCheckbox"
+		data-repo={repo.fullName}
 		class="hit-area-3"
 		checked={selected}
 		onchange={onToggle}

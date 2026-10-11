@@ -84,7 +84,12 @@
 </script>
 
 <div bind:this={wrapper} class="relative">
-	<diffs-container bind:this={element} class="diffs-container">
+	<diffs-container
+		data-testid="fileContents"
+		data-filename={name}
+		bind:this={element}
+		class="diffs-container"
+	>
 		{#if prerenderedHTML}
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
 			<template shadowrootmode="open">{@html prerenderedHTML}</template>
