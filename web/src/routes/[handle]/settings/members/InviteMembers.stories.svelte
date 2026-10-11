@@ -4,8 +4,8 @@
 	import InviteMembers from "$routes/[handle]/settings/members/InviteMembers.svelte";
 
 	const actors = [
-		{ did: "did:plc:oppi", handle: "oppi.tld" },
-		{ did: "did:plc:icyphox", handle: "icyphox.sh" },
+		{ did: "did:plc:bob", handle: "bob.tngl.sh" },
+		{ did: "did:plc:charlie", handle: "charlie.tngl.sh" },
 		{ did: "did:plc:natalie", handle: "natalie.tld" }
 	];
 
@@ -52,20 +52,20 @@
 			"/tangled.org?tab=settings&section=members"
 		);
 
-		await userEvent.type(input, "opp");
-		const option = await canvas.findByRole("option", { name: /oppi\.tld/ });
+		await userEvent.type(input, "bob");
+		const option = await canvas.findByRole("option", { name: /bob\.tngl\.sh/ });
 		await expect(
 			canvas.queryByRole("option", { name: /natalie\.tld/ })
 		).not.toBeInTheDocument();
 		await userEvent.click(option);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Remove oppi.tld" })).toBeVisible()
+			expect(canvas.getByRole("button", { name: "Remove bob.tngl.sh" })).toBeVisible()
 		);
 		await expect(canvas.getByRole("button", { name: "Invite 1 member" })).toBeEnabled();
 
-		await userEvent.type(input, "icyphox.sh{Enter}");
+		await userEvent.type(input, "charlie.tngl.sh{Enter}");
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Remove icyphox.sh" })).toBeVisible()
+			expect(canvas.getByRole("button", { name: "Remove charlie.tngl.sh" })).toBeVisible()
 		);
 		await expect(canvas.getByRole("button", { name: "Invite 2 members" })).toBeEnabled();
 
@@ -74,12 +74,12 @@
 		await expect(canvas.getByRole("button", { name: "Invite 2 members" })).toBeEnabled();
 
 		await userEvent.clear(input);
-		await userEvent.type(input, "alice.pds.tngl.boltless.dev{Enter}");
+		await userEvent.type(input, "alice.tngl.sh{Enter}");
 		await waitFor(() => expect(canvas.getByText("You are already a member")).toBeVisible());
 		await expect(canvas.getByRole("button", { name: "Invite 2 members" })).toBeEnabled();
 		await userEvent.clear(input);
 
-		await userEvent.click(canvas.getByRole("button", { name: "Remove oppi.tld" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Remove bob.tngl.sh" }));
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: "Invite 1 member" })).toBeEnabled()
 		);

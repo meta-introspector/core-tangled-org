@@ -47,7 +47,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(canvas.queryByRole("button", { name: /publish as/i })).toBeNull();
-		await waitFor(() => expect(canvas.getByRole("button", { name: "Publish" })).toBeVisible());
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Save changes" })).toBeVisible()
+		);
 	}}
 >
 	{#snippet template(args)}

@@ -25,7 +25,7 @@
 		const raw = canvas.getByRole("link", { name: "Open raw file" });
 		await expect(raw).toHaveAttribute(
 			"href",
-			"/dawn/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte"
+			"/alice/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte"
 		);
 		await expect(raw).toHaveAttribute("target", "_blank");
 	};
@@ -36,12 +36,12 @@
 	};
 
 	const flipsView = async ({ canvas, userEvent }: PlayContext) => {
-		const source = canvas.getByRole("button", { name: "View source" });
-		const preview = canvas.getByRole("button", { name: "View rendered" });
-		await expect(preview).toHaveAttribute("aria-pressed", "true");
+		const source = canvas.getByRole("radio", { name: "View source" });
+		const preview = canvas.getByRole("radio", { name: "View rendered" });
+		await expect(preview).toBeChecked();
 		await userEvent.click(source);
-		await expect(source).toHaveAttribute("aria-pressed", "true");
-		await expect(preview).toHaveAttribute("aria-pressed", "false");
+		await expect(source).toBeChecked();
+		await expect(preview).not.toBeChecked();
 	};
 
 	const { Story } = defineMeta({
@@ -49,10 +49,10 @@
 		component: BlobHeader,
 		tags: ["autodocs"],
 		args: {
-			repo: { ownerHandle: "dawn", repoName: "tangled", ref: "main" },
+			repo: { ownerHandle: "alice", repoName: "tangled", ref: "main" },
 			path: "web/src/lib/components/repo/BlobView.svelte",
-			rawHref: "/dawn/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte",
-			historyHref: "/dawn/tangled/history/main/web/src/lib/components/repo/BlobView.svelte",
+			rawHref: "/alice/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte",
+			historyHref: "/alice/tangled/history/main/web/src/lib/components/repo/BlobView.svelte",
 			kind: "code",
 			sizeLabel: "4.2 kB",
 			lines: 87,
@@ -81,7 +81,7 @@
 	name="Wrap toggle"
 	args={{ showWrap: true }}
 	play={async ({ canvas, userEvent }: PlayContext) => {
-		const toggle = canvas.getByRole("checkbox", { name: "Wrap" });
+		const toggle = canvas.getByRole("switch", { name: "Wrap" });
 		await expect(toggle).not.toBeChecked();
 		await userEvent.click(toggle);
 		await expect(toggle).toBeChecked();
@@ -109,7 +109,7 @@
 	args={{
 		repo: null,
 		path: "discord-compact-composer.css",
-		rawHref: "/strings/ptr.pet/3mrkjth7weu22/raw",
+		rawHref: "/strings/erin.tngl.sh/3mrkjth7weu22/raw",
 		historyHref: null,
 		kind: "code",
 		language: "CSS",
@@ -117,7 +117,7 @@
 		lines: 68
 	}}
 	play={async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByText("discord-compact-composer.css")).toBeVisible();
+		await expect(canvas.getByText("CSS")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "File history" })).toBeNull();
 		await expect(canvas.getByRole("link", { name: "Download" })).toHaveAttribute(
 			"download",

@@ -44,7 +44,11 @@
 		await expect(await canvas.findByText("28")).toBeVisible();
 		const open = canvas.getByRole("link", { name: "Open" });
 		await waitFor(() => expect(open.querySelector(".bone-pulse")).toBeVisible());
-		await expect(canvas.getByRole("navigation").getBoundingClientRect().height).toBe(31);
+		const closed = canvas.getByRole("link", { name: /^Closed/ });
+		await expect(open.offsetHeight).toBe(closed.offsetHeight);
+		await expect(canvas.getByRole("navigation").getBoundingClientRect().height).toBe(
+			closed.offsetHeight
+		);
 	}}
 />
 <!-- the vertical variant is the settings sidebar shape: it stretches to its container

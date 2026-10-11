@@ -13,7 +13,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		defaultBranch: Promise.resolve("main")
@@ -25,8 +25,8 @@
 			shortHash: "01234567",
 			subject: "add the repository index",
 			body: "",
-			authorName: "dawn",
-			authorEmail: "dawn@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-07-28T09:00:00Z"
 		},
 		{
@@ -34,8 +34,8 @@
 			shortHash: "89abcdef",
 			subject: "sort tree entries with directories first",
 			body: "",
-			authorName: "dawn",
-			authorEmail: "dawn@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-07-27T17:20:00Z"
 		},
 		{
@@ -43,8 +43,8 @@
 			shortHash: "456789ab",
 			subject: "drop the unused ref cache",
 			body: "",
-			authorName: "dawn",
-			authorEmail: "dawn@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-07-27T11:05:00Z"
 		}
 	];
@@ -256,7 +256,7 @@
 			repoReadmeRenderedSanitizedHtml.breakpoints["1024"].height;
 		const before = canvasElement.getBoundingClientRect().height;
 		const readmeBefore = canvasElement
-			.querySelector<HTMLElement>('[aria-hidden="true"].mt-4')
+			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')
 			?.getBoundingClientRect();
 		await expect(before).toBe(expectedHeight);
 		await expect(readmeBefore).toBeDefined();
@@ -270,7 +270,7 @@
 			).toBeLessThanOrEqual(1)
 		);
 		const readmeAfter = canvasElement
-			.querySelector<HTMLElement>('[aria-hidden="true"].mt-4')
+			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')
 			?.getBoundingClientRect();
 		await expect(readmeAfter).toBeDefined();
 		await expect(Math.abs(readmeAfter!.top - readmeBefore!.top)).toBeLessThanOrEqual(1);

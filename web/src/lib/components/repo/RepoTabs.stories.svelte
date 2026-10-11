@@ -9,7 +9,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		knot: "knot1.tangled.sh",
 		defaultBranch: Promise.resolve("main")
 	};

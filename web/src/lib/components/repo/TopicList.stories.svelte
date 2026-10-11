@@ -8,7 +8,7 @@
 	const manyTopics = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`);
 
 	const topicsExpand = async ({ canvas, userEvent }: PlayContext) => {
-		const summary = await canvas.findByText(/^\+\d+ more$/);
+		const summary = await canvas.findByText(/^\+\d+ more$/, { selector: "summary" });
 		const details = summary.closest("details")!;
 		await expect(details.open).toBe(false);
 		await userEvent.click(summary);

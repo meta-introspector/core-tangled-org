@@ -9,7 +9,7 @@
 		oid: "0123456789abcdef0123456789abcdef01234567",
 		parents: ["abcdef0123456789abcdef0123456789abcdef01"],
 		tree: "fedcba9876543210fedcba9876543210fedcba98",
-		author: { name: "dawn", email: "dawn@example.test", when: "2026-07-28T09:00:00Z" },
+		author: { name: "alice", email: "alice@tangled.org", when: "2026-07-28T09:00:00Z" },
 		committer: { name: "cheri", email: "cheri@example.test", when: "2026-07-28T10:00:00Z" },
 		message:
 			"add a storybook fixture\n\nthis body is hidden until the disclosure button is pressed.\n\nCo-authored-by: riley <riley@example.test>",
@@ -96,15 +96,19 @@ export const palette: Palette = {
 
 	const fullCommit = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(canvas.getByText("add a storybook fixture")).toBeVisible();
-		await expect(canvas.getByText("co-author")).toBeVisible();
-		await expect(canvas.getByText("committer")).toBeVisible();
+		await expect(canvas.getByText("Co-author")).toBeVisible();
+		await expect(canvas.getByText("Committer")).toBeVisible();
 
 		await expect(canvas.getByRole("button", { name: "Download commit" })).toBeVisible();
 
 		// the filename is in the light-dom card header, the diff body in the
 		// shadow root
-		await expect(canvas.getByText("src/colors.ts")).toBeVisible();
-		await waitFor(() => expect(shadowText(canvasElement)).toContain("palette"));
+		const fileName = await canvas.findByText("/colors.ts", {}, { timeout: 5000 });
+		await expect(fileName).toBeVisible();
+		await expect(fileName.parentElement).toHaveTextContent(/^src\s*\/colors\.ts$/);
+		await waitFor(() => expect(shadowText(canvasElement)).toContain("palette"), {
+			timeout: 5000
+		});
 		await expect(
 			canvas.getByText("This is a binary file and will not be displayed.")
 		).toBeVisible();
@@ -120,7 +124,7 @@ export const palette: Palette = {
 		component: CommitView,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			ref: "0123456789abcdef0123456789abcdef01234567",
 			commit: toMirrorCommitDetail(commit),

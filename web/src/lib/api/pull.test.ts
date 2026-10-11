@@ -6,7 +6,7 @@ import { missingPermissions } from "$lib/auth/scopes";
 import type * as Pull from "$lib/api/pull";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = knotOf("knot.oyster.cafe");
+const knot = knotOf("knot.example.com");
 const repo = didOf("did:plc:barnacle");
 const ticketUri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const patchUri = atUriOf("at://did:plc:barnacle/org.tangled.review.patch/bafypatch");

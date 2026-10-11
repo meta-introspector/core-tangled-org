@@ -75,7 +75,7 @@
 		<span class="typography-monospace-regular font-normal text-foreground-default">a1b2c3d</span
 		>
 		<Separator variant="dot" />
-		<span>eti</span>
+		<span>alice</span>
 		<Separator variant="dot" />
 		<span>2 hours ago</span>
 	</div>

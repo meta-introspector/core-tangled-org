@@ -66,6 +66,7 @@
 		title: "Strings/StringView",
 		component: StringView,
 		tags: ["autodocs"],
+		parameters: { auth: true },
 		args: {
 			ownerHandle: "alice.tangled.org",
 			ownerDid: "did:plc:alice",

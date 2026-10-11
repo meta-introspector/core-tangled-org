@@ -9,8 +9,8 @@
 		shortHash: "01234567",
 		subject: "add the blob view",
 		body: "",
-		authorName: "dawn",
-		authorEmail: "dawn@example.test",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		when: "2026-07-28T09:00:00Z"
 	};
 
@@ -179,9 +179,9 @@ here</a>.</p>
 		component: BlobView,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
-			rawHref: "/dawn/tangled/raw/main/src/main.ts",
+			rawHref: "/alice/tangled/raw/main/src/main.ts",
 			blob: codeBlob,
 			language: "TypeScript"
 		}
@@ -196,16 +196,16 @@ here</a>.</p>
 	play={async ({ canvas, canvasElement, userEvent }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { level: 1, name: /Tangled/ })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "spindle" })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "View source" }));
+		await userEvent.click(canvas.getByRole("radio", { name: "View source" }));
 		await waitFor(() => expect(shadowText(canvasElement)).toContain("## Contributing"));
 	}}
 />
 <Story name="Markdown skeleton fixture" asChild>
 	<div class="markdown-skeleton-fixture">
 		<BlobView
-			ownerHandle="dawn"
+			ownerHandle="alice"
 			repoName="tangled"
-			rawHref="/dawn/tangled/raw/main/README.md"
+			rawHref="/alice/tangled/raw/main/README.md"
 			blob={markdownBlob}
 			language="Markdown"
 		/>
@@ -215,6 +215,7 @@ here</a>.</p>
 <Story
 	name="Image"
 	args={{
+		rawHref: "/alice/tangled/raw/main/assets/logo.png",
 		blob: {
 			...codeBlob,
 			path: "assets/logo.png",
@@ -226,7 +227,7 @@ here</a>.</p>
 	}}
 	play={async ({ canvas }: PlayContext) => {
 		const image = canvas.getByRole("img", { name: "assets/logo.png" });
-		await expect(image).toHaveAttribute("src", "/dawn/tangled/raw/main/assets/logo.png");
+		await expect(image).toHaveAttribute("src", "/alice/tangled/raw/main/assets/logo.png");
 	}}
 />
 
@@ -258,11 +259,11 @@ here</a>.</p>
 			sizeLabel: null,
 			lines: null,
 			contents: null,
-			submodule: { name: "spindle", url: "https://tangled.org/dawn/spindle" }
+			submodule: { name: "spindle", url: "https://tangled.org/alice/spindle" }
 		}
 	}}
 	play={async ({ canvas }: PlayContext) => {
-		const link = canvas.getByRole("link", { name: "https://tangled.org/dawn/spindle" });
+		const link = canvas.getByRole("link", { name: "https://tangled.org/alice/spindle" });
 		await expect(link).toBeVisible();
 		await expect(canvas.getByText(/This directory is a git submodule of/)).toBeVisible();
 	}}
@@ -271,6 +272,7 @@ here</a>.</p>
 <Story
 	name="File too large"
 	args={{
+		rawHref: "/alice/tangled/raw/main/data/dump.sql",
 		blob: {
 			...codeBlob,
 			path: "data/dump.sql",
@@ -284,7 +286,7 @@ here</a>.</p>
 		await expect(canvas.getByText(/This file is too large to render/)).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "View raw." })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/raw/main/data/dump.sql"
+			"/alice/tangled/raw/main/data/dump.sql"
 		);
 	}}
 />

@@ -16,7 +16,7 @@
 			"<p>The skeleton should preserve the issue header, metadata, body, comments, and panel chrome.</p>",
 		state: "open",
 		authorDid: "did:plc:author",
-		authorHandle: "dawn.tngl.sh",
+		authorHandle: "bob.tngl.sh",
 		createdAt: "2026-08-19T12:00:00Z",
 		reactions: []
 	};
@@ -25,7 +25,7 @@
 		rkey: "3repo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "dawn",
+		ownerHandle: "bob",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		defaultBranch: Promise.resolve("main")

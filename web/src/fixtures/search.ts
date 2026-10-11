@@ -17,7 +17,7 @@ export const searchResults = [
 			did: "did:plc:fzetxkvlizggfu2myme3kujc",
 			owner: {
 				did: "did:plc:dfl62fgb7wtjj3fcbb72naae",
-				handle: "ptr.pet"
+				handle: "erin.tngl.sh"
 			},
 			slug: "the-one-who-tests",
 			starCount: 0,
@@ -36,14 +36,14 @@ export const searchResults = [
 		],
 		repo: {
 			createdAt: "2026-02-18T15:21:46Z",
-			description: '"Javeen\'s Place" Source Code',
+			description: '"Frank\'s Place" Source Code',
 			did: "did:plc:cdaxvqjotgutzcbffc4vs7w4",
 			owner: {
 				did: "did:plc:h55zvjjs7ay2jc3nww3cakif",
-				handle: "tapeykatt.neocities.org",
+				handle: "frank.tngl.sh",
 				viewer: {}
 			},
-			slug: "tkplace",
+			slug: "frank-place",
 			starCount: 0,
 			viewer: {}
 		}
@@ -64,7 +64,7 @@ export const searchResults = [
 			did: "did:plc:ddamtuftiet6s442eabihdp5",
 			owner: {
 				did: "did:plc:wg5ooivtpmvkslwfgfuf2ozf",
-				handle: "bhargavkk.tngl.sh",
+				handle: "grace.tngl.sh",
 				viewer: {}
 			},
 			slug: "dotfiles",
@@ -93,7 +93,7 @@ export const searchResults = [
 			did: "did:plc:xrccdkbpx5e6d2bm6vhebt5m",
 			owner: {
 				did: "did:plc:dlxa6xglnevgshddrhscr6nj",
-				handle: "auri.ee",
+				handle: "heidi.tngl.sh",
 				viewer: {}
 			},
 			slug: "qmk_firmware",
@@ -116,7 +116,7 @@ export const searchResults = [
 			did: "did:plc:6hguzjj7i6miavpolidmirua",
 			owner: {
 				did: "did:plc:jlg3ut7bwlbmxchekufgx7d5",
-				handle: "ktim.tngl.sh",
+				handle: "ivan.tngl.sh",
 				viewer: {}
 			},
 			slug: "dotfiles",
@@ -140,10 +140,10 @@ export const searchResults = [
 			did: "did:plc:farnm4gstsoyw6gu6d5zkwtn",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "Astro-Beebz-V2",
+			slug: "Astro-Site-V2",
 			starCount: 0,
 			viewer: {}
 		}
@@ -164,10 +164,10 @@ export const searchResults = [
 			did: "did:plc:farnm4gstsoyw6gu6d5zkwtn",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "Astro-Beebz-V2",
+			slug: "Astro-Site-V2",
 			starCount: 0,
 			viewer: {}
 		}
@@ -188,10 +188,10 @@ export const searchResults = [
 			did: "did:plc:farnm4gstsoyw6gu6d5zkwtn",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "Astro-Beebz-V2",
+			slug: "Astro-Site-V2",
 			starCount: 0,
 			viewer: {}
 		}
@@ -208,14 +208,14 @@ export const searchResults = [
 		],
 		repo: {
 			createdAt: "2026-08-17T15:30:56Z",
-			description: "The Laurel system's site.",
+			description: "My personal site.",
 			did: "did:plc:sod3pauzdkh6ngjfvhjppazr",
 			owner: {
 				did: "did:plc:3a2h6y4tkr3joxwbtner5sve",
-				handle: "llia.cc",
+				handle: "mallory.tngl.sh",
 				viewer: {}
 			},
-			slug: "laurel",
+			slug: "homepage",
 			starCount: 0,
 			viewer: {}
 		}
@@ -236,10 +236,10 @@ export const searchResults = [
 			did: "did:plc:farnm4gstsoyw6gu6d5zkwtn",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "Astro-Beebz-V2",
+			slug: "Astro-Site-V2",
 			starCount: 0,
 			viewer: {}
 		}
@@ -260,7 +260,7 @@ export const searchResults = [
 			did: "did:plc:wlcewg5d3qz5ufd43wqra26j",
 			owner: {
 				did: "did:plc:dfl62fgb7wtjj3fcbb72naae",
-				handle: "ptr.pet"
+				handle: "erin.tngl.sh"
 			},
 			slug: "endpoint",
 			starCount: 0,
@@ -283,10 +283,10 @@ export const searchResults = [
 			did: "did:plc:d2ooceu4w2qn7k7mtpdn2jfk",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "astro-beebz",
+			slug: "astro-site",
 			starCount: 0,
 			viewer: {}
 		}
@@ -307,10 +307,10 @@ export const searchResults = [
 			did: "did:plc:d2ooceu4w2qn7k7mtpdn2jfk",
 			owner: {
 				did: "did:plc:or2puqvwdqh7toecxthdh7ak",
-				handle: "thebee.bz",
+				handle: "judy.tngl.sh",
 				viewer: {}
 			},
-			slug: "astro-beebz",
+			slug: "astro-site",
 			starCount: 0,
 			viewer: {}
 		}
@@ -331,7 +331,7 @@ export const searchResults = [
 			did: "did:plc:xti3oulu2iuvty5aidlvzlfz",
 			owner: {
 				did: "did:plc:ap2utyabfsnt7tkdnizsvdvw",
-				handle: "muppie.xyz",
+				handle: "niaj.tngl.sh",
 				viewer: {}
 			},
 			slug: "ecatto-decomp",
@@ -352,14 +352,14 @@ export const searchResults = [
 		repo: {
 			createdAt: "2026-07-06T08:53:28.276Z",
 			description:
-				"[READ-ONLY] Mirror of https://github.com/openstatusHQ/openstatus. \ud83e\uded6 Status page with uptime monitoring & API monitoring as code   \ud83e\uded6",
+				"[READ-ONLY] Mirror of https://github.com/example/statuspage. \ud83e\uded6 Status page with uptime monitoring & API monitoring as code   \ud83e\uded6",
 			did: "did:plc:dcicgt22oqyl26hjts7dshrd",
 			owner: {
 				did: "did:plc:mv33toldb56v32agsunnt7sn",
-				handle: "openstatus.dev",
+				handle: "olivia.tngl.sh",
 				viewer: {}
 			},
-			slug: "openstatus",
+			slug: "statuspage",
 			starCount: 10,
 			viewer: {}
 		}
@@ -377,14 +377,14 @@ export const searchResults = [
 		repo: {
 			createdAt: "2026-07-06T08:53:28.276Z",
 			description:
-				"[READ-ONLY] Mirror of https://github.com/openstatusHQ/openstatus. \ud83e\uded6 Status page with uptime monitoring & API monitoring as code   \ud83e\uded6",
+				"[READ-ONLY] Mirror of https://github.com/example/statuspage. \ud83e\uded6 Status page with uptime monitoring & API monitoring as code   \ud83e\uded6",
 			did: "did:plc:dcicgt22oqyl26hjts7dshrd",
 			owner: {
 				did: "did:plc:mv33toldb56v32agsunnt7sn",
-				handle: "openstatus.dev",
+				handle: "olivia.tngl.sh",
 				viewer: {}
 			},
-			slug: "openstatus",
+			slug: "statuspage",
 			starCount: 10,
 			viewer: {}
 		}
@@ -405,7 +405,7 @@ export const searchResults = [
 			did: "did:plc:wlcewg5d3qz5ufd43wqra26j",
 			owner: {
 				did: "did:plc:dfl62fgb7wtjj3fcbb72naae",
-				handle: "ptr.pet"
+				handle: "erin.tngl.sh"
 			},
 			slug: "endpoint",
 			starCount: 0,
@@ -440,7 +440,7 @@ export const searchResults = [
 			did: "did:plc:tkcgettpehf3ku6luyzqjoc4",
 			owner: {
 				did: "did:plc:y7g2koy4nqw7434s67fgfjca",
-				handle: "anas.tngl.sh",
+				handle: "peggy.tngl.sh",
 				viewer: {}
 			},
 			slug: "website",
@@ -472,7 +472,7 @@ export const searchResults = [
 			did: "did:plc:wlcewg5d3qz5ufd43wqra26j",
 			owner: {
 				did: "did:plc:dfl62fgb7wtjj3fcbb72naae",
-				handle: "ptr.pet"
+				handle: "erin.tngl.sh"
 			},
 			slug: "endpoint",
 			starCount: 0,
@@ -501,7 +501,7 @@ export const searchResults = [
 			did: "did:plc:shv5z2mmwuyxd6p3x7jtghtf",
 			owner: {
 				did: "did:plc:boexphx7aijdxxciuvpkmyjh",
-				handle: "rini.tngl.sh",
+				handle: "rupert.tngl.sh",
 				viewer: {
 					followedBy:
 						"at://did:plc:boexphx7aijdxxciuvpkmyjh/org.tangled.graph.follow/3mq2ceg44bp22"
@@ -516,7 +516,7 @@ export const searchResults = [
 		branches: ["main"],
 		chunks: [
 			{
-				content: "---\nname: Miss Molly Meow\nimages:\n- role: photo\n",
+				content: "---\nname: Miss Mabel Meow\nimages:\n- role: photo\n",
 				highlights: [
 					{
 						end: 25,
@@ -527,7 +527,7 @@ export const searchResults = [
 			},
 			{
 				content:
-					"  materializationPolicy: lazy\n  source:\n    url: https://d1s8fi0p4o2ghp.cloudfront.net/images/2025/MissMollyMeow.jpeg\nlinks:\n- url: https://www.facebook.com/share/1EN8Z6BeEG/?mibextid=wwXIfr\n  platform: facebook\n- url: https://www.instagram.com/miss_molly_meow?igsh=Y2Nub3Q1d2JiNWR3&utm_source=qr\n  platform: instagram\n---\n  From to aerials to exotics, Miss Molly Meow graces stages far and wide with her sumptuous swirling\n  Lyra Lover and Certified Rave babe she just finished yet another year air dancing at Shambhala and is stoked to be back here this fall for yet another Wicked Woods.  \nThis gathering holds a special place within as it was her very first festival booking performing Lyra - opening the gateway to the big time stages that she so captivates.  \n",
+					"  materializationPolicy: lazy\n  source:\n    url: https://d1s8fi0p4o2ghp.cloudfront.net/images/2025/MissMabelMeow.jpeg\nlinks:\n- url: https://www.facebook.com/share/1EN8Z6BeEG/?mibextid=wwXIfr\n  platform: facebook\n- url: https://www.instagram.com/miss_mabel_meow?igsh=Y2Nub3Q1d2JiNWR3&utm_source=qr\n  platform: instagram\n---\n  From to aerials to exotics, Miss Mabel Meow graces stages far and wide with her sumptuous swirling\n  Lyra Lover and Certified Rave babe she just finished yet another year air dancing at Shambhala and is stoked to be back here this fall for yet another Hollow Woods.  \nThis gathering holds a special place within as it was her very first festival booking performing Lyra - opening the gateway to the big time stages that she so captivates.  \n",
 				highlights: [
 					{
 						end: 112,
@@ -547,17 +547,17 @@ export const searchResults = [
 		],
 		commit: "3d727761ce309070aebf685fb25355bae1462f31",
 		language: "Markdown",
-		path: "events/2025/contributors/Miss Molly Meow.md",
+		path: "events/2025/contributors/Miss Mabel Meow.md",
 		repo: {
 			createdAt: "2026-08-17T18:10:43+03:00",
-			description: "The OME plaintext workspace for Wicked Woods Music Festival",
+			description: "The OME plaintext workspace for Hollow Woods Music Festival",
 			did: "did:plc:szmxf7e3uyeyfrtegdzs2a5u",
 			owner: {
 				did: "did:plc:cqqtuv75m7e5s4uj6nw4czyu",
-				handle: "woody.fm",
+				handle: "sybil.tngl.sh",
 				viewer: {}
 			},
-			slug: "wicked-woods-ome-stg",
+			slug: "hollow-woods-ome-stg",
 			starCount: 0,
 			viewer: {}
 		}
@@ -566,7 +566,7 @@ export const searchResults = [
 		branches: ["main"],
 		chunks: [
 			{
-				content: "---\nname: Miss Molly Meow\nimages:\n- role: photo\n",
+				content: "---\nname: Miss Mabel Meow\nimages:\n- role: photo\n",
 				highlights: [
 					{
 						end: 25,
@@ -577,7 +577,7 @@ export const searchResults = [
 			},
 			{
 				content:
-					"    y: 1.83333333333333e-1\n---\nFrom to aerials to exotics, Miss Molly Meow graces stages far and wide with her sumptuous swirling\n\nLyra Lover and Certified Rave babe she\u2019s stoked to be back here this fall for yet another Wicked Woods.\n",
+					"    y: 1.83333333333333e-1\n---\nFrom to aerials to exotics, Miss Mabel Meow graces stages far and wide with her sumptuous swirling\n\nLyra Lover and Certified Rave babe she\u2019s stoked to be back here this fall for yet another Hollow Woods.\n",
 				highlights: [
 					{
 						end: 74,
@@ -589,14 +589,14 @@ export const searchResults = [
 		],
 		commit: "268540c216b97f2c181f2b198f60dff581456996",
 		language: "Markdown",
-		path: "events/2026/contributors/Miss Molly Meow.md",
+		path: "events/2026/contributors/Miss Mabel Meow.md",
 		repo: {
 			createdAt: "2026-07-13T22:08:24+03:00",
-			description: "The OME plaintext workspace for Wicked Woods Music Festival",
+			description: "The OME plaintext workspace for Hollow Woods Music Festival",
 			did: "did:plc:7kigfdsk33g7pctdgkyldhwc",
 			owner: {
 				did: "did:plc:5df2u7ief6m6tn77jznicxob",
-				handle: "wickedwoods.ca",
+				handle: "trent.tngl.sh",
 				viewer: {}
 			},
 			slug: "ome-workspace",
@@ -608,7 +608,7 @@ export const searchResults = [
 		branches: ["main"],
 		chunks: [
 			{
-				content: "---\nname: Miss Molly Meow\nimages:\n- role: photo\n",
+				content: "---\nname: Miss Mabel Meow\nimages:\n- role: photo\n",
 				highlights: [
 					{
 						end: 25,
@@ -619,7 +619,7 @@ export const searchResults = [
 			},
 			{
 				content:
-					"  materializationPolicy: lazy\n  source:\n    url: https://d1s8fi0p4o2ghp.cloudfront.net/images/2025/MissMollyMeow.jpeg\nlinks:\n- url: https://www.facebook.com/share/1EN8Z6BeEG/?mibextid=wwXIfr\n  platform: facebook\n- url: https://www.instagram.com/miss_molly_meow?igsh=Y2Nub3Q1d2JiNWR3&utm_source=qr\n  platform: instagram\n---\n  From to aerials to exotics, Miss Molly Meow graces stages far and wide with her sumptuous swirling\n  Lyra Lover and Certified Rave babe she just finished yet another year air dancing at Shambhala and is stoked to be back here this fall for yet another Wicked Woods.  \nThis gathering holds a special place within as it was her very first festival booking performing Lyra - opening the gateway to the big time stages that she so captivates.  \n",
+					"  materializationPolicy: lazy\n  source:\n    url: https://d1s8fi0p4o2ghp.cloudfront.net/images/2025/MissMabelMeow.jpeg\nlinks:\n- url: https://www.facebook.com/share/1EN8Z6BeEG/?mibextid=wwXIfr\n  platform: facebook\n- url: https://www.instagram.com/miss_mabel_meow?igsh=Y2Nub3Q1d2JiNWR3&utm_source=qr\n  platform: instagram\n---\n  From to aerials to exotics, Miss Mabel Meow graces stages far and wide with her sumptuous swirling\n  Lyra Lover and Certified Rave babe she just finished yet another year air dancing at Shambhala and is stoked to be back here this fall for yet another Hollow Woods.  \nThis gathering holds a special place within as it was her very first festival booking performing Lyra - opening the gateway to the big time stages that she so captivates.  \n",
 				highlights: [
 					{
 						end: 112,
@@ -639,14 +639,14 @@ export const searchResults = [
 		],
 		commit: "268540c216b97f2c181f2b198f60dff581456996",
 		language: "Markdown",
-		path: "events/2025/contributors/Miss Molly Meow.md",
+		path: "events/2025/contributors/Miss Mabel Meow.md",
 		repo: {
 			createdAt: "2026-07-13T22:08:24+03:00",
-			description: "The OME plaintext workspace for Wicked Woods Music Festival",
+			description: "The OME plaintext workspace for Hollow Woods Music Festival",
 			did: "did:plc:7kigfdsk33g7pctdgkyldhwc",
 			owner: {
 				did: "did:plc:5df2u7ief6m6tn77jznicxob",
-				handle: "wickedwoods.ca",
+				handle: "trent.tngl.sh",
 				viewer: {}
 			},
 			slug: "ome-workspace",
@@ -693,7 +693,7 @@ export const searchResults = [
 			did: "did:plc:qumkofvwhdwb3hdr2qm2zd45",
 			owner: {
 				did: "did:plc:nqvhagqf7yyyjst7ui73nfv7",
-				handle: "nin0.dev",
+				handle: "victor.tngl.sh",
 				viewer: {}
 			},
 			slug: "web",
@@ -753,7 +753,7 @@ export const searchResults = [
 			did: "did:plc:eb6k4rxz22u3syzhmrdt5rjr",
 			owner: {
 				did: "did:plc:ivfwm232kvmyfn4xzwthpqj6",
-				handle: "nia.is.fckn.gay",
+				handle: "walter.tngl.sh",
 				viewer: {}
 			},
 			slug: "rust",
@@ -805,15 +805,11 @@ export const searchResults = [
 			},
 			{
 				content:
-					'      ENABLE_ROLLING_LOGS: true,\n      // ENABLE_JMX: true,\n      // JMX_HOST: "meow.bas.sh",\n      LOG_TIMESTAMP: true,\n      // "STOP_SERVER_ANNOUNCE_DELAY=10",\n      DUMP_SERVER_PROPERTIES: true,\n      MOTD: "\\u00a7r                       \\u00a7bmeow meow meow\\u00a7r\\n\\u00a7l \\u00a7c                             \\u2764 \\u00a7l:3",\n      DIFFICULTY: "normal",\n      OPS: ["basw"],\n',
+					'      ENABLE_ROLLING_LOGS: true,\n      // ENABLE_JMX: true,\n      // JMX_HOST: "meow.example.com",\n      LOG_TIMESTAMP: true,\n      // "STOP_SERVER_ANNOUNCE_DELAY=10",\n      DUMP_SERVER_PROPERTIES: true,\n      MOTD: "\\u00a7r                       \\u00a7bmeow meow meow\\u00a7r\\n\\u00a7l \\u00a7c                             \\u2764 \\u00a7l:3",\n      DIFFICULTY: "normal",\n      OPS: ["yvonne"],\n',
 				highlights: [
 					{
 						end: 84,
 						start: 80
-					},
-					{
-						end: 253,
-						start: 249
 					},
 					{
 						end: 258,
@@ -822,6 +818,10 @@ export const searchResults = [
 					{
 						end: 263,
 						start: 259
+					},
+					{
+						end: 268,
+						start: 264
 					}
 				],
 				lineStart: 405
@@ -847,11 +847,11 @@ export const searchResults = [
 			},
 			{
 				content:
-					'      BROADCAST_RCON_TO_OPS: false,\n      ENABLE_WHITELIST: true,\n      WHITELIST: ["basw", "PingwinWMeloniku", "MmeowChanNUwU"],\n      RCON_PASSWORD: getEnv("RCON_PASSWORD"),\n    },\n',
+					'      BROADCAST_RCON_TO_OPS: false,\n      ENABLE_WHITELIST: true,\n      WHITELIST: ["yvonne", "pat", "MmeowTed"],\n      RCON_PASSWORD: getEnv("RCON_PASSWORD"),\n    },\n',
 				highlights: [
 					{
-						end: 118,
-						start: 114
+						end: 107,
+						start: 103
 					}
 				],
 				lineStart: 429
@@ -877,7 +877,7 @@ export const searchResults = [
 			did: "did:plc:qwx5uqtwe3m4dtp2spne625f",
 			owner: {
 				did: "did:plc:c52wep6lj4sfbsqiz3yvb55h",
-				handle: "bas.sh",
+				handle: "yvonne.tngl.sh",
 				viewer: {
 					followedBy:
 						"at://did:plc:c52wep6lj4sfbsqiz3yvb55h/org.tangled.graph.follow/3mawatggn2e22"
@@ -911,7 +911,7 @@ export const searchResults = [
 			did: "did:plc:p7vhnic2enusvtmszh3rrhdu",
 			owner: {
 				did: "did:plc:khzb5upklnupwpxllpbmrv5a",
-				handle: "robinwobin.dev",
+				handle: "zoe.tngl.sh",
 				viewer: {}
 			},
 			slug: "cdl",
@@ -1414,7 +1414,7 @@ export const searchResults = [
 			did: "did:plc:ddamtuftiet6s442eabihdp5",
 			owner: {
 				did: "did:plc:wg5ooivtpmvkslwfgfuf2ozf",
-				handle: "bhargavkk.tngl.sh",
+				handle: "grace.tngl.sh",
 				viewer: {}
 			},
 			slug: "dotfiles",
@@ -1452,15 +1452,15 @@ export const searchResults = [
 			},
 			{
 				content:
-					'  meta = {\n    description = "Print ASCII cats to your terminal";\n    homepage = "https://github.com/PixelSergey/meow";\n    license = lib.licenses.mit;\n    mainProgram = "meow";\n    maintainers = with lib.maintainers; [ pixelsergey ];\n  };\n',
+					'  meta = {\n    description = "Print ASCII cats to your terminal";\n    homepage = "https://github.com/dan/meow";\n    license = lib.licenses.mit;\n    mainProgram = "meow";\n    maintainers = with lib.maintainers; [ dan ];\n  };\n',
 				highlights: [
 					{
-						end: 117,
-						start: 113
+						end: 109,
+						start: 105
 					},
 					{
-						end: 175,
-						start: 171
+						end: 167,
+						start: 163
 					}
 				],
 				lineStart: 26
@@ -1474,7 +1474,7 @@ export const searchResults = [
 			did: "did:plc:ts5zhqjndasud5h5etjzks62",
 			owner: {
 				did: "did:plc:e6e4lgy3nzdshjbpmjvnkbfd",
-				handle: "awoo.ren",
+				handle: "eve.tngl.sh",
 				viewer: {}
 			},
 			slug: "nixpkgs",
@@ -1520,8 +1520,8 @@ export const searchResults = [
 			description: "silly personal website",
 			did: "did:plc:wlxkp5gtvxsejeken45nuubj",
 			owner: {
-				did: "did:web:kyu.re",
-				handle: "suicide.diy",
+				did: "did:web:oscar.tngl.sh",
+				handle: "oscar.tngl.sh",
 				viewer: {}
 			},
 			slug: "web",
@@ -1588,7 +1588,7 @@ export const searchResults = [
 			did: "did:plc:qghzbihsaxhctvmz5tsmuaf7",
 			owner: {
 				did: "did:plc:vu5manrs7ipfbfk2fyn34hl3",
-				handle: "mldkyt.com",
+				handle: "faythe.tngl.sh",
 				viewer: {}
 			},
 			slug: "akabot",
@@ -1727,7 +1727,7 @@ export const searchResults = [
 			did: "did:plc:qghzbihsaxhctvmz5tsmuaf7",
 			owner: {
 				did: "did:plc:vu5manrs7ipfbfk2fyn34hl3",
-				handle: "mldkyt.com",
+				handle: "faythe.tngl.sh",
 				viewer: {}
 			},
 			slug: "akabot",
@@ -1840,7 +1840,7 @@ export const searchResults = [
 			did: "did:plc:qghzbihsaxhctvmz5tsmuaf7",
 			owner: {
 				did: "did:plc:vu5manrs7ipfbfk2fyn34hl3",
-				handle: "mldkyt.com",
+				handle: "faythe.tngl.sh",
 				viewer: {}
 			},
 			slug: "akabot",
@@ -1907,7 +1907,7 @@ export const searchResults = [
 			did: "did:plc:qghzbihsaxhctvmz5tsmuaf7",
 			owner: {
 				did: "did:plc:vu5manrs7ipfbfk2fyn34hl3",
-				handle: "mldkyt.com",
+				handle: "faythe.tngl.sh",
 				viewer: {}
 			},
 			slug: "akabot",
@@ -1951,7 +1951,7 @@ export const searchResults = [
 			did: "did:plc:sdvfqycbh2fcfnot362qtv27",
 			owner: {
 				did: "did:plc:ekfqkayythfa62nwye5ecvdp",
-				handle: "themackabu.com",
+				handle: "chuck.tngl.sh",
 				viewer: {}
 			},
 			slug: "ant",
@@ -1982,7 +1982,7 @@ export const searchResults = [
 			did: "did:plc:npjys7exr5xycdksp3gv7hb5",
 			owner: {
 				did: "did:plc:jmnkug5wk5sjr6dhljfkjewu",
-				handle: "thundertheidiot.bsky.social",
+				handle: "carol.tngl.sh",
 				viewer: {}
 			},
 			slug: "nixdots",
@@ -2029,7 +2029,7 @@ export const searchResults = [
 			did: "did:plc:npjys7exr5xycdksp3gv7hb5",
 			owner: {
 				did: "did:plc:jmnkug5wk5sjr6dhljfkjewu",
-				handle: "thundertheidiot.bsky.social",
+				handle: "carol.tngl.sh",
 				viewer: {}
 			},
 			slug: "nixdots",

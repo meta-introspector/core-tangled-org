@@ -9,14 +9,14 @@
 		await expect(canvas.getByText("at")).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Browse main" })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/main"
+			"/alice/tangled/tree/main"
 		);
 	};
 
 	const encodesRef = async ({ canvas }: PlayContext) => {
 		await expect(
 			canvas.getByRole("link", { name: "Browse feature/split-diffs" })
-		).toHaveAttribute("href", "/dawn/tangled/tree/feature%2Fsplit-diffs");
+		).toHaveAttribute("href", "/alice/tangled/tree/feature%2Fsplit-diffs");
 	};
 
 	const namesTheCommit = async ({ canvas }: PlayContext) => {
@@ -25,7 +25,7 @@
 		await expect(link).toHaveTextContent("a76742de");
 		await expect(link).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/a76742de1f9c4b0e8a3d5f6072819abcdef01234"
+			"/alice/tangled/tree/a76742de1f9c4b0e8a3d5f6072819abcdef01234"
 		);
 	};
 
@@ -34,7 +34,7 @@
 		component: RefChip,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			ref: "main"
 		}

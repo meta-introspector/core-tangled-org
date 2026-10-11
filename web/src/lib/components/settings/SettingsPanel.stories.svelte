@@ -42,7 +42,7 @@
 	});
 </script>
 
-<Story name="User settings">
+<Story name="User settings" asChild>
 	<SettingsPanel items={userItems} active="keys">
 		<SettingsHeader
 			title="Keys"

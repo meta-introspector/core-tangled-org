@@ -36,7 +36,7 @@ const controller = { sub: controllerDid } as OAuthUserAgent;
 const ctx = {} as BobbinContext;
 const tranquilDid = "did:web:tranquil.example";
 const tangledDid = "did:plc:tangled" as Did;
-const microcosmDid = "did:plc:microcosm" as Did;
+const aliceDid = "did:plc:alice" as Did;
 
 const profileUri = (did: Did) => `at://${did}/org.tangled.actor.profile/self`;
 
@@ -50,8 +50,8 @@ beforeEach(() => {
 			grantedScopes: OWNER_SCOPES
 		},
 		{
-			did: microcosmDid,
-			handle: "microcosm.blue",
+			did: aliceDid,
+			handle: "alice.tngl.sh",
 			grantedAt: "2025-03-02T09:00:00.000Z",
 			grantedScopes: EDITOR_SCOPES
 		}
@@ -63,7 +63,7 @@ beforeEach(() => {
 				value: { $type: "org.tangled.actor.profile", isOrganization: true }
 			},
 			{
-				uri: profileUri(microcosmDid),
+				uri: profileUri(aliceDid),
 				value: { $type: "org.tangled.actor.profile", isOrganization: true }
 			}
 		]
@@ -77,7 +77,7 @@ describe("listUserOrganizations", () => {
 		expect(listDelegatedAccounts).toHaveBeenCalledWith(controller, tranquilDid);
 		expect(getProfiles).toHaveBeenCalledWith(
 			ctx,
-			[profileUri(tangledDid), profileUri(microcosmDid)],
+			[profileUri(tangledDid), profileUri(aliceDid)],
 			undefined
 		);
 		expect(organizations).toEqual([
@@ -88,8 +88,8 @@ describe("listUserOrganizations", () => {
 				joinedAt: "2025-01-14T09:00:00.000Z"
 			},
 			{
-				did: microcosmDid,
-				handle: "microcosm.blue",
+				did: aliceDid,
+				handle: "alice.tngl.sh",
 				role: "member",
 				joinedAt: "2025-03-02T09:00:00.000Z"
 			}
@@ -100,7 +100,7 @@ describe("listUserOrganizations", () => {
 		vi.mocked(getProfiles).mockResolvedValue({
 			items: [
 				{
-					uri: profileUri(microcosmDid),
+					uri: profileUri(aliceDid),
 					value: {
 						$type: "org.tangled.actor.profile",
 						isOrganization: false

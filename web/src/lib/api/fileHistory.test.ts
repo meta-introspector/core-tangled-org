@@ -34,10 +34,10 @@ describe("mockFileHistory", () => {
 		const history = mockFileHistory(
 			repo,
 			"src/app.css",
-			[{ authorName: "eti", authorEmail: "did:plc:e", authorDid: "did:plc:e" }],
+			[{ authorName: "alice", authorEmail: "did:plc:e", authorDid: "did:plc:e" }],
 			now
 		);
-		expect(new Set(history.map((commit) => commit.authorName))).toEqual(new Set(["eti"]));
+		expect(new Set(history.map((commit) => commit.authorName))).toEqual(new Set(["alice"]));
 	});
 });
 
@@ -54,11 +54,11 @@ describe("authorsOf", () => {
 			...extra
 		});
 		const authors = authorsOf([
-			commit("eti", { authorDid: "did:plc:e" }),
-			commit("eti again", { authorDid: "did:plc:e" }),
-			commit("dawn", { authorEmail: "dawn@tangled.org" }),
+			commit("alice", { authorDid: "did:plc:e" }),
+			commit("alice again", { authorDid: "did:plc:e" }),
+			commit("bob", { authorEmail: "bob@tangled.org" }),
 			commit("nobody", { authorEmail: "" })
 		]);
-		expect(authors.map((author) => author.authorName)).toEqual(["eti", "dawn"]);
+		expect(authors.map((author) => author.authorName)).toEqual(["alice", "bob"]);
 	});
 });

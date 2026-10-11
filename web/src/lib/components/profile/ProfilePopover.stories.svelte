@@ -25,7 +25,7 @@
 
 	const networkVouches: NetworkVouch[] = [
 		{ did: "did:plc:bob", handle: "bob.tngl.sh", kind: "vouch" },
-		{ did: "did:plc:carol", handle: "carol.tngl.sh", kind: "vouch" },
+		{ did: "did:plc:charlie", handle: "charlie.tngl.sh", kind: "vouch" },
 		{ did: "did:plc:dave", handle: "dave.tngl.sh", kind: "denounce" }
 	];
 

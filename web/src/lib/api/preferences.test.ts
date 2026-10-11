@@ -12,7 +12,7 @@ const serving = (body: unknown) =>
 	);
 
 const contextFor = (body: unknown, fetch = serving(body)) => ({
-	ctx: createBobbinClient({ serviceUrl: "https://bobbin.oyster.cafe", fetch }),
+	ctx: createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch }),
 	fetch
 });
 
@@ -90,7 +90,7 @@ describe("editSavedServices", () => {
 			});
 		});
 		return {
-			ctx: createBobbinClient({ serviceUrl: "https://bobbin.oyster.cafe", fetch }),
+			ctx: createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch }),
 			sent,
 			read: () => stored
 		};

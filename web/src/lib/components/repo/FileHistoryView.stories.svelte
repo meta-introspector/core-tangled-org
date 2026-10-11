@@ -9,8 +9,8 @@
 		shortHash: String(index).padStart(8, "0"),
 		subject: `commit number ${index}`,
 		body: index === 1 ? "a longer explanation hidden behind the disclosure." : "",
-		authorName: "dawn",
-		authorEmail: "dawn@tangled.org",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		when
 	});
 
@@ -33,11 +33,11 @@
 		await expect(canvas.getByRole("heading", { name: "July 2026" })).toBeVisible();
 
 		const path = canvas.getByRole("link", { name: "src/lib/index.ts" });
-		await expect(path).toHaveAttribute("href", "/dawn/tangled/blob/main/src/lib/index.ts");
+		await expect(path).toHaveAttribute("href", "/alice/tangled/blob/main/src/lib/index.ts");
 
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length * 2);
+		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
 		const chip = canvas.getAllByRole("link", { name: commits[0].shortHash })[0];
-		await expect(chip).toHaveAttribute("href", `/dawn/tangled/commit/${commits[0].hash}`);
+		await expect(chip).toHaveAttribute("href", `/alice/tangled/commit/${commits[0].hash}`);
 	};
 
 	const paged = async ({ canvas }: PlayContext) => {
@@ -64,7 +64,7 @@
 		component: FileHistoryView,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			ref: "main",
 			path: "src/lib/index.ts",

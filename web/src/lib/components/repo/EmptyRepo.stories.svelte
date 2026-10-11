@@ -9,14 +9,14 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid,
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		defaultBranch: Promise.resolve("main")
 	};
 	const otherRepo = { ...ownerRepo, ownerDid: "did:plc:other", ownerHandle: "other" };
 
-	const owner = { auth: { accounts: [{ did: ownerDid, handle: "dawn" }] } };
+	const owner = { auth: { accounts: [{ did: ownerDid, handle: "alice" }] } };
 
 	const { Story } = defineMeta({
 		title: "Repo/EmptyRepo",

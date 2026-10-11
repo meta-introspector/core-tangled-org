@@ -43,7 +43,7 @@ export const feed = [
 			actor: alice,
 			subject: {
 				did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-				handle: "joshka.net",
+				handle: "erin.tngl.sh",
 				description: "Rust, TUIs, and the occasional git plumbing yak-shave.",
 				followersCount: 128,
 				followsCount: 87
@@ -93,7 +93,7 @@ export const trending: RepoCardData[] = [
 // needs a full 5 items (with descriptions) to capture that exact height
 export const trendingSkeleton: RepoCardData[] = Array.from({ length: 5 }, (_, i) => ({
 	name: trending[i % trending.length]!.name,
-	repoDid: trending[i % trending.length]!.repoDid,
+	repoDid: `${trending[i % trending.length]!.repoDid}${i}`,
 	ownerHandle: trending[i % trending.length]!.ownerHandle,
 	description: trending[i % trending.length]!.description ?? "A tiny CI runner.",
 	createdAt: trending[i % trending.length]!.createdAt,

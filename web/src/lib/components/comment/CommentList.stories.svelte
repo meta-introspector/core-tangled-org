@@ -37,7 +37,12 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// only alice's (middle) reply exposes an edit control
-		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /more actions for alice\.tngl\.sh's reply/i
+			})
+		);
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit reply" }));
 		const textarea = await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
 		await expect(textarea).toHaveValue(sampleComments.mine.body);
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();

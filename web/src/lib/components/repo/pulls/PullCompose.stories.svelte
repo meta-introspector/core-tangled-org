@@ -27,7 +27,7 @@
 		commits: pullCommits,
 		commitsError: "",
 		mergeBase: base,
-		sourceRepoPath: "alice.pds.tngl.boltless.dev/core",
+		sourceRepoPath: "alice.tngl.sh/core",
 		branches: [{ name: targetBranch, hash: "abc123", isDefault: true }],
 		sourceBranches: [branch(sourceBranch)],
 		forkBranches: [branch(sourceBranch)],
@@ -35,7 +35,7 @@
 			{
 				uri: "at://did:plc:alice/sh.tangled.repo/3m2k1",
 				repoDid: sourceRepoDid,
-				owner: "alice.pds.tngl.boltless.dev",
+				owner: "alice.tngl.sh",
 				name: "core",
 				knot: "knot.example.test"
 			}

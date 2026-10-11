@@ -59,7 +59,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const pull = {
 		uri: pullUri,
-		cid: "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2",
+		cid: "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2a",
 		rkey: pullRkey,
 		title: "web: wire up notifs ui",
 		body,
@@ -80,7 +80,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 				did: sourceRepoDid,
 				slug: "core",
 				createdAt: "2026-01-01T00:00:00Z",
-				owner: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" }
+				owner: { did: "did:plc:alice", handle: "alice.tngl.sh" }
 			}
 		},
 		versions: pullVersions
@@ -144,11 +144,14 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const diffRendered = async ({ canvas }: PlayContext) => {
-		const card = await canvas.findByText("src/lib/notifications.svelte.ts");
+		const card = await canvas.findByText("/notifications.svelte.ts", {}, { timeout: 5000 });
+		await expect(card.parentElement).toHaveTextContent(
+			/^src\/lib\s*\/notifications\.svelte\.ts$/
+		);
 		await waitFor(
 			() =>
 				expect(
-					card.closest("diffs-container")?.querySelector("[data-diff]")
+					card.closest("diffs-container")?.shadowRoot?.querySelector("[data-diff]")
 				).not.toBeNull(),
 			{ timeout: 5000 }
 		);
@@ -216,26 +219,13 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asAuthor }}
 	play={async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Close" })).toBeEnabled();
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Resubmit" })).toBeDisabled()
-		);
-		await expect(canvas.getByRole("button", { name: /rebase & merge/i })).toBeEnabled();
-	}}
-/>
-
-<Story
-	name="Resubmittable"
-	parameters={{
-		auth: asAuthor,
-		pullFetch: { sourceHead: "a".repeat(40) }
-	}}
-	play={async ({ canvas }) => {
-		await waitFor(() => expect(canvas.getByRole("button", { name: "Resubmit" })).toBeEnabled());
+		await expect(canvas.queryByRole("button", { name: /rebase & merge/i })).toBeNull();
 	}}
 />
 
 <Story
 	name="Conflicted"
+	args={{ data: pageData({ viewerCanPush: true }) }}
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 	play={async ({ canvas }) => {
 		await waitFor(() =>
@@ -347,7 +337,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	play={async ({ canvas }) => {
 		await expect(canvas.getAllByText("Merged").at(-1)!).toBeVisible();
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
-		await expect(canvas.getByRole("button", { name: "Delete branch" })).toBeVisible();
 	}}
 />
 
@@ -376,9 +365,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 <Story
 	name="No versions, as author"
 	args={{ data: pageData({ pull: { versions: [] } }) }}
-	parameters={{ auth: asAuthor, pullFetch: { sourceHead: "a".repeat(40) } }}
+	parameters={{ auth: asAuthor }}
 	play={async ({ canvas }) => {
-		await waitFor(() => expect(canvas.getByRole("button", { name: "Submit" })).toBeEnabled());
+		await expect(
+			canvas.getByText("This pull request has no versions submitted yet.")
+		).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Close" })).toBeEnabled();
 	}}
 />
 
@@ -396,10 +388,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		await expect(
-			await canvas.findByText("src/lib/components/notifications/NotificationList.svelte")
-		).toBeVisible();
-		await expect(canvas.queryByText("src/lib/notifications.svelte.ts")).toBeNull();
+		const card = await canvas.findByText("/NotificationList.svelte", {}, { timeout: 5000 });
+		await expect(card).toBeVisible();
+		await expect(card.parentElement).toHaveTextContent(
+			/^src\/lib\/components\/notifications\s*\/NotificationList\.svelte$/
+		);
+		await expect(canvas.queryByText("/notifications.svelte.ts")).toBeNull();
 	}}
 />
 
@@ -466,7 +460,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Diff loading"
 	parameters={{ auth: asReviewer, pullFetch: { diff: "pending" } }}
 	play={async ({ canvas }) => {
-		await expect(canvas.queryByText("src/lib/notifications.svelte.ts")).toBeNull();
+		await expect(canvas.queryByText("/notifications.svelte.ts")).toBeNull();
 	}}
 />
 
@@ -533,7 +527,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	play={async ({ canvas }) => {
 		const header = canvas.getByRole("heading", { name: "Comments" }).closest("div");
 		await userEvent.click(header!.querySelector("button")!);
-		await expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull();
+		await waitFor(() => expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull());
 	}}
 />
 

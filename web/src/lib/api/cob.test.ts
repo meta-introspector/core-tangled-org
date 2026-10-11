@@ -7,7 +7,7 @@ import { atUriOf, cidOf, didOf, knotOf, nsidOf, recordKeyOf } from "$lib/api/syn
 import type * as Cob from "$lib/api/cob";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = knotOf("knot.oyster.cafe");
+const knot = knotOf("knot.example.com");
 const repo = didOf("did:plc:barnacle");
 const collection = nsidOf("org.tangled.track.ticket");
 const record = { $type: "org.tangled.track.ticket", title: { text: "kelp" } };
@@ -171,8 +171,8 @@ describe("cob writes go to the repo's knot", () => {
 
 	it("accepts validated origin strings in place of URLs", async () => {
 		const { cob, calls } = await load();
-		await cob.createCob(agent, knotOf("knot.oyster.cafe"), repo, collection, record);
-		expect(calls[0].url).toBe("https://knot.oyster.cafe/xrpc/com.atproto.repo.createRecord");
+		await cob.createCob(agent, knotOf("knot.example.com"), repo, collection, record);
+		expect(calls[0].url).toBe("https://knot.example.com/xrpc/com.atproto.repo.createRecord");
 	});
 });
 

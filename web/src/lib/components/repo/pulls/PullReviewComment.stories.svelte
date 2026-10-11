@@ -3,14 +3,14 @@
 	import ReviewComment from "$lib/components/repo/pulls/PullReviewComment.svelte";
 	import { sampleComments, sampleMarkup } from "$fixtures/comments";
 
-	const { byjp, samuel } = sampleComments;
+	const { erin, grace } = sampleComments;
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullReviewComment",
 		component: ReviewComment,
 		tags: ["autodocs"],
 		args: {
-			comment: byjp,
+			comment: erin,
 			active: false,
 			markup: sampleMarkup,
 			onedit: async () => {}
@@ -26,7 +26,7 @@
 	{/snippet}
 </Story>
 
-<Story name="Active Comment" args={{ comment: samuel, active: true }}>
+<Story name="Active Comment" args={{ comment: grace, active: true }}>
 	{#snippet template(args)}
 		<div class="w-75 bg-background-default p-md">
 			<ReviewComment {...args} />

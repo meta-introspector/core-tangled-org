@@ -23,7 +23,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		description: "social code collaboration for the at protocol",
@@ -35,7 +35,7 @@
 	const counts = { stars: 128, issues: 7, pulls: 3, forks: 12 };
 
 	const topicsExpand = async ({ canvas, userEvent }: InteractionPlayContext) => {
-		const summary = await canvas.findByText(/^\+\d+ more$/);
+		const summary = await canvas.findByText(/^\+\d+ more$/, { selector: "summary" });
 		const details = summary.closest("details")!;
 		await expect(details.open).toBe(false);
 		await userEvent.click(summary);
@@ -60,7 +60,7 @@
 		const [star] = await canvas.findAllByRole("link", { name: "Star" });
 		expect(star.getAttribute("href")).toContain("/login?return_url=");
 		const [starredBy] = canvas.getAllByRole("link", { name: "128" });
-		expect(starredBy.getAttribute("href")).toBe("/dawn/tangled/stars");
+		expect(starredBy.getAttribute("href")).toBe("/alice/tangled/stars");
 	};
 
 	const { Story } = defineMeta({

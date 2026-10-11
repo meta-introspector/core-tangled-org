@@ -3,7 +3,9 @@ import { internalUrl, safeReturnTo } from "$lib/auth/returnTo";
 
 describe("safeReturnTo", () => {
 	it("keeps same-origin paths with query and hash", () => {
-		expect(safeReturnTo("/oppi.li/core?tab=pulls#c1")).toBe("/oppi.li/core?tab=pulls#c1");
+		expect(safeReturnTo("/alice.tngl.sh/core?tab=pulls#c1")).toBe(
+			"/alice.tngl.sh/core?tab=pulls#c1"
+		);
 	});
 
 	it("rejects network-path references", () => {

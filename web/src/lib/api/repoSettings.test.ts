@@ -115,7 +115,7 @@ describe("deleteRepo", () => {
 		uri: view.uri,
 		knot: "knot.test",
 		name: "core",
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		ownerDid: "did:plc:owner",
 		repoDid: "did:plc:repo",
 		cid: view.cid
@@ -200,7 +200,7 @@ describe("deleteRepo", () => {
 	it("tells indexnow the repo url went away", async () => {
 		await api.deleteRepo(agent, bobbin, location);
 
-		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/dawn/core");
+		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/alice/core");
 	});
 
 	it("reports a deletion the appview has not observed", async () => {

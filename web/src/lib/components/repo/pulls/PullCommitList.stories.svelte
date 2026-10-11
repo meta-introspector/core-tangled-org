@@ -14,8 +14,8 @@
 			shortHash: "d4e5f6a7",
 			subject: "tidy diff toolbar spacing",
 			body: "",
-			authorName: "oppi",
-			authorEmail: "oppi@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-08-20T15:00:00Z",
 			changeId: "zsuskuln",
 			stat: { insertions: 4, deletions: 9 }
@@ -25,8 +25,8 @@
 			shortHash: "c3d4e5f6",
 			subject: "fix pierre hydrate leak on version switch",
 			body: "reuses `{#key diff}` so the fill pool tears down cleanly.",
-			authorName: "oppi",
-			authorEmail: "oppi@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-08-20T14:30:00Z",
 			changeId: "rlvkpxrz",
 			stat: { insertions: 12, deletions: 3 }
@@ -36,8 +36,8 @@
 			shortHash: "b2c3d4e5",
 			subject: "add interdiff change-id narrowing",
 			body: "",
-			authorName: "anirudh",
-			authorEmail: "anirudh@example.test",
+			authorName: "bob",
+			authorEmail: "bob@tangled.org",
 			when: "2026-08-19T11:00:00Z",
 			changeId: "kkmtprmw",
 			stat: { insertions: 148, deletions: 0 }
@@ -48,8 +48,8 @@
 			shortHash: "a1b2c3d4",
 			subject: "wip: sketch pull diff toolbar",
 			body: "",
-			authorName: "anirudh",
-			authorEmail: "anirudh@example.test",
+			authorName: "bob",
+			authorEmail: "bob@tangled.org",
 			when: "2026-08-18T09:00:00Z"
 		}
 	];
@@ -121,7 +121,7 @@
 
 <Story
 	name="Single author"
-	args={{ commits: commits.filter((commit) => commit.authorName === "oppi") }}
+	args={{ commits: commits.filter((commit) => commit.authorName === "alice") }}
 >
 	{#snippet template(args)}
 		{@render frame(args)}
@@ -148,9 +148,9 @@
 		commits: commits.map((commit, i) => ({
 			...commit,
 			body: [
-				"Signed-off-by: oppi <oppi@example.test>",
-				`${commit.body}\n\nSigned-off-by: oppi <oppi@example.test>`,
-				"Signed-off-by: anirudh <anirudh@example.test>\nSigned-off-by: oppi <oppi@example.test>",
+				"Signed-off-by: alice <alice@tangled.org>",
+				`${commit.body}\n\nSigned-off-by: alice <alice@tangled.org>`,
+				"Signed-off-by: bob <bob@tangled.org>\nSigned-off-by: alice <alice@tangled.org>",
 				""
 			][i]
 		}))

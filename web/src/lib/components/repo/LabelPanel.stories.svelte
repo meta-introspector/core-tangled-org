@@ -20,7 +20,7 @@
 	const withLink = (label: Label): Label => ({
 		...label,
 		href: `${resolve("/[handle]/[repo]/pulls", {
-			handle: "eti.tangled.org",
+			handle: "bob.tngl.sh",
 			repo: "core"
 		})}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
 	});

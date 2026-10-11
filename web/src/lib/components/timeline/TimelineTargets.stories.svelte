@@ -12,7 +12,13 @@
 	} from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
-	const handles = ["alice.tngl.sh", "mk.gg", "erlend.sh", "oppi.li", "anirudh.fi"];
+	const handles = [
+		"alice.tngl.sh",
+		"frank.tngl.sh",
+		"grace.tngl.sh",
+		"bob.tngl.sh",
+		"charlie.tngl.sh"
+	];
 	const actors = handles.map((handle) => ({
 		did: `did:plc:${handle.replace(/\W/g, "")}`,
 		handle
@@ -83,7 +89,7 @@
 		await expect(canvas.getByText("5 users")).toBeInTheDocument();
 		await expect(
 			canvas.getAllByRole("link", {
-				name: /alice\.tngl\.sh|mk\.gg|erlend\.sh|oppi\.li|anirudh\.fi/
+				name: /alice\.tngl\.sh|frank\.tngl\.sh|grace\.tngl\.sh|bob\.tngl\.sh|charlie\.tngl\.sh/
 			})
 		).toHaveLength(5);
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();

@@ -37,8 +37,8 @@ describe("blameFor", () => {
 						oid: "abc123",
 						message: "add main\n\nlonger explanation",
 						author: {
-							name: "dawn",
-							email: "did:plc:dawn",
+							name: "alice",
+							email: "did:plc:alice",
 							when: "2026-06-01T12:30:00Z"
 						}
 					}
@@ -56,7 +56,7 @@ describe("blameFor", () => {
 					sha: "abc123",
 					subject: "add main",
 					when: "2026-06-01T12:30:00Z",
-					author: { name: "dawn", email: "did:plc:dawn", did: "did:plc:dawn" }
+					author: { name: "alice", email: "did:plc:alice", did: "did:plc:alice" }
 				}
 			}
 		]);
@@ -76,8 +76,8 @@ describe("blameFor", () => {
 						oid: "abc123",
 						message: "subject line\n\nbody",
 						author: {
-							name: "dawn",
-							email: "dawn@example.com",
+							name: "alice",
+							email: "alice@tangled.org",
 							when: "2026-06-01T12:30:00Z"
 						}
 					}
@@ -106,7 +106,7 @@ describe("blameFor", () => {
 		const commit = {
 			oid: "abc123",
 			message: "add main",
-			author: { name: "dawn", email: "dawn@example.com", when: "2026-06-01T12:30:00Z" }
+			author: { name: "alice", email: "alice@tangled.org", when: "2026-06-01T12:30:00Z" }
 		};
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
 			mirrorResponse({
@@ -138,8 +138,8 @@ describe("blameFor", () => {
 						oid: "abc123",
 						message: "add main",
 						author: {
-							name: "dawn",
-							email: "dawn@example.com",
+							name: "alice",
+							email: "alice@tangled.org",
 							when: "2026-06-01T12:30:00Z"
 						}
 					}

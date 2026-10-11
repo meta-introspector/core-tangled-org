@@ -7,7 +7,7 @@
 		title: "Repo/PanelHeader",
 		component: PanelHeader,
 		tags: ["autodocs"],
-		args: { title: "Commits", href: "/dawn/tangled/commits/main", icon: Logs, count: 42 }
+		args: { title: "Commits", href: "/alice/tangled/commits/main", icon: Logs, count: 42 }
 	});
 </script>
 

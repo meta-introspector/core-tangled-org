@@ -1,9 +1,9 @@
 <script module lang="ts">
 	// fixture accounts, in the order `accounts: <count>` hands them out
 	export const mockAccounts = [
-		{ did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
-		{ did: "did:plc:bob", handle: "bob.pds.tngl.boltless.dev" },
-		{ did: "did:plc:carol", handle: "carol.pds.tngl.boltless.dev" }
+		{ did: "did:plc:alice", handle: "alice.tngl.sh" },
+		{ did: "did:plc:bob", handle: "bob.tngl.sh" },
+		{ did: "did:plc:charlie", handle: "charlie.tngl.sh" }
 	];
 
 	export interface MockAuthConfig {

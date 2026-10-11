@@ -11,7 +11,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "dawn",
+		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		description: "community maintained docker config for the knot server",
@@ -53,12 +53,19 @@
 
 <Story
 	name="With optional metadata"
-	args={{ repo: decoratedRepo, source }}
-	play={async ({ canvasElement }) => {
-		await expect(canvasElement.getBoundingClientRect().height).toBe(
-			repoRepochromeSkeletonFixture.breakpoints["1024"].height - 1
+	args={{ repo: decoratedRepo, source: Promise.resolve(source) }}
+	play={async ({ canvas, canvasElement }) => {
+		const forked = await canvas.findByText("forked from");
+		const metadata = forked.closest<HTMLElement>(".flex-wrap")!;
+		await expect(metadata.getBoundingClientRect().height).toBe(
+			parseFloat(getComputedStyle(metadata).lineHeight)
 		);
-		const metadata = canvasElement.querySelector<HTMLElement>(".overflow-x-auto.h-5");
-		await expect(metadata?.getBoundingClientRect().height).toBe(20);
+		const topicList = canvas.getAllByText("atproto")[0].closest<HTMLElement>(".relative")!;
+		const topicRow =
+			topicList.getBoundingClientRect().height +
+			parseFloat(getComputedStyle(topicList.parentElement!).rowGap);
+		await expect(canvasElement.getBoundingClientRect().height - topicRow).toBe(
+			repoRepochromeSkeletonFixture.breakpoints["1024"].height
+		);
 	}}
 />

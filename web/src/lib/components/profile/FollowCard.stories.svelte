@@ -5,7 +5,7 @@
 
 	const person: PersonData = {
 		did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-		handle: "joshka.net",
+		handle: "erin.tngl.sh",
 		description: "Rust, TUIs, and the occasional git plumbing yak-shave.",
 		followers: 128,
 		following: 87,

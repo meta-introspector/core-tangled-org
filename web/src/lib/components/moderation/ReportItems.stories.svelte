@@ -15,13 +15,13 @@
 			subjectUri: "at://did:plc:bob/sh.tangled.feed.comment/aaa",
 			subjectCid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a",
 			authorDid: "did:plc:bob",
-			authorHandle: "bob.pds.tngl.boltless.dev"
+			authorHandle: "bob.tngl.sh"
 		}
 	});
 </script>
 
 {#snippet template(args: ComponentProps<typeof ReportItems>)}
-	<MoreMenu label="More actions for @bob.pds.tngl.boltless.dev">
+	<MoreMenu label="More actions for @bob.tngl.sh">
 		<ReportItems {...args} />
 	</MoreMenu>
 {/snippet}

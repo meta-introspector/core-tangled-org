@@ -7,8 +7,8 @@
 		shortHash: "01234567",
 		subject: "add the repository index",
 		body: "",
-		authorName: "dawn",
-		authorEmail: "dawn@example.test",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		when: "2026-07-28T09:00:00Z"
 	};
 
@@ -16,7 +16,7 @@
 		title: "Repo/LastCommitPanel",
 		component: LastCommitPanel,
 		tags: ["autodocs"],
-		args: { ownerHandle: "dawn", repoName: "tangled", commit }
+		args: { ownerHandle: "alice", repoName: "tangled", commit }
 	});
 </script>
 

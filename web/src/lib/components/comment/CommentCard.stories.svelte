@@ -55,7 +55,12 @@
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /more actions for alice\.tngl\.sh's comment/i
+			})
+		);
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit comment" }));
 		const textarea = await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
 		await expect(textarea).toHaveValue(sampleComments.mine.body);
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
@@ -75,7 +80,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
-			canvas.getByRole("button", { name: /more actions for camsmith\.dev's reply/i })
+			canvas.getByRole("button", { name: /more actions for frank\.tngl\.sh's reply/i })
 		);
 		// the actions row fades in on real hover, which a synthetic pointer cannot do, so
 		// assert the menu is in the tree rather than painted
@@ -86,7 +91,7 @@
 		expect(canvas.queryByRole("button", { name: "Edit comment" })).toBeNull();
 
 		await userEvent.click(
-			canvas.getByRole("button", { name: /more actions for byjp\.me's comment/i })
+			canvas.getByRole("button", { name: /more actions for erin\.tngl\.sh's comment/i })
 		);
 		await expect(
 			await canvas.findByRole("menuitem", { name: /report comment/i })
@@ -100,7 +105,12 @@
 	parameters={{ auth: { accounts: 2 } }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /more actions for alice\.tngl\.sh's comment/i
+			})
+		);
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit comment" }));
 		await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		expect(canvas.queryByRole("button", { name: /comment as/i })).toBeNull();

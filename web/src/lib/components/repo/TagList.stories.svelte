@@ -31,7 +31,7 @@
 			when: "2026-08-19T12:00:00Z",
 			...(annotated
 				? {
-						taggerName: "dawn",
+						taggerName: "alice",
 						message:
 							index % 2 === 0
 								? `release v1.${index}.0\n\ngenerated loading geometry and panel edges`
@@ -45,7 +45,7 @@
 		title: "Repo/TagList",
 		component: TagList,
 		tags: ["autodocs"],
-		args: { ownerHandle: "dawn", repoName: "tangled", tags }
+		args: { ownerHandle: "alice", repoName: "tangled", tags }
 	});
 </script>
 
@@ -55,7 +55,7 @@
 <Story name="Skeleton fixture" asChild>
 	<div class="flex flex-col gap-4xl py-xs md:gap-none">
 		{#each captureTags as tag (tag.name)}
-			<TagCard ownerHandle="dawn" repoName="tangled" {tag} />
+			<TagCard ownerHandle="alice" repoName="tangled" {tag} />
 		{/each}
 	</div>
 </Story>

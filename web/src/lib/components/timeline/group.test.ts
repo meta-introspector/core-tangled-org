@@ -6,7 +6,7 @@ type TimelineItem = ShTangledFeedGetTimeline.$output["feed"][number];
 
 const alice = { did: "did:plc:alice", handle: "alice.test" };
 const bob = { did: "did:plc:bob", handle: "bob.test" };
-const carol = { did: "did:plc:carol", handle: "carol.test" };
+const charlie = { did: "did:plc:charlie", handle: "charlie.test" };
 const dan = { did: "did:plc:dan", handle: "dan.test" };
 
 let rkey = 0;
@@ -208,10 +208,10 @@ describe("groupTimeline", () => {
 				star(alice, "core", "2026-01-01T12:00:00Z"),
 				create(dan, "x", "2026-01-01T11:00:00Z"),
 				star(bob, "core", "2026-01-01T10:00:00Z"),
-				star(carol, "core", "2026-01-01T09:00:00Z")
+				star(charlie, "core", "2026-01-01T09:00:00Z")
 			])
 		).toEqual([
-			["stargazers", "core", "alice.test", "bob.test", "carol.test"],
+			["stargazers", "core", "alice.test", "bob.test", "charlie.test"],
 			["create", "dan.test", "x"]
 		]);
 	});
@@ -248,11 +248,11 @@ describe("groupTimeline", () => {
 				star(alice, "core", "2026-01-01T11:59:00Z"),
 				star(bob, "core", "2026-01-01T11:00:00Z"),
 				star(alice, "b", "2026-01-01T09:00:00Z"),
-				star(carol, "core", "2026-01-01T08:00:00Z")
+				star(charlie, "core", "2026-01-01T08:00:00Z")
 			])
 		).toEqual([
 			["star", "alice.test", "a", "b"],
-			["stargazers", "core", "alice.test", "bob.test", "carol.test"]
+			["stargazers", "core", "alice.test", "bob.test", "charlie.test"]
 		]);
 	});
 
@@ -263,12 +263,12 @@ describe("groupTimeline", () => {
 				fork(alice, "core", "2026-01-01T11:59:00Z"),
 				follow(bob, "hub", "2026-01-01T11:58:00Z"),
 				fork(bob, "core", "2026-01-01T11:57:00Z"),
-				follow(carol, "hub", "2026-01-01T11:56:00Z"),
-				fork(carol, "core", "2026-01-01T11:55:00Z")
+				follow(charlie, "hub", "2026-01-01T11:56:00Z"),
+				fork(charlie, "core", "2026-01-01T11:55:00Z")
 			])
 		).toEqual([
-			["followers", "hub", "alice.test", "bob.test", "carol.test"],
-			["forkers", "core", "alice.test", "bob.test", "carol.test"]
+			["followers", "hub", "alice.test", "bob.test", "charlie.test"],
+			["forkers", "core", "alice.test", "bob.test", "charlie.test"]
 		]);
 	});
 });

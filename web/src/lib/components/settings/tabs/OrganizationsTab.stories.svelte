@@ -16,8 +16,8 @@
 			grantedScopes: OWNER_SCOPES
 		},
 		{
-			did: "did:plc:organization-microcosm",
-			handle: "microcosm.blue",
+			did: "did:plc:organization-erin",
+			handle: "erin.tngl.sh",
 			grantedAt: "2025-03-02T09:00:00.000Z",
 			grantedScopes: EDITOR_SCOPES
 		}
@@ -58,7 +58,7 @@
 	play={async ({ canvas, userEvent }) => {
 		const search = canvas.getByRole("searchbox", { name: "Search organizations" });
 		await waitFor(async () =>
-			expect(canvas.getAllByRole("link", { name: /\.(org|blue)$/ })).toHaveLength(
+			expect(canvas.getAllByRole("link", { name: /\.(org|sh)$/ })).toHaveLength(
 				accounts.length
 			)
 		);
@@ -67,7 +67,7 @@
 			"href",
 			"/tangled.org"
 		);
-		await expect(canvas.queryByText("microcosm.blue")).not.toBeInTheDocument();
+		await expect(canvas.queryByText("erin.tngl.sh")).not.toBeInTheDocument();
 		await userEvent.clear(search);
 		await userEvent.type(search, "no-such-organization");
 		await expect(canvas.getByText("No organization matches your search")).toBeVisible();
@@ -90,11 +90,11 @@
 		await expect(settings).toHaveClass("bg-transparent");
 		await expect(canvas.queryByRole("button", { name: "Leave" })).not.toBeInTheDocument();
 		await userEvent.clear(search);
-		await userEvent.type(search, "microcosm.blue");
+		await userEvent.type(search, "erin.tngl.sh");
 		await expect(canvas.getByText("Member", { exact: true })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
 			"href",
-			"/microcosm.blue?tab=settings"
+			"/erin.tngl.sh?tab=settings"
 		);
 		const leave = canvas.getByRole("button", { name: "Leave" });
 		await expect(leave).toHaveClass("bg-transparent", "text-foreground-danger");
@@ -109,7 +109,7 @@
 		await waitFor(() =>
 			expect(within(document.body).queryByRole("dialog")).not.toBeInTheDocument()
 		);
-		await expect(canvas.getByText("microcosm.blue")).toBeVisible();
+		await expect(canvas.getByText("erin.tngl.sh")).toBeVisible();
 	}}
 />
 

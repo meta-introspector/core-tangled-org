@@ -24,7 +24,7 @@
 	name="Fork pull request"
 	args={{
 		pipeline: mixed,
-		forkLabels: Promise.resolve({ "did:plc:mockfork": "oppi.li/core" })
+		forkLabels: Promise.resolve({ "did:plc:mockfork": "alice.tngl.sh/core" })
 	}}
 />
 <Story

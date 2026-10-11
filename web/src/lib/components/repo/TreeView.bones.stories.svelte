@@ -25,8 +25,8 @@
 		shortHash: "01234567",
 		subject: "align generated skeleton geometry",
 		body: "",
-		authorName: "dawn",
-		authorEmail: "dawn@example.test",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		when: "2026-08-19T12:00:00Z"
 	};
 	const { Story } = defineMeta({ title: "Bones/TreeView" });
@@ -34,10 +34,10 @@
 
 <Story name="Skeleton fixture" asChild>
 	<Card padding="none" class="relative mx-auto w-full p-md">
-		<TreeHeader ownerHandle="dawn" repoName="tangled" ref="main" path="src/lib" {entries} />
-		<LastCommitPanel ownerHandle="dawn" repoName="tangled" {commit} />
+		<TreeHeader ownerHandle="alice" repoName="tangled" ref="main" path="src/lib" {entries} />
+		<LastCommitPanel ownerHandle="alice" repoName="tangled" {commit} />
 		<FileTree
-			ownerHandle="dawn"
+			ownerHandle="alice"
 			repoName="tangled"
 			ref="main"
 			{entries}

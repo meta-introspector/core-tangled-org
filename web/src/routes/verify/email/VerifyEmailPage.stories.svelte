@@ -35,7 +35,8 @@
 	const verified = async ({ canvas }: PlayContext) => {
 		await expect(await canvas.findByRole("heading", { name: "Email verified" })).toBeVisible();
 		await expect(canvas.getByText(unverifiedEmail)).toBeVisible();
-		await expect(canvas.getByRole("link", { name: /go to email settings/i })).toBeVisible();
+		await expect(canvas.getByText(/return to the tab you started in/i)).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: /go to email settings/i })).toBeNull();
 	};
 
 	const failedWith =

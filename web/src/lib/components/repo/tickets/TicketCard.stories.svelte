@@ -8,7 +8,7 @@
 		rkey: "3mrkgcxb4m422",
 		title: "Add a full trending repositories view",
 		state: "open",
-		authorHandle: "joshka.net",
+		authorHandle: "erin.tngl.sh",
 		authorDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
 		createdAt: "2025-06-01T10:30:00Z",
 		commentCount: 3
@@ -19,7 +19,7 @@
 		rkey: "3pull0",
 		title: "Generate skeletons from real pull request cards",
 		state: "open",
-		authorHandle: "dawn.tngl.sh",
+		authorHandle: "alice.tngl.sh",
 		authorDid: "did:plc:author",
 		createdAt: "2026-08-19T12:00:00Z",
 		commentCount: 5

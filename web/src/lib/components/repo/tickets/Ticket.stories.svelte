@@ -27,7 +27,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				state: "open",
 				author: {
 					did: "did:plc:alice",
-					handle: "boltless.me"
+					handle: "alice.tngl.sh"
 				},
 				createdAt: "2025-06-01T10:30:00Z",
 				targetBranch: undefined
@@ -42,11 +42,11 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	// a real caller writes to the pds first; this one just keeps the patch locally.
 	let patch = $state<{ title: string; body: string } | undefined>();
 
-	const otherAuthor = { did: "did:plc:bob", handle: "bob.pds.tngl.boltless.dev" };
+	const otherAuthor = { did: "did:plc:bob", handle: "bob.tngl.sh" };
 	const people = [
-		{ did: "did:plc:alice", handle: "boltless.me" },
+		{ did: "did:plc:alice", handle: "alice.tngl.sh" },
 		otherAuthor,
-		{ did: "did:plc:carol", handle: "icyphox.sh" }
+		{ did: "did:plc:charlie", handle: "charlie.tngl.sh" }
 	];
 	const moderation = {
 		sveltekit_experimental: {
@@ -159,9 +159,11 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit" }));
 		await userEvent.click(await canvas.findByRole("button", { name: "Assignee" }));
-		await userEvent.click(await canvas.findByRole("option", { name: /icyphox\.sh/ }));
+		await userEvent.click(await canvas.findByRole("option", { name: /charlie\.tngl\.sh/ }));
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Assignee" })).toHaveTextContent("icyphox.sh")
+			expect(canvas.getByRole("button", { name: "Assignee" })).toHaveTextContent(
+				"charlie.tngl.sh"
+			)
 		);
 	}}
 >

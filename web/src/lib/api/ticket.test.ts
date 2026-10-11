@@ -4,7 +4,7 @@ import { atUriOf, knotOf, labelKeyOf } from "$lib/api/syntax";
 import type * as Ticket from "$lib/api/ticket";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = knotOf("knot.oyster.cafe");
+const knot = knotOf("knot.example.com");
 const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const storedCid = "bafyreistored" + "a".repeat(46);
 const nextCid = "bafyreinext" + "a".repeat(48);

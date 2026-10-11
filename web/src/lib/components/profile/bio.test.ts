@@ -19,6 +19,6 @@ describe("bioSegments", () => {
 	});
 
 	it("keeps a mention at the very start", () => {
-		expect(bioSegments("@eti.tngl.sh")).toEqual([{ kind: "mention", handle: "eti.tngl.sh" }]);
+		expect(bioSegments("@bob.tngl.sh")).toEqual([{ kind: "mention", handle: "bob.tngl.sh" }]);
 	});
 });

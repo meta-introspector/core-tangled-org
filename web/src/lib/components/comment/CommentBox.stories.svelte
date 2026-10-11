@@ -9,9 +9,9 @@
 		tags: ["autodocs"],
 		args: {
 			subjectUri: "at://did:plc:alice/sh.tangled.repo.issue/aaa",
-			subjectCid: "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2",
+			subjectCid: "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2a",
 			authorDid: "did:plc:alice",
-			authorHandle: "alice.pds.tngl.boltless.dev",
+			authorHandle: "alice.tngl.sh",
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" }
 		}
 	});

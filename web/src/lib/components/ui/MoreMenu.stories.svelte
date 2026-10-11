@@ -18,7 +18,7 @@
 	all say "More actions" leaves a screen reader nothing to tell them apart. -->
 <Story name="Default" asChild>
 	<div class="flex justify-end">
-		<MoreMenu label="More actions for @eti">
+		<MoreMenu label="More actions for @alice">
 			<DropdownItem icon={Rss} href="/">RSS feed</DropdownItem>
 			<DropdownItem icon={TriangleAlert} danger>Report user</DropdownItem>
 		</MoreMenu>

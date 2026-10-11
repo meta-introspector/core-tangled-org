@@ -226,7 +226,7 @@
 	let listOpen = $state(false);
 	let toolRow = $state<HTMLElement>();
 	let moreEl = $state<HTMLElement>();
-	const toolEls: Record<string, HTMLElement> = {};
+	const toolEls: Record<string, HTMLElement> = $state({});
 	const toolWidths: Record<string, number> = {};
 	let moreWidth = 0;
 	let visibleCount = $state(PRIORITY.length);

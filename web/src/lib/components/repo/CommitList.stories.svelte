@@ -11,8 +11,8 @@
 			shortHash: "01234567",
 			subject: "add a storybook fixture",
 			body: "this body is hidden until the disclosure button is pressed.",
-			authorName: "dawn",
-			authorEmail: "dawn@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-07-28T09:00:00Z",
 			changeId: "kqpuwoxz"
 		},
@@ -21,8 +21,8 @@
 			shortHash: "abcdef01",
 			subject: "document the repository view",
 			body: "",
-			authorName: "dawn",
-			authorEmail: "dawn@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-07-27T09:00:00Z"
 		}
 	];
@@ -43,7 +43,7 @@
 		component: CommitList,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			commits,
 			tagsByCommit: {

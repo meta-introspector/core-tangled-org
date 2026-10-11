@@ -41,22 +41,22 @@
 <script lang="ts">
 	let topics = $state<InputTag[]>([{ value: "svelte" }, { value: "motion" }]);
 	let filters = $state<InputTag[]>([
-		{ field: "author", value: "eti", color: "info" },
+		{ field: "author", value: "alice", color: "info" },
 		{ field: "label", value: "needs-review", color: "warning" }
 	]);
 	let entered = $state<InputTag[]>([{ value: "svelte" }]);
 	let spaced = $state<InputTag[]>([{ value: "motion" }]);
 	let phrases = $state<InputTag[]>([{ value: "needs a review" }]);
-	let reviewers = $state<InputTag[]>([{ value: "eti.tf" }]);
+	let reviewers = $state<InputTag[]>([{ value: "alice.tngl.sh" }]);
 	let capped = $state<InputTag[]>([{ value: "one" }, { value: "two" }]);
 
 	const people = [
-		"eti.tf",
-		"oppi.li",
-		"icyphox.sh",
-		"seongmin.bsky.social",
-		"akshay.tangled.sh",
-		"nikhil.tangled.sh"
+		"alice.tngl.sh",
+		"bob.tngl.sh",
+		"charlie.tngl.sh",
+		"david.tngl.sh",
+		"erin.tngl.sh",
+		"frank.tngl.sh"
 	].map((handle) => ({ value: handle }));
 </script>
 

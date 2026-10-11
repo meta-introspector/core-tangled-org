@@ -3,7 +3,7 @@
 	import Comment from "$lib/components/comment/Comment.svelte";
 	import { sampleComments } from "$fixtures/comments";
 
-	const { byjp, samuel } = sampleComments;
+	const { erin, grace } = sampleComments;
 
 	const { Story } = defineMeta({
 		title: "Comment/Comment",
@@ -13,12 +13,12 @@
 			variant: { control: "inline-radio", options: ["top", "reply"] }
 		},
 		args: {
-			authorHandle: byjp.authorHandle,
-			authorDid: byjp.authorDid,
-			createdAt: byjp.createdAt,
-			body: byjp.body,
-			bodyHtml: byjp.bodyHtml,
-			subjectUri: byjp.uri,
+			authorHandle: erin.authorHandle,
+			authorDid: erin.authorDid,
+			createdAt: erin.createdAt,
+			body: erin.body,
+			bodyHtml: erin.bodyHtml,
+			subjectUri: erin.uri,
 			variant: "top"
 		}
 	});
@@ -29,11 +29,11 @@
 	name="Reply"
 	args={{
 		variant: "reply",
-		authorHandle: samuel.authorHandle,
-		authorDid: samuel.authorDid,
-		createdAt: samuel.createdAt,
-		body: samuel.body,
-		bodyHtml: samuel.bodyHtml,
-		subjectUri: samuel.uri
+		authorHandle: grace.authorHandle,
+		authorDid: grace.authorDid,
+		createdAt: grace.createdAt,
+		body: grace.body,
+		bodyHtml: grace.bodyHtml,
+		subjectUri: grace.uri
 	}}
 />

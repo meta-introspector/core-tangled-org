@@ -7,7 +7,7 @@
 		component: RefSelector,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			current: "main",
 			branches: ["main", "feature/storybook"],

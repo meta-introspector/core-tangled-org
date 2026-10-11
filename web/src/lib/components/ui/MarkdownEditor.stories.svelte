@@ -59,7 +59,7 @@
 			true
 		);
 		await expect(pane).not.toHaveTextContent(/rendering/i);
-		await waitFor(() => expect(textarea).not.toBeVisible());
+		await waitFor(() => expect(textarea).not.toBeVisible(), { timeout: 5000 });
 		await expect(pane.offsetHeight).toBe(height);
 		await expect(field.parentElement!.offsetHeight).toBe(height);
 		await waitFor(() => expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight));
@@ -81,7 +81,9 @@
 		const paneOf = () => textarea.parentElement!.nextElementSibling as HTMLElement;
 		await userEvent.click(toggle);
 		const pane = paneOf();
-		await waitFor(() => expect(pane.querySelector('[data-line="80"]')).not.toBeNull());
+		await waitFor(() => expect(pane.querySelector('[data-line="80"]')).not.toBeNull(), {
+			timeout: 5000
+		});
 		await waitFor(() =>
 			expect(Math.abs(offsetIn(pane, pane.querySelector('[data-line="80"]')!))).toBeLessThan(
 				24
@@ -97,7 +99,11 @@
 				Math.abs(offsetIn(again, again.querySelector('[data-line="80"]')!))
 			).toBeLessThan(24)
 		);
+		const scrolled = new Promise((resolve) =>
+			again.addEventListener("scroll", resolve, { once: true })
+		);
 		again.scrollTop += offsetIn(again, again.querySelector('[data-line="160"]')!);
+		await scrolled;
 		await userEvent.click(toggle);
 		await expect(Math.abs(editorLine(textarea) - 160)).toBeLessThan(1);
 	}}

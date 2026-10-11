@@ -43,7 +43,7 @@
 	name="Failed submission"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.type(canvas.getByLabelText("Title"), "Something broke");
+		await userEvent.type(canvas.getByLabelText(/^title/i), "Something broke");
 		await userEvent.type(
 			canvas.getByPlaceholderText(/describe your issue/i),
 			"details{Control>}{Enter}{/Control}"

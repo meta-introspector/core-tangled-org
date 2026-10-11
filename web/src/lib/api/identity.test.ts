@@ -66,12 +66,12 @@ describe("IdentityCache.resolve", () => {
 		fetchMock.mockResolvedValueOnce(
 			docResponse({
 				did: "did:plc:y",
-				handle: "carol.test",
+				handle: "charlie.test",
 				pds: "https://pds.example",
 				signing_key: "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ"
 			})
 		);
-		await cache.resolve("carol.test");
+		await cache.resolve("charlie.test");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 

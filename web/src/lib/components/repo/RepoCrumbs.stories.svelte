@@ -8,15 +8,15 @@
 	const nestedPath = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "tangled" })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/main"
+			"/alice/tangled/tree/main"
 		);
 		await expect(canvas.getByRole("link", { name: "web" })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/main/web"
+			"/alice/tangled/tree/main/web"
 		);
 		await expect(canvas.getByRole("link", { name: "src" })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/main/web/src"
+			"/alice/tangled/tree/main/web/src"
 		);
 		const current = canvas.getByText("lib");
 		await expect(current).toHaveAttribute("aria-current", "page");
@@ -32,7 +32,7 @@
 	const encodesSegments = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "what#next?" })).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/main/what%23next%3F"
+			"/alice/tangled/tree/main/what%23next%3F"
 		);
 		await expect(canvas.getByText("100%.md")).toHaveAttribute("aria-current", "page");
 	};
@@ -42,7 +42,7 @@
 		component: RepoCrumbs,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			ref: "main",
 			path: "web/src/lib"

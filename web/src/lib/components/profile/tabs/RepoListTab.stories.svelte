@@ -7,7 +7,7 @@
 	const repo = (name: string, index: number): RepoCardData => ({
 		name,
 		repoDid: `did:plc:repo${index}`,
-		ownerHandle: "dawn.tngl.boltless.dev",
+		ownerHandle: "david.tngl.sh",
 		description: "A representative repository description that exercises normal wrapping.",
 		createdAt: "2026-08-01T00:00:00Z",
 		language: index % 2 === 0 ? "Rust" : "TypeScript",
@@ -33,7 +33,10 @@
 	};
 
 	const manyRepos = Array.from({ length: 30 }, (_, i) => repo(`repo-${i}`, i));
-	const straggler = { name: "straggler", repoDid: "did:plc:repo30" };
+	const straggler = {
+		declaration: { owner: "did:plc:david", name: "straggler" },
+		createdAt: "2026-08-01T00:00:00Z"
+	};
 
 	const pageTwo = async ({ canvas }: PlayContext) => {
 		const seen: string[] = [];
@@ -43,7 +46,10 @@
 			return Response.json({
 				output: {
 					items: [
-						{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }
+						{
+							uri: "at://did:plc:repo30/org.tangled.repo.manifest/self",
+							value: straggler
+						}
 					],
 					total: 31
 				},
@@ -100,8 +106,8 @@
 		args: {
 			initial: repos,
 			total: repos.length,
-			did: "did:plc:dawn",
-			handle: "dawn.tngl.boltless.dev"
+			did: "did:plc:david",
+			handle: "david.tngl.sh"
 		}
 	});
 </script>

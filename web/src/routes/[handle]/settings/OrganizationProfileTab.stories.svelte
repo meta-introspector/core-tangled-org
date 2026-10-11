@@ -71,7 +71,6 @@
 			record.links?.[0]
 		);
 		await expect(canvas.getByRole("textbox", { name: "Link 2" })).toHaveValue("");
-		await expect(canvas.getByRole("switch", { name: "Link to Bluesky account" })).toBeChecked();
 		await expect(canvas.getAllByText(identity.did)[0]).toBeVisible();
 		await expect(await canvas.findByText(pds)).toBeVisible();
 

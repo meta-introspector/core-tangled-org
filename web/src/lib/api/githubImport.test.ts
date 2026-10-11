@@ -160,7 +160,7 @@ describe("validateGitHubRepoUrl", () => {
 	});
 
 	it("checks the host against the account's configured origin", () => {
-		const stub = "https://github.tngl.boltless.dev";
+		const stub = "https://github.example.com";
 		expect(
 			validate(`${stub}/octocat/sample-repo.git`, "octocat/sample-repo", "cloneUrl", stub)
 		).toBe(`${stub}/octocat/sample-repo.git`);
@@ -172,7 +172,7 @@ describe("validateGitHubRepoUrl", () => {
 				"cloneUrl",
 				stub
 			)
-		).toThrow(/host must be github\.tngl\.boltless\.dev/);
+		).toThrow(/host must be github\.example\.com/);
 
 		expect(() =>
 			validate(

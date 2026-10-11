@@ -17,8 +17,8 @@
 			shortHash: "d4e5f6a7",
 			subject: "tidy diff toolbar spacing",
 			body: "",
-			authorName: "oppi",
-			authorEmail: "oppi@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-08-20T15:00:00Z",
 			changeId: "zsuskuln"
 		},
@@ -27,8 +27,8 @@
 			shortHash: "c3d4e5f6",
 			subject: "fix pierre hydrate leak on version switch",
 			body: "reuses `{#key diff}` so the fill pool tears down cleanly.",
-			authorName: "oppi",
-			authorEmail: "oppi@example.test",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
 			when: "2026-08-20T14:30:00Z",
 			changeId: "rlvkpxrz"
 		},
@@ -37,8 +37,8 @@
 			shortHash: "b2c3d4e5",
 			subject: "add interdiff change-id narrowing",
 			body: "",
-			authorName: "anirudh",
-			authorEmail: "anirudh@example.test",
+			authorName: "bob",
+			authorEmail: "bob@tangled.org",
 			when: "2026-08-19T11:00:00Z",
 			changeId: "kkmtprmw"
 		}

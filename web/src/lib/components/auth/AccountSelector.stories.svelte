@@ -8,7 +8,7 @@
 	const accounts: AuthAccount[] = [
 		{ did: "did:plc:alice" as Did, handle: "alice.tangled.sh", addedAt: 1 },
 		{ did: "did:plc:bob" as Did, handle: "bob.tangled.sh", addedAt: 2 },
-		{ did: "did:plc:carol" as Did, handle: "carol.with.a.rather.long.handle", addedAt: 3 }
+		{ did: "did:plc:charlie" as Did, handle: "charlie.with.a.rather.long.handle", addedAt: 3 }
 	];
 
 	const { Story } = defineMeta({

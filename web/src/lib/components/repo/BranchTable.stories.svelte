@@ -31,9 +31,9 @@
 
 	const rowsLinkOut = async ({ canvas }: PlayContext) => {
 		const treeLinks = canvas.getAllByRole("link", { name: "main" });
-		await expect(treeLinks[0]).toHaveAttribute("href", "/dawn/tangled/tree/main");
+		await expect(treeLinks[0]).toHaveAttribute("href", "/alice/tangled/tree/main");
 		const hashLinks = canvas.getAllByRole("link", { name: "01234567" });
-		await expect(hashLinks[0]).toHaveAttribute("href", "/dawn/tangled/commits/main");
+		await expect(hashLinks[0]).toHaveAttribute("href", "/alice/tangled/commits/main");
 		await expect(canvas.getByText("merge pull request #42")).toBeInTheDocument();
 		await expect(canvas.queryByText(/a longer body/)).toBeNull();
 		await expect(canvas.getAllByText("Default")).toHaveLength(2);
@@ -48,7 +48,7 @@
 		component: BranchTable,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			branches
 		}

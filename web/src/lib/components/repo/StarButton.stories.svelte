@@ -29,7 +29,7 @@
 		subject: {
 			kind: "repo" as const,
 			did: "did:plc:repo",
-			ownerHandle: "dawn",
+			ownerHandle: "bob",
 			name: "tangled"
 		},
 		initialCount: 128

@@ -10,9 +10,9 @@ export const sampleMarkup: MarkupContext = {
 };
 
 export const sampleSubjectUri = "at://did:plc:xan/sh.tangled.repo.issue/245";
-export const sampleSubjectCid = "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj4";
+export const sampleSubjectCid = "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj4a";
 
-const cid = "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2";
+const cid = "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2a";
 
 const c = (
 	rkey: string,
@@ -33,10 +33,10 @@ const c = (
 });
 
 export const sampleComments = {
-	byjp: c(
-		"byjp",
-		"did:plc:byjp",
-		"byjp.me",
+	erin: c(
+		"erin",
+		"did:plc:erin",
+		"erin.tngl.sh",
 		"2024-10-02T09:15:00Z",
 		`I'm on the cusp, but I reacted "👎", as:
 
@@ -53,10 +53,10 @@ Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page 
 </ul>
 <p>Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page "<a href="/tangled.org">@tangled.org</a>/core") — so then the URLs would match what's displayed.</p>`
 	),
-	cam: c(
-		"cam",
-		"did:plc:cam",
-		"camsmith.dev",
+	frank: c(
+		"frank",
+		"did:plc:frank",
+		"frank.tngl.sh",
 		"2024-10-02T11:00:00Z",
 		`I also found these two reasons convincing enough to vote in favor of removal.
 
@@ -64,34 +64,34 @@ One small, silly side effect of this will be that the address for tangled itself
 		`<p>I also found these two reasons convincing enough to vote in favor of removal.</p>
 <p>One small, silly side effect of this will be that the address for tangled itself will be tangled.org/tangled.org</p>`
 	),
-	samuel: c(
-		"samuel",
-		"did:plc:samuel",
-		"samuel.fm",
+	grace: c(
+		"grace",
+		"did:plc:grace",
+		"grace.tngl.sh",
 		"2024-10-03T08:20:00Z",
 		"I vote removing them. You can tell if it's a handle by the presence of the `.`s",
 		"<p>I vote removing them. You can tell if it's a handle by the presence of the <code>.</code>s</p>"
 	),
-	moth: c(
-		"moth",
-		"did:plc:moth",
-		"moth11.net",
+	heidi: c(
+		"heidi",
+		"did:plc:heidi",
+		"heidi.tngl.sh",
 		"2024-10-03T14:05:00Z",
 		"i vote yes, i'm probably stupid but i dont think go modules like there being @s in the url so i just use github, i'm sure theres a way around it, but its best to minimize friction",
 		"<p>i vote yes, i'm probably stupid but i dont think go modules like there being @s in the url so i just use github, i'm sure theres a way around it, but its best to minimize friction</p>"
 	),
-	anirudh: c(
-		"anirudh",
-		"did:plc:anirudh",
-		"anirudh.fi",
+	bob: c(
+		"bob",
+		"did:plc:bob",
+		"bob.tngl.sh",
 		"2024-10-04T10:00:00Z",
 		"For what it's worth, we've always supported the non-@ URL as well. We just redirect it to the @'d version—which Go seems to be content with.",
 		"<p>For what it's worth, we've always supported the non-@ URL as well. We just redirect it to the @'d version—which Go seems to be content with.</p>"
 	),
-	knowtheory: c(
-		"knowtheory",
-		"did:plc:knowtheory",
-		"knowtheory.net",
+	ivan: c(
+		"ivan",
+		"did:plc:ivan",
+		"ivan.tngl.sh",
 		"2024-10-05T16:30:00Z",
 		`So i'm a 👍 I dig the poetry of having an @ in the URI, but mostly i think it's confusing. This isn't a practice the other Apps & AppServers use. It's also confusing because an AT:// URI is something distinct and different.
 
@@ -99,10 +99,10 @@ And just personally, it's a URL eyesore for me.`,
 		`<p>So i'm a 👍 I dig the poetry of having an @ in the URI, but mostly i think it's confusing. This isn't a practice the other Apps &amp; AppServers use. It's also confusing because an AT:// URI is something distinct and different.</p>
 <p>And just personally, it's a URL eyesore for me.</p>`
 	),
-	anil: c(
-		"anil",
-		"did:plc:anil",
-		"anil.recoil.org",
+	judy: c(
+		"judy",
+		"did:plc:judy",
+		"judy.tngl.sh",
 		"2024-11-10T12:00:00Z",
 		"This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!",
 		"<p>This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!</p>"
@@ -111,7 +111,7 @@ And just personally, it's a URL eyesore for me.`,
 	mine: c(
 		"mine",
 		"did:plc:alice",
-		"alice.pds.tngl.boltless.dev",
+		"alice.tngl.sh",
 		"2024-10-06T09:00:00Z",
 		"I vote removing them. You can tell if it's a handle by the presence of the `.`s",
 		"<p>I vote removing them. You can tell if it's a handle by the presence of the <code>.</code>s</p>"
@@ -119,33 +119,33 @@ And just personally, it's a URL eyesore for me.`,
 };
 
 // a top-level comment on its own
-export const soloThread: CommentThread = { self: sampleComments.byjp, replies: [] };
+export const soloThread: CommentThread = { self: sampleComments.erin, replies: [] };
 
 // a thread with a couple of replies
 export const sampleThread: CommentThread = {
-	self: sampleComments.byjp,
-	replies: [sampleComments.cam, sampleComments.samuel]
+	self: sampleComments.erin,
+	replies: [sampleComments.frank, sampleComments.grace]
 };
 
 export const sampleThreads: CommentThread[] = [
 	sampleThread,
-	{ self: sampleComments.knowtheory, replies: [] }
+	{ self: sampleComments.ivan, replies: [] }
 ];
 
 // more than one reply, to show the connector line running down the replies
 export const multiReplyThread: CommentThread = {
-	self: sampleComments.byjp,
-	replies: [sampleComments.cam, sampleComments.samuel, sampleComments.moth]
+	self: sampleComments.erin,
+	replies: [sampleComments.frank, sampleComments.grace, sampleComments.heidi]
 };
 
 // a long thread whose middle reply belongs to the logged-in user (for edit-in-place)
 export const longThread: CommentThread = {
-	self: sampleComments.byjp,
+	self: sampleComments.erin,
 	replies: [
-		sampleComments.cam,
-		sampleComments.moth,
+		sampleComments.frank,
+		sampleComments.heidi,
 		sampleComments.mine,
-		sampleComments.anirudh,
-		sampleComments.anil
+		sampleComments.bob,
+		sampleComments.judy
 	]
 };

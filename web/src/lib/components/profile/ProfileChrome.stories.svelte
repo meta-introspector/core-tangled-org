@@ -12,7 +12,7 @@
 		RepoCardData
 	} from "$lib/components/profile/types";
 
-	const identity = { did: "did:plc:dawn", handle: "dawn.tngl.sh" };
+	const identity = { did: "did:plc:david", handle: "david.tngl.sh" };
 	const profile = {
 		$type: "org.tangled.actor.profile",
 		description: "building distributed systems, rust backends, and strange social software.",

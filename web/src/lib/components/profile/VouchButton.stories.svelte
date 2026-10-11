@@ -59,7 +59,7 @@
 		},
 		args: {
 			profileDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-			profileLabel: "joshka.net",
+			profileLabel: "erin.tngl.sh",
 			bordered: true
 		}
 	});

@@ -71,7 +71,7 @@
 				spellcheck="false"
 				inputmode="url"
 				required
-				placeholder="akshay.tngl.sh"
+				placeholder="alice.tngl.sh"
 				size="large"
 				class="w-full"
 			/>

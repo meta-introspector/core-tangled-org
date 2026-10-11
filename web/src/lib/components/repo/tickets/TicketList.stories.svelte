@@ -13,7 +13,7 @@
 		rkey,
 		title,
 		state,
-		authorHandle: "joshka.net",
+		authorHandle: "erin.tngl.sh",
 		authorDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
 		createdAt: "2025-06-01T10:30:00Z",
 		commentCount
@@ -35,7 +35,9 @@
 		][index % 3],
 		state: index % 5 === 0 ? "completed" : index % 7 === 0 ? "closed" : "open",
 		authorDid: `did:plc:author${index % 4}`,
-		authorHandle: ["dawn.tngl.sh", "alice.example", "bob.example", "carol.example"][index % 4],
+		authorHandle: ["david.tngl.sh", "alice.example", "bob.example", "charlie.example"][
+			index % 4
+		],
 		createdAt: "2026-08-19T12:00:00Z",
 		commentCount: index % 9
 	}));

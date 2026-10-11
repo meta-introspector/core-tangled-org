@@ -3,11 +3,11 @@
 	import StarredBy from "$lib/components/repo/StarredBy.svelte";
 
 	const handles = [
-		"joshka.net",
-		"byjp.me",
-		"hailey.at",
-		"dawn.tngl.sh",
-		"sophie.invalid",
+		"erin.tngl.sh",
+		"frank.tngl.sh",
+		"grace.tngl.sh",
+		"alice.tngl.sh",
+		"heidi.invalid",
 		"longer-handle-for-layout.test"
 	];
 

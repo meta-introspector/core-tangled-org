@@ -11,7 +11,7 @@
 </script>
 
 {#snippet avatar()}
-	<ChatAvatar handle="oppi.li" />
+	<ChatAvatar handle="alice.tngl.sh" />
 {/snippet}
 
 <Story name="Sent" asChild>

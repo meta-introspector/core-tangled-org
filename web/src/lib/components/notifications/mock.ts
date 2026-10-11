@@ -12,7 +12,7 @@ const ago = (mins: number) => new Date(base - minutes(mins)).toISOString();
 
 const alice = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
 const bob = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "bob.tngl.sh" };
-const carol = { did: "did:plc:7hbfxfxqxcbszrfhbvlnvxzq", handle: "carol.tngl.sh" };
+const charlie = { did: "did:plc:7hbfxfxqxcbszrfhbvlnvxzq", handle: "charlie.tngl.sh" };
 const dave = { did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn", handle: "dave.tngl.sh" };
 
 const core = { ownerHandle: "tangled.org", name: "core" };
@@ -58,7 +58,7 @@ export const notifications: NotificationSummary[] = [
 		type: "repo_starred",
 		read: false,
 		createdAt: ago(51),
-		actor: carol,
+		actor: charlie,
 		repo: core
 	},
 	{
@@ -120,7 +120,7 @@ export const notifications: NotificationSummary[] = [
 		type: "followed",
 		read: true,
 		createdAt: ago(60 * 40),
-		actor: carol
+		actor: charlie
 	},
 	{
 		uri: `at://mock/notif/${9}`,
@@ -128,7 +128,7 @@ export const notifications: NotificationSummary[] = [
 		type: "issue_created",
 		read: false,
 		createdAt: ago(60 * 55),
-		actor: carol,
+		actor: charlie,
 		repo: knot,
 		subject: {
 			kind: "issue",
@@ -197,7 +197,7 @@ export const notifications: NotificationSummary[] = [
 		type: "issue_reopen",
 		read: true,
 		createdAt: ago(60 * 24 * 15),
-		actor: carol,
+		actor: charlie,
 		repo: core,
 		subject: {
 			kind: "issue",
@@ -227,7 +227,7 @@ export const notifications: NotificationSummary[] = [
 		type: "followed",
 		read: true,
 		createdAt: ago(60 * 24 * 7),
-		actor: { did: "did:plc:mock_sophie", handle: "sophies.rocks" }
+		actor: { did: "did:plc:mock_erin", handle: "erin.tngl.sh" }
 	},
 	{
 		uri: `at://mock/notif/21`,
@@ -235,7 +235,7 @@ export const notifications: NotificationSummary[] = [
 		type: "followed",
 		read: true,
 		createdAt: ago(60 * 24 * 7),
-		actor: { did: "did:plc:mock_karitham", handle: "karitham.dev" }
+		actor: { did: "did:plc:mock_frank", handle: "frank.tngl.sh" }
 	},
 	{
 		uri: `at://mock/notif/22`,
@@ -243,7 +243,7 @@ export const notifications: NotificationSummary[] = [
 		type: "repo_starred",
 		read: true,
 		createdAt: ago(60 * 24 * 14),
-		actor: { did: "did:plc:mock_jola", handle: "jola.dev" },
-		repo: { ownerHandle: "ptr.pet", name: "hydrant" }
+		actor: { did: "did:plc:mock_grace", handle: "grace.tngl.sh" },
+		repo: { ownerHandle: "heidi.tngl.sh", name: "hydrant" }
 	}
 ];

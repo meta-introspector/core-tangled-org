@@ -17,7 +17,7 @@ const issueResponse = () =>
 		uri: ISSUE_URI,
 		cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
 		repo: { did: REPO_DID },
-		author: { did: AUTHOR_DID, handle: "andrew.heiss.phd" },
+		author: { did: AUTHOR_DID, handle: "bob.tngl.sh" },
 		title: { text: "bug: login fails" },
 		body: { text: "steps to reproduce" },
 		state: "open",
@@ -79,7 +79,7 @@ describe("issue detail load", () => {
 				uri: ISSUE_URI,
 				title: "bug: login fails",
 				authorDid: AUTHOR_DID,
-				authorHandle: "andrew.heiss.phd",
+				authorHandle: "bob.tngl.sh",
 				state: "open"
 			});
 			expect(result.comments).toEqual([]);

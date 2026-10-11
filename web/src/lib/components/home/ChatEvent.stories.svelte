@@ -27,7 +27,7 @@
 		icon: ShieldDirectDenounce,
 		actor: "You",
 		action: "denounced",
-		target: "oppi.li",
+		target: "alice.tngl.sh",
 		tone: "danger"
 	}}
 />

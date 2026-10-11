@@ -11,8 +11,8 @@
 	});
 </script>
 
-<Story name="Default" args={{ handle: "oppi.li" }} />
+<Story name="Default" args={{ handle: "alice.tngl.sh" }} />
 
-<Story name="Vouched" args={{ handle: "oppi.li", badge: ShieldDirectVouch }} />
+<Story name="Vouched" args={{ handle: "alice.tngl.sh", badge: ShieldDirectVouch }} />
 
-<Story name="Denounced" args={{ handle: "oppi.li", badge: ShieldDirectDenounce }} />
+<Story name="Denounced" args={{ handle: "alice.tngl.sh", badge: ShieldDirectDenounce }} />

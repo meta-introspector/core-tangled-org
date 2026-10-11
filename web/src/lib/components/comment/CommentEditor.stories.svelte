@@ -15,7 +15,7 @@
 
 	// edit-mode args reused by the Editing and Failed edit stories
 	const editArgs = {
-		rkey: mine.rkey,
+		uri: mine.uri,
 		createdAt: mine.createdAt,
 		body: mine.body,
 		placeholder: "Edit your comment. Markdown is supported.",
@@ -102,7 +102,7 @@
 			expect(canvas.getByRole("button", { name: /comment as alice/i })).toBeVisible()
 		);
 		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
-		await waitFor(() => expect(canvas.getByRole("menuitem", { name: /carol/i })).toBeVisible());
+		await waitFor(() => expect(canvas.getByRole("menuitem", { name: /charlie/i })).toBeVisible());
 		expect(canvas.queryByRole("menuitem", { name: /bob/i })).toBeNull();
 	}}
 />

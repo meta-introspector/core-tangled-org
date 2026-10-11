@@ -10,8 +10,8 @@
 		shortHash: String(index).padStart(8, "0"),
 		subject: `commit number ${index}`,
 		body: index === 1 ? "a longer explanation hidden behind the disclosure." : "",
-		authorName: "dawn",
-		authorEmail: "dawn@tangled.org",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		when: "2026-07-28T09:00:00Z"
 	});
 	const commits = Array.from({ length: 12 }, (_, index) => commit(index + 1));
@@ -33,15 +33,15 @@
 		await userEvent.click(next);
 		await expect(onPageChange).toHaveBeenCalledWith(2);
 
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length * 2);
+		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
 		await expect(canvas.getAllByTitle("Browse repository at this commit")).toHaveLength(
-			commits.length * 2
+			commits.length
 		);
 
 		const chip = canvas.getAllByRole("link", { name: commits[0].shortHash })[0];
-		await expect(chip).toHaveAttribute("href", `/dawn/tangled/commit/${commits[0].hash}`);
+		await expect(chip).toHaveAttribute("href", `/alice/tangled/commit/${commits[0].hash}`);
 		const tree = canvas.getAllByTitle("Browse repository at this commit")[0];
-		await expect(tree).toHaveAttribute("href", `/dawn/tangled/tree/${commits[0].hash}`);
+		await expect(tree).toHaveAttribute("href", `/alice/tangled/tree/${commits[0].hash}`);
 	};
 
 	const middlePage = async ({ canvas }: PlayContext) => {
@@ -76,7 +76,7 @@
 		component: CommitLogView,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			ref: "main",
 			commits,

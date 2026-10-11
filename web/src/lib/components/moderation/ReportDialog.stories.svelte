@@ -51,7 +51,7 @@
 	name="Account"
 	args={{
 		subject: { kind: "account", did: "did:plc:bob" },
-		subjectLabel: "@bob.pds.tngl.boltless.dev"
+		subjectLabel: "@bob.tngl.sh"
 	}}
 />
 

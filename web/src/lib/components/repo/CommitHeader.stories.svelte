@@ -10,8 +10,8 @@
 		shortHash: "01234567",
 		subject: "add a storybook fixture",
 		body: "the appview shows the body directly, no expander.\n\nit keeps line breaks too.",
-		authorName: "dawn",
-		authorEmail: "dawn@example.test",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		authorWhen: "2026-07-28T09:00:00Z",
 		committerName: "cheri",
 		committerEmail: "cheri@example.test",
@@ -25,11 +25,11 @@
 		shortHash: "abcdef01",
 		subject: "document the repository view",
 		body: "",
-		authorName: "dawn",
-		authorEmail: "dawn@example.test",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
 		authorWhen: "2026-07-27T09:00:00Z",
-		committerName: "dawn",
-		committerEmail: "dawn@example.test",
+		committerName: "alice",
+		committerEmail: "alice@tangled.org",
 		committerWhen: "2026-07-27T09:00:00Z",
 		coAuthors: []
 	};
@@ -51,27 +51,27 @@
 		await expect(canvas.getByText(/the appview shows the body directly/)).toBeVisible();
 		await expect(canvas.getByText(/it keeps line breaks too/)).toBeVisible();
 
-		const author = canvas.getByRole("link", { name: "dawn" });
-		await expect(author).toHaveAttribute("href", "mailto:dawn@example.test");
+		const author = canvas.getByRole("link", { name: "alice's avatar alice" });
+		await expect(author).toHaveAttribute("href", "mailto:alice@tangled.org");
 		await expect(canvasElement.querySelector("svg")).not.toBeNull();
 
-		await expect(canvas.getAllByText("co-author")).toHaveLength(1);
-		await expect(canvas.getByRole("link", { name: "riley" })).toHaveAttribute(
+		await expect(canvas.getAllByText("Co-author")).toHaveLength(1);
+		await expect(canvas.getByRole("link", { name: "riley's avatar riley" })).toHaveAttribute(
 			"href",
 			"mailto:riley@example.test"
 		);
-		await expect(canvas.getByText("committer")).toBeVisible();
+		await expect(canvas.getByText("Committer")).toBeVisible();
 		await expect(canvas.getByText("cheri")).toBeVisible();
 
 		await expect(canvas.getByText(/\(.*2026.*\)/)).toBeInTheDocument();
 
-		await expect(canvas.getByText("change-id")).toBeVisible();
+		await expect(canvas.getByText("Change ID")).toBeVisible();
 
 		// anchored so the commit's own hash doesn't match too
 		const parent = canvas.getByRole("link", { name: /^abcdef01/ });
 		await expect(parent).toHaveAttribute(
 			"href",
-			"/dawn/tangled/commit/abcdef0123456789abcdef0123456789abcdef01"
+			"/alice/tangled/commit/abcdef0123456789abcdef0123456789abcdef01"
 		);
 	};
 
@@ -81,16 +81,16 @@
 	};
 
 	const hidesAbsentRows = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByText("author")).toBeVisible();
-		await expect(canvas.queryByText("committer")).toBeNull();
-		await expect(canvas.queryByText("parent")).toBeNull();
-		await expect(canvas.queryByText("change-id")).toBeNull();
+		await expect(canvas.getByText("Author")).toBeVisible();
+		await expect(canvas.queryByText("Committer")).toBeNull();
+		await expect(canvas.queryByText("Parent")).toBeNull();
+		await expect(canvas.queryByText("Change ID")).toBeNull();
 		await expect(canvas.queryByRole("button")).toBeNull();
 	};
 
 	const namesStayWithoutMailto = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByText("dawn")).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: "dawn" })).toBeNull();
+		await expect(canvas.getByText("alice")).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: "alice" })).toBeNull();
 	};
 
 	const { Story } = defineMeta({
@@ -98,7 +98,7 @@
 		component: CommitHeader,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
+			ownerHandle: "alice",
 			repoName: "tangled",
 			commit: fullCommit,
 			parent: "abcdef0123456789abcdef0123456789abcdef01",

@@ -18,16 +18,16 @@
 			kind: "👍",
 			count: 3,
 			users: [
-				{ did: "did:plc:eti", handle: "eti.tf" },
-				{ did: "did:plc:anirudh", handle: "anirudh.fi" },
-				{ did: "did:plc:oppi", handle: "oppi.li" }
+				{ did: "did:plc:bob", handle: "bob.tngl.sh" },
+				{ did: "did:plc:charlie", handle: "charlie.tngl.sh" },
+				{ did: "did:plc:david", handle: "david.tngl.sh" }
 			],
 			isReacted: false
 		},
 		{
 			kind: "❤️",
 			count: 1,
-			users: [{ did: "did:plc:ptr", handle: "ptr.pet" }],
+			users: [{ did: "did:plc:erin", handle: "erin.tngl.sh" }],
 			isReacted: false
 		}
 	];

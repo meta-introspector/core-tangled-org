@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { missingPermissions, type Permission } from "$lib/auth/scopes";
 
-const KNOT = "did:web:knot.oyster.cafe";
+const KNOT = "did:web:knot.example.com";
 
 const write: Permission = {
 	resource: "repo",

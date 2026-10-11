@@ -8,7 +8,7 @@
 		rkey: "meow",
 		name: "meow",
 		ownerDid: "did:plc:alice",
-		ownerHandle: "alice.pds.tngl.boltless.dev",
+		ownerHandle: "alice.tngl.sh",
 		repoDid: "did:plc:meow",
 		knot: "knot1.tangled.sh",
 		description: "a small repository",

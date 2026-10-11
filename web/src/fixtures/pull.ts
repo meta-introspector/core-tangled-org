@@ -11,8 +11,8 @@ export const pullRkey = "3mreview";
 export const targetBranch = "sv-fe";
 export const sourceBranch = "feature/notifs-ui";
 
-export const pullAuthor = { did: "did:plc:anirudh", handle: "anirudh.fi" };
-export const pullCollaborator = { did: "did:plc:oppi", handle: "oppi.tangled.sh" };
+export const pullAuthor = { did: "did:plc:bob", handle: "bob.tngl.sh" };
+export const pullCollaborator = { did: "did:plc:charlie", handle: "charlie.tngl.sh" };
 
 export const pullUri = `at://${pullAuthor.did}/sh.tangled.repo.pull/${pullRkey}`;
 
@@ -41,8 +41,8 @@ export const pullCommits: CommitSummary[] = subjects.map((subject, index) => ({
 	shortHash: oid(index).slice(0, 8),
 	subject,
 	body: "",
-	authorName: index % 2 === 0 ? "anirudh" : "oppi",
-	authorEmail: index % 2 === 0 ? "anirudh@example.test" : "oppi@example.test",
+	authorName: index % 2 === 0 ? "bob" : "charlie",
+	authorEmail: index % 2 === 0 ? "bob@tangled.org" : "charlie@tangled.org",
 	when: `2026-08-${String(18 - index).padStart(2, "0")}T12:00:00Z`,
 	// the row below it, and the merge base under the oldest one
 	parent: index === subjects.length - 1 ? base : oid(index + 1),

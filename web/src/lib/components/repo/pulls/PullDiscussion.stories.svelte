@@ -15,8 +15,8 @@
 			shortHash: "b2c3d4e5",
 			subject: "add interdiff change-id narrowing",
 			body: "",
-			authorName: "anirudh",
-			authorEmail: "anirudh@example.test",
+			authorName: "bob",
+			authorEmail: "bob@tangled.org",
 			when: "2024-10-04T09:30:00Z"
 		},
 		{
@@ -24,8 +24,8 @@
 			shortHash: "d4e5f6a7",
 			subject: "tidy diff toolbar spacing",
 			body: "",
-			authorName: "oppi",
-			authorEmail: "oppi@example.test",
+			authorName: "charlie",
+			authorEmail: "charlie@tangled.org",
 			when: "2024-10-06T08:30:00Z"
 		}
 	];
@@ -33,11 +33,11 @@
 	// pinned to the first commit above, to show the commit tag PullReviewComment
 	// renders for a comment carrying an embed
 	const pinned = {
-		uri: "at://did:plc:anirudh/sh.tangled.feed.comment/pinned1",
+		uri: "at://did:plc:bob/sh.tangled.feed.comment/pinned1",
 		cid: "bafyreicustompin00000000000000000000000000000000000000000",
 		rkey: "pinned1",
-		authorDid: "did:plc:anirudh",
-		authorHandle: "anirudh.fi",
+		authorDid: "did:plc:bob",
+		authorHandle: "bob.tngl.sh",
 		createdAt: "2024-10-04T11:00:00Z",
 		body: "This line needs a null check before the merge.",
 		bodyHtml: "<p>This line needs a null check before the merge.</p>",
@@ -52,15 +52,15 @@
 	];
 
 	const comments = [
-		sampleComments.byjp,
-		sampleComments.cam,
-		sampleComments.samuel,
-		sampleComments.moth,
-		sampleComments.anirudh,
+		sampleComments.erin,
+		sampleComments.frank,
+		sampleComments.grace,
+		sampleComments.heidi,
+		sampleComments.bob,
 		pinned,
-		sampleComments.knowtheory,
+		sampleComments.ivan,
 		sampleComments.mine,
-		sampleComments.anil
+		sampleComments.judy
 	];
 
 	const { Story } = defineMeta({

@@ -23,13 +23,13 @@ describe("knotmirror.tree", () => {
 								hash: "abc",
 								message: "docs",
 								author: {
-									name: "dawn",
-									email: "dawn@tangled.org",
+									name: "alice",
+									email: "alice@tangled.org",
 									when: "2026-07-01T00:00:00Z"
 								},
 								committer: {
-									name: "dawn",
-									email: "dawn@tangled.org",
+									name: "alice",
+									email: "alice@tangled.org",
 									when: "2026-07-02T00:00:00Z"
 								}
 							}
@@ -90,7 +90,7 @@ describe("knotmirror.blob", () => {
 		lastCommit: {
 			hash: "abc",
 			message: "hi",
-			author: { name: "dawn", email: "dawn@tangled.org", when: "2026-07-01T00:00:00Z" }
+			author: { name: "alice", email: "alice@tangled.org", when: "2026-07-01T00:00:00Z" }
 		}
 	};
 

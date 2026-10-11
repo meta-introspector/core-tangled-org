@@ -6,7 +6,7 @@
 	const pinned: RepoCardData[] = Array.from({ length: 6 }, (_, index) => ({
 		name: `pinned-${index}`,
 		repoDid: `did:plc:repo${index}`,
-		ownerHandle: "dawn.tngl.sh",
+		ownerHandle: "alice.tngl.sh",
 		description: "A representative pinned repository description.",
 		createdAt: "2026-08-19T12:00:00Z",
 		language: index % 2 === 0 ? "Rust" : "TypeScript",
@@ -17,13 +17,13 @@
 	const repoRefs = (monthsAgo: number, count: number) =>
 		Array.from({ length: count }, (_, index) => ({
 			repoDid: `did:plc:repo-${monthsAgo}-${index}`,
-			ownerHandle: "dawn.tngl.sh",
+			ownerHandle: "alice.tngl.sh",
 			name: `${["knot", "spindle", "bobbin", "loom"][index % 4]}-${monthsAgo}${index}`,
 			forked: index % 3 === 2
 		}));
 	const issueRefs = (monthsAgo: number, count: number) =>
 		Array.from({ length: count }, (_, index) => ({
-			uri: `at://did:plc:dawn/sh.tangled.repo.issue/3mi${monthsAgo}${index}`,
+			uri: `at://did:plc:alice/sh.tangled.repo.issue/3mi${monthsAgo}${index}`,
 			rkey: `3mi${monthsAgo}${index}`,
 			title: [
 				"Pipeline logs truncate on reconnect",
@@ -37,7 +37,7 @@
 		}));
 	const pullRefs = (monthsAgo: number, count: number) =>
 		Array.from({ length: count }, (_, index) => ({
-			uri: `at://did:plc:dawn/sh.tangled.repo.pull/3mp${monthsAgo}${index}`,
+			uri: `at://did:plc:alice/sh.tangled.repo.pull/3mp${monthsAgo}${index}`,
 			rkey: `3mp${monthsAgo}${index}`,
 			title: [
 				"Share form primitives across creation flows",
@@ -81,25 +81,27 @@
 <Story
 	name="Skeleton fixture"
 	play={async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByRole("link", { name: "dawn.tngl.sh/pinned-0" })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "alice.tngl.sh/pinned-0" })).toBeVisible();
 	}}
 />
 
 <Story
 	name="Own profile"
-	args={{ handle: "dawn.tngl.sh" }}
+	args={{ handle: "alice.tngl.sh" }}
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "pinned-0" })).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: "dawn.tngl.sh/pinned-0" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "alice.tngl.sh/pinned-0" })).toBeNull();
 	}}
 />
 
 <Story
 	name="Activity integration"
-	play={async ({ canvas }: PlayContext) => {
-		expect(canvas.getByText("12 commits")).toBeVisible();
-		expect(canvas.getByText("1 new repository")).toBeVisible();
-		expect(canvas.getByText("1 issue")).toBeVisible();
-		expect(canvas.getByText("1 pull request")).toBeVisible();
+	play={async ({ canvasElement }) => {
+		const current = (metric: string) =>
+			canvasElement.querySelector(`[data-metric="${metric}"][data-month="5"]`);
+		await expect(current("commits")).toHaveTextContent("523 commits");
+		await expect(current("repos")).toHaveTextContent("1 new repository");
+		await expect(current("issues")).toHaveTextContent("3 issues");
+		await expect(current("pulls")).toHaveTextContent("14 pull requests");
 	}}
 />

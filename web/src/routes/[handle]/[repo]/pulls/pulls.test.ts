@@ -36,7 +36,7 @@ const pullsResponse = () =>
 		data: {
 			[AUTHOR_DID]: {
 				[TICKET_AUTHOR_DOCS.source]: {
-					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "andrew.heiss.phd" }
+					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "bob.tngl.sh" }
 				}
 			}
 		}
@@ -75,7 +75,7 @@ describe("pulls load", () => {
 		const pulls = await data.pulls;
 		expect(pulls[0]).toMatchObject({
 			authorDid: AUTHOR_DID,
-			authorHandle: "andrew.heiss.phd",
+			authorHandle: "bob.tngl.sh",
 			title: "fix: cli failures",
 			state: "completed"
 		});

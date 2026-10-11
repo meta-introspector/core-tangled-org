@@ -173,12 +173,13 @@
 		onconfirm: fn(),
 		onclick: fn()
 	}}
-	play={async ({ canvas, args, userEvent }) => {
+	play={async ({ canvas, args }) => {
 		const button = canvas.getByRole("button", { name: "Hold to delete" });
 		await expect(button).toBeDisabled();
 		fireEvent.pointerDown(button, { pointerId: 1, isPrimary: true, button: 0 });
 		fireEvent.keyDown(button, { key: "Enter" });
-		await userEvent.click(button);
+		await expect(getComputedStyle(button).pointerEvents).toBe("none");
+		fireEvent.click(button);
 		await new Promise((resolve) => setTimeout(resolve, 1900));
 		await expect(args.onconfirm).not.toHaveBeenCalled();
 		await expect(args.onclick).not.toHaveBeenCalled();

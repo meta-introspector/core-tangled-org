@@ -7,7 +7,7 @@ import type { Did, Nsid } from "@atcute/lexicons/syntax";
 import type * as Invite from "$lib/api/invite";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const KNOT = "knot.oyster.cafe";
+const KNOT = "knot.example.com";
 const CODE = "8f14e45fceea167a5a36dedd4bea2543";
 const NSID = "org.tangled.temp.server.redeemInviteCode";
 

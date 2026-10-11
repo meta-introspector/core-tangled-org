@@ -5,7 +5,7 @@ const commit = (sha: string) => ({
 	sha,
 	subject: sha,
 	when: "2026-06-01T12:30:00Z",
-	author: { name: "dawn", email: "dawn@example.com" }
+	author: { name: "alice", email: "alice@tangled.org" }
 });
 
 const blame: Blame = [

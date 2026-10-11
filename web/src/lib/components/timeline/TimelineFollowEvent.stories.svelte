@@ -29,13 +29,13 @@
 		}) as TimelineEvent<FollowEvent>;
 
 	const items = [
-		follow("joshka.net", 128, 87),
-		follow("mk.gg", 3, 0),
-		follow("erlend.sh", 26, 10),
-		follow("roomy.space", 4, 0),
-		follow("oppi.li", 212, 64),
-		follow("anirudh.fi", 301, 120),
-		follow("boltless.me", 45, 30)
+		follow("erin.tngl.sh", 128, 87),
+		follow("frank.tngl.sh", 3, 0),
+		follow("grace.tngl.sh", 26, 10),
+		follow("heidi.tngl.sh", 4, 0),
+		follow("bob.tngl.sh", 212, 64),
+		follow("charlie.tngl.sh", 301, 120),
+		follow("david.tngl.sh", 45, 30)
 	];
 
 	const { Story } = defineMeta({
@@ -78,9 +78,9 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("7 users")).toBeInTheDocument();
-		await expect(canvas.queryByText("roomy.space")).toBeNull();
+		await expect(canvas.queryByText("heidi.tngl.sh")).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Show 4 more users" }));
-		await expect(canvas.getByText("boltless.me")).toBeInTheDocument();
+		await expect(canvas.getByText("david.tngl.sh")).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}
 />

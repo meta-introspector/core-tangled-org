@@ -53,9 +53,9 @@ const BODIES = [
 ];
 
 const FALLBACK_AUTHORS: MockAuthor[] = [
-	{ authorName: "dawn", authorEmail: "dawn@tangled.org" },
-	{ authorName: "oppi", authorEmail: "oppi@tangled.sh" },
-	{ authorName: "icy", authorEmail: "icy@tangled.sh" }
+	{ authorName: "alice", authorEmail: "alice@tangled.org" },
+	{ authorName: "bob", authorEmail: "bob@tangled.org" },
+	{ authorName: "charlie", authorEmail: "charlie@tangled.org" }
 ];
 
 const seedOf = (key: string): number => {

@@ -293,10 +293,10 @@ const opened = (actor: string): ChatCue => ({
 
 export const vouchChats = {
 	vouch: {
-		contact: "oppi.li",
-		label: "A chat: oppi.li opens a pull request and explains how they tracked down the bug, and you merge it and vouch for them.",
+		contact: "alice.tngl.sh",
+		label: "A chat: alice.tngl.sh opens a pull request and explains how they tracked down the bug, and you merge it and vouch for them.",
 		cues: [
-			opened("oppi.li"),
+			opened("alice.tngl.sh"),
 			{
 				at: 1100,
 				line: { kind: "message", side: "sent", text: "nice, how did you track it down?" }
@@ -326,17 +326,17 @@ export const vouchChats = {
 					icon: ShieldDirectVouch,
 					actor: "You",
 					action: "vouched for",
-					target: "oppi.li",
+					target: "alice.tngl.sh",
 					badge: true
 				}
 			}
 		]
 	},
 	denounce: {
-		contact: "oppi.li",
-		label: "A chat: oppi.li opens a pull request, you ask how it fixes the bug, they say they just asked AI, and you close the pull request and denounce them.",
+		contact: "alice.tngl.sh",
+		label: "A chat: alice.tngl.sh opens a pull request, you ask how it fixes the bug, they say they just asked AI, and you close the pull request and denounce them.",
 		cues: [
-			opened("oppi.li"),
+			opened("alice.tngl.sh"),
 			{
 				at: 1100,
 				line: { kind: "message", side: "sent", text: "how does this PR fix the bug?" }
@@ -359,7 +359,7 @@ export const vouchChats = {
 					icon: ShieldDirectDenounce,
 					actor: "You",
 					action: "denounced",
-					target: "oppi.li",
+					target: "alice.tngl.sh",
 					tone: "danger",
 					badge: true
 				}
@@ -382,7 +382,7 @@ const user = (
 });
 
 const users = {
-	oppi: user("oppi.li", "qfpnj4og54vl56wngdriaxug"),
+	alice: user("alice.tngl.sh", "qfpnj4og54vl56wngdriaxug"),
 	juniper: user("juniper.dev", "k3vxmd2xnqhy6ftlgruyw4ze"),
 	sage: user("sage.sh", "b7ijzdg4kxaf2pnwcxq5h3lo"),
 	fennel: user("fennel.moe", "4mwzrnqc6jsg7tdlxk2yoe5v"),
@@ -405,8 +405,8 @@ const repo = (
 });
 
 const repos = {
-	core: repo(users.oppi, "core", "ox7vldp2kgymwq4c3jzanrht"),
-	spindle: repo(users.oppi, "spindle", "jl3mbzwe6dqtgrxk5fhov7ya"),
+	core: repo(users.alice, "core", "ox7vldp2kgymwq4c3jzanrht"),
+	spindle: repo(users.alice, "spindle", "jl3mbzwe6dqtgrxk5fhov7ya"),
 	zap: repo(users.kestrel, "zap", "c2qahfnrvx7okt4mlwjgz6ye"),
 	dotfiles: repo(users.juniper, "dotfiles", "t5gyxkoehz3dbcwrn7maq4lj"),
 	lumen: repo(users.sage, "lumen", "v6dnoe3rzjgktmyq2wbhxc7a"),
@@ -457,13 +457,13 @@ const create = (
 export const timelineFeed: ShTangledFeedGetTimeline.$output["feed"] = [
 	star(users.juniper, repos.zap),
 	create(repos.lumen),
-	follow(users.fennel, users.oppi),
+	follow(users.fennel, users.alice),
 	create(repos.cloverDotfiles, repos.dotfiles),
 	star(users.wren, repos.core),
 	follow(users.birch, users.sage),
 	create(repos.sprites),
 	create(repos.kestrelSpindle, repos.spindle),
-	star(users.oppi, repos.lumen),
+	star(users.alice, repos.lumen),
 	follow(users.juniper, users.pixel),
 	create(repos.wrenZap, repos.zap)
 ];

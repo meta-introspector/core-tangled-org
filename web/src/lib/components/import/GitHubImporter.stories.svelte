@@ -36,16 +36,16 @@
 	parameters={{ auth: { respond } }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => expect(canvas.getByText("ada/alpha")).toBeVisible());
 		await waitFor(() =>
 			expect(canvas.getByRole("checkbox", { name: "Select ada/alpha" })).toBeEnabled()
 		);
+		await expect(canvas.getByTitle("ada/alpha")).toHaveTextContent("alpha");
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/alpha" }));
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/beta" }));
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /migrate 2 repositor/i })).toBeEnabled()
+			expect(canvas.getByRole("button", { name: /migrate 2 repos/i })).toBeEnabled()
 		);
-		await userEvent.click(canvas.getByRole("button", { name: /migrate 2 repositor/i }));
+		await userEvent.click(canvas.getByRole("button", { name: /migrate 2 repos/i }));
 		await waitFor(() => expect(canvas.getAllByText("Failed")).toHaveLength(2));
 	}}
 />
