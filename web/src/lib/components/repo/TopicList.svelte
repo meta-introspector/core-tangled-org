@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 
 	interface Props {
@@ -13,7 +14,7 @@
 	let tagRefs: (HTMLElement | undefined)[] = $state([]);
 	let moreRef: HTMLElement | undefined = $state();
 	let expanded = $state(false);
-	let visibleCount = $state(topics.length);
+	let visibleCount = $state(untrack(() => topics.length));
 
 	$effect(() => {
 		if (topics.length === 0) {

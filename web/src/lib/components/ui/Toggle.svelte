@@ -39,7 +39,10 @@
 		}
 	});
 
-	interface Props extends Omit<HTMLInputAttributes, "type" | "class" | "checked" | "children"> {
+	interface Props extends Omit<
+		HTMLInputAttributes,
+		"type" | "class" | "checked" | "children" | "size"
+	> {
 		checked?: boolean;
 		disabled?: boolean;
 		layout?: "inline" | "block";

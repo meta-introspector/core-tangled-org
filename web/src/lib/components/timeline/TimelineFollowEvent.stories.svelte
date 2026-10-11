@@ -5,7 +5,7 @@
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
-	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
+	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
 
 	const follow = (
 		handle: string,

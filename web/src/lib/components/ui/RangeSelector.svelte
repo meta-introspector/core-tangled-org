@@ -65,14 +65,14 @@
 	let listRange = $derived({ start: 0, end: items.length - 1 });
 	let selectedRange = $derived({ start: clamp(range.start), end: clamp(range.end) });
 
-	let interacting = $derived(drag !== null || hovered !== null || shiftSpan !== null);
-
 	// holding shift over a row shows the span that releasing there would commit
 	let shiftSpan = $derived(
 		shiftHeld && hoveredRow !== null && hovered === null && drag === null
 			? spanFromAnchor(hoveredRow)
 			: null
 	);
+
+	let interacting = $derived(drag !== null || hovered !== null || shiftSpan !== null);
 
 	// what the pointer is asking for, in rows. taking it straight from the pointer keeps the
 	// span off the round trip through a half-open range, which would drag in the row below

@@ -4,6 +4,7 @@ export interface LightboxImage {
 	width?: number;
 	height?: number;
 	origin?: HTMLElement;
+	class?: string;
 }
 
 class LightboxState {

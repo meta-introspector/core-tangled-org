@@ -1,14 +1,15 @@
 <script module lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, within } from "storybook/test";
 	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
-	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
-	const upstream = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
+	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" } as const;
+	const upstream = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
 
-	const repo = (slug: string, repoOwner = owner) => ({
+	const repo = (slug: string, repoOwner: { did: Did; handle: Handle } = owner) => ({
 		did: repoOwner.did,
 		slug,
 		owner: repoOwner,

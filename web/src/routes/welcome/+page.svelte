@@ -3,7 +3,7 @@
 	import { browser } from "$app/environment";
 	import { goto, replaceState } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { onDestroy } from "svelte";
+	import { onDestroy, untrack } from "svelte";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import X from "$icon/x";
@@ -33,17 +33,17 @@
 	let { data }: { data: PageData } = $props();
 
 	const auth = getAuth();
-	const loadedProfile = data.profile?.value ?? null;
+	const loadedProfile = untrack(() => data.profile?.value ?? null);
 	const profileExists = loadedProfile !== null;
-	const people = data.people ?? [];
-	const repos = data.repos ?? [];
+	const people = untrack(() => data.people ?? []);
+	const repos = untrack(() => data.repos ?? []);
 	const draft = $state<ProfileDraft>({
 		description: loadedProfile?.description ?? "",
 		pronouns: loadedProfile?.pronouns ?? "",
 		website: loadedProfile?.links?.[0] ?? "",
 		avatarFile: null
 	});
-	let keys = $state<WelcomeKey[]>(data.keys ?? []);
+	let keys = $state<WelcomeKey[]>(untrack(() => data.keys ?? []));
 	let step = $state(0);
 	let furthest = $state(0);
 	let direction = $state(1);

@@ -98,7 +98,7 @@
 			{#if sizeLabel && showLines}
 				<Separator variant="dot" />
 			{/if}
-			{#if showLines}
+			{#if showLines && lines !== null}
 				<span>{lines} {plural(lines, "line", "lines")}</span>
 			{/if}
 			{#if timeLabel}

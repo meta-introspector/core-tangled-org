@@ -105,7 +105,7 @@
 	const dockTop = () => dock;
 	// only pages without a url for it keep the style here, so the toolbar and the
 	// address bar can never disagree
-	let localStyle = $state<DiffStyle>(routeStyle);
+	let localStyle = $state<DiffStyle>(untrack(() => routeStyle));
 	const diffStyle = $derived(styleHref ? routeStyle : localStyle);
 
 	// the scroller lives two levels down; the page's conflict list and this

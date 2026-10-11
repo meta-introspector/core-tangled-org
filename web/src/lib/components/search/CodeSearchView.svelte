@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons";
+	import { untrack } from "svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
@@ -39,7 +40,7 @@
 	});
 
 	// eslint-disable-next-line svelte/prefer-writable-derived -- draft is two-way bound to search input
-	let draft = $state(query);
+	let draft = $state(untrack(() => query));
 
 	$effect(() => {
 		draft = query;

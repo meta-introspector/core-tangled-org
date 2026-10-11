@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { goto, invalidateAll, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -32,7 +33,7 @@
 	let editingOverride = $state<boolean | undefined>(undefined);
 	const isEditing = $derived(editingOverride ?? Boolean(initEdit && loaded.isOwner));
 
-	let threads = $state<CommentThread[]>(loaded.comments);
+	let threads = $state<CommentThread[]>(untrack(() => loaded.comments));
 
 	const removeAction = createAction(async () => {
 		if (!confirm(`Are you sure you want to delete the string '${loaded.string.snippet.name}'?`))

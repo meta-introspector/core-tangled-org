@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { FileDiffMetadata } from "@pierre/diffs";
+	import { untrack } from "svelte";
 	import { SvelteMap } from "svelte/reactivity";
 	import DiffCodeView, {
 		type CodeViewApi,
@@ -56,7 +57,7 @@
 	// the page one card at a time. flipped the moment the patch settles - what it
 	// did not carry (an interdiff's rebased side, a root commit, a mirror that
 	// refused) is fetched per file, which is what this queue is for
-	let patchExpected = $state(Boolean(patch ?? patchUrl));
+	let patchExpected = $state(untrack(() => Boolean(patch ?? patchUrl)));
 
 	const queue = createDiffQueue({
 		deps: () => deps,
