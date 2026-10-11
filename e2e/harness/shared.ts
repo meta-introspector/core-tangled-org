@@ -9,16 +9,13 @@ import { bobbin, hydrant, knot, pds, refsNaming, spindle } from "./services";
 import {
 	alerts,
 	attestationId,
-	button,
 	commentId,
 	commentMenu,
 	confirmDelete,
-	dialogButton,
 	discussion,
 	editLabels,
 	labelOption,
 	manifestId,
-	menuItem,
 	mergeButton,
 	moreActions,
 	not,
@@ -31,12 +28,14 @@ import {
 	resolve,
 	saveButton,
 	subscriptionId,
+	testid,
 	text,
 	through,
 	ticketId,
 	triage,
 	triageChip,
 	triageToken,
+	within,
 	type Ctx,
 	type Lazy,
 	type Slot
@@ -277,7 +276,7 @@ export const subscribesToPull = (flow: Flow) =>
 export const merges = (flow: Flow) =>
 	flow
 		.click(mergeButton)
-		.sees(text("Merged"))
+		.sees(testid("ticketStatePill", { state: "completed" }))
 		.learn(pullId)
 		.follow(pullId, through(knot, hydrant, bobbin));
 
@@ -301,15 +300,15 @@ export const onCommentedIssue = (
 		.ticket(ticketId, { title })
 		.open(page.issue(ticketId))
 		.fill(discussion, words)
-		.click(button("Comment"))
+		.click(testid("submit"))
 		.trace(commentId, through(knot, hydrant, bobbin))
 		.trace(subscriptionId, subscription)
-		.sees(text(words));
+		.sees(within(testid("commentBody"), text(words)));
 
 export const deletesComment = (flow: Flow) =>
 	flow
 		.click(commentMenu)
-		.click(menuItem("Delete comment"))
+		.click(testid("handleDelete"))
 		.click(confirmDelete)
 		.sends(commentId, knot, replacing(commentId), "delete")
 		.trace(commentId, through(knot, hydrant, bobbin));
@@ -317,7 +316,7 @@ export const deletesComment = (flow: Flow) =>
 export const deletesIssue = (flow: Flow) =>
 	flow
 		.click(moreActions)
-		.click(menuItem("Delete"))
-		.click(dialogButton("Delete issue"))
+		.click(testid("openDeleteConfirm"))
+		.click(confirmDelete)
 		.sends(ticketId, knot, replacing(ticketId), "delete")
 		.trace(ticketId, through(knot, hydrant, bobbin));

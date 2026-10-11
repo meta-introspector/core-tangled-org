@@ -96,14 +96,34 @@ export const link = (name: string) =>
 export const field = (label: string) => target(`field ${label}`, (page) => page.getByLabel(label));
 export const placeholder = (hint: string) =>
 	target(`field ${hint}`, (page) => page.getByPlaceholder(hint));
-export const text = (words: string) => target(`text ${words}`, (page) => page.getByText(words));
+export const text = (words: string | RegExp) =>
+	target(`text ${words}`, (page) => page.getByText(words));
+// a closed dialog and a layout's hidden twin stay in the dom, so only visible ones count
+export const testid = (id: string, attributes: Record<string, string | number> = {}) => {
+	for (const value of Object.values(attributes))
+		if (/[\u0000-\u001f]/.test(String(value)))
+			throw new Error(
+				`a control character in ${JSON.stringify(value)} can't be matched by a selector`
+			);
+	const only = Object.entries(attributes).map(
+		([name, value]) => `[data-${name}=${JSON.stringify(String(value))}]`
+	);
+	const where = Object.entries(attributes).map(([name, value]) => `${name} ${value}`);
+	return target(["testid", id, ...where].join(" "), (page) =>
+		page
+			.locator(`[data-testid=${JSON.stringify(id)}]${only.join("")}`)
+			.filter({ visible: true })
+	);
+};
+export const component = (name: string) =>
+	target(`component ${name}`, (page) => page.locator(`[data-component=${JSON.stringify(name)}]`));
 export const not = (what: Target): Target => ({
 	...what,
 	describe: `no ${what.describe}`,
 	absent: true
 });
 
-// the cast works because the builders only call getBy methods, which a locator has too
+// a locator answers getBy and locator like a page does, so the cast holds
 export const within = (scope: Target, inner: Target): Target =>
 	target(`${inner.describe} in ${scope.describe}`, (page, ctx) =>
 		inner.locate(scope.locate(page, ctx) as unknown as Page, ctx)
@@ -119,21 +139,19 @@ export const replacing = (slot: Slot, record?: Lazy<Record<string, unknown>>) =>
 	...(record ? { record: resolve(record, ctx) } : {})
 });
 
-export const mergeButton = button("Rebase & merge");
+export const mergeButton = within(testid("mergeChoice"), testid("primaryAction"));
 
-export const moreActionsOn = (what: "issue" | "pull request") =>
-	button(`More actions for this ${what}`);
+export const moreActionsOn = (_what: "issue" | "pull request") =>
+	within(component("Ticket"), testid("moreMenu"));
 export const moreActions = moreActionsOn("issue");
 
 export const menuItem = (name: string) =>
 	target(`menu item ${name}`, (tab) => tab.getByRole("menuitem", { name, exact: true }));
 
-export const confirmDelete = target("confirm delete", (tab) =>
-	tab.getByRole("dialog").getByRole("button", { name: "Delete", exact: true })
-);
+export const confirmDelete = testid("confirm");
 
 export const commentMenu = target("the comment's menu", (tab, ctx) =>
-	tab.getByRole("button", { name: `More actions for ${ctx.actor.handle}'s comment`, exact: true })
+	within(testid("commentCard", { handle: ctx.actor.handle }), testid("moreMenu")).locate(tab, ctx)
 );
 
 // exact, or a substring also finds the commit messages
@@ -146,12 +164,12 @@ export const exactLink = (name: string | ((ctx: Ctx) => string)) =>
 	);
 
 // one save bar at the top and one at the bottom, so take the first
-export const saveButton = target("the Save button", (tab) =>
-	tab.getByRole("button", { name: "Save", exact: true }).first()
+export const saveButton = target("the Save button", (tab, ctx) =>
+	testid("save").locate(tab, ctx).first()
 );
 
-export const unsaved = target("the unsaved changes note", (tab) =>
-	tab.getByText("Unsaved changes").first()
+export const unsaved = target("the unsaved changes note", (tab, ctx) =>
+	testid("unsavedChanges").locate(tab, ctx).first()
 );
 
 // scoped to the modal, the page says Delete repository twice
@@ -160,54 +178,47 @@ export const dialogButton = (name: string) =>
 		tab.getByRole("dialog").getByRole("button", { name, exact: true })
 	);
 
-export const nameField = target("the repo name field", (tab, ctx) =>
-	tab.getByPlaceholder(ctx.repo.name)
+export const nameField = target("the repo name field", (tab) =>
+	tab.locator('[data-testid="confirmName"], [data-testid="name"]').filter({ visible: true })
 );
 
-export const openDelete = target("the delete button on the page", (tab) =>
-	tab.getByRole("main").getByRole("button", { name: "Delete repository", exact: true })
-);
+export const openDelete = testid("setConfirmDelete");
 
 // sveltekit's route announcer is an alert too, so leave it out
 export const alerts = target("the page's alerts", (tab) =>
 	tab.locator("[role=alert]:not(#svelte-announcer)")
 );
 
-export const refusal = (words: string | RegExp) =>
-	target(`the refusal saying ${words}`, (tab) =>
-		tab.getByRole("alert").filter({ hasText: words })
-	);
+export const refusal = (words: string | RegExp) => within(testid("errorAlert"), text(words));
 
 export const refusedByPolicy = (policy: string) =>
-	target("the refusal in the form", (tab) =>
-		tab.getByRole("alert").filter({ hasText: `where contribution policy is ${policy}` })
-	);
+	refusal(`where contribution policy is ${policy}`);
 
 // issues and pulls say different words in the comment box
-export const discussion = placeholder("Add to the discussion. Markdown is supported.");
-export const pullDiscussion = placeholder("Write your comment here");
+export const discussion = testid("body");
+export const pullDiscussion = testid("reviewComment");
 
 export const triage = "triage";
 export const triageToken = { $type: "org.tangled.label.defs#labelToken", key: triage };
-export const editLabels = button("Edit labels");
-export const labelOption = target("the triage option", (tab) =>
-	tab.getByRole("option", { name: triage, exact: true })
+export const editLabels = testid("editLabels");
+// the create row's value starts with a NUL, which no selector can name, so match its words
+export const createOption = target("the create option", (page) =>
+	page.locator('[data-testid="option"]').filter({ visible: true, hasText: `Create "${triage}"` })
+);
+export const labelOption = target("the triage option", (page) =>
+	page.locator('[data-testid="option"]').filter({ visible: true, hasText: triage })
 );
 // the open picker lists the same word too, so scope to the sidebar
-export const triageChip = target("the triage chip", (tab) =>
-	tab.getByRole("list", { name: "Labels" }).getByRole("link", { name: triage })
-);
+export const triageChip = within(testid("labelHref"), text(triage));
 
 // the count link has no accessible name, only the number
-export const starCount = target("star count", (tab, ctx) =>
-	tab.locator(`a[href$="${ctx.repo.path}/stars"]`)
-);
+export const starCount = testid("starsHref");
 
 export const topic = "e2e-topic";
-export const topicChip = target("the topic chip", (tab) => tab.getByText(topic, { exact: true }));
+export const topicChip = testid("tag", { value: topic });
 
 // the page says Vouch twice, so scope to this dialog
-export const vouchDialog = target("the vouch dialog", (tab) => tab.getByRole("dialog"));
+export const vouchDialog = testid("vouch");
 export const inVouchDialog = (name: string) => within(vouchDialog, button(name));
 
 export const page = {
