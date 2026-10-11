@@ -55,7 +55,7 @@
 				</span>
 			{/if}
 		</LayerCardSecondary>
-		<LayerCardPrimary padding="none">
+		<LayerCardPrimary padding="none" class="[--panel-border:0px]">
 			{@render list()}
 		</LayerCardPrimary>
 	</LayerCard>
