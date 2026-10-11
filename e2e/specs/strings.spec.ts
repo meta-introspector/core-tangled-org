@@ -4,23 +4,22 @@ import { getOk } from "../harness/api";
 import { config } from "../harness/config";
 import {
 	bobbin,
-	button,
 	type Ctx,
 	flow,
 	hydrant,
 	link,
-	menuItem,
 	not,
 	pds,
-	placeholder,
 	record,
 	replacing,
 	rkeyOf,
 	starId,
 	target,
 	text,
+	testid,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { get, until, xrpc } from "../harness/net";
 import { acceptConfirm, pdsRecordUrl, recall, remember } from "../harness/shared";
@@ -45,7 +44,9 @@ const typeInEditor =
 	(words: string, replace = false) =>
 	async (ctx: Ctx) => {
 		const editor = stringEditor.locate(ctx.page, ctx);
-		const typed = ctx.page.getByText(`${Buffer.byteLength(words)} bytes`);
+		const typed = ctx.page.locator(
+			`[data-testid="contentBytes"][data-bytes="${Buffer.byteLength(words)}"]`
+		);
 		// the editor drops keys when it redraws after the filename changes
 		await until("the editor should hold what was typed", 30_000, async () => {
 			await editor.click();
@@ -76,10 +77,10 @@ const writtenString = (name: string) =>
 		.actor("writer")
 		.step("remember the writer", remember("writer"))
 		.open(newString)
-		.fill(placeholder("main.rs"), stringFilename)
-		.fill(placeholder("What this string is for"), "my notes")
+		.fill(testid("filename"), stringFilename)
+		.fill(testid("description"), "my notes")
 		.step("types the content", typeInEditor(stringBody))
-		.click(button("Publish"))
+		.click(testid("submit"))
 		.sends(
 			string,
 			pds,
@@ -104,17 +105,17 @@ writtenString("creating a string")
 	})
 	.reload()
 	.sees(text(stringBody))
-	.sees(text("my notes"))
+	.sees(within(testid("stringDescription"), text("my notes")))
 	.open(stringsTab)
 	.sees(link(stringFilename));
 
 const edited = "the needle moved to another haystack";
 
 writtenString("editing a string")
-	.click(button("Edit"))
-	.fill(placeholder("What this string is for"), "my edited notes")
+	.click(testid("edit"))
+	.fill(testid("description"), "my edited notes")
 	.step("types the new content", typeInEditor(edited, true))
-	.click(button("Save changes"))
+	.click(testid("submit"))
 	.sends(
 		string,
 		pds,
@@ -126,7 +127,7 @@ writtenString("editing a string")
 	)
 	.trace(string, through(pds, hydrant, bobbin))
 	.sees(text(edited))
-	.sees(text("my edited notes"))
+	.sees(within(testid("stringDescription"), text("my edited notes")))
 	.step("the pds keeps the new text", async (ctx) => {
 		expect((await stringOnPds(ctx)).contents).toBe(edited);
 	})
@@ -136,19 +137,19 @@ writtenString("editing a string")
 
 writtenString("deleting a string")
 	.step("agree to the confirm", acceptConfirm)
-	.click(button(`More actions for ${stringFilename}`))
-	.click(menuItem("Delete"))
+	.click(testid("moreMenu"))
+	.click(testid("delete"))
 	.sends(string, pds, replacing(string), "delete")
 	.trace(string, through(pds, hydrant, bobbin))
 	.at(stringsTab)
 	.sees(not(link(stringFilename)))
 	.open(stringPage)
-	.sees(text("Page not found"));
+	.sees(testid("errorTitle", { status: "404" }));
 
 writtenString("starring a string")
 	.actor("fan")
 	.open(stringPage)
-	.click(button("Star"))
+	.click(testid("star", { starred: "false" }))
 	.sends(
 		starId,
 		pds,
@@ -162,10 +163,10 @@ writtenString("starring a string")
 		}),
 		"create"
 	)
-	.sees(button("Starred"))
+	.sees(testid("star", { starred: "true" }))
 	.trace(starId, through(pds, hydrant, bobbin))
 	.reload()
-	.sees(button("Starred"))
+	.sees(testid("star", { starred: "true" }))
 	.open(where("the fan's starred tab", (ctx) => `/${ctx.actor.handle}?tab=starred`))
 	.sees(
 		target("the starred string", (tab, ctx) =>

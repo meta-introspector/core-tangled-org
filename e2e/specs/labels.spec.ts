@@ -3,11 +3,10 @@ import { expect } from "@playwright/test";
 import { editCob, knotRecordFor } from "../harness/api";
 import {
 	bobbin,
-	button,
 	confirmDelete,
+	createOption,
 	type Ctx,
 	editLabels,
-	field,
 	flow,
 	hydrant,
 	knot,
@@ -17,9 +16,8 @@ import {
 	newLabel,
 	not,
 	page,
-	placeholder,
 	record,
-	target,
+	testid,
 	text,
 	through,
 	ticketId,
@@ -61,8 +59,8 @@ flow("a label chip opens the issue list filtered to that label")
 	.step("label the first ticket", labelTicket)
 
 	.open(page.issue(ticketId))
-	.sees(link(triage))
-	.click(link(triage))
+	.sees(triageChip)
+	.click(triageChip)
 	.at(labelList)
 	.sees(link(labelled))
 	.sees(not(link(plain)));
@@ -73,20 +71,18 @@ flow("the repo owner can make a label from the issue sidebar")
 	.ticket(ticketId, { title: labelled })
 
 	.open(page.issue(ticketId))
-	.click(button("Edit labels"))
-	.fill(placeholder("Filter labels…"), triage)
-	.sees(
-		target(`option Create "${triage}"`, (tab) => tab.getByRole("option", { name: /Create/ }))
-	);
+	.click(editLabels)
+	.fill(testid("search"), triage)
+	.sees(createOption);
 
 flow("a label made with spaces and a chosen colour is stored under its slug")
 	.actor("owner")
 	.repo()
 
 	.open(newLabel)
-	.fill(field("Name"), "Good First Issue")
-	.click(button("Use colour #3b82f6"))
-	.click(button("Add"))
+	.fill(testid("name"), "Good First Issue")
+	.click(testid("setColor", { value: "#3b82f6" }))
+	.click(testid("create"))
 	.sends(
 		labelDefinitionId,
 		knot,
@@ -99,9 +95,9 @@ flow("a label made with spaces and a chosen colour is stored under its slug")
 	)
 	.trace(labelDefinitionId, through(knot, hydrant, bobbin))
 	.at(page.settings)
-	.sees(button("Delete Good First Issue"))
+	.sees(testid("confirmLabelDelete", { name: "Good First Issue" }))
 	.reload()
-	.sees(button("Delete Good First Issue"));
+	.sees(testid("confirmLabelDelete", { name: "Good First Issue" }));
 
 flow("putting a label on an issue and taking it off")
 	.actor("owner")
@@ -114,7 +110,7 @@ flow("putting a label on an issue and taking it off")
 	.use(labelOff(ticketId, "ticket"));
 
 const settings = where("the repo's settings", (ctx) => `${ctx.repo.path}/settings`);
-const deleteLabel = button(`Delete ${triage}`);
+const deleteLabel = testid("confirmLabelDelete", { name: triage });
 
 flow("deleting a label definition takes it off the issue")
 	.actor("owner")
@@ -122,8 +118,8 @@ flow("deleting a label definition takes it off the issue")
 	.ticket(ticketId, { title: "labelled, then not" })
 
 	.open(newLabel)
-	.fill(field("Name"), triage)
-	.click(button("Add"))
+	.fill(testid("name"), triage)
+	.click(testid("create"))
 	.sends(
 		labelDefinitionId,
 		knot,
@@ -165,9 +161,7 @@ flow("deleting a label definition takes it off the issue")
 		expect(await labelsOnKnot(ctx, ticketId)).toEqual([])
 	);
 
-const taken = target("the refusal in the form", (tab) =>
-	tab.getByRole("alert").filter({ hasText: "a label def already stands at" })
-);
+const taken = within(testid("errorAlert"), text("a label def already stands at"));
 
 flow("a label name the repo already has is refused by the form")
 	.actor("owner")
@@ -175,8 +169,8 @@ flow("a label name the repo already has is refused by the form")
 	.step("define the label", defineLabel(triage))
 
 	.open(newLabel)
-	.fill(field("Name"), triage)
-	.click(button("Add"))
+	.fill(testid("name"), triage)
+	.click(testid("create"))
 	.refused(labelDefinitionId, 409)
 	.sees(taken)
 	.at(newLabel);
@@ -186,13 +180,13 @@ flow("cancelling a new label writes nothing")
 	.repo()
 
 	.open(newLabel)
-	.fill(field("Name"), triage)
-	.click(link("Cancel"))
+	.fill(testid("name"), triage)
+	.click(testid("back"))
 	.at(settings)
 	.sendsNothing(labelDefinitionId)
-	.sees(text("No labels added yet"))
+	.sees(testid("settingsEmpty"))
 	.reload()
-	.sees(text("No labels added yet"));
+	.sees(testid("settingsEmpty"));
 
 flow("cancelling a label delete keeps the label")
 	.actor("owner")
@@ -201,12 +195,7 @@ flow("cancelling a label delete keeps the label")
 
 	.open(settings)
 	.click(deleteLabel)
-	.click(
-		within(
-			target("the dialog", (tab) => tab.getByRole("dialog")),
-			button("Cancel")
-		)
-	)
+	.click(within(testid("labelDelete"), testid("close")))
 	.sendsNothing(labelDefinitionId)
 	.sees(deleteLabel)
 	.reload()

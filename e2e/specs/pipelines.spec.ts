@@ -3,17 +3,15 @@ import { expect } from "@playwright/test";
 import { serviceDo } from "../harness/api";
 import { type Account, config } from "../harness/config";
 import {
-	button,
 	type Ctx,
-	dialogButton,
 	flow,
-	link,
 	not,
-	placeholder,
 	saveButton,
 	settingsAt,
 	target,
-	text
+	testid,
+	text,
+	within
 } from "../harness/flow";
 import { stamp, until } from "../harness/net";
 import { saveFor } from "../harness/services";
@@ -61,12 +59,10 @@ let hookId = 0;
 const pickHook = async () => {
 	hookUrl = `https://example.com/e2e/${stamp()}`;
 };
-const deleteHook = button("Delete");
-const newHookLink = link("New webhook");
-const hookRow = target("the webhook's url", (tab) => tab.getByText(hookUrl, { exact: true }));
-const hookSwitch = target("the webhook's switch", (tab) =>
-	tab.getByRole("switch", { name: `Enable ${hookUrl}`, exact: true })
-);
+const deleteHook = testid("confirmDelete");
+const newHookLink = testid("newWebhook");
+const hookRow = testid("webhookRow", { url: hookUrl });
+const hookSwitch = testid("webhookSwitch", { url: hookUrl });
 
 interface Hook {
 	id: number;
@@ -117,8 +113,8 @@ flow("adding a webhook lists it under hooks")
 	.sees(newHookLink)
 	.click(newHookLink)
 	.at(newHook)
-	.fill(placeholder("https://example.com/webhook"), () => hookUrl)
-	.click(button("Add"))
+	.fill(testid("draftUrl"), () => hookUrl)
+	.click(testid("add"))
 	.step(
 		"the form finishes on the hooks list",
 		landsOn("the webhook was not added", (ctx) => `${ctx.repo.path}/settings/hooks`)
@@ -155,7 +151,7 @@ flow("deleting a webhook takes it off the list and off the spindle")
 	)
 	.reload()
 	.sees(not(hookRow))
-	.sees(text("No webhooks yet"));
+	.sees(testid("settingsEmpty"));
 
 flow("switching a webhook off keeps it listed and inactive")
 	.actor("owner")
@@ -190,9 +186,9 @@ let secretKey = "";
 const pickSecret = async () => {
 	secretKey = `E2E_${stamp().toUpperCase()}`;
 };
-const deleteSecret = button("Delete");
-const addSecretLink = link("Add secret");
-const secretRow = target("the secret's name", (tab) => tab.getByText(secretKey, { exact: true }));
+const deleteSecret = testid("drop");
+const addSecretLink = testid("addSecret");
+const secretRow = testid("secretName", { key: secretKey });
 const secretsOnSpindle =
 	(what: string, ok: (keys: string[], who: string[]) => boolean) => async (ctx: Ctx) => {
 		await until(`spindle should list ${what}`, 10_000, async () => {
@@ -231,9 +227,9 @@ flow("adding a pipeline secret lists it under pipelines")
 	.sees(addSecretLink)
 	.click(addSecretLink)
 	.at(newSecret)
-	.fill(placeholder("SECRET_NAME"), () => secretKey)
-	.fill(placeholder("very important secret"), "hunter2")
-	.click(button("Add"))
+	.fill(testid("name"), () => secretKey)
+	.fill(testid("secretValue"), "hunter2")
+	.click(testid("add"))
 	.step(
 		"the form finishes on the pipelines page",
 		landsOn("the secret was not added", (ctx) => `${ctx.repo.path}/settings/pipelines`)
@@ -266,17 +262,14 @@ flow("deleting a pipeline secret takes it off the list and off the spindle")
 	)
 	.reload()
 	.sees(not(secretRow))
-	.sees(text("No secrets yet"));
+	.sees(testid("settingsEmpty"));
 
 const spindleHost = new URL(config.spindleUrl).host;
 
 const saveSpindle = (ctx: Ctx) => saveFor(ctx.actor, { knots: [], spindles: [spindleHost] });
 
-const spindlePicker = target("the spindle picker", (tab) =>
-	tab.getByRole("button", { name: "Spindle", exact: true })
-);
-const spindleOption = (name: string) =>
-	target(`the spindle ${name}`, (tab) => tab.getByRole("menuitem", { name }));
+const spindlePicker = within(testid("spindle"), testid("toggleMenu"));
+const spindleOption = (name: string) => within(testid("setPicked"), text(name));
 
 const manifestSpindle = async (ctx: Ctx) => (await manifestOf(ctx)).spindle as string | undefined;
 
@@ -295,7 +288,7 @@ flow("choosing a spindle in the pipeline settings keeps it after a reload")
 		expect(await manifestSpindle(ctx)).toContain(spindleHost);
 	})
 	.reload()
-	.sees(text(spindleHost));
+	.sees(within(testid("chosenSpindle"), text(spindleHost)));
 
 flow("removing a repo's spindle in the pipeline settings keeps it removed after a reload")
 	.actor("owner")
@@ -305,7 +298,7 @@ flow("removing a repo's spindle in the pipeline settings keeps it removed after 
 	.click(spindlePicker)
 	.click(spindleOption("No spindle"))
 	.click(saveButton)
-	.click(dialogButton("Remove spindle"))
+	.click(within(testid("confirming"), testid("confirm")))
 	.step("the save finishes, which leaves nothing to save", saveFinishes)
 	.step("the manifest names no spindle", async (ctx) => {
 		expect(await manifestSpindle(ctx)).toBeUndefined();

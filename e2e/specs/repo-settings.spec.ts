@@ -5,29 +5,28 @@ import { type Account, config } from "../harness/config";
 import {
 	alerts,
 	bobbin,
-	button,
+	component,
 	type Ctx,
 	declarationId,
 	exactLink,
 	flow,
 	hydrant,
-	nameField,
 	not,
 	page,
 	pds,
-	placeholder,
 	record,
-	refusal,
 	renameForm,
 	saveButton,
 	settingsAt,
 	target,
 	text,
+	testid,
 	topic,
 	topicChip,
 	unique,
 	unsaved,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { headOf } from "../harness/git";
 import { get, until, xrpc } from "../harness/net";
@@ -49,8 +48,8 @@ flow("renaming a repo made today moves it to the new name")
 	})
 
 	.open(renameForm)
-	.fill(nameField, () => renamedTo)
-	.click(button("Rename"))
+	.fill(testid("name"), () => renamedTo)
+	.click(testid("rename"))
 	.step("the rename finishes on the new settings page", async (ctx) =>
 		finished(
 			ctx,
@@ -79,7 +78,7 @@ flow("saving a description in the repo settings shows it on the repo page")
 	.repo()
 
 	.open(page.settings)
-	.fill(placeholder("What this project is about"), blurb)
+	.fill(testid("formDescription"), blurb)
 	.click(saveButton)
 	.step("the save finishes, which leaves nothing to save", saveFinishes)
 	.step("the knot's manifest carries it", async (ctx) => {
@@ -87,15 +86,12 @@ flow("saving a description in the repo settings shows it on the repo page")
 	})
 	.open(page.repo)
 	.reload()
-	.sees(text(blurb));
+	.sees(within(testid("repoDescription"), text(blurb)));
 
 const sites = settingsAt("sites");
 
-const branchPicker = target("the default branch picker", (tab) =>
-	tab.getByRole("button", { name: "Default branch", exact: true })
-);
-const branchOption = (name: string) =>
-	target(`the option ${name}`, (tab) => tab.getByRole("option", { name, exact: true }));
+const branchPicker = within(testid("formDefaultBranch"), testid("trigger"));
+const branchOption = (name: string) => testid("option", { value: name });
 
 flow("a branch pushed over git is offered in the default branch picker")
 	.actor("owner")
@@ -171,17 +167,13 @@ flow("changing the default branch in the repo settings moves the knot's head")
 	.open(page.repo)
 	.sees(exactLink("dev-only.txt"));
 
-const liveTag = text("Live at");
-const siteHeading = target("the Sites heading", (tab) =>
-	tab.getByRole("heading", { name: "Sites", exact: true })
-);
-const directory = placeholder("/");
+const liveTag = testid("siteLiveTag");
+const siteHeading = testid("settingsHeaderTitle");
+const directory = testid("formDirectory");
 const directoryIs = (want: string) => async (ctx: Ctx) => {
 	await expect(directory.locate(ctx.page, ctx)).toHaveValue(want);
 };
-const disableSwitch = target("the disable site switch", (tab) =>
-	tab.getByRole("switch", { name: "Disable site", exact: true })
-);
+const disableSwitch = testid("formDisabled");
 
 flow("a repo that never published a site doesn't say it is live")
 	.actor("owner")
@@ -189,7 +181,7 @@ flow("a repo that never published a site doesn't say it is live")
 	.open(sites)
 	.sees(siteHeading)
 	.sees(not(liveTag))
-	.sees(text("No deploys yet."));
+	.sees(testid("settingsEmpty"));
 
 flow("publishing a site from a directory keeps the directory after a reload")
 	.actor("owner")
@@ -228,13 +220,13 @@ flow("renaming a repo to a name the owner already has is refused")
 	.repo()
 
 	.open(renameForm)
-	.fill(nameField, () => firstName)
-	.click(button("Rename"))
+	.fill(testid("name"), () => firstName)
+	.click(testid("rename"))
 	.step("the form says the name is taken", (ctx) =>
 		finished(
 			ctx,
 			"the form did not refuse the name",
-			expect(refusal(/already/i).locate(ctx.page, ctx)).toBeVisible()
+			expect(testid("errorAlert").locate(ctx.page, ctx)).toBeVisible()
 		)
 	)
 	.at(renameForm);
@@ -274,23 +266,21 @@ flow("removing a topic that was already saved")
 
 	.open(page.settings)
 	.sees(topicChip)
-	.click(button(`Remove ${topic}`))
+	.click(testid("removeAt"))
 	.click(saveButton)
 	.sees(not(unsaved))
 	.step("the knot's manifest has no topics", noTopics)
 	.reload()
 	.sees(not(topicChip));
 
-const resetSettings = target("the reset button", (tab) =>
-	tab.getByRole("button", { name: "Reset", exact: true }).first()
-);
+const resetSettings = within(component("SettingsHeader"), testid("reset"));
 
 flow("adding a topic in the settings and removing it again")
 	.actor("owner")
 	.repo()
 
 	.open(page.settings)
-	.fill(placeholder("Add a topic"), topic)
+	.fill(testid("topics"), topic)
 	.press("Enter")
 	.sees(topicChip)
 	.click(saveButton)
@@ -301,7 +291,7 @@ flow("adding a topic in the settings and removing it again")
 	.reload()
 	.sees(topicChip)
 
-	.click(button(`Remove ${topic}`))
+	.click(testid("removeAt"))
 	.click(saveButton)
 	.sees(not(unsaved))
 	.step("the knot's manifest has no topics", noTopics)
@@ -315,7 +305,7 @@ flow("resetting an unsaved topic in the settings writes nothing")
 	.repo()
 
 	.open(page.settings)
-	.fill(placeholder("Add a topic"), topic)
+	.fill(testid("topics"), topic)
 	.press("Enter")
 	.sees(topicChip)
 	.sees(unsaved)

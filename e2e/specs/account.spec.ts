@@ -3,28 +3,26 @@ import { expect, type Request, test } from "@playwright/test";
 import { config, handleOf } from "../harness/config";
 import {
 	bobbin,
-	button,
-	confirmDelete,
 	type Ctx,
 	type Flow,
 	field,
 	flow,
 	git,
-	heading,
 	hydrant,
 	keys,
 	keysNew,
 	knotCopy,
-	link,
 	pds,
 	profileSettings,
 	publicKeyId,
 	refsId,
 	rkeyOf,
 	target,
+	testid,
 	text,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { keyOf, lsRemoteWith, makeKey } from "../harness/git";
 import { get, stamp, until, xrpc } from "../harness/net";
@@ -35,9 +33,9 @@ const files = { "README.md": "pushed with a key from settings\n" };
 const addsLaptopKey = (flow: Flow) =>
 	flow
 		.open(keysNew)
-		.fill(field("Title"), "laptop")
-		.fill(field("Key"), (ctx) => keyOf(ctx).pub)
-		.click(button("Add"))
+		.fill(testid("name"), "laptop")
+		.fill(testid("key"), (ctx) => keyOf(ctx).pub)
+		.click(testid("submit"))
 		.sends(
 			publicKeyId,
 			pds,
@@ -73,28 +71,32 @@ flow("a key added in settings is listed with its fingerprint")
 	.at(keys)
 	.sees(text("laptop"))
 	// the page computes the fingerprint, ssh-keygen is the reference
-	.sees(target("the key's fingerprint", (tab, ctx) => tab.getByText(keyOf(ctx).fingerprint)));
+	.sees(
+		target("the key's fingerprint", (tab, ctx) =>
+			within(testid("keyFingerprint"), text(keyOf(ctx).fingerprint)).locate(tab, ctx)
+		)
+	);
 
 const notAKey = "hello, this is not a key";
 
 flow("a title and some words that are not an ssh key are refused, not saved")
 	.actor("typist")
 	.open(keysNew)
-	.fill(field("Title"), "junk")
-	.fill(field("Key"), notAKey)
-	.click(button("Add"))
+	.fill(testid("name"), "junk")
+	.fill(testid("key"), notAKey)
+	.click(testid("submit"))
 	.sendsNothing(publicKeyId)
 
 	.open(keys)
-	.sees(text("No keys added yet"));
+	.sees(testid("settingsEmpty"));
 
 test("a visitor opening the verify email page without a token is told so", async ({ browser }) => {
 	const context = await browser.newContext();
 	const tab = await context.newPage();
 	await tab.goto("/verify/email", { waitUntil: "networkidle" });
-	await expect(tab.getByRole("heading", { name: "Verification failed" })).toBeVisible();
-	await expect(tab.getByText("This verification link is missing its token.")).toBeVisible();
-	await expect(tab.getByRole("link", { name: "Go to email settings" })).toBeVisible();
+	await expect(testid("verificationFailedHeading").locate(tab, {} as Ctx)).toBeVisible();
+	await expect(testid("verificationErrorMessage").locate(tab, {} as Ctx)).toBeVisible();
+	await expect(testid("emails").locate(tab, {} as Ctx)).toBeVisible();
 	await context.close();
 });
 
@@ -104,17 +106,14 @@ test("a visitor opening the verify email page with a token nobody issued is told
 	const context = await browser.newContext();
 	const tab = await context.newPage();
 	await tab.goto(`/verify/email?token=not-a-real-token-${stamp()}`, { waitUntil: "networkidle" });
-	await expect(tab.getByRole("heading", { name: "Verification failed" })).toBeVisible();
-	await expect(
-		tab.getByText("The verification link is invalid or has already been used.")
-	).toBeVisible();
+	await expect(testid("verificationFailedHeading").locate(tab, {} as Ctx)).toBeVisible();
+	await expect(testid("verificationErrorMessage").locate(tab, {} as Ctx)).toBeVisible();
 	await context.close();
 });
 
 const notifications = where("the notification settings", () => "/settings/notifications");
 
-const toggle = (label: string) =>
-	target(`the ${label} switch`, (tab) => tab.getByRole("switch", { name: label, exact: true }));
+const notificationToggle = (key: string) => testid("notificationToggle", { key });
 
 const startedWith = new WeakMap<Ctx, Toggles>();
 const noteNotifications = async (ctx: Ctx) => {
@@ -140,10 +139,10 @@ flow(
 	.step("deliberi's starting preferences", noteNotifications)
 
 	.open(notifications)
-	.click(toggle("Email notifications"))
-	.click(toggle("New followers"))
+	.click(notificationToggle("emailNotifications"))
+	.click(notificationToggle("followed"))
 	.step("watch for the save", watchTheSave)
-	.click(button("Save"))
+	.click(testid("save"))
 	.step("the page sent only the two switches that changed", async (ctx) => {
 		const sent = await saves.get(ctx)!;
 		expect(sent.postDataJSON()).toEqual(flipped);
@@ -161,33 +160,30 @@ flow(
 	})
 	.reload()
 	.step("the page shows the saved switches", async (ctx) => {
-		const email = toggle("Email notifications").locate(ctx.page, ctx);
-		const followed = toggle("New followers").locate(ctx.page, ctx);
+		const email = notificationToggle("emailNotifications").locate(ctx.page, ctx);
+		const followed = notificationToggle("followed").locate(ctx.page, ctx);
 		await expect(email).toBeChecked();
 		await expect(followed).not.toBeChecked();
-		await expect(button("Save").locate(ctx.page, ctx)).toBeDisabled();
+		await expect(testid("save").locate(ctx.page, ctx)).toBeDisabled();
 	});
 
 const dangers = [
 	{
-		open: "Change password",
+		open: testid("password"),
 		title: "Change password",
-		label: "Current password",
-		submit: "Send reset code",
+		submit: testid("sendResetCodeButton"),
 		path: "password"
 	},
 	{
-		open: "Deactivate account",
+		open: testid("deactivate"),
 		title: "Deactivate account",
-		label: "Password",
-		submit: "Deactivate",
+		submit: testid("deactivateButton"),
 		path: "deactivate"
 	},
 	{
-		open: "Delete account",
+		open: testid("delete"),
 		title: "Delete account",
-		label: "Password",
-		submit: "Send deletion code",
+		submit: testid("sendDeletionCodeButton"),
 		path: "delete"
 	}
 ];
@@ -195,25 +191,23 @@ const dangers = [
 const settingsPage = (name: string) => where(`the ${name} form`, () => `/settings/profile/${name}`);
 
 for (const danger of dangers) {
-	flow(
-		`the ${danger.open.toLowerCase()} form stays off until a password is typed and cancel goes back`
-	)
+	flow(`the ${danger.path} form stays off until a password is typed and cancel goes back`)
 		.actor("owner")
 
 		.open(profileSettings)
-		.click(link(danger.open))
+		.click(danger.open)
 		.at(settingsPage(danger.path))
-		.sees(heading(danger.title))
+		.sees(testid("drillDownTitle"))
 		.step("the button that acts is off", async (ctx) => {
-			await expect(button(danger.submit).locate(ctx.page, ctx)).toBeDisabled();
+			await expect(danger.submit.locate(ctx.page, ctx)).toBeDisabled();
 		})
-		.fill(field(danger.label), "not the password")
+		.fill(testid("password"), "not the password")
 		.step("the button that acts is on, and is left alone", async (ctx) => {
-			await expect(button(danger.submit).locate(ctx.page, ctx)).toBeEnabled();
+			await expect(danger.submit.locate(ctx.page, ctx)).toBeEnabled();
 		})
-		.click(link("Cancel"))
+		.click(testid("settings"))
 		.at(profileSettings)
-		.sees(heading("Profile"));
+		.sees(testid("settingsHeaderTitle"));
 }
 
 const knotRefusesTheKey = (ctx: Ctx) =>
@@ -231,13 +225,13 @@ flow("removing a key in settings makes the knot refuse a push with it")
 
 	.at(keys)
 	.sees(text("laptop"))
-	.click(button("Delete"))
-	.click(confirmDelete)
+	.click(testid("confirmDelete"))
+	.click(within(testid("deleteConfirm"), testid("confirm")))
 	.sends(publicKeyId, pds, (ctx) => ({ rkey: rkeyOf(ctx, publicKeyId) }), "delete")
 	.trace(publicKeyId, through(pds, hydrant, bobbin))
-	.sees(text("No keys added yet"))
+	.sees(testid("settingsEmpty"))
 	.reload()
-	.sees(text("No keys added yet"))
+	.sees(testid("settingsEmpty"))
 	.step("the knot refuses the removed key", knotRefusesTheKey);
 
 // the non-GET requests, which the record holder never sees
@@ -262,8 +256,8 @@ flow("changing the password sends a reset code")
 	.actor("pwuser")
 	.open(settingsPage("password"))
 	.step("watch what the page sends", watchRequests)
-	.fill(field("Current password"), config.password)
-	.click(button("Send reset code"))
+	.fill(testid("password"), config.password)
+	.click(testid("sendResetCodeButton"))
 	.step(
 		"the page asks for a reset code",
 		pageSends("a password reset request", /requestPasswordReset/)
@@ -278,8 +272,8 @@ const repoStatus = async (did: string) =>
 flow("deactivating an account deactivates it on the pds and signs the browser out")
 	.actor("leaver", { login: "ui" })
 	.open(settingsPage("deactivate"))
-	.fill(field("Password"), config.password)
-	.click(button("Deactivate"))
+	.fill(testid("password"), config.password)
+	.click(testid("deactivateButton"))
 	.step("the pds says the account is not active", (ctx) =>
 		until(`the pds should deactivate ${ctx.actor.handle}`, 10_000, async () => {
 			const status = await repoStatus(ctx.actor.did);
@@ -297,8 +291,8 @@ flow("deleting an account asks the pds to mail a deletion code and asks for it")
 	.actor("goner")
 	.open(settingsPage("delete"))
 	.step("watch what the page sends", watchRequests)
-	.fill(field("Password"), config.password)
-	.click(button("Send deletion code"))
+	.fill(testid("password"), config.password)
+	.click(testid("sendDeletionCodeButton"))
 	.step(
 		"the page asks the pds for a deletion code",
 		pageSends("a deletion code request", /requestAccountDelete/)
@@ -315,13 +309,9 @@ flow("changing the handle gives the account the new handle")
 	.actor("renmr")
 	.step("pick a handle", pickHandle)
 	.open(settingsPage("handle"))
-	.click(
-		target("the own domain switch", (tab) =>
-			tab.getByRole("switch", { name: "I have my own domain" })
-		)
-	)
-	.fill(field("Handle"), newHandle)
-	.click(button("Save"))
+	.click(testid("ownDomain"))
+	.fill(testid("handle"), newHandle)
+	.click(testid("submit"))
 	.step("the pds knows the account by the new handle", (ctx) =>
 		until(`the pds should call ${ctx.actor.did} ${newHandle(ctx)}`, 15_000, async () => {
 			const { body } = await get(

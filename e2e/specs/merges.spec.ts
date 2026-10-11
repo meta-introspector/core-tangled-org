@@ -1,9 +1,7 @@
 import { knotReply, pulls } from "../harness/api";
 import {
 	bobbin,
-	button,
 	type Ctx,
-	field,
 	flow,
 	hydrant,
 	knot,
@@ -16,10 +14,12 @@ import {
 	refusal,
 	rkeyOf,
 	target,
+	testid,
 	text,
 	through,
 	unique,
-	where
+	where,
+	within
 } from "../harness/flow";
 import {
 	base,
@@ -46,8 +46,8 @@ onBranches("the merged branch can be deleted after a merge")
 	.pull(pullId, patchId, branches)
 	.open(page.pull(pullId))
 	.click(mergeButton)
-	.sees(text("Merged"))
-	.sees(button("Delete branch"));
+	.sees(testid("ticketStatePill", { state: "completed" }))
+	.sees(testid("openDeleteConfirm"));
 
 onBranches("merging a pull request", { ci: true })
 	.pull(pullId, patchId, branches)
@@ -118,8 +118,8 @@ flow("opening a pull request from a fork to the upstream")
 	.mirrored()
 
 	.open(composeFromFork)
-	.fill(field("Title"), forkTitle)
-	.click(button("Create pull request"))
+	.fill(testid("title"), forkTitle)
+	.click(testid("submit"))
 	.sends(
 		pullId,
 		knot,
@@ -138,15 +138,15 @@ flow("opening a pull request from a fork to the upstream")
 	.actor("owner")
 	.open(upstreamPull)
 	.sees(text(forkTitle))
-	.sees(target("the fork's file in the diff", (tab) => tab.getByText("/fork.txt").first()));
+	.sees(within(testid("diffFileName"), text("/fork.txt")));
 
 const mergeDisabled = target("the disabled merge button", (tab) =>
-	tab.getByRole("button", { name: "Rebase & merge", exact: true, disabled: true })
+	tab
+		.locator('[data-testid="mergeChoice"] [data-testid="primaryAction"]:disabled')
+		.filter({ visible: true })
 );
-const conflictsSummary = target("the conflicts summary", (tab) =>
-	tab.getByText("Conflicts", { exact: true })
-);
-const conflictedFile = target("the conflicted file", (tab) => tab.getByTitle("e2e/conflict.txt"));
+const conflictsSummary = testid("conflictsSummary");
+const conflictedFile = testid("conflictedFile", { filename: "e2e/conflict.txt" });
 
 const rejectMerge = (ctx: Ctx) =>
 	knotReply(ctx.actor, ctx.repo.did, "sh.tangled.repo.pull.merge", {
@@ -195,13 +195,9 @@ flow("a pull merges when the target gained another file in the same folder")
 const short = (sha: string) => sha.slice(0, 8);
 
 const commitRow = (nth: "first" | "last") =>
-	target(`the ${nth} commit's button`, (tab) =>
-		tab.getByRole("button", { name: /^Show changes in / })[nth]()
-	);
-// the diff writes the count twice, the phone layout's copy is hidden
-const changedFiles = (count: string) =>
-	target(count, (tab) => tab.getByText(count).filter({ visible: true }));
-const inDiff = (file: string) => target(`${file} in the diff`, (tab) => tab.getByText(`/${file}`));
+	target(`the ${nth} commit's button`, (tab, ctx) => testid("commitRow").locate(tab, ctx)[nth]());
+const changedFiles = (count: number) => testid("changedFilesCount", { count });
+const inDiff = (file: string) => within(testid("diffFileName"), text(`/${file}`));
 
 const twoCommits = (name: string) =>
 	flow(name)
@@ -217,7 +213,7 @@ const twoCommits = (name: string) =>
 
 twoCommits("narrowing a pull's diff to one commit and back to all of them")
 	.open(page.pull(pullId))
-	.sees(changedFiles("2 changed files"))
+	.sees(changedFiles(2))
 	.click(commitRow("first"))
 	.at(
 		where("the newest commit's range", (ctx) =>
@@ -227,21 +223,21 @@ twoCommits("narrowing a pull's diff to one commit and back to all of them")
 			)
 		)
 	)
-	.sees(changedFiles("1 changed file"))
+	.sees(changedFiles(1))
 	.sees(inDiff("second.txt"))
 	.sees(not(inDiff("first.txt")))
 	.reload()
-	.sees(changedFiles("1 changed file"))
+	.sees(changedFiles(1))
 	.sees(inDiff("second.txt"))
 	.sees(not(inDiff("first.txt")))
-	.click(button("Show all changes"))
+	.click(testid("resetRange"))
 	.at(where("the whole version", (ctx) => pullAt(ctx, "/0")))
-	.sees(changedFiles("2 changed files"));
+	.sees(changedFiles(2));
 
 twoCommits("the oldest commit's button narrows the diff to the first file")
 	.open(page.pull(pullId))
 	.click(commitRow("last"))
-	.sees(changedFiles("1 changed file"))
+	.sees(changedFiles(1))
 	.sees(inDiff("first.txt"))
 	.sees(not(inDiff("second.txt")));
 
@@ -251,7 +247,7 @@ twoCommits("a range that names no commit in the url goes back to the whole versi
 			pullAt(ctx, `/0/${"0".repeat(8)}..${"1".repeat(8)}`)
 		)
 	)
-	.sees(changedFiles("2 changed files"))
+	.sees(changedFiles(2))
 	.at(where("the version without the range", (ctx) => pullAt(ctx, "/0")));
 
 const mergedInAnotherWindow = (name: string) =>
@@ -272,7 +268,7 @@ const closedInAnotherWindow = (name: string) =>
 		.sees(mergeButton)
 		.window("second")
 		.open(page.pull(pullId))
-		.changeState(pullId, "closed", button("Close"), button("Reopen"))
+		.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 		.window()
 		.click(mergeButton);
 
@@ -287,7 +283,7 @@ mergedInAnotherWindow("a second merge from a stale window is refused and the pag
 mergedInAnotherWindow("a stale window stops offering merge once the knot said it was merged")
 	.sees(alreadyMerged)
 	.sees(not(mergeButton))
-	.sees(text("Merged"));
+	.sees(testid("ticketStatePill", { state: "completed" }));
 
 closedInAnotherWindow(
 	"merging a pull that was closed in another window is refused and the page says why"
@@ -296,10 +292,10 @@ closedInAnotherWindow(
 	.knotStored(pullId, "closed")
 	.step("the target branch didn't move", targetIsAt(branches.into))
 	.reload()
-	.sees(button("Reopen"))
+	.sees(testid("changeState"))
 	.sees(not(mergeButton));
 
 closedInAnotherWindow("a stale window shows the pull as closed once the knot refused the merge")
 	.sees(closedPull)
-	.sees(button("Reopen"))
+	.sees(testid("changeState"))
 	.sees(not(mergeButton));

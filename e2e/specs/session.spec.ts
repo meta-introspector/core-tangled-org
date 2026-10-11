@@ -4,22 +4,20 @@ import { readFileSync } from "node:fs";
 import { type Account, authFile, config, seeded } from "../harness/config";
 import {
 	bobbin,
-	button,
+	component,
 	type Ctx,
-	exactLink,
 	flow,
-	heading,
 	hydrant,
 	knots,
 	loginThen,
-	menuItem,
 	page,
 	pds,
 	starId,
 	target,
-	text,
+	testid,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { parseBody, stamp } from "../harness/net";
 import { signInHere } from "../harness/signin";
@@ -30,7 +28,7 @@ const menuOf = (who: (ctx: Ctx) => Account) =>
 		tab.getByRole("banner").getByRole("button", { name: who(ctx).handle })
 	);
 const actorMenu = menuOf((ctx) => ctx.actor);
-const logout = menuItem("Logout");
+const logout = testid("signOut");
 
 const otherOf = (ctx: Ctx) => recall(ctx, "other");
 
@@ -84,7 +82,7 @@ const firstStar = (name: string, options: { login?: "ui" } = {}) =>
 		.open(page.repo)
 		.sees(actorMenu)
 		.step("the browser keeps the session the way a login does", keptLikeALogin)
-		.click(button("Star"))
+		.click(testid("star", { starred: "false" }))
 		.sends(
 			starId,
 			pds,
@@ -93,7 +91,7 @@ const firstStar = (name: string, options: { login?: "ui" } = {}) =>
 		)
 		.trace(starId, through(pds, hydrant, bobbin))
 		.reload()
-		.sees(button("Starred"));
+		.sees(testid("star", { starred: "true" }));
 
 firstStar("a new account logged in through the login page stars a repo", { login: "ui" });
 firstStar("a new account with a session minted from node stars a repo");
@@ -105,14 +103,14 @@ flow("logging out of one of two accounts in a browser keeps the other signed in"
 
 	.open(knots)
 	.click(actorMenu)
-	.click(menuItem("Add account"))
+	.click(testid("addAccount"))
 	.at(loginThen(() => "/settings/knots"))
 	.step("the second account signs in beside the first", signInFromHere(otherOf))
 	.at(knots)
 	.sees(menuOf(otherOf))
 
 	.click(menuOf(otherOf))
-	.sees(menuItem("Logout"))
+	.sees(logout)
 	.click(logout)
 	.sees(actorMenu)
 	.step("the browser keeps the first account and has let go of the second", async (ctx) => {
@@ -136,7 +134,7 @@ flow("logging out ends the session and a settings page asks for a login again")
 	})
 	.click(actorMenu)
 	.click(logout)
-	.sees(exactLink("Login"))
+	.sees(within(component("Topbar"), testid("login")))
 	.step("the browser has forgotten the account", async (ctx) => {
 		const saw = await browserState(ctx);
 		expect(saw.current).toBeNull();
@@ -154,7 +152,7 @@ flow("switching to the other account in the menu changes who the page is signed 
 
 	.open(knots)
 	.click(actorMenu)
-	.click(menuItem("Add account"))
+	.click(testid("addAccount"))
 	.step("the second account signs in beside the first", signInFromHere(otherOf))
 	.at(knots)
 	.sees(menuOf(otherOf))
@@ -191,11 +189,11 @@ flow("a visitor who clicks Follow is sent to log in and comes back to that profi
 	.open(followeeProfile)
 	.step("signs out", forgetTheLogin)
 	.open(followeeProfile)
-	.click(exactLink("Follow"))
+	.click(testid("follow", { following: "false" }))
 	.at(loginThen((ctx) => `/${otherOf(ctx).handle}`))
 	.step("signs back in", signInAsActor)
 	.at(followeeProfile)
-	.sees(button("Follow"));
+	.sees(testid("follow", { following: "false" }));
 
 flow("a visitor who clicks Star is sent to log in and comes back to that repo")
 	.actor("owner")
@@ -205,11 +203,11 @@ flow("a visitor who clicks Star is sent to log in and comes back to that repo")
 	.open(page.repo)
 	.step("signs out", forgetTheLogin)
 	.open(page.repo)
-	.click(exactLink("Star"))
+	.click(testid("star", { starred: "false" }))
 	.at(loginThen((ctx) => ctx.repo.path))
 	.step("signs back in", signInAsActor)
 	.at(page.repo)
-	.sees(button("Star"));
+	.sees(testid("star", { starred: "false" }));
 
 flow("a visitor who opens a repo's settings is sent to log in and comes back to them")
 	.actor("owner", { login: "ui" })
@@ -221,7 +219,7 @@ flow("a visitor who opens a repo's settings is sent to log in and comes back to 
 	.at(loginThen((ctx) => `${ctx.repo.path}/settings`))
 	.step("signs back in", signInAsActor)
 	.at(page.settings)
-	.sees(text("Danger zone"));
+	.sees(testid("settingsSectionTitle", { name: "danger" }));
 
 const knotsWithQuery = where("the knots settings with a query", () => "/settings/knots?from=email");
 
@@ -234,7 +232,7 @@ flow("a visitor who opens the knot settings is sent to log in and comes back to 
 	.at(loginThen(() => "/settings/knots?from=email"))
 	.step("signs back in", signInAsActor)
 	.at(knotsWithQuery)
-	.sees(heading("Knots"));
+	.sees(testid("settingsHeaderTitle", { name: "knots" }));
 
 const inviteHost = "knot.invited.example.test";
 const invite = where("the invite page", (ctx) => `/invite?knot=${inviteHost}&code=${code(ctx)}`);
@@ -255,8 +253,8 @@ flow("an invite link opened signed out logs you in and lands on the join page")
 	.at(loginThen((ctx) => `/invite?knot=${inviteHost}&code=${code(ctx)}`))
 	.step("signs in", signInAsActor)
 	.at(invite)
-	.sees(heading(`Join ${inviteHost}`))
-	.sees(button(`Join ${inviteHost}`));
+	.sees(testid("joinHeading", { knot: inviteHost }))
+	.sees(testid("join"));
 
 const banners = [
 	{ error: "access_denied", says: "You have not authorized the app." },
@@ -267,8 +265,8 @@ const banners = [
 for (const { error, says } of banners) {
 	test(`the login page says "${says}" when it is opened with ${error}`, async ({ page: tab }) => {
 		await tab.goto(`/login?error=${error}`, { waitUntil: "networkidle" });
-		await expect(tab.getByRole("heading", { name: "Login error" })).toBeVisible();
-		await expect(tab.getByText(says, { exact: true })).toBeVisible();
+		await expect(tab.locator('[data-testid="loginErrorHeading"]')).toBeVisible();
+		await expect(tab.locator('[data-testid="loginErrorMessage"]')).toContainText(says);
 	});
 }
 
@@ -276,11 +274,13 @@ test("a handle that does not exist is told so on the login page and stays there"
 	page: tab
 }) => {
 	await tab.goto("/login", { waitUntil: "networkidle" });
-	const handle = tab.getByLabel("Handle", { exact: true });
+	const handle = tab.getByTestId("identifier");
 	await handle.fill(`nobody-${stamp()}.pds.tngl.boltless.dev`);
 	await handle.press("Enter");
-	await expect(tab.getByRole("heading", { name: "Login error" })).toBeVisible();
-	await expect(tab.getByText("Please try again.")).toBeVisible();
+	await expect(tab.locator('[data-testid="loginErrorHeading"]')).toBeVisible();
+	await expect(tab.locator('[data-testid="loginErrorMessage"]')).toContainText(
+		"Please try again."
+	);
 	await expect(tab).toHaveURL(`${config.webUrl}/login`);
 });
 

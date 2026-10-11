@@ -4,31 +4,28 @@ import { comments, editCob } from "../harness/api";
 import { seeded } from "../harness/config";
 import {
 	bobbin,
-	button,
 	commentId,
+	component,
 	type Ctx,
-	field,
 	hydrant,
 	knot,
 	link,
-	menuItem,
-	moreActionsOn,
 	not,
 	page,
 	patchId,
 	pds,
-	pullDiscussion,
 	pullId,
 	record,
-	refusal,
 	replacing,
 	rkeyOf,
 	subscriptionId,
 	target,
+	testid,
 	text,
 	through,
 	triage,
-	unique
+	unique,
+	within
 } from "../harness/flow";
 import { lsRemote } from "../harness/git";
 import {
@@ -50,8 +47,8 @@ const title = unique("add a feature");
 
 onBranches("opening a pull request", { ci: true })
 	.open(page.newPull(branches))
-	.fill(field("Title"), title)
-	.click(button("Create pull request"))
+	.fill(within(component("PullCompose"), testid("title")), title)
+	.click(within(component("PullCompose"), testid("submit")))
 	.sends(
 		pullId,
 		knot,
@@ -76,38 +73,36 @@ onBranches("opening a pull request", { ci: true })
 		pipelineFor("pullRequest", (ctx) => ctx.repo.heads[branches.from])
 	)
 	.open(page.pull(pullId))
-	.sees(text("ci.yml"));
+	.sees(testid("workflowName", { name: "ci.yml" }));
 
 onBranches("closing and reopening a pull request")
 	.pull(pullId, patchId, branches)
 	.open(page.pull(pullId))
-	.changeState(pullId, "closed", button("Close"), button("Reopen"))
-	.changeState(pullId, "open", button("Reopen"), button("Close"))
+	.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
+	.changeState(pullId, "open", testid("changeState"), testid("requestClose"))
 	.reload()
-	.sees(button("Close"));
+	.sees(testid("requestClose"));
 
 // the diff lists a file only once the mirror can read the commits between the branches
-const diffedFile = target("the new file in the diff", (tab) =>
-	tab.getByText("/feature.txt").first()
-);
+const diffedFile = testid("diffFileName", { path: "e2e/feature.txt" });
 
 onBranches("the new pull form lists the branch's file in its diff")
 	.open(page.newPull(branches))
 	.sees(diffedFile)
-	.sees(button("Create pull request"));
+	.sees(within(component("PullCompose"), testid("submit")));
 
 const viewedTitle = unique("a pull to view");
 
 onBranches("the pull page shows the pull's title")
 	.pull(pullId, patchId, { ...branches, title: viewedTitle })
 	.open(page.pull(pullId))
-	.sees(not(text("Internal Error")))
-	.sees(text(viewedTitle));
+	.sees(not(testid("errorTitle")))
+	.sees(within(testid("ticketTitle"), text(viewedTitle)));
 
 const otherPull = record("org.tangled.track.ticket");
 const otherPatch = record("org.tangled.review.patch");
 
-const searchPulls = field("Search pull requests");
+const searchPulls = within(component("TicketSearch"), testid("q"));
 
 const pullNeedle = unique("search needle");
 const pullHay = unique("unrelated");
@@ -128,17 +123,16 @@ onTwoPulls("searching the pull list finds the pull you named")
 
 const note = "first thoughts";
 const secondThoughts = "second thoughts";
-const editComment = target("edit comment", (tab) =>
-	tab.getByRole("button", { name: "Edit comment", exact: true })
-);
-const editor = target("the comment editor", (tab) => tab.locator('textarea[name="body"]'));
+const editComment = within(component("PullReviewComment"), testid("setEditing"));
+const editor = within(component("PullReviewCommentEditor"), testid("body"));
+const commentField = within(component("PullReviewCommentForm"), testid("reviewComment"));
 
 const commented = (name: string) =>
 	onBranches(name)
 		.pull(pullId, patchId, branches)
 		.open(page.pull(pullId))
-		.fill(pullDiscussion, note)
-		.click(button("Send comment"))
+		.fill(commentField, note)
+		.click(within(component("PullReviewCommentForm"), testid("submit")))
 		.sends(
 			commentId,
 			knot,
@@ -147,15 +141,17 @@ const commented = (name: string) =>
 		)
 		.trace(commentId, through(knot, hydrant, bobbin))
 		.trace(subscriptionId, through(pds))
-		.sees(text(note));
+		.sees(within(testid("reviewCommentBody"), text(note)));
 
-commented("commenting on a pull request").reload().sees(text(note));
+commented("commenting on a pull request")
+	.reload()
+	.sees(within(testid("reviewCommentBody"), text(note)));
 
 const startEdit = <T extends ReturnType<typeof commented>>(flowSoFar: T) =>
 	flowSoFar
 		.click(editComment)
 		.fill(editor, secondThoughts)
-		.click(button("Save"))
+		.click(within(component("PullReviewCommentEditor"), testid("submit")))
 		.sends(
 			commentId,
 			knot,
@@ -169,25 +165,24 @@ const startEdit = <T extends ReturnType<typeof commented>>(flowSoFar: T) =>
 
 startEdit(commented("editing a comment on a pull request"))
 	.reload()
-	.sees(text(secondThoughts))
-	.sees(not(text(note)));
+	.sees(within(testid("reviewCommentBody"), text(secondThoughts)))
+	.sees(not(within(testid("reviewCommentBody"), text(note))));
 
-startEdit(commented("an edited pull comment shows without a reload")).sees(text(secondThoughts));
+startEdit(commented("an edited pull comment shows without a reload")).sees(
+	within(testid("reviewCommentBody"), text(secondThoughts))
+);
 
 const bugTitle = unique("a pull to resubmit");
-const pushedFile = target("the file pushed after the pull was made", (tab) =>
-	tab.getByText("/more.txt").first()
-);
-const version = (label: string) =>
-	target(`the version ${label}`, (tab) => tab.getByText(label, { exact: true }).first());
+const pushedFile = testid("diffFileName", { path: "e2e/more.txt" });
+const version = (label: string) => testid("roundLabel", { version: label.replace(/^v/, "") });
 onBranches("resubmitting a pull request after pushing to its source branch", { ci: true })
 	.pull(pullId, patchId, { ...branches, title: bugTitle })
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
 	.mirrored()
 	.open(page.pull(pullId))
 	.sees(not(pushedFile))
-	.sees(button("Resubmit"))
-	.click(button("Resubmit"))
+	.sees(testid("resubmit"))
+	.click(testid("resubmit"))
 	.sends(patchId, knot, (ctx) => ({ record: { ticket: rkeyOf(ctx, pullId) } }), "create")
 	.trace(patchId, through(knot, hydrant, bobbin))
 	.reload()
@@ -200,8 +195,8 @@ onBranches("resubmitting a pull request after pushing to its source branch", { c
 		pipelineFor("pullRequest", (ctx) => ctx.repo.heads[branches.from])
 	);
 
-const moreActions = moreActionsOn("pull request");
-const editPull = menuItem("Edit");
+const moreActions = within(component("Ticket"), testid("moreMenu"));
+const editPull = within(component("Ticket"), testid("setEditing"));
 
 const strangerTitle = "a pull from someone who can't contribute";
 
@@ -212,10 +207,10 @@ onBranches(
 
 	.actor(seeded.charlie)
 	.open(page.newPull(branches))
-	.fill(field("Title"), strangerTitle)
-	.click(button("Create pull request"))
+	.fill(within(component("PullCompose"), testid("title")), strangerTitle)
+	.click(within(component("PullCompose"), testid("submit")))
 	.refused(pullId, 403)
-	.sees(refusal("where contribution policy is collaborators"))
+	.sees(within(testid("errorAlert"), text("where contribution policy is collaborators")))
 	.open(page.pulls)
 	.sees(not(link(strangerTitle)));
 
@@ -228,16 +223,12 @@ const withOtherBranch = (name: string) =>
 		.mirrored()
 		.pull(pullId, patchId, branches);
 
-const targetBranchPicker = target("the target branch picker", (tab) =>
-	tab.getByRole("button", { name: "Target branch", exact: true })
+const targetBranchPicker = within(
+	component("TicketForm"),
+	within(testid("targetBranch"), testid("trigger"))
 );
-const otherOption = target("the other branch in the picker", (tab) =>
-	tab.getByRole("option", { name: otherBranch, exact: true })
-);
-const targeting = (branch: string) =>
-	target(`the target branch ${branch}`, (tab) =>
-		tab.getByText(branch, { exact: true }).filter({ visible: true }).first()
-	);
+const otherOption = testid("option", { value: otherBranch });
+const targeting = (branch: string) => testid("targetBranchTag", { branch });
 
 withOtherBranch("retargeting a pull request to another branch")
 	.open(page.pull(pullId))
@@ -246,7 +237,7 @@ withOtherBranch("retargeting a pull request to another branch")
 	.click(editPull)
 	.click(targetBranchPicker)
 	.click(otherOption)
-	.click(button("Save"))
+	.click(within(component("TicketForm"), testid("submit")))
 	.sends(pullId, knot, replacing(pullId, { targetBranch: otherBranch }), "put")
 	.trace(pullId, through(knot, hydrant, bobbin))
 	.sees(targeting(otherBranch))
@@ -295,14 +286,12 @@ const peerSays = async (ctx: Ctx) => {
 	await bobbin.indexed({ uri: reply.body.uri, cid: reply.body.cid });
 };
 
-const assigneePicker = target("the assignee picker", (tab) =>
-	tab.getByRole("button", { name: "Assignee", exact: true })
-);
+const assigneePicker = within(component("TicketForm"), testid("assignee"));
 const peerOption = target("the peer in the picker", (tab, ctx) =>
-	tab.getByRole("option").filter({ hasText: recall(ctx, "peer").handle })
+	testid("option", { value: recall(ctx, "peer").did }).locate(tab, ctx)
 );
 const assignedTo = target("the assignee in the pull's header", (tab, ctx) =>
-	tab.getByText("assigned to").locator("..").getByText(recall(ctx, "peer").handle)
+	testid("assignee", { handle: recall(ctx, "peer").handle }).locate(tab, ctx)
 );
 
 onBranches("assigning a pull request to a peer keeps the assignee after a reload")
@@ -318,7 +307,7 @@ onBranches("assigning a pull request to a peer keeps the assignee after a reload
 	.click(editPull)
 	.click(assigneePicker)
 	.click(peerOption)
-	.click(button("Save"))
+	.click(within(component("TicketForm"), testid("submit")))
 	.sends(pullId, knot, replacing(pullId), "put")
 	.trace(pullId, through(knot, hydrant, bobbin))
 	.sees(assignedTo)
@@ -327,11 +316,9 @@ onBranches("assigning a pull request to a peer keeps the assignee after a reload
 
 const afterWords = "a note on the second round";
 const inRound = (round: string, words: string) =>
-	target(`${words} under ${round}`, (tab) =>
-		tab
-			.locator("aside div.space-y-xs")
-			.filter({ has: tab.getByText(round, { exact: true }) })
-			.getByText(words)
+	within(
+		testid("roundGroup", { version: round.replace(/^v/, "") }),
+		within(testid("reviewCommentBody"), text(words))
 	);
 
 onBranches("a comment written after a resubmit files under the new round")
@@ -339,13 +326,13 @@ onBranches("a comment written after a resubmit files under the new round")
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
 	.mirrored()
 	.open(page.pull(pullId))
-	.sees(button("Resubmit"))
-	.click(button("Resubmit"))
+	.sees(testid("resubmit"))
+	.click(testid("resubmit"))
 	.use(sendsPatch())
-	.sees(text("v1"))
+	.sees(version("v1"))
 
-	.fill(pullDiscussion, afterWords)
-	.click(button("Send comment"))
+	.fill(commentField, afterWords)
+	.click(within(component("PullReviewCommentForm"), testid("submit")))
 	.sends(
 		commentId,
 		knot,
@@ -362,26 +349,26 @@ onBranches("a comment written after a resubmit files under the new round")
 
 const edited = "same here, again";
 
-const cancel = button("Cancel");
+const cancel = within(component("PullReviewCommentEditor"), testid("cancel"));
 
 onBranches("cancelling a pull comment edit leaves the comment as it was")
 	.pull(pullId, patchId, branches)
 	.open(page.pull(pullId))
-	.fill(pullDiscussion, note)
-	.click(button("Send comment"))
+	.fill(commentField, note)
+	.click(within(component("PullReviewCommentForm"), testid("submit")))
 	.trace(commentId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
-	.sees(text(note))
+	.sees(within(testid("reviewCommentBody"), text(note)))
 
 	.click(editComment)
 	.fill(editor, edited)
 	.click(cancel)
 	.sendsNothing(commentId)
-	.sees(text(note))
-	.sees(not(text(edited)))
+	.sees(within(testid("reviewCommentBody"), text(note)))
+	.sees(not(within(testid("reviewCommentBody"), text(edited))))
 	.reload()
-	.sees(text(note))
-	.sees(not(text(edited)))
+	.sees(within(testid("reviewCommentBody"), text(note)))
+	.sees(not(within(testid("reviewCommentBody"), text(edited))))
 	.step(
 		"the knot and hydrant still have the first version",
 		stillStored(commentId, (value) => value.body.text, note)

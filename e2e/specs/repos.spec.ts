@@ -5,29 +5,26 @@ import { config } from "../harness/config";
 import {
 	bobbin,
 	button,
+	component,
 	type Ctx,
 	declarationId,
-	dialogButton,
 	exactLink,
-	field,
 	flow,
 	git,
 	hydrant,
 	knot,
 	knotCopy,
 	manifestId,
-	nameField,
 	not,
-	openDelete,
 	page,
 	pds,
-	placeholder,
 	refsId,
-	refusal,
 	target,
+	testid,
 	text,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { lsRemote, push } from "../harness/git";
 import { partsOf, selfUri, stamp, until } from "../harness/net";
@@ -80,9 +77,9 @@ flow("creating a repo from the new repository form")
 	})
 
 	.open(page.newRepo)
-	.fill(field("Repository name"), () => made)
-	.fill(placeholder("A brief description of your project..."), "made by the form")
-	.click(button("Create repository"))
+	.fill(testid("name"), () => made)
+	.fill(testid("description"), "made by the form")
+	.click(testid("submit"))
 	.traceNewRepo(() => made, through(pds, hydrant, bobbin))
 	.follow(manifestId, through(knotCopy, hydrant, bobbin))
 	.step("the manifest names the declaration and carries the description", async (ctx) => {
@@ -104,35 +101,27 @@ flow("a name the owner already has is refused by the form")
 	.repo()
 
 	.open(page.newRepo)
-	.fill(field("Repository name"), (ctx) => ctx.repo.name)
-	.click(button("Create repository"))
-	.sees(
-		target("the duplicate name error", (tab, ctx) =>
-			tab.getByText(
-				`A repository named "${ctx.repo.name}" already exists in your account. Choose another name.`
-			)
-		)
-	)
+	.fill(testid("name"), (ctx) => ctx.repo.name)
+	.click(testid("submit"))
+	.sees(testid("errorAlert"))
 	.at(page.newRepo);
 
-const typedName = target("the name field in the delete dialog", (tab, ctx) =>
-	tab.getByRole("dialog").getByPlaceholder(ctx.repo.name)
-);
+const typedName = testid("confirmName");
 
 flow("the delete dialog forgets a name you typed and cancelled")
 	.actor("owner")
 	.repo()
 
 	.open(page.settings)
-	.click(openDelete)
+	.click(testid("setConfirmDelete"))
 	.fill(typedName, (ctx) => ctx.repo.name)
-	.click(dialogButton("Cancel"))
-	.click(openDelete)
+	.click(testid("clearConfirmDelete"))
+	.click(testid("setConfirmDelete"))
 	.step("the name field is empty again", async (ctx) => {
 		await expect(typedName.locate(ctx.page, ctx)).toHaveValue("");
 	})
 	.step("the delete button is disabled again", async (ctx) => {
-		await expect(dialogButton("Delete repository").locate(ctx.page, ctx)).toBeDisabled();
+		await expect(testid("destroy").locate(ctx.page, ctx)).toBeDisabled();
 	});
 
 flow("a repo nobody pushed to says it is empty")
@@ -140,19 +129,17 @@ flow("a repo nobody pushed to says it is empty")
 	.repo()
 	.mirrored()
 	.open(page.repo)
-	.sees(text("This is an empty repository."));
+	.sees(testid("emptyRepoNote"));
 
-const confirm = target("confirm delete", (tab) =>
-	tab.getByRole("dialog").getByRole("button", { name: "Delete repository" })
-);
+const confirm = testid("destroy");
 
 flow("deleting a repo")
 	.actor("owner")
 	.repo()
 
 	.open(page.settings)
-	.click(button("Delete repository"))
-	.fill(nameField, (ctx) => ctx.repo.name)
+	.click(testid("setConfirmDelete"))
+	.fill(testid("confirmName"), (ctx) => ctx.repo.name)
 	.click(confirm)
 	.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
 	.trace(declarationId, through(pds, hydrant, bobbin))
@@ -162,7 +149,7 @@ flow("deleting a repo")
 	.at(page.profile);
 
 const forkForm = where("the fork form", (ctx) => `${ctx.repo.path}/fork`);
-const forkLink = exactLink("Fork");
+const forkLink = testid("fork");
 let upstreamOfFork = { did: "", handle: "", name: "" };
 const noteUpstream = async (ctx: Ctx) => {
 	upstreamOfFork = { did: ctx.repo.did, handle: ctx.actor.handle, name: ctx.repo.name };
@@ -180,7 +167,7 @@ flow("forking a repo from its Fork button")
 	.open(page.repo)
 	.click(forkLink)
 	.at(forkForm)
-	.click(button("Fork repository"))
+	.click(testid("submit"))
 	.traceNewRepo((ctx) => ctx.repo.name, through(pds, hydrant, bobbin))
 	.follow(manifestId, through(knotCopy, hydrant, bobbin))
 	.step("the manifest names the upstream", async (ctx) => {
@@ -195,7 +182,7 @@ flow("forking a repo from its Fork button")
 	})
 	.at(page.repo)
 	.reload()
-	.sees(text("forked from"))
+	.sees(testid("forkedFromPrefix"))
 	.sees(exactLink(() => `${upstreamOfFork.handle}/${upstreamOfFork.name}`));
 
 const syncFork = button("Sync fork");
@@ -235,17 +222,11 @@ flow("syncing a fork brings in what the upstream pushed since")
 
 const migrate = where("the migrate page", () => "/repo/migrate");
 const stubRepo = "https://github.tngl.boltless.dev/octostub/fresh.git";
-const gitUrlMethod = target("the Git URL method", (tab) =>
-	tab.getByRole("button", { name: /Git URL/ })
-);
-const gitUrlField = target("the git repository url field", (tab) =>
-	tab.getByLabel("Git repository URL")
-);
-const importName = target("the name field of the import", (tab) =>
-	tab.getByLabel("Name", { exact: true })
-);
-const fetchDetails = button("Fetch repository details");
-const startMigration = button("Migrate repository");
+const gitUrlMethod = within(component("MethodPicker"), testid("select", { value: "url" }));
+const gitUrlField = testid("url");
+const importName = testid("repoConfigName");
+const fetchDetails = testid("fetchDetails");
+const startMigration = testid("importUrl");
 
 // this page polls forever, so .open() would never go idle
 const goToMigrate = async (ctx: Ctx) => {
@@ -269,11 +250,7 @@ for (const [what, url] of [
 		.click(gitUrlMethod)
 		.fill(gitUrlField, url)
 		.click(fetchDetails)
-		.sees(
-			refusal(
-				"Use a public HTTPS URL without credentials, query, fragment, or local address."
-			)
-		);
+		.sees(testid("errorAlert"));
 }
 
 // the first migration's grant goes through the pds login page
@@ -285,7 +262,7 @@ const grantTheMigrator = async (ctx: Ctx) => {
 	await ctx.page.waitForURL((url) => url.origin === config.webUrl);
 };
 
-const fetched = text("Default branch on the remote");
+const fetched = testid("remoteBranchNotice");
 
 flow("coming back from the migrator grant shows the git url form again")
 	.actor("owner")
@@ -350,7 +327,7 @@ flow("importing a repo from a git url brings its files over")
 	.click(gitUrlMethod)
 	.sees(startMigration)
 	.click(startMigration)
-	.sees(text("Repository migration has successfully started"))
+	.sees(testid("migrationStartedText"))
 	.step("the migration finishes", migrationFinishes)
 	.step("bobbin knows the new repo", async (ctx) => repoOnBobbin(imported)(ctx))
 	.step("the knot has the stub's branch", stubBranchOnKnot)
@@ -359,14 +336,10 @@ flow("importing a repo from a git url brings its files over")
 	.sees(exactLink("README.md"))
 	.sees(exactLink("src"));
 
-const connectGitHub = target("the connect to github link", (tab) =>
-	tab.getByRole("link", { name: "Connect to your GitHub account" })
-);
-const authorizeMigrator = button("Authorize the migrator");
-const pickStubRepo = target("the checkbox of the stub's hello repo", (tab) =>
-	tab.getByRole("checkbox", { name: "Select octostub/hello" })
-);
-const migrateOne = button("Migrate 1 repo");
+const connectGitHub = testid("connectGithub");
+const authorizeMigrator = testid("authorize");
+const pickStubRepo = testid("repoRowCheckbox", { repo: "octostub/hello" });
+const migrateOne = testid("migrate");
 
 flow("importing a repo from github brings its files over")
 	.actor("owner")
@@ -377,12 +350,12 @@ flow("importing a repo from github brings its files over")
 	})
 	.step("open the migrate page", goToMigrate)
 	.click(connectGitHub)
-	.sees(text("Connected"))
+	.sees(testid("githubConnectedStatus"))
 	.click(authorizeMigrator)
 	.step("grant the migrator access", grantTheMigrator)
 	.click(pickStubRepo)
 	.click(migrateOne)
-	.sees(text("Repository migration has successfully started"))
+	.sees(testid("migrationStartedText"))
 	.checkpoint("the migration started")
 	.step("the migration finishes", migrationFinishes)
 	.step("bobbin knows the new repo", async (ctx) => repoOnBobbin(imported)(ctx))

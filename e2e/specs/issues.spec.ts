@@ -2,30 +2,28 @@ import { expect } from "@playwright/test";
 
 import {
 	bobbin,
-	button,
 	commentId,
+	component,
 	type Ctx,
-	field,
 	flow,
 	hydrant,
 	knot,
 	link,
-	menuItem,
-	moreActions,
 	not,
 	page,
 	patchId,
 	pds,
-	placeholder,
 	pullId,
 	record,
 	replacing,
 	subscriptionId,
 	target,
+	testid,
 	text,
 	through,
 	ticketId,
-	unique
+	unique,
+	within
 } from "../harness/flow";
 import {
 	branches,
@@ -37,7 +35,7 @@ import {
 	stillStored
 } from "../harness/shared";
 
-const closedTab = target("the closed tab", (tab) => tab.getByRole("link", { name: "Closed" }));
+const closedTab = testid("segment", { segment: "closed" });
 
 const hostile = [
 	"before the html",
@@ -97,7 +95,7 @@ flow("a closed tab with nothing closed says so")
 	.sees(link("still open"))
 	.click(closedTab)
 	.sees(not(link("still open")))
-	.sees(text("No closed issues"));
+	.sees(not(testid("ticketRow")));
 
 const pageItemNumbers = async (ctx: Ctx) => {
 	const names = await ctx.page.getByRole("link", { name: /page item \d+/ }).allInnerTexts();
@@ -122,16 +120,16 @@ flow("paging past the first thirty issues keeps the closed tab")
 	})
 
 	.open(page.issues)
-	.sees(text("No issues yet."))
+	.sees(testid("emptyState"))
 	.click(closedTab)
-	.sees(target("the next page button", (tab) => tab.getByRole("button", { name: "Next page" })))
+	.sees(testid("nextPage"))
 	.step("the first page lists thirty", async (ctx) => {
 		const first = await pageItemNumbers(ctx);
 		expect(first).toHaveLength(pageSize);
 		onFirstPage.set(ctx, first);
 	})
 
-	.click(button("Next page"))
+	.click(testid("nextPage"))
 	.step("the second page is still the closed tab", async (ctx) => {
 		await expect(ctx.page).toHaveURL(/state=closed&page=2|page=2&state=closed/);
 		await expect(ctx.page.getByRole("link", { name: `${many} Closed` })).toBeVisible();
@@ -144,7 +142,7 @@ flow("paging past the first thirty issues keeps the closed tab")
 
 const other = record("org.tangled.track.ticket");
 
-const searchIssues = field("Search issues");
+const searchIssues = within(component("TicketSearch"), testid("q"));
 
 const needle = unique("search needle");
 const hay = unique("unrelated");
@@ -174,7 +172,7 @@ onBranches("the issues list leaves out pull requests")
 	.sees(link(issued))
 	.sees(not(link(pulled)))
 	.open(page.issue(pullId))
-	.sees(text("Page not found"));
+	.sees(testid("errorTitle", { status: "404" }));
 
 const countMe = unique("count me");
 
@@ -184,22 +182,22 @@ flow("the comment count on the issue list follows comments and their erase")
 	.ticket(ticketId, { title: countMe })
 
 	.open(page.issues)
-	.sees(text("0 comments"))
+	.sees(testid("commentCount", { count: 0 }))
 
 	.open(page.issue(ticketId))
-	.fill(placeholder("Add to the discussion. Markdown is supported."), note)
-	.click(button("Comment"))
+	.fill(within(testid("commentEditor", { mode: "new" }), testid("body")), note)
+	.click(within(testid("commentEditor", { mode: "new" }), testid("submit")))
 	.trace(commentId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
-	.sees(text(note))
+	.sees(within(testid("commentBody"), text(note)))
 	.open(page.issues)
-	.sees(text("1 comment"))
+	.sees(testid("commentCount", { count: 1 }))
 
 	.open(page.issue(ticketId))
 	.use(deletesComment)
-	.sees(not(text(note)))
+	.sees(not(within(testid("commentBody"), text(note))))
 	.open(page.issues)
-	.sees(text("0 comments"));
+	.sees(testid("commentCount", { count: 0 }));
 
 const title = "the build is broken";
 const body = "it says no";
@@ -211,9 +209,9 @@ flow("opening an issue")
 	.repo()
 
 	.open(page.newIssue)
-	.fill(field("Title"), title)
-	.fill(field("Body"), body)
-	.click(button("Create issue"))
+	.fill(within(component("IssueForm"), testid("title")), title)
+	.fill(within(component("IssueForm"), testid("body")), body)
+	.click(within(component("IssueForm"), testid("submit")))
 	.sends(
 		ticketId,
 		knot,
@@ -236,9 +234,9 @@ flow("opening an issue")
 	)
 	.trace(subscriptionId, through(pds));
 
-for (const [verb, from, to, label, settled] of [
-	["closing", "open", "closed", "Close issue", "Reopen issue"],
-	["reopening", "closed", "open", "Reopen issue", "Close issue"]
+for (const [verb, from, to] of [
+	["closing", "open", "closed"],
+	["reopening", "closed", "open"]
 ] as const) {
 	flow(`${verb} an issue`)
 		.actor("owner")
@@ -246,9 +244,14 @@ for (const [verb, from, to, label, settled] of [
 		.ticket(ticketId, { title: `${verb} this`, state: from })
 
 		.open(page.issue(ticketId))
-		.changeState(ticketId, to, button(label), button(settled))
+		.changeState(
+			ticketId,
+			to,
+			testid("requestStateChange", { state: from }),
+			testid("requestStateChange", { state: to })
+		)
 		.reload()
-		.sees(button(settled));
+		.sees(testid("requestStateChange", { state: to }));
 }
 
 flow("editing an issue")
@@ -257,15 +260,15 @@ flow("editing an issue")
 	.ticket(ticketId, { title: "a typo in the titel" })
 
 	.open(page.issue(ticketId))
-	.click(moreActions)
-	.click(menuItem("Edit"))
-	.fill(field("Title"), fixedTitle)
-	.click(button("Save"))
+	.click(within(component("Ticket"), testid("moreMenu")))
+	.click(testid("setEditing"))
+	.fill(within(component("TicketForm"), testid("title")), fixedTitle)
+	.click(within(component("TicketForm"), testid("submit")))
 	.sends(ticketId, knot, replacing(ticketId, { title: { text: fixedTitle } }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
-	.sees(text(fixedTitle))
+	.sees(within(testid("ticketTitle"), text(fixedTitle)))
 	.reload()
-	.sees(text(fixedTitle));
+	.sees(within(testid("ticketTitle"), text(fixedTitle)));
 
 // the kept ticket proves the list rendered, or "gone" would pass on an empty list
 const kept = record("org.tangled.track.ticket");
@@ -285,23 +288,21 @@ flow("deleting an issue")
 const oldTitle = "a typo in the titel";
 const newTitle = "a typo in the title";
 
-const cancel = button("Cancel");
-
 flow("cancelling an issue edit leaves the issue as it was")
 	.actor("owner")
 	.repo()
 	.ticket(ticketId, { title: oldTitle })
 
 	.open(page.issue(ticketId))
-	.click(moreActions)
-	.click(menuItem("Edit"))
-	.fill(field("Title"), newTitle)
-	.click(cancel)
+	.click(within(component("Ticket"), testid("moreMenu")))
+	.click(testid("setEditing"))
+	.fill(within(component("TicketForm"), testid("title")), newTitle)
+	.click(within(component("TicketForm"), testid("cancel")))
 	.sendsNothing(ticketId)
-	.sees(text(oldTitle))
-	.sees(not(text(newTitle)))
+	.sees(within(testid("ticketTitle"), text(oldTitle)))
+	.sees(not(within(testid("ticketTitle"), text(newTitle))))
 	.reload()
-	.sees(text(oldTitle))
+	.sees(within(testid("ticketTitle"), text(oldTitle)))
 	.step(
 		"the knot and hydrant still have the first version",
 		stillStored(ticketId, (value) => value.title.text, oldTitle)
@@ -312,9 +313,9 @@ flow("cancelling a new issue writes nothing")
 	.repo()
 
 	.open(page.newIssue)
-	.fill(field("Title"), newTitle)
-	.fill(field("Body"), "never mind")
-	.click(cancel)
+	.fill(within(component("IssueForm"), testid("title")), newTitle)
+	.fill(within(component("IssueForm"), testid("body")), "never mind")
+	.click(within(component("IssueForm"), testid("cancel")))
 	.at(page.issues)
 	.sendsNothing(ticketId)
 	.sees(not(link(newTitle)))
@@ -327,13 +328,18 @@ flow("an issue closed in another window shows closed after a reload")
 	.ticket(ticketId, { title: "closed from the other window" })
 
 	.open(page.issue(ticketId))
-	.sees(button("Close issue"))
+	.sees(testid("requestStateChange", { state: "open" }))
 
 	.window("second")
 	.open(page.issue(ticketId))
-	.changeState(ticketId, "closed", button("Close issue"), button("Reopen issue"))
+	.changeState(
+		ticketId,
+		"closed",
+		testid("requestStateChange", { state: "open" }),
+		testid("requestStateChange", { state: "closed" })
+	)
 
 	.window()
-	.sees(button("Close issue"))
+	.sees(testid("requestStateChange", { state: "open" }))
 	.reload()
-	.sees(button("Reopen issue"));
+	.sees(testid("requestStateChange", { state: "closed" }));

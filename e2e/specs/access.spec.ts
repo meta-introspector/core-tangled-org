@@ -4,35 +4,31 @@ import { asKnot, editCob, getOk, knotRecord, knotReply } from "../harness/api";
 import { config, seeded } from "../harness/config";
 import {
 	bobbin,
-	button,
 	type Ctx,
 	type Flow,
-	field,
 	flow,
 	git,
 	hydrant,
 	knot,
 	knotCopy,
 	link,
-	mergeButton,
 	manifestId,
 	not,
-	openDelete,
 	page,
 	patchId,
 	pds,
-	placeholder,
 	pullId,
 	refsId,
-	refusedByPolicy,
 	refusedTicketId,
 	rkeyOf,
 	subscriptionId,
 	target,
+	testid,
 	text,
 	through,
 	ticketId,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { lsRemote, push } from "../harness/git";
 import { selfUri, until, xrpc } from "../harness/net";
@@ -102,15 +98,12 @@ const knotListing = (label: string, wanted: boolean) =>
 const bobbinListing = (label: string, wanted: boolean) =>
 	listing("bobbin", config.bobbinUrl, label, wanted);
 
-const helperHandle = target("the helper's handle", (tab, ctx) =>
-	tab.getByText(recall(ctx, "helper").handle, { exact: true })
+const helperHandle = target("the helper's handle", (page, ctx) =>
+	testid("collaboratorHandle", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
 );
-const suggestion = target("the helper in the suggestions", (tab, ctx) =>
-	tab.getByRole("option").filter({ hasText: recall(ctx, "helper").handle })
+const suggestion = target("the helper in the suggestions", (page, ctx) =>
+	testid("selectActor", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
 );
-
-const ownerOnly = "Only the repository owner can change this";
-const noPushAccess = "You need push access to this repository to change its settings";
 
 // only the knot's "aren't authorized" stderr counts, any other push failure does not
 const pushRefused = (label: string, branch: string) => async (ctx: Ctx) => {
@@ -135,18 +128,18 @@ flow("the owner adds a collaborator from the access page")
 	.actor("owner")
 
 	.open(access)
-	.click(link("Add collaborator"))
+	.click(testid("addCollaborator"))
 	.at(addCollaboratorForm)
-	.fill(placeholder("user.tngl.sh"), (ctx) => recall(ctx, "helper").handle)
+	.fill(testid("collaborator"), (ctx) => recall(ctx, "helper").handle)
 	.click(suggestion)
-	.click(button("Add"))
+	.click(testid("invite"))
 	.at(access)
 	.step(...knotListing("helper", true))
 	.step(...bobbinListing("helper", true))
 	.reload()
 	.sees(helperHandle)
-	.sees(button("Remove collaborator"))
-	.sees(not(button("Withdraw invite")));
+	.sees(testid("remove", { standing: "collaborator" }))
+	.sees(not(testid("remove", { standing: "invited" })));
 
 flow("the owner removes a collaborator from the access page")
 	.actor("owner")
@@ -156,22 +149,22 @@ flow("the owner removes a collaborator from the access page")
 
 	.open(access)
 	.sees(helperHandle)
-	.click(button("Remove collaborator"))
+	.click(testid("remove", { standing: "collaborator" }))
 	.step(...knotListing("helper", false))
 	.step(...bobbinListing("helper", false))
 	.reload()
 	.sees(not(helperHandle))
-	.sees(not(button("Remove collaborator")));
+	.sees(not(testid("remove", { standing: "collaborator" })));
 
 flow("the access pages don't promise an accept step the knot never asks for")
 	.actor("owner")
 	.repo()
 	.open(addCollaboratorForm)
-	.sees(text("Add collaborator"))
-	.sees(not(text("once they accept the invite")))
+	.sees(testid("drillDownTitle"))
+	.sees(not(within(testid("drillDownDescription"), text("once they accept the invite"))))
 	.open(access)
-	.sees(text("Collaborators"))
-	.sees(not(text("until they accept the offer")));
+	.sees(testid("settingsBlockTitle"))
+	.sees(not(within(testid("settingsBlockDescription"), text("until they accept the offer"))));
 
 flow("a collaborator pushes a branch to the owner's repo")
 	.actor("owner")
@@ -231,8 +224,8 @@ flow("under the collaborators policy a collaborator opens an issue and a strange
 
 	.actor("helper")
 	.open(page.newIssue)
-	.fill(field("Title"), issueTitle)
-	.click(button("Create issue"))
+	.fill(testid("title"), issueTitle)
+	.click(testid("submit"))
 	.sends(
 		ticketId,
 		knot,
@@ -249,10 +242,10 @@ flow("under the collaborators policy a collaborator opens an issue and a strange
 
 	.actor(seeded.charlie)
 	.open(page.newIssue)
-	.fill(field("Title"), "let me in")
-	.click(button("Create issue"))
+	.fill(testid("title"), "let me in")
+	.click(testid("submit"))
 	.refused(refusedTicketId, 403)
-	.sees(refusedByPolicy("collaborators"))
+	.sees(within(testid("errorAlert"), text("where contribution policy is collaborators")))
 	.open(page.issues)
 	.sees(link(issueTitle))
 	.sees(not(link("let me in")));
@@ -263,11 +256,11 @@ onBranches("a collaborator closes and reopens the owner's pull request")
 	.use(withHelper)
 	.actor("helper")
 	.open(page.pull(pullId))
-	.sees(button("Close"))
-	.changeState(pullId, "closed", button("Close"), button("Reopen"))
-	.changeState(pullId, "open", button("Reopen"), button("Close"))
+	.sees(testid("requestClose"))
+	.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
+	.changeState(pullId, "open", testid("changeState"), testid("requestClose"))
 	.reload()
-	.sees(button("Close"));
+	.sees(testid("requestClose"));
 
 onBranches("a collaborator merges the owner's pull request")
 	.pull(pullId, patchId, branches)
@@ -275,7 +268,7 @@ onBranches("a collaborator merges the owner's pull request")
 	.use(withHelper)
 	.actor("helper")
 	.open(page.pull(pullId))
-	.sees(mergeButton)
+	.sees(testid("mergeChoice"))
 	.use(merges)
 	.knotStored(pullId, "completed")
 	.step(
@@ -294,16 +287,16 @@ const closeThroughApi = async (ctx: Ctx) => {
 onBranches("a stranger sees no close, merge or label controls on a pull and the knot refuses them")
 	.pull(pullId, patchId, { ...branches, title: strangersPull })
 	.open(page.pull(pullId))
-	.sees(button("Close"))
-	.sees(mergeButton)
-	.sees(button("Edit labels"))
+	.sees(testid("requestClose"))
+	.sees(testid("mergeChoice"))
+	.sees(testid("editLabels"))
 
 	.actor(seeded.charlie)
 	.open(page.pull(pullId))
-	.sees(text(strangersPull))
-	.sees(not(button("Close")))
-	.sees(not(mergeButton))
-	.sees(not(button("Edit labels")))
+	.sees(within(testid("ticketTitle"), text(strangersPull)))
+	.sees(not(testid("requestClose")))
+	.sees(not(testid("mergeChoice")))
+	.sees(not(testid("editLabels")))
 	.rejects(
 		"charlie merging the pull",
 		(ctx) =>
@@ -320,17 +313,17 @@ flow("only the owner is offered the delete button in the repo settings")
 	.repo()
 	.use(withHelper)
 	.open(page.settings)
-	.sees(openDelete)
+	.sees(testid("setConfirmDelete"))
 
 	.actor("helper")
 	.open(page.settings)
-	.sees(text("Default branch"))
-	.sees(not(openDelete))
+	.sees(testid("formDefaultBranch"))
+	.sees(not(testid("setConfirmDelete")))
 
 	.actor(seeded.alice)
 	.open(page.settings)
-	.sees(text(noPushAccess))
-	.sees(not(openDelete));
+	.sees(testid("errorMessage"))
+	.sees(not(testid("setConfirmDelete")));
 
 const aliceDeletes = async (ctx: Ctx) => {
 	const reply = await asKnot(ctx.actor, "sh.tangled.repo.delete", { repo: ctx.repo.did });
@@ -383,6 +376,6 @@ flow("a collaborator can't add or remove collaborators")
 		expect(await subjectsOf(config.knotUrl, ctx.repo.did)).toEqual([recall(ctx, "helper").did]);
 	})
 	.open(access)
-	.sees(text(ownerOnly))
+	.sees(testid("errorMessage"))
 	.open(addCollaboratorForm)
-	.sees(text(ownerOnly));
+	.sees(testid("errorMessage"));

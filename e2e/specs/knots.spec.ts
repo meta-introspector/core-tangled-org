@@ -3,19 +3,16 @@ import { expect } from "@playwright/test";
 import { getOk } from "../harness/api";
 import { config } from "../harness/config";
 import {
-	button,
 	type Ctx,
-	field,
 	flow,
-	heading,
 	knots,
-	link,
 	newKnot,
 	newSpindle,
 	not,
 	page,
 	spindles,
 	target,
+	testid,
 	text,
 	where
 } from "../harness/flow";
@@ -77,10 +74,10 @@ flow("joining a knot from an invite link makes you a member and saves the knot")
 	.step("the knot mints an invite code", mintInviteCode)
 
 	.open(invitePage(codeOf))
-	.sees(heading(`Join ${knotHost}`))
+	.sees(testid("joinHeading", { knot: knotHost }))
 	.joinedKnot()
 	.step("watch for the page's save", watchTheSave)
-	.click(button(`Join ${knotHost}`))
+	.click(testid("join"))
 	.step("the knot lists the guest as a member", becomesMember)
 	.step("the page has saved the knot", theSaveIsDone)
 
@@ -93,10 +90,10 @@ flow("a joined knot says you are in")
 
 	.open(invitePage(codeOf))
 	.joinedKnot()
-	.click(button(`Join ${knotHost}`))
+	.click(testid("join"))
 	.step("the knot lists the guest as a member", becomesMember)
-	.sees(text("You're in"))
-	.sees(link("Your knots"));
+	.sees(testid("youreInHeading"))
+	.sees(testid("knots"));
 
 const failSavedList = answerWith(
 	/com\.bad-example\.pocket\.getPreferences/,
@@ -112,15 +109,15 @@ const addedKnot = "knot.added.example.test";
 flow("adding a knot keeps the saved spindles when the saved list cannot be read")
 	.actor("saver")
 	.open(newSpindle)
-	.fill(field("Spindle address"), savedSpindle)
-	.click(button("Add"))
+	.fill(testid("address"), savedSpindle)
+	.click(testid("submit"))
 	.at(spindles)
 	.sees(text(savedSpindle))
 
 	.open(newKnot)
 	.step("the saved list can't be read", failSavedList)
-	.fill(field("Knot address"), addedKnot)
-	.click(button("Add"))
+	.fill(testid("address"), addedKnot)
+	.click(testid("submit"))
 	.at(knots)
 	.step("the saved list can be read again", restoreSavedList)
 	.reload()
@@ -145,13 +142,9 @@ const savedBecomes = (saved: (ctx: Ctx) => Saved) => async (ctx: Ctx) => {
 	);
 };
 
-// the row is the closest min-h-2xl div above the host text
 const removeFor = (pick: Pick) =>
 	target(`Remove on the row of the ${pick} host`, (tab, ctx) =>
-		tab
-			.getByText(named(pick)(ctx), { exact: true })
-			.locator("xpath=ancestor::div[contains(@class, 'min-h-2xl')][1]")
-			.getByRole("button", { name: "Remove", exact: true })
+		testid("remove", { host: named(pick)(ctx) }).locate(tab, ctx)
 	);
 const savedHost = (pick: Pick) =>
 	target(`the saved ${pick} host`, (tab, ctx) =>
@@ -175,8 +168,8 @@ flow("a knot saved in settings is offered when creating a repo")
 	.step("pick hosts", pickHosts)
 
 	.open(newKnot)
-	.fill(field("Knot address"), named("a"))
-	.click(button("Add"))
+	.fill(testid("address"), named("a"))
+	.click(testid("submit"))
 	.at(knots)
 	.sees(savedHost("a"))
 	.step(
@@ -187,7 +180,7 @@ flow("a knot saved in settings is offered when creating a repo")
 	.open(page.newRepo)
 	.sees(
 		target("the saved knot among the choices", (tab, ctx) =>
-			tab.getByRole("radio", { name: named("a")(ctx) })
+			testid("choice", { value: named("a")(ctx) }).locate(tab, ctx)
 		)
 	);
 
@@ -221,17 +214,17 @@ flow("removing a saved spindle keeps the saved knot")
 
 	.open(spindles)
 	.click(removeFor("s"))
-	.sees(text("No spindles saved yet"))
+	.sees(testid("settingsEmpty"))
 	.step(
 		"pocket keeps the knot and no spindle",
 		savedBecomes((ctx) => ({ knots: [named("a")(ctx)], spindles: [] }))
 	)
 	.reload()
-	.sees(text("No spindles saved yet"))
+	.sees(testid("settingsEmpty"))
 	.open(knots)
 	.sees(savedHost("a"));
 
-const addKnotButton = button("Add");
+const addKnotButton = testid("submit");
 
 flow("the add knot form is off until an address is typed and cancel saves nothing")
 	.actor("owner")
@@ -241,13 +234,13 @@ flow("the add knot form is off until an address is typed and cancel saves nothin
 	.step("Add is off", async (ctx) => {
 		await expect(addKnotButton.locate(ctx.page, ctx)).toBeDisabled();
 	})
-	.fill(field("Knot address"), named("a"))
+	.fill(testid("address"), named("a"))
 	.step("Add is on, and is left alone", async (ctx) => {
 		await expect(addKnotButton.locate(ctx.page, ctx)).toBeEnabled();
 	})
-	.click(link("Cancel"))
+	.click(testid("knots"))
 	.at(knots)
-	.sees(text("No knots saved yet"))
+	.sees(testid("settingsEmpty"))
 	.step(
 		"pocket keeps nothing",
 		savedBecomes(() => ({ knots: [], spindles: [] }))
@@ -258,7 +251,7 @@ flow("a knot typed with https and a path is saved as just its host")
 	.step("pick hosts", pickHosts)
 
 	.open(newKnot)
-	.fill(field("Knot address"), (ctx) => `https://${named("a")(ctx).toUpperCase()}/some/path`)
+	.fill(testid("address"), (ctx) => `https://${named("a")(ctx).toUpperCase()}/some/path`)
 	.click(addKnotButton)
 	.at(knots)
 	.sees(savedHost("a"))

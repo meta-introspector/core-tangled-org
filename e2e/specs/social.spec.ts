@@ -4,14 +4,10 @@ import { pdsCall } from "../harness/api";
 import { type Account, config } from "../harness/config";
 import {
 	bobbin,
-	button,
 	commentId,
 	type Ctx,
-	discussion,
-	field,
 	flow,
 	followId,
-	heading,
 	hydrant,
 	knot,
 	not,
@@ -23,9 +19,11 @@ import {
 	subscriptionId,
 	target,
 	text,
+	testid,
 	through,
 	ticketId,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { get, until, xrpc } from "../harness/net";
 import { type Notice, noticesOf } from "../harness/services";
@@ -46,12 +44,12 @@ const noticeFor = async (ctx: Ctx, type: string, about: (notice: Notice) => bool
 
 const notices = where("the notifications page", () => "/notifications");
 const bell = (unread: number) =>
-	target(`the bell saying ${unread} unread`, (tab) =>
-		tab.getByRole("button", { name: `Notifications, ${unread} unread`, exact: true })
-	);
+	unread > 0 ? testid("unreadCount", { count: unread }) : not(testid("unreadCount"));
 const noticeLink = (phrase: string) =>
 	target(`the notice "${phrase}"`, (tab, ctx) =>
-		tab.getByRole("link", { name: `${phrase} ${ctx.repo.path.slice(1)}`, exact: true })
+		testid("notificationPhraseLink")
+			.locate(tab, ctx)
+			.filter({ hasText: `${phrase} ${ctx.repo.path.slice(1)}` })
 	);
 
 const starsOwner = (ctx: Ctx) => ({
@@ -65,7 +63,7 @@ flow("a star notifies the repo owner and opening the notice marks it read")
 	.repo()
 	.actor("fan")
 	.open(page.repo)
-	.click(button("Star"))
+	.click(testid("star", { starred: "false" }))
 	.sends(starId, pds, starsOwner, "create")
 	.trace(starId, through(pds, hydrant, bobbin))
 
@@ -104,14 +102,14 @@ const commentedByAFan = (name: string) =>
 		.actor("owner")
 		.repo()
 		.open(page.newIssue)
-		.fill(field("Title"), issueTitle)
-		.click(button("Create issue"))
+		.fill(testid("title"), issueTitle)
+		.click(testid("submit"))
 		.trace(ticketId, through(knot, hydrant, bobbin))
 		.trace(subscriptionId, through(pds, hydrant, bobbin))
 		.actor("fan")
 		.open(page.issue(ticketId))
-		.fill(discussion, "me too")
-		.click(button("Comment"))
+		.fill(testid("body"), "me too")
+		.click(testid("submit"))
 		.trace(commentId, through(knot, hydrant, bobbin))
 		.trace(subscriptionId, through(pds))
 		.actor("owner")
@@ -128,7 +126,7 @@ commentedByAFan("the notice for a comment on an issue opens that issue")
 	.open(notices)
 	.click(noticeLink("commented on an issue on"))
 	.at(page.issue(ticketId))
-	.sees(heading(issueTitle));
+	.sees(within(testid("ticketTitle"), text(issueTitle)));
 
 commentedByAFan("deleting an issue takes the notice about it away")
 	.open(page.issue(ticketId))
@@ -156,14 +154,14 @@ flow("a star shows on the repo's stargazers page")
 	.actor("fan")
 
 	.open(stargazers)
-	.sees(text("No stars yet."))
+	.sees(testid("emptyState"))
 	.open(page.repo)
-	.click(button("Star"))
+	.click(testid("star", { starred: "false" }))
 	.sends(starId, pds, starsOwner, "create")
 	.trace(starId, through(pds, hydrant, bobbin))
 	.open(stargazers)
 	.sees(handleLink((ctx) => ctx.actor))
-	.sees(not(text("No stars yet.")))
+	.sees(not(testid("emptyState")))
 	.reload()
 	.sees(handleLink((ctx) => ctx.actor));
 
@@ -235,8 +233,8 @@ flow("following someone and unfollowing them")
 	.actor("fan")
 
 	.open(profile)
-	.sees(text("0 followers"))
-	.click(button("Follow"))
+	.sees(testid("followersCount", { count: 0 }))
+	.click(testid("follow", { following: "false" }))
 	.sends(
 		followId,
 		pds,
@@ -244,33 +242,33 @@ flow("following someone and unfollowing them")
 		"put"
 	)
 	// the button waits on the server, so the state doesn't flip yet
-	.sees(button("Follow"))
+	.sees(testid("follow", { following: "false" }))
 	.trace(followId, through(pds, hydrant, bobbin))
 	.step("the follow record has no subject, its rkey is the followee", async (ctx) => {
 		const { body } = await get(pdsRecordUrl(ctx.actor.did, followId.nsid, star.did));
 		expect(Object.keys(body.value).sort()).toEqual(["$type", "createdAt"]);
 	})
 	.step("bobbin counts one follower", followersAre(1))
-	.sees(button("Unfollow"))
-	.sees(text("1 follower"))
+	.sees(testid("follow", { following: "true" }))
+	.sees(testid("followersCount", { count: 1 }))
 	.reload()
-	.sees(button("Unfollow"))
-	.sees(text("1 follower"))
+	.sees(testid("follow", { following: "true" }))
+	.sees(testid("followersCount", { count: 1 }))
 
-	.click(button("Unfollow"))
+	.click(testid("follow", { following: "true" }))
 	.sends(
 		followId,
 		pds,
 		followedBy(() => star.did),
 		"delete"
 	)
-	.sees(button("Unfollow"))
+	.sees(testid("follow", { following: "true" }))
 	.trace(followId, through(pds, hydrant, bobbin))
 	.step("bobbin counts no followers", followersAre(0))
-	.sees(button("Follow"))
+	.sees(testid("follow", { following: "false" }))
 	.reload()
-	.sees(button("Follow"))
-	.sees(text("0 followers"));
+	.sees(testid("follow", { following: "false" }))
+	.sees(testid("followersCount", { count: 0 }));
 
 flow("starring and unstarring a repo")
 	.actor("owner")
@@ -278,10 +276,10 @@ flow("starring and unstarring a repo")
 	.actor("fan")
 
 	.open(page.repo)
-	.click(button("Star"))
+	.click(testid("star", { starred: "false" }))
 	.sends(starId, pds, starsOwner, "create")
 	// optimistic ui, the server hasn't seen the write yet
-	.sees(button("Starred"))
+	.sees(testid("star", { starred: "true" }))
 	.sees(starCount, "1")
 	.step("bobbin has not counted it", async (ctx) =>
 		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
@@ -291,19 +289,19 @@ flow("starring and unstarring a repo")
 		expect(await bobbin.countStars(ctx.repo.did)).toBe(1)
 	)
 	.reload()
-	.sees(button("Starred"))
+	.sees(testid("star", { starred: "true" }))
 	.sees(starCount, "1")
 
-	.click(button("Starred"))
+	.click(testid("star", { starred: "true" }))
 	.sends(starId, pds, (ctx) => ({ rkey: rkeyOf(ctx, starId) }), "delete")
-	.sees(button("Star"))
+	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0")
 	.trace(starId, through(pds, hydrant, bobbin))
 	.step("bobbin counts no stars", async (ctx) =>
 		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
 	)
 	.reload()
-	.sees(button("Star"))
+	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0");
 
 // bobbin answers 404 when there is no subscription
@@ -323,7 +321,7 @@ flow("watching a repo and giving it up again")
 	.actor("fan")
 
 	.open(page.repo)
-	.click(button("Watch"))
+	.click(testid("watch", { subscribed: "false" }))
 	.sends(
 		subscriptionId,
 		pds,
@@ -333,25 +331,25 @@ flow("watching a repo and giving it up again")
 		"create"
 	)
 	// the watch button doesn't wait for the server
-	.sees(button("Watching"))
+	.sees(testid("watch", { subscribed: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step(
 		"bobbin lists the watch",
 		subscribed((ctx) => ctx.repo.did, true)
 	)
 	.reload()
-	.sees(button("Watching"))
+	.sees(testid("watch", { subscribed: "true" }))
 
-	.click(button("Watching"))
+	.click(testid("watch", { subscribed: "true" }))
 	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
-	.sees(button("Watch"))
+	.sees(testid("watch", { subscribed: "false" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step(
 		"bobbin no longer lists the watch",
 		subscribed((ctx) => ctx.repo.did, false)
 	)
 	.reload()
-	.sees(button("Watch"));
+	.sees(testid("watch", { subscribed: "false" }));
 
 const issueUri = (ctx: Ctx) => ctx.get(ticketId).uri;
 
@@ -362,7 +360,7 @@ flow("subscribing to an issue and unsubscribing again")
 	.actor("fan")
 
 	.open(page.issue(ticketId))
-	.click(button("Subscribe"))
+	.click(testid("toggleSubscription", { subscribed: "false" }))
 	.sends(
 		subscriptionId,
 		pds,
@@ -374,18 +372,18 @@ flow("subscribing to an issue and unsubscribing again")
 		"create"
 	)
 	// the subscribe button waits for the server
-	.sees(button("Subscribing..."))
+	.sees(testid("toggleSubscription", { subscribed: "false", pending: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step("bobbin lists the subscription", subscribed(issueUri, true))
-	.sees(button("Unsubscribe"))
+	.sees(testid("toggleSubscription", { subscribed: "true" }))
 	.reload()
-	.sees(button("Unsubscribe"))
+	.sees(testid("toggleSubscription", { subscribed: "true" }))
 
-	.click(button("Unsubscribe"))
+	.click(testid("toggleSubscription", { subscribed: "true" }))
 	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
-	.sees(button("Unsubscribing..."))
+	.sees(testid("toggleSubscription", { subscribed: "true", pending: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
 	.step("bobbin no longer lists the subscription", subscribed(issueUri, false))
-	.sees(button("Subscribe"))
+	.sees(testid("toggleSubscription", { subscribed: "false" }))
 	.reload()
-	.sees(button("Subscribe"));
+	.sees(testid("toggleSubscription", { subscribed: "false" }));

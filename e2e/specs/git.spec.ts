@@ -12,12 +12,12 @@ import { type Account, config } from "../harness/config";
 import {
 	bobbin,
 	branchesTab,
-	button,
 	confirmDelete,
 	type Ctx,
 	exactLink,
 	flow,
 	git,
+	heading,
 	hydrant,
 	knot,
 	knotCopy,
@@ -29,8 +29,10 @@ import {
 	refsId,
 	target,
 	text,
+	testid,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { lsRemote, sshAs } from "../harness/git";
 import { dispatcher, until } from "../harness/net";
@@ -107,11 +109,7 @@ flow("a readme on a branch renders and its relative link goes to the file")
 	.mirrored()
 
 	.open(treeAt("feature/readme"))
-	.sees(
-		target("the readme's heading", (tab) =>
-			tab.getByRole("heading", { name: "readme from a branch", level: 1 })
-		)
-	)
+	.sees(within(testid("renderedMarkdownBody"), heading("readme from a branch")))
 	.click(exactLink("the code"))
 	.sees(text("linked file"));
 
@@ -154,18 +152,13 @@ flow("an annotated tag shows under tags with its message")
 
 	.open(tagsTab)
 	.sees(exactLink("v1.0"))
-	.sees(text("the first release"))
+	.sees(within(testid("tagMessageTitle"), text("the first release")))
 	.click(exactLink("v1.0"))
 	.at(where("the tag's page", (ctx) => `${ctx.repo.path}/tags/v1.0`))
 	.sees(text("the first release"));
 
-const cloneUrl = (label: "SSH" | "HTTPS") =>
-	target(`the ${label} clone url`, (tab) =>
-		tab
-			.getByText(label, { exact: true })
-			.locator("xpath=following-sibling::div[1]//span[contains(@class,'select-all')]")
-	);
-const codeMenu = button("Clone this repository");
+const cloneUrl = (label: "SSH" | "HTTPS") => testid("cloneUrlValue", { label });
+const codeMenu = within(testid("cloneThisRepository"), testid("toggleMenu"));
 
 flow("the ssh clone url in the code menu is one git accepts")
 	.actor("owner")
@@ -221,9 +214,10 @@ const zipNames = (zip: Buffer) => {
 };
 
 const downloadOf = async (ctx: Ctx, name: string) => {
+	const format = name === ".zip" ? "zip" : name;
 	const [download] = await Promise.all([
 		ctx.page.waitForEvent("download"),
-		ctx.page.getByRole("link", { name, exact: true }).click()
+		testid("downloadArchiveLink", { format }).locate(ctx.page, ctx).click()
 	]);
 	const saved = join(tmpdir(), `e2e-archive-${Date.now()}-${download.suggestedFilename()}`);
 	await download.saveAs(saved);

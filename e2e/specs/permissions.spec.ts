@@ -2,15 +2,13 @@ import { knotReply, ticketRecord, tickets } from "../harness/api";
 import { seeded } from "../harness/config";
 import {
 	bobbin,
-	button,
+	component,
 	type Ctx,
-	field,
 	flow,
 	hydrant,
 	knot,
 	link,
 	loginThen,
-	menuItem,
 	moreActions,
 	not,
 	page,
@@ -18,19 +16,18 @@ import {
 	refusedByPolicy,
 	refusedTicketId,
 	subscriptionId,
-	target,
+	testid,
 	text,
 	through,
-	ticketId
+	ticketId,
+	within
 } from "../harness/flow";
 import { stamp } from "../harness/net";
 import { deletesIssue, forgetTheLogin } from "../harness/shared";
 
 const policyIs = (policy: string) => `where contribution policy is ${policy}`;
 const shownByButton = (policy: string) =>
-	target("the refusal beside the button", (tab) =>
-		tab.getByRole("status").filter({ hasText: policyIs(policy) })
-	);
+	within(testid("stateChangeError"), text(policyIs(policy)));
 
 const title = "the build is broken";
 const fixedTitle = "a typo in the title";
@@ -40,8 +37,8 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 	.repo()
 	.actor(seeded.charlie)
 	.open(page.newIssue)
-	.fill(field("Title"), title)
-	.click(button("Create issue"))
+	.fill(testid("title"), title)
+	.click(testid("submit"))
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
 
@@ -50,18 +47,18 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.click(button("Close issue"))
+	.click(testid("requestStateChange"))
 	.refused(refusedTicketId, 403)
 	.sees(shownByButton("collaborators"))
 	.knotStored(ticketId, "open")
 	.click(moreActions)
-	.click(menuItem("Edit"))
-	.fill(field("Title"), fixedTitle)
-	.click(button("Save"))
+	.click(testid("setEditing"))
+	.fill(testid("title"), fixedTitle)
+	.click(within(component("TicketForm"), testid("submit")))
 	.refused(refusedTicketId, 403)
 	.sees(refusedByPolicy("collaborators"))
 	.knotStored(ticketId, "open")
-	.click(button("Cancel"))
+	.click(testid("cancel"))
 
 	.use(deletesIssue)
 	.at(page.issues)
@@ -78,7 +75,7 @@ flow(
 	.policy("collaborators")
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.sees(not(button("Close issue")));
+	.sees(not(testid("requestStateChange")));
 
 flow("a members only repo takes a knot member's issue and refuses a stranger's")
 	.actor("owner")
@@ -87,8 +84,8 @@ flow("a members only repo takes a knot member's issue and refuses a stranger's")
 
 	.actor(seeded.bob)
 	.open(page.newIssue)
-	.fill(field("Title"), title)
-	.click(button("Create issue"))
+	.fill(testid("title"), title)
+	.click(testid("submit"))
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
 	.at(page.issues)
@@ -96,8 +93,8 @@ flow("a members only repo takes a knot member's issue and refuses a stranger's")
 
 	.actor(seeded.charlie)
 	.open(page.newIssue)
-	.fill(field("Title"), "let me in")
-	.click(button("Create issue"))
+	.fill(testid("title"), "let me in")
+	.click(testid("submit"))
 	.refused(refusedTicketId, 403)
 	.sees(refusedByPolicy("members"))
 	.at(page.newIssue)
@@ -116,7 +113,7 @@ flow("a knot admin closes a stranger's issue through the api")
 	.actor(seeded.alice)
 	.open(page.issue(ticketId))
 	.sees(text(title))
-	.sees(not(button("Close issue")))
+	.sees(not(testid("requestStateChange")))
 	.step("alice closes it through the api", alicesClose)
 	.learn(ticketId)
 	.follow(ticketId, through(knot, hydrant, bobbin))
@@ -133,7 +130,7 @@ flow("a closed issue still has its author after a knot admin closes it")
 	.follow(ticketId, through(knot, hydrant, bobbin))
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.sees(button("Reopen issue"));
+	.sees(testid("requestStateChange"));
 
 flow("a knot admin can close an issue on a collaborators only repo but not open one")
 	.actor("owner")
@@ -175,17 +172,22 @@ flow("a stranger opening a repo's settings is told they need push access")
 	.actor("owner")
 	.repo()
 	.open(page.settings)
-	.sees(text("Danger zone"))
+	.sees(testid("settingsSectionTitle", { name: "danger" }))
 	.actor(seeded.charlie)
 	.open(page.settings)
-	.sees(text("You need push access to this repository to change its settings"));
+	.sees(
+		within(
+			testid("errorMessage"),
+			text("You need push access to this repository to change its settings")
+		)
+	);
 
 flow("a stranger can't create a repo on the closed knot and the form says why")
 	.actor(seeded.charlie)
 	.open(page.newRepo)
-	.fill(field("Repository name"), () => `e2e-denied-${stamp()}`)
-	.click(button("Create repository"))
-	.sees(text("only knot admin or member"));
+	.fill(testid("name"), () => `e2e-denied-${stamp()}`)
+	.click(testid("submit"))
+	.sees(within(testid("errorAlert"), text("only knot admin or member")));
 
 flow("a stranger sees no close, edit or delete on someone else's issue")
 	.actor("owner")
@@ -194,8 +196,8 @@ flow("a stranger sees no close, edit or delete on someone else's issue")
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
 	.sees(text(title))
-	.sees(not(button("Close issue")))
+	.sees(not(testid("requestStateChange")))
 	.click(moreActions)
-	.sees(menuItem("Copy AT URI"))
-	.sees(not(menuItem("Edit")))
-	.sees(not(menuItem("Delete")));
+	.sees(testid("navigatorClipboardWriteText"))
+	.sees(not(testid("setEditing")))
+	.sees(not(testid("openDeleteConfirm")));

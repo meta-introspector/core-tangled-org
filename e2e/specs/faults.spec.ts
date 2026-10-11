@@ -4,17 +4,13 @@ import { getOk } from "../harness/api";
 import { config } from "../harness/config";
 import {
 	bobbin,
-	button,
 	commentId,
+	component,
 	type Ctx,
-	discussion,
-	field,
 	flow,
 	hydrant,
 	knot,
 	link,
-	menuItem,
-	moreActions,
 	not,
 	page,
 	pds,
@@ -25,18 +21,16 @@ import {
 	subscriptionId,
 	target,
 	text,
+	testid,
 	through,
-	ticketId
+	ticketId,
+	within
 } from "../harness/flow";
 import { sleep, until, type Written, xrpc } from "../harness/net";
 import { answerWith, commented, jsonError, note } from "../harness/shared";
 
-const alertSaying = (words: string) =>
-	target(`the alert saying ${words}`, (tab) => tab.getByRole("alert").filter({ hasText: words }));
-const statusSaying = (words: string) =>
-	target(`the status saying ${words}`, (tab) =>
-		tab.getByRole("status").filter({ hasText: words })
-	);
+const alertSaying = (words: string) => within(testid("errorAlert"), text(words));
+const statusSaying = (words: string) => within(testid("stateChangeError"), text(words));
 
 const knotRecords = async (ctx: Ctx, nsid: string) => {
 	const listed = await getOk(
@@ -81,7 +75,7 @@ flow("a star the pds refuses rolls back and the button says so")
 
 	.open(page.repo)
 	.step("the pds will refuse the next star", racedByAnotherWrite)
-	.click(button("Star"))
+	.click(testid("star", { starred: "false" }))
 	.sends(
 		starId,
 		pds,
@@ -90,17 +84,17 @@ flow("a star the pds refuses rolls back and the button says so")
 		}),
 		"create"
 	)
-	.sees(button("Starred"))
+	.sees(testid("star", { starred: "true" }))
 	.sees(starCount, "1")
 	.refused(starId, 400)
-	.sees(button("Star"))
+	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0")
 	.sees(failedFace)
 	.step("bobbin counts no stars", async (ctx) =>
 		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
 	)
 	.reload()
-	.sees(button("Star"))
+	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0");
 
 // a real burst is hard to hit on purpose, so the 429 is faked for one comment
@@ -115,6 +109,8 @@ const limitsTheNextComment = async (ctx: Ctx) => {
 	});
 };
 
+const discussion = testid("body");
+
 flow("a comment the knot rate limits keeps its text and can be sent again")
 	.actor("owner")
 	.repo()
@@ -123,14 +119,14 @@ flow("a comment the knot rate limits keeps its text and can be sent again")
 	.open(page.issue(ticketId))
 	.step("the knot will rate limit the next comment", limitsTheNextComment)
 	.fill(discussion, note)
-	.click(button("Comment"))
+	.click(testid("submit"))
 	.sees(alertSaying(rateLimited))
 	.step("the box still holds the text", async (ctx) =>
 		expect(discussion.locate(ctx.page, ctx)).toHaveValue(note)
 	)
 	.sendsNothing(commentId)
 
-	.click(button("Comment"))
+	.click(testid("submit"))
 	.sends(
 		commentId,
 		knot,
@@ -187,14 +183,14 @@ flow("reloading while a comment is still sending leaves it posted once")
 	.open(page.issue(ticketId))
 	.step("the knot is slow to answer", slowAnswer)
 	.fill(discussion, note)
-	.click(button("Comment"))
+	.click(testid("submit"))
 	.step("the knot has the comment and the page is still waiting", async (ctx) => {
 		const [stored] = await until("the knot should have the comment", 10_000, async () => {
 			const records = await knotRecords(ctx, commentId.nsid);
 			return [records.length === 1, `it lists ${records.length}`, records];
 		});
 		sentComment.set(ctx, stored);
-		await expect(ctx.page.getByRole("button", { name: "Comment", exact: true })).toBeDisabled();
+		await expect(testid("submit").locate(ctx.page, ctx)).toBeDisabled();
 	})
 	.step("the page is reloaded", async (ctx) => {
 		await ctx.page.reload({ waitUntil: "networkidle" });
@@ -218,7 +214,7 @@ flow("reloading while a comment is still sending leaves it posted once")
 const familyOf = (graphemes: number) => "👨‍👩‍👧‍👦".repeat(graphemes);
 const tooLong = familyOf(60);
 const trimmed = familyOf(40);
-const titleField = field("Title");
+const titleField = testid("title");
 
 flow("a title over the byte limit is refused with a reason and a shorter one saves")
 	.actor("owner")
@@ -226,16 +222,16 @@ flow("a title over the byte limit is refused with a reason and a shorter one sav
 
 	.open(page.newIssue)
 	.fill(titleField, tooLong)
-	.click(button("Create issue"))
+	.click(testid("submit"))
 	.sends(refusedTicketId, knot, { record: { title: { text: tooLong } } }, "create")
 	.refused(refusedTicketId, 400)
-	.sees(target("an alert", (tab) => tab.getByRole("alert")))
+	.sees(testid("errorAlert"))
 	.step("the form still holds the title", async (ctx) =>
-		expect(ctx.page.getByLabel("Title")).toHaveValue(tooLong)
+		expect(titleField.locate(ctx.page, ctx)).toHaveValue(tooLong)
 	)
 
 	.fill(titleField, trimmed)
-	.click(button("Create issue"))
+	.click(testid("submit"))
 	.sends(ticketId, knot, { record: { title: { text: trimmed } } }, "create")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
@@ -251,13 +247,13 @@ flow("creating an issue the knot saved while bobbin was slow does not make a sec
 	.open(page.newIssue)
 	.step("bobbin fails the page's wait", bobbinFails)
 	.fill(titleField, slowTitle)
-	.click(button("Create issue"))
+	.click(testid("submit"))
 	.sends(ticketId, knot, { record: { title: { text: slowTitle } } }, "create")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.sees(alertSaying(notCaughtUp))
 	.step("bobbin answers the page again", bobbinRecovers)
 
-	.click(button("Create issue"))
+	.click(testid("submit"))
 	.sendsNothing(ticketId)
 	.step("the knot has one issue with that title", async (ctx) => {
 		const stored = await knotRecords(ctx, ticketId.nsid);
@@ -271,15 +267,15 @@ flow("closing an issue the knot took while bobbin was slow shows it closed")
 
 	.open(page.issue(ticketId))
 	.step("bobbin fails the page's wait", bobbinFails)
-	.click(button("Close issue"))
+	.click(testid("requestStateChange", { state: "open" }))
 	.sends(ticketId, knot, replacing(ticketId, { state: "closed" }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.knotStored(ticketId, "closed")
 	.sees(statusSaying(notCaughtUp))
-	.sees(button("Reopen issue"))
+	.sees(testid("requestStateChange", { state: "closed" }))
 	.step("bobbin answers the page again", bobbinRecovers)
 	.reload()
-	.sees(button("Reopen issue"));
+	.sees(testid("requestStateChange", { state: "closed" }));
 
 // guards openTicket and openComment against probing, since a failed probe falls back to the pds
 const probedTitle = "written while the probe fails";
@@ -291,7 +287,7 @@ flow("an issue opened while the knot's capability probe fails still lands on the
 	.open(page.newIssue)
 	.step("the knot's capability probe fails", probeFails)
 	.fill(titleField, probedTitle)
-	.click(button("Create issue"))
+	.click(testid("submit"))
 	.sends(
 		ticketId,
 		knot,
@@ -314,7 +310,7 @@ flow("a comment sent while the knot's capability probe fails still lands on the 
 	.open(page.issue(ticketId))
 	.step("the knot's capability probe fails", probeFails)
 	.fill(discussion, note)
-	.click(button("Comment"))
+	.click(testid("submit"))
 	.sends(
 		commentId,
 		knot,
@@ -332,6 +328,7 @@ const firstTitle = "a title before anyone edits it";
 const secondTitle = "retitled from the second window";
 const staleTitle = "retitled from the stale window";
 const loaded = new WeakMap<Ctx, Written>();
+const moreActions = testid("moreMenu");
 
 flow("an edit from a page that loaded before another edit is refused")
 	.actor("owner")
@@ -346,18 +343,18 @@ flow("an edit from a page that loaded before another edit is refused")
 	.window("second")
 	.open(page.issue(ticketId))
 	.click(moreActions)
-	.click(menuItem("Edit"))
+	.click(testid("setEditing"))
 	.fill(titleField, secondTitle)
-	.click(button("Save"))
+	.click(within(component("TicketForm"), testid("submit")))
 	.sends(ticketId, knot, replacing(ticketId, { title: { text: secondTitle } }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
-	.sees(text(secondTitle))
+	.sees(within(testid("ticketTitle"), text(secondTitle)))
 
 	.window()
 	.click(moreActions)
-	.click(menuItem("Edit"))
+	.click(testid("setEditing"))
 	.fill(titleField, staleTitle)
-	.click(button("Save"))
+	.click(within(component("TicketForm"), testid("submit")))
 	.sends(
 		refusedTicketId,
 		knot,
@@ -368,7 +365,7 @@ flow("an edit from a page that loaded before another edit is refused")
 		"put"
 	)
 	.refused(refusedTicketId, 409)
-	.sees(target("an alert", (tab) => tab.getByRole("alert")))
+	.sees(testid("errorAlert"))
 	.step("the knot still has the second title", async (ctx) => {
 		const stored = await knot.has(ctx.get(ticketId));
 		expect(stored.title.text).toBe(secondTitle);

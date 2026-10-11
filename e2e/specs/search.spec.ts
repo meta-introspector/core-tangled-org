@@ -6,12 +6,11 @@ import {
 	git,
 	hydrant,
 	knotCopy,
-	link,
 	manifestId,
 	not,
 	refsId,
 	target,
-	text,
+	testid,
 	through,
 	where
 } from "../harness/flow";
@@ -25,7 +24,7 @@ const reposOf = (query: string) =>
 
 let firstRepo = "";
 
-const searchBox = target("the repo search", (tab) => tab.getByLabel("Search repositories"));
+const searchBox = testid("queryValue");
 const searchedFor = (name: (ctx: Ctx) => string) =>
 	where("the repos tab searched for the new repo", (ctx) => reposOf(name(ctx)).path(ctx));
 
@@ -44,7 +43,7 @@ twoRepos("a profile's repo search finds a repo made today")
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(not(exactLink(() => firstRepo)))
 	.open(reposOf("no-such-repo"))
-	.sees(text('No repositories match "no-such-repo".'));
+	.sees(testid("emptyState"));
 
 twoRepos("typing in the profile's repo search narrows the list")
 	.open(reposOf(""))
@@ -59,14 +58,12 @@ twoRepos("typing in the profile's repo search narrows the list")
 twoRepos("clearing the profile's repo search brings the whole list back")
 	.open(searchedFor((ctx) => ctx.repo.name))
 	.sees(not(exactLink(() => firstRepo)))
-	.click(link("Clear search"))
+	.click(testid("clearSearch"))
 	.at(reposOf(""))
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(exactLink(() => firstRepo));
 
-const topbarSearch = target("the top bar search", (tab) =>
-	tab.getByRole("searchbox", { name: "Search", exact: true })
-);
+const topbarSearch = testid("topbarSearch");
 const repoResult = target("the repo in the results", (tab, ctx) =>
 	tab.getByRole("link", { name: ctx.repo.path.slice(1), exact: true })
 );
