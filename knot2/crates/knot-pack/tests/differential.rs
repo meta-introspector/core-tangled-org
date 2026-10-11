@@ -275,9 +275,8 @@ async fn clone_lifecycle(format: ObjectFormat, did: &str, name: &str) {
         &["-c", "repack.writeBitmaps=false", "repack", "-adq"],
     );
     let repo = knot_git::Repo::open(&s.knot_bare).unwrap();
-    assert_eq!(
+    assert!(
         knot_git::write_bitmap(&repo, &single_pack_idx(&s.knot_bare)).unwrap(),
-        knot_git::BitmapStatus::Written,
         "{format:?} single-pack repo gets a bitmap"
     );
     must(&s.knot_bare, &["rev-list", "--test-bitmap", "HEAD"]);

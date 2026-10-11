@@ -4,7 +4,6 @@ use knot_types::Oid;
 
 use crate::objects::{Haves, Wants};
 
-use super::BitmapStatus;
 use super::reader;
 use super::revindex::{Order, OrderTable};
 use super::writer;
@@ -25,7 +24,7 @@ fn sidecar(objects_dir: &Path, checksum: &gix_hash::ObjectId, ext: &str) -> Path
         .join(format!("multi-pack-index-{}.{ext}", checksum.to_hex()))
 }
 
-pub(super) fn write(repo: &Repo) -> Result<BitmapStatus, GitError> {
+pub(super) fn write(repo: &Repo) -> Result<bool, GitError> {
     let kind = repo.object_format().kind();
     let objects_dir = repo.objects_dir();
     let file = match gix_pack::multi_index::File::at(
@@ -33,23 +32,19 @@ pub(super) fn write(repo: &Repo) -> Result<BitmapStatus, GitError> {
         Some(MIDX_ALLOC_LIMIT_BYTES),
     ) {
         Ok(file) => file,
-        Err(_) => return Ok(BitmapStatus::Unchanged),
+        Err(_) => return Ok(false),
     };
     let order = OrderTable::from_file(&file);
     if order.len() == 0 {
-        return Ok(BitmapStatus::Unchanged);
-    }
-    let tips = writer::ref_tips(repo, &order)?;
-    if tips.is_empty() {
-        return Ok(BitmapStatus::Unchanged);
-    }
-    if !writer::selection_fits(tips.len(), order.len()) {
-        return Ok(BitmapStatus::SkippedTooLarge);
+        return Ok(false);
     }
 
     let _boost = knot_resource::saturate();
     let types = writer::type_index_bits(repo, &order)?;
-    let selected = writer::selected_entries(repo, &order, &tips)?;
+    let selected = writer::selected_entries(repo, &order)?;
+    if selected.is_empty() {
+        return Ok(false);
+    }
 
     let checksum = file.checksum();
     let bytes = writer::assemble(kind, &checksum, &types, &selected)?;
@@ -61,7 +56,7 @@ pub(super) fn write(repo: &Repo) -> Result<BitmapStatus, GitError> {
         &checksum,
     )?;
     writer::install(&sidecar(&objects_dir, &checksum, "bitmap"), &bytes)?;
-    Ok(BitmapStatus::Written)
+    Ok(true)
 }
 
 fn write_rev(

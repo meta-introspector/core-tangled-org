@@ -8,7 +8,7 @@ use knot_runtime::Clock;
 use knot_types::{RepoDid, UnixSeconds};
 use tokio::sync::{mpsc, watch};
 
-use crate::{BitmapStatus, LfsGrace, Options, RepackStatus, Report, SweepInterval, run_repo};
+use crate::{LfsGrace, Options, RepackStatus, Report, SweepInterval, run_repo};
 
 pub trait RepoSource: Send + Sync + 'static {
     fn repos(&self) -> Vec<RepoDid>;
@@ -300,13 +300,6 @@ fn report_skips(repo: &RepoDid, report: &Report) {
             )
         }
         _ => {}
-    }
-    if report.bitmap == BitmapStatus::SkippedTooLarge {
-        tracing::warn!(
-            repo = %repo,
-            reason = "ref tips times pack objects exceed free memory",
-            "skipped bitmap"
-        )
     }
 }
 

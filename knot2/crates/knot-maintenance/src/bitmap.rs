@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use knot_git::{BitmapStatus, Repo};
+use knot_git::Repo;
 
 use crate::MaintError;
 use crate::fsio::{self, MIDX_SIDECAR_PREFIX, PackStem};
@@ -11,7 +11,7 @@ pub fn exists(objects_dir: &Path) -> bool {
         .any(|idx| idx.with_extension("bitmap").exists())
 }
 
-pub fn refresh(repo: &Repo, objects_dir: &Path) -> Result<BitmapStatus, MaintError> {
+pub fn refresh(repo: &Repo, objects_dir: &Path) -> Result<bool, MaintError> {
     let idxs = fsio::pack_idx_paths(objects_dir);
     match idxs.as_slice() {
         [only] => {
@@ -23,7 +23,7 @@ pub fn refresh(repo: &Repo, objects_dir: &Path) -> Result<BitmapStatus, MaintErr
         }
         [] => {
             prune_sidecars(objects_dir, None);
-            Ok(BitmapStatus::Unchanged)
+            Ok(false)
         }
         _ => {
             let wrote = knot_git::write_midx_bitmap(repo)

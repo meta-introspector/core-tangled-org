@@ -3,8 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use knot_git::{
-    BitmapStatus, Haves, Repo, Wants, reachable_via_bitmap, verbatim_clone_pack, write_bitmap,
-    write_midx_bitmap,
+    Haves, Repo, Wants, reachable_via_bitmap, verbatim_clone_pack, write_bitmap, write_midx_bitmap,
 };
 use knot_types::Oid;
 
@@ -118,9 +117,8 @@ fn run_lifecycle(format: &str) {
     let path = dir.path();
     let repo = Repo::open(path).unwrap();
     let idx = find_pack(path, ".idx");
-    assert_eq!(
+    assert!(
         write_bitmap(&repo, &idx).unwrap(),
-        BitmapStatus::Written,
         "a single-pack repo gets a bitmap"
     );
     test_bitmap(path);
@@ -193,9 +191,8 @@ fn run_lifecycle(format: &str) {
     assert!(idx_count(path) >= 2, "the repo now spans multiple packs");
 
     let repo = Repo::open(path).unwrap();
-    assert_eq!(
+    assert!(
         write_midx_bitmap(&repo).unwrap(),
-        BitmapStatus::Written,
         "a multi-pack repo gets a midx bitmap"
     );
     test_bitmap(path);

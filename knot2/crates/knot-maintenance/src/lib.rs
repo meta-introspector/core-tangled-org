@@ -16,7 +16,6 @@ mod scheduler;
 #[cfg(test)]
 mod test_support;
 
-pub use knot_git::BitmapStatus;
 pub use midx::MidxStatus;
 pub use scheduler::{MaintenanceHandle, PushBytes, RepoSource, Scheduler};
 
@@ -213,7 +212,7 @@ pub struct Report {
     pub repack: RepackReport,
     pub prune: PruneReport,
     pub multi_pack_index: MidxStatus,
-    pub bitmap: BitmapStatus,
+    pub bitmap: bool,
 }
 
 impl Report {
@@ -228,7 +227,7 @@ impl Report {
             repack: RepackReport::skipped(RepackStatus::Clean),
             prune: PruneReport::skipped(),
             multi_pack_index: MidxStatus::Absent,
-            bitmap: BitmapStatus::Unchanged,
+            bitmap: false,
         }
     }
 }
@@ -323,7 +322,7 @@ pub fn run_repo(
     let bitmap = if opts.bitmap {
         bitmap::refresh(repo, &objects_dir)?
     } else {
-        BitmapStatus::Unchanged
+        false
     };
 
     Ok(Report {
