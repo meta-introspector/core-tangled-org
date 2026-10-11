@@ -193,14 +193,14 @@ const authorize = async (account: Account, dpop: typeof fetch, challenge: string
 	});
 	const signedIn = ok("the pds sign in", signingIn);
 	jar.take(signingIn);
-	if (signedIn.account.sub !== account.did)
-		throw new Error(`${account.handle} signed in as ${signedIn.account.sub}`);
+	if (signedIn.account.did !== account.did)
+		throw new Error(`${account.handle} signed in as ${signedIn.account.did}`);
 
 	const consent = await send(
 		`${api}/consent`,
 		"POST",
 		asThePage({ authorization: `Bearer ${signedIn.ephemeralToken}` }),
-		{ sub: account.did, scope: client.scope }
+		{ did: account.did, scope: client.scope }
 	);
 	jar.take(consent);
 	// consent returns a url that only bounces the code on to the web's callback
