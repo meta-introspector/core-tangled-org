@@ -46,6 +46,12 @@ spindle expects, they should work. That is:
   as this user, and the debug shell (see below) launches its passwd shell as a
   login shell in its home dir. an unset or `nologin`/`false` shell breaks debug
   ssh,
+- the profile hook, [`nix/microvm/spindle-profile.sh`](../../../nix/microvm/spindle-profile.sh),
+  runs at the end of `/etc/profile` (installed as `/etc/profile.d/zz-spindle.sh`,
+  or through `loginShellInit` on nixos). steps and the debug shell are login
+  shells, and this is how they get the nixos dependencies devshell, the user
+  install dirs and the workflow's `PATH`. images that reset `PATH` in their
+  profile (alpine) need it,
 - and the work directory is configured (`/workspace`, with `/workspace/repo` as
   the per-step working dir).
 
@@ -279,14 +285,13 @@ The shell is deliberately not configurable from either end. It always:
   secrets,
 - uses the workflow user's cache directory instead of inheriting shuttle's
   service cache,
-- and sources the activated dependency devshell before starting the interactive
-  login shell.
+- and gets the activated dependency devshell, the user install dirs and the
+  workflow's `PATH` from the profile hook, because it is a login shell.
 
 The executor retains the actual `ExecStart` sent for the failed step instead of
 reconstructing its environment later. Shuttle uses the same process-spec builder
 for CI execs and debug PTYs; the debug path replaces only the argv and timeout,
-then adds the SSH terminal. The dependency prelude is also generated once and
-shared by both paths.
+then adds the SSH terminal.
 
 The only things the client influences are the terminal type and window size
 (forwarded from the ssh pty request, and on resize). This relies on the image

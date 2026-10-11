@@ -1613,6 +1613,29 @@ The available image names depend on what the spindle operator
 has installed. `nixos` and `alpine` are examples. If `image`
 is omitted, the spindle's configured default image is used.
 
+#### PATH
+
+Steps run in a login shell, and some images (Alpine, for
+example) reset `PATH` in `/etc/profile`. So a `PATH` in
+`environment` is **prepended** to the image's `PATH` after the
+profile has run, it does not replace it. The step log prints
+the final `PATH` when you set one.
+
+These directories are always on the front of `PATH`, so tools
+installed without root (the workflow user can't write to
+`/usr/local/bin`) are found:
+
+- `~/.local/bin` (`pip install --user`, `pipx`, `uv`)
+- `~/.cargo/bin`
+- `~/go/bin`
+- `~/.deno/bin`
+- `~/.bun/bin`
+- `~/.npm-global/bin`
+- `~/.local/share/pnpm` and `~/.local/share/pnpm/bin`
+
+`~` is `/workspace`, so downloading a binary into
+`~/.local/bin` in one step makes it available to the next.
+
 #### Dependencies
 
 On the microVM engine, `dependencies` is a flat list of

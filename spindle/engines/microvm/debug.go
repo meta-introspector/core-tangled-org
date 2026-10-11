@@ -153,12 +153,11 @@ func (e *Engine) OpenDebugSession(ctx context.Context, jobID, term string, rows,
 	filtered := &cidFilteredVsockListener{Listener: ln, cid: target.cid, logger: e.l}
 
 	if err := target.agent.OpenDebugShell(&agentv1.OpenDebugShell{
-		VsockPort:    port,
-		Term:         term,
-		Rows:         clampDim(rows),
-		Cols:         clampDim(cols),
-		FailedStep:   target.failedStep,
-		ShellPrelude: depsSourcePrelude(),
+		VsockPort:  port,
+		Term:       term,
+		Rows:       clampDim(rows),
+		Cols:       clampDim(cols),
+		FailedStep: target.failedStep,
 	}); err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("ask guest to open debug shell: %w", err)

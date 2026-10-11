@@ -69,6 +69,35 @@ func TestStepEnvironmentPreservesFailedStepContext(t *testing.T) {
 	}
 }
 
+func TestStepEnvironmentKeepsPATHOutOfTheEnv(t *testing.T) {
+	workflow := &models.Workflow{Environment: map[string]string{"PATH": "/workflow/bin"}}
+	step := Step{environment: map[string]string{"PATH": "/step/bin"}}
+
+	got := make(map[string]string)
+	for _, kv := range stepEnvironment(workflow, step, nil) {
+		key, value, _ := strings.Cut(kv, "=")
+		got[key] = value
+	}
+
+	if got["PATH"] != guestBasePATH {
+		t.Errorf("PATH = %q, want the image PATH %q", got["PATH"], guestBasePATH)
+	}
+	if got[guestPathPrependEnv] != "/step/bin" {
+		t.Errorf("%s = %q, want the step value", guestPathPrependEnv, got[guestPathPrependEnv])
+	}
+}
+
+func TestStepEnvironmentWithoutPATHSetsNoPrepend(t *testing.T) {
+	workflow := &models.Workflow{Environment: map[string]string{"CI": "true"}}
+	unlocked := []secrets.UnlockedSecret{{Key: "SECRET", Value: "value"}}
+
+	for _, kv := range stepEnvironment(workflow, Step{}, unlocked) {
+		if strings.HasPrefix(kv, guestPathPrependEnv+"=") {
+			t.Fatalf("unexpected %q", kv)
+		}
+	}
+}
+
 func heldTarget(repo, actor string) debugTarget {
 	return debugTarget{
 		holdRepo:  repo,

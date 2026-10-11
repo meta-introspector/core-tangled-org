@@ -36,7 +36,7 @@ import (
 const (
 	guestWorkDir            = "/workspace/repo"
 	guestBasePATH           = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	guestDevShellEnvPath    = "/run/spindle/devshell-env.sh"
+	guestPathPrependEnv     = "SPINDLE_PATH_PREPEND"
 	activationStepAction    = "activate-config"
 	agentAcceptTimeout      = 2 * time.Minute
 	agentHandshakeTimeout   = 30 * time.Second
@@ -471,30 +471,30 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	return nil
 }
 
-func depsSourcePrelude() string {
-	return fmt.Sprintf(
-		// check if it exists because not all images have this
-		`if [ -f %s ]; then . %s; export PATH="$PATH:%s"; fi; `,
-		guestDevShellEnvPath, guestDevShellEnvPath, guestBasePATH,
-	)
-}
-
-func applyDepsSource(command string) string {
-	return depsSourcePrelude() + command
-}
-
 func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) []string {
 	env := guestBaseEnv()
+	pathPrepend := ""
+	set := func(key, value string) {
+		// /etc/profile resets PATH on some images, so the hook prepends it after
+		if key == "PATH" {
+			pathPrepend = value
+			return
+		}
+		env = append(env, key+"="+value)
+	}
 	for k, v := range w.Environment {
-		env = append(env, k+"="+v)
+		set(k, v)
 	}
 	for _, secret := range unlocked {
-		env = append(env, secret.Key+"="+secret.Value)
+		set(secret.Key, secret.Value)
 	}
 	if s, ok := step.(Step); ok {
 		for k, v := range s.environment {
-			env = append(env, k+"="+v)
+			set(k, v)
 		}
+	}
+	if pathPrepend != "" {
+		env = append(env, guestPathPrependEnv+"="+pathPrepend)
 	}
 	return env
 }
@@ -532,7 +532,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 
 	stdout := wfLogger.DataWriter(idx, "stdout")
 	execStart := &agentv1.ExecStart{
-		Argv: []string{state.ImageSpec.Shell, "-lc", applyDepsSource(step.Command())},
+		Argv: []string{state.ImageSpec.Shell, "-lc", step.Command()},
 		Env:  env,
 		Cwd:  guestWorkDir,
 		User: guestWorkflowUser,
