@@ -84,6 +84,11 @@
 	let drag: Drag | null = null;
 
 	let panel = $state<HTMLDialogElement>();
+	let mounted = $state(false);
+
+	$effect.pre(() => {
+		if (open) mounted = true;
+	});
 	const titleId = $props.id();
 
 	// portals to <body>: a modal opened from inside a popover must not go dark when
@@ -173,37 +178,41 @@
 	class={classes.panel({ class: className })}
 	style:transform={offset.current ? `translateY(${offset.current}px)` : undefined}
 	{@attach toBody}
-	{@attach popoverExit()}
+	{@attach popoverExit((exiting) => {
+		if (!exiting && !open) mounted = false;
+	})}
 >
-	{#if sheet}
-		<div
-			aria-hidden="true"
-			class={classes.handle()}
-			onpointerdown={onHandleDown}
-			onpointermove={onHandleMove}
-			onpointerup={onHandleUp}
-			onpointercancel={onHandleCancel}
-		>
-			<span class={classes.grip()}></span>
-		</div>
-	{/if}
+	{#if mounted}
+		{#if sheet}
+			<div
+				aria-hidden="true"
+				class={classes.handle()}
+				onpointerdown={onHandleDown}
+				onpointermove={onHandleMove}
+				onpointerup={onHandleUp}
+				onpointercancel={onHandleCancel}
+			>
+				<span class={classes.grip()}></span>
+			</div>
+		{/if}
 
-	{#if title || description}
-		<div class={classes.header()}>
-			{#if title}
-				<p id={titleId} class={classes.title()}>
-					<TitleIcon class={classes.titleIcon()} />
-					{title}
-				</p>
-			{/if}
-			{#if description}<p class={classes.description()}>{description}</p>{/if}
-		</div>
-	{/if}
+		{#if title || description}
+			<div class={classes.header()}>
+				{#if title}
+					<p id={titleId} class={classes.title()}>
+						<TitleIcon class={classes.titleIcon()} />
+						{title}
+					</p>
+				{/if}
+				{#if description}<p class={classes.description()}>{description}</p>{/if}
+			</div>
+		{/if}
 
-	{@render children?.()}
+		{@render children?.()}
 
-	{#if footer}
-		<div class={classes.footer()}>{@render footer()}</div>
+		{#if footer}
+			<div class={classes.footer()}>{@render footer()}</div>
+		{/if}
 	{/if}
 </dialog>
 

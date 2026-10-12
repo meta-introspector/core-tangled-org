@@ -45,7 +45,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { onMount } from "svelte";
+	import { flushSync, onMount } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { popoverExit } from "$lib/popoverExit";
 
@@ -100,6 +100,7 @@
 	let openTimer: ReturnType<typeof setTimeout> | undefined;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
 	let open = $state(false);
+	let mounted = $state(false);
 
 	const clearTimers = () => {
 		clearTimeout(openTimer);
@@ -110,6 +111,7 @@
 	const show = () => {
 		clearTimers();
 		cardSingleton.claim(hide);
+		flushSync(() => (mounted = true));
 		// showPopover throws if already open, which the hover bridge can retrigger
 		if (cardEl && !cardEl.matches(":popover-open")) cardEl.showPopover();
 	};
@@ -199,13 +201,23 @@
 		style="position-anchor: {anchorName}"
 		class={classes.card({ class: cardClass })}
 		ontoggle={onToggle}
-		{@attach popoverExit()}
+		{@attach popoverExit((exiting) => {
+			if (
+				exiting ||
+				cardEl?.matches(":popover-open") ||
+				document.querySelector("dialog:modal")
+			)
+				return;
+			mounted = false;
+		})}
 		{@attach popoverOrigin(
 			() => wrapperEl,
 			() => origin
 		)}
 	>
-		{@render content()}
+		{#if mounted}
+			{@render content()}
+		{/if}
 	</div>
 {/if}
 
