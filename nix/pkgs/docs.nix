@@ -12,7 +12,7 @@ buildNpmPackage {
   inherit src;
   sourceRoot = "${src.name}/docs";
 
-  npmDepsHash = "sha256-HMi2N2gcU4UOmU0taQdQRbdHqAlzYq54ff14ekoKqso=";
+  npmDepsHash = "sha256-R2yi4AMZc2LV7voo5VWWSOVG5agPCTAqi8oeShrKvSo=";
 
   env.ASTRO_TELEMETRY_DISABLED = "1";
 

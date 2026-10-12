@@ -2,6 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import starlightLlmActions from "starlight-llm-actions";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
@@ -10,6 +11,17 @@ import Icons from "unplugin-icons/vite";
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
 
+const svelteStyleFallback = {
+	name: "svelte-style-fallback",
+	enforce: "pre",
+	transform(code, id) {
+		if (!id.includes("svelte&type=style&lang.css")) return;
+		if (!code.includes("<style")) return;
+		const match = code.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+		return { code: match ? match[1] : "", map: null };
+	},
+};
+
 export default defineConfig({
 	site: "https://docs.tangled.org",
 	integrations: [
@@ -17,6 +29,13 @@ export default defineConfig({
 			title: "Tangled Docs",
 			titleDelimiter: "·",
 			disable404Route: true,
+			plugins: [
+				starlightLlmActions({
+					renderMarkdown: "simple",
+					linkAlternate: true,
+					llmsTxt: { exclude: ["index"] },
+				}),
+			],
 			description:
 				"Documentation for Tangled — decentralized code collaboration built on the AT Protocol.",
 			favicon: "/favicon.svg",
@@ -45,6 +64,7 @@ export default defineConfig({
 				Hero: "./src/components/Hero.astro",
 				MarkdownContent: "./src/components/MarkdownContent.astro",
 				MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
+				PageTitle: "./src/components/PageTitle.astro",
 				Sidebar: "./src/components/Sidebar.astro",
 				ThemeSelect: "./src/components/ThemeToggle.astro",
 			},
@@ -176,7 +196,7 @@ export default defineConfig({
 		svelte(),
 	],
 	vite: {
-		plugins: [tailwindcss(), Icons({ compiler: "svelte" })],
+		plugins: [svelteStyleFallback, tailwindcss(), Icons({ compiler: "svelte" })],
 		resolve: {
 			// same aliases the web app's components import through
 			alias: {
