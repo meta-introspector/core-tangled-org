@@ -1,0 +1,23 @@
+version: "0.5"
+processes:
+  deliberi:
+    command: offline ${TNGL_PC}/services/deliberi/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      pds:
+        condition: process_healthy
+      hydrant:
+        condition: process_healthy
+      init-data:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /xrpc/_health
+        port: ${TNGL_DELIBERI_PORT}
+      period_seconds: 1
+      failure_threshold: 120

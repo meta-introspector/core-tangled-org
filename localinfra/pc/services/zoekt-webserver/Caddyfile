@@ -1,0 +1,11 @@
+zoekt.tngl.boltless.dev {
+	tls internal
+
+	handle_path /indexserver/* {
+		reverse_proxy 127.0.0.1:{$TNGL_ZOEKT_TNGL_INDEXSERVER_PORT:52641}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:{$TNGL_ZOEKT_WEBSERVER_PORT:52640}
+	}
+}

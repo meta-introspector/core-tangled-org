@@ -1,0 +1,3 @@
+if [ -z "${MIGRATOR_CMD:-}" ]; then
+	if [ "$MIGRATOR_BIN" = "$MIGRATOR_BUILT" ]; then need go git; else need "$MIGRATOR_BIN" git; fi
+fi

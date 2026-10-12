@@ -1,0 +1,4 @@
+case "${ZOEKT_TNGL_INDEXSERVER_BIN:-}" in
+"$TNGL_STATE/bin/zoekt-tngl-indexserver") [ -n "${ZOEKT_TNGL_INDEXSERVER_CMD:-}" ] || need go git ;;
+*) [ -n "${ZOEKT_TNGL_INDEXSERVER_CMD:-}" ] || need "$ZOEKT_TNGL_INDEXSERVER_BIN" ;;
+esac

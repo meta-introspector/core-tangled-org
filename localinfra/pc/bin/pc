@@ -1,0 +1,4 @@
+#!/bin/sh
+here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/bin/env.sh"
+exec process-compose -U -u "$TNGL_STATE/run/pc.sock" "$@"

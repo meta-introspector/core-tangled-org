@@ -45,3 +45,6 @@ id_ed25519
 .playwright-mcp/
 
 .browser-artifacts
+
+/.localinfra/
+localinfra/pc/process-compose.override.yaml

@@ -162,6 +162,22 @@
         "url": "https://tangled.org/ptr.pet/hydrant"
       }
     },
+    "hydrant-dev": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1791825854,
+        "narHash": "sha256-OiuTTWElFVPMKV8SgU3AvCdcXivcwD93DDa9JQLf/Lk=",
+        "ref": "refs/heads/main",
+        "rev": "b6130856d4e8ce474e135403726d33a7f4b2f110",
+        "revCount": 803,
+        "type": "git",
+        "url": "https://tangled.org/ptr.pet/hydrant"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://tangled.org/ptr.pet/hydrant"
+      }
+    },
     "ibm-plex-mono-src": {
       "flake": false,
       "locked": {
@@ -278,6 +294,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-pds": {
+      "locked": {
+        "lastModified": 1791734076,
+        "narHash": "sha256-i5qk1kLiit98rRbh1AXmWBNT9QXC/y4l5Wk/u5EdpDQ=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "7fd4004d0511991fff3a0524856a9be09e28c5f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "actor-typeahead-src": "actor-typeahead-src",
@@ -289,6 +321,7 @@
         "htmx-src": "htmx-src",
         "htmx-ws-src": "htmx-ws-src",
         "hydrant": "hydrant",
+        "hydrant-dev": "hydrant-dev",
         "ibm-plex-mono-src": "ibm-plex-mono-src",
         "indigo": "indigo",
         "inter-fonts-src": "inter-fonts-src",
@@ -297,6 +330,7 @@
         "mermaid-src": "mermaid-src",
         "microvm": "microvm",
         "nixpkgs": "nixpkgs",
+        "nixpkgs-pds": "nixpkgs-pds",
         "sqlite-lib-src": "sqlite-lib-src",
         "tailwindcss-animated-src": "tailwindcss-animated-src",
         "timeless-fonts-src": "timeless-fonts-src"

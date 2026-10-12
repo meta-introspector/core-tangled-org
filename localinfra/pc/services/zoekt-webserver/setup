@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+mkdir -p "$TNGL_STATE/src" "$TNGL_STATE/bin"
+zoekt_src=$TNGL_STATE/src/zoekt
+if [ ! -d "$zoekt_src/.git" ]; then
+	mkdir -p "$zoekt_src"
+	git -C "$zoekt_src" init -q
+	git -C "$zoekt_src" fetch -q --depth 1 https://tangled.org/boltless.me/zoekt.git cfc4aa0d9ea620143fef099bfed61a88e434c9cd
+	git -C "$zoekt_src" checkout -q FETCH_HEAD
+fi
+if [ ! -f "$TNGL_STATE/bin/zoekt-webserver" ]; then
+	(cd "$zoekt_src" && go build -o "$TNGL_STATE/bin/zoekt-webserver" ./cmd/zoekt-webserver)
+fi
+if [ ! -f "$TNGL_STATE/bin/zoekt-git-index" ]; then
+	(cd "$zoekt_src" && go build -o "$TNGL_STATE/bin/zoekt-git-index" ./cmd/zoekt-git-index)
+fi

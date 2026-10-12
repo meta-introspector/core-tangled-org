@@ -1,0 +1,1 @@
+[ -n "${NCPS_MIGRATE_CMD:-}" ] || need "$NCPS_MIGRATE_BIN"

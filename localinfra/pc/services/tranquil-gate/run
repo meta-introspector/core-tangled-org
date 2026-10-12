@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+mkdir -p "$TNGL_STATE/data/tranquil-gate"
+
+export GATE_BIND=127.0.0.1:$TNGL_TRANQUIL_GATE_PORT
+export GATE_DID=did:web:delegates.tngl.boltless.dev
+export GATE_TRANQUIL_DID=did:web:tranquil.tngl.boltless.dev
+export GATE_TRANQUIL_URL=https://tranquil.tngl.boltless.dev
+export GATE_HANDLE_DOMAIN=tranquil.tngl.boltless.dev
+export GATE_DELIBERI_URL=https://deliberi.tngl.boltless.dev
+export GATE_DELIBERI_DID=did:web:deliberi.tngl.boltless.dev
+export GATE_PLC_URL=$TNGL_PLC_URL
+export GATE_SIGNING_KEY=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+export GATE_EXTRA_CA_FILE=$TNGL_CERTS/root.crt
+export RUST_LOG=${RUST_LOG:-info}
+
+default='exec "$TRANQUIL_GATE_BIN"'
+exec sh -c "${TRANQUIL_GATE_CMD:-$default}"

@@ -1,0 +1,3 @@
+if [ -z "${BOBBIN_CMD:-}" ]; then
+	if [ "$BOBBIN_BIN" = "$BOBBIN_BUILT" ]; then need cargo; else need "$BOBBIN_BIN"; fi
+fi

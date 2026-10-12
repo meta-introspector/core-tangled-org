@@ -6,7 +6,7 @@
 # - load records to users PDS
 set -eu
 
-. /scripts/lib.sh
+. "${SCRIPTS:-/scripts}/lib.sh"
 
 ALICE_DID=did:plc:igzuueb63dytyy3tpaweofuu
 BOB_DID=did:plc:xbserj4jfuhzkbl3mszkvvrb
@@ -60,7 +60,7 @@ printf '%s' "$SYSTEM_DID" > "${SHARED_DIR}/system-did"
 printf '[system] %s → %s/system-did\n' "$SYSTEM_USER" "$SHARED_DIR" >&2
 
 seed account moderation "$MODERATION_DID" >/dev/null
-seed labeler "$MODERATION_DID" "$OZONE_PUBLIC_URL"
+[ -z "${OZONE_PUBLIC_URL:-}" ] || seed labeler "$MODERATION_DID" "$OZONE_PUBLIC_URL"
 
 # tranquil-pds account helper: same shape as add-accounts.sh, but against
 # tranquil's own URL/hostname, password, and no invite code.
@@ -188,6 +188,21 @@ knot_create() {
   printf '[knot] repo %s\n' "$2" >&2
 }
 
+# the knot reports fetching until the source import is done, and a fork copies that source
+wait_import() {
+  wi_attempt=0
+  while [ "$wi_attempt" -lt 60 ]; do
+    # a failed describe keeps polling, so an unreachable knot never counts as done
+    if wi_body=$(curl -fsS "${KNOT_URL}/xrpc/sh.tangled.repo.describeRepo?repoDid=$1"); then
+      wi_content=$(printf '%s' "$wi_body" | jq -r '.content // empty')
+      [ "$wi_content" = fetching ] || return 0
+    fi
+    wi_attempt=$((wi_attempt + 1))
+    sleep 2
+  done
+  fail "the import of $1 never finished"
+}
+
 # --- knot2 fixtures ---
 
 curl -fsS -o /dev/null \
@@ -199,6 +214,7 @@ printf '[knot2] member did:plc:xbserj4jfuhzkbl3mszkvvrb\n' >&2
 
 create_repo did:plc:igzuueb63dytyy3tpaweofuu eab5nhp7li3ul6pnyltb4eri44 did:plc:2pt74ankjflp6tryyp7aloqe '{"name":"core","defaultBranch":"master","did":"did:plc:2pt74ankjflp6tryyp7aloqe","source":{"$type":"org.tangled.repo.defs#sourceExternal","uri":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia"}}'
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb u6rcitsebxtvqt2ghf2dcdvmeu did:plc:35vbwlqbtciobm5emdvgg7by '{"name":"empty-repo","defaultBranch":"master","did":"did:plc:35vbwlqbtciobm5emdvgg7by"}'
+wait_import did:plc:2pt74ankjflp6tryyp7aloqe
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb i5jq24nrdl7bvjetvflion5f34 did:plc:5a5citbzkm5lnzxpoxbhvpae '{"name":"core-fork","defaultBranch":"master","did":"did:plc:5a5citbzkm5lnzxpoxbhvpae","source":{"$type":"org.tangled.repo.defs#sourceTangled","did":"did:plc:2pt74ankjflp6tryyp7aloqe"}}'
 
 # --- repo fixtures ---
@@ -294,6 +310,7 @@ put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:
 
 # knot rkeys are knot-local; core, core-fork and empty-repo are taken by the sh.tangled repos above
 create_repo did:plc:igzuueb63dytyy3tpaweofuu mrnt3a4g3bjjzj3odx3ruuxwdq did:plc:b5yvrkvscma5lulapq4wgb3l '{"name":"org-core","defaultBranch":"master","did":"did:plc:b5yvrkvscma5lulapq4wgb3l","source":{"$type":"org.tangled.repo.defs#sourceExternal","uri":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia"}}'
+wait_import did:plc:b5yvrkvscma5lulapq4wgb3l
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb dql6gpe3nhnl6cct5lij6ii6ai did:plc:ar26riy42ojkoa2d7hkqzfzr '{"name":"org-core-fork","defaultBranch":"master","did":"did:plc:ar26riy42ojkoa2d7hkqzfzr","source":{"$type":"org.tangled.repo.defs#sourceTangled","did":"did:plc:b5yvrkvscma5lulapq4wgb3l"}}'
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb tee7mkhzubkuk5q25w3phbxuqe did:plc:y2lr7veruwjr3v6hb3qbnzgg '{"name":"org-empty-repo","defaultBranch":"master","did":"did:plc:y2lr7veruwjr3v6hb3qbnzgg"}'
 

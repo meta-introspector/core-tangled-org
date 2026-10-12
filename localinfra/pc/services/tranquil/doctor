@@ -1,0 +1,3 @@
+if [ -z "${TRANQUIL_CMD:-}" ]; then
+	if [ "$TRANQUIL_BIN" = "$TRANQUIL_BUILT" ]; then need cargo protoc pnpm git; else need "$TRANQUIL_BIN"; fi
+fi

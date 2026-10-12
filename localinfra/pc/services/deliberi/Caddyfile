@@ -1,0 +1,4 @@
+deliberi.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_DELIBERI_PORT}
+}

@@ -1,0 +1,64 @@
+#!/bin/sh
+# imports need the internet, so this runs its own knot2 and kills it once they are done
+set -eu
+
+# the stamp lives in data/, so wiping data/ reseeds too
+stamp=$TNGL_STATE/data/init-data.stamp
+want=$({
+	cat "$0" "$TNGL_ROOT/localinfra/scripts/init-data.sh" "$TNGL_ROOT/localinfra/scripts/lib.sh" "$TNGL_ROOT/localinfra/pds.env"
+	services
+	find "$TNGL_ROOT/localinfra/fixtures" "$TNGL_ROOT/localinfra/cmd/seed" -type f | sort | xargs cksum
+} | cksum)
+if [ -s "$TNGL_STATE/shared/accounts.tsv" ] && [ "$(cat "$stamp" 2>/dev/null || true)" = "$want" ]; then
+	echo "[init-data] already seeded" >&2
+	exit 0
+fi
+
+set -a
+. "$TNGL_ROOT/localinfra/pds.env"
+set +a
+export PDS_URL=http://127.0.0.1:$TNGL_PDS_PORT
+export PLC_URL=http://127.0.0.1:$TNGL_PLC_PORT
+export KNOT_URL=http://127.0.0.1:$TNGL_KNOT_PORT
+export KNOT_HOSTNAME=knot2.tngl.boltless.dev
+export OWNER_USER=alice
+export SCRIPTS=$TNGL_ROOT/localinfra/scripts
+export FIXTURES=$TNGL_ROOT/localinfra/fixtures
+export SHARED_DIR=$TNGL_STATE/shared
+export PATH=$TNGL_STATE/bin:$PATH
+
+if services | grep -qx tranquil; then
+	export TRANQUIL_URL=http://127.0.0.1:$TNGL_TRANQUIL_PORT
+	export TRANQUIL_HOSTNAME=tranquil.tngl.boltless.dev
+fi
+
+if services | grep -qx ozone; then
+	set -a
+	. "$TNGL_ROOT/localinfra/ozone.env"
+	set +a
+fi
+
+"$TNGL_PC/bin/svc/knot2" &
+knot=$!
+trap 'kill $knot 2>/dev/null || true' EXIT
+knot_alive() {
+	kill -0 "$knot" 2>/dev/null || { echo "[init-data] the temporary knot exited" >&2; exit 1; }
+}
+until tcp-up 127.0.0.1 "$TNGL_KNOT_PORT"; do knot_alive; sleep 1; done
+
+sh "$SCRIPTS/init-data.sh"
+
+# a knot that dies mid fetch can leave its state stuck on fetching, so knot_alive is what gets this loop out
+while find "$TNGL_STATE/data/knot2/repositories" -name tangled.import.json -exec grep -lE '"state":"(queued|fetching)"' {} + | grep -q .; do
+	knot_alive
+	echo "[init-data] waiting for the knot to finish its imports" >&2
+	sleep 2
+done
+if find "$TNGL_STATE/data/knot2/repositories" -name tangled.import.json -exec grep -lE '"state":"(failed|partial)"' {} + | grep -q .; then
+	echo "[init-data] an import failed, see the knot2 lines above. delete $TNGL_STATE/data/knot2 to retry" >&2
+	exit 1
+fi
+
+kill "$knot"
+wait "$knot" || true
+echo "$want" > "$stamp"

@@ -1,0 +1,29 @@
+version: "0.5"
+processes:
+  tranquil:
+    command: offline ${TNGL_PC}/services/tranquil/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      postgres:
+        condition: process_healthy
+      pg-init:
+        condition: process_completed_successfully
+      plc:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /xrpc/_health
+        port: ${TNGL_TRANQUIL_PORT}
+      period_seconds: 1
+      failure_threshold: 120
+
+  # the troy account lives on tranquil, so init-data waits until it is healthy
+  init-data:
+    depends_on:
+      tranquil:
+        condition: process_healthy

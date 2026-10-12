@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+src=$TNGL_STATE/src/tranquil-pds
+if [ ! -d "$src/.git" ]; then
+	mkdir -p "$src"
+	git -C "$src" init -q
+	git -C "$src" fetch -q --depth 1 https://tangled.org/oppi.li/tranquil-pds.git 8ae1df30e5bd8b502d504692d8c9b99e4cba811a
+	git -C "$src" checkout -q FETCH_HEAD
+fi
+if [ ! -d "$src/frontend/dist" ]; then
+	(cd "$src/frontend" && pnpm install --frozen-lockfile --silent && pnpm build >/dev/null)
+fi
+if [ -z "${TRANQUIL_CMD:-}" ] && [ "$TRANQUIL_BIN" = "$TRANQUIL_BUILT" ] && [ ! -x "$TRANQUIL_BUILT" ]; then
+	(cd "$src" && SQLX_OFFLINE=true cargo build --locked -p tranquil-server --features reqwest/rustls-tls-native-roots)
+fi

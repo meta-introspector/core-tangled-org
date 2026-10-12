@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+src=$TNGL_STATE/src/microcosm-rs
+
+if [ -z "${POCKET_CMD:-}" ] && [ "$POCKET_BIN" = "$POCKET_BUILT" ]; then
+	if [ ! -d "$src/.git" ]; then
+		mkdir -p "$src"
+		git -C "$src" init -q
+		git -C "$src" fetch -q --depth 1 https://tangled.org/microcosm.blue/microcosm-rs 3137b07d5268812d2de0f3177664be92196994d8
+		git -C "$src" checkout -q FETCH_HEAD
+		patch -p1 -d "$src" < "$TNGL_ROOT/localinfra/pocket.patch"
+		patch -p1 -d "$src" < "$here/bind.patch"
+	fi
+	(cd "$src" && cargo build -p pocket)
+fi

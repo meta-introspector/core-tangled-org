@@ -1,0 +1,6 @@
+version: "0.5"
+processes:
+  ncps-migrate:
+    command: offline ${TNGL_PC}/services/ncps-migrate/run
+    availability:
+      restart: "no"

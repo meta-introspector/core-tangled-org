@@ -75,6 +75,13 @@
       url = "git+https://tangled.org/isabelroses.com/fetch-tangled";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # the stable pds refuses oauth when it shares a site with the web, as dev hostnames do
+    nixpkgs-pds.url = "github:nixos/nixpkgs/nixos-unstable";
+    # hydrant has to match go.mod, hydrant-dev follows main
+    hydrant-dev = {
+      url = "git+https://tangled.org/ptr.pet/hydrant";
+      flake = false;
+    };
     hydrant = {
       url = "git+https://tangled.org/ptr.pet/hydrant";
       flake = false;
@@ -102,6 +109,8 @@
     mathjax-src,
     tailwindcss-animated-src,
     hydrant,
+    hydrant-dev,
+    nixpkgs-pds,
     ...
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
@@ -179,6 +188,10 @@
             then self.rustPlatformStatic
             else self.rustPlatform;
         };
+        hydrant-bin = self.callPackage ./nix/pkgs/hydrant-bin.nix {
+          hydrant = hydrant-dev;
+          inherit (self) rustPlatform;
+        };
         spindle = self.callPackage ./nix/pkgs/spindle.nix {};
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
           src = self.mkRustSrc "shuttle";
@@ -220,6 +233,59 @@
         inherit system;
         modules = [self.nixosModules.spindle-nixos];
       };
+
+    devTools = system: let
+      pkgs = nixpkgsFor.${system};
+      packages' = self.packages.${system};
+    in
+      [
+        pkgs.go
+        pkgs.air
+        pkgs.gopls
+        pkgs.httpie
+        pkgs.litecli
+        pkgs.websocat
+        pkgs.tailwindcss
+        pkgs.nixos-shell
+        pkgs.redis
+        pkgs.worker-build
+        pkgs.cargo-generate
+        pkgs.qemu
+        pkgs.cdrkit
+        pkgs.buf
+        pkgs.protobuf
+        pkgs.protoc-gen-prost
+        pkgs.protoc-gen-prost-crate
+        pkgs.protoc-gen-prost-serde
+        pkgs.protoc-gen-go
+        pkgs.protoc-gen-go-grpc
+        (fenix.packages.${system}.combine [
+          fenix.packages.${system}.stable.cargo
+          fenix.packages.${system}.stable.rustc
+          fenix.packages.${system}.stable.rust-src
+          fenix.packages.${system}.stable.clippy
+          fenix.packages.${system}.stable.rustfmt
+          fenix.packages.${system}.stable.rust-analyzer
+          fenix.packages.${system}.targets.wasm32-unknown-unknown.stable.rust-std
+        ])
+        pkgs.coreutils # for those of us who are on systems that use busybox (alpine)
+        packages'.lexgen
+        packages'.treefmt-wrapper
+        packages'.tap
+        pkgs.e2fsprogs
+        pkgs.util-linux
+        pkgs.pnpm
+        pkgs.nodejs
+      ]
+      ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+        pkgs.parted
+        pkgs.slirp4netns
+        pkgs.iproute2
+        # cargo wants a plain cc and the static shell's compiler is prefixed
+        pkgs.stdenv.cc
+        # jemalloc builds with make, which the static shell lacks
+        pkgs.gnumake
+      ];
   in {
     overlays.default = final: prev: {
       inherit
@@ -274,6 +340,7 @@
         goat
         spindle
         hydrant-ffi
+        hydrant-bin
         knot
         knot-unwrapped
         knot-rs
@@ -443,51 +510,7 @@
           });
     in {
       default = staticShell {
-        nativeBuildInputs =
-          [
-            pkgs.go
-            pkgs.air
-            pkgs.gopls
-            pkgs.httpie
-            pkgs.litecli
-            pkgs.websocat
-            pkgs.tailwindcss
-            pkgs.nixos-shell
-            pkgs.redis
-            pkgs.worker-build
-            pkgs.cargo-generate
-            pkgs.qemu
-            pkgs.cdrkit
-            pkgs.buf
-            pkgs.protobuf
-            pkgs.protoc-gen-prost
-            pkgs.protoc-gen-prost-crate
-            pkgs.protoc-gen-prost-serde
-            pkgs.protoc-gen-go
-            pkgs.protoc-gen-go-grpc
-            (fenix.packages.${system}.combine [
-              fenix.packages.${system}.stable.cargo
-              fenix.packages.${system}.stable.rustc
-              fenix.packages.${system}.stable.rust-src
-              fenix.packages.${system}.stable.clippy
-              fenix.packages.${system}.stable.rustfmt
-              fenix.packages.${system}.stable.rust-analyzer
-              fenix.packages.${system}.targets.wasm32-unknown-unknown.stable.rust-std
-            ])
-            pkgs.coreutils # for those of us who are on systems that use busybox (alpine)
-            packages'.lexgen
-            packages'.treefmt-wrapper
-            packages'.tap
-            pkgs.e2fsprogs
-            pkgs.util-linux
-            pkgs.pnpm
-            pkgs.nodejs
-          ]
-          ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
-            pkgs.parted
-            pkgs.slirp4netns
-            pkgs.iproute2
-          ];
+        nativeBuildInputs = devTools system;
         shellHook = ''
           export CC=${pkgs.stdenv.cc}/bin/cc
           export SQLX_OFFLINE=true
@@ -648,6 +671,41 @@
         program = toString (pkgs.writeShellScript "gomod2nix" ''
           ${gomod2nix.legacyPackages.${system}.gomod2nix}/bin/gomod2nix generate --outdir ./nix
         '');
+      };
+      localinfra = {
+        type = "app";
+        program =
+          (pkgs.writeShellApplication {
+            name = "localinfra";
+            runtimeInputs = with pkgs;
+              [process-compose postgresql_14 caddy dnsmasq dnsutils curl jq git nodejs_22 yarn openssl packages'.hydrant-bin nixpkgs-pds.legacyPackages.${system}.bluesky-pds]
+              ++ lib.optionals stdenv.hostPlatform.isLinux [socat slirp4netns util-linux iproute2 iptables procps gawk qemu_kvm e2fsprogs patchelf]
+              ++ lib.concatMap (name: let
+                file = ./localinfra/pc/services + "/${name}/packages";
+              in
+                lib.optionals (builtins.pathExists file)
+                (map (attr: pkgs.${attr}) (lib.filter (attr: attr != "") (lib.splitString "\n" (builtins.readFile file)))))
+              (lib.attrNames (builtins.readDir ./localinfra/pc/services))
+              ++ devTools system;
+            text = ''
+              rootDir=$(jj --ignore-working-copy root 2>/dev/null || git rev-parse --show-toplevel) || (echo "error: can't find repo root?"; exit 1)
+              # only macos ships the sqlite the libsqlite3 tag needs
+              export CGO_CFLAGS="-I${packages'.sqlite-lib}/include''${CGO_CFLAGS:+ $CGO_CFLAGS}"
+              export CGO_LDFLAGS="-L${packages'.sqlite-lib}/lib''${CGO_LDFLAGS:+ $CGO_LDFLAGS}"
+              ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                export OPENSSL_INCLUDE_DIR=${pkgs.openssl.dev}/include
+                export OPENSSL_LIB_DIR=${pkgs.openssl.out}/lib
+                # rusqlite would link the system sqlite
+                export SQLITE3_LIB_DIR=${packages'.sqlite-lib}/lib
+                export SQLITE3_STATIC=1
+                # npm's workerd needs a nix loader, bin/patch-workerd reads these
+                export TNGL_DYNAMIC_LINKER=${pkgs.stdenv.cc.bintools.dynamicLinker}
+                export TNGL_NIX_LIBS=${pkgs.lib.makeLibraryPath [pkgs.stdenv.cc.cc.lib pkgs.stdenv.cc.libc]}
+              ''}
+              exec "$rootDir/localinfra/pc/bin/up" "$@"
+            '';
+          })
+          + /bin/localinfra;
       };
       lexgen = {
         type = "app";

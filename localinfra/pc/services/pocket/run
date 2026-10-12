@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+mkdir -p "$TNGL_STATE/data/pocket"
+cd "$TNGL_STATE/data/pocket"
+
+# pocket reads ./static from the cwd, so the copy has to land in here
+if [ ! -d static ] && [ -d "$TNGL_STATE/src/microcosm-rs/pocket/static" ]; then
+	cp -r "$TNGL_STATE/src/microcosm-rs/pocket/static" .
+fi
+
+export POCKET_DB=$TNGL_STATE/data/pocket/prefs.sqlite3
+export POCKET_DOMAIN=pocket.tngl.boltless.dev
+export POCKET_BIND=127.0.0.1:$TNGL_POCKET_PORT
+export POCKET_SLINGSHOT_URL=${POCKET_SLINGSHOT_URL:-https://bobbin.tngl.boltless.dev}
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export RUST_LOG=${RUST_LOG:-info}
+# linux cargo builds get no rpath to nixpkgs' openssl, so the lib dir goes in LD_LIBRARY_PATH
+[ -z "${OPENSSL_LIB_DIR:-}" ] || export LD_LIBRARY_PATH=$OPENSSL_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+
+# init-db chokes on a db that already exists, so the guard keeps restarts alive
+if [ ! -f "$POCKET_DB" ] && [ -z "${POCKET_CMD:-}" ]; then
+	"$POCKET_BIN" --init-db --db "$POCKET_DB"
+fi
+
+default='exec "$POCKET_BIN" --db "$POCKET_DB" --domain "$POCKET_DOMAIN"'
+exec sh -c "${POCKET_CMD:-$default}"

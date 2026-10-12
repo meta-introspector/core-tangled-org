@@ -1,0 +1,4 @@
+case "${ZOEKT_WEBSERVER_BIN:-}" in
+"$TNGL_STATE/bin/zoekt-webserver") [ -n "${ZOEKT_WEBSERVER_CMD:-}" ] || need go git ;;
+*) [ -n "${ZOEKT_WEBSERVER_CMD:-}" ] || need "$ZOEKT_WEBSERVER_BIN" ;;
+esac

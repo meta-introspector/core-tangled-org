@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+export data=$TNGL_STATE/data/grafana
+prov=$data/provisioning
+mkdir -p "$data/data" "$data/logs" "$prov/datasources" "$prov/dashboards"
+
+# same source compose mounts, so the dashboards can't drift between the two
+cp "$TNGL_ROOT"/localinfra/observability/grafana/provisioning/dashboards/*.json "$prov/dashboards/"
+cat > "$prov/dashboards/spindle.yml" <<EOF
+apiVersion: 1
+
+providers:
+  - name: 'Spindle Dashboards'
+    orgId: 1
+    folder: ''
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: $prov/dashboards
+EOF
+
+# those hostnames only exist inside compose, out here they're loopback ports
+sed -e "s#http://prometheus:9090#http://127.0.0.1:$TNGL_PROMETHEUS_PORT#" \
+	-e "s#http://tempo:3200#http://127.0.0.1:$TNGL_TEMPO_PORT#" \
+	-e "s#http://loki:3100#http://127.0.0.1:$TNGL_LOKI_PORT#" \
+	"$TNGL_ROOT"/localinfra/observability/grafana/provisioning/datasources/prometheus.yml > "$prov/datasources/prometheus.yml"
+
+export GF_PATHS_DATA=$data/data
+export GF_PATHS_LOGS=$data/logs
+export GF_PATHS_PROVISIONING=$prov
+export GF_SERVER_HTTP_ADDR=127.0.0.1
+export GF_SERVER_HTTP_PORT=$TNGL_GRAFANA_PORT
+export GF_ANALYTICS_REPORTING_ENABLED=false
+export GF_ANALYTICS_CHECK_FOR_UPDATES=false
+
+export home=$(dirname "$(readlink -f "$(command -v "$GRAFANA_BIN")")")/../share/grafana
+default='exec "$GRAFANA_BIN" server --homepath "$home"'
+exec sh -c "${GRAFANA_CMD:-$default}"

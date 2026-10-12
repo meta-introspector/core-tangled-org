@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+export data=$TNGL_STATE/data/ncps
+mkdir -p "$data/storage"
+
+# this yaml is copied from the compose config, so edits need to land in both
+cat > "$data/ncps.yaml" <<EOF
+cache:
+  allow-put-verb: true
+  hostname: "cache.local"
+  database-url: "sqlite:$data/db.sqlite"
+  secret-key-path: "$TNGL_ROOT/localinfra/ncps-secret-key"
+  sign-narinfo: true
+  storage:
+    local: "$data/storage"
+  upstream:
+    urls:
+      - https://cache.nixos.org
+    public-keys:
+      - cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+server:
+  addr: "127.0.0.1:$TNGL_NCPS_PORT"
+EOF
+
+export ANALYTICS_REPORTING_ENABLED=false
+default='exec "$NCPS_BIN" serve --config "$data/ncps.yaml"'
+exec sh -c "${NCPS_CMD:-$default}"

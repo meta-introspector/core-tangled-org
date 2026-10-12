@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+export data=$TNGL_STATE/data/otlp-gateway
+mkdir -p "$data"
+
+# nginx stands in for a collector, so this is only a proxy to loki and prometheus
+cat > "$data/nginx.conf" <<EOF
+daemon off;
+pid $data/nginx.pid;
+error_log stderr info;
+events {}
+http {
+    access_log off;
+    client_body_temp_path $data/body;
+    proxy_temp_path $data/proxy;
+    fastcgi_temp_path $data/fastcgi;
+    uwsgi_temp_path $data/uwsgi;
+    scgi_temp_path $data/scgi;
+    server {
+        listen 127.0.0.1:$TNGL_OTLP_GATEWAY_PORT;
+        # otlp batches easily exceed nginx's 1m default
+        client_max_body_size 16m;
+        location = /healthz {
+            return 200 "ok";
+        }
+        location = /v1/logs {
+            proxy_pass http://127.0.0.1:$TNGL_LOKI_PORT/otlp/v1/logs;
+        }
+        location = /v1/metrics {
+            proxy_pass http://127.0.0.1:$TNGL_PROMETHEUS_PORT/api/v1/otlp/v1/metrics;
+        }
+    }
+}
+EOF
+
+default='exec "$OTLP_GATEWAY_BIN" -e "$data/nginx.error.log" -c "$data/nginx.conf" -p "$data"'
+exec sh -c "${OTLP_GATEWAY_CMD:-$default}"

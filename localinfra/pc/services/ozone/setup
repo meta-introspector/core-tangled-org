@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+ozone=$TNGL_STATE/src/ozone
+
+[ -z "${OZONE_CMD:-}" ] || exit 0
+
+if [ ! -d "$ozone/.git" ]; then
+	mkdir -p "$ozone"
+	git -C "$ozone" init -q
+	git -C "$ozone" fetch -q --depth 1 https://tangled.org/oppi.li/ozone.git customized
+	git -C "$ozone" checkout -q FETCH_HEAD
+fi
+
+if [ ! -f "$ozone/.next/BUILD_ID" ]; then
+	[ -d "$ozone/node_modules" ] || (cd "$ozone" && corepack yarn install)
+	(cd "$ozone" && \
+		NEXT_PUBLIC_OZONE_PUBLIC_URL=https://ozone.tngl.boltless.dev \
+		NEXT_PUBLIC_OZONE_DISABLE_SERVICE_ACCOUNT_CHECK=true \
+		NEXT_PUBLIC_PLC_DIRECTORY_URL=https://plc.tngl.boltless.dev \
+		NEXT_PUBLIC_HANDLE_RESOLVER_URL=https://pds.tngl.boltless.dev \
+		NEXT_PUBLIC_TANGLED_API_URL=https://bobbin.tngl.boltless.dev \
+		NEXT_PUBLIC_TANGLED_APP_URL=https://web.tngl.boltless.dev \
+		corepack yarn build)
+fi
+
+[ -d "$ozone/service/node_modules" ] || (cd "$ozone/service" && corepack yarn install)

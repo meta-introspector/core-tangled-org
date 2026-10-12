@@ -1,0 +1,3 @@
+if [ -z "${TRANQUIL_GATE_CMD:-}" ]; then
+	if [ "$TRANQUIL_GATE_BIN" = "$TRANQUIL_GATE_BUILT" ]; then need cargo; else need "$TRANQUIL_GATE_BIN"; fi
+fi

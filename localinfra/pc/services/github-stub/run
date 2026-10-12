@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+data=$TNGL_STATE/data/github-stub
+mkdir -p "$data/repos"
+
+export PORT=$TNGL_GITHUB_STUB_PORT
+export REPOS_DIR=$data/repos
+export GITHUB_PUBLIC_ORIGIN=https://github.tngl.boltless.dev
+export GITHUB_API_ORIGIN=https://github.tngl.boltless.dev
+export GITHUB_AVATARS_ORIGIN=https://github.tngl.boltless.dev
+export GITHUB_APP_SETUP_URL=${GITHUB_APP_SETUP_URL:-https://web.tngl.boltless.dev/_internal/github/install/callback}
+export PYTHONUNBUFFERED=1
+
+default='exec "$GITHUB_STUB_BIN" "$TNGL_ROOT/localinfra/github-stub/server.py"'
+exec sh -c "${GITHUB_STUB_CMD:-$default}"

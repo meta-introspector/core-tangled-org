@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+if [ -z "${MIGRATOR_CMD:-}" ] && [ "$MIGRATOR_BIN" = "$MIGRATOR_BUILT" ]; then
+	(cd "$TNGL_ROOT" && go build -tags libsqlite3 -o "$MIGRATOR_BUILT" ./cmd/migrator)
+fi
+
+data=$TNGL_STATE/data/migrator
+mkdir -p "$data"
+
+# only for dev, when make-certs.sh hasn't written migrator.env
+has_key=0
+if [ -s "$data/migrator.env" ]; then
+	grep -q '^MIGRATOR_PRIVATE_KEY=z' "$data/migrator.env" && has_key=1
+fi
+
+if [ ! -s "$TNGL_CERTS/migrator.env" ] && [ "$has_key" = 0 ]; then
+	key=$( (cd "$TNGL_ROOT" && go run ./cmd/knotmirror generate-service-auth-key) | sed 's/^MIRROR_SERVICE_PRIVATE_KEY=//' | tr -d '\r\n' )
+	[ -n "$key" ] || { echo "error: failed to generate migrator private key" >&2; exit 1; }
+	master=$(head -c 32 /dev/urandom | base64)
+	token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+	cat > "$data/migrator.env" <<EOF
+MIGRATOR_PRIVATE_KEY=$key
+MIGRATOR_MASTER_KEY=$master
+MIGRATOR_API_TOKEN=$token
+EOF
+fi

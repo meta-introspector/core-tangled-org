@@ -1,0 +1,15 @@
+version: "0.5"
+processes:
+  ncps:
+    command: ${TNGL_PC}/services/ncps/run
+    depends_on:
+      ncps-migrate:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /nix-cache-info
+        port: ${TNGL_NCPS_PORT}
+      period_seconds: 1
+      failure_threshold: 60

@@ -1,0 +1,4 @@
+if [ -z "${DELIBERI_CMD:-}" ]; then
+	if [ "$DELIBERI_BIN" = "$DELIBERI_BUILT" ]; then need go; else need "$DELIBERI_BIN"; fi
+fi
+[ "$DELIBERI_BOOTSTRAP_BIN" = "$DELIBERI_BOOTSTRAP_BUILT" ] || need "$DELIBERI_BOOTSTRAP_BIN"

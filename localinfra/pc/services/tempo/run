@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+export data=$TNGL_STATE/data/tempo
+mkdir -p "$data"
+
+cat > "$data/tempo.yml" <<EOF
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: $TNGL_TEMPO_PORT
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: $TNGL_TEMPO_GRPC_PORT
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 127.0.0.1:$TNGL_TEMPO_OTLP_PORT
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: $data/wal
+    local:
+      path: $data/blocks
+
+usage_report:
+  reporting_enabled: false
+EOF
+
+default='exec "$TEMPO_BIN" -config.file="$data/tempo.yml"'
+exec sh -c "${TEMPO_CMD:-$default}"

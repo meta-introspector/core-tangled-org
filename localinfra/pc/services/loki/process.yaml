@@ -1,0 +1,12 @@
+version: "0.5"
+processes:
+  loki:
+    command: offline ${TNGL_PC}/services/loki/run
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /ready
+        port: ${TNGL_LOKI_PORT}
+      period_seconds: 1
+      failure_threshold: 60

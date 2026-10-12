@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+[ "${TNGL_ONLINE:-0}" = 1 ] && exec "$@"
+case "$(uname -s)" in
+Darwin) exec /usr/bin/sandbox-exec -f "$TNGL_PC/airgap.sb" "$@" ;;
+Linux) exec setpriv --regid="$TNGL_OFFLINE_GID" --clear-groups --inh-caps=-all --ambient-caps=-all "$@" ;;
+esac

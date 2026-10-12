@@ -1,0 +1,5 @@
+(version 1)
+(allow default)
+(deny network-outbound (with message "tngl-offline"))
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))

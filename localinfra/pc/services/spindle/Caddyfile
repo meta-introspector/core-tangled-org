@@ -1,0 +1,4 @@
+spindle.tngl.boltless.dev {
+	tls internal
+	import cors 127.0.0.1:{$TNGL_SPINDLE_PORT}
+}

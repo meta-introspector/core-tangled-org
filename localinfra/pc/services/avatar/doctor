@@ -1,0 +1,3 @@
+if [ -z "${AVATAR_CMD:-}" ]; then
+	if [ "$AVATAR_BIN" = "$AVATAR_BUILT" ]; then need pnpm node; else need "$AVATAR_BIN"; fi
+fi

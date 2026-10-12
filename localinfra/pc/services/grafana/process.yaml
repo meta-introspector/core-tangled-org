@@ -1,0 +1,19 @@
+version: "0.5"
+processes:
+  grafana:
+    command: offline ${TNGL_PC}/services/grafana/run
+    depends_on:
+      prometheus:
+        condition: process_healthy
+      loki:
+        condition: process_healthy
+      tempo:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /api/health
+        port: ${TNGL_GRAFANA_PORT}
+      period_seconds: 1
+      failure_threshold: 60

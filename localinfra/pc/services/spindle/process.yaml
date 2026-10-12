@@ -1,0 +1,21 @@
+version: "0.5"
+processes:
+  spindle:
+    command: offline ${TNGL_PC}/services/spindle/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      plc:
+        condition: process_healthy
+      hydrant:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /
+        port: ${TNGL_SPINDLE_PORT}
+      period_seconds: 1
+      failure_threshold: 60

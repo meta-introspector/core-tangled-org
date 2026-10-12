@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+default='cd "$TNGL_STATE/src/did-method-plc/packages/server" && DATABASE_URL="postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/plc" PORT=$TNGL_PLC_PORT exec node dist/bin.js'
+exec sh -c "${PLC_CMD:-$default}"

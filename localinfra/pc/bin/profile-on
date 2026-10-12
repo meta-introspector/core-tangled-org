@@ -1,0 +1,6 @@
+#!/bin/sh
+# services parses TNGL_PROFILES too, so change the two together
+for p in $(echo "${TNGL_PROFILES:-}" | tr , ' '); do
+	[ "$p" = "$1" ] && exit 0
+done
+exit 1

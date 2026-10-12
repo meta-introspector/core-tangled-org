@@ -1,0 +1,1 @@
+[ -n "${OZONE_CMD:-}" ] || need "$OZONE_BIN" corepack

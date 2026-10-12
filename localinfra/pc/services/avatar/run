@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+export AVATAR_SHARED_SECRET=${AVATAR_SHARED_SECRET:-localinfra-avatar-secret}
+export PLC_DIRECTORY_URL=${PLC_DIRECTORY_URL:-https://plc.tngl.boltless.dev}
+export WRANGLER_SEND_METRICS=false
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
+
+# wrangler keeps its local state in the project dir, so dev has to cd there first
+default='cd "$TNGL_ROOT/avatar" && exec "$AVATAR_BIN" dev --ip 127.0.0.1 --port "$TNGL_AVATAR_PORT" --var "AVATAR_SHARED_SECRET:$AVATAR_SHARED_SECRET" --var "PLC_DIRECTORY_URL:$PLC_DIRECTORY_URL"'
+exec sh -c "${AVATAR_CMD:-$default}"

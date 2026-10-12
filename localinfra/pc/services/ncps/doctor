@@ -1,0 +1,1 @@
+[ -n "${NCPS_CMD:-}" ] || need "$NCPS_BIN"

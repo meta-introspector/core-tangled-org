@@ -1,0 +1,17 @@
+version: "0.5"
+processes:
+  otlp-gateway:
+    command: offline ${TNGL_PC}/services/otlp-gateway/run
+    depends_on:
+      loki:
+        condition: process_healthy
+      prometheus:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /healthz
+        port: ${TNGL_OTLP_GATEWAY_PORT}
+      period_seconds: 1
+      failure_threshold: 60

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+set -a
+. "$TNGL_ROOT/localinfra/pds.env"
+set +a
+export PDS_PORT=$TNGL_PDS_PORT
+export PDS_DATA_DIRECTORY=$TNGL_STATE/data/pds
+export PDS_BLOBSTORE_DISK_LOCATION=$TNGL_STATE/data/pds/blocks
+export PDS_DID_PLC_URL=$TNGL_PLC_URL
+# plc and handles are on loopback, which the ssrf guard refuses
+export PDS_DISABLE_SSRF_PROTECTION=true
+export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
+mkdir -p "$PDS_DATA_DIRECTORY"
+
+default='exec "$PDS_BIN"'
+exec sh -c "${PDS_CMD:-$default}"

@@ -62,7 +62,7 @@ put_record() {
   pr_rest=${pr_rest#*/}
   pr_collection=${pr_rest%%/*}
   pr_rkey=${pr_rest#*/}
-  pr_record=$(cat "/fixtures/records/$pr_did/$pr_collection/$pr_rkey/$2.json")
+  pr_record=$(cat "${FIXTURES:-/fixtures}/records/$pr_did/$pr_collection/$pr_rkey/$2.json")
 
   # one login per record — the dev PDS runs with rate limits disabled
   pr_jwt=$(login "$pr_did")
@@ -88,7 +88,7 @@ put_record() {
 # upload_blob DID CID MIME_TYPE
 # → uploads /fixtures/blobs/DID/CID, fails unless the pds returns CID.
 upload_blob() {
-  ub_cid=$(curl -fsS --data-binary "@/fixtures/blobs/$1/$2" \
+  ub_cid=$(curl -fsS --data-binary "@${FIXTURES:-/fixtures}/blobs/$1/$2" \
     -H "Content-Type: $3" \
     -H "Authorization: Bearer $(login "$1")" \
     "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \

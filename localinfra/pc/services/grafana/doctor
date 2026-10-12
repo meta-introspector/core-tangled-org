@@ -1,0 +1,1 @@
+[ -n "${GRAFANA_CMD:-}" ] || need "$GRAFANA_BIN"

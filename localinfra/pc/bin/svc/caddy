@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+conf=$TNGL_STATE/run/Caddyfile
+cp "$TNGL_PC/Caddyfile" "$conf"
+for svc in $(services); do
+	if [ -f "$TNGL_PC/services/$svc/Caddyfile" ]; then { echo; cat "$TNGL_PC/services/$svc/Caddyfile"; } >> "$conf"; fi
+done
+# the default runs under sh -c, which only sees exported vars
+export conf
+default='exec "$CADDY_BIN" run --config "$conf" --adapter caddyfile'
+exec sh -c "${CADDY_CMD:-$default}"

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+if [ -z "${CAMO_CMD:-}" ] && [ "$CAMO_BIN" = "$CAMO_BUILT" ] && [ ! -d "$TNGL_ROOT/camo/node_modules" ]; then
+	(cd "$TNGL_ROOT/camo" && pnpm install --frozen-lockfile)
+fi
+patch-workerd "$TNGL_ROOT/camo"

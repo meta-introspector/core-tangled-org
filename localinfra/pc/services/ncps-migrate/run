@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+mkdir -p "$TNGL_STATE/data/ncps"
+
+default='exec "$NCPS_MIGRATE_BIN" --no-dump-schema --url="sqlite:$TNGL_STATE/data/ncps/db.sqlite" up'
+exec sh -c "${NCPS_MIGRATE_CMD:-$default}"

@@ -1,0 +1,36 @@
+#!/bin/sh
+#   up [--online] [--profile NAME]... [process-compose args]
+#   up --exec CMD...      runs CMD in the same environment instead, for poking around
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+# env.sh reads TNGL_PROFILES, so the flags have to be parsed before it is sourced
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--online) TNGL_ONLINE=1; export TNGL_ONLINE; shift ;;
+	--profile) TNGL_PROFILES="${TNGL_PROFILES:+$TNGL_PROFILES,}${2:?--profile needs a name}"; export TNGL_PROFILES; shift 2 ;;
+	*) break ;;
+	esac
+done
+
+. "$here/bin/env.sh"
+cd "$here"
+
+doctor
+if [ "${1:-}" = --exec ]; then
+	shift
+else
+	setup
+	files="-f process-compose.yaml"
+	for svc in $(services); do
+		[ -f "services/$svc/process.yaml" ] && files="$files -f services/$svc/process.yaml"
+	done
+	[ -f process-compose.override.yaml ] && files="$files -f process-compose.override.yaml"
+	# shellcheck disable=SC2086
+	set -- process-compose up -U -u "$TNGL_STATE/run/pc.sock" $files "$@"
+fi
+
+case "$(uname -s)" in
+Linux) exec "$here/bin/linux-ns" "$@" ;;
+*) exec "$@" ;;
+esac

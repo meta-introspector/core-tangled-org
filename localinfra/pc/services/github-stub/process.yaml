@@ -1,0 +1,15 @@
+version: "0.5"
+processes:
+  github-stub:
+    command: offline ${TNGL_PC}/services/github-stub/run
+    depends_on:
+      caddy:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /user
+        port: ${TNGL_GITHUB_STUB_PORT}
+      period_seconds: 1
+      failure_threshold: 60

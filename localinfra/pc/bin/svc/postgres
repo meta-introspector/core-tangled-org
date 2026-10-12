@@ -1,0 +1,8 @@
+#!/bin/sh
+# unix sockets are off, a long state dir path would overflow the socket path limit
+set -eu
+default='set -e
+data=$TNGL_STATE/data/postgres
+[ -f "$data/PG_VERSION" ] || { mkdir -p "$data" && initdb -D "$data" -U tnglr --auth=trust -E UTF8 --no-locale >/dev/null; }
+exec postgres -D "$data" -h 127.0.0.1 -p "$TNGL_PG_PORT" -c unix_socket_directories='
+exec sh -c "${POSTGRES_CMD:-$default}"

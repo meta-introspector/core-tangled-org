@@ -1,0 +1,3 @@
+if [ -z "${CAMO_CMD:-}" ]; then
+	if [ "$CAMO_BIN" = "$CAMO_BUILT" ]; then need pnpm node; else need "$CAMO_BIN"; fi
+fi

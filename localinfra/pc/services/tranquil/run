@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+data=$TNGL_STATE/data/tranquil
+mkdir -p "$data/blobs" "$data/store"
+
+export FRONTEND_DIR=$TNGL_STATE/src/tranquil-pds/frontend/dist
+export SERVER_HOST=127.0.0.1
+export SERVER_PORT=$TNGL_TRANQUIL_PORT
+export PDS_HOSTNAME=tranquil.tngl.boltless.dev
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export DATABASE_URL=postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/tranquil
+export PLC_DIRECTORY_URL=$TNGL_PLC_URL
+export JWT_SECRET=ed7fb58467a19ac446743b9dafc89983face3a73f6ed2abe5fef29a12357c94d
+export DPOP_SECRET=bae499d35b7410afa1babc52020687281210a1bf2b8ee70e24c212fe136ce5ea
+export MASTER_KEY=f69f8047bb0418fff099092b380527a63885ca7ea16216b0f5894a040bc0fafa
+export TRANQUIL_PDS_ALLOW_INSECURE_SECRETS=true
+export INVITE_CODE_REQUIRED=false
+export ALLOW_HTTP_PROXY=true
+# plc and handle lookups go to loopback, which the fetch guard blocks unless this is set
+export ALLOW_PRIVATE_FETCH=true
+export DISABLE_RATE_LIMITING=true
+export DISABLE_ACCOUNT_VERIFICATION_GATE=true
+export MAX_DELEGATED_ACCOUNTS_PER_CONTROLLER=2
+export BLOB_STORAGE_PATH=$data/blobs
+# cargo binaries have no rpath, so openssl has to come in through LD_LIBRARY_PATH
+[ -z "${OPENSSL_LIB_DIR:-}" ] || export LD_LIBRARY_PATH=$OPENSSL_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+
+default='exec "$TRANQUIL_BIN"'
+exec sh -c "${TRANQUIL_CMD:-$default}"

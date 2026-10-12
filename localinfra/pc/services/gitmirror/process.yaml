@@ -1,0 +1,21 @@
+version: "0.5"
+processes:
+  gitmirror:
+    command: offline ${TNGL_PC}/services/gitmirror/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      pg-init:
+        condition: process_completed_successfully
+      redis:
+        condition: process_healthy
+      hydrant:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /metrics
+        port: ${TNGL_GITMIRROR_METRICS_PORT}
+      period_seconds: 1
+      failure_threshold: 60

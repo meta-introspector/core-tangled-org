@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+set -a
+. "$TNGL_PC/services/web/web.env"
+set +a
+
+default='cd "$TNGL_ROOT/web" && exec "$WEB_BIN" preview --host 127.0.0.1 --port "$TNGL_WEB_PORT" --strictPort'
+exec sh -c "${WEB_CMD:-$default}"

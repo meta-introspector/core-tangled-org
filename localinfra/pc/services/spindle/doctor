@@ -1,0 +1,13 @@
+if [ -z "${SPINDLE_CMD:-}" ]; then
+	if [ "$SPINDLE_BIN" = "$SPINDLE_BUILT" ]; then need nix; else need "$SPINDLE_BIN"; fi
+fi
+
+if profile-on microvm; then
+	[ "$(uname -s)" = Linux ] || { echo "the microvm profile needs linux, there is no kvm on macos" >&2; exit 1; }
+	need "qemu-system-$(uname -m)" mkfs.ext4 unshare ip slirp4netns
+	# opening the device is what loads vhost_vsock, nothing else triggers it
+	{ : < /dev/vhost-vsock; } 2>/dev/null || { echo "microvm needs the vhost_vsock module: sudo modprobe vhost_vsock" >&2; exit 1; }
+	for dev in /dev/kvm /dev/vhost-vsock /dev/net/tun; do
+		[ -w "$dev" ] || { echo "microvm needs to write $dev" >&2; exit 1; }
+	done
+fi

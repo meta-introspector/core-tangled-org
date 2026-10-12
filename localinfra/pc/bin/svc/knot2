@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+data=$TNGL_STATE/data/knot2
+# the knot makes keys on demand but expects the scan dir to already exist
+mkdir -p "$data/repositories"
+export KNOT_HOSTNAME=knot2.tngl.boltless.dev
+export KNOT_ADMINS=did:plc:igzuueb63dytyy3tpaweofuu
+export KNOT_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_PORT
+export KNOT_INTERNAL_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_INTERNAL_PORT
+export KNOT_SSH_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_SSH_PORT
+export KNOT_SCAN_PATH=$data/repositories
+export KNOT_SSH_HOST_KEY_FILE=$data/keys/host_key
+export KNOT_SEALED_KEY_FILE=$data/keys/sealed.bin
+export KNOT_MASTER_KEY_ENV=KNOT_MASTER_KEY
+export KNOT_MASTER_KEY=9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4=
+export KNOT_LEGACY_ADMIN_SECRET_ENV=KNOT_LEGACY_ADMIN_SECRET
+export KNOT_LEGACY_ADMIN_SECRET=super-strong-devonly-key
+export KNOT_PLC_DIRECTORY=$TNGL_PLC_URL
+export KNOT_APPVIEW_ENDPOINT=https://web.tngl.boltless.dev
+export KNOT_EXTRA_CA_FILE=$TNGL_CERTS/root.crt
+# plc and the other knots are on loopback, so the private address guard has to be off
+export KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES=false
+# caddy is the only caller here, so the client ip comes from x-forwarded-for
+export KNOT_XRPC_TRUSTED_PROXY_HEADER=x-forwarded-for
+export KNOT_XRPC_TRUSTED_PROXIES=127.0.0.0/8
+export KNOT_XRPC_PREAUTH_BURST=500
+export KNOT_XRPC_PREAUTH_REFILL_MS=5
+export KNOT_XRPC_PER_PEER_INFLIGHT=64
+export KNOT_XRPC_EVENTS_MAX_PER_PEER=64
+export KNOT_LISTEN_REQUEST_TIMEOUT_MS=600000
+export KNOT_TLS_HTTP3=false
+export KNOT_CONTRIBUTION_POLICY=anyone
+export RUST_LOG=${RUST_LOG:-info}
+
+default='exec "$KNOT2_BIN"'
+exec sh -c "${KNOT2_CMD:-$default}"

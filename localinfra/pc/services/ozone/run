@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+set -a
+. "$TNGL_ROOT/localinfra/ozone.env"
+set +a
+mkdir -p "$TNGL_STATE/data/ozone"
+
+# leave this out and the service runs in dev mode, skipping the production build
+export NODE_ENV=production
+export OZONE_PORT=$TNGL_OZONE_PORT
+export OZONE_DB_POSTGRES_URL=postgresql://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/ozone
+export OZONE_DID_PLC_URL=$TNGL_PLC_URL
+export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
+
+# ozone has no host setting, so it binds every interface
+default='cd "$TNGL_STATE/src/ozone" && exec "$OZONE_BIN" ./service'
+exec sh -c "${OZONE_CMD:-$default}"

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+# plain go build skips the hydrant rust staticlib, so build the flake package
+if [ -z "${SPINDLE_CMD:-}" ] && [ "$SPINDLE_BIN" = "$SPINDLE_BUILT" ]; then
+	out=$(cd "$TNGL_ROOT" && nix build .#spindle --no-link --print-out-paths)
+	mkdir -p "$TNGL_STATE/bin"
+	ln -sf "$out/bin/spindle" "$SPINDLE_BUILT"
+fi
+
+if profile-on microvm; then
+	arch=$(uname -m)
+	mkdir -p "$SPINDLE_IMAGE_DIR"
+	for name in ${SPINDLE_IMAGES:-nixos alpine}; do
+		tarball=$(cd "$TNGL_ROOT" && nix build ".#spindle-$name-image-tarball" --no-link --print-out-paths)
+		dest=$SPINDLE_IMAGE_DIR/$name-$arch
+		# outside dest, or the rm -rf on a new tarball takes the stamp with it
+		stamp=$SPINDLE_IMAGE_DIR/.$name-$arch.tarball
+		if [ "$(cat "$stamp" 2>/dev/null)" != "$tarball" ]; then
+			[ -d "$dest" ] && chmod -R +w "$dest"
+			rm -rf "$dest"
+			mkdir -p "$dest"
+			tar -C "$dest" -xzf "$tarball"
+			echo "$tarball" > "$stamp"
+		fi
+		ln -sfn "$name-$arch" "$SPINDLE_IMAGE_DIR/$name"
+	done
+fi

@@ -1,0 +1,1 @@
+[ -n "${LOKI_CMD:-}" ] || need "$LOKI_BIN"

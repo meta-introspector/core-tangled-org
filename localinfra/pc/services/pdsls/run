@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+mkdir -p "$TNGL_STATE/data/pdsls"
+# the app routes in the browser, so any path that isn't a file falls back to index.html
+# no hostname, the proxy in front already maps the public name to this port
+cat > "$TNGL_STATE/data/pdsls/Caddyfile" <<EOF
+{
+	admin off
+	auto_https off
+	persist_config off
+	storage file_system $TNGL_STATE/data/pdsls/caddy
+}
+:$TNGL_PDSLS_PORT {
+	bind 127.0.0.1
+	root * $TNGL_STATE/src/pdsls/dist
+	try_files {path} {path}/ /index.html
+	file_server
+}
+EOF
+default='exec "$PDSLS_BIN" run --config "$TNGL_STATE/data/pdsls/Caddyfile" --adapter caddyfile'
+exec sh -c "${PDSLS_CMD:-$default}"

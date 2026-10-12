@@ -1,0 +1,1 @@
+[ -n "${REDIS_CMD:-}" ] || need "$REDIS_BIN" redis-cli

@@ -1,0 +1,23 @@
+version: "0.5"
+processes:
+  zoekt-tngl-indexserver:
+    command: offline ${TNGL_PC}/services/zoekt-tngl-indexserver/run
+    depends_on:
+      init-data:
+        condition: process_completed_successfully
+      knot2:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      dns:
+        condition: process_healthy
+      plc:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /
+        port: ${TNGL_ZOEKT_TNGL_INDEXSERVER_PORT}
+      period_seconds: 1
+      failure_threshold: 30

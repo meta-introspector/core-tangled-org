@@ -1,0 +1,3 @@
+if [ -z "${GITMIRROR_CMD:-}" ]; then
+	if [ "$GITMIRROR_BIN" = "$GITMIRROR_BUILT" ]; then need cargo git; else need "$GITMIRROR_BIN" git; fi
+fi

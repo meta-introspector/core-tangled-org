@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ -z "${DELIBERI_CMD:-}" ] && [ "$DELIBERI_BIN" = "$DELIBERI_BUILT" ] && [ ! -x "$DELIBERI_BUILT" ]; then
+	(cd "$TNGL_ROOT" && go build -tags libsqlite3 -o "$TNGL_STATE/bin/deliberi" ./cmd/deliberi)
+fi
+if [ "$DELIBERI_BOOTSTRAP_BIN" = "$DELIBERI_BOOTSTRAP_BUILT" ] && [ ! -x "$DELIBERI_BOOTSTRAP_BUILT" ]; then
+	(cd "$TNGL_ROOT" && go build -tags libsqlite3 -o "$TNGL_STATE/bin/deliberi-bootstrap" ./localinfra/cmd/deliberi-bootstrap)
+fi

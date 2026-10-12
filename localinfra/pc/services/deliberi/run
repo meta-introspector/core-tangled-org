@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+data=$TNGL_STATE/data/deliberi
+mkdir -p "$data"
+
+[ -f "$TNGL_ROOT/localinfra/pds.env" ] && . "$TNGL_ROOT/localinfra/pds.env"
+
+export DELIBERI_DEV=true
+export DELIBERI_HOSTNAME=deliberi.tngl.boltless.dev
+export DELIBERI_LISTEN_ADDR=127.0.0.1:$TNGL_DELIBERI_PORT
+export DELIBERI_DB_PATH=$data/deliberi.db
+export DELIBERI_PLC_URL=$TNGL_PLC_URL
+export DELIBERI_JETSTREAM_ENDPOINT=wss://hydrant.tngl.boltless.dev/subscribe
+export DELIBERI_BOBBIN_API_URL=http://127.0.0.1:${TNGL_BOBBIN_PORT:-52681}
+export DELIBERI_BASE_URL=https://web.tngl.boltless.dev
+export DELIBERI_PDS_HOST=https://pds.tngl.boltless.dev
+export DELIBERI_PDS_ADMIN_SECRET=${PDS_ADMIN_PASSWORD:-d6a902588cd93bee1af83f924f60cfd3}
+export DELIBERI_TRUSTED_SERVICE_DIDS=did:web:mirror.tngl.boltless.dev,did:web:delegates.tngl.boltless.dev
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+
+if [ -f "$TNGL_STATE/shared/verified-emails.jsonl" ]; then
+	"$DELIBERI_BOOTSTRAP_BIN" --file "$TNGL_STATE/shared/verified-emails.jsonl"
+fi
+
+default='exec "$DELIBERI_BIN" serve'
+exec sh -c "${DELIBERI_CMD:-$default}"

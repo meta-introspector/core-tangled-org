@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+export CAMO_SHARED_SECRET=${CAMO_SHARED_SECRET:-localinfra-camo-secret}
+export WRANGLER_SEND_METRICS=false
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
+
+# wrangler keeps its state in the project dir, so the cd has to come first
+default='cd "$TNGL_ROOT/camo" && exec "$CAMO_BIN" dev --ip 127.0.0.1 --port "$TNGL_CAMO_PORT" --var "CAMO_SHARED_SECRET:$CAMO_SHARED_SECRET"'
+exec sh -c "${CAMO_CMD:-$default}"

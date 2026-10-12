@@ -1,0 +1,4 @@
+github.tngl.boltless.dev, api.github.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_GITHUB_STUB_PORT}
+}

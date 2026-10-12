@@ -1,0 +1,12 @@
+version: "0.5"
+processes:
+  prometheus:
+    command: offline ${TNGL_PC}/services/prometheus/run
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /-/ready
+        port: ${TNGL_PROMETHEUS_PORT}
+      period_seconds: 1
+      failure_threshold: 60

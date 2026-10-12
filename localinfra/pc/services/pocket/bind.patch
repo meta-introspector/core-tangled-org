@@ -1,0 +1,10 @@
+--- a/pocket/src/server.rs
++++ b/pocket/src/server.rs
+@@ -260,5 +260,6 @@
+         .with(CatchPanic::new())
+         .with(Tracing);
+
+-    let listener = TcpListener::bind("0.0.0.0:3000");
++    let bind = std::env::var("POCKET_BIND").unwrap_or_else(|_| "127.0.0.1:3000".to_string());
++    let listener = TcpListener::bind(bind);
+     Server::new(listener).name("pocket").run(app).await.unwrap();

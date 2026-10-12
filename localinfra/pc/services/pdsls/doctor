@@ -1,0 +1,1 @@
+[ -n "${PDSLS_CMD:-}" ] || need "$PDSLS_BIN" bun git patch

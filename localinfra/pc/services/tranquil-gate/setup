@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+if [ -z "${TRANQUIL_GATE_CMD:-}" ] && [ "$TRANQUIL_GATE_BIN" = "$TRANQUIL_GATE_BUILT" ] && [ ! -x "$TRANQUIL_GATE_BUILT" ]; then
+	(cd "$TNGL_ROOT" && cargo build -p tranquil-gate)
+fi

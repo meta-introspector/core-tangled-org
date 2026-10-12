@@ -1,0 +1,19 @@
+version: "0.5"
+processes:
+  bobbin:
+    command: offline ${TNGL_PC}/services/bobbin/run
+    depends_on:
+      hydrant:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      pocket:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /xrpc/sh.tangled.bobbin.getCoverage
+        port: ${TNGL_BOBBIN_PORT}
+      period_seconds: 1
+      failure_threshold: 60

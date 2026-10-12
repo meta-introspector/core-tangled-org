@@ -1,0 +1,9 @@
+version: "0.5"
+processes:
+  redis:
+    command: offline ${TNGL_PC}/services/redis/run
+    readiness_probe:
+      exec:
+        command: redis-cli -p ${TNGL_REDIS_PORT} ping | grep -q PONG
+      period_seconds: 1
+      failure_threshold: 30

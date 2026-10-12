@@ -1,0 +1,31 @@
+#!/bin/sh
+# run as `up --exec selftest`
+here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/bin/env.sh"
+
+fail=0
+check() {
+	want=$1 name=$2
+	shift 2
+	if "$@" >/dev/null 2>&1; then got=ok; else got=blocked; fi
+	if [ "$got" = "$want" ]; then echo "pass  $name"; else echo "FAIL  $name (wanted $want, got $got)"; fail=1; fi
+}
+
+port=${TNGL_SELFTEST_PORT:-52999}
+python3 -m http.server "$port" --bind 127.0.0.1 >/dev/null 2>&1 &
+srv=$!
+sleep 1
+
+check ok "offline reaches loopback" offline curl -sS -m 3 "http://127.0.0.1:$port/"
+check blocked "offline can't reach the internet" offline curl -sS -m 3 https://1.1.1.1
+check blocked "offline can't send udp out" offline python3 -c \
+	"import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('1.1.1.1', 53)); s.send(b'x')"
+if [ "$(uname -s)" = Linux ]; then
+	check blocked "offline can't unmark itself" offline setpriv --regid="$(id -g)" --clear-groups true
+fi
+if [ "${TNGL_SELFTEST_ONLINE:-0}" = 1 ]; then
+	check ok "an unwrapped process reaches the internet" curl -sS -m 5 https://1.1.1.1
+fi
+
+kill "$srv" 2>/dev/null
+exit "$fail"

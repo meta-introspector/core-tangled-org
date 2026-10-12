@@ -1,0 +1,12 @@
+version: "0.5"
+processes:
+  pocket:
+    command: offline ${TNGL_PC}/services/pocket/run
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /.well-known/did.json
+        port: ${TNGL_POCKET_PORT}
+      period_seconds: 1
+      failure_threshold: 30

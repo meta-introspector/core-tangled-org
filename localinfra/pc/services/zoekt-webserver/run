@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+export ZOEKT_INDEX_DIR=${ZOEKT_INDEX_DIR:-$TNGL_STATE/data/zoekt-index}
+mkdir -p "$ZOEKT_INDEX_DIR" "$TNGL_STATE/data/zoekt-webserver"
+default='exec "$ZOEKT_WEBSERVER_BIN" -listen 127.0.0.1:$TNGL_ZOEKT_WEBSERVER_PORT -index "'"$ZOEKT_INDEX_DIR"'" -pprof -rpc'
+exec sh -c "${ZOEKT_WEBSERVER_CMD:-$default}"

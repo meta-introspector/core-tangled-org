@@ -1,0 +1,19 @@
+version: "0.5"
+processes:
+  ozone:
+    command: offline ${TNGL_PC}/services/ozone/run
+    depends_on:
+      caddy:
+        condition: process_healthy
+      plc:
+        condition: process_healthy
+      init-data:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /xrpc/_health
+        port: ${TNGL_OZONE_PORT}
+      period_seconds: 1
+      failure_threshold: 120

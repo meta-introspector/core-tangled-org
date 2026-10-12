@@ -1,0 +1,1 @@
+[ -n "${PROMETHEUS_CMD:-}" ] || need "$PROMETHEUS_BIN"

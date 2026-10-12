@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+if [ -z "${BOBBIN_CMD:-}" ] && [ "$BOBBIN_BIN" = "$BOBBIN_BUILT" ]; then
+	(cd "$TNGL_ROOT" && cargo build -p bobbin)
+fi

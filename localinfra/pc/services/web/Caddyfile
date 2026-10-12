@@ -1,0 +1,9 @@
+web.tngl.boltless.dev {
+	tls internal
+	# macos drops past a backlog of 128 and a page asks for a hundred chunks, so caddy queues the rest
+	reverse_proxy 127.0.0.1:{$TNGL_WEB_PORT} {
+		transport http {
+			max_conns_per_host 32
+		}
+	}
+}

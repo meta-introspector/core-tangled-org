@@ -1,0 +1,22 @@
+#!/bin/sh
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+wanted() {
+	[ -f "$1/profile" ] || return 0
+	for p in $(echo "${TNGL_PROFILES:-}" | tr , ' '); do
+		grep -qx "$p" "$1/profile" && return 0
+	done
+	return 1
+}
+
+if [ -n "${TNGL_SERVICES:-}" ]; then
+	for s in $(echo "$TNGL_SERVICES" | tr , ' '); do
+		[ -d "$here/services/$s" ] || { echo "no service $s in $here/services" >&2; exit 1; }
+		echo "$s"
+	done
+else
+	for d in "$here"/services/*/; do
+		s=$(basename "$d")
+		[ -d "$d" ] && wanted "$d" && case "$s" in _*) ;; *) echo "$s" ;; esac
+	done
+fi

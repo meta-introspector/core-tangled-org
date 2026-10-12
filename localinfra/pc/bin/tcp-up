@@ -1,0 +1,4 @@
+#!/bin/sh
+# curl exit 7 (refused) is the only down, timeouts and http errors still count as up
+curl -s -m 2 -o /dev/null "http://$1:$2/"
+[ $? -ne 7 ]

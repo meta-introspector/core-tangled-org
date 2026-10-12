@@ -1,0 +1,17 @@
+version: "0.5"
+processes:
+  zoekt-webserver:
+    command: offline ${TNGL_PC}/services/zoekt-webserver/run
+    depends_on:
+      init-data:
+        condition: process_completed_successfully
+      caddy:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /
+        port: ${TNGL_ZOEKT_WEBSERVER_PORT}
+      period_seconds: 1
+      failure_threshold: 30

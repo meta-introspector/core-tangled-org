@@ -1,0 +1,59 @@
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	https_port {$TNGL_HTTPS_PORT}
+	storage file_system {$TNGL_STATE}/data/caddy
+
+	# the root comes from $TNGL_CERTS so a rebuild keeps the ca people already trust
+	pki {
+		ca local {
+			name "Tangled Dev"
+			root_cn "Tangled Dev Root"
+			root {
+				format pem_file
+				cert {$TNGL_CERTS}/root.crt
+				key {$TNGL_CERTS}/root.key
+			}
+		}
+	}
+}
+
+plc.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_PLC_PORT}
+}
+
+*.pds.tngl.boltless.dev, pds.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_PDS_PORT}
+}
+
+hydrant.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_HYDRANT_PORT}
+}
+
+# the knot answers cors preflight itself, so this block skips the import
+knot2.tngl.boltless.dev, knot2-alt.tngl.boltless.dev {
+	tls internal
+	reverse_proxy 127.0.0.1:{$TNGL_KNOT_PORT}
+}
+
+# a doubled Access-Control-Allow-Origin gets the response rejected, so only import where the upstream has none
+(cors) {
+	@cors_preflight method OPTIONS
+	handle @cors_preflight {
+		header Access-Control-Allow-Origin "*"
+		header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+		header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+		header Access-Control-Max-Age "86400"
+		respond 204
+	}
+	handle {
+		header Access-Control-Allow-Origin "*"
+		header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+		header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+		reverse_proxy {args[0]}
+	}
+}

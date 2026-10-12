@@ -1,0 +1,19 @@
+version: "0.5"
+processes:
+  avatar:
+    command: offline ${TNGL_PC}/services/avatar/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      plc:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /
+        port: ${TNGL_AVATAR_PORT}
+      period_seconds: 1
+      failure_threshold: 60

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+mkdir -p "$TNGL_STATE/data/redis"
+default='exec "$REDIS_BIN" --bind 127.0.0.1 --port "$TNGL_REDIS_PORT" --dir "$TNGL_STATE/data/redis"'
+exec sh -c "${REDIS_CMD:-$default}"

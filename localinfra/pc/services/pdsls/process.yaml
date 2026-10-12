@@ -1,0 +1,18 @@
+version: "0.5"
+processes:
+  pdsls:
+    # the macos sandbox cuts files over 512 bytes for the pinned caddy 2.11.4, so keep this out of offline
+    command: ${TNGL_PC}/services/pdsls/run
+    depends_on:
+      init-data:
+        condition: process_completed_successfully
+      caddy:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /
+        port: ${TNGL_PDSLS_PORT}
+      period_seconds: 1
+      failure_threshold: 30

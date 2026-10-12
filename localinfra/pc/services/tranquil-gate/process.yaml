@@ -1,0 +1,23 @@
+version: "0.5"
+processes:
+  tranquil-gate:
+    command: offline ${TNGL_PC}/services/tranquil-gate/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      tranquil:
+        condition: process_healthy
+      deliberi:
+        condition: process_healthy
+      init-data:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /xrpc/_health
+        port: ${TNGL_TRANQUIL_GATE_PORT}
+      period_seconds: 1
+      failure_threshold: 120

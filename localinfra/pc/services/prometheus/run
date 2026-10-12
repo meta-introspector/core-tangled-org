@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+export data=$TNGL_STATE/data/prometheus
+mkdir -p "$data"
+
+cat > "$data/prometheus.yml" <<EOF
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'spindle'
+    static_configs:
+      - targets: ['127.0.0.1:${TNGL_SPINDLE_METRICS_PORT:-52741}']
+EOF
+
+default='exec "$PROMETHEUS_BIN" --config.file="$data/prometheus.yml" --storage.tsdb.path="$data/tsdb" \
+	--web.listen-address=127.0.0.1:$TNGL_PROMETHEUS_PORT --enable-feature=exemplar-storage --web.enable-otlp-receiver'
+exec sh -c "${PROMETHEUS_CMD:-$default}"

@@ -1,0 +1,31 @@
+#!/bin/sh
+# setgid has to survive the drop or the children can't take the offline gid
+set -eu
+echo $$ > "$1"
+shift
+
+ip link set lo up
+# names resolve to TNGL_IP, so lo has to hold it or local connects fail
+case "$TNGL_IP" in
+127.*) ;;
+*) ip addr add "$TNGL_IP/32" dev lo ;;
+esac
+sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+# stop outgoing connects from grabbing a service port before its service binds
+sysctl -qw net.ipv4.ip_local_reserved_ports="$(env | sed -n 's/^TNGL_[A-Z0-9_]*PORT=\([0-9][0-9]*\)$/\1/p' | sort -un | paste -sd, -)"
+
+# nscd would answer from the host cache and skip the dnsmasq, so /run/nscd gets an empty dir too
+printf 'nameserver 127.0.0.1\n' > "$TNGL_STATE/run/resolv.conf"
+mount --bind "$TNGL_STATE/run/resolv.conf" /etc/resolv.conf
+[ -d /run/nscd ] && mount --bind "$TNGL_STATE/run/empty" /run/nscd
+
+# with no caps the marked gid can't lift these rules, so it stays boxed in
+case "$TNGL_IP" in
+127.*) ;;
+*) iptables -A OUTPUT -m owner --gid-owner "$TNGL_OFFLINE_GID" -d "$TNGL_IP" -j ACCEPT ;;
+esac
+iptables -A OUTPUT -m owner --gid-owner "$TNGL_OFFLINE_GID" ! -d 127.0.0.0/8 -j REJECT
+ip6tables -A OUTPUT -m owner --gid-owner "$TNGL_OFFLINE_GID" ! -d ::1/128 -j REJECT
+
+export TNGL_DNS_PORT=53
+exec setpriv --inh-caps=-all,+setgid --ambient-caps=-all,+setgid --bounding-set=-all,+setgid "$@"

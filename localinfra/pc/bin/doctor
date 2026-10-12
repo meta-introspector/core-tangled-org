@@ -1,0 +1,67 @@
+#!/bin/sh
+here=$(cd "$(dirname "$0")/.." && pwd)
+. "$here/bin/env.sh"
+
+missing=""
+need() {
+	for c in "$@"; do
+		command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
+	done
+}
+
+need process-compose pg_isready psql dig curl jq git go openssl
+[ -n "${PLC_CMD:-}" ] || need git node yarn
+[ -n "${POSTGRES_CMD:-}" ] || need postgres initdb
+[ -n "${CADDY_CMD:-}" ] || need "$CADDY_BIN"
+[ -n "${DNS_CMD:-}" ] || need "$DNS_BIN"
+[ -n "${PDS_CMD:-}" ] || need "$PDS_BIN"
+[ -n "${HYDRANT_CMD:-}" ] || need "$HYDRANT_BIN"
+if [ -z "${KNOT2_CMD:-}" ]; then
+	if [ "$KNOT2_BIN" = "$KNOT2_BUILT" ]; then need cargo; else need "$KNOT2_BIN"; fi
+fi
+for svc in $(services); do
+	[ -f "$here/services/$svc/doctor" ] && . "$here/services/$svc/doctor"
+done
+case "$(uname -s)" in
+Darwin)
+	[ -x /usr/bin/sandbox-exec ] || missing="$missing sandbox-exec"
+	case "$TNGL_IP" in
+	127.*) ;;
+	*)
+		[ "${TNGL_ONLINE:-0}" = 1 ] || {
+			echo "the macos sandbox only allows loopback, so offline services can't reach $TNGL_IP. use a hydrant with HYDRANT_ALLOW_PRIVATE_NETWORKS, or --online" >&2
+			exit 1
+		}
+		ifconfig lo0 | grep -q "inet $TNGL_IP " || {
+			echo "names resolve to $TNGL_IP and loopback has to answer for it: sudo ifconfig lo0 alias $TNGL_IP/32" >&2
+			exit 1
+		}
+		;;
+	esac
+	;;
+Linux)
+	need unshare setpriv nsenter socat ip iptables ip6tables sysctl awk
+	command -v slirp4netns >/dev/null 2>&1 || echo "note: no slirp4netns, so nothing in the stack can reach the internet" >&2
+	if ! grep -q "^$(id -un):" /etc/subgid 2>/dev/null || ! command -v newgidmap >/dev/null 2>&1; then
+		echo "need a /etc/subgid entry for $(id -un) and newgidmap, the offline marker is a mapped group" >&2
+		exit 1
+	fi
+	unshare --user true 2>/dev/null || {
+		echo "unprivileged user namespaces are off (ubuntu 24.04+ restricts them with apparmor)" >&2
+		exit 1
+	}
+	limit=$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)
+	[ "$(id -u)" = 0 ] || for m in $(echo "${TNGL_FORWARD:-}" | tr , ' '); do
+		[ "${m%%:*}" -ge "$limit" ] || {
+			echo "TNGL_FORWARD binds ${m%%:*} on the host, which is below net.ipv4.ip_unprivileged_port_start=$limit. lower it (sudo sysctl -w net.ipv4.ip_unprivileged_port_start=${m%%:*}) or forward a higher port, like TNGL_FORWARD=8443:443" >&2
+			exit 1
+		}
+	done
+	;;
+esac
+
+if [ -n "$missing" ]; then
+	echo "missing:$missing" >&2
+	echo "with nix, run this through: nix run .#localinfra (it brings go and cargo along)" >&2
+	exit 1
+fi

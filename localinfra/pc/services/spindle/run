@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+data=$TNGL_STATE/data/spindle
+mkdir -p "$data/hydrant" "$data/repos" "$data/logs"
+
+export SPINDLE_SERVER_HOSTNAME=spindle.tngl.boltless.dev
+export SPINDLE_SERVER_OWNER=did:plc:igzuueb63dytyy3tpaweofuu
+export SPINDLE_SERVER_LISTEN_ADDR=127.0.0.1:$TNGL_SPINDLE_PORT
+export SPINDLE_SERVER_METRICS_LISTEN_ADDR=127.0.0.1:$TNGL_SPINDLE_METRICS_PORT
+export SPINDLE_SERVER_DB_PATH=$data/spindle.db
+export SPINDLE_SERVER_REPO_DIR=$data/repos
+export SPINDLE_SERVER_LOG_DIR=$data/logs
+export SPINDLE_SERVER_HYDRANT_DIR=$data/hydrant
+export SPINDLE_SERVER_PLC_URL=$TNGL_PLC_URL
+export SPINDLE_SERVER_JETSTREAM_ENDPOINT=wss://hydrant.tngl.boltless.dev/subscribe
+export SPINDLE_SERVER_DEV=true
+export SPINDLE_SERVER_DEV_EXTRA_HOSTS=knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
+export SPINDLE_SERVER_CORS_ORIGINS='*'
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+
+# 0 is the off switch for these quotas, compose does the same
+for scope in USER REPO; do
+	for resource in CACHE_STORAGE_MIB WORKFLOWS VCPUS MEMORY_MIB DISK_MIB; do
+		export "SPINDLE_QUOTA_${scope}_${resource}=0"
+	done
+done
+
+if services | grep -qx ncps; then
+	export SPINDLE_CACHE_BACKEND=disk
+	export SPINDLE_NIX_CACHE_READ_URLS=http://127.0.0.1:$TNGL_NCPS_PORT
+	export SPINDLE_NIX_CACHE_UPLOAD_URL=http://127.0.0.1:$TNGL_NCPS_PORT/upload
+	export SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS=cache.local:F7YqpMzuBdILYd/v+wMZN2YKxCzliXQyFmeezOxw7rU=
+fi
+
+if profile-on microvm; then
+	mkdir -p "$data/overlays"
+	export SPINDLE_MICROVM_PIPELINES_IMAGE_DIR=$SPINDLE_IMAGE_DIR
+	export SPINDLE_MICROVM_PIPELINES_OVERLAY_DIR=$data/overlays
+	export SPINDLE_MICROVM_PIPELINES_AGENT_PORT=11240
+	# the default image is nixos-x86_64, which won't match what this machine builds
+	export SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE=nixos
+	# a normal user has no delegated cgroup subtree, so cgroups stay off
+	export SPINDLE_MICROVM_PIPELINES_ENABLE_CGROUPS=false
+fi
+
+default='exec "$SPINDLE_BIN" run'
+exec sh -c "${SPINDLE_CMD:-$default}"
