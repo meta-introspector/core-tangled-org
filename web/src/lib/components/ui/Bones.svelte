@@ -47,6 +47,50 @@
 
 	const isContainer = (bone: RawBone) => bone[5] === true;
 
+	interface Layer {
+		pulse: boolean;
+		bones: RawBone[];
+	}
+
+	const layers = $derived.by(() => {
+		if (!shot) return [];
+		const captured = shot.width;
+		const box = (bone: RawBone) => {
+			const x = ((bone[0] as number) / 100) * captured;
+			const y = bone[1] as number;
+			return {
+				left: x,
+				top: y,
+				right: x + ((bone[2] as number) / 100) * captured,
+				bottom: y + (bone[3] as number)
+			};
+		};
+		const result: Layer[] = [{ pulse: false, bones: [] }];
+		const leaves: ReturnType<typeof box>[] = [];
+		for (const bone of shot.bones) {
+			const rect = box(bone);
+			const tail = result[result.length - 1];
+			if (!isContainer(bone)) {
+				leaves.push(rect);
+				if (tail.pulse) tail.bones.push(bone);
+				else result.push({ pulse: true, bones: [bone] });
+				continue;
+			}
+			if (bone[7] !== true && !bone[6]) continue;
+			const covers = leaves.some(
+				(leaf) =>
+					leaf.left < rect.right &&
+					rect.left < leaf.right &&
+					leaf.top < rect.bottom &&
+					rect.top < leaf.bottom
+			);
+			if (!covers) result[0].bones.push(bone);
+			else if (tail.pulse) result.push({ pulse: false, bones: [bone] });
+			else tail.bones.push(bone);
+		}
+		return result.filter((layer) => layer.bones.length > 0);
+	});
+
 	const horizontalStyle = (
 		x: number,
 		w: number,
@@ -112,13 +156,15 @@
 	<div class={className} aria-hidden="true">
 		{#each Array(repeat).keys() as index (index)}
 			<div class="relative w-full" style="height:{shot.height}px">
-				{#each shot.bones as bone, i (i)}
-					<div
-						class="absolute box-border overflow-hidden {isContainer(bone)
-							? ''
-							: 'bone-pulse'}"
-						style={boneStyle(bone, shot.width)}
-					></div>
+				{#each layers as layer, l (l)}
+					<div class="absolute inset-0 {layer.pulse ? 'bone-pulse' : ''}">
+						{#each layer.bones as bone, i (i)}
+							<div
+								class="absolute box-border overflow-hidden"
+								style={boneStyle(bone, shot.width)}
+							></div>
+						{/each}
+					</div>
 				{/each}
 			</div>
 		{/each}
