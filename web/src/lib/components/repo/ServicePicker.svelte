@@ -12,7 +12,6 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import { link } from "$lib/components/ui/Link.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
 
 	interface Props {
@@ -61,9 +60,9 @@
 						href="https://docs.tangled.org/{kind}s"
 						target="_blank"
 						rel="external noopener noreferrer"
-						class={link({ class: "underline" })}
+						class="underline"
 					>
-						Learn more here.
+						Learn more.
 					</a>
 				{/if}
 			</div>

@@ -5,7 +5,7 @@
 	import MapPin from "$icon/map-pin";
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "$lib/api/records";
-	import Link, { link } from "$lib/components/ui/Link.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 	import { formatCount, pluralize } from "$lib/format";
 
 	interface Props {
@@ -79,7 +79,7 @@
 	{#each links as profileLink (profileLink)}
 		<a
 			href={profileLink}
-			class={link({ variant: "inherit", size: "small", class: "px-xs py-2xs" })}
+			class="inline-flex items-center gap-2xs px-xs py-2xs typography-paragraph-small text-inherit select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
 			target="_blank"
 			rel="external nofollow me noopener noreferrer"
 		>
