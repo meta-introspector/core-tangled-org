@@ -810,16 +810,13 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     } else {
         "handle.invalid".to_owned()
     };
-    let did_doc = knot
-        .then(|| {
-            let key = state.secrets.signer(&state.knot_did)?.public_key();
-            Ok::<_, XrpcError>(knot_atproto::knot_did_document(
-                &state.knot_did,
-                &key,
-                &state.knot_service_url,
-            ))
-        })
-        .transpose()?;
+    let did_doc = if knot {
+        let key = state.secrets.signer(&state.knot_did)?.public_key();
+        knot_atproto::knot_did_document(&state.knot_did, &key, &state.knot_service_url)
+    } else {
+        // todo: decide if this should be filled in, the lexicon requires the field so it is {} for now
+        serde_json::json!({})
+    };
     let response_limit = state.byte_limits.response.get();
     run_blocking(move || {
         let collections = chain::tip(&found.repo)?
@@ -838,15 +835,13 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
             .transpose()
             .map_err(storage)?
             .unwrap_or_default();
-        let mut body = serde_json::json!({
+        let body = serde_json::json!({
             "did": found.did,
             "handle": handle,
             "handleIsCorrect": false,
             "collections": collections,
+            "didDoc": did_doc,
         });
-        if let Some(document) = did_doc {
-            body["didDoc"] = document;
-        }
         json(body, response_limit)
     })
     .await

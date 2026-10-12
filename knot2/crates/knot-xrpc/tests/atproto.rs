@@ -238,6 +238,18 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     );
     assert_eq!(described["collections"], serde_json::json!([&collection]));
 
+    let (other_repo, _bare, _kept) = common::empty_repo(&world, &RepoName::new("squid").unwrap());
+    let described_other = get_json(
+        &world,
+        &format!("/xrpc/com.atproto.repo.describeRepo?repo={other_repo}"),
+    )
+    .await;
+    assert_eq!(
+        described_other["didDoc"],
+        serde_json::json!({}),
+        "a non-knot repo still sends the required field, empty for now"
+    );
+
     let described = get_json(&world, "/xrpc/com.atproto.server.describeServer").await;
     assert_eq!(described["did"], knot.as_str());
     let resolved = get_json(
