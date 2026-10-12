@@ -774,50 +774,52 @@
 		</SegmentedControl>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
-			<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
-				<div class="max-sm:hidden">
-					<PullCommitListHeader
-						versions={pull.versions}
-						{commits}
-						{versionRange}
-						bind:showChangeIds
-						oncommitVersions={confirmVersions}
-						actions={commitActions}
-					/>
-				</div>
-				<div class="flex flex-col gap-sm sm:hidden">
-					<div class="flex gap-xs">
-						{@render commitActions()}
-						<Button
-							icon={FileDiff}
-							iconSide="left"
-							class="flex-1"
-							onclick={() => (versionSheetOpen = true)}
-						>
-							{versionLabel}
-							<ChevronDown class="size-3.5" aria-hidden="true" />
-						</Button>
+			{#if !narrow.current || tab === "commits"}
+				<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
+					<div class="max-sm:hidden">
+						<PullCommitListHeader
+							versions={pull.versions}
+							{commits}
+							{versionRange}
+							bind:showChangeIds
+							oncommitVersions={confirmVersions}
+							actions={commitActions}
+						/>
 					</div>
-					<Separator />
-				</div>
-				<ErrorAlert label={resubmit.error} />
-				<PullCommitList
-					{commits}
-					bind:showChangeIds
-					selection={isInterdiff
-						? {
-								mode: "change",
-								changeId: view.mode === "interdiff" ? view.changeId : "",
-								onselect: confirmChangeId
-							}
-						: {
-								mode: "range",
-								range: commitRange,
-								whole: commitWhole,
-								oncommit: confirmCommits
-							}}
-				/>
-			</Card>
+					<div class="flex flex-col gap-sm sm:hidden">
+						<div class="flex gap-xs">
+							{@render commitActions()}
+							<Button
+								icon={FileDiff}
+								iconSide="left"
+								class="flex-1"
+								onclick={() => (versionSheetOpen = true)}
+							>
+								{versionLabel}
+								<ChevronDown class="size-3.5" aria-hidden="true" />
+							</Button>
+						</div>
+						<Separator />
+					</div>
+					<ErrorAlert label={resubmit.error} />
+					<PullCommitList
+						{commits}
+						bind:showChangeIds
+						selection={isInterdiff
+							? {
+									mode: "change",
+									changeId: view.mode === "interdiff" ? view.changeId : "",
+									onselect: confirmChangeId
+								}
+							: {
+									mode: "range",
+									range: commitRange,
+									whole: commitWhole,
+									oncommit: confirmCommits
+								}}
+					/>
+				</Card>
+			{/if}
 			<PullVersionSheet
 				bind:open={versionSheetOpen}
 				versions={pull.versions}
@@ -825,7 +827,7 @@
 				range={versionRange}
 				oncommit={confirmVersions}
 			/>
-		{:else}
+		{:else if !narrow.current || tab === "commits"}
 			<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
 				<p class="text-foreground-subtle">
 					This pull request has no versions submitted yet.
@@ -850,7 +852,7 @@
 			</Card>
 		{/if}
 		<!-- PR Diff -->
-		{#if pull.versions.length}
+		{#if pull.versions.length && (!narrow.current || tab === "files")}
 			<div class={[tab !== "files" && "max-sm:hidden"]}>
 				<DiffView
 					deps={diffDeps}
@@ -883,58 +885,65 @@
 				</div>
 			</div>
 			<!-- discussion sidebar -->
-			<div
-				class={[
-					"relative shrink-0 pt-11.25 max-sm:w-full! max-sm:pt-0",
-					tab !== "comments" && "max-sm:hidden"
-				]}
-				style:width="{discussionWidth}px"
-			>
-				<aside
-					class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+			{#if !narrow.current || tab === "comments"}
+				<div
+					class={[
+						"relative shrink-0 pt-11.25 max-sm:w-full! max-sm:pt-0",
+						tab !== "comments" && "max-sm:hidden"
+					]}
+					style:width="{discussionWidth}px"
 				>
-					<div class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto">
-						<header class="h-11 border-b border-border-default max-sm:hidden">
-							<div class="flex h-full items-center justify-between px-xs">
-								<h2
-									class="flex items-center gap-xs px-sm typography-paragraph-regular"
-								>
-									<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
-									Comments
-								</h2>
-								<Button
-									variant="ghost"
-									icon={PanelRightClose}
-									onclick={() => (discussionOpen = false)}
-								/>
-							</div>
-						</header>
+					<aside
+						class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+					>
+						<div
+							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
+						>
+							<header class="h-11 border-b border-border-default max-sm:hidden">
+								<div class="flex h-full items-center justify-between px-xs">
+									<h2
+										class="flex items-center gap-xs px-sm typography-paragraph-regular"
+									>
+										<MessagesSquare
+											class="size-3.5 shrink-0"
+											aria-hidden="true"
+										/>
+										Comments
+									</h2>
+									<Button
+										variant="ghost"
+										icon={PanelRightClose}
+										onclick={() => (discussionOpen = false)}
+									/>
+								</div>
+							</header>
 
-						<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
-							<PullDiscussion
-								markup={data.markup}
-								currentVersion={view.version}
-								versions={pull.versions}
-								{comments}
-								{commits}
-								filter={view.mode === "diff" ? inCommitRange : undefined}
-								knot={data.repo.knot ? knot : undefined}
-								onUpdateComment={updateComment}
-							/>
-							<div
-								aria-hidden="true"
-								class="max-sm:hidden"
-								style:height="{formHeight}px"
-							></div>
-							<div
-								aria-hidden="true"
-								class="sm:hidden"
-								{@attach watchDiscussionEnd}
-							></div>
+							<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
+								<PullDiscussion
+									markup={data.markup}
+									currentVersion={view.version}
+									versions={pull.versions}
+									{comments}
+									{commits}
+									filter={view.mode === "diff" ? inCommitRange : undefined}
+									knot={data.repo.knot ? knot : undefined}
+									onUpdateComment={updateComment}
+								/>
+								<div
+									aria-hidden="true"
+									class="max-sm:hidden"
+									style:height="{formHeight}px"
+								></div>
+								<div
+									aria-hidden="true"
+									class="sm:hidden"
+									{@attach watchDiscussionEnd}
+								></div>
+							</div>
 						</div>
-					</div>
-				</aside>
-			</div>
+					</aside>
+				</div>
+			{/if}
 		</div>
 	{/if}
 	<!-- action form -->

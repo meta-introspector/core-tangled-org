@@ -12,6 +12,7 @@
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import { prefersReducedMotion } from "svelte/motion";
+	import { MediaQuery } from "svelte/reactivity";
 	import { RAIL_DURATION, railEasing } from "$lib/motion/spring";
 	import { revealWidth } from "$lib/motion/reveal";
 	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
@@ -75,6 +76,7 @@
 
 	let treeOpen = $state(untrack(() => !treeCollapsed));
 	let treeSheetOpen = $state(false);
+	const wide = new MediaQuery("width >= 40rem", true);
 	const TREE_WIDTH = 250;
 	const TREE_MIN_WIDTH = 200;
 	const TREE_MAX_WIDTH = 560;
@@ -190,7 +192,7 @@
 			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs"
 		>
 			<!-- file tree -->
-			{#if treeOpen}
+			{#if treeOpen && wide.current}
 				<div
 					class="hidden min-h-0 shrink-0 justify-end sm:flex"
 					transition:revealWidth={{
