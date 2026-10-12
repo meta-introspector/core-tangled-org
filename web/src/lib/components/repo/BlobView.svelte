@@ -5,7 +5,6 @@
 	import BlobHeader from "$lib/components/repo/BlobHeader.svelte";
 	import { languageForPath } from "$lib/components/repo/languageColors";
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
-	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import PierreFile from "$lib/components/repo/PierreFile.svelte";
 	import { baseName, fileHistoryHref } from "$lib/components/repo/urls";
 	import { createBlame, type BlameSource } from "$lib/components/repo/blame/request.svelte";
@@ -186,11 +185,7 @@
 			</video>
 		</div>
 	{:else if blob.kind === "markup" && view === "rendered" && blob.renderedHtml !== null}
-		<div
-			data-testid="renderedMarkdownBody"
-			class="markup overflow-x-auto"
-			use:enhanceCodeblocks={blob.renderedHtml}
-		>
+		<div data-testid="renderedMarkdownBody" class="markup overflow-x-auto">
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html blob.renderedHtml}
 		</div>
@@ -200,7 +195,6 @@
 				name={fileName}
 				contents={blob.contents}
 				{wrap}
-				prerenderedHTML={blob.prerenderedHTML}
 				{onPostRender}
 				blame={blame ? blameRequest.runs : undefined}
 			/>

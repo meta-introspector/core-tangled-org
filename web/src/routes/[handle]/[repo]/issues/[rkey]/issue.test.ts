@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { load } from "./+page";
+import { load } from "./+page.server";
 import type { Sidecar } from "$lib/api/enrich";
 import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
 import { TICKET_COLLECTION } from "$lib/api/ticket";
@@ -73,12 +73,11 @@ const makeEvent = (fetchOverride?: typeof fetch, ticketData: Sidecar = {}) => {
 };
 
 describe("issue detail load", () => {
-	it("returns streamed page promise that resolves to ok kind", async () => {
+	it("returns the resolved page with the ok kind", async () => {
 		const { event } = makeEvent();
 		const data = (await load(event))!;
 
-		expect(data.page).toBeInstanceOf(Promise);
-		const result = await data.page;
+		const result = data.page;
 		if (result.kind === "error") {
 			throw new Error(`got error: ${result.message}`);
 		}

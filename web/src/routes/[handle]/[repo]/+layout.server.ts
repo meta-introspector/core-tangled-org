@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
@@ -7,13 +6,13 @@ import { count } from "$lib/api/count";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
+import { early, orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
 import type { RepoRecord } from "$lib/api/records";
 import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
 import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
-import type { LayoutLoad } from "./$types";
+import type { LayoutServerLoad } from "./$types";
 
 const FALLBACK_BRANCH = "main";
 
@@ -29,7 +28,7 @@ const resolveSource = async (
 
 // the layout reset also cuts us off from `[handle]/+layout.ts`, so identity gets
 // resolved again here
-export const load: LayoutLoad = async (event) => {
+export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
 	const identifier = decodeURIComponent(event.params.handle);
 	const name = decodeURIComponent(event.params.repo);
@@ -144,7 +143,7 @@ export const load: LayoutLoad = async (event) => {
 		resolved.then(({ repo }) => resolveRepoAccess(ctx, repo, viewerDid).catch(() => NO_ACCESS))
 	);
 
-	if (!browser || isDid(identifier)) {
+	if (!event.isDataRequest || isDid(identifier)) {
 		const { repo, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
@@ -156,20 +155,28 @@ export const load: LayoutLoad = async (event) => {
 			const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
 			counts = await Promise.race([orNull(countsPromise), timeout]);
 		}
-		return settle({
-			repo,
-			counts: counts ?? countsPromise,
+		return settle(
+			{
+				repo,
+				counts: counts ?? countsPromise,
+				viewerStarRkey: viewerStarPromise,
+				viewerAccess: viewerAccessPromise,
+				source: sourcePromise
+			},
+			event
+		);
+	}
+
+	await early(event, resolved);
+
+	return settle(
+		{
+			repo: repoPromise,
+			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
 			viewerAccess: viewerAccessPromise,
 			source: sourcePromise
-		});
-	}
-
-	return settle({
-		repo: repoPromise,
-		counts: countsPromise,
-		viewerStarRkey: viewerStarPromise,
-		viewerAccess: viewerAccessPromise,
-		source: sourcePromise
-	});
+		},
+		event
+	);
 };

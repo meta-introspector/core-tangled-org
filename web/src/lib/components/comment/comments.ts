@@ -5,10 +5,8 @@ import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
 import { COMMENT_COLLECTION } from "$lib/api/comment";
 import { moderationTargets, subjectModeration, type Moderation } from "$lib/api/moderationLabels";
-import { INVALID_HANDLE } from "$lib/api/identity";
 import { orNull } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommitSummary } from "$lib/api/repo";
 import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
@@ -175,35 +173,6 @@ export const commentModerationOf = (docs: Sidecar, item: CommentRef): Moderation
 		author: commentAuthorOf(docs, item).did
 	});
 
-export const toThreadInputs = async (
-	items: CommentListPage["items"],
-	docs: Sidecar,
-	markupCtx: MarkupContext,
-	extra?: (uri: string) => Partial<CommentView>
-): Promise<ThreadInput[]> =>
-	Promise.all(
-		items.map(async (item): Promise<ThreadInput> => {
-			const author = commentAuthorOf(docs, item);
-			const body = item.body?.text ?? "";
-			return {
-				comment: {
-					uri: item.uri,
-					cid: item.cid,
-					rkey: rkeyFromUri(item.uri),
-					authorDid: author.did,
-					authorHandle: author.handle ?? INVALID_HANDLE,
-					moderation: commentModerationOf(docs, item),
-					createdAt: item.createdAt,
-					body,
-					bodyHtml: body ? await orNull(renderMarkup(body, markupCtx)) : null,
-					...extra?.(item.uri)
-				},
-				replyTo: item.replyTo?.uri ?? null,
-				replyToCid: item.replyTo?.cid
-			};
-		})
-	);
-
 export interface CommentItems {
 	items: CommentListPage["items"];
 	docs: Sidecar;
@@ -222,16 +191,6 @@ export const listCommentItems = async (
 	);
 
 	return { items: result?.output?.items ?? [], docs: result?.data ?? {} };
-};
-
-export const loadCommentThreads = async (
-	ctx: BobbinContext,
-	subjectUri: string,
-	markupCtx: MarkupContext,
-	extra?: (uri: string) => Partial<CommentView>
-): Promise<CommentThread[]> => {
-	const { items, docs } = await listCommentItems(ctx, subjectUri);
-	return buildCommentThreads(await toThreadInputs(items, docs, markupCtx, extra));
 };
 
 export const insertComment = (

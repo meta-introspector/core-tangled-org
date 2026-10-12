@@ -1,15 +1,14 @@
-import { browser } from "$app/environment";
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { listLog } from "$lib/api/gitmirror";
-import { settle, stream } from "$lib/api/load";
+import { early, settle, stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { LayoutLoad } from "./$types";
+import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutLoad = async (event) => {
+export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
 
 	const versionPage = Promise.resolve(parent.pullPage).then(async (pullPage) => {
@@ -20,7 +19,7 @@ export const load: LayoutLoad = async (event) => {
 		if (isRedirect(route)) {
 			const { handle, repo, rkey } = event.params;
 			const redirectTo = `/${handle}/${repo}/pulls/${rkey}/latest`;
-			if (!browser) redirect(307, redirectTo);
+			if (!event.isDataRequest) redirect(307, redirectTo);
 			return { redirectTo };
 		}
 
@@ -41,7 +40,6 @@ export const load: LayoutLoad = async (event) => {
 		const commentCounts = countCommentsByCommit(pullPage.comments);
 
 		return {
-			...pullPage,
 			commits: commits.map((commit) => ({
 				...commit,
 				commentCount: commentCounts.get(commit.hash) ?? 0
@@ -49,7 +47,7 @@ export const load: LayoutLoad = async (event) => {
 		};
 	});
 
-	if (!browser) await versionPage;
+	await early(event, versionPage);
 
-	return settle({ versionPage: stream(versionPage) });
+	return settle({ versionPage: stream(versionPage) }, event);
 };

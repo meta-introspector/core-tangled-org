@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 
 	interface Props {
@@ -13,12 +12,7 @@
 </script>
 
 {#if bodyHtml}
-	<article
-		data-testid="ticketBody"
-		class="markup"
-		use:enhanceCodeblocks={bodyHtml}
-		use:codeblockToolbars={bodyHtml}
-	>
+	<article data-testid="ticketBody" class="markup" use:codeblockToolbars={bodyHtml}>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 		{@html bodyHtml}
 	</article>

@@ -3,10 +3,13 @@ import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 import MockNotifications, { type MockNotificationsParam } from "./MockNotifications.svelte";
 import BoneCaptureDecorator from "./BoneCaptureDecorator.svelte";
+import { stubMarkupEndpoint } from "./markupPreview";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
 // render with real styling inside Storybook.
 import "../src/app.css";
+
+stubMarkupEndpoint();
 
 const preview: Preview = {
 	decorators: [

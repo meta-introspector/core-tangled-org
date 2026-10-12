@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import type { PageData } from "./$types";
 	import type { RepoInfo } from "$lib/components/repo/types";
-	import type { IssueThreadResult } from "./+page";
+	import type { IssueThreadResult } from "./+page.server";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoIssuesIssuethreadviewSkeletonFixture from "$lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
 	import IssueThreadView from "$lib/components/repo/issues/IssueThreadView.svelte";
@@ -33,7 +33,9 @@
 
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
 	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
-	const currentResult = $derived(asyncPageResult ?? data.initialResult);
+	const currentResult = $derived(
+		asyncPageResult ?? (data.page instanceof Promise ? null : data.page)
+	);
 	const issueData = $derived(currentResult?.kind === "ok" ? currentResult.issue : null);
 	const labeled = $derived(issueData?.moderation !== undefined);
 	const issueTitle = $derived((!labeled && issueData?.title) || "Issue");

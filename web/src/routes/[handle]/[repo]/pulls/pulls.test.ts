@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { load } from "./+page";
+import { load } from "./+page.server";
 import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { TYPE_MINIDOC } from "$lib/api/enrich";
 

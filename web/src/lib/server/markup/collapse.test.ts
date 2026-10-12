@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { COLLAPSED_LINES, collapseCodeblocks } from "$lib/markup/collapse";
-import { renderDocument, renderMarkup } from "$lib/markup/render";
+import { COLLAPSED_LINES, collapseCodeblocks } from "$lib/server/markup/collapse";
+import { renderDocument, renderMarkup } from "$lib/server/markup/render";
 import type { MarkupContext } from "$lib/markup/paths";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main" };

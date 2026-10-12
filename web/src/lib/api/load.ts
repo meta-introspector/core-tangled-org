@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import { error, type NumericRange } from "@sveltejs/kit";
+import { error, type NumericRange, type RequestEvent } from "@sveltejs/kit";
 import { ClientResponseError } from "$lib/api/client";
 
 export const httpStatusFor = (cause: unknown): number => {
@@ -67,6 +67,20 @@ const patience = (): number => {
 	return Math.max(0, windowEnds - now);
 };
 
+type DataEvent = Pick<RequestEvent, "isDataRequest" | "request">;
+
+const serverWindows = new WeakMap<Request, number>();
+
+const serverPatience = ({ request }: DataEvent): number => {
+	const now = performance.now();
+	let ends = serverWindows.get(request);
+	if (ends === undefined || now - ends > PATIENCE_MS) {
+		ends = now + PATIENCE_MS;
+		serverWindows.set(request, ends);
+	}
+	return Math.max(0, ends - now);
+};
+
 type Held<T> = { value: T } | { promise: Promise<T> };
 
 const within = <T>(promise: Promise<T>, left: number): Promise<Held<T>> =>
@@ -90,10 +104,13 @@ export type Settled<T> = {
 };
 
 // the navigation waits on these, so the page it is leaving stays until the next one can paint
-export const settle = async <T extends Record<string, unknown>>(data: T): Promise<Settled<T>> => {
-	if (!browser) return data as Settled<T>;
+export const settle = async <T extends Record<string, unknown>>(
+	data: T,
+	event?: DataEvent
+): Promise<Settled<T>> => {
+	if (!browser && !event?.isDataRequest) return data as Settled<T>;
 
-	const left = patience();
+	const left = event ? serverPatience(event) : patience();
 
 	const entries = await Promise.all(
 		Object.entries(data).map(async ([key, value]) => {
@@ -104,6 +121,17 @@ export const settle = async <T extends Record<string, unknown>>(data: T): Promis
 	);
 
 	return Object.fromEntries(entries) as Settled<T>;
+};
+
+export const early = async (event: DataEvent, promise: Promise<unknown>): Promise<void> => {
+	if (!event.isDataRequest) {
+		await promise;
+		return;
+	}
+	await Promise.race([
+		promise,
+		new Promise<void>((resolve) => setTimeout(resolve, serverPatience(event)))
+	]);
 };
 
 // per-request promise de-dupe cache.

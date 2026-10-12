@@ -15,7 +15,7 @@
 	import CommentSection from "$lib/components/comment/CommentSection.svelte";
 	import type { CommentThread } from "$lib/components/comment/comments";
 	import type { MarkupContext } from "$lib/markup/paths";
-	import type { StringPage } from "./+page";
+	import type { StringPage } from "./+page.server";
 
 	interface Props {
 		loaded: StringPage;

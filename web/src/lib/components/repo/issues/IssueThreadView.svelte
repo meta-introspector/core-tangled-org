@@ -55,7 +55,7 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
-	import { renderMarkup } from "$lib/markup";
+	import { previewMarkup } from "$lib/markup";
 	import type { MarkupContext } from "$lib/markup/paths";
 
 	interface Props {
@@ -182,7 +182,7 @@
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
-		const bodyHtml = body ? await renderMarkup(body, props.markup).catch(() => null) : null;
+		const bodyHtml = body ? await previewMarkup(body, props.markup).catch(() => null) : null;
 		issue = { ...issue, cid: written.cid, title, body, bodyHtml };
 	};
 

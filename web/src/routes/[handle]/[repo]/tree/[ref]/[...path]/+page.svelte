@@ -53,11 +53,8 @@
 				<Bones capture={repoReadmeRenderedSanitizedHtml} />
 			{/snippet}
 
-			<Readme
-				filename={tree.readme.filename}
-				contents={tree.readme.contents}
-				html={await data.readmeHtml}
-			/>
+			{@const body = await data.readmeBody}
+			<Readme filename={tree.readme.filename} contents={body.contents} html={body.html} />
 		</Pending>
 	{/if}
 </Pending>

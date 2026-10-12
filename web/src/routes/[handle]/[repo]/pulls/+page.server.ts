@@ -1,4 +1,3 @@
-import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -8,18 +7,17 @@ import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { PullSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
-import type { PageLoad } from "./$types";
+import type { PageServerLoad } from "./$types";
 
 const PULL_LIMIT = 30;
 
-export const load: PageLoad = async (event) => {
+export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const raw = event.url.searchParams.get("state");
 	const state: TicketState = raw === "closed" || raw === "completed" ? raw : "open";
 	const page = pageParam(event.url);
 	const offset = offsetFor(page, PULL_LIMIT);
-	const viewerDid = parent.auth?.did;
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -28,13 +26,11 @@ export const load: PageLoad = async (event) => {
 	const pullsResult = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return null;
-		return cached(`pulls:${viewerDid}:${repoDid}:${state}:${page}`, 30_000, () =>
-			enrich<PullListPage>(ctx, {
-				xrpc: "sh.tangled.repo.listPulls",
-				params: { subject: repoDid, status: state, limit: PULL_LIMIT, offset },
-				enrich: [target(TICKET_AUTHOR_DOCS, ["items[].value.x-tngl-editor", "items[].uri"])]
-			})
-		);
+		return enrich<PullListPage>(ctx, {
+			xrpc: "sh.tangled.repo.listPulls",
+			params: { subject: repoDid, status: state, limit: PULL_LIMIT, offset },
+			enrich: [target(TICKET_AUTHOR_DOCS, ["items[].value.x-tngl-editor", "items[].uri"])]
+		});
 	});
 
 	const pulls = pullsResult.then((result) =>
@@ -57,9 +53,7 @@ export const load: PageLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return cached(`countPulls:${repoDid}:closed`, 30_000, () =>
-			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" })
-		)
+		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
@@ -67,9 +61,7 @@ export const load: PageLoad = async (event) => {
 	const completedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return cached(`countPulls:${repoDid}:completed`, 30_000, () =>
-			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "completed" })
-		)
+		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "completed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
@@ -87,13 +79,16 @@ export const load: PageLoad = async (event) => {
 		return countPromise.then((c) => pageCount(c, PULL_LIMIT));
 	});
 
-	return settle({
-		state,
-		page,
-		pageCount: stream(pages),
-		pulls: stream(pulls),
-		openCount: stream(Promise.resolve(parent.counts).then((c) => c.pulls)),
-		closedCount: stream(closedCount),
-		completedCount: stream(completedCount)
-	});
+	return settle(
+		{
+			state,
+			page,
+			pageCount: stream(pages),
+			pulls: stream(pulls),
+			openCount: stream(Promise.resolve(parent.counts).then((c) => c.pulls)),
+			closedCount: stream(closedCount),
+			completedCount: stream(completedCount)
+		},
+		event
+	);
 };

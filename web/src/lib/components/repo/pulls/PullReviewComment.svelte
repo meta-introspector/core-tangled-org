@@ -9,9 +9,8 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
-	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
-	import { renderMarkup } from "$lib/markup";
+	import { previewMarkup } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import { getAuth } from "$lib/auth.svelte";
@@ -41,7 +40,7 @@
 	const auth = getAuth();
 
 	async function submit(body: string) {
-		const bodyHtml = await renderMarkup(body, markup);
+		const bodyHtml = await previewMarkup(body, markup);
 		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}
@@ -109,7 +108,6 @@
 					data-testid="reviewCommentBody"
 					data-rkey={comment.rkey}
 					class="markup mt-2xs {active ? '' : 'text-foreground-muted'}"
-					use:enhanceCodeblocks={comment.bodyHtml}
 					use:codeblockToolbars={comment.bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->

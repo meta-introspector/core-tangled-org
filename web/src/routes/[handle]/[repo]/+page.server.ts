@@ -1,0 +1,15 @@
+import { orNull, settle } from "$lib/api/load";
+import { loadRepoIndex } from "$lib/server/repoIndex";
+import type { PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = async (event) => {
+	const parent = await event.parent();
+	const index = loadRepoIndex(event, parent, undefined, { importStatus: true });
+	if (!event.isDataRequest) {
+		// race the language slices so crawler html gets them without blocking ssr
+		const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
+		const languages = await Promise.race([orNull(index.languages), timeout]);
+		return settle({ ...index, languages: languages ?? index.languages }, event);
+	}
+	return settle(index, event);
+};

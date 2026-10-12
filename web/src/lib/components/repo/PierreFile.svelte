@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { File, type FileOptions } from "@pierre/diffs";
-	import { clearPierreRender, pierreFileOptions } from "$lib/components/repo/pierre";
+	import { browser } from "$app/environment";
+	import {
+		clearPierreRender,
+		pierreFileOptions,
+		prerenderFile
+	} from "$lib/components/repo/pierre";
 	import BlameOverlay from "$lib/components/repo/blame/BlameOverlay.svelte";
 	import { BlameHover } from "$lib/components/repo/blame/hover.svelte";
 	import type { Blame } from "$lib/components/repo/blame/types";
@@ -12,15 +17,13 @@
 		contents: string;
 		// pierre's native overflow: wrap keeps highlighting instead of scrolling
 		wrap?: boolean;
-		// server-prerendered shadow dom, only set for the initial ssr
-		prerenderedHTML?: string;
 		// forwarded to pierre, fires after every (async-safe) render pass
 		onPostRender?: FileOptions<undefined, undefined>["onPostRender"];
 		// one run per stretch of lines sharing a commit, absent when blame is off
 		blame?: Blame;
 	}
 
-	let { name, contents, wrap = false, prerenderedHTML, onPostRender, blame }: Props = $props();
+	let { name, contents, wrap = false, onPostRender, blame }: Props = $props();
 
 	let element: HTMLElement | undefined = $state();
 	let wrapper: HTMLElement | undefined = $state();
@@ -50,17 +53,13 @@
 		if (!host) return;
 		// scroll and wrap lay out differently enough in grid to re-hydrate on
 		// toggle, and the toggle is rare
-		// sveltekit re-runs the load on hydration, the prop never reaches the
-		// client. pierre marks its ssr output with data-dehydrated. a wrap toggle
-		// lands here with the previous render: drop it, keep pierre's style nodes
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
-		if (prerenderedHTML === undefined && !dehydrated) clearPierreRender(host);
+		if (!dehydrated) clearPierreRender(host);
 		const created = new File(options(wrap), undefined, true);
 		// untracked, the render effect below owns updates
 		created.hydrate({
 			file: untrack(() => ({ name, contents })),
-			fileContainer: host,
-			prerenderedHTML
+			fileContainer: host
 		});
 		instance = created;
 
@@ -90,9 +89,12 @@
 		bind:this={element}
 		class="diffs-container"
 	>
-		{#if prerenderedHTML}
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-			<template shadowrootmode="open">{@html prerenderedHTML}</template>
+		{#if !browser}
+			{@const prerenderedHTML = await prerenderFile(name, contents)}
+			{#if prerenderedHTML}
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
+				<template shadowrootmode="open">{@html prerenderedHTML}</template>
+			{/if}
 		{/if}
 	</diffs-container>
 	{#if blame}

@@ -1,15 +1,16 @@
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "$lib/api/client";
-import { loadStringBlob, type RepoBlobView } from "$lib/api/blob";
+import type { RepoBlobView } from "$lib/api/blob";
 import { count } from "$lib/api/count";
 import { getStarRkey } from "$lib/api/graph";
 import { orNull, settle, stream } from "$lib/api/load";
 import { type StringRecord } from "$lib/api/records";
 import { fetchStringContents, loadStringSubject } from "$lib/api/strings";
-import { prerenderFile } from "$lib/components/repo/pierre";
-import { loadCommentThreads, type CommentThread } from "$lib/components/comment/comments";
+import type { CommentThread } from "$lib/components/comment/comments";
+import { loadStringBlob } from "$lib/server/blob";
+import { loadCommentThreads } from "$lib/server/comments";
 import type { MarkupContext } from "$lib/markup/paths";
-import type { PageLoad } from "./$types";
+import type { PageServerLoad } from "./$types";
 
 export interface StringPage {
 	ownerHandle: string;
@@ -24,7 +25,7 @@ export interface StringPage {
 	isOwner: boolean;
 }
 
-export const load: PageLoad = async (event) => {
+export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
@@ -62,13 +63,7 @@ export const load: PageLoad = async (event) => {
 			cid: record.cid,
 			string: record.value,
 			contents,
-			blob: {
-				...blob,
-				prerenderedHTML:
-					blob.defaultView === "code"
-						? await prerenderFile(blob.path, blob.contents)
-						: undefined
-			},
+			blob,
 			comments,
 			isOwner: Boolean(viewerDid && viewerDid === did)
 		};
@@ -76,23 +71,26 @@ export const load: PageLoad = async (event) => {
 
 	const subjectUri = orNull(subject.then(({ uri }) => uri));
 
-	return settle({
-		page: stream(page),
-		markup,
-		initEdit: event.url.searchParams.has("edit"),
-		starCount: stream(
-			subjectUri.then((uri) =>
-				uri
-					? count(ctx, "sh.tangled.feed.countStars", uri)
-							.then((result) => result.distinctAuthors ?? 0)
-							.catch(() => 0)
-					: 0
+	return settle(
+		{
+			page: stream(page),
+			markup,
+			initEdit: event.url.searchParams.has("edit"),
+			starCount: stream(
+				subjectUri.then((uri) =>
+					uri
+						? count(ctx, "sh.tangled.feed.countStars", uri)
+								.then((result) => result.distinctAuthors ?? 0)
+								.catch(() => 0)
+						: 0
+				)
+			),
+			viewerStarRkey: stream(
+				subjectUri.then((uri) =>
+					uri && viewerDid ? getStarRkey(ctx, viewerDid, uri).catch(() => null) : null
+				)
 			)
-		),
-		viewerStarRkey: stream(
-			subjectUri.then((uri) =>
-				uri && viewerDid ? getStarRkey(ctx, viewerDid, uri).catch(() => null) : null
-			)
-		)
-	});
+		},
+		event
+	);
 };

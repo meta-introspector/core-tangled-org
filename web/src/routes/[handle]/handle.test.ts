@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { load as handleLayoutLoad } from "$routes/[handle]/+layout";
-import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout";
+import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout.server";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "$lib/api/moderationLabels";
 import { TYPE_MINIDOC } from "$lib/api/enrich";

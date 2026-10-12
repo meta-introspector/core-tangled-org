@@ -1,4 +1,3 @@
-import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -10,18 +9,17 @@ import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
-import type { PageLoad } from "./$types";
+import type { PageServerLoad } from "./$types";
 
 const ISSUE_LIMIT = 30;
 const AUTHOR_TARGETS = ["items[].value.x-tngl-editor", "items[].uri"];
 
-export const load: PageLoad = async (event) => {
+export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const state = event.url.searchParams.get("state") === "closed" ? "closed" : "open";
 	const page = pageParam(event.url);
 	const offset = offsetFor(page, ISSUE_LIMIT);
-	const viewerDid = parent.auth?.did;
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -30,19 +28,17 @@ export const load: PageLoad = async (event) => {
 	const issuesResult = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return null;
-		return cached(`issues:${viewerDid}:${repoDid}:${state}:${page}`, 30_000, () =>
-			enrich<IssueListPage>(ctx, {
-				xrpc: "sh.tangled.repo.listIssues",
-				params: { subject: repoDid, state, limit: ISSUE_LIMIT, offset },
-				enrich: [
-					target(TICKET_AUTHOR_DOCS, AUTHOR_TARGETS),
-					...moderationTargets(TICKET_COLLECTION, {
-						records: ["items[].uri"],
-						authors: AUTHOR_TARGETS
-					})
-				]
-			})
-		);
+		return enrich<IssueListPage>(ctx, {
+			xrpc: "sh.tangled.repo.listIssues",
+			params: { subject: repoDid, state, limit: ISSUE_LIMIT, offset },
+			enrich: [
+				target(TICKET_AUTHOR_DOCS, AUTHOR_TARGETS),
+				...moderationTargets(TICKET_COLLECTION, {
+					records: ["items[].uri"],
+					authors: AUTHOR_TARGETS
+				})
+			]
+		});
 	});
 
 	const issues = issuesResult.then((result) =>
@@ -69,9 +65,7 @@ export const load: PageLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return cached(`countIssues:${repoDid}:closed`, 30_000, () =>
-			count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
-		)
+		return count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
@@ -85,12 +79,15 @@ export const load: PageLoad = async (event) => {
 		return countPromise.then((c) => pageCount(c, ISSUE_LIMIT));
 	});
 
-	return settle({
-		state: state as "open" | "closed",
-		page,
-		pageCount: stream(pages),
-		issues: stream(issues),
-		openCount: stream(Promise.resolve(parent.counts).then((c) => c.issues)),
-		closedCount: stream(closedCount)
-	});
+	return settle(
+		{
+			state: state as "open" | "closed",
+			page,
+			pageCount: stream(pages),
+			issues: stream(issues),
+			openCount: stream(Promise.resolve(parent.counts).then((c) => c.issues)),
+			closedCount: stream(closedCount)
+		},
+		event
+	);
 };

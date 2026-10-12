@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isMarkdownFile } from "$lib/markup/format";
-import { renderMarkdown } from "$lib/markup/markdown";
+import { renderMarkdown } from "$lib/server/markup/markdown";
 import type { MarkupContext } from "$lib/markup/paths";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };
@@ -74,6 +74,14 @@ describe("renderMarkdown", () => {
 		expect(await render('<img src="assets/logo.png" alt="logo">')).toContain(
 			'src="/ada.test/infra/raw/main/assets/logo.png"'
 		);
+	});
+
+	it("loads images lazily and decodes them off the main path, whatever the source says", async () => {
+		expect(await render("![logo](a.png)")).toContain('loading="lazy" decoding="async"');
+		const html = await render('<img src="a.png" loading="eager" decoding="sync">');
+		expect(html).toContain('loading="lazy"');
+		expect(html).toContain('decoding="async"');
+		expect(html).not.toContain("eager");
 	});
 
 	it("rewrites every candidate in a srcset", async () => {
@@ -223,6 +231,12 @@ describe("renderMarkdown", () => {
 		expect(html).toContain("<span");
 	});
 
+	it("highlights a block that carries source lines", async () => {
+		const html = await render("```rust\nfn main() {}\n```", { sourceLines: true });
+		expect(html).toContain('data-line="0"');
+		expect(html).toContain("--diffs-token-");
+	});
+
 	it("leaves fenced blocks without a known language plain", async () => {
 		const unknown = await render("```nosuchlang\nhello\n```");
 		expect(unknown).toContain('class="language-nosuchlang"');
@@ -232,8 +246,8 @@ describe("renderMarkdown", () => {
 		expect(plain).not.toContain("--diffs-token-");
 	});
 
-	it("leaves oversized blocks plain for the client instead of stalling ssr", async () => {
-		const html = await render("```rust\n" + "x".repeat(60_000) + "\n```");
+	it("leaves oversized blocks plain instead of stalling ssr", async () => {
+		const html = await render("```rust\n" + "x".repeat(210_000) + "\n```");
 		expect(html).toContain('class="language-rust"');
 		expect(html).not.toContain("--diffs-token-");
 	});

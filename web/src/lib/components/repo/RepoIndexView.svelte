@@ -18,7 +18,8 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Settled } from "$lib/api/load";
-	import { withImportAvailability, type loadRepoIndex } from "$lib/api/repoIndex";
+	import { withImportAvailability } from "$lib/api/repoIndex";
+	import type { loadRepoIndex } from "$lib/server/repoIndex";
 	import type { ImportState } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { RepoInfo } from "$lib/components/repo/types";
@@ -184,10 +185,7 @@
 
 	{@const readme = (await data.content).readme}
 	{#if readme}
-		<Readme
-			filename={readme.filename}
-			contents={readme.contents}
-			html={await data.readmeHtml}
-		/>
+		{@const body = await data.readmeBody}
+		<Readme filename={readme.filename} contents={body.contents} html={body.html} />
 	{/if}
 </Pending>

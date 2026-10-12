@@ -1,10 +1,7 @@
-import type { Action } from "svelte/action";
+const BLOCK =
+	/<pre><code((?: [a-z-]+="[^"]*")*?) class="language-([^"]+)"((?: [a-z-]+="[^"]*")*)>([\s\S]*?)<\/code><\/pre>/g;
 
-const BLOCK = /<pre><code class="language-([^"]+)">([\s\S]*?)<\/code><\/pre>/g;
-
-const MAX_SSR_BLOCK_CHARS = 50_000;
-
-const MAX_CSR_BLOCK_CHARS = 200_000;
+const MAX_BLOCK_CHARS = 200_000;
 
 const ENTITIES: Record<string, string> = {
 	amp: "&",
@@ -68,9 +65,17 @@ export const highlightCodeblocks = async (html: string): Promise<string> => {
 	if (found.length === 0) return html;
 
 	const blocks = found.flatMap((match) => {
-		const [raw, lang, escaped] = match as unknown as [string, string, string];
+		const [raw, before, lang, after, escaped] = match as unknown as [
+			string,
+			string,
+			string,
+			string,
+			string
+		];
 		const code = decodeEntities(escaped);
-		return code.length > 0 && code.length <= MAX_SSR_BLOCK_CHARS ? [{ raw, lang, code }] : [];
+		return code.length > 0 && code.length <= MAX_BLOCK_CHARS
+			? [{ raw, before, lang, after, code }]
+			: [];
 	});
 	if (blocks.length === 0) return html;
 
@@ -84,63 +89,9 @@ export const highlightCodeblocks = async (html: string): Promise<string> => {
 		if (inner !== null)
 			swapped.set(
 				block.raw,
-				`<pre><code class="language-${block.lang}">${inner}</code></pre>`
+				`<pre><code${block.before} class="language-${block.lang}"${block.after}>${inner}</code></pre>`
 			);
 	}
 	if (swapped.size === 0) return html;
 	return html.replace(BLOCK, (raw) => swapped.get(raw) ?? raw);
-};
-
-const LANG = /(?:^|\s)language-([^\s]+)/;
-
-const idle = (): Promise<void> =>
-	new Promise((resolve) => {
-		const ric = (
-			globalThis as {
-				requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void;
-			}
-		).requestIdleCallback;
-		if (typeof ric === "function") ric(() => resolve(), { timeout: 1500 });
-		else setTimeout(resolve, 0);
-	});
-
-export const enhanceCodeblocks: Action<HTMLElement, unknown> = (node) => {
-	let cancelled = false;
-
-	const run = async (): Promise<void> => {
-		const plain = (el: Element): { code: HTMLElement; text: string } | null => {
-			const code = el.firstElementChild;
-			if (!(code instanceof HTMLElement) || code.querySelector("span") !== null) return null;
-			const text = code.textContent ?? "";
-			return text.length > 0 && text.length <= MAX_CSR_BLOCK_CHARS ? { code, text } : null;
-		};
-		const targets = [...node.querySelectorAll("pre")].flatMap((pre) => {
-			const found = plain(pre);
-			if (!found) return [];
-			const lang = LANG.exec(found.code.className)?.[1];
-			return lang ? [{ ...found, lang }] : [];
-		});
-		if (targets.length === 0) return;
-
-		await idle();
-		if (cancelled || !node.isConnected) return;
-		const loaded = await loadHighlighter([...new Set(targets.map((target) => target.lang))]);
-		if (!loaded || cancelled) return;
-
-		for (const target of targets) {
-			if (cancelled || !target.code.isConnected) continue;
-			// a re-render may have highlighted it since
-			if (target.code.querySelector("span") !== null) continue;
-			const inner = highlightInner(loaded, target.text, target.lang);
-			if (inner !== null) target.code.innerHTML = inner;
-		}
-	};
-
-	void run();
-	return {
-		update: () => void run(),
-		destroy: () => {
-			cancelled = true;
-		}
-	};
 };

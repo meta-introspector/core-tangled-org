@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
@@ -6,8 +5,9 @@ import { enrich } from "$lib/api/enrich";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
-import { settle, stream } from "$lib/api/load";
-import { renderMarkup, type MarkupContext } from "$lib/markup";
+import { early, settle, stream } from "$lib/api/load";
+import type { MarkupContext } from "$lib/markup";
+import { renderMarkup } from "$lib/server/markup/render";
 import type { CommentListPage } from "$lib/api/comment";
 import {
 	COMMENT_ENRICH,
@@ -15,24 +15,24 @@ import {
 	commentAuthorOf,
 	type CommentView
 } from "$lib/components/comment/comments";
-import type { LayoutLoad } from "./$types";
+import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutLoad = async (event) => {
+export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
 	const rkey = event.params.rkey;
 	if (!isRecordKey(rkey)) error(404, "Pull request not found");
 
-	const pullPage = (async () => {
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
+
+	const loaded = (async () => {
 		const repo = await parent.repo;
 		const defaultBranch = await repo.defaultBranch;
 		const repoDid = repo.repoDid;
 		if (!repoDid) error(404, "Pull request not found");
 		const uri = `at://${repoDid}/org.tangled.track.ticket/${rkey}`;
-
-		const ctx = createBobbinClient({
-			serviceUrl: parent.publicConfig.bobbinUrl,
-			fetch: event.fetch
-		});
 
 		const markup: MarkupContext = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
@@ -78,43 +78,44 @@ export const load: LayoutLoad = async (event) => {
 		);
 
 		return {
-			repo,
-			comments,
-			markup,
-			sourceRepoDid: repoDid,
-			pull: {
-				...ticket,
-				rkey: rkeyFromUri(ticket.uri),
-				title: ticket.title.text,
-				targetBranch: ticket.targetBranch,
-				// merging takes the patch uri, so each version keeps its own
-				versions: (patches?.items ?? []).map(({ uri, value }) => ({
-					uri,
-					base: value.base.oid,
-					head: value.head.oid,
-					createdAt: value.createdAt
-				})),
-				body,
-				bodyHtml
+			tangledLabels: ticket.tangledLabels ?? [],
+			pullPage: {
+				comments,
+				markup,
+				sourceRepoDid: repoDid,
+				pull: {
+					uri: ticket.uri,
+					cid: ticket.cid,
+					rkey: rkeyFromUri(ticket.uri),
+					title: ticket.title.text,
+					state: ticket.state,
+					author: ticket.author,
+					createdAt: ticket.createdAt,
+					targetBranch: ticket.targetBranch,
+					// merging takes the patch uri, so each version keeps its own
+					versions: (patches?.items ?? []).map(({ uri, value }) => ({
+						uri,
+						base: value.base.oid,
+						head: value.head.oid,
+						createdAt: value.createdAt
+					})),
+					body,
+					bodyHtml
+				}
 			}
 		};
 	})();
 
-	// preserve SSR status handling while client navigation paints its skeleton
-	if (!browser) await pullPage;
+	const pullPage = stream(loaded.then(({ pullPage }) => pullPage));
 
-	const labels = pullPage
-		.then(({ sourceRepoDid, pull }) =>
-			loadSubjectLabels(
-				createBobbinClient({
-					serviceUrl: parent.publicConfig.bobbinUrl,
-					fetch: event.fetch
-				}),
-				sourceRepoDid,
-				pull.tangledLabels ?? []
-			)
+	// preserve SSR status handling while client navigation paints its skeleton
+	await early(event, pullPage);
+
+	const labels = loaded
+		.then(({ tangledLabels, pullPage }) =>
+			loadSubjectLabels(ctx, pullPage.sourceRepoDid, tangledLabels)
 		)
 		.catch(() => NO_SUBJECT_LABELS);
 
-	return settle({ pullPage: stream(pullPage), labels: stream(labels) });
+	return settle({ pullPage, labels: stream(labels) }, event);
 };

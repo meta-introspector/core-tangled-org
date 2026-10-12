@@ -18,7 +18,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import { renderMarkup, type MarkupContext } from "$lib/markup";
+	import { previewMarkup, type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
 	import type { ThreadInput } from "$lib/components/comment/comments";
 
@@ -123,8 +123,7 @@
 				console.error("Failed to auto-subscribe via comment:", err);
 			});
 		}
-		// render markdown client-side so the optimistic comment matches a real one
-		const bodyHtml = await renderMarkup(body, markup).catch(() => null);
+		const bodyHtml = await previewMarkup(body, markup).catch(() => null);
 		onsubmitted?.({
 			comment: {
 				uri: saved.uri,

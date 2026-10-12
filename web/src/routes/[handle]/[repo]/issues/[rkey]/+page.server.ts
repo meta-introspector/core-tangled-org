@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
@@ -12,18 +11,18 @@ import { TICKET_COLLECTION } from "$lib/api/ticket";
 import type { RecordView, TicketViewDetailed } from "$lib/api/records";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
-import { renderMarkup } from "$lib/markup";
+import { renderMarkup } from "$lib/server/markup/render";
 import type { MarkupContext } from "$lib/markup/paths";
 import {
 	buildCommentThreads,
 	listCommentItems,
-	toThreadInputs,
 	type CommentThread
 } from "$lib/components/comment/comments";
+import { toThreadInputs } from "$lib/server/comments";
 import { buildReactions, type ReactionGroup } from "$lib/components/reaction/reactions";
 import type { IssueData } from "$lib/components/repo/issues/IssueThreadView.svelte";
 import type { RepoInfo } from "$lib/components/repo/types";
-import type { PageLoad } from "./$types";
+import type { PageServerLoad } from "./$types";
 
 export type { IssueData };
 
@@ -155,7 +154,7 @@ const loadThread = async (
 	}
 };
 
-export const load: PageLoad = async (event) => {
+export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
 	const rkey = event.params.rkey;
 
@@ -197,14 +196,6 @@ export const load: PageLoad = async (event) => {
 		parent.publicConfig.camoEnabled,
 		viewerDid
 	);
-	let initialResult: IssueThreadResult | null = null;
-	if (!browser) {
-		const resolved = await page;
-		if (resolved.kind === "not-found") error(404, "Issue not found");
-		if (resolved.kind === "error") error(500, resolved.message);
-		initialResult = resolved;
-	}
-
 	const labels = Promise.all([parent.repo, ticket])
 		.then(([repo, record]) =>
 			repo.repoDid
@@ -213,5 +204,12 @@ export const load: PageLoad = async (event) => {
 		)
 		.catch(() => NO_SUBJECT_LABELS);
 
-	return settle({ page: stream(page), initialResult, labels: stream(labels) });
+	if (!event.isDataRequest) {
+		const resolved = await page;
+		if (resolved.kind === "not-found") error(404, "Issue not found");
+		if (resolved.kind === "error") error(500, resolved.message);
+		return settle({ page: resolved, labels: stream(labels) }, event);
+	}
+
+	return settle({ page: stream(page), labels: stream(labels) }, event);
 };

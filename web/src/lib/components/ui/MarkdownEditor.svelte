@@ -118,8 +118,7 @@
 		scrollEditorToLine,
 		scrollPreviewToLine
 	} from "$lib/components/ui/markdownScroll";
-	import { renderMarkup, type MarkupContext } from "$lib/markup";
-	import { enhanceCodeblocks } from "$lib/markup/highlight";
+	import { previewMarkup, type MarkupContext } from "$lib/markup";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 
 	interface Tool {
@@ -289,7 +288,7 @@
 
 	const rendered = $derived(
 		preview && hasContent
-			? renderMarkup(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
+			? previewMarkup(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
 			: null
 	);
 
@@ -542,7 +541,6 @@
 					<div
 						class="markup px-2.5 py-xs"
 						data-preview-ready
-						use:enhanceCodeblocks={html}
 						use:codeblockToolbars={html}
 						{@attach alignPreview}
 					>

@@ -4,9 +4,9 @@ import { tasklist } from "@mdit/plugin-tasklist";
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import { full as emoji } from "markdown-it-emoji";
-import { collapseCodeblocks } from "$lib/markup/collapse";
-import { highlightCodeblocks } from "$lib/markup/highlight";
-import { sanitizeMarkup } from "$lib/markup/sanitize";
+import { collapseCodeblocks } from "$lib/server/markup/collapse";
+import { highlightCodeblocks } from "$lib/server/markup/highlight";
+import { sanitizeMarkup } from "$lib/server/markup/sanitize";
 import type { MarkupContext } from "$lib/markup/paths";
 
 // past this a document renders as plain text, a readme this big is pathological

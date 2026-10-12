@@ -7,12 +7,12 @@
 
 	.markup > :first-child,
 	/* the wrapper hides the render's first child from the rule above, so repeat it inside */
-	.markup > [data-markup-key] > :first-child {
+	.markup > [data-markup] > :first-child {
 		@apply mt-none;
 	}
 
 	.markup > :last-child,
-	.markup > [data-markup-key] > :last-child {
+	.markup > [data-markup] > :last-child {
 		@apply mb-none;
 	}
 

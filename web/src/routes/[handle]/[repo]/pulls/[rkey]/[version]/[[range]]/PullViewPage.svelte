@@ -44,7 +44,7 @@
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
-	import { renderMarkup } from "$lib/markup";
+	import { previewMarkup } from "$lib/markup";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -482,8 +482,7 @@
 				authorHandle: user.handle,
 				createdAt,
 				body,
-				// rendered client-side so an optimistic comment matches a loaded one
-				bodyHtml: await renderMarkup(body, data.markup).catch(() => null)
+				bodyHtml: await previewMarkup(body, data.markup).catch(() => null)
 			}
 		];
 	};
@@ -520,7 +519,7 @@
 			cid: saved.cid,
 			title,
 			body,
-			bodyHtml: body ? await renderMarkup(body, data.markup).catch(() => null) : null,
+			bodyHtml: body ? await previewMarkup(body, data.markup).catch(() => null) : null,
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;

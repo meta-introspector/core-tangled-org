@@ -81,7 +81,7 @@ const GLOBAL_ATTRIBUTES = ["id", "title", "dir", "lang", "align"];
 const ALLOWED_ATTRIBUTES: sanitizeHtml.IOptions["allowedAttributes"] = {
 	"*": GLOBAL_ATTRIBUTES,
 	a: ["href", "name", "rel", "aria-hidden"],
-	img: ["src", "srcset", "alt", "width", "height", "loading"],
+	img: ["src", "srcset", "alt", "width", "height", "loading", "decoding"],
 	source: ["src", "srcset", "type", "media"],
 	video: ["src", "poster", "controls", "autoplay", "loop", "muted", "width", "height"],
 	// the tasklist plugin renders disabled checkboxes tied to their labels
@@ -135,7 +135,10 @@ const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 			const rel = externalRel(rewritten);
 			return { tagName, attribs: { ...attribs, href: rewritten, ...(rel ? { rel } : {}) } };
 		},
-		img: (tagName, attribs) => ({ tagName, attribs: resolveMedia(attribs, ctx) }),
+		img: (tagName, attribs) => ({
+			tagName,
+			attribs: { ...resolveMedia(attribs, ctx), loading: "lazy", decoding: "async" }
+		}),
 		source: (tagName, attribs) => ({ tagName, attribs: resolveMedia(attribs, ctx) }),
 		video: (tagName, attribs) => ({ tagName, attribs: resolveMedia(attribs, ctx) })
 	},

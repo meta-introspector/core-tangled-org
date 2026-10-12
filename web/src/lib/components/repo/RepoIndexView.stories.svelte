@@ -3,7 +3,7 @@
 	import { expect, waitFor, within } from "storybook/test";
 	import repoReadmeRenderedSanitizedHtml from "$lib/bones/repo-readme--rendered-sanitized-html.bones.json";
 	import repoRepoindexviewPanelSkeletonFixture from "$lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
-	import type { loadRepoIndex } from "$lib/api/repoIndex";
+	import type { loadRepoIndex } from "$lib/server/repoIndex";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
@@ -59,7 +59,7 @@
 			{ name: "src", kind: "directory" as const, size: 0 },
 			{ name: "README.md", kind: "file" as const, size: 512 }
 		],
-		readme: { filename: "README.md", contents: "# tangled" },
+		readme: { filename: "README.md" },
 		commits,
 		tagsByCommit: {},
 		totalCommits: 42,
@@ -79,7 +79,7 @@
 
 	const indexData = (
 		overrides: Partial<IndexContent> = {},
-		streamed: Partial<Pick<IndexData, "languages" | "readmeHtml">> = {}
+		streamed: Partial<Pick<IndexData, "languages" | "readmeBody">> = {}
 	): IndexData => ({
 		ref: "main",
 		content: Promise.resolve({ ...content, ...overrides }),
@@ -89,7 +89,8 @@
 				{ name: "TypeScript", percentage: 70, share: 70 },
 				{ name: "Svelte", percentage: 30, share: 30 }
 			]),
-		readmeHtml: streamed.readmeHtml ?? Promise.resolve("<h1>tangled</h1>"),
+		readmeBody:
+			streamed.readmeBody ?? Promise.resolve({ html: "<h1>tangled</h1>", contents: "" }),
 		importStatus: Promise.resolve(null)
 	});
 
@@ -154,15 +155,15 @@
 		refs: { branches: ["main"], tags: [] }
 	};
 	const skeletonData = indexData(skeletonContent, {
-		readmeHtml: Promise.resolve(skeletonReadme)
+		readmeBody: Promise.resolve({ html: skeletonReadme, contents: "" })
 	});
 	const panelSkeletonData = indexData(
 		{ ...skeletonContent, readme: null },
-		{ readmeHtml: Promise.resolve(null) }
+		{ readmeBody: Promise.resolve({ html: null, contents: "" }) }
 	);
 	let releasePanel!: () => void;
 	const stableTransitionData: IndexData = {
-		...indexData({}, { readmeHtml: new Promise(() => {}) }),
+		...indexData({}, { readmeBody: new Promise(() => {}) }),
 		content: new Promise<IndexContent>((resolve) => {
 			releasePanel = () => resolve({ ...content, ...skeletonContent });
 		})
@@ -181,7 +182,10 @@
 			totalTags: 0,
 			refs: { branches: [], tags: [] }
 		},
-		{ languages: Promise.resolve([]), readmeHtml: Promise.resolve(null) }
+		{
+			languages: Promise.resolve([]),
+			readmeBody: Promise.resolve({ html: null, contents: "" })
+		}
 	);
 
 	const { Story } = defineMeta({
