@@ -47,7 +47,9 @@
 </script>
 
 <div
-	class="flex flex-col gap-xs p-xs {active ? 'text-foreground-default' : 'text-foreground-muted'}"
+	class="flex flex-col gap-xs p-xs defer-render-28 {active
+		? 'text-foreground-default'
+		: 'text-foreground-muted'}"
 >
 	<header class="flex h-8 items-center justify-between">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->

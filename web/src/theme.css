@@ -466,6 +466,11 @@
 	}
 }
 
+@utility defer-render-* {
+	content-visibility: auto;
+	contain-intrinsic-height: auto --spacing(--value(number));
+}
+
 @utility hit-area {
 	position: relative;
 

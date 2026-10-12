@@ -43,9 +43,10 @@
 		index?: number;
 		maxScale?: number;
 		onClose: () => void;
+		onExited?: () => void;
 	}
 
-	let { open, images, index = $bindable(0), maxScale = 4, onClose }: Props = $props();
+	let { open, images, index = $bindable(0), maxScale = 4, onClose, onExited }: Props = $props();
 
 	const TOGGLE = 2.5;
 	const KEY_ZOOM = 1.6;
@@ -383,6 +384,7 @@
 			panel?.close();
 			staged = false;
 			closing = false;
+			onExited?.();
 		};
 
 		if (reduced()) {

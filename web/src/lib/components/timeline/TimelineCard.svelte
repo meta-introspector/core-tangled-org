@@ -12,7 +12,7 @@
 	}: { header: Snippet; children: Snippet; footer?: Snippet; padded?: boolean } = $props();
 </script>
 
-<LayerCard>
+<LayerCard class="defer-render-40">
 	<LayerCardSecondary class="flex-wrap gap-1.25 px-[calc(var(--spacing-sm)+1px)]">
 		{@render header()}
 	</LayerCardSecondary>

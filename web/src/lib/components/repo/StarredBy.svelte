@@ -11,6 +11,6 @@
 	let { did, handle, createdAt }: Props = $props();
 </script>
 
-<Card border padding="small">
+<Card border padding="small" class="defer-render-20">
 	<StarredByContent {did} {handle} {createdAt} />
 </Card>

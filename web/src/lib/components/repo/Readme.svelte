@@ -11,7 +11,7 @@
 	let { filename, contents, html = null }: Props = $props();
 </script>
 
-<Card padding="none" class="mt-md w-full overflow-hidden">
+<Card padding="none" class="mt-md w-full overflow-hidden defer-render-256">
 	<div class="border-b border-border-default px-md py-xs">
 		<span class="flex items-center gap-xs">
 			<FileText class="size-3.5 text-foreground-subtle" aria-hidden="true" />

@@ -134,9 +134,12 @@
 	</div>
 {/if}
 
-<Lightbox
-	open={lightbox.open}
-	images={lightbox.images}
-	bind:index={lightbox.index}
-	onClose={() => lightbox.close()}
-/>
+{#if lightbox.images.length > 0}
+	<Lightbox
+		open={lightbox.open}
+		images={lightbox.images}
+		bind:index={lightbox.index}
+		onClose={() => lightbox.close()}
+		onExited={() => lightbox.clear()}
+	/>
+{/if}

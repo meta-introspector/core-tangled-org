@@ -8,7 +8,7 @@ export interface LightboxImage {
 }
 
 class LightboxState {
-	images = $state<LightboxImage[]>([]);
+	images = $state.raw<LightboxImage[]>([]);
 	index = $state(0);
 	open = $state(false);
 
@@ -23,6 +23,12 @@ class LightboxState {
 
 	close(): void {
 		this.open = false;
+	}
+
+	clear(): void {
+		if (this.open) return;
+		this.images = [];
+		this.index = 0;
 	}
 
 	step(delta: number): void {
