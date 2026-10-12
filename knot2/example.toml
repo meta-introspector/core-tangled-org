@@ -173,6 +173,10 @@
 # Default value: 16777216
 #max_response_bytes = 16777216
 
+# Can also be specified via environment variable `KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES`.
+# Default value: true
+#block_private_addresses = true
+
 [atproto]
 # Can also be specified via environment variable `KNOT_PLC_DIRECTORY`.
 # Required! This value must be specified.

@@ -236,6 +236,9 @@ pub struct HttpConfig {
 
     #[config(env = "KNOT_HTTP_MAX_RESPONSE_BYTES", default = 16_777_216)]
     pub max_response_bytes: u64,
+
+    #[config(env = "KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES", default = true)]
+    pub block_private_addresses: bool,
 }
 
 #[derive(Debug, Config)]
@@ -514,7 +517,7 @@ impl KnotConfig {
             read_timeout: Duration::from_millis(self.http.read_timeout_ms),
             request_timeout: Duration::from_millis(self.http.request_timeout_ms),
             max_response_bytes: self.http.max_response_bytes,
-            block_private_addresses: true,
+            block_private_addresses: self.http.block_private_addresses,
         }
     }
 
@@ -528,7 +531,7 @@ impl KnotConfig {
                 .fork_max_pack_bytes
                 .saturating_add(self.xrpc.fork_max_pack_bytes / 64)
                 .saturating_add(1_048_576),
-            block_private_addresses: true,
+            block_private_addresses: self.http.block_private_addresses,
         }
     }
 
@@ -1297,6 +1300,7 @@ mod tests {
                 read_timeout_ms: 30_000,
                 request_timeout_ms: 60_000,
                 max_response_bytes: 16_777_216,
+                block_private_addresses: true,
             },
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
@@ -1852,6 +1856,15 @@ mod tests {
         assert_eq!(limits.connect_timeout, Duration::from_millis(5_000));
         assert_eq!(limits.request_timeout, Duration::from_millis(60_000));
         assert_eq!(limits.max_response_bytes, 16_777_216);
+        assert!(limits.block_private_addresses);
+    }
+
+    #[test]
+    fn private_addresses_can_be_allowed_for_every_outbound_client() {
+        let mut config = sample();
+        config.http.block_private_addresses = false;
+        assert!(!config.http_limits().block_private_addresses);
+        assert!(!config.fork_http_limits().block_private_addresses);
     }
 
     #[test]

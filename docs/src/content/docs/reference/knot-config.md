@@ -119,12 +119,13 @@ hosts. Git data stays readable.
 
 ## `[http]`
 
-| Key                  | Env var                        | Default    | Description                                                                  |
-| -------------------- | ------------------------------ | ---------- | ---------------------------------------------------------------------------- |
-| `connect_timeout_ms` | `KNOT_HTTP_CONNECT_TIMEOUT_MS` | `5000`     | Connect timeout for outbound requests (PLC, PDSes, fork and import sources). |
-| `read_timeout_ms`    | `KNOT_HTTP_READ_TIMEOUT_MS`    | `30000`    | Read timeout for outbound requests.                                          |
-| `request_timeout_ms` | `KNOT_HTTP_REQUEST_TIMEOUT_MS` | `60000`    | Overall timeout for outbound requests.                                       |
-| `max_response_bytes` | `KNOT_HTTP_MAX_RESPONSE_BYTES` | `16777216` | Largest outbound response body the knot reads.                               |
+| Key                       | Env var                             | Default    | Description                                                                                                                                                   |
+| ------------------------- | ----------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connect_timeout_ms`      | `KNOT_HTTP_CONNECT_TIMEOUT_MS`      | `5000`     | Connect timeout for outbound requests (PLC, PDSes, fork and import sources).                                                                                  |
+| `read_timeout_ms`         | `KNOT_HTTP_READ_TIMEOUT_MS`         | `30000`    | Read timeout for outbound requests.                                                                                                                           |
+| `request_timeout_ms`      | `KNOT_HTTP_REQUEST_TIMEOUT_MS`      | `60000`    | Overall timeout for outbound requests.                                                                                                                        |
+| `max_response_bytes`      | `KNOT_HTTP_MAX_RESPONSE_BYTES`      | `16777216` | Largest outbound response body the knot reads.                                                                                                                |
+| `block_private_addresses` | `KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES` | `true`     | Refuse outbound requests to loopback, private and other non-public addresses. Turn this off only for a local dev stack where every name resolves to loopback. |
 
 ## `[atproto]`
 
