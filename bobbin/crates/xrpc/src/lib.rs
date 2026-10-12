@@ -119,6 +119,7 @@ mod profile_activity;
 mod recordpath;
 mod repo;
 mod view;
+mod well_known;
 
 pub use backpressure::{
     AwaitLimiter, AwaitPermit, HeavyLimiter, HeavyPermit, MaxAwaiting, MaxInFlight,
@@ -660,6 +661,8 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.actor.searchActorsTypeahead",
             get(search_actors_typeahead),
         )
+        .route("/", get(well_known::get_index))
+        .route("/.well-known/did.json", get(well_known::get_did_doc))
         .route("/_ready", get(get_ready))
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
         .route("/xrpc/sh.tangled.bobbin.awaitRecord", get(await_record))
