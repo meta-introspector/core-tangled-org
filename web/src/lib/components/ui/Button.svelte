@@ -3,9 +3,10 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	const emphasis = [
-		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)]",
-		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-(--btn-ring)",
-		"hover:from-(--btn-highlight) aria-expanded:from-(--btn-highlight)",
+		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)] [--btn-ring-from:color-mix(in_oklch,var(--btn-from),black_10%)]",
+		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white text-shadow-2xs/25 [&_svg]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
+		"relative after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-linear-to-b after:from-(--btn-ring-from) after:to-(--btn-ring) after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] after:transition-[--tw-gradient-from] after:duration-150 after:ease-out-strong",
+		"hover:from-(--btn-highlight) hover:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)] aria-expanded:from-(--btn-highlight) aria-expanded:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)]",
 		"focus-visible:outline-(--btn-brand)",
 		"disabled:opacity-50 aria-disabled:opacity-50"
 	];
@@ -24,7 +25,7 @@
 				default: [
 					"bg-background-default text-foreground-default edge-ring-inset",
 					"hover:bg-background-inset aria-expanded:bg-background-subtle",
-					"focus-visible:outline-border-focus",
+					"focus-visible:outline-border-default",
 					"disabled:bg-background-subtle disabled:text-foreground-subtle disabled:inset-ring-transparent",
 					"aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle aria-disabled:inset-ring-transparent"
 				],
@@ -33,7 +34,7 @@
 				ghost: [
 					"bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
-					"focus-visible:outline-border-focus",
+					"focus-visible:outline-border-default",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
 				danger: [
@@ -498,7 +499,12 @@
 	}
 
 	.hold-button[data-variant="destructive"] .hold-fill {
-		background: color-mix(in oklch, var(--btn-brand), black 25%);
+		background: linear-gradient(
+			to bottom,
+			color-mix(in oklch, var(--btn-from), black 0%),
+			color-mix(in oklch, var(--btn-brand), black 10%)
+		);
+		box-shadow: inset 0 2px 0 0 color-mix(in oklch, var(--btn-highlight), black 5%);
 		color: white;
 	}
 
