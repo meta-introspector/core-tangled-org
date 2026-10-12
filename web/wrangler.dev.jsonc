@@ -18,16 +18,12 @@
 	},
 	"services": [
 		{
-			"binding": "BOBBIN",
-			"service": "bobbin-svfe-dev"
-		},
-		{
 			"binding": "SITEMAP",
 			"service": "sitemap-dev"
 		}
 	],
 	"vars": {
-		"BOBBIN_URL": "https://next.tangled.org",
+		"BOBBIN_URL": "https://api.next.tangled.org",
 		"TANGLED_API_URL": "https://tangled.org",
 		"DELIBERI_URL": "https://notifs-dev.tangled.network",
 		"CAMO_URL": "https://camo-dev.tangled.org",
