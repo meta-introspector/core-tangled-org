@@ -11,7 +11,7 @@
 				"[&>*:focus-visible]:-outline-offset-2"
 			],
 			thumb: [
-				"pointer-events-none absolute top-0 left-0 rounded-(--btn-radius) bg-background-default shadow-sm edge-ring-inset",
+				"pointer-events-none absolute top-0 left-0 rounded-(--btn-radius) bg-background-default edge-ring-inset",
 				"transition-[translate,width,height]"
 			]
 		},
