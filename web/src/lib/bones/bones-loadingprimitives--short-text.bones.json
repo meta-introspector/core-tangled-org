@@ -2,29 +2,29 @@
 	"breakpoints": {
 		"375": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 96,
-			"width": 96,
+			"viewportWidth": 92,
+			"width": 92,
 			"height": 20,
 			"bones": [[0, 2, 100, 16, 6]]
 		},
 		"768": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 96,
-			"width": 96,
+			"viewportWidth": 92,
+			"width": 92,
 			"height": 20,
 			"bones": [[0, 2, 100, 16, 6]]
 		},
 		"1024": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 96,
-			"width": 96,
+			"viewportWidth": 92,
+			"width": 92,
 			"height": 20,
 			"bones": [[0, 2, 100, 16, 6]]
 		},
 		"1440": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 96,
-			"width": 96,
+			"viewportWidth": 92,
+			"width": 92,
 			"height": 20,
 			"bones": [[0, 2, 100, 16, 6]]
 		}
