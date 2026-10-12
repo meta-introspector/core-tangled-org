@@ -54,6 +54,5 @@ counted.
 Commits with an unverified or unknown email still exist and display
 normally; they just aren't linked to anyone.
 
-[Account settings](/guides/account/) covers keys and emails.
 [Troubleshooting](/troubleshooting/#commits-not-linked-to-your-account)
 has the checklist.

@@ -198,7 +198,7 @@ A shareable text snippet (like a gist), stored as
 
 `org.tangled.track.ticket`, the record for both issues and pull
 requests. A ticket with `targetBranch` set is a pull request. See
-[Issues and Labels](/guides/issues/).
+[Pull requests](/guides/pull-requests/).
 
 ## Vouch
 

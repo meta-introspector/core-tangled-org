@@ -70,8 +70,8 @@ another look. The commit list can show Jujutsu change IDs next to the
 commit hashes.
 
 Discussion happens in comments on the pull request: markdown, replies,
-mentions and reactions work as they do on [issues](/guides/issues/).
-Comments are not attached to specific lines or commits yet.
+mentions and reactions. Comments are not attached to specific lines or
+commits yet.
 
 ## Merging
 

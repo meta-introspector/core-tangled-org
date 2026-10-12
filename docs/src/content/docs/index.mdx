@@ -7,7 +7,7 @@ head:
     content: Tangled Docs
 tableOfContents: false
 hero:
-  title: Docs and self-hosting guides for Tangled
+  title: The most hackable forge
   tagline:
     Tangled is a social code-collaboration platform built on an open
     protocol. It is designed to be self-hostable, hackable and
@@ -23,17 +23,15 @@ hero:
 
 import ButtonCard from "$lib/components/ui/ButtonCard.svelte";
 import Rocket from "~icons/lucide/rocket";
-import BookMarked from "~icons/lucide/book-marked";
-import GitPullRequest from "~icons/lucide/git-pull-request";
-import Workflow from "~icons/lucide/workflow";
-import MapIcon from "~icons/lucide/map";
+import GitCompareArrows from "~icons/lucide/git-compare-arrows";
+import Github from "~icons/lucide/github";
 import HardDrive from "~icons/lucide/hard-drive";
+import Braces from "~icons/lucide/braces";
+import FileJson from "~icons/lucide/file-json";
+import MapIcon from "~icons/lucide/map";
+import Plug from "~icons/lucide/plug";
 import Hammer from "~icons/lucide/hammer";
 import BookA from "~icons/lucide/book-a";
-import FileJson from "~icons/lucide/file-json";
-import Activity from "~icons/lucide/activity";
-import Plug from "~icons/lucide/plug";
-import Braces from "~icons/lucide/braces";
 
 <div class="feature-grid not-content">
   <ButtonCard
@@ -45,31 +43,17 @@ import Braces from "~icons/lucide/braces";
   />
   <ButtonCard
     class="h-full w-full"
-    href="/guides/repositories/"
-    icon={BookMarked}
-    title="Repositories"
-    description="Create, fork, import, and browse repositories, hosted with Tangled or on your own knot."
+    href="/comparison-with-github/"
+    icon={GitCompareArrows}
+    title="Comparison with GitHub"
+    description="How GitHub concepts map onto Tangled, and where the models differ."
   />
   <ButtonCard
     class="h-full w-full"
-    href="/guides/pull-requests/"
-    icon={GitPullRequest}
-    title="Pull requests"
-    description="Propose changes in rounds, compare rounds with interdiffs, and merge."
-  />
-  <ButtonCard
-    class="h-full w-full"
-    href="/spindles/"
-    icon={Workflow}
-    title="CI"
-    description="Run workflows in Nix-powered microVMs, with Tangled or on your own spindle."
-  />
-  <ButtonCard
-    class="h-full w-full"
-    href="/architecture/federation/"
-    icon={Plug}
-    title="Federation and hackability"
-    description="Swap in your own knot, spindle or client, built against the same public interfaces."
+    href="/migrating-from-github/"
+    icon={Github}
+    title="Migrating from GitHub"
+    description="Copy a repository from GitHub with the importer, then configure the Git remotes."
   />
   <ButtonCard
     class="h-full w-full"
@@ -80,22 +64,15 @@ import Braces from "~icons/lucide/braces";
   />
 </div>
 
-## Resources
+## Hacking
 
 <div class="feature-grid not-content">
   <ButtonCard
     class="h-full w-full"
-    href="/architecture/overview/"
-    icon={MapIcon}
-    title="Architecture"
-    description="The services behind Tangled, where your data lives, and how it moves."
-  />
-  <ButtonCard
-    class="h-full w-full"
-    href="/reference/glossary/"
-    icon={BookA}
-    title="Glossary"
-    description="Knots, spindles, repository DIDs, rounds, and the rest of the vocabulary."
+    href="/reference/xrpc/"
+    icon={Braces}
+    title="XRPC methods"
+    description="The API surface of knots, spindles and the index, the interfaces you can build against."
   />
   <ButtonCard
     class="h-full w-full"
@@ -106,10 +83,17 @@ import Braces from "~icons/lucide/braces";
   />
   <ButtonCard
     class="h-full w-full"
-    href="/reference/xrpc/"
-    icon={Braces}
-    title="XRPC methods"
-    description="The API surface of knots, spindles and the index, the interfaces you can build against."
+    href="/architecture/overview/"
+    icon={MapIcon}
+    title="Architecture"
+    description="The services behind Tangled, where your data lives, and how it moves."
+  />
+  <ButtonCard
+    class="h-full w-full"
+    href="/architecture/federation/"
+    icon={Plug}
+    title="Federation and hackability"
+    description="Swap in your own knot, spindle or client, built against the same public interfaces."
   />
   <ButtonCard
     class="h-full w-full"
@@ -120,9 +104,9 @@ import Braces from "~icons/lucide/braces";
   />
   <ButtonCard
     class="h-full w-full"
-    href="/status/"
-    icon={Activity}
-    title="Project status"
-    description="What is stable, what is still moving, and the known gaps."
+    href="/reference/glossary/"
+    icon={BookA}
+    title="Glossary"
+    description="Knots, spindles, repository DIDs, rounds, and the rest of the vocabulary."
   />
 </div>

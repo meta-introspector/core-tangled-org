@@ -20,6 +20,7 @@
   --sl-color-gray-5: var(--color-border-default);
   --sl-color-gray-6: var(--color-background-inset);
   --sl-color-gray-7: var(--color-background-subtle);
+  /* the page background, like the app shell: white in light mode */
   --sl-color-black: var(--color-background-default);
 
   /* monochrome accents, like the web app's links */
@@ -36,12 +37,35 @@
   --sl-text-h1: 1.875rem; /* heading-2, the app's page titles */
 }
 
+/* in dark mode the page falls back to the canvas shade, like the app shell */
+:root[data-theme="dark"] {
+  --sl-color-black: var(--color-background-canvas);
+}
+
 /* landing page */
 .feature-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
   margin-top: 2rem;
+}
+
+@media (min-width: 48rem) {
+  .feature-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* the cards are links, but shouldn't take the prose link's indigo hover color
+   (the icon inherits currentColor from the anchor) */
+.feature-grid > a,
+.feature-grid > a:hover {
+  color: var(--color-foreground-default);
+}
+
+/* the landing title is one line, so it needs a wider column than prose */
+:root[data-has-hero] {
+  --sl-content-width: 48rem;
 }
 
 /* ButtonCard is sized for app chrome (12px). on the landing page the cards

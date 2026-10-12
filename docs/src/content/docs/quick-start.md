@@ -23,21 +23,18 @@ Bluesky account, for example), sign in at
 approve access; Tangled never sees your password.
 
 If you don't have an account, [sign up](https://tangled.org/signup). You
-enter an email address, follow the link Tangled emails you, then choose
-a username and password. The result is an account with a handle like
-`alice.tngl.sh`, on the PDS we run. It works in any other atproto app
-too.
+enter an email address, choose a username and password. The result is an
+account with a handle like `alice.tngl.sh`, on the PDS we run. It works
+in any other atproto application too.
 
 You can sign in to several accounts and switch between them from the
 account menu.
 
 ## Onboarding
 
-The first sign-in opens a short setup at `/welcome`: **Profile**,
-**Emails**, **Discover** (people and repositories to follow), **SSH
-keys**, and **Finish**. Every step can be revisited later in
-[Account settings](/guides/account/). If you connect GitHub there,
-Tangled can import your avatar, SSH keys and email addresses from it.
+The first sign-in opens a short, optional setup. If you connect
+GitHub, Tangled can import your avatar, SSH keys and email addresses
+from it.
 
 Add at least one verified email if you want email notifications or want
 your commits linked to your profile.
@@ -54,9 +51,7 @@ cat ~/.ssh/id_ed25519.pub
 
 Paste the output into **Settings → Keys → Add SSH key**
 (`/settings/keys/new`) with a title such as "Work laptop". The key is
-saved in your account. Knots look up your keys when you connect and
-remember them for about an hour, so a newly added key can take a little
-while to work everywhere.
+saved in your account.
 
 If your SSH agent holds many keys, the knot may give up before it sees
 the right one. Pin the key in `~/.ssh/config`:
@@ -85,10 +80,6 @@ Open **New repository** (`/repo/new`) and fill in:
 5. **CI**: optional, under **Advanced**. Run it with Tangled, or on a
    spindle you self-host.
 
-All repositories are public. The knot creates the repository first, then
-Tangled links it to your account. If linking fails, the half-created
-repository is deleted again and you see the error.
-
 ## Push
 
 An empty repository page shows its remote. Push an existing project to
@@ -100,17 +91,10 @@ git remote add origin git@tangled.org:alice.tngl.sh/my-project
 git push -u origin main
 ```
 
-For repositories on `knot1.tangled.sh` the SSH host is `tangled.org`. On
-a self-hosted knot it is the knot's own hostname, for example
-`git@knot.example.com:alice.tngl.sh/my-project`. The **Clone** menu on
-the repository page lists HTTPS and SSH URLs, and a permalink form that
-uses the repository DID instead of the name, which keeps working after a
-rename. [Repositories](/guides/repositories/) covers every URL form.
-
-When the push succeeds the knot prints an acknowledgement. For a branch
-other than the default it also prints a link that opens a pull request
-for that branch. If the push is refused, check
-[Troubleshooting](/troubleshooting/).
+For repositories hosted by Tangled, the SSH host is `tangled.org`. On a
+self-hosted knot it is the knot's own hostname, for example
+`git@knot.example.com:alice.tngl.sh/my-project`. Note that this entirely
+depends on your self-hosted knot's SSH setup.
 
 ## Moving an existing repository
 
@@ -134,13 +118,3 @@ git remote set-url --add --push origin git@tangled.org:alice.tngl.sh/my-project
 
 [Importing repositories](/guides/importing/) imports from a URL or from
 GitHub without a local clone.
-
-## Next steps
-
-- Open an issue from the repository's **Issues** tab:
-  [Issues and labels](/guides/issues/).
-- Push a branch and open a pull request:
-  [Pull requests](/guides/pull-requests/).
-- Add a workflow under `.tangled/workflows/`:
-  [Writing workflows](/spindles/writing-workflows/).
-- Give someone push access: [Access and collaborators](/guides/access/).

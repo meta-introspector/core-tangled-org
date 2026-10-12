@@ -2,11 +2,11 @@
    dividers anywhere, a narrow reading column */
 :root,
 :root[data-theme="light"] {
-  --sl-content-width: 38rem;
+  --sl-content-width: 36rem;
   --sl-sidebar-width: 18.5rem;
   --sl-sidebar-pad-x: 3rem;
   /* one top inset shared by sidebar, content and table of contents */
-  --docs-top: 4.5rem;
+  --docs-top: 5rem;
   --sl-color-hairline: transparent;
   --sl-color-hairline-light: transparent;
   --sl-color-hairline-shade: transparent;
@@ -49,11 +49,21 @@
 @media (min-width: 50rem) {
   .sidebar-content {
     padding-top: var(--docs-top);
-    gap: 1.25rem;
+    /* more gutter on the left, with the freed space taken from the invisible
+       right side so the nav keeps its width and long labels don't wrap */
+    padding-inline: 5rem 1rem;
+    gap: 1.75rem;
   }
 
   :root[data-has-sidebar] main > .content-panel:first-of-type {
     padding-top: var(--docs-top);
+    /* the title panel and the body panel each add 1.5rem of padding, which
+       leaves a 3rem gap under the title; trim it to the reference's 1rem */
+    padding-bottom: 0.5rem;
+  }
+
+  :root[data-has-sidebar] main > .content-panel:first-of-type + .content-panel {
+    padding-top: 0.5rem;
   }
 
   .right-sidebar-panel {
@@ -63,6 +73,17 @@
   :root[data-has-sidebar] main > .content-panel:first-of-type h1 {
     margin-top: 0;
   }
+}
+
+/* the "On this page" label is just a bold entry, the same size as the links */
+.right-sidebar-panel h2 {
+  font-size: var(--sl-text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* every ToC entry aligns with the label: no indent for nested headings */
+.right-sidebar-panel nav a {
+  padding-inline-start: 0;
 }
 
 .sidebar-top {
@@ -114,15 +135,52 @@ site-search dialog {
 }
 
 site-search dialog::backdrop {
-  background-color: color-mix(in srgb, var(--color-foreground-default) 18%, transparent);
+  /* the web app's modal scrim: black in both themes, so dark mode dims rather
+     than lightens the page behind the dialog */
+  background-color: rgb(0 0 0 / 0.4);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* the sidebar scrolls, but without a visible scrollbar */
+.sidebar-pane {
+  scrollbar-width: none;
+}
+
+.sidebar-pane::-webkit-scrollbar {
+  display: none;
+}
+
+/* the mobile menu toggle is a ghost button, like the theme toggle beside it */
+starlight-menu-button button {
+  background-color: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-md);
+  color: var(--color-foreground-muted);
+}
+
+starlight-menu-button button:hover,
+starlight-menu-button[aria-expanded="true"] button {
+  background-color: var(--color-background-inset);
+}
+
+starlight-menu-button button:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+/* on mobile the header reserves room for the fixed menu button: keep the gap
+   between the theme toggle and that button at 0.5rem */
+@media (max-width: 49.999rem) {
+  :root[data-has-sidebar] .header {
+    padding-inline-end: calc(0.5rem + var(--sl-nav-pad-x) + var(--sl-menu-button-size));
+  }
 }
 
 /* the nav: one size throughout, bold group headings, whitespace between groups */
 .docs-nav {
   font-size: 0.875rem;
-  line-height: 1.25rem;
+  line-height: 1.2;
 }
 
 .docs-nav ul {
@@ -174,6 +232,49 @@ site-search dialog::backdrop {
 /* content: markup.css does the typography. what's left is fitting it around
    the elements starlight adds */
 
+/* body text sits a step below the brightest foreground; headings and links
+   stay bright. markup.css sets the container colour and each heading's, so a
+   rule on the container re-tints the prose without dimming the headings */
+.markup {
+  color: var(--color-foreground-muted);
+}
+
+/* tables take the web app's card/panel radius (--radius-md). the outer border
+   sits on the table (a block scroll container), so its corners follow the
+   radius cleanly: the cells keep only their inner rules and no border is
+   clipped at the corners */
+.markup table {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.markup :is(th, td) {
+  border: 0;
+  border-inline-end: 1px solid var(--color-border-default);
+  border-block-end: 1px solid var(--color-border-default);
+}
+
+/* the last column and row drop their inner rules, the table border closes them */
+.markup tr > :last-child {
+  border-inline-end: 0;
+}
+
+.markup tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+/* prose stays left-aligned; just avoid orphans and overlong tokens */
+.markup :is(p, li, dd, blockquote) {
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.markup :is(h1, h2, h3, h4, h5, h6) {
+  text-wrap: balance;
+}
+
 /* starlight wraps each heading with its anchor link. the rule under a
    readme's h1 and h2 goes on the wrapper, so it spans the column */
 .markup .sl-heading-wrapper {
@@ -195,6 +296,20 @@ site-search dialog::backdrop {
 .markup > :first-child,
 .markup > .sl-heading-wrapper:first-child {
   margin-top: 0;
+}
+
+/* keep the shared markup styles' always-on underline: the text stays the
+   brightest foreground, the underline is muted until hover, then brightens.
+   this drops the indigo link-hover colour (web/src/markup.css). the heading
+   anchor keeps its `#` */
+.markup a:not(.sl-anchor-link) {
+  color: var(--color-foreground-default);
+  text-decoration-color: var(--color-foreground-muted);
+}
+
+.markup a:not(.sl-anchor-link):hover {
+  color: var(--color-foreground-default);
+  text-decoration-color: var(--color-foreground-default);
 }
 
 /* the anchor link, shown as tangled.org's `#` on hover */
@@ -271,23 +386,20 @@ site-search dialog::backdrop {
   color: var(--color-foreground-danger);
 }
 
-/* next/previous links, as plain text */
-.pagination-links a {
-  border: 0;
-  box-shadow: none;
-  padding: var(--spacing-xs) 0;
-  text-decoration: none;
-}
-
-.pagination-links a .link-title {
-  font-size: 0.9375rem;
-  font-weight: var(--font-weight-medium);
+/* no next/previous links at the foot of the page */
+.pagination-links {
+  display: none;
 }
 
 /* expressive code sets its own size on pre; markup.css sizes code at 0.875em of
    pre, so pre takes the body size and code lands on tangled.org's 13px */
 .markup .expressive-code pre {
   font-size: 0.9375rem;
+}
+
+/* no copy button on code blocks */
+.expressive-code .copy {
+  display: none;
 }
 
 /* starlight sizes the heading wrapper with its own scale, which the anchor link

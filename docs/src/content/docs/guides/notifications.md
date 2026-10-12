@@ -71,5 +71,3 @@ Digests go only to your **verified primary** email. Add and verify one
 under **Settings → Emails** first: Tangled sends a verification link,
 and the address shows as verified once you open it. Without a verified
 primary address, no email is sent.
-
-[Account settings](/guides/account/) covers emails.

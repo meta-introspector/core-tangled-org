@@ -50,8 +50,7 @@ $ git push
 knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: … If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key.
 ```
 
-- Add the key under **Settings → SSH Keys**
-  ([Account settings](/guides/account/)).
+- Add the key under **Settings → SSH Keys**.
 - If your SSH agent holds several keys, it may offer the wrong one
   first. Pin the right one:
 
