@@ -64,6 +64,7 @@ export default defineConfig({
 			"$icon/": "~icons/lucide/"
 		}
 	},
+	worker: { format: "es" },
 	server: {
 		host: devHost,
 		port: devPort,

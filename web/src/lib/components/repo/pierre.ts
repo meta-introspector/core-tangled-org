@@ -67,20 +67,31 @@ export const prerenderFile = async (
 };
 
 // lazy dynamic imports: pierre's worker bundle trips vite's dev dependency optimizer
-let workerPool: WorkerPoolManager | undefined;
-let workerPoolFailed = false;
 let workerPoolPromise: Promise<WorkerPoolManager | undefined> | undefined;
+let terminateWorkerPool: (() => void) | undefined;
+let consumers = 0;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+const POOL_IDLE_MS = 1000;
+
+const poolSize = (): number =>
+	matchMedia("(pointer: coarse)").matches
+		? 1
+		: Math.max(2, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 1));
 
 const createWorkerPool = async (): Promise<WorkerPoolManager | undefined> => {
 	try {
-		const [{ getOrCreateWorkerPoolSingleton }, { default: PierreWorker }] = await Promise.all([
+		const [
+			{ getOrCreateWorkerPoolSingleton, terminateWorkerPoolSingleton },
+			{ default: PierreWorker }
+		] = await Promise.all([
 			import("@pierre/diffs/worker"),
 			import("@pierre/diffs/worker/worker.js?worker")
 		]);
-		workerPool = getOrCreateWorkerPoolSingleton({
+		const pool = getOrCreateWorkerPoolSingleton({
 			poolOptions: {
 				workerFactory: () => new PierreWorker(),
-				poolSize: Math.max(2, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 1)),
+				poolSize: poolSize(),
 				totalASTLRUCacheSize: 24
 			},
 			highlighterOptions: {
@@ -93,20 +104,38 @@ const createWorkerPool = async (): Promise<WorkerPoolManager | undefined> => {
 				langs: []
 			}
 		});
+		terminateWorkerPool = terminateWorkerPoolSingleton;
+		return pool;
 	} catch {
-		workerPoolFailed = true;
+		workerPoolPromise = undefined;
+		return undefined;
 	}
-	return workerPool;
 };
 
-export const getPierreWorkerPool = (): Promise<WorkerPoolManager | undefined> => {
-	if (!browser) return Promise.resolve(workerPool);
+const shutDownWorkerPool = () => {
+	terminateWorkerPool?.();
+	terminateWorkerPool = undefined;
+	workerPoolPromise = undefined;
+};
 
-	if (workerPoolFailed) {
-		workerPoolFailed = false;
-		workerPoolPromise = undefined;
-	}
-	return (workerPoolPromise ??= createWorkerPool());
+export const retainPierreWorkerPool = (): {
+	pool: Promise<WorkerPoolManager | undefined>;
+	release: () => void;
+} => {
+	if (!browser) return { pool: Promise.resolve(undefined), release: () => {} };
+
+	consumers++;
+	clearTimeout(idleTimer);
+	let released = false;
+	return {
+		pool: (workerPoolPromise ??= createWorkerPool()),
+		release: () => {
+			if (released) return;
+			released = true;
+			if (--consumers > 0) return;
+			idleTimer = setTimeout(shutDownWorkerPool, POOL_IDLE_MS);
+		}
+	};
 };
 
 // without this warmup pierre's first render of a missing language is blank

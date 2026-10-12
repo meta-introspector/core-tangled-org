@@ -74,4 +74,24 @@ describe("getPatchStream", () => {
 		expect(stopped).toHaveBeenCalled();
 		expect(getPatchStream("/first")).not.toBe(first);
 	});
+
+	it("drops an oversized patch once a newer one is requested, unless a view listens to it", async () => {
+		const sized = (name: string, lines: number) =>
+			({ ...file(name), unifiedLineCount: lines }) as FileDiffMetadata;
+		let landHuge: (files: FileDiffMetadata[]) => void = () => undefined;
+		streamPatchInWorker.mockImplementationOnce(
+			(_url: string, land: (files: FileDiffMetadata[]) => void) => {
+				landHuge = land;
+				return new Promise<void>(() => undefined);
+			}
+		);
+		const huge = getPatchStream("/huge");
+		landHuge([sized("big.lock", 50_000)]);
+		const listened = getPatchStream("/listened");
+		listened.subscribe(() => undefined);
+		getPatchStream("/small");
+
+		expect(getPatchStream("/huge")).not.toBe(huge);
+		expect(getPatchStream("/listened")).toBe(listened);
+	});
 });

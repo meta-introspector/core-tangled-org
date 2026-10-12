@@ -14,6 +14,18 @@ interface PendingTask {
 const pendingTasks = new Map<number, PendingTask>();
 
 const DIFF_WORKER_TIMEOUT_MS = 30_000;
+const DIFF_WORKER_IDLE_MS = 1000;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+const retireWhenIdle = () => {
+	if (pendingTasks.size > 0) return;
+	clearTimeout(idleTimer);
+	idleTimer = setTimeout(() => {
+		if (pendingTasks.size > 0) return;
+		diffWorkerInstance?.terminate();
+		diffWorkerInstance = undefined;
+	}, DIFF_WORKER_IDLE_MS);
+};
 
 const failPending = (error: Error) => {
 	for (const [id, task] of pendingTasks) {
@@ -29,6 +41,7 @@ const serializeFileContents = (file: FileContents): FileContents => ({
 });
 
 const diffWorker = (): Worker => {
+	clearTimeout(idleTimer);
 	if (diffWorkerInstance) return diffWorkerInstance;
 	const worker = new DiffWorker();
 	worker.onmessage = (e: MessageEvent<DiffWorkerResponse>) => {
@@ -40,6 +53,7 @@ const diffWorker = (): Worker => {
 		}
 		pendingTasks.delete(e.data.id);
 		task.resolve(e.data);
+		retireWhenIdle();
 	};
 	worker.onerror = () => {
 		failPending(new Error("diff worker failed"));
@@ -57,6 +71,7 @@ const runInDiffWorker = (build: (id: number) => DiffWorkerRequest): Promise<Diff
 		const timer = setTimeout(() => {
 			if (!pendingTasks.delete(id)) return;
 			reject(new Error("diff worker timed out"));
+			retireWhenIdle();
 		}, DIFF_WORKER_TIMEOUT_MS);
 		pendingTasks.set(id, {
 			resolve: (response) => {
@@ -129,6 +144,7 @@ export const streamPatchInWorker = async (
 				if (!pendingTasks.delete(id)) return;
 				worker.postMessage({ id, kind: "cancel" } satisfies DiffWorkerRequest);
 				resolve();
+				retireWhenIdle();
 			},
 			{ once: true }
 		);

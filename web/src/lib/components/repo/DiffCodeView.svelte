@@ -2,7 +2,7 @@
 	import { mount, unmount, untrack } from "svelte";
 	import { CodeView, type CodeViewDiffItem, type FileDiffMetadata } from "@pierre/diffs";
 	import {
-		getPierreWorkerPool,
+		retainPierreWorkerPool,
 		pierreCodeViewOptions,
 		PIERRE_ITEM_METRICS,
 		PIERRE_VALIDATE_ITEM_HEIGHTS,
@@ -176,6 +176,7 @@
 		const element = root;
 		if (!element) return;
 		let disposed = false;
+		const { pool: poolPromise, release } = retainPierreWorkerPool();
 
 		void (async () => {
 			try {
@@ -187,7 +188,7 @@
 		})();
 
 		async function start(element: HTMLElement) {
-			const pool = await getPierreWorkerPool();
+			const pool = await poolPromise;
 			if (disposed || !root) return;
 
 			const instance = new CodeView(codeViewOptions(diffStyle, wrap), pool, true);
@@ -233,6 +234,7 @@
 			view?.cleanUp();
 			view = undefined;
 			scroller = undefined;
+			release();
 		};
 	});
 
