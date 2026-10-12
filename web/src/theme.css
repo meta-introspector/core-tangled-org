@@ -29,6 +29,8 @@
 	--font-weight-medium: 510;
 	--font-weight-semibold: 590;
 
+	--ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+
 	--ease-spring: linear(
 		0,
 		0.009,

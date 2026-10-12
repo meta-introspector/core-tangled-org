@@ -7,7 +7,7 @@
 		slots: {
 			group: [
 				"relative isolate inline-flex items-stretch rounded-md bg-background-inset p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
-				"[--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
+				"[--btn-press:1] [--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
 				"[&>*:focus-visible]:-outline-offset-2"
 			],
 			thumb: [

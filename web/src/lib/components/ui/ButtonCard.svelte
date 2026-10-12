@@ -24,9 +24,10 @@
 				insetShadow: true,
 				class: [
 					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-(--btn-radius) before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:content-['']",
+					"transition-[translate,background-color] duration-150 ease-out-strong before:transition-shadow before:duration-150 before:ease-out-strong",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
-					"disabled:active:translate-y-0"
+					"disabled:active:translate-y-0 motion-reduce:active:translate-y-0"
 				]
 			}
 		],
