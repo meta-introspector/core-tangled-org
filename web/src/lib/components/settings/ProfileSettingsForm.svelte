@@ -77,7 +77,7 @@
 
 	<SettingsSection>
 		<div class="flex w-full flex-col items-center gap-xs pb-md">
-			<Avatar {did} {handle} size="full" class="size-39.5" />
+			<Avatar {did} {handle} size="full" pixels={158} class="size-39.5" />
 			<Button icon={Pencil} href={resolve(avatarHref as "/")}>Change avatar</Button>
 		</div>
 		<SettingsRow title="Bio" stack>

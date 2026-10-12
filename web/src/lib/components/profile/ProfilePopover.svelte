@@ -112,7 +112,7 @@
 			<div class="flex flex-col gap-xs">
 				<div class="flex items-center gap-xs">
 					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
-						<VouchAvatar did={card.did} handle={cardHandle} size="full" />
+						<VouchAvatar did={card.did} handle={cardHandle} size="full" pixels={48} />
 					</a>
 					<div class="min-w-0">
 						<a

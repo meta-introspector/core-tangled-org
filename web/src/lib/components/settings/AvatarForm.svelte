@@ -54,7 +54,7 @@
 	<SettingsList padding="small">
 		<FormRow label="Avatar">
 			<div class="flex items-center justify-end gap-md">
-				<Avatar {did} {handle} src={preview} size="full" class="size-12" />
+				<Avatar {did} {handle} src={preview} size="full" pixels={48} class="size-12" />
 				<span class="typography-paragraph-regular text-foreground-muted">
 					{file ? file.name : "No file selected."}
 				</span>

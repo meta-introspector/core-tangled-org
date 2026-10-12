@@ -191,6 +191,7 @@
 									did={user.did}
 									handle={user.handle}
 									handleClass="hidden md:inline"
+									loading="eager"
 								/>
 							{/snippet}
 							{#if others.length > 0}

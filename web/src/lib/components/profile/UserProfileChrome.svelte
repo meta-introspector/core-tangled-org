@@ -102,6 +102,8 @@
 					did={identity.did}
 					handle={identity.handle}
 					size="full"
+					pixels={128}
+					loading="eager"
 					moderation={gate.moderation}
 				/>
 			</button>

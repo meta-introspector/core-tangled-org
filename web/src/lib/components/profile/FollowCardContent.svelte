@@ -32,7 +32,7 @@
 <div class="flex flex-col gap-md @compact:flex-row @compact:items-start @compact:justify-between">
 	<div class="flex min-w-0 flex-1 items-center gap-md">
 		<div class="flex size-24 shrink-0 items-center justify-center">
-			<Avatar did={person.did} handle={person.handle} size="full" />
+			<Avatar did={person.did} handle={person.handle} size="full" pixels={96} />
 		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">

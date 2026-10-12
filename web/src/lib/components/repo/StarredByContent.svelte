@@ -14,7 +14,7 @@
 
 <div class="flex items-center gap-sm">
 	<div class="flex size-10 shrink-0 items-center justify-center">
-		<Avatar {did} {handle} size="full" />
+		<Avatar {did} {handle} size="full" pixels={40} />
 	</div>
 	<div class="min-w-0 flex-1">
 		<a

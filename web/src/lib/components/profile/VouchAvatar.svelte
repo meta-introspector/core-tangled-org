@@ -1,5 +1,9 @@
 <script lang="ts">
-	import Avatar, { avatarSizeClass, type AvatarSize } from "$lib/components/ui/Avatar.svelte";
+	import Avatar, {
+		avatarSizeClass,
+		avatarSizePx,
+		type AvatarSize
+	} from "$lib/components/ui/Avatar.svelte";
 	import ShieldDirectVouch from "$lib/components/icons/ShieldDirectVouch.svelte";
 	import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
 	import ShieldMixed from "$lib/components/icons/ShieldMixed.svelte";
@@ -14,11 +18,22 @@
 		src?: string;
 		handle?: string;
 		size?: AvatarSize;
+		pixels?: number;
+		loading?: "lazy" | "eager";
 		class?: string;
 		preview?: readonly NetworkVouchItem[];
 	}
 
-	let { did, src, handle, size = "regular", class: className = "", preview }: Props = $props();
+	let {
+		did,
+		src,
+		handle,
+		size = "regular",
+		pixels,
+		loading,
+		class: className = "",
+		preview
+	}: Props = $props();
 
 	const sizeClass = $derived(avatarSizeClass[size]);
 	const badge = createVouchBadge(
@@ -38,7 +53,7 @@
 </script>
 
 <span class={twMerge("relative inline-flex shrink-0", sizeClass, className)}>
-	<Avatar {did} {src} {handle} size="full" />
+	<Avatar {did} {src} {handle} size="full" pixels={pixels ?? avatarSizePx[size]} {loading} />
 	{#if badge.loading}
 		<span
 			class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1/2 animate-pulse rounded-full bg-background-strong"

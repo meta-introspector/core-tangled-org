@@ -110,6 +110,8 @@
 				handle={identity.handle}
 				moderation={gate.moderation}
 				size="full"
+				pixels={136}
+				loading="eager"
 				class="absolute top-20 left-1/2 z-10 size-34 -translate-x-1/2 bg-background-default sm:top-14.25"
 			/>
 		</div>

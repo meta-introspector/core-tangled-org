@@ -70,6 +70,7 @@
 		link?: boolean;
 		email?: string;
 		vouchBadge?: boolean;
+		loading?: "lazy" | "eager";
 	}
 
 	let {
@@ -83,7 +84,8 @@
 		handleClass,
 		link = false,
 		email,
-		vouchBadge = false
+		vouchBadge = false,
+		loading
 	}: Props = $props();
 
 	const actor = $derived(handle ?? did);
@@ -94,9 +96,9 @@
 {#snippet body()}
 	{#if showImage}
 		{#if vouchBadge && did}
-			<VouchAvatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
+			<VouchAvatar {did} {handle} size={avatarSize[size]} {loading} class={avatarClass} />
 		{:else}
-			<Avatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
+			<Avatar {did} {handle} size={avatarSize[size]} {loading} class={avatarClass} />
 		{/if}
 	{/if}
 	{#if showText && handle}

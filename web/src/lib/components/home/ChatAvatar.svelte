@@ -15,7 +15,7 @@
 </script>
 
 <span class="relative inline-flex size-8 shrink-0">
-	<Avatar {handle} size="full" />
+	<Avatar {handle} size="full" pixels={32} />
 	{#if Badge}
 		<span
 			class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-4"
