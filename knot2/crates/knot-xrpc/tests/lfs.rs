@@ -6,9 +6,9 @@ use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 use knot_lfs::{LfsOid, LfsStore, Pool};
-use knot_types::RepoDid;
+use knot_types::{RepoDid, RepoName};
 
-use common::{OWNER, World, empty_repo, get};
+use common::{World, empty_repo, get, owner};
 
 const MEDIA: &[u8] = b"\xff\x00heavy media bytes that live outside the odb";
 
@@ -67,7 +67,7 @@ fn batch_body(operation: &str, oids: &[(String, u64)]) -> String {
 #[tokio::test]
 async fn the_batch_download_surface_answers_every_addressing_form() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "barnacle");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("barnacle").unwrap());
     let (oid, size) = seeded_object(&world, &did);
     let missing = absent_oid();
 
@@ -81,8 +81,8 @@ async fn the_batch_download_surface_answers_every_addressing_form() {
     let paths = [
         format!("/{did}/info/lfs/objects/batch"),
         format!("/{did}.git/info/lfs/objects/batch"),
-        format!("/{OWNER}/barnacle/info/lfs/objects/batch"),
-        format!("/{OWNER}/barnacle.git/info/lfs/objects/batch"),
+        format!("/{}/barnacle/info/lfs/objects/batch", owner()),
+        format!("/{}/barnacle.git/info/lfs/objects/batch", owner()),
     ];
     futures::future::join_all(paths.iter().map(|path| {
         let world = &world;
@@ -123,7 +123,7 @@ async fn the_batch_download_surface_answers_every_addressing_form() {
 #[tokio::test]
 async fn the_object_route_streams_ranges_and_stays_anonymous() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "limpet");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("limpet").unwrap());
     let (oid, size) = seeded_object(&world, &did);
 
     let request = Request::get(format!("/{did}/info/lfs/objects/{oid}"))
@@ -144,7 +144,7 @@ async fn the_object_route_streams_ranges_and_stays_anonymous() {
         .unwrap();
     assert_eq!(&bytes[..], MEDIA);
 
-    let request = Request::get(format!("/{OWNER}/limpet.git/info/lfs/objects/{oid}"))
+    let request = Request::get(format!("/{}/limpet.git/info/lfs/objects/{oid}", owner()))
         .header(header::RANGE, "bytes=3-6")
         .body(Body::empty())
         .unwrap();
@@ -171,7 +171,7 @@ async fn the_object_route_streams_ranges_and_stays_anonymous() {
 #[tokio::test]
 async fn missing_and_hostile_objects_get_typed_404s() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "scallop");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("scallop").unwrap());
     seeded_object(&world, &did);
 
     let absent = absent_oid();
@@ -232,7 +232,7 @@ async fn readiness_reflects_the_lfs_store() {
 #[tokio::test]
 async fn hostile_batches_get_clean_typed_rejections() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "conch");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("conch").unwrap());
     let (oid, size) = seeded_object(&world, &did);
     let base = format!("/{did}/info/lfs/objects/batch");
 

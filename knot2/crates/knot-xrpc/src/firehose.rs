@@ -1281,7 +1281,7 @@ mod tests {
         let chunks = futures::executor::block_on(chain::materialize(
             &repo,
             &did,
-            &records(1),
+            &chain::in_tree(records(1)),
             &signer,
             &mut emit,
             UnixSeconds::new(1),
@@ -1366,7 +1366,7 @@ mod tests {
             let chunks = chain::materialize(
                 &repo,
                 &did,
-                &records(1),
+                &chain::in_tree(records(1)),
                 &signer,
                 &mut emit,
                 UnixSeconds::new(1),
@@ -1439,7 +1439,7 @@ mod tests {
                     futures::executor::block_on(chain::materialize(
                         &repo,
                         did,
-                        &records(1),
+                        &chain::in_tree(records(1)),
                         &signer,
                         &mut emit,
                         UnixSeconds::new(1),
@@ -1484,7 +1484,7 @@ mod tests {
             futures::executor::block_on(chain::materialize(
                 &Repo::open(&path).unwrap(),
                 &did(),
-                &records(1),
+                &chain::in_tree(records(1)),
                 &signer,
                 &mut Ticker::new(),
                 UnixSeconds::new(1),

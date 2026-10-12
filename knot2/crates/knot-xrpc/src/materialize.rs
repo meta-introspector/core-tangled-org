@@ -35,14 +35,19 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             return 1;
         }
     };
-    let knot_did =
-        RepoDid::new(state.knot_did.as_str()).expect("Knot's did heads the members chain");
+    let knot_did = state.knot_repo.clone();
     let mut commits = 0;
     let mut failed = 0;
     {
         let _guard = state.cob_locks.meta();
         match Repo::open(&state.meta_path) {
-            Ok(meta) => announce_unframed(state, &meta, &knot_did, now),
+            Ok(meta) => {
+                crate::grants::noted(
+                    crate::grants::sync_members(state, &meta),
+                    knot_record::grant::GrantCollection::Member,
+                );
+                announce_unframed(state, &meta, &knot_did, now);
+            }
             Err(error) => {
                 tracing::error!(%error, "the members chain failed to enable");
                 failed += 1;
@@ -57,6 +62,10 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     let (round, failure) = reconcile_social(state, &git, &did, &signer, now);
                     commits += round;
                     failed += failure;
+                    crate::grants::noted(
+                        crate::grants::sync_collaborators(state, &git, &did),
+                        knot_record::grant::GrantCollection::Collaborator,
+                    );
                     announce_unframed(state, &git, &did, now);
                 }
                 commits += crate::refrecords::sync_refs(

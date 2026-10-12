@@ -44,7 +44,7 @@ fn accepted(subject: &str, seconds: i64) -> MembersChange {
 }
 
 #[test]
-fn an_acceptance_left_in_a_live_chain_folds_to_nothing() {
+fn an_acceptance_without_an_admission_stays_off_the_grant_list() {
     let uninvited = build_members(
         3,
         &[
@@ -54,7 +54,7 @@ fn an_acceptance_left_in_a_live_chain_folds_to_nothing() {
     );
     assert!(
         !uninvited.contains(&account("nel")),
-        "nel has an entry from an acceptance, and the roll admits nobody it wasn't told to"
+        "an acceptance without an admission doesn't put nel on the grant list"
     );
 
     let admitted = build_members(
@@ -512,11 +512,11 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 96, ..ProptestConfig::default() })]
 
     #[test]
-    fn a_subject_is_on_the_roll_only_because_an_admission_put_it_there(
+    fn a_subject_is_on_the_grant_list_only_because_an_admission_put_it_there(
         ops in prop::collection::vec((0u8..3, 0u8..3), 1..24)
     ) {
         let author = ActorId::from_secp256k1(&[0x02; 33]);
-        let folded = ops
+        let list = ops
             .iter()
             .enumerate()
             .fold(MembersCob::initial(), |state, (step, (op, who))| {
@@ -525,12 +525,12 @@ proptest! {
             });
 
         let unearned: Vec<u8> = (0u8..3)
-            .filter(|who| folded.contains(&account(&format!("s{who}"))))
+            .filter(|who| list.contains(&account(&format!("s{who}"))))
             .filter(|who| !ops.iter().any(|(op, subject)| *op != 1 && subject == who))
             .collect();
         prop_assert!(
             unearned.is_empty(),
-            "subjects on the roll that no admission ever named: {unearned:?}"
+            "subjects on the grant list that an admission didn't put there: {unearned:?}"
         );
     }
 }

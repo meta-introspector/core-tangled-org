@@ -913,7 +913,7 @@ mod tests {
             assert_eq!(
                 pushes(&index, &acl, &squid, &acc("lyna")).await,
                 Decision::Deny,
-                "rebuild folds collaborators only for registered repos, so collaborator COB on unregistered repo never warms and grants no push"
+                "rebuild materializes collaborators only for registered repos, so a collaborator COB on an unregistered repo never warms and never grants a push"
             );
         }
     }

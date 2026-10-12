@@ -166,7 +166,7 @@ impl<B: SocialBody> Evaluate for SocialCob<B> {
     }
 
     fn apply(state: Self::State, change: Self::Change, _author: &ActorId) -> Self::State {
-        state.fold(&change)
+        state.apply(&change)
     }
 }
 
@@ -312,7 +312,7 @@ impl SocialState {
         }
     }
 
-    pub fn fold(self, change: &impl Social) -> Self {
+    pub fn apply(self, change: &impl Social) -> Self {
         match (self, change.emission()) {
             (Self::Unopened, Emission::Open(creation)) => Self::Live(Box::new(SocialObject {
                 address: creation.address.clone(),
@@ -561,28 +561,28 @@ mod tests {
         }
     }
 
-    fn folded(changes: &[AnySocialChange]) -> SocialState {
+    fn replayed(changes: &[AnySocialChange]) -> SocialState {
         changes
             .iter()
-            .fold(SocialState::Unopened, |state, change| state.fold(change))
+            .fold(SocialState::Unopened, |state, change| state.apply(change))
     }
 
     #[test]
-    fn a_change_before_the_root_folds_to_an_unopened_object() {
-        assert_eq!(folded(&[edited(1, 1, 2, 2)]), SocialState::Unopened);
-        assert_eq!(folded(&[erased(1, 1, 2)]), SocialState::Unopened);
+    fn a_change_before_the_root_leaves_the_object_unopened() {
+        assert_eq!(replayed(&[edited(1, 1, 2, 2)]), SocialState::Unopened);
+        assert_eq!(replayed(&[erased(1, 1, 2)]), SocialState::Unopened);
         assert!(
-            folded(&[opened(1, 1), edited(1, 1, 2, 2)])
+            replayed(&[opened(1, 1), edited(1, 1, 2, 2)])
                 .object()
                 .is_some_and(|object| object.version() == Some(version(2))),
-            "Fold follows the version the latest change produced"
+            "the state follows the version the latest change produced"
         );
     }
 
     #[test]
     fn a_second_root_never_moves_an_object_that_is_already_open() {
-        let once = folded(&[opened(1, 1)]);
-        let twice = folded(&[opened(1, 1), opened(2, 9)]);
+        let once = replayed(&[opened(1, 1)]);
+        let twice = replayed(&[opened(1, 1), opened(2, 9)]);
         assert_eq!(
             once, twice,
             "The address the root fixed, and the author that mr root named, both outlive any later root"
@@ -591,7 +591,7 @@ mod tests {
 
     #[test]
     fn an_erasure_clears_the_version_and_keeps_the_authorship() {
-        let state = folded(&[opened(1, 1), erased(1, 1, 5)]);
+        let state = replayed(&[opened(1, 1), erased(1, 1, 5)]);
         let object = state.object().expect("Erased object still exists");
         assert!(object.is_erased());
         assert_eq!(object.author(), &who(1));
@@ -599,9 +599,9 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_made_from_an_older_version_never_reaches_the_fold() {
-        let live = folded(&[opened(1, 1), edited(1, 1, 2, 2)]);
-        let stale = folded(&[opened(1, 1), edited(1, 1, 2, 2), edited(1, 1, 3, 3)]);
+    fn an_edit_made_from_an_older_version_never_reaches_the_state() {
+        let live = replayed(&[opened(1, 1), edited(1, 1, 2, 2)]);
+        let stale = replayed(&[opened(1, 1), edited(1, 1, 2, 2), edited(1, 1, 3, 3)]);
         assert_eq!(
             live, stale,
             "the projection ought to pin the version Edit states it was made from"
@@ -611,13 +611,13 @@ mod tests {
     #[test]
     fn only_one_of_two_changes_from_a_shared_version_is_stored() {
         assert!(
-            folded(&[opened(1, 1), erased(1, 1, 2), edited(1, 1, 3, 3)])
+            replayed(&[opened(1, 1), erased(1, 1, 2), edited(1, 1, 3, 3)])
                 .object()
                 .is_some_and(SocialObject::is_erased),
             "Edit from version erasure retired doesn't republish the record"
         );
         assert_eq!(
-            folded(&[opened(1, 1), edited(1, 1, 3, 3), erased(1, 1, 2)])
+            replayed(&[opened(1, 1), edited(1, 1, 3, 3), erased(1, 1, 2)])
                 .object()
                 .and_then(SocialObject::version),
             Some(version(3)),
@@ -691,7 +691,7 @@ mod tests {
 
     #[test]
     fn the_blocklist_outranks_an_edit_of_an_account_s_own_object() {
-        let live = folded(&[opened(1, 1)]);
+        let live = replayed(&[opened(1, 1)]);
         let edit = edited(1, 1, 2, 2);
         let erase = erased(1, 1, 2);
         assert_eq!(
@@ -742,7 +742,7 @@ mod tests {
 
     #[test]
     fn an_author_erases_its_own_text_after_the_policy_closed_behind_it() {
-        let live = folded(&[opened(1, 1)]);
+        let live = replayed(&[opened(1, 1)]);
         let closed = knot_types::ContributionPermission::new(
             Blocked::No,
             RepoRole::Stranger,
@@ -880,7 +880,7 @@ mod tests {
 
     #[test]
     fn edit_and_erasure_belong_to_author_or_moderator() {
-        let live = folded(&[opened(1, 1)]);
+        let live = replayed(&[opened(1, 1)]);
         let open = opened(2, 5);
         let good = permission(RepoRole::Stranger, Blocked::No);
         let collaborator = permission(RepoRole::Collaborator, Blocked::No);
@@ -939,7 +939,7 @@ mod tests {
     #[test]
     fn label_openings_decide_who_edits_and_erases() {
         use knot_types::Membership;
-        let live = folded(&[opened(1, 1)]);
+        let live = replayed(&[opened(1, 1)]);
         let owner = permission(RepoRole::Owner, Blocked::No);
         let admin = permission(RepoRole::KnotAdmin(Membership::Outsider), Blocked::No);
         let collaborator = permission(RepoRole::Collaborator, Blocked::No);
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn an_edit_from_a_version_that_moved_on_reads_the_current_one() {
-        let live = folded(&[opened(1, 1), edited(1, 1, 2, 2)]);
+        let live = replayed(&[opened(1, 1), edited(1, 1, 2, 2)]);
         let good = permission(RepoRole::Stranger, Blocked::No);
         assert_eq!(
             decide(Opening::Contribution, &live, 1, good, &edited(1, 1, 3, 3)),
@@ -1036,7 +1036,7 @@ mod tests {
             decide(Opening::Contribution, &live, 1, good, &edited(1, 2, 3, 3)),
             Append::Allow
         );
-        let erased_state = folded(&[opened(1, 1), erased(1, 1, 2)]);
+        let erased_state = replayed(&[opened(1, 1), erased(1, 1, 2)]);
         assert_eq!(
             decide(
                 Opening::Contribution,
@@ -1099,24 +1099,24 @@ mod tests {
         #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
 
         #[test]
-        fn replayed_changes_fold_to_first_pass_state(changes in changes()) {
-            let once = folded(&changes);
+        fn replayed_changes_match_the_first_pass_state(changes in changes()) {
+            let once = replayed(&changes);
             let doubled: Vec<AnySocialChange> = changes
                 .iter()
                 .flat_map(|change| [change.clone(), change.clone()])
                 .collect();
             prop_assert_eq!(
                 once,
-                folded(&doubled),
-                "Replayed change set folds to the state the first pass reached"
+                replayed(&doubled),
+                "Replayed change set gives the state the first pass reached"
             );
         }
 
         #[test]
         fn author_is_fixed_at_root_whatever_follows(changes in changes()) {
             prop_assume!(changes.len() > 1);
-            let whole = folded(&changes);
-            let prefix = folded(&changes[..changes.len().saturating_sub(1)]);
+            let whole = replayed(&changes);
+            let prefix = replayed(&changes[..changes.len().saturating_sub(1)]);
             prop_assert_eq!(
                 prefix.object().map(SocialObject::author),
                 whole.object().map(SocialObject::author),

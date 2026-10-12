@@ -7,7 +7,9 @@ use futures::stream::StreamExt;
 use serde_json::json;
 
 use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{AccountDid, HttpStatus, KnotHostname, OwnerDid, RecordRkey, RepoDid};
+use knot_types::{
+    AccountDid, HttpStatus, KnotHostname, Nsid, OwnerDid, RecordCollection, RecordRkey, RepoDid,
+};
 
 use crate::harness::{Harness, SocialProgress, SocialStage};
 use crate::trace::{OperationIndex, Outcome, RoundNumber, Snapshot, Step, Trace, fnv1a};
@@ -26,6 +28,18 @@ const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
 const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
 const PULL_MERGE_NSID: &str = "sh.tangled.repo.pull.merge";
+
+fn nsid(name: &str) -> Nsid {
+    Nsid::new_owned(name).expect("the xrpc method is an NSID")
+}
+
+fn ticket_collection() -> RecordCollection {
+    RecordCollection::new(TICKET_COLLECTION).unwrap()
+}
+
+fn patch_collection() -> RecordCollection {
+    RecordCollection::new(PATCH_COLLECTION).unwrap()
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct SampledRepos(usize);
@@ -185,7 +199,9 @@ async fn drive(harness: Arc<Harness>, actors: RealActors, rounds: u32) -> Trace 
                                 .lock()
                                 .expect("social lock")
                                 .get_mut(&outcome.repo)
-                                .map(|progress| progress.record(outcome.stage, outcome.rkey.clone()))
+                                .map(|progress| {
+                                    progress.record(outcome.stage, outcome.rkey.clone())
+                                })
                                 .unwrap_or(false);
                             if complete {
                                 harness.seed_social(&outcome.repo);
@@ -232,12 +248,12 @@ fn arm_drops(harness: &Harness, execs: &[Exec]) -> Vec<KnotHostname> {
     hosts
 }
 
-fn member_verb(draw: u64) -> (&'static str, &'static str) {
+fn member_verb(draw: u64) -> (Nsid, &'static str) {
     match draw {
-        0 => ("sh.tangled.knot.addMember", "addMember"),
-        1 => ("sh.tangled.knot.removeMember", "removeMember"),
-        2 => ("sh.tangled.knot.ban", "ban"),
-        _ => ("sh.tangled.knot.unban", "unban"),
+        0 => (nsid("sh.tangled.knot.addMember"), "addMember"),
+        1 => (nsid("sh.tangled.knot.removeMember"), "removeMember"),
+        2 => (nsid("sh.tangled.knot.ban"), "ban"),
+        _ => (nsid("sh.tangled.knot.unban"), "unban"),
     }
 }
 
@@ -255,13 +271,13 @@ fn mutate(
         .iter()
         .filter(|_| rng.chance(2, 3))
         .for_each(|subject| {
-            let (nsid, short) = member_verb(rng.below(4));
+            let (method, short) = member_verb(rng.below(4));
             let skew = rng.chance(1, 5);
             let request = signed_post(
                 harness,
                 &harness.admin.signer,
                 &harness.admin.did,
-                nsid,
+                &method,
                 &harness.knot_aud,
                 json!({ "subject": subject }),
                 skew,
@@ -293,7 +309,7 @@ fn mutate(
                     harness,
                     &owner_signer(actors.seed, owner),
                     &AccountDid::from(owner.clone()),
-                    "sh.tangled.repo.addCollaborator",
+                    &nsid("sh.tangled.repo.addCollaborator"),
                     &harness.knot_aud,
                     json!({ "repo": repo, "subject": subject }),
                     skew,
@@ -327,7 +343,7 @@ fn mutate(
             harness,
             &harness.admin.signer,
             &harness.admin.did,
-            "org.tangled.repo.createRepo",
+            &nsid("org.tangled.repo.createRepo"),
             &harness.knot_aud,
             json!({ "name": name }),
             skew,
@@ -355,7 +371,7 @@ fn mutate(
                 harness,
                 &stranger.signer,
                 &stranger.did,
-                "sh.tangled.knot.addMember",
+                &nsid("sh.tangled.knot.addMember"),
                 &harness.knot_aud,
                 json!({ "subject": subjects[0] }),
                 false,
@@ -384,84 +400,87 @@ fn mutate(
         repos
     };
 
-    social_repos
-        .into_iter()
-        .for_each(|(repo, progress)| {
-            let SocialProgress {
-                stage,
-                base,
-                head,
-                ticket,
-                pull,
-            } = progress;
-            let (signer, did) = actors
-                .owner_repos
-                .iter()
-                .find(|(candidate, _)| candidate == &repo)
-                .map(|(_, owner)| (owner_signer(actors.seed, owner), AccountDid::from(owner.clone())))
-                .unwrap_or_else(|| (admin_signer(actors.seed), harness.admin.did.clone()));
-            let (op, nsid, body) = match stage {
-                SocialStage::Ticket => (
-                    "createTicket",
-                    CREATE_RECORD_NSID,
-                    json!({
+    social_repos.into_iter().for_each(|(repo, progress)| {
+        let SocialProgress {
+            stage,
+            base,
+            head,
+            ticket,
+            pull,
+        } = progress;
+        let (signer, did) = actors
+            .owner_repos
+            .iter()
+            .find(|(candidate, _)| candidate == &repo)
+            .map(|(_, owner)| {
+                (
+                    owner_signer(actors.seed, owner),
+                    AccountDid::from(owner.clone()),
+                )
+            })
+            .unwrap_or_else(|| (admin_signer(actors.seed), harness.admin.did.clone()));
+        let (op, method, body) = match stage {
+            SocialStage::Ticket => (
+                "createTicket",
+                nsid(CREATE_RECORD_NSID),
+                json!({
+                    "repo": repo,
+                    "collection": &ticket_collection(),
+                    "record": {
+                        "$type": &ticket_collection(),
                         "repo": repo,
-                        "collection": TICKET_COLLECTION,
-                        "record": {
-                            "$type": TICKET_COLLECTION,
-                            "repo": repo,
-                            "title": "sim ticket",
-                            "body": "a ticket from the sim",
-                            "state": "open",
-                            "createdAt": "2026-09-11T00:00:00Z"
-                        }
-                    }),
-                ),
-                SocialStage::Patch => (
-                    "createPatch",
-                    CREATE_RECORD_NSID,
-                    json!({
-                        "repo": repo,
-                        "collection": PATCH_COLLECTION,
-                        "record": {
-                            "$type": PATCH_COLLECTION,
-                            "ticket": ticket.expect("ticket rkey"),
-                            "base": { "oid": base.to_hex() },
-                            "head": { "oid": head.to_hex() },
-                            "createdAt": "2026-09-11T00:00:00Z"
-                        }
-                    }),
-                ),
-                SocialStage::Merge => (
-                    "mergePull",
-                    PULL_MERGE_NSID,
-                    json!({
-                        "repo": repo,
-                        "rkey": pull.expect("pull rkey")
-                    }),
-                ),
-            };
-            let request = signed_post(
-                harness,
-                &signer,
-                &did,
-                nsid,
-                &repo,
-                body,
-                false,
-                round,
-                execs.len(),
-            );
-            execs.push(Exec::Http {
-                op,
-                actor: format!("owner:{op}"),
-                fault: "none",
-                request,
-                killed: false,
-                capture_create: false,
-                social: Some((repo, stage)),
-            });
+                        "title": "sim ticket",
+                        "body": "a ticket from the sim",
+                        "state": "open",
+                        "createdAt": "2026-09-11T00:00:00Z"
+                    }
+                }),
+            ),
+            SocialStage::Patch => (
+                "createPatch",
+                nsid(CREATE_RECORD_NSID),
+                json!({
+                    "repo": repo,
+                    "collection": &patch_collection(),
+                    "record": {
+                        "$type": &patch_collection(),
+                        "ticket": ticket.expect("ticket rkey"),
+                        "base": { "oid": base.to_hex() },
+                        "head": { "oid": head.to_hex() },
+                        "createdAt": "2026-09-11T00:00:00Z"
+                    }
+                }),
+            ),
+            SocialStage::Merge => (
+                "mergePull",
+                nsid(PULL_MERGE_NSID),
+                json!({
+                    "repo": repo,
+                    "rkey": pull.expect("pull rkey")
+                }),
+            ),
+        };
+        let request = signed_post(
+            harness,
+            &signer,
+            &did,
+            &method,
+            &repo,
+            body,
+            false,
+            round,
+            execs.len(),
+        );
+        execs.push(Exec::Http {
+            op,
+            actor: format!("owner:{op}"),
+            fault: "none",
+            request,
+            killed: false,
+            capture_create: false,
+            social: Some((repo, stage)),
         });
+    });
 
     execs
 }

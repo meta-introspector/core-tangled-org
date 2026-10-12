@@ -31,7 +31,7 @@ pub enum CobError {
     #[error("object {object} tip doesn't descend from indexed tip {since}")]
     DivergedTip { object: CobId, since: ChangeId },
     #[error(
-        "folding change {change}, of object {object}, into that mr tip, which it doesn't descend from, would count changes the index already has"
+        "applying change {change}, of object {object}, to that mr tip, which it doesn't descend from, would count changes the index already has"
     )]
     DeltaNotDescended { object: CobId, change: ChangeId },
     #[error("change's {blob} blob, of {bytes} bytes, is over {limit} byte limit")]

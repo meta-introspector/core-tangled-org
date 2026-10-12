@@ -156,7 +156,7 @@ fn serving_records(index: &Index, layout: &Layout, repo: &RepoDid, when: &str) -
             let projection = entry.state.serving().map(|version| version.cid());
             let chain_leaf = leaves.get(&entry.address.mst_key()).copied();
             let type_name = TypeName::new(entry.address.collection().as_str()).unwrap();
-            let folded = knot_cobs::social_state(&store, &type_name, entry.object)
+            let replayed = knot_cobs::social_state(&store, &type_name, entry.object)
                 .unwrap()
                 .and_then(|(state, _)| {
                     state
@@ -172,8 +172,8 @@ fn serving_records(index: &Index, layout: &Layout, repo: &RepoDid, when: &str) -
             );
             assert_eq!(
                 projection,
-                folded,
-                "{when}: projection and a fresh fold differ for {}",
+                replayed,
+                "{when}: projection and a fresh replay differ for {}",
                 entry.address.at_uri(repo)
             );
             projection.is_some() as usize

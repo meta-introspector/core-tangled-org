@@ -1,8 +1,8 @@
 use divan::Bencher;
 use divan::counter::ItemsCount;
 use knot_bench::{
-    IssueCount, RepoCount, RepoIndex, RollCount, build_collaborator_roll, build_issue_tracker,
-    build_registry,
+    GrantListCount, IssueCount, RepoCount, RepoIndex, build_collaborator_grant_list,
+    build_issue_tracker, build_registry,
 };
 use knot_cob::CHECKPOINTS_PREFIX;
 use knot_types::RefName;
@@ -10,7 +10,7 @@ use knot_types::RefName;
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
 
-const ROSTER_GRADES: &[u32] = &[64, 512, 4096];
+const GRANT_LIST_GRADES: &[u32] = &[64, 512, 4096];
 const REGISTRY_GRADES: &[u64] = &[64, 4096];
 const TRACKER_GRADES: &[u32] = &[100, 1000];
 
@@ -18,14 +18,14 @@ fn main() {
     divan::main();
 }
 
-#[divan::bench(args = ROSTER_GRADES)]
+#[divan::bench(args = GRANT_LIST_GRADES)]
 fn collaborator_refresh(bencher: Bencher, collaborators: u32) {
-    let built = build_collaborator_roll(RollCount::new(collaborators));
+    let built = build_collaborator_grant_list(GrantListCount::new(collaborators));
     let index = built.index();
     index.rebuild().expect("rebuild");
     index
         .ensure_collaborators(built.repo())
-        .expect("first fold");
+        .expect("first materialize");
     bencher
         .counter(ItemsCount::new(collaborators as usize))
         .bench_local(|| index.refresh_collaborators(built.repo()).expect("refresh"));

@@ -55,7 +55,7 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
         match (chain::tip(git), records.is_empty() && refs_self.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
-                let seeded = records.into_iter().chain(refs_self).collect();
+                let seeded = chain::in_tree(records.into_iter().chain(refs_self).collect());
                 chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
             }
             (Ok(Some(_)), _) => {

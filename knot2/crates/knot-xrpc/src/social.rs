@@ -588,7 +588,7 @@ async fn permission<H: HttpTransport, C: Clock>(
     let access = RepoAccess::of(&collaboration, &membership, &policy)
         .ok_or_else(|| XrpcError::internal("Consents answered with mismatched subjects"))?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    ready(knot_acl::permission_of(&acl, &access), "roll")
+    ready(knot_acl::permission_of(&acl, &access), "grant list")
 }
 
 async fn warm_social<H: HttpTransport, C: Clock>(
@@ -874,31 +874,19 @@ fn tree_body(
 
 #[derive(Default)]
 struct Kept {
-    placed: BTreeMap<MstKey, RecordCid>,
-    bodies: BTreeMap<MstKey, RecordBody>,
+    due: BTreeMap<MstKey, chain::Due>,
 }
 
 impl Kept {
-    fn taking(mut self, key: MstKey, placed: RecordCid, body: Option<RecordBody>) -> Self {
-        if let Some(body) = body {
-            self.bodies.insert(key.clone(), body);
-        }
-        self.placed.insert(key, placed);
+    fn taking(mut self, key: MstKey, due: chain::Due) -> Self {
+        self.due.insert(key, due);
         self
     }
 }
 
 impl chain::Records for Kept {
-    fn placed(&self) -> &BTreeMap<MstKey, RecordCid> {
-        &self.placed
-    }
-
-    fn body(&self, key: &MstKey) -> Result<RecordBody, chain::ChainError> {
-        self.bodies.get(key).cloned().ok_or_else(|| {
-            chain::ChainError::Malformed(format!(
-                "the record at {key} is missing the bytes the projection had for it"
-            ))
-        })
+    fn due(&self) -> &BTreeMap<MstKey, chain::Due> {
+        &self.due
     }
 }
 pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
@@ -927,9 +915,9 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
             } else {
                 None
             };
-            let (cid, body) = match (stale, body) {
-                (false, _) => (Some(*version), None),
-                (true, Some(body)) => (Some(*version), Some(body)),
+            let due = match (stale, body) {
+                (false, _) => Some(chain::Due::Keep(*version)),
+                (true, Some(body)) => Some(chain::Due::Write(body)),
                 (true, None) => {
                     tracing::error!(
                         repo = %repo,
@@ -937,26 +925,19 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
                         %version,
                         "A live social record is missing its body in the change tree; the chain keeps its served leaf and leaves the body out"
                     );
-                    (leaf.and_then(RecordCid::new), None)
+                    leaf.and_then(RecordCid::new).map(chain::Due::Keep)
                 }
             };
-            Ok::<Kept, XrpcError>(match cid {
-                Some(cid) => kept.taking(key, cid, body),
+            Ok::<Kept, XrpcError>(match due {
+                Some(due) => kept.taking(key, due),
                 None => kept,
             })
         })?;
-    if chain::tip(git)?.is_none() {
-        if !serving.is_empty() {
-            tracing::error!(
-                repo = %repo,
-                records = serving.len(),
-                "Social records exist on a repository whose chain was never enabled, so they stay off the atproto surface"
-            );
-        }
+    if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
         return Ok(Reconciled { commits: 0 });
     }
     let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, repo, now);
-    let chunks = futures::executor::block_on(chain::sync(
+    let chunks = futures::executor::block_on(chain::settle(
         git,
         repo,
         &knot_cobs::social_collections(),
@@ -1518,14 +1499,14 @@ fn serving_object<H: HttpTransport, C: Clock>(
     address: &RecordAddress,
     object: CobId,
 ) -> Result<Option<SocialObject>, XrpcError> {
-    Ok(folded_at(ledger.git, address, object)?
+    Ok(state_at(ledger.git, address, object)?
         .0
         .object()
         .filter(|live| !live.is_erased())
         .cloned())
 }
 
-fn folded_at(
+fn state_at(
     git: &Repo,
     address: &RecordAddress,
     object: CobId,
@@ -2616,8 +2597,8 @@ fn reconcile_repo_pulls<H: HttpTransport, C: Clock>(
         .filter_map(|(object, address)| {
             warned(
                 repo,
-                "A patch wouldn't fold at boot, so its keep refs and branch moves wait",
-                folded_at(&git, &address, *object).map(|(folded, _)| folded.object().cloned()),
+                "A patch wouldn't materialize at boot, so its keep refs and branch moves wait",
+                state_at(&git, &address, *object).map(|(state, _)| state.object().cloned()),
             )
             .map(|_| address)
         })

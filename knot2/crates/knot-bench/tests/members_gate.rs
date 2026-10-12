@@ -1,27 +1,27 @@
 #![cfg(feature = "instrument")]
 
-use knot_bench::{RollCount, build_members_checkpointed};
+use knot_bench::{GrantListCount, build_members_checkpointed};
 use knot_cob::instrument::measure;
 
 #[test]
 fn a_checkpointed_member_write_reads_a_bounded_object_set() {
-    let small = build_members_checkpointed(RollCount::new(512));
-    let large = build_members_checkpointed(RollCount::new(1024));
+    let small = build_members_checkpointed(GrantListCount::new(512));
+    let large = build_members_checkpointed(GrantListCount::new(1024));
 
-    let (_, full_small) = measure(|| small.full_fold());
-    let (_, full_large) = measure(|| large.full_fold());
+    let (_, full_small) = measure(|| small.full_replay());
+    let (_, full_large) = measure(|| large.full_replay());
     let (_, write_small) = measure(|| small.probe());
     let (_, write_large) = measure(|| large.probe());
 
     assert_eq!(
         full_small.get(),
         2 * 512,
-        "full fold reads every change's commit and payload, so twice the member count"
+        "a full replay reads every change's commit and payload, so twice the member count"
     );
     assert_eq!(
         full_large.get(),
         2 * 1024,
-        "full fold the checkpoint replaces is linear in member count"
+        "the full replay the checkpoint replaces is linear in member count"
     );
     assert_eq!(
         write_small.get(),
@@ -37,7 +37,7 @@ fn a_checkpointed_member_write_reads_a_bounded_object_set() {
     );
     assert!(
         write_large.get() < full_large.get() / 3,
-        "checkpoint cuts per-write object reads far below the full fold, {} vs {}",
+        "checkpoint cuts per-write object reads far below the full replay, {} vs {}",
         write_large.get(),
         full_large.get()
     );

@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use knot_cob::{Change, ChangeId, ChangePayload, Checkpoint, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, Policy, Registration,
-    Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roll,
+    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
+    Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob,
 };
 use knot_types::{
     AccountDid, ClonePath, ContributionPolicy, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds,
@@ -159,7 +159,7 @@ where
         object: CobId,
     ) -> Result<(), IndexError>
     where
-        Cob: Checkpoint + Evaluate<State = Roll>,
+        Cob: Checkpoint + Evaluate<State = GrantList>,
     {
         let mut tip = self
             .tip
@@ -167,10 +167,10 @@ where
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match *tip {
             None => {
-                let (roll, seeded) = store
+                let (list, seeded) = store
                     .materialize::<Cob>(object)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                self.seed(interner, &roll);
+                self.seed(interner, &list);
                 *tip = Some(seeded);
             }
             Some(prev) => {
@@ -187,9 +187,9 @@ where
         Ok(())
     }
 
-    fn seed(&self, interner: &Interner, roll: &Roll) {
+    fn seed(&self, interner: &Interner, list: &GrantList) {
         self.membership.clear_sync();
-        roll.entries().for_each(|(subject, entry)| {
+        list.entries().for_each(|(subject, entry)| {
             let _ = self.membership.insert_sync(
                 interner.intern_account(subject),
                 Provenance::seeded(interner, entry),
@@ -231,7 +231,7 @@ where
     }
 }
 
-struct RepoRoll {
+struct RepoGrantList {
     tip: Option<ChangeId>,
     entries: BTreeMap<AccountKey, Provenance>,
 }
@@ -239,14 +239,14 @@ struct RepoRoll {
 const REPO_LOCK_STRIPES: usize = 256;
 
 pub(crate) struct CollaboratorsProjection {
-    rolls: scc::HashMap<RepoKey, RepoRoll>,
+    grant_lists: scc::HashMap<RepoKey, RepoGrantList>,
     locks: [Mutex<()>; REPO_LOCK_STRIPES],
 }
 
 impl CollaboratorsProjection {
     pub(crate) fn new() -> Self {
         Self {
-            rolls: scc::HashMap::new(),
+            grant_lists: scc::HashMap::new(),
             locks: std::array::from_fn(|_| Mutex::new(())),
         }
     }
@@ -261,10 +261,10 @@ impl CollaboratorsProjection {
         Coverage::Ready
     }
 
-    pub(crate) fn is_folded(&self, interner: &Interner, repo: &RepoDid) -> bool {
+    pub(crate) fn is_materialized(&self, interner: &Interner, repo: &RepoDid) -> bool {
         interner
             .repo(repo)
-            .is_some_and(|repo| self.rolls.contains_sync(&repo))
+            .is_some_and(|repo| self.grant_lists.contains_sync(&repo))
     }
 
     pub(crate) fn holds(
@@ -276,10 +276,10 @@ impl CollaboratorsProjection {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
-        match self.rolls.read_sync(&repo, |_, roll| {
+        match self.grant_lists.read_sync(&repo, |_, list| {
             interner
                 .account(did)
-                .is_some_and(|account| roll.entries.contains_key(&account))
+                .is_some_and(|account| list.entries.contains_key(&account))
         }) {
             Some(value) => Resolved::Ready(value),
             None => Resolved::Warming,
@@ -295,8 +295,8 @@ impl CollaboratorsProjection {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
-        match self.rolls.read_sync(&repo, |_, roll| {
-            roll.entries
+        match self.grant_lists.read_sync(&repo, |_, list| {
+            list.entries
                 .iter()
                 .map(|(&subject, slot)| {
                     let did = interner.resolve_account(subject);
@@ -332,7 +332,7 @@ impl CollaboratorsProjection {
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.install(
             repo,
-            RepoRoll {
+            RepoGrantList {
                 tip: None,
                 entries: BTreeMap::new(),
             },
@@ -348,22 +348,25 @@ impl CollaboratorsProjection {
     ) -> Result<(), IndexError> {
         let lock = self.repo_lock(repo);
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.fold_repo(interner, store, repo, object)
+        self.materialize_repo(interner, store, repo, object)
             .inspect_err(|_| self.purge_repo(repo))
     }
 
-    fn fold_repo(
+    fn materialize_repo(
         &self,
         interner: &Interner,
         store: &CobStore,
         repo: RepoKey,
         object: CobId,
     ) -> Result<(), IndexError> {
-        let prev = self.rolls.read_sync(&repo, |_, roll| roll.tip).flatten();
+        let prev = self
+            .grant_lists
+            .read_sync(&repo, |_, list| list.tip)
+            .flatten();
         match prev {
             None => {
-                let (roll, tip) = store.materialize::<CollaboratorsCob>(object)?;
-                let entries = roll
+                let (list, tip) = store.materialize::<CollaboratorsCob>(object)?;
+                let entries = list
                     .entries()
                     .map(|(subject, entry)| {
                         (
@@ -374,7 +377,7 @@ impl CollaboratorsProjection {
                     .collect();
                 self.install(
                     repo,
-                    RepoRoll {
+                    RepoGrantList {
                         tip: Some(tip),
                         entries,
                     },
@@ -383,17 +386,20 @@ impl CollaboratorsProjection {
             Some(prev) => {
                 let delta = store.changes_since::<CollaboratorsCob>(object, Some(prev))?;
                 let decoded = decode_delta::<CollaboratorsChange>(&delta.changes)?;
-                let mut occupied = self.rolls.entry_sync(repo).or_insert_with(|| RepoRoll {
-                    tip: None,
-                    entries: BTreeMap::new(),
-                });
-                let roll = occupied.get_mut();
-                roll.entries = decoded
+                let mut occupied =
+                    self.grant_lists
+                        .entry_sync(repo)
+                        .or_insert_with(|| RepoGrantList {
+                            tip: None,
+                            entries: BTreeMap::new(),
+                        });
+                let list = occupied.get_mut();
+                list.entries = decoded
                     .into_iter()
-                    .fold(std::mem::take(&mut roll.entries), |entries, change| {
+                    .fold(std::mem::take(&mut list.entries), |entries, change| {
                         apply(interner, entries, change)
                     });
-                roll.tip = Some(delta.tip);
+                list.tip = Some(delta.tip);
             }
         }
         Ok(())
@@ -406,16 +412,16 @@ impl CollaboratorsProjection {
     }
 
     fn purge_repo(&self, repo: RepoKey) {
-        let _ = self.rolls.remove_sync(&repo);
+        let _ = self.grant_lists.remove_sync(&repo);
     }
 
-    fn install(&self, repo: RepoKey, roll: RepoRoll) {
-        match self.rolls.entry_sync(repo) {
+    fn install(&self, repo: RepoKey, list: RepoGrantList) {
+        match self.grant_lists.entry_sync(repo) {
             scc::hash_map::Entry::Occupied(mut occupied) => {
-                let _ = occupied.insert(roll);
+                let _ = occupied.insert(list);
             }
             scc::hash_map::Entry::Vacant(vacant) => {
-                vacant.insert_entry(roll);
+                vacant.insert_entry(list);
             }
         }
     }

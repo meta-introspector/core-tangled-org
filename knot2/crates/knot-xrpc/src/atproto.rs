@@ -157,12 +157,13 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     subject: &RepoSubject,
 ) -> Result<AtprotoRepo, XrpcError> {
-    if subject.as_str() == state.knot_did.as_str()
-        || subject.as_str() == state.knot_hostname.as_str()
-    {
+    let self_hosted = match subject {
+        RepoSubject::Did(did) => *did == state.knot_repo,
+        RepoSubject::Host(host) => *host == state.knot_hostname,
+    };
+    if self_hosted {
         return Ok(AtprotoRepo {
-            did: RepoDid::new(state.knot_did.as_str())
-                .expect("the knot's own DID opens its meta repository"),
+            did: state.knot_repo.clone(),
             repo: Repo::open(&state.meta_path)?,
         });
     }
@@ -517,12 +518,9 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
             "registry projection is still warming, please retry shortly",
         ));
     }
-    let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(
-        RepoDid::new(state.knot_did.as_str())
-            .expect("the knot's own DID opens its meta repository"),
-    ))
-    .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
-    .collect();
+    let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(state.knot_repo.clone()))
+        .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
+        .collect();
     let cursor = next_offset(params.cursor.get(), params.limit.get(), dids.len());
     let page: Vec<RepoSubject> = dids
         .into_iter()
@@ -806,7 +804,7 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     axum::extract::Query(params): axum::extract::Query<RepoQuery>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.repo)?;
-    let knot = found.did.as_str() == state.knot_did.as_str();
+    let knot = found.did == state.knot_repo;
     let handle = if knot {
         state.knot_hostname.as_str().to_owned()
     } else {

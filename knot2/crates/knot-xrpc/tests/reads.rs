@@ -9,19 +9,19 @@ use tokio_tungstenite::tungstenite;
 
 use knot_capability::Capability;
 use knot_index::Resolved;
-use knot_types::{AccountDid, Oid, RepoDid};
+use knot_types::{AccountDid, Nsid, Oid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
 use common::{
-    OWNER, World, archive_full, assert_immutable_round_trip, assert_post_rejected, assert_warming,
-    column, commit_file, empty_repo, get, get_error, get_json, get_with_headers, git_run,
+    World, archive_full, assert_immutable_round_trip, assert_post_rejected, assert_warming, column,
+    commit_file, empty_repo, get, get_error, get_json, get_with_headers, git_run, nsid, owner,
     post_authed, post_json, ref_names, repo_dids, seeded, seeded_feature_branch, sh_git, sh_git_at,
 };
 
 #[tokio::test]
 async fn the_seeded_read_surface_renders_each_wire_shape_once() {
     let world = World::new();
-    let (did, work) = seeded(&world, "coral");
+    let (did, work) = seeded(&world, &RepoName::new("coral").unwrap());
     let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
     let parent = sh_git(work.path(), &["rev-parse", "HEAD~1"]);
     let tag_object = sh_git(work.path(), &["rev-parse", "v1.0.0"]);
@@ -301,7 +301,7 @@ async fn the_seeded_read_surface_renders_each_wire_shape_once() {
 #[tokio::test]
 async fn tree_directory_last_commit_is_the_newest_touching_commit() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "periwinkle");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("periwinkle").unwrap());
     let work = work.path();
     commit_file(
         work,
@@ -354,7 +354,7 @@ async fn tree_directory_last_commit_is_the_newest_touching_commit() {
 #[tokio::test]
 async fn languages_timeout_yields_a_partial_answer_not_an_error() {
     let world = World::new();
-    let (did, work) = seeded(&world, "scallop");
+    let (did, work) = seeded(&world, &RepoName::new("scallop").unwrap());
     let head = Oid::from_hex(&sh_git(work.path(), &["rev-parse", "HEAD"])).unwrap();
     let repo = world.layout.open(&did).unwrap();
 
@@ -378,7 +378,7 @@ async fn languages_timeout_yields_a_partial_answer_not_an_error() {
 #[tokio::test]
 async fn compare_format_patch_keeps_a_non_ascii_author_raw() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "mussel");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("mussel").unwrap());
     let work = work.path();
     commit_file(
         work,
@@ -439,7 +439,7 @@ async fn compare_format_patch_keeps_a_non_ascii_author_raw() {
 #[tokio::test]
 async fn compare_reports_the_merge_base_of_diverged_branches() {
     let world = World::new();
-    let (did, work) = seeded(&world, "woofie");
+    let (did, work) = seeded(&world, &RepoName::new("woofie").unwrap());
     let work = work.path();
     let bare = world.layout.repo_path(&did).unwrap();
     let merge_base = sh_git(work, &["rev-parse", "HEAD"]);
@@ -484,7 +484,7 @@ async fn compare_reports_the_merge_base_of_diverged_branches() {
 #[tokio::test]
 async fn diff_reports_structured_fragments_and_stats() {
     let world = World::new();
-    let (did, work) = seeded(&world, "whelk");
+    let (did, work) = seeded(&world, &RepoName::new("whelk").unwrap());
     let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
 
     let value = get_json(
@@ -520,7 +520,7 @@ async fn diff_reports_structured_fragments_and_stats() {
 #[tokio::test]
 async fn compare_produces_format_patches_and_a_combined_patch() {
     let world = World::new();
-    let (did, work) = seeded(&world, "conch");
+    let (did, work) = seeded(&world, &RepoName::new("conch").unwrap());
     let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
     let base = sh_git(work.path(), &["rev-parse", "HEAD~3"]);
 
@@ -575,7 +575,7 @@ async fn compare_produces_format_patches_and_a_combined_patch() {
 #[tokio::test]
 async fn archive_conditional_and_range_semantics() {
     let world = World::new();
-    let (did, _work) = seeded(&world, "nautilus");
+    let (did, _work) = seeded(&world, &RepoName::new("nautilus").unwrap());
     let path = format!("/xrpc/sh.tangled.repo.archive?repo={did}&ref=main");
 
     let (status, headers, full) = get(&world, &path).await;
@@ -730,7 +730,7 @@ async fn archive_conditional_and_range_semantics() {
 #[tokio::test]
 async fn archive_etag_distinguishes_refs_that_share_a_commit() {
     let world = World::new();
-    let (did, work) = seeded(&world, "scallop");
+    let (did, work) = seeded(&world, &RepoName::new("scallop").unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
     sh_git(work.path(), &["branch", "release", "main"]);
     sh_git(
@@ -778,7 +778,7 @@ async fn archive_etag_distinguishes_refs_that_share_a_commit() {
 #[tokio::test]
 async fn archive_link_advertises_the_prefix_it_served() {
     let world = World::new();
-    let (did, _work) = seeded(&world, "periwinkle");
+    let (did, _work) = seeded(&world, &RepoName::new("periwinkle").unwrap());
     let query = |suffix: &str| format!("/xrpc/sh.tangled.repo.archive?repo={did}&ref=main{suffix}");
 
     for (suffix, prefix, filename) in [
@@ -796,7 +796,7 @@ async fn archive_link_advertises_the_prefix_it_served() {
         assert_eq!(
             headers[header::CONTENT_DISPOSITION],
             format!("attachment; filename=\"{filename}\""),
-            "the filename follows the prefix with the separator flattened, and the knot spells a did-addressed repo with the rkey it registered under"
+            "the filename follows the prefix with the separator flattened, and a did-addressed repo's filename gets its rkey"
         );
         let etag = headers[header::ETAG].to_str().unwrap().to_string();
         assert_immutable_round_trip(&world, &headers, &full, &etag).await;
@@ -814,7 +814,7 @@ async fn archive_link_advertises_the_prefix_it_served() {
 #[tokio::test]
 async fn archive_serves_a_sha256_repo_with_a_stable_etag() {
     let world = World::sha256();
-    let (did, _work) = seeded(&world, "nautilus");
+    let (did, _work) = seeded(&world, &RepoName::new("nautilus").unwrap());
 
     let (status, headers, full) = get(
         &world,
@@ -855,7 +855,7 @@ async fn archive_serves_a_sha256_repo_with_a_stable_etag() {
 #[tokio::test]
 async fn languages_detect_rust_and_markdown_stays_out() {
     let world = World::new();
-    let (did, _work) = seeded(&world, "uni");
+    let (did, _work) = seeded(&world, &RepoName::new("uni").unwrap());
 
     let value = get_json(
         &world,
@@ -877,7 +877,7 @@ async fn languages_detect_rust_and_markdown_stays_out() {
 #[tokio::test]
 async fn repo_metadata_resolves_and_fails_closed() {
     let world = World::new();
-    let (did, _work) = seeded(&world, "cuttle");
+    let (did, _work) = seeded(&world, &RepoName::new("cuttle").unwrap());
 
     let value = get_json(
         &world,
@@ -894,7 +894,7 @@ async fn repo_metadata_resolves_and_fails_closed() {
     )
     .await;
     assert_eq!(described["repoDid"], did.as_str());
-    assert_eq!(described["ownerDid"], OWNER);
+    assert_eq!(described["ownerDid"], owner().as_str());
     assert_eq!(described["rkey"], "cuttle");
     assert_eq!(
         get_error(
@@ -907,7 +907,7 @@ async fn repo_metadata_resolves_and_fails_closed() {
 
     let by_owner = get_json(
         &world,
-        &format!("/xrpc/sh.tangled.repo.getDefaultBranch?repo={OWNER}/cuttle"),
+        &format!("/xrpc/sh.tangled.repo.getDefaultBranch?repo={}/cuttle", owner()),
     )
     .await;
     assert_eq!(by_owner["name"], "main");
@@ -941,7 +941,7 @@ async fn repo_metadata_resolves_and_fails_closed() {
 #[tokio::test]
 async fn list_refs_reports_paginates_and_drains() {
     let world = World::new();
-    let (did, work) = seeded(&world, "whelk");
+    let (did, work) = seeded(&world, &RepoName::new("whelk").unwrap());
     let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
 
     let value = get_json(&world, &format!("/xrpc/sh.tangled.git.listRefs?repo={did}")).await;
@@ -1001,7 +1001,7 @@ async fn list_refs_reports_paginates_and_drains() {
 #[tokio::test]
 async fn a_hidden_staging_ref_resolves_for_fork_comparison_reads() {
     let world = World::new();
-    let (did, work) = seeded(&world, "limpet");
+    let (did, work) = seeded(&world, &RepoName::new("limpet").unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
 
     sh_git(work.path(), &["checkout", "-q", "-b", "upstream"]);
@@ -1072,7 +1072,7 @@ async fn a_hidden_staging_ref_resolves_for_fork_comparison_reads() {
 #[tokio::test]
 async fn the_cob_ref_namespace_is_invisible_across_every_read() {
     let world = World::new();
-    let (did, work) = seeded(&world, "anemone");
+    let (did, work) = seeded(&world, &RepoName::new("anemone").unwrap());
     let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
     let bare = world.layout.repo_path(&did).unwrap();
     let cob = "refs/cobs/sh.tangled.repo.collaborator/x";
@@ -1192,7 +1192,7 @@ async fn the_cob_ref_namespace_is_invisible_across_every_read() {
 #[tokio::test]
 async fn the_list_reads_reject_malformed_paging_params() {
     let world = World::new();
-    let (did, _work) = seeded(&world, "barnacle");
+    let (did, _work) = seeded(&world, &RepoName::new("barnacle").unwrap());
 
     let queries: Vec<String> = vec![
         format!("/xrpc/sh.tangled.git.listRefs?repo={did}&limit=abc"),
@@ -1225,9 +1225,9 @@ async fn the_list_reads_reject_malformed_paging_params() {
 #[tokio::test]
 async fn list_repos_lists_hosted_repos_with_order_and_pagination() {
     let world = World::new();
-    let (mussel, _a) = seeded(&world, "mussel");
-    let (nautilus, _b) = seeded(&world, "nautilus");
-    let (scallop, _c) = seeded(&world, "scallop");
+    let (mussel, _a) = seeded(&world, &RepoName::new("mussel").unwrap());
+    let (nautilus, _b) = seeded(&world, &RepoName::new("nautilus").unwrap());
+    let (scallop, _c) = seeded(&world, &RepoName::new("scallop").unwrap());
 
     let desc = get_json(&world, "/xrpc/sh.tangled.sync.listRepos").await;
     assert_eq!(
@@ -1300,7 +1300,7 @@ async fn every_projection_read_fails_closed_while_warming() {
 #[tokio::test]
 async fn branch_tips_render_edge_shapes() {
     let world = World::new();
-    let (did, work) = seeded(&world, "trochus");
+    let (did, work) = seeded(&world, &RepoName::new("trochus").unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
     let bare_str = bare.to_str().unwrap().to_string();
 
@@ -1391,7 +1391,7 @@ async fn branch_tips_render_edge_shapes() {
 #[tokio::test]
 async fn a_submodule_path_in_the_tree_is_path_not_found() {
     let world = World::new();
-    let (did, work) = seeded(&world, "razorclam");
+    let (did, work) = seeded(&world, &RepoName::new("razorclam").unwrap());
     let bare = world
         .layout
         .repo_path(&did)
@@ -1425,7 +1425,7 @@ async fn a_submodule_path_in_the_tree_is_path_not_found() {
 #[tokio::test]
 async fn a_blob_past_the_derived_serving_limit_is_a_named_error() {
     let world = World::with_response_limit(ResponseLimit::new(1024));
-    let (did, bare, work) = empty_repo(&world, "auger");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("auger").unwrap());
     commit_file(
         work.path(),
         "big.txt",
@@ -1458,7 +1458,7 @@ async fn a_blob_past_the_derived_serving_limit_is_a_named_error() {
 #[tokio::test]
 async fn blame_refuses_a_blob_past_its_work_limit() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "whelk");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("whelk").unwrap());
     commit_file(
         work.path(),
         "big.txt",
@@ -1480,7 +1480,7 @@ async fn blame_refuses_a_blob_past_its_work_limit() {
 #[tokio::test]
 async fn blame_accepts_many_short_lines_below_the_byte_limit() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "limpet");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("limpet").unwrap());
     commit_file(
         work.path(),
         "many.txt",
@@ -1502,7 +1502,7 @@ async fn blame_accepts_many_short_lines_below_the_byte_limit() {
 #[tokio::test]
 async fn blame_refuses_a_large_historical_blob_behind_a_small_target() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "barnacle");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("barnacle").unwrap());
     let large = "x\n".repeat(524_289);
     commit_file(
         work.path(),
@@ -1531,7 +1531,7 @@ async fn blame_refuses_a_large_historical_blob_behind_a_small_target() {
 #[tokio::test]
 async fn an_oversized_readme_is_omitted_from_the_tree() {
     let world = World::with_response_limit(ResponseLimit::new(2_048));
-    let (did, bare, work) = empty_repo(&world, "cowrie");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("cowrie").unwrap());
     commit_file(
         work.path(),
         "README.md",
@@ -1556,7 +1556,7 @@ async fn an_oversized_readme_is_omitted_from_the_tree() {
 #[tokio::test]
 async fn a_comparison_spanning_too_many_commits_is_refused() {
     let world = World::new();
-    let (did, work) = seeded(&world, "abalone");
+    let (did, work) = seeded(&world, &RepoName::new("abalone").unwrap());
     let bare = world
         .layout
         .repo_path(&did)
@@ -1586,7 +1586,7 @@ async fn a_comparison_spanning_too_many_commits_is_refused() {
 #[tokio::test]
 async fn archive_rejects_traversal_prefixes_and_sanitizes_the_filename() {
     let world = World::new();
-    let (did, work) = seeded(&world, "cockle");
+    let (did, work) = seeded(&world, &RepoName::new("cockle").unwrap());
     let bare = world
         .layout
         .repo_path(&did)
@@ -1625,7 +1625,7 @@ async fn archive_rejects_traversal_prefixes_and_sanitizes_the_filename() {
 #[tokio::test]
 async fn an_archive_larger_than_the_configured_limit_is_refused() {
     let world = World::with_archive_limit(ArchiveLimit::new(64));
-    let (did, _work) = seeded(&world, "murex");
+    let (did, _work) = seeded(&world, &RepoName::new("murex").unwrap());
 
     let (status, error) = get_error(
         &world,
@@ -1639,7 +1639,7 @@ async fn an_archive_larger_than_the_configured_limit_is_refused() {
 #[tokio::test]
 async fn an_oversized_read_response_is_refused() {
     let world = World::with_response_limit(ResponseLimit::new(256));
-    let (did, _work) = seeded(&world, "clam");
+    let (did, _work) = seeded(&world, &RepoName::new("clam").unwrap());
 
     let (status, error) = get_error(
         &world,
@@ -1668,7 +1668,7 @@ async fn an_oversized_read_response_is_refused() {
 #[tokio::test]
 async fn languages_omit_files_with_zero_size() {
     let world = World::new();
-    let (did, bare, work) = empty_repo(&world, "topshell");
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("topshell").unwrap());
     commit_file(
         work.path(),
         "lib.rs",
@@ -1702,7 +1702,8 @@ async fn a_sha256_compare_patch_round_trips_through_merge_check() {
 }
 
 async fn compare_round_trip(world: World) {
-    let (did, main_sha, feature_sha) = seeded_feature_branch(&world, "periwinkle");
+    let (did, main_sha, feature_sha) =
+        seeded_feature_branch(&world, &RepoName::new("periwinkle").unwrap());
 
     let compared = get_json(
         &world,
@@ -1793,9 +1794,21 @@ async fn compare_round_trip(world: World) {
 #[tokio::test]
 async fn list_members_pages_in_the_wire_shape() {
     let world = World::new();
-    world.add_member("did:plc:limpet", OWNER, 1_000);
-    world.add_member("did:plc:scallop", OWNER, 2_000);
-    world.add_member("did:plc:whelk", OWNER, 3_000);
+    world.add_member(
+        &AccountDid::new("did:plc:limpet").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
+    world.add_member(
+        &AccountDid::new("did:plc:scallop").unwrap(),
+        &owner(),
+        UnixSeconds::new(2_000),
+    );
+    world.add_member(
+        &AccountDid::new("did:plc:whelk").unwrap(),
+        &owner(),
+        UnixSeconds::new(3_000),
+    );
 
     let page = get_json(
         &world,
@@ -1805,7 +1818,7 @@ async fn list_members_pages_in_the_wire_shape() {
     let items = page["items"].as_array().unwrap();
     assert_eq!(items.len(), 2, "default order is createdAt descending");
     assert_eq!(items[0]["subject"], "did:plc:whelk");
-    assert_eq!(items[0]["addedBy"], OWNER);
+    assert_eq!(items[0]["addedBy"], owner().as_str());
     assert_eq!(items[0]["createdAt"], "1970-01-01T00:50:00Z");
     assert!(
         items[0].get("uri").is_none() && items[0].get("cid").is_none(),
@@ -1837,9 +1850,21 @@ async fn list_members_pages_in_the_wire_shape() {
 #[tokio::test]
 async fn a_members_page_orders_on_when_each_member_was_added() {
     let world = World::new();
-    world.add_member("did:plc:cowrie", OWNER, 500);
-    world.add_member("did:plc:limpet", OWNER, 1_000);
-    world.add_member("did:plc:whelk", OWNER, 2_000);
+    world.add_member(
+        &AccountDid::new("did:plc:cowrie").unwrap(),
+        &owner(),
+        UnixSeconds::new(500),
+    );
+    world.add_member(
+        &AccountDid::new("did:plc:limpet").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
+    world.add_member(
+        &AccountDid::new("did:plc:whelk").unwrap(),
+        &owner(),
+        UnixSeconds::new(2_000),
+    );
 
     let page = get_json(
         &world,
@@ -1849,7 +1874,7 @@ async fn a_members_page_orders_on_when_each_member_was_added() {
     assert_eq!(
         column(&page, "subject"),
         ["did:plc:cowrie", "did:plc:limpet", "did:plc:whelk"],
-        "the roll is the truth, so every entry lists, ordered on when it was added"
+        "the listMembers page returns every grant list entry, ordered by when each member was added"
     );
     assert_eq!(
         column(&page, "createdAt"),
@@ -1858,27 +1883,31 @@ async fn a_members_page_orders_on_when_each_member_was_added() {
             "1970-01-01T00:16:40Z",
             "1970-01-01T00:33:20Z"
         ],
-        "createdAt is the add time, and nothing later moves a row a reader is walking"
+        "createdAt is the add time, and a later change never moves a row that a reader is paging through"
     );
-    assert_eq!(page["items"][0]["addedBy"], OWNER);
+    assert_eq!(page["items"][0]["addedBy"], owner().as_str());
     assert!(
         page.get("cursor").is_none(),
-        "three rows fit inside the default limit, so the page ends with no cursor"
+        "three rows fit inside the default limit, so the page doesn't end with a cursor"
     );
 }
 
 #[tokio::test]
-async fn a_banned_member_keeps_its_entry_on_the_members_roll() {
+async fn a_banned_member_keeps_its_entry_on_the_members_grant_list() {
     let world = World::new();
-    world.add_member("did:plc:whelk", OWNER, 1_000);
-    world.ban("did:plc:whelk", 4_000);
+    world.add_member(
+        &AccountDid::new("did:plc:whelk").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
+    world.ban(&AccountDid::new("did:plc:whelk").unwrap(), UnixSeconds::new(4_000));
     assert_eq!(
         world
             .state
             .index
             .effective_member(&AccountDid::new("did:plc:whelk").unwrap()),
         Resolved::Ready(true),
-        "the blocklist runs its own roll, and whelk's entry on the members roll survives a ban"
+        "the blocklist runs its own grant list, and a ban doesn't remove whelk's entry on the members grant list"
     );
 }
 
@@ -1893,14 +1922,18 @@ async fn the_member_listings_reject_a_subject_that_names_another_knot() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
         error, "InvalidSubject",
-        "subject must name this knot, whatever roll the method reads"
+        "subject must identify this knot, whatever grant list the method reads"
     );
 }
 
 #[tokio::test]
 async fn list_members_rejects_malformed_params_and_clamps_the_limit() {
     let world = World::new();
-    world.add_member("did:plc:limpet", OWNER, 1_000);
+    world.add_member(
+        &AccountDid::new("did:plc:limpet").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
 
     let queries: &[&str] = &[
         "limit=abc&subject=did:web:knot.nel.pet",
@@ -1933,10 +1966,28 @@ async fn list_collaborators_is_scoped_to_the_repo() {
     let clam = RepoDid::new("did:plc:clam").unwrap();
     world.layout.create(&squid).unwrap();
     world.layout.create(&clam).unwrap();
-    world.register(&squid, "squid");
-    world.register(&clam, "clam");
-    world.add_collaborator(&squid, "did:plc:lyna", OWNER, 1_000);
-    world.add_collaborator(&clam, "did:plc:bailey", OWNER, 2_000);
+    world.register(
+        &squid,
+        &RepoName::new("squid").unwrap(),
+        &RepoRkey::new("squid").unwrap(),
+    );
+    world.register(
+        &clam,
+        &RepoName::new("clam").unwrap(),
+        &RepoRkey::new("clam").unwrap(),
+    );
+    world.add_collaborator(
+        &squid,
+        &AccountDid::new("did:plc:lyna").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
+    world.add_collaborator(
+        &clam,
+        &AccountDid::new("did:plc:bailey").unwrap(),
+        &owner(),
+        UnixSeconds::new(2_000),
+    );
 
     let page = get_json(
         &world,
@@ -1946,7 +1997,7 @@ async fn list_collaborators_is_scoped_to_the_repo() {
     let items = page["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["subject"], "did:plc:lyna");
-    assert_eq!(items[0]["addedBy"], OWNER);
+    assert_eq!(items[0]["addedBy"], owner().as_str());
     assert_eq!(items[0]["createdAt"], "1970-01-01T00:16:40Z");
     assert!(items[0].get("uri").is_none() && items[0].get("cid").is_none());
 
@@ -1971,8 +2022,16 @@ async fn list_collaborators_is_scoped_to_the_repo() {
 #[tokio::test]
 async fn the_subject_tie_break_stays_ascending_in_both_directions() {
     let world = World::new();
-    world.add_member("did:plc:whelk", OWNER, 1_000);
-    world.add_member("did:plc:limpet", OWNER, 1_000);
+    world.add_member(
+        &AccountDid::new("did:plc:whelk").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
+    world.add_member(
+        &AccountDid::new("did:plc:limpet").unwrap(),
+        &owner(),
+        UnixSeconds::new(1_000),
+    );
 
     let asc = get_json(
         &world,
@@ -2028,7 +2087,7 @@ async fn service_metadata_endpoints_answer() {
     assert_eq!(wire["capabilities"], serde_json::json!(served));
 
     let owner = get_json(&world, "/xrpc/sh.tangled.owner").await;
-    assert_eq!(owner["owner"], OWNER);
+    assert_eq!(owner["owner"], common::owner().as_str());
 }
 
 async fn serve_router(world: &World) -> std::net::SocketAddr {
@@ -2107,7 +2166,7 @@ async fn one_peer_opens_four_subscriptions_and_fifth_is_refused() {
 #[tokio::test]
 async fn set_default_branch_resolves_a_repo_did_and_an_existing_branch() {
     let world = World::new();
-    let (did, work) = seeded(&world, "coral");
+    let (did, work) = seeded(&world, &RepoName::new("coral").unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
     sh_git(work.path(), &["branch", "release", "main"]);
     sh_git(
@@ -2117,8 +2176,8 @@ async fn set_default_branch_resolves_a_repo_did_and_an_existing_branch() {
 
     let (status, _) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.setDefaultBranch",
-        OWNER,
+        &nsid("sh.tangled.repo.setDefaultBranch"),
+        &owner(),
         serde_json::json!({
             "repo": did,
             "defaultBranch": "release",
@@ -2138,7 +2197,7 @@ async fn set_default_branch_resolves_a_repo_did_and_an_existing_branch() {
 #[tokio::test]
 async fn delete_branch_removes_a_non_default_branch_then_reports_it_gone() {
     let world = World::new();
-    let (did, work) = seeded(&world, "kelp");
+    let (did, work) = seeded(&world, &RepoName::new("kelp").unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
     sh_git(work.path(), &["branch", "feature", "main"]);
     sh_git(
@@ -2148,8 +2207,8 @@ async fn delete_branch_removes_a_non_default_branch_then_reports_it_gone() {
 
     let (status, _) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.deleteBranch",
-        OWNER,
+        &nsid("sh.tangled.repo.deleteBranch"),
+        &owner(),
         serde_json::json!({ "repo": did, "branch": "feature" }),
     )
     .await;
@@ -2157,8 +2216,8 @@ async fn delete_branch_removes_a_non_default_branch_then_reports_it_gone() {
 
     let (status, body) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.deleteBranch",
-        OWNER,
+        &nsid("sh.tangled.repo.deleteBranch"),
+        &owner(),
         serde_json::json!({ "repo": did, "branch": "feature" }),
     )
     .await;
@@ -2168,34 +2227,34 @@ async fn delete_branch_removes_a_non_default_branch_then_reports_it_gone() {
 #[tokio::test]
 async fn bad_post_bodies_are_invalid_request() {
     let world = World::new();
-    let (_kelp, _wk) = seeded(&world, "kelp");
-    let (_barnacle, _wb) = seeded(&world, "barnacle");
+    let (_kelp, _wk) = seeded(&world, &RepoName::new("kelp").unwrap());
+    let (_barnacle, _wb) = seeded(&world, &RepoName::new("barnacle").unwrap());
 
-    let cases: &[(&str, serde_json::Value)] = &[
+    let cases: &[(Nsid, serde_json::Value)] = &[
         (
-            "/xrpc/sh.tangled.repo.setDefaultBranch",
+            nsid("sh.tangled.repo.setDefaultBranch"),
             serde_json::json!({ "repo": "not-a-repo-did", "defaultBranch": "main" }),
         ),
         (
-            "/xrpc/sh.tangled.repo.deleteBranch",
+            nsid("sh.tangled.repo.deleteBranch"),
             serde_json::json!({
                 "repo": "did:plc:kelpfixture",
                 "branch": "bad branch",
             }),
         ),
         (
-            "/xrpc/sh.tangled.repo.forkSync",
+            nsid("sh.tangled.repo.forkSync"),
             serde_json::json!({ "repo": "did:plc:barnaclefixture", "branch": "bad branch" }),
         ),
         (
-            "/xrpc/sh.tangled.repo.hiddenRef",
+            nsid("sh.tangled.repo.hiddenRef"),
             serde_json::json!({ "repo": "nope", "forkRef": "feature", "remoteRef": "main" }),
         ),
     ];
     let w = &world;
     stream::iter(cases)
-        .for_each(|(path, value)| async move {
-            assert_post_rejected(w, path, OWNER, value.clone()).await;
+        .for_each(|(method, value)| async move {
+            assert_post_rejected(w, method, &owner(), value.clone()).await;
         })
         .await;
 }
@@ -2204,7 +2263,8 @@ async fn bad_post_bodies_are_invalid_request() {
 #[ignore = "sh.tangled.repo.merge is unrouted since web calls gitmirror for git.mergeCommit"]
 async fn merge_applies_a_patch_under_the_supplied_author() {
     let world = World::new();
-    let (_did, main_sha, feature_sha) = seeded_feature_branch(&world, "mussel");
+    let (_did, main_sha, feature_sha) =
+        seeded_feature_branch(&world, &RepoName::new("mussel").unwrap());
     let registered = RepoDid::new("did:plc:musselfixture").unwrap();
 
     let compared = get_json(
@@ -2218,8 +2278,8 @@ async fn merge_applies_a_patch_under_the_supplied_author() {
 
     let (status, body) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.merge",
-        OWNER,
+        &nsid("sh.tangled.repo.merge"),
+        &owner(),
         serde_json::json!({
             "repo": registered,
             "branch": "main",
@@ -2252,11 +2312,11 @@ async fn merge_applies_a_patch_under_the_supplied_author() {
 #[tokio::test]
 async fn create_mints_a_did_plc_repo_with_the_requested_default_branch() {
     let world = World::new();
-    world.add_member(OWNER, OWNER, 1_000);
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let (status, body) = post_authed(
         &world,
-        "/xrpc/org.tangled.repo.createRepo",
-        OWNER,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
         serde_json::json!({ "name": "squid", "defaultBranch": "trunk" }),
     )
     .await;

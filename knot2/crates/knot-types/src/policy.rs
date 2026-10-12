@@ -162,7 +162,7 @@ impl RepoRole {
         match self {
             Self::Owner => "owner",
             Self::Collaborator => "collaborator",
-            Self::KnotAdmin(Membership::Member) => "knot admin on member roll",
+            Self::KnotAdmin(Membership::Member) => "knot admin on the member grant list",
             Self::KnotAdmin(Membership::Outsider) => "knot admin",
             Self::Member => "member",
             Self::Stranger => "stranger",

@@ -13,7 +13,7 @@ use knot_git::Repo;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
 
-use crate::cob::{Authorized, roll_apply};
+use crate::cob::{Authorized, grant_list_apply};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -71,11 +71,16 @@ pub(crate) async fn commit_members<H: HttpTransport, C: Clock>(
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let home = CobHome::from(&state.knot_did);
+    let surfaces = Arc::clone(state);
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        roll_apply::<MembersCob>(&CobStore::new(&meta), &home, change, &signer, now)?;
+        grant_list_apply::<MembersCob>(&CobStore::new(&meta), &home, change, &signer, now)?;
         index.refresh_members()?;
+        crate::grants::noted(
+            crate::grants::sync_members(&surfaces, &meta),
+            knot_record::grant::GrantCollection::Member,
+        );
         Ok(())
     })
     .await?;

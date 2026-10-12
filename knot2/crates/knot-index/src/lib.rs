@@ -146,17 +146,17 @@ struct Granted {
     hosted: HostedCoverage,
 }
 
-enum Folded {
-    Seated(Vec<AccountDid>),
+enum RepoGrants {
+    Ready(Vec<AccountDid>),
     Pending,
     Unreadable,
 }
 
-impl Folded {
-    fn into_seats(self) -> Option<Vec<AccountDid>> {
+impl RepoGrants {
+    fn into_accounts(self) -> Option<Vec<AccountDid>> {
         match self {
-            Folded::Seated(seats) => Some(seats),
-            Folded::Pending | Folded::Unreadable => None,
+            RepoGrants::Ready(accounts) => Some(accounts),
+            RepoGrants::Pending | RepoGrants::Unreadable => None,
         }
     }
 }
@@ -504,7 +504,7 @@ impl Index {
     }
 
     pub fn ensure_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.collaborators.is_folded(&self.interner, repo) {
+        if self.collaborators.is_materialized(&self.interner, repo) {
             return Ok(());
         }
         self.refresh_collaborators(repo)
@@ -512,7 +512,7 @@ impl Index {
 
     pub fn refresh_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
-        self.fold_collaborators(repo, repo_key)
+        self.materialize_collaborators(repo, repo_key)
             .inspect(|()| {
                 self.unreadable.remove_sync(&repo_key);
             })
@@ -521,7 +521,7 @@ impl Index {
             })
     }
 
-    fn fold_collaborators(&self, repo: &RepoDid, repo_key: RepoKey) -> Result<(), IndexError> {
+    fn materialize_collaborators(&self, repo: &RepoDid, repo_key: RepoKey) -> Result<(), IndexError> {
         let git = self.layout.open(repo)?;
         let store = CobStore::new(&git);
         match store.list::<CollaboratorsCob>()?.as_slice() {
@@ -542,7 +542,7 @@ impl Index {
     }
 
     pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.social.is_folded(&self.interner, repo) {
+        if self.social.is_materialized(&self.interner, repo) {
             return Ok(());
         }
         let git = self.layout.open(repo)?;
@@ -774,24 +774,24 @@ impl Index {
         match self.registry.coverage() {
             Coverage::Warming => Resolved::Warming,
             Coverage::Ready => {
-                let folded: Vec<Folded> = self
+                let repos: Vec<RepoGrants> = self
                     .hosted_repos()
                     .iter()
-                    .map(|repo| self.seats_of(repo))
+                    .map(|repo| self.grants_of(repo))
                     .collect();
                 let hosted = HostedCoverage::over(
-                    folded
+                    repos
                         .iter()
-                        .filter(|repo| matches!(repo, Folded::Pending))
+                        .filter(|repo| matches!(repo, RepoGrants::Pending))
                         .count(),
                 );
-                let grants = folded.into_iter().filter_map(Folded::into_seats).fold(
-                    Vec::new(),
-                    |mut grants, seats| {
-                        grants.extend(seats);
+                let grants = repos
+                    .into_iter()
+                    .filter_map(RepoGrants::into_accounts)
+                    .fold(Vec::new(), |mut grants, accounts| {
+                        grants.extend(accounts);
                         grants
-                    },
-                );
+                    });
                 Resolved::Ready(Granted {
                     subjects: sorted(grants),
                     hosted,
@@ -800,17 +800,17 @@ impl Index {
         }
     }
 
-    fn seats_of(&self, repo: &RepoDid) -> Folded {
+    fn grants_of(&self, repo: &RepoDid) -> RepoGrants {
         match (self.owner_of(repo), self.effective_collaborators(repo)) {
-            (Resolved::Ready(owner), Resolved::Ready(granted)) => Folded::Seated(
+            (Resolved::Ready(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
                 owner
                     .map(AccountDid::from)
                     .into_iter()
                     .chain(granted)
                     .collect(),
             ),
-            _ if self.unreadable_repo(repo) => Folded::Unreadable,
-            _ => Folded::Pending,
+            _ if self.unreadable_repo(repo) => RepoGrants::Unreadable,
+            _ => RepoGrants::Pending,
         }
     }
 

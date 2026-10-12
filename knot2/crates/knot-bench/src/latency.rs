@@ -21,12 +21,12 @@ impl OpenLatency {
 }
 
 pub fn replay_boot(index: &Index, repos: &[RepoDid], per_open: OpenLatency) {
-    index.refresh_members().expect("fold members");
-    index.refresh_registry().expect("fold registry");
+    index.refresh_members().expect("refresh members");
+    index.refresh_registry().expect("refresh registry");
     repos.iter().for_each(|repo| {
         per_open.stall();
         index
             .refresh_collaborators(repo)
-            .expect("fabric-boot repo must fold, otherwise bench measures nothing");
+            .expect("fabric-boot repo must materialize, or the bench measures garbage");
     });
 }

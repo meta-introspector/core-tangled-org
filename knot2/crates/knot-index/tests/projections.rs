@@ -101,7 +101,7 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
 }
 
 #[test]
-fn a_concurrent_reader_never_sees_a_collaborator_roll_emptied_mid_refresh() {
+fn a_concurrent_reader_never_sees_a_collaborator_grant_list_emptied_mid_refresh() {
     let world = World::new();
     let repo = repo_did("squid");
     let git = world.layout.create(&repo).unwrap();
@@ -155,8 +155,8 @@ fn a_concurrent_reader_never_sees_a_collaborator_roll_emptied_mid_refresh() {
 
     assert!(
         !leaked.load(Ordering::Acquire),
-        "in-place mem::take runs under per-repo lock, so anchor present in both \
-            pre- and post-refresh roll is never observed absent or warming mid-refresh"
+        "a concurrent reader never sees anchor absent or warming mid-refresh, since the in-place \
+            `mem::take` runs under the per-repo lock"
     );
     assert_eq!(
         index.effective_collaborator(&repo, &acc("anchor")),
@@ -169,7 +169,7 @@ fn cob_ref(type_name: &str, object: CobId) -> RefName {
 }
 
 #[test]
-fn a_diverged_collaborators_tip_purges_the_roll_instead_of_serving_it_stale() {
+fn a_diverged_collaborators_tip_purges_the_grant_list_instead_of_serving_it_stale() {
     let world = World::new();
     let repo = repo_did("squid");
     let git = world.layout.create(&repo).unwrap();
@@ -209,12 +209,12 @@ fn a_diverged_collaborators_tip_purges_the_roll_instead_of_serving_it_stale() {
 
     assert!(
         index.refresh_collaborators(&repo).is_err(),
-        "Tip that doesn't descend from folded tip anymore is structural error"
+        "Tip that doesn't descend from the materialized tip anymore is structural error"
     );
     assert_eq!(
         index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
-        "diverged COB tip purges roll and fails closed, it doesn't serve \
+        "diverged COB tip purges the grant list and fails closed without serving \
             pre-divergence collaborators"
     );
 }
@@ -248,7 +248,7 @@ fn a_diverged_members_tip_fails_closed_to_warming() {
 
     assert!(
         index.refresh_members().is_err(),
-        "Tip that doesn't descend from folded tip anymore is structural error"
+        "Tip that doesn't descend from the materialized tip anymore is structural error"
     );
     assert_eq!(index.coverage().members, Coverage::Warming);
     assert_eq!(
@@ -691,7 +691,7 @@ fn full_budget_reports_unheld_readings_and_then_stops_growing_entirely() {
 
 #[test]
 fn a_pass_renews_at_the_lease_halfway_and_rereads_once_per_miss_outside_the_floor() {
-    let (_world, index) = folded();
+    let (_world, index) = materialized();
     index
         .keys()
         .record(&acc("nel"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
@@ -704,7 +704,7 @@ fn a_pass_renews_at_the_lease_halfway_and_rereads_once_per_miss_outside_the_floo
 
     index.keys().note_miss();
     let Resolved::Ready(work) = index.keys().work(at(100), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert_eq!(
         work.suspected.len(),
@@ -739,7 +739,7 @@ fn a_pass_renews_at_the_lease_halfway_and_rereads_once_per_miss_outside_the_floo
         "an account inside the first half of its lease is left alone"
     );
     let Resolved::Ready(work) = index.keys().work(at(1_800), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert_eq!(
         work.due.len(),
@@ -756,34 +756,34 @@ fn a_pass_renews_at_the_lease_halfway_and_rereads_once_per_miss_outside_the_floo
 }
 
 #[test]
-fn an_unfolded_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_grants() {
+fn an_unmaterialized_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_grants() {
     let world = World::new();
-    let folded = repo_did("squid");
+    let created = repo_did("squid");
     let never_created = repo_did("limpet");
-    world.layout.create(&folded).unwrap();
-    let registry = world.seed_registry(&folded);
+    world.layout.create(&created).unwrap();
+    let registry = world.seed_registry(&created);
     world.register_owned(&never_created, "limpet", "cuttle", registry);
     let index = world.index();
     index.refresh_registry().unwrap();
-    index.refresh_collaborators(&folded).unwrap();
+    index.refresh_collaborators(&created).unwrap();
 
     let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
-        panic!("One repo the knot hasn't folded mustn't stop it filling the keys it can enumerate");
+        panic!("One repo the knot hasn't materialized mustn't stop it filling the keys it can enumerate");
     };
     assert_eq!(
         work.hosted,
         HostedCoverage::Partial { unread: 1 },
-        "the pass must know it read less than the whole roll, or it evicts the accounts it \
+        "the pass must report it read less than the whole grant list, or it evicts the accounts it \
             couldn't enumerate"
     );
     assert!(
         !work.due.is_empty(),
-        "the owner of the repo that did fold still needs its keys read"
+        "the owner of the repo that did materialize still needs its keys read"
     );
     assert!(
         !work.complete,
-        "a partial roll mustn't let the fill call the set complete, or the knot rejects a \
-            pusher whose repo it never managed to read"
+        "a partial grant list mustn't read as complete, or the knot rejects a \
+            pusher whose repo it couldn't read"
     );
 
     assert_eq!(
@@ -792,7 +792,7 @@ fn an_unfolded_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_grants()
         "the repo registered without ever being created is what the knot can't open"
     );
     let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert_eq!(
         work.hosted,
@@ -818,18 +818,18 @@ fn an_unfolded_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_grants()
 
 #[test]
 fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
-    let (world, index) = folded();
+    let (world, index) = materialized();
     index
         .keys()
         .record(&acc("nel"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
     let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert!(work.complete, "The one pusher's keys are on file");
     index.keys().mark_ready(work.generation);
     assert_eq!(index.keys().coverage(), Coverage::Ready);
 
-    let roll = world.seed_members();
+    let members = world.seed_members();
     index.refresh_members().unwrap();
     assert_eq!(
         index.keys().coverage(),
@@ -839,9 +839,9 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
     );
 
     let Resolved::Ready(rereading) = index.keys().work(at(0), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
-    world.add_member(roll, "teq", 5);
+    world.add_member(members, "teq", 5);
     index.refresh_members().unwrap();
     index.keys().mark_ready(rereading.generation);
     assert_eq!(
@@ -855,11 +855,11 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
 #[test]
 fn an_account_the_budget_cant_fit_is_checked_against_its_pds_without_delaying_coverage() {
     let world = World::new();
-    let folded = repo_did("squid");
+    let hosted = repo_did("squid");
     let second = repo_did("limpet");
-    world.layout.create(&folded).unwrap();
+    world.layout.create(&hosted).unwrap();
     world.layout.create(&second).unwrap();
-    let registry = world.seed_registry(&folded);
+    let registry = world.seed_registry(&hosted);
     world.register_owned(&second, "limpet", "cuttle", registry);
     let index = world.index_within(KeyBudget::from_bytes(560));
     index.refresh_registry().unwrap();
@@ -880,7 +880,7 @@ fn an_account_the_budget_cant_fit_is_checked_against_its_pds_without_delaying_co
             its life accepting every key offered to it"
     );
     let Resolved::Ready(later) = index.keys().work(at(3_601), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert!(
         later.due.as_slice().contains(&acc("cuttle")),
@@ -921,11 +921,11 @@ fn a_key_read_outside_its_lease_stops_answering_for_its_publisher() {
 }
 
 #[test]
-fn a_warming_member_roll_still_yields_the_accounts_that_may_push() {
-    let (_world, index) = folded();
+fn a_warming_member_grant_list_still_yields_the_accounts_that_may_push() {
+    let (_world, index) = materialized();
 
     let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
-        panic!("Registry is folded, so the knot knows who may push");
+        panic!("The registry is materialized, so the knot knows who may push");
     };
     assert_eq!(work.pushers.len(), 1, "The one hosted repo has one owner");
     assert_eq!(
@@ -935,7 +935,7 @@ fn a_warming_member_roll_still_yields_the_accounts_that_may_push() {
     );
     assert!(
         work.members.is_warming(),
-        "an unfolded member roll mustn't stop the knot reading the keys it checks pushes against"
+        "the knot still reads the push keys while the member grant list is warming"
     );
 }
 
@@ -951,7 +951,7 @@ fn the_sweep_retains_keys_a_push_recorded_for_a_collaborator() {
 
     let kept = || match index.keys().work(at(0), sweep()).map(|work| work.members) {
         Resolved::Ready(Resolved::Ready(members)) => members.kept,
-        _ => panic!("Registry or member roll is still warming"),
+        _ => panic!("The registry or the member grant list is still warming"),
     };
     index
         .keys()
@@ -972,7 +972,7 @@ fn the_sweep_retains_keys_a_push_recorded_for_a_collaborator() {
 
 #[test]
 fn a_reprieve_coasts_on_the_last_read_until_its_budget_runs_out() {
-    let (_world, index) = folded();
+    let (_world, index) = materialized();
     let key = OfferedKey::from_bytes(vec![7]);
     index.keys().record(&acc("nel"), vec![key.clone()], hour(0));
 
@@ -1035,7 +1035,7 @@ fn a_reprieve_coasts_on_the_last_read_until_its_budget_runs_out() {
 
 #[test]
 fn an_account_the_knot_never_reads_stops_delaying_the_whole_set() {
-    let (_world, index) = folded();
+    let (_world, index) = materialized();
     let offered = OfferedKey::from_bytes(vec![7]);
 
     assert_eq!(
@@ -1118,7 +1118,7 @@ fn concurrent_reads_of_one_account_never_leave_a_key_answering_for_a_set_it_left
     });
 }
 
-fn folded() -> (World, knot_index::Index) {
+fn materialized() -> (World, knot_index::Index) {
     let world = World::new();
     let repo = repo_did("squid");
     world.layout.create(&repo).unwrap();
@@ -1666,7 +1666,7 @@ fn kelp_ticket() -> (World, RepoDid, CobId) {
     (world, repo, object)
 }
 
-fn folded_kelp() -> (World, RepoDid, CobId, knot_index::Index) {
+fn materialized_kelp() -> (World, RepoDid, CobId, knot_index::Index) {
     let (world, repo, object) = kelp_ticket();
     let index = world.index();
     index.refresh_social(&repo).unwrap();
@@ -1720,17 +1720,17 @@ fn assert_projections_agree(
         assert_eq!(
             incremental.social_object_at(repo, at),
             cold.social_object_at(repo, at),
-            "incremental fold, and cold fold, disagree about which object answers at {at}"
+            "incremental replay, and cold replay, disagree about which object serves at {at}"
         );
         assert_eq!(
             incremental.social_children_of(repo, at),
             cold.social_children_of(repo, at),
-            "Incremental fold and cold fold disagree about children of {at}"
+            "Incremental replay and cold replay disagree about children of {at}"
         );
         assert_eq!(
             incremental.social_labels_of(repo, at),
             cold.social_labels_of(repo, at),
-            "Incremental fold and cold fold disagree about the standing labels on {at}"
+            "Incremental replay and cold replay disagree about the current labels on {at}"
         );
         [
             ticket_collection(),
@@ -1795,7 +1795,7 @@ fn social_projection_answers_by_address_by_kind_and_by_parent() {
     assert_eq!(
         index.social_latest_child(&repo, &ticket_at("3lubrptx57d22"), &comment_collection()),
         Resolved::Ready(Some(comment_at("3lubrptx57d44"))),
-        "Latest comment is the one fold's order puts last"
+        "Latest comment is the one replay's order puts last"
     );
     assert_eq!(
         index.social_latest_child(&repo, &ticket_at("3lubrptx57d22"), &ticket_collection()),
@@ -1966,7 +1966,7 @@ fn untouched_repo_stays_warming_until_write_reaches_answer() {
     assert_eq!(
         index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
         Resolved::Warming,
-        "unfolded repository fails closed, turning away write that reads it"
+        "unmaterialized repository fails closed, turning away write that reads it"
     );
     assert_eq!(
         index.next_subject_number(&repo, &ticket_collection()),
@@ -2156,7 +2156,7 @@ fn an_unlabeled_ticket_serves_no_labels() {
 }
 
 #[test]
-fn incremental_label_refresh_matches_a_cold_fold() {
+fn incremental_label_refresh_matches_a_cold_replay() {
     let world = World::new();
     let repo = repo_did("squid");
     let labels = label_set(&["wontfix", "reviewer"]);
@@ -2170,8 +2170,8 @@ fn incremental_label_refresh_matches_a_cold_fold() {
     assert_eq!(
         cold.social_labels_of(&repo, &subject),
         warmed.social_labels_of(&repo, &subject),
-        "a ticket folded incrementally onto a warm projection serves the same tangled set \
-         as a cold fold from the git history"
+        "a ticket replayed incrementally onto a warm projection serves the same tangled set \
+         as a cold replay from the git history"
     );
 
     let labels = Some(label_set(&["reviewer"]));
@@ -2187,8 +2187,8 @@ fn incremental_label_refresh_matches_a_cold_fold() {
     warmed
         .refresh_social_object(&repo, &ticket_type_name(), object)
         .unwrap();
-    let refolded = world.index();
-    refolded.refresh_social(&repo).unwrap();
+    let replayed = world.index();
+    replayed.refresh_social(&repo).unwrap();
     let edited = Resolved::Ready(label_set(&["reviewer"]));
     assert_eq!(
         warmed.social_labels_of(&repo, &subject),
@@ -2196,9 +2196,9 @@ fn incremental_label_refresh_matches_a_cold_fold() {
         "an edit's tangledLabels replaces the opened set on a warm projection"
     );
     assert_eq!(
-        refolded.social_labels_of(&repo, &subject),
+        replayed.social_labels_of(&repo, &subject),
         edited,
-        "and a cold fold off the git history serves the edited set too"
+        "and a cold replay off the git history serves the edited set too"
     );
 }
 
@@ -2225,7 +2225,15 @@ fn edit_omitting_tangled_labels_clears_existing_set() {
         "The indexed ticket serves its labels."
     );
 
-    world.edit_ticket(&repo, object, &acc("nel"), note_record("kelp").1, "kelp forest", None, 20);
+    world.edit_ticket(
+        &repo,
+        object,
+        &acc("nel"),
+        note_record("kelp").1,
+        "kelp forest",
+        None,
+        20,
+    );
 
     let edited = world.index();
     edited.refresh_social(&repo).unwrap();
@@ -2366,7 +2374,7 @@ fn contested_claims_stop_counting_toward_serving_bytes() {
 
 #[test]
 fn unreadable_social_change_answers_warming_until_repo_or_object_refresh() {
-    let (world, repo, object, index) = folded_kelp();
+    let (world, repo, object, index) = materialized_kelp();
     assert_eq!(
         index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(object))
@@ -2422,7 +2430,7 @@ fn unprojected_cob_skips_without_failing_repository() {
     assert_eq!(
         index.social_of_kind(&repo, &ticket_collection()),
         Resolved::Ready(vec![object]),
-        "without becoming social objects, a roll and a COB of a type this crate doesn't project \
+        "without becoming social objects, a grant list and a COB of a type this crate doesn't project \
             ought to share the repository, and an unreadable one of them shouldn't take the \
             repository down"
     );
@@ -2510,7 +2518,7 @@ fn eviction_past_residency_forgets_coldest_and_skips_guarded_repo() {
 
 #[test]
 fn two_creates_racing_on_one_repo_both_take_the_same_number() {
-    let (world, repo, _first_object, index) = folded_kelp();
+    let (world, repo, _first_object, index) = materialized_kelp();
 
     let read = std::sync::Barrier::new(2);
     let write = std::sync::Barrier::new(2);
@@ -2524,7 +2532,7 @@ fn two_creates_racing_on_one_repo_both_take_the_same_number() {
                     let Resolved::Ready(Some(number)) =
                         index.next_subject_number(repo, &ticket_collection())
                     else {
-                        panic!("Projection is folded before either create reads it");
+                        panic!("Projection is materialized before either create reads it");
                     };
                     write.wait();
                     let object = world.ticket(repo, key, &acc("nel"), number.get(), "raced", 20);
@@ -2566,7 +2574,7 @@ fn two_creates_racing_on_one_repo_both_take_the_same_number() {
 
 #[test]
 fn two_objects_claiming_one_address_leave_one_reachable() {
-    let (world, repo, first_object, index) = folded_kelp();
+    let (world, repo, first_object, index) = materialized_kelp();
     let second_object = world.ticket(&repo, "3lubrptx57d22", &acc("olaren"), 2, "squatting", 20);
     index.refresh_social(&repo).unwrap();
 
@@ -2614,7 +2622,7 @@ fn two_objects_claiming_one_address_leave_one_reachable() {
 
 #[test]
 fn refreshing_one_object_leaves_other_answers_where_cold_rebuild_puts_them() {
-    let (world, repo, incumbent, index) = folded_kelp();
+    let (world, repo, incumbent, index) = materialized_kelp();
     let untouched = world.ticket(&repo, "3lubrptx57d33", &acc("nel"), 2, "shell", 20);
     index.refresh_social(&repo).unwrap();
     let before = index.social_of_kind(&repo, &ticket_collection());
@@ -2627,7 +2635,7 @@ fn refreshing_one_object_leaves_other_answers_where_cold_rebuild_puts_them() {
     assert_eq!(
         index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(incumbent)),
-        "folding latecomer alone doesn't hand it incumbent's address"
+        "replaying the latecomer alone doesn't hand it incumbent's address"
     );
     assert_eq!(
         index.social_of_kind(&repo, &ticket_collection()),
@@ -2653,7 +2661,7 @@ fn refreshing_one_object_leaves_other_answers_where_cold_rebuild_puts_them() {
 
 #[test]
 fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
-    let (world, repo, object, index) = folded_kelp();
+    let (world, repo, object, index) = materialized_kelp();
     let Resolved::Ready(opened) = index.social_structure(&repo) else {
         panic!("Projection must be built");
     };

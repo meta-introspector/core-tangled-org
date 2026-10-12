@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::body::Body;
 use cid::Cid;
 use common::{
-    FIXTURE_COLLECTION as COLLECTION, KNOT_HOST, OWNER, World, percent_encode, post_authed,
+    World, fixture_collection, knot_host, nsid, owner, percent_encode, post_authed,
 };
 use futures::StreamExt;
 use http::{HeaderValue, StatusCode, header};
@@ -15,10 +15,14 @@ use jacquard_repo::Mst;
 use jacquard_repo::car::parse_car_bytes;
 use jacquard_repo::storage::MemoryBlockStore;
 use knot_git::Repo;
+use knot_types::{DidRkey, RecordRkey, RepoDid, RepoName, UnixSeconds};
 use tower::ServiceExt;
 
-const KNOT_DID: &str = "did:web:knot.nel.pet";
 const FIVE_SECONDS: Duration = Duration::from_secs(5);
+
+fn knot_repo(world: &World) -> RepoDid {
+    RepoDid::new(world.state.knot_did.as_str()).unwrap()
+}
 
 async fn get(world: &World, path_and_query: &str) -> (StatusCode, HeaderValue, Vec<u8>) {
     let request = http::Request::builder()
@@ -61,8 +65,14 @@ async fn error_of(world: &World, path_and_query: &str) -> (StatusCode, serde_jso
 
 fn published_world() -> World {
     let world = World::new();
-    world.publish_meta(&["did:plc:limpet"], 1_000);
-    world.publish_meta(&["did:plc:limpet", "did:plc:whelk"], 1_100);
+    world.publish_meta(&[DidRkey::new("did:plc:limpet").unwrap()], UnixSeconds::new(1_000));
+    world.publish_meta(
+        &[
+            DidRkey::new("did:plc:limpet").unwrap(),
+            DidRkey::new("did:plc:whelk").unwrap(),
+        ],
+        UnixSeconds::new(1_100),
+    );
     world
 }
 
@@ -144,11 +154,13 @@ async fn drain_binaries(ws: &mut Ws) -> Vec<Vec<u8>> {
 #[tokio::test]
 async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     let world = published_world();
-    let key = format!("{COLLECTION}/did:plc:limpet");
+    let knot = knot_repo(&world);
+    let collection = fixture_collection();
+    let key = format!("{collection}/did:plc:limpet");
     let (status, content_type, body) = get(
         &world,
         &format!(
-            "/xrpc/com.atproto.sync.getRecord?did={KNOT_DID}&collection={COLLECTION}&rkey=did%3Aplc%3Alimpet"
+            "/xrpc/com.atproto.sync.getRecord?did={knot}&collection={collection}&rkey=did%3Aplc%3Alimpet"
         ),
     )
     .await;
@@ -156,7 +168,7 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     assert_eq!(content_type, "application/vnd.ipld.car");
     let latest = get_json(
         &world,
-        &format!("/xrpc/com.atproto.sync.getLatestCommit?did={KNOT_DID}"),
+        &format!("/xrpc/com.atproto.sync.getLatestCommit?did={knot}"),
     )
     .await;
     let head: Cid = latest["cid"].as_str().unwrap().parse().unwrap();
@@ -180,23 +192,23 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     let record: serde_json::Value =
         serde_ipld_dagcbor::from_slice(blocks.get(&found).unwrap()).unwrap();
     assert_eq!(record["createdAt"], "1970-01-01T00:18:20Z");
-    assert_eq!(record["x-tngl-editor"], OWNER);
+    assert_eq!(record["x-tngl-editor"], owner().as_str());
     assert_eq!(
-        record["$type"], COLLECTION,
+        record["$type"], collection.as_str(),
         "the stored bytes carry their own $type, so a cold car reader can type the record"
     );
 
     let (_status, _type, absent) = get(
         &world,
         &format!(
-            "/xrpc/com.atproto.sync.getRecord?did={KNOT_DID}&collection={COLLECTION}&rkey=did%3Aplc%3Aabsent"
+            "/xrpc/com.atproto.sync.getRecord?did={knot}&collection={collection}&rkey=did%3Aplc%3Aabsent"
         ),
     )
     .await;
     assert!(
         cold_loaded_tree(&absent)
             .await
-            .get(&format!("{COLLECTION}/did:plc:absent"))
+            .get(&format!("{collection}/did:plc:absent"))
             .await
             .unwrap()
             .is_none(),
@@ -205,7 +217,7 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     let (_, error) = error_of(
         &world,
         &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={KNOT_DID}&collection={COLLECTION}&rkey=did%3Aplc%3Aabsent"
+            "/xrpc/com.atproto.repo.getRecord?repo={knot}&collection={collection}&rkey=did%3Aplc%3Aabsent"
         ),
     )
     .await;
@@ -213,27 +225,27 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
 
     let described = get_json(
         &world,
-        &format!("/xrpc/com.atproto.repo.describeRepo?repo={KNOT_DID}"),
+        &format!("/xrpc/com.atproto.repo.describeRepo?repo={knot}"),
     )
     .await;
     assert_eq!(
-        described["handle"], KNOT_HOST,
+        described["handle"], knot_host().as_str(),
         "the knot's own handle is its hostname"
     );
     assert!(
         described["didDoc"].is_object(),
         "the knot's own repo carries a did doc"
     );
-    assert_eq!(described["collections"], serde_json::json!([COLLECTION]));
+    assert_eq!(described["collections"], serde_json::json!([&collection]));
 
     let described = get_json(&world, "/xrpc/com.atproto.server.describeServer").await;
-    assert_eq!(described["did"], KNOT_DID);
+    assert_eq!(described["did"], knot.as_str());
     let resolved = get_json(
         &world,
-        &format!("/xrpc/com.atproto.identity.resolveHandle?handle={KNOT_HOST}"),
+        &format!("/xrpc/com.atproto.identity.resolveHandle?handle={}", knot_host()),
     )
     .await;
-    assert_eq!(resolved["did"], KNOT_DID);
+    assert_eq!(resolved["did"], knot.as_str());
     let (_, error) = error_of(
         &world,
         "/xrpc/com.atproto.identity.resolveHandle?handle=stranger.example",
@@ -245,16 +257,17 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
 #[tokio::test]
 async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
     let world = published_world();
+    let knot = knot_repo(&world);
     let latest = get_json(
         &world,
-        &format!("/xrpc/com.atproto.sync.getLatestCommit?did={KNOT_DID}"),
+        &format!("/xrpc/com.atproto.sync.getLatestCommit?did={knot}"),
     )
     .await;
     let head: Cid = latest["cid"].as_str().unwrap().parse().unwrap();
 
     let (status, _content_type, body) = get(
         &world,
-        &format!("/xrpc/com.atproto.sync.getRepo?did={KNOT_DID}"),
+        &format!("/xrpc/com.atproto.sync.getRepo?did={knot}"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -263,12 +276,12 @@ async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
     assert_eq!(
         cold_loaded_tree(&body).await.leaves().await.unwrap().len(),
         2,
-        "Whole roll exports"
+        "the whole grant list exports"
     );
     for wanted in [head, "bafkqaaa".parse::<Cid>().unwrap()] {
         let (status, _content_type, body) = get(
             &world,
-            &format!("/xrpc/com.atproto.sync.getBlocks?did={KNOT_DID}&cids={wanted}"),
+            &format!("/xrpc/com.atproto.sync.getBlocks?did={knot}&cids={wanted}"),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -285,15 +298,17 @@ async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
 #[tokio::test]
 async fn a_removal_takes_the_record_off_the_surface() {
     let world = published_world();
-    world.publish_meta(&["did:plc:whelk"], 1_200);
+    let knot = knot_repo(&world);
+    let collection = fixture_collection();
+    world.publish_meta(&[DidRkey::new("did:plc:whelk").unwrap()], UnixSeconds::new(1_200));
     let listed = get_json(
         &world,
-        &format!("/xrpc/com.atproto.repo.listRecords?repo={KNOT_DID}&collection={COLLECTION}"),
+        &format!("/xrpc/com.atproto.repo.listRecords?repo={knot}&collection={collection}"),
     )
     .await;
     assert_eq!(
         listed["records"][0]["uri"],
-        format!("at://{KNOT_DID}/{COLLECTION}/did:plc:whelk"),
+        format!("at://{knot}/{collection}/did:plc:whelk"),
         "the record the sync left out is gone, and whelk is the only row left"
     );
 }
@@ -301,24 +316,25 @@ async fn a_removal_takes_the_record_off_the_surface() {
 #[tokio::test]
 async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
     let world = World::new();
-    let (repo, bare, _kept) = common::empty_repo(&world, "squid");
+    let collection = fixture_collection();
+    let (repo, bare, _kept) = common::empty_repo(&world, &RepoName::new("squid").unwrap());
     world.publish(
         &repo,
         std::path::Path::new(&bare),
-        &["did:plc:limpet"],
-        1_000,
+        &[RecordRkey::new("did:plc:limpet").unwrap()],
+        UnixSeconds::new(1_000),
     );
     let listed = get_json(
         &world,
         &format!(
-            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={COLLECTION}",
+            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={collection}",
             percent_encode(repo.as_str())
         ),
     )
     .await;
     assert_eq!(
         listed["records"][0]["uri"],
-        format!("at://{}/{COLLECTION}/did:plc:limpet", repo.as_str()),
+        format!("at://{}/{collection}/did:plc:limpet", repo.as_str()),
         "a repo with a chain lists its own records"
     );
     let repos = get_json(&world, "/xrpc/com.atproto.sync.listRepos").await;
@@ -331,7 +347,7 @@ async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
         "a repo with a chain is listed"
     );
 
-    let (lonely, _name, _kept) = common::empty_repo(&world, "lonely");
+    let (lonely, _name, _kept) = common::empty_repo(&world, &RepoName::new("lonely").unwrap());
     let did = percent_encode(lonely.as_str());
     let (_, error) = error_of(
         &world,
@@ -363,6 +379,7 @@ async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
 #[tokio::test]
 async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
     let world = published_world();
+    let knot = knot_repo(&world);
     let addr = common::serve(&world).await;
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=0"
@@ -377,18 +394,20 @@ async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
         header["t"], "#commit",
         "a zero cursor against a window that lost nothing replays without an info frame"
     );
-    assert_eq!(payload.repo, KNOT_DID);
+    assert_eq!(payload.repo, knot.as_str());
     assert!(!payload.rebase);
     assert!(payload.seq > 0);
     let second = next_binary(&mut ws).await;
     let (header, _rest) = frame_header(&second);
     assert_eq!(header["t"], "#commit", "both records reach the stream");
 
-    let mut rkeys = vec!["did:plc:limpet".to_owned(), "did:plc:whelk".to_owned()];
+    let mut rkeys = vec![
+        DidRkey::new("did:plc:limpet").unwrap(),
+        DidRkey::new("did:plc:whelk").unwrap(),
+    ];
     (0..10).for_each(|n| {
-        rkeys.push(format!("did:plc:subject{n}"));
-        let view: Vec<&str> = rkeys.iter().map(String::as_str).collect();
-        world.publish_meta(&view, 2_000 + n);
+        rkeys.push(DidRkey::new(format!("did:plc:subject{n}")).unwrap());
+        world.publish_meta(&rkeys, UnixSeconds::new(2_000 + n));
     });
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos?cursor=0"
@@ -419,7 +438,7 @@ async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
 #[tokio::test]
 async fn account_creation_announces_identity_account_and_an_empty_commit() {
     let world = World::administered();
-    world.add_member(OWNER, OWNER, 1_000);
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let addr = common::serve(&world).await;
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos"
@@ -428,8 +447,8 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
     .unwrap();
     let (status, body) = post_authed(
         &world,
-        "/xrpc/org.tangled.repo.createRepo",
-        OWNER,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
         serde_json::json!({ "name": "limpet" }),
     )
     .await;
@@ -503,8 +522,8 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
 
     let (status, body) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.delete",
-        OWNER,
+        &nsid("sh.tangled.repo.delete"),
+        &owner(),
         serde_json::json!({ "repo": repo_did, "force": true }),
     )
     .await;
@@ -579,19 +598,21 @@ async fn refusal(world: &World, query: String) {
 #[tokio::test]
 async fn malformed_collections_rkeys_and_cid_lists_answer_invalid_request() {
     let world = published_world();
+    let knot = knot_repo(&world);
+    let collection = fixture_collection();
     [
         format!(
-            "/xrpc/com.atproto.sync.getRecord?did={KNOT_DID}&collection=not%20an%20nsid&rkey=did%3Aplc%3Alimpet"
+            "/xrpc/com.atproto.sync.getRecord?did={knot}&collection=not%20an%20nsid&rkey=did%3Aplc%3Alimpet"
         ),
         format!(
-            "/xrpc/com.atproto.sync.getRecord?did={KNOT_DID}&collection={COLLECTION}&rkey=has%20spaces"
+            "/xrpc/com.atproto.sync.getRecord?did={knot}&collection={collection}&rkey=has%20spaces"
         ),
         format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={KNOT_DID}&collection=all+wrong&rkey=did%3Aplc%3Alimpet"
+            "/xrpc/com.atproto.repo.getRecord?repo={knot}&collection=all+wrong&rkey=did%3Aplc%3Alimpet"
         ),
-        format!("/xrpc/com.atproto.repo.listRecords?repo={KNOT_DID}&collection=also+wrong"),
+        format!("/xrpc/com.atproto.repo.listRecords?repo={knot}&collection=also+wrong"),
         format!(
-            "/xrpc/com.atproto.sync.getBlocks?did={KNOT_DID}&{}",
+            "/xrpc/com.atproto.sync.getBlocks?did={knot}&{}",
             (0..1001).map(|n| format!("cids=bafkqaa{n}")).collect::<Vec<_>>().join("&")
         ),
     ]

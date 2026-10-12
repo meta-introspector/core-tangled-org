@@ -31,11 +31,11 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Roll {
+pub struct GrantList {
     entries: BTreeMap<AccountDid, Entry>,
 }
 
-impl Roll {
+impl GrantList {
     pub fn empty() -> Self {
         Self {
             entries: BTreeMap::new(),
@@ -125,7 +125,7 @@ grant_change! {
     Removal(removal) => Effect::Revoke(&removal.subject),
 }
 
-macro_rules! roll_cob {
+macro_rules! grant_cob {
     (
         change = $change:ident,
         ops = { $($variant:ident($payload:ident)),+ $(,)? },
@@ -153,7 +153,7 @@ macro_rules! roll_cob {
 
         impl ::knot_cob::KnotAuthored for $change {}
 
-        pub type $state = $crate::grant::Roll;
+        pub type $state = $crate::grant::GrantList;
 
         pub struct $cob;
 
@@ -164,7 +164,7 @@ macro_rules! roll_cob {
             const HISTORY: ::knot_cob::HistoryModel = ::knot_cob::HistoryModel::Linear;
 
             fn initial() -> Self::State {
-                $crate::grant::Roll::empty()
+                $crate::grant::GrantList::empty()
             }
 
             fn apply(
@@ -186,7 +186,7 @@ macro_rules! roll_cob {
 
         #[cfg(test)]
         #[test]
-        fn the_change_declares_its_lexicon_type_and_folds_through_the_cob() {
+        fn the_change_declares_its_lexicon_type_and_applies_through_the_cob() {
             use ::knot_cob::{ChangePayload, Evaluate};
 
             let did = |value: &str| ::knot_types::AccountDid::new(value).unwrap();
@@ -200,18 +200,18 @@ macro_rules! roll_cob {
             assert_eq!(
                 $change::decode(&change.encode().unwrap()).unwrap(),
                 change,
-            "Change must decode from dag-cbor as itself, or its replay folds another roll"
+            "Change must decode from dag-cbor as itself, or its replay builds another grant list"
             );
             assert_eq!(
                 $cob::apply($cob::initial(), change, &actor).len(),
                 1,
-            "Cob's fold has to write change's subject into its roll"
+            "Cob's `apply` has to write the change's subject into its grant list"
             );
         }
     };
 }
 
-pub(crate) use roll_cob;
+pub(crate) use grant_cob;
 
 #[cfg(test)]
 mod tests {
@@ -245,8 +245,10 @@ mod tests {
         }
     }
 
-    fn fold(changes: Vec<MembersChange>) -> Roll {
-        changes.iter().fold(Roll::empty(), Roll::apply_change)
+    fn fold(changes: Vec<MembersChange>) -> GrantList {
+        changes
+            .iter()
+            .fold(GrantList::empty(), GrantList::apply_change)
     }
 
     fn entry(added_by: &str, at: i64) -> Option<Entry> {
@@ -256,7 +258,7 @@ mod tests {
         })
     }
 
-    fn history() -> Roll {
+    fn history() -> GrantList {
         fold(vec![
             change(b'g', "granted", "olaren", 1),
             change(b'i', "invited", "olaren", 1),
@@ -293,8 +295,8 @@ mod tests {
     }
 
     #[test]
-    fn a_fold_keeps_the_first_admission_until_a_removal_clears_it() {
-        let roll = history();
+    fn replay_keeps_the_first_admission_until_a_removal_clears_it() {
+        let list = history();
         [
             ("nobody", None),
             ("granted", entry("olaren", 1)),
@@ -315,25 +317,25 @@ mod tests {
         .into_iter()
         .for_each(|(subject, expected)| {
             assert_eq!(
-                roll.get(&did(subject)).cloned(),
+                list.get(&did(subject)).cloned(),
                 expected,
                 "the first admission sets an entry's provenance, and only a removal clears it: \
                     {subject}"
             );
         });
         assert!(
-            roll.entries().all(|(subject, _)| roll.contains(subject)),
-            "every entry the roll holds is a member, there is no pending state left to be in"
+            list.entries().all(|(subject, _)| list.contains(subject)),
+            "every entry on the grant list is a member, and pending isn't a state an entry can end up in"
         );
         assert!(
             !fold(vec![]).contains(&did("nel")),
-            "an empty change log admits nobody"
+            "an empty change log doesn't admit anybody"
         );
     }
 
     #[test]
-    fn a_legacy_invite_admits_and_its_acceptance_folds_to_nothing() {
-        let invited = Roll::empty().apply_change(&change(b'i', "nel", "olaren", 1));
+    fn a_legacy_invite_admits_and_apply_skips_its_acceptance() {
+        let invited = GrantList::empty().apply_change(&change(b'i', "nel", "olaren", 1));
         assert_eq!(
             invited.get(&did("nel")).cloned(),
             entry("olaren", 1),
@@ -348,8 +350,8 @@ mod tests {
                 invited.would_change(&change(b'a', "nel", "olaren", 7))
             ),
             (invited.clone(), false),
-            "an acceptance left over from the consent model must fold to nothing, and never \
-                append a change of its own"
+            "an acceptance from the consent model mustn't change the grant list or append a \
+                change"
         );
     }
 
@@ -390,14 +392,14 @@ mod tests {
             serde_ipld_dagcbor::from_slice::<Entry>(&under_consent).unwrap(),
             entry("olaren", 7).unwrap(),
             "a checkpoint written under the consent model has to keep decoding, or a live knot \
-                loses its roll on upgrade"
+                loses its grant list on upgrade"
         );
         let mixed = history();
-        let reread: Roll =
+        let reread: GrantList =
             serde_ipld_dagcbor::from_slice(&serde_ipld_dagcbor::to_vec(&mixed).unwrap()).unwrap();
         assert_eq!(
             reread, mixed,
-            "the checkpoint is the roll's own encoding, so it has to come back out of one"
+            "the checkpoint is the grant list's encoding, so it has to decode back into the same list"
         );
     }
 
@@ -405,11 +407,11 @@ mod tests {
         #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
         #[test]
-        fn would_change_agrees_with_the_fold_over_the_whole_alphabet(
+        fn would_change_agrees_with_replay_over_the_whole_alphabet(
             ops in prop::collection::vec((0u8..4, 0u8..3), 0..12),
             (op, who) in (0u8..4, 0u8..3),
         ) {
-            let roll = fold(
+            let list = fold(
                 ops.iter()
                     .enumerate()
                     .map(|(index, (op, who))| {
@@ -420,9 +422,9 @@ mod tests {
             );
             let next = change(ALPHABET[op as usize], &format!("s{who}"), "olaren", 99);
             prop_assert_eq!(
-                roll.would_change(&next),
-                roll.clone().apply_change(&next) != roll,
-                "the append-time predicate and the fold disagree on {:?}",
+                list.would_change(&next),
+                list.clone().apply_change(&next) != list,
+                "the append-time predicate and the replay disagree on {:?}",
                 next
             );
         }

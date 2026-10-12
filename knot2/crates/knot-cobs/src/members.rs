@@ -1,6 +1,6 @@
-use crate::grant::roll_cob;
+use crate::grant::grant_cob;
 
-roll_cob! {
+grant_cob! {
     change = MembersChange,
     ops = { Add(Grant), Invite(Invite), Accept(Accept), Remove(Removal) },
     cob = MembersCob,

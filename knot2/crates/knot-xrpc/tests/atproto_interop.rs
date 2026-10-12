@@ -1,9 +1,10 @@
 mod common;
 
 use common::{
-    FIXTURE_COLLECTION as COLLECTION, OWNER, World, commit_file, empty_repo, enable_chain,
-    http_push, seeded_feature_branch, serve_pushes, sh_git,
+    World, commit_file, empty_repo, enable_chain, fixture_collection, http_push, knot_host, nsid,
+    owner, seeded_feature_branch, serve_pushes, sh_git,
 };
+use knot_types::{AtUri, Did, DidRkey, RecordRkey, RepoName, UnixSeconds};
 
 const KNOT_DID: &str = "did:web:knot.nel.pet";
 const RKEY: &str = "did:plc:limpet";
@@ -33,8 +34,14 @@ async fn go_test(run: &str, env: &[(&str, String)]) {
 #[tokio::test]
 async fn indigo_client_reads_and_verifies_whole_knot() {
     let world = World::new();
-    world.publish_meta(&[RKEY], 1_000);
-    world.publish_meta(&[RKEY, "did:plc:whelk"], 1_100);
+    world.publish_meta(&[DidRkey::new(RKEY).unwrap()], UnixSeconds::new(1_000));
+    world.publish_meta(
+        &[
+            DidRkey::new(RKEY).unwrap(),
+            DidRkey::new("did:plc:whelk").unwrap(),
+        ],
+        UnixSeconds::new(1_100),
+    );
 
     let addr = common::serve(&world).await;
 
@@ -43,8 +50,8 @@ async fn indigo_client_reads_and_verifies_whole_knot() {
         &[
             ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
             ("KNOT_TEST_DID", KNOT_DID.to_owned()),
-            ("KNOT_TEST_HANDLE", common::KNOT_HOST.to_owned()),
-            ("KNOT_TEST_COLLECTION", COLLECTION.to_owned()),
+            ("KNOT_TEST_HANDLE", knot_host().to_string()),
+            ("KNOT_TEST_COLLECTION", fixture_collection().to_string()),
             ("KNOT_TEST_RKEY", RKEY.to_owned()),
         ],
     )
@@ -54,7 +61,7 @@ async fn indigo_client_reads_and_verifies_whole_knot() {
 #[tokio::test]
 async fn an_indigo_client_consumes_the_firehose() {
     let world = World::administered();
-    world.add_member(common::OWNER, common::OWNER, 1_000);
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let addr = common::serve(&world).await;
 
     go_test(
@@ -63,11 +70,11 @@ async fn an_indigo_client_consumes_the_firehose() {
             ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
             (
                 "KNOT_TEST_CREATE_TOKEN",
-                common::service_jwt("org.tangled.repo.createRepo", common::OWNER),
+                common::service_jwt(&nsid("org.tangled.repo.createRepo"), &owner()),
             ),
             (
                 "KNOT_TEST_DELETE_TOKEN",
-                common::service_jwt("sh.tangled.repo.delete", common::OWNER),
+                common::service_jwt(&nsid("sh.tangled.repo.delete"), &owner()),
             ),
         ],
     )
@@ -77,7 +84,7 @@ async fn an_indigo_client_consumes_the_firehose() {
 #[tokio::test]
 async fn a_knotfeed_consumer_reads_the_ref_records() {
     let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, "conch");
+    let (did, _bare, work) = empty_repo(&world, &RepoName::new("conch").unwrap());
     commit_file(
         work.path(),
         "README.md",
@@ -86,7 +93,7 @@ async fn a_knotfeed_consumer_reads_the_ref_records() {
         "2026-06-01T12:30:00+02:00",
     );
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, OWNER, &["-o", "skip-ci", "main"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["-o", "skip-ci", "main"]).await;
     let sha = sh_git(work.path(), &["rev-parse", "HEAD"]);
 
     go_test(
@@ -94,7 +101,7 @@ async fn a_knotfeed_consumer_reads_the_ref_records() {
         &[
             ("KNOT_TEST_ADDR", format!("127.0.0.1:{}", addr.port())),
             ("KNOT_TEST_REPO_DID", did.as_str().to_owned()),
-            ("KNOT_TEST_EDITOR", OWNER.to_owned()),
+            ("KNOT_TEST_EDITOR", owner().to_string()),
             ("KNOT_TEST_SHA", sha.trim().to_owned()),
         ],
     )
@@ -104,7 +111,7 @@ async fn a_knotfeed_consumer_reads_the_ref_records() {
 #[tokio::test]
 async fn indigo_client_reads_tickets_and_patches_in_the_org_tangled_shapes() {
     let world = World::new();
-    let (did, base, head) = seeded_feature_branch(&world, "conch");
+    let (did, base, head) = seeded_feature_branch(&world, &RepoName::new("conch").unwrap());
     enable_chain(&world, &did);
     let (ticket_rkey, ticket_cid) = common::create_ticket(&world, &did, "kelp", "a forest").await;
 
@@ -118,11 +125,11 @@ async fn indigo_client_reads_tickets_and_patches_in_the_org_tangled_shapes() {
             ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
             ("KNOT_TEST_REPO_DID", did.as_str().to_owned()),
             ("KNOT_TEST_TICKET_RKEY", ticket_rkey.to_string()),
-            ("KNOT_TEST_TICKET_CID", ticket_cid),
+            ("KNOT_TEST_TICKET_CID", ticket_cid.cid().to_string()),
             ("KNOT_TEST_TICKET_TITLE", "kelp".to_owned()),
-            ("KNOT_TEST_EDITOR", OWNER.to_owned()),
+            ("KNOT_TEST_EDITOR", owner().to_string()),
             ("KNOT_TEST_PATCH_RKEY", patch_rkey.to_string()),
-            ("KNOT_TEST_PATCH_CID", patch_cid),
+            ("KNOT_TEST_PATCH_CID", patch_cid.cid().to_string()),
         ],
     )
     .await;
@@ -131,15 +138,21 @@ async fn indigo_client_reads_tickets_and_patches_in_the_org_tangled_shapes() {
 #[tokio::test]
 async fn indigo_client_resolves_bobs_issue_and_matches_his_attestation_from_the_local_plc() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "conch");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("conch").unwrap());
     enable_chain(&world, &did);
     let (ticket_rkey, ticket_cid) = common::create_ticket(&world, &did, "kelp", "a forest").await;
 
-    let ticket_uri = format!("at://{did}/{}/{}", common::TICKET_COLLECTION, ticket_rkey);
+    let ticket_uri = format!("at://{did}/{}/{}", common::ticket_collection(), ticket_rkey);
 
     let addr = common::serve(&world).await;
     let plc_addr = common::serve_local_plc(&world).await;
-    let pds_addr = common::serve_bob_pds(BOB_DID, ATTESTATION_RKEY, &ticket_uri, &ticket_cid).await;
+    let pds_addr = common::serve_bob_pds(
+        &Did::new_owned(BOB_DID).unwrap(),
+        &RecordRkey::new(ATTESTATION_RKEY).unwrap(),
+        &AtUri::new_owned(ticket_uri).unwrap(),
+        &ticket_cid,
+    )
+    .await;
 
     go_test(
         "TestIndigoClientResolvesBobsIssueAndMatchesHisAttestation",
@@ -149,8 +162,8 @@ async fn indigo_client_resolves_bobs_issue_and_matches_his_attestation_from_the_
             ("KNOT_TEST_PDS_URL", format!("http://{pds_addr}")),
             ("KNOT_TEST_REPO_DID", did.as_str().to_owned()),
             ("KNOT_TEST_TICKET_RKEY", ticket_rkey.to_string()),
-            ("KNOT_TEST_TICKET_CID", ticket_cid),
-            ("KNOT_TEST_EDITOR", OWNER.to_owned()),
+            ("KNOT_TEST_TICKET_CID", ticket_cid.cid().to_string()),
+            ("KNOT_TEST_EDITOR", owner().to_string()),
             ("KNOT_TEST_BOB_DID", BOB_DID.to_owned()),
         ],
     )

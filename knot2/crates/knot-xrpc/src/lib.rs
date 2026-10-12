@@ -9,6 +9,7 @@ mod error;
 mod firehose;
 mod forks;
 mod git;
+pub mod grants;
 pub mod imports;
 pub mod invite_codes;
 pub mod legacy_admin;
@@ -190,6 +191,7 @@ pub struct XrpcState<H, C> {
     pub admission: AdmissionPolicy,
     pub contribution_policy: ContributionPolicy,
     pub knot_did: KnotId,
+    pub knot_repo: RepoDid,
     pub knot_hostname: KnotHostname,
     pub ci_logs: Option<CiLogsAddr>,
     pub meta_path: PathBuf,
@@ -216,6 +218,10 @@ pub struct XrpcState<H, C> {
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
+}
+
+pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
+    knot_types::DidRkey::new(knot_did.as_str()).map(|rkey| RepoDid::from(&rkey))
 }
 
 impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
@@ -664,7 +670,7 @@ pub(crate) async fn project_collaborators<H: HttpTransport, C: Clock>(
     run_blocking(move || index.ensure_collaborators(&target).map_err(XrpcError::from)).await
 }
 
-pub(crate) async fn folded_member<H: HttpTransport, C: Clock>(
+pub(crate) async fn current_member<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
 ) -> Result<Resolved<bool>, XrpcError> {

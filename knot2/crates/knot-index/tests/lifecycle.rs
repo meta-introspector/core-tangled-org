@@ -11,7 +11,7 @@ mod common;
 use common::{World, acc, at, grant, meta_home, own, repo_did, rkey};
 
 #[test]
-fn rebuild_folds_members_and_registry_and_collaborators_fold_on_access() {
+fn rebuild_materializes_members_and_registry_and_collaborators_materialize_on_access() {
     let world = World::new();
     let repo = repo_did("squid");
     world.seed_members();
@@ -38,7 +38,7 @@ fn rebuild_folds_members_and_registry_and_collaborators_fold_on_access() {
     assert_eq!(
         index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
-        "roll reads warming until first access, rebuild doesn't fold collaborators"
+        "rebuild doesn't materialize collaborators, so the grant list reads warming until first access"
     );
 
     index.ensure_collaborators(&repo).unwrap();
@@ -78,7 +78,7 @@ fn every_accessor_fails_closed_while_warming() {
     assert_eq!(
         index.collaborator_entries(&repo_did("squid")),
         Resolved::Warming,
-        "Roll that has never been folded fails closed"
+        "A grant list that hasn't materialized fails closed"
     );
     assert_eq!(
         index.resolve_repo(&own("nel"), &rkey("anemone")),
@@ -146,12 +146,12 @@ fn a_re_added_member_keeps_the_first_provenance() {
             (acc("nel"), asserted("nel", 1)),
             (acc("olaren"), asserted("nel", 2)),
         ]),
-        "duplicate add never rewrites original provenance, matching canonical roll"
+        "duplicate add never rewrites original provenance, matching the canonical grant list"
     );
 }
 
 #[test]
-fn collaborator_entries_match_the_canonical_roll() {
+fn collaborator_entries_match_the_canonical_grant_list() {
     let world = World::new();
     let repo = repo_did("squid");
     world.seed_registry(&repo);
@@ -191,7 +191,7 @@ fn collaborator_entries_match_the_canonical_roll() {
     assert_eq!(
         index.collaborator_entries(&repo),
         Resolved::Ready(expected),
-        "projected entries disagree with canonical Evaluate fold"
+        "projected entries disagree with the canonical Evaluate replay"
     );
 }
 
@@ -246,7 +246,7 @@ fn a_legacy_invite_admits_and_its_acceptance_changes_nothing() {
     assert_eq!(
         acl(),
         admitted,
-        "an invite replayed out of a live chain is a membership, the roll is the truth"
+        "an invite replayed out of a live chain is a membership, and it doesn't take an acceptance"
     );
 
     on_knot(MembersChange::Accept(accepted.clone()), 6);
@@ -256,12 +256,12 @@ fn a_legacy_invite_admits_and_its_acceptance_changes_nothing() {
     assert_eq!(
         acl(),
         admitted,
-        "an acceptance left over from the consent model folds to nothing"
+        "an acceptance from the consent model doesn't change the grant list"
     );
 }
 
 #[test]
-fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
+fn a_materialized_repo_serves_while_unaccessed_repos_stay_warming() {
     let world = World::new();
     let present = repo_did("squid");
     let absent = repo_did("kelp");
@@ -287,12 +287,12 @@ fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
             .collaborator_entries(&present)
             .map(|entries| entries.len()),
         Resolved::Ready(1),
-        "folded repo serves its roll"
+        "an accessed repo serves its grant list"
     );
     assert_eq!(
         index.collaborator_entries(&absent),
         Resolved::Warming,
-        "registered repo that was never accessed stays fail-closed until folded"
+        "registered repo that was never accessed stays fail-closed until materialized"
     );
     assert_eq!(
         index.effective_collaborator(&repo_did("conch"), &acc("lyna")),
@@ -335,7 +335,7 @@ fn an_ambiguous_meta_cob_fails_refresh_and_rebuild() {
 }
 
 #[test]
-fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_fold() {
+fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_materialization() {
     let world = World::new();
     let present = repo_did("squid");
     let absent = repo_did("kelp");
@@ -347,7 +347,7 @@ fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_fold() {
     let index = world.index();
     index
         .rebuild()
-        .expect("boot folds members and registry only, so missing repo dir never fails it");
+        .expect("boot materializes members and registry only, so a missing repo dir never fails it");
 
     index.ensure_collaborators(&present).unwrap();
     assert_eq!(
@@ -356,12 +356,12 @@ fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_fold() {
     );
     assert!(
         index.ensure_collaborators(&absent).is_err(),
-        "folding repo with no dir on disk fails for that repo alone"
+        "materializing a repo with no dir on disk fails for that repo alone"
     );
     assert_eq!(
         index.effective_collaborator(&absent, &acc("lyna")),
         Resolved::Warming,
-        "repo the index couldn't fold stays fail-closed"
+        "repo the index couldn't materialize stays fail-closed"
     );
 }
 

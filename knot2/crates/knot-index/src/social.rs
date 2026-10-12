@@ -50,7 +50,7 @@ impl Slot {
         RecordAddress::new(
             interner.resolve_collection(self.collection),
             RecordRkey::new(interner.key_str(self.rkey))
-                .expect("An interned record key spells a valid rkey"),
+                .expect("An interned record key is a valid rkey"),
         )
     }
 }
@@ -432,7 +432,7 @@ impl SocialProjection {
         TouchStamp::new(self.epoch.load(AtomicOrdering::Relaxed))
     }
 
-    pub(crate) fn is_folded(&self, interner: &Interner, repo: &RepoDid) -> bool {
+    pub(crate) fn is_materialized(&self, interner: &Interner, repo: &RepoDid) -> bool {
         interner
             .repo(repo)
             .is_some_and(|repo| self.repos.contains_sync(&repo))
@@ -911,8 +911,8 @@ fn rebuild_whole(
             knot_cobs::decode_social(change.payload())
                 .map(|decoded| {
                     let before = state.object().map(|object| object.version());
-                    let folded = state.fold(&decoded);
-                    let accepted = folded
+                    let applied = state.apply(&decoded);
+                    let accepted = applied
                         .object()
                         .map(|object| object.version())
                         .is_some_and(|version| Some(version) != before);
@@ -921,7 +921,7 @@ fn rebuild_whole(
                     } else {
                         served
                     };
-                    (folded, served)
+                    (applied, served)
                 })
                 .map_err(|error| IndexError::Decode {
                     change: change.id,

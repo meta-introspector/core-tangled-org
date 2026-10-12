@@ -1,5 +1,5 @@
 use knot_cob::{Checkpoint, CobHome, CobStore, Evaluate, KnotAuthored, Materialized, Record};
-use knot_cobs::{GrantChange, Roll};
+use knot_cobs::{GrantChange, GrantList};
 use knot_runtime::Signer;
 use knot_types::{AccountDid, UnixSeconds};
 
@@ -17,7 +17,7 @@ impl<C: GrantChange> Authorized<C> {
     }
 }
 
-pub(crate) fn roll_apply<E>(
+pub(crate) fn grant_list_apply<E>(
     store: &CobStore,
     home: &CobHome,
     Authorized(change): Authorized<E::Change>,
@@ -25,11 +25,11 @@ pub(crate) fn roll_apply<E>(
     now: UnixSeconds,
 ) -> Result<(), XrpcError>
 where
-    E: Checkpoint + Evaluate<State = Roll>,
+    E: Checkpoint + Evaluate<State = GrantList>,
     E::Change: KnotAuthored + Clone + GrantChange,
 {
     match store.list::<E>().map_err(XrpcError::from)?.as_slice() {
-        [] => match Roll::empty().would_change(&change) {
+        [] => match GrantList::empty().would_change(&change) {
             true => store
                 .create_materialized(
                     home,
@@ -45,8 +45,8 @@ where
             false => Ok(()),
         },
         [object] => store
-            .update_materialized_checkpointed::<E, XrpcError>(home, *object, signer, now, |roll| {
-                Ok(roll.would_change(&change).then(|| Materialized {
+            .update_materialized_checkpointed::<E, XrpcError>(home, *object, signer, now, |list| {
+                Ok(list.would_change(&change).then(|| Materialized {
                     record: Record::Bare,
                     change: change.clone(),
                 }))

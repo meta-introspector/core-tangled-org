@@ -26,8 +26,9 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AtUri, AuthorName, ContributionPolicy, Email, KnotHostname,
-    KnotId, OriginUrl, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, ActorId, AdmissionPolicy, AtUri, AuthorName, ContributionPolicy, Did, Email,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OriginUrl, OwnerDid, RecordCollection,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::XrpcState;
@@ -67,6 +68,10 @@ fn knot_did() -> KnotId {
     KnotId::new(format!("did:web:{KNOT_HOST}")).unwrap()
 }
 
+fn knot_service_did() -> ServiceDid {
+    ServiceDid::new(format!("did:web:{KNOT_HOST}")).unwrap()
+}
+
 fn account(host: &str) -> AccountDid {
     AccountDid::new(format!("did:web:{host}")).unwrap()
 }
@@ -87,62 +92,66 @@ fn signer(seed: u64) -> K256Signer {
     K256Signer::generate(&SeededEntropy::new(seed))
 }
 
-fn did_web_doc(did: &str, sec1: &[u8], pds: &str) -> Bytes {
+fn did_web_doc(did: &Did, sec1: &[u8], pds: &KnotServiceUrl) -> Bytes {
     let multikey = knot_types::crypto::multikey(0xe7, sec1);
     Bytes::from(
         serde_json::to_vec(&json!({
-            "id": did,
+            "id": did.as_str(),
             "alsoKnownAs": [],
             "verificationMethod": [{
-                "id": format!("{did}#atproto"),
+                "id": format!("{}#atproto", did.as_str()),
                 "type": "Multikey",
-                "controller": did,
+                "controller": did.as_str(),
                 "publicKeyMultibase": multikey
             }],
             "service": [{
                 "id": "#atproto_pds",
                 "type": "AtprotoPersonalDataServer",
-                "serviceEndpoint": pds
+                "serviceEndpoint": pds.as_str()
             }]
         }))
         .unwrap(),
     )
 }
-fn repo_account_doc(did: &str, multikey: &str, pds: &str) -> Bytes {
+fn repo_account_doc(did: &Did, multikey: &ActorId, pds: &KnotServiceUrl) -> Bytes {
     Bytes::from(
         serde_json::to_vec(&json!({
-            "id": did,
+            "id": did.as_str(),
             "verificationMethod": [{
-                "id": format!("{did}#atproto"),
+                "id": format!("{}#atproto", did.as_str()),
                 "type": "Multikey",
-                "controller": did,
-                "publicKeyMultibase": multikey
+                "controller": did.as_str(),
+                "publicKeyMultibase": multikey.as_str()
             }],
             "service": [{
                 "id": "#atproto_pds",
                 "type": "AtprotoPersonalDataServer",
-                "serviceEndpoint": pds
+                "serviceEndpoint": pds.as_str()
             }]
         }))
         .unwrap(),
     )
 }
 
-fn mint(actor: &Actor, nsid: &str) -> String {
-    mint_for(actor, nsid, &format!("did:web:{KNOT_HOST}"))
+fn nsid(name: &str) -> Nsid {
+    Nsid::new_owned(name).expect("the xrpc method is an NSID")
 }
 
-fn mint_for(actor: &Actor, nsid: &str, audience: &str) -> String {
+fn mint(actor: &Actor, nsid: &Nsid) -> String {
+    mint_for(actor, nsid, &knot_service_did())
+}
+
+fn mint_for(actor: &Actor, nsid: &Nsid, audience: &ServiceDid) -> String {
     let jti = JTI.fetch_add(1, Ordering::Relaxed);
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let payload = URL_SAFE_NO_PAD.encode(
         serde_json::to_vec(&json!({
             "iss": actor.did.as_str(),
-            "aud": audience,
+            "aud": audience.as_str(),
             "exp": 1_100,
             "iat": 999,
             "jti": format!("nonce-{jti}"),
-            "lxm": nsid,
+            "lxm": nsid.as_str(),
         }))
         .unwrap(),
     );
@@ -199,7 +208,7 @@ async fn call<F, Fut>(
     world: &World,
     handler: F,
     actor: &Actor,
-    nsid: &str,
+    nsid: &Nsid,
     value: serde_json::Value,
 ) -> Response
 where
@@ -211,7 +220,7 @@ where
         handler(
             world.state(),
             bearer(&token),
-            crate::Method::from_nsid(nsid),
+            crate::Method::from_nsid(nsid.as_str()),
             body(value),
         )
         .await,
@@ -221,7 +230,7 @@ where
 async fn as_member<F, Fut>(
     world: &World,
     handler: F,
-    nsid: &str,
+    nsid: &Nsid,
     value: serde_json::Value,
 ) -> Response
 where
@@ -234,7 +243,7 @@ where
 async fn as_admin<F, Fut>(
     world: &World,
     handler: F,
-    nsid: &str,
+    nsid: &Nsid,
     value: serde_json::Value,
 ) -> Response
 where
@@ -247,7 +256,7 @@ where
 async fn as_stranger<F, Fut>(
     world: &World,
     handler: F,
-    nsid: &str,
+    nsid: &Nsid,
     value: serde_json::Value,
 ) -> Response
 where
@@ -261,11 +270,11 @@ fn member_owner() -> OwnerDid {
     OwnerDid::new(format!("did:web:{MEMBER_HOST}")).unwrap()
 }
 
-fn resolve(world: &World, rkey: &str) -> Resolved<Option<RepoDid>> {
+fn resolve(world: &World, name: &RepoName) -> Resolved<Option<RepoDid>> {
     world
         .state
         .index
-        .resolve_repo(&member_owner(), &RepoRkey::new(rkey).unwrap())
+        .resolve_repo(&member_owner(), &RepoRkey::new(name.as_str()).unwrap())
 }
 
 fn bootstrap(
@@ -346,6 +355,7 @@ fn state_from(
         admins: BTreeSet::from([account(ADMIN_HOST)]),
         admission,
         contribution_policy: knot_types::ContributionPolicy::Anyone,
+        knot_repo: crate::knot_repo(&knot).unwrap(),
         knot_did: knot,
         knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
         meta_path,
@@ -393,8 +403,8 @@ fn world_responder(
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
     reads: Arc<AtomicUsize>,
 ) -> Responder {
-    let doc_url = format!("https://{KNOT_HOST}");
-    let plc_key = knot_types::crypto::multikey(0xe7, &pubkeys[MEMBER_HOST]);
+    let doc_url = KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap();
+    let plc_key = ActorId::new(knot_types::crypto::multikey(0xe7, &pubkeys[MEMBER_HOST])).unwrap();
     Box::new(move |request: &HttpRequest| {
         if request.method == http::Method::POST {
             return Ok(HttpResponse {
@@ -425,7 +435,14 @@ fn world_responder(
         if host == "plc.directory" {
             let did = request.url.path().trim_start_matches('/');
             return Ok(match plc_docs.lock().get(did) {
-                Some(pds) => reply(StatusCode::OK, repo_account_doc(did, &plc_key, pds)),
+                Some(pds) => reply(
+                    StatusCode::OK,
+                    repo_account_doc(
+                        &Did::new_owned(did).unwrap(),
+                        &plc_key,
+                        &KnotServiceUrl::new(pds.as_str()).unwrap(),
+                    ),
+                ),
                 None => reply(StatusCode::NOT_FOUND, Bytes::new()),
             });
         }
@@ -434,9 +451,9 @@ fn world_responder(
                 status: StatusCode::OK,
                 headers: http::HeaderMap::new(),
                 body: repo_account_doc(
-                    &format!("did:web:{host}"),
-                    &multikey,
-                    &format!("https://{KNOT_HOST}"),
+                    &Did::new_owned(format!("did:web:{host}")).unwrap(),
+                    &ActorId::new(multikey).unwrap(),
+                    &doc_url,
                 ),
             });
         }
@@ -444,7 +461,7 @@ fn world_responder(
             Some(sec1) => Ok(HttpResponse {
                 status: StatusCode::OK,
                 headers: http::HeaderMap::new(),
-                body: did_web_doc(&format!("did:web:{host}"), sec1, &doc_url),
+                body: did_web_doc(&Did::new_owned(format!("did:web:{host}")).unwrap(), sec1, &doc_url),
             }),
             None => Ok(HttpResponse {
                 status: StatusCode::NOT_FOUND,
@@ -651,12 +668,12 @@ impl World {
         State(Arc::clone(&self.state))
     }
 
-    fn publish_pds_record(&self, rkey: &str) {
+    fn publish_pds_record(&self, rkey: &RecordRkey) {
         self.respond_pds_record(rkey, StatusCode::OK);
     }
 
-    fn respond_pds_record(&self, rkey: &str, status: StatusCode) {
-        self.pds_records.lock().insert(rkey.to_string(), status);
+    fn respond_pds_record(&self, rkey: &RecordRkey, status: StatusCode) {
+        self.pds_records.lock().insert(rkey.as_str().to_string(), status);
     }
     fn publish_repo_doc(&self, host: &str, multikey: &str) {
         self.repo_docs
@@ -664,10 +681,10 @@ impl World {
             .insert(host.to_string(), multikey.to_string());
     }
 
-    fn publish_plc_doc(&self, did: &str, pds: &str) {
+    fn publish_plc_doc(&self, did: &Did, pds: &KnotServiceUrl) {
         self.plc_docs
             .lock()
-            .insert(did.to_string(), pds.to_string());
+            .insert(did.as_str().to_string(), pds.as_str().to_string());
     }
 
     fn advance(&self, secs: u64) {
@@ -688,7 +705,7 @@ impl World {
 
     fn append<E>(&self, repo: Option<&RepoDid>, change: &E::Change)
     where
-        E: knot_cob::Evaluate<State = knot_cobs::Roll>,
+        E: knot_cob::Evaluate<State = knot_cobs::GrantList>,
         E::Change: knot_cob::KnotAuthored,
     {
         let git = match repo {
@@ -706,7 +723,7 @@ impl World {
             [] => _ = store.create(&home, change, &signer, at).unwrap(),
             [object] => _ = store.update(&home, *object, change, &signer, at).unwrap(),
             many => panic!(
-                "{} roll objects under namespace that allows one",
+                "{} grant list objects under namespace that allows one",
                 many.len()
             ),
         }
@@ -737,7 +754,7 @@ impl World {
         }
     }
 
-    fn on_roll(&self, repo: Option<&RepoDid>, subject: &AccountDid) -> Resolved<bool> {
+    fn on_grant_list(&self, repo: Option<&RepoDid>, subject: &AccountDid) -> Resolved<bool> {
         self.refresh(repo);
         match repo {
             None => self.state.index.effective_member(subject),
@@ -788,7 +805,7 @@ fn doc_responder(
     sec1: Vec<u8>,
     post_status: impl Fn() -> StatusCode + Send + Sync + 'static,
 ) -> Responder {
-    let pds = format!("https://{KNOT_HOST}");
+    let pds = KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap();
     Box::new(move |request: &HttpRequest| {
         let post = request.method == http::Method::POST;
         let host = request.url.host_str().unwrap_or_default();
@@ -798,7 +815,7 @@ fn doc_responder(
             body: if post {
                 Bytes::new()
             } else {
-                did_web_doc(&format!("did:web:{host}"), &sec1, &pds)
+                did_web_doc(&Did::new_owned(format!("did:web:{host}")).unwrap(), &sec1, &pds)
             },
         })
     })
@@ -822,13 +839,13 @@ fn reply(status: StatusCode, body: Bytes) -> HttpResponse {
 }
 
 fn plc_stage(fake: Arc<Mutex<PlcFake>>, sec1: Vec<u8>) -> Responder {
-    let pds = format!("https://{KNOT_HOST}");
+    let pds = KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap();
     Box::new(move |request: &HttpRequest| {
         let host = request.url.host_str().unwrap_or_default();
         if host != "plc.directory" {
             return Ok(reply(
                 StatusCode::OK,
-                did_web_doc(&format!("did:web:{host}"), &sec1, &pds),
+                did_web_doc(&Did::new_owned(format!("did:web:{host}")).unwrap(), &sec1, &pds),
             ));
         }
         let mut fake = fake.lock();
@@ -901,7 +918,7 @@ async fn minted_repo(fake: PlcFake) -> SweptRepo {
     let create_status = into_response(
         crate::repos::create_repo(
             State(Arc::clone(&state)),
-            bearer(&mint(&admin, CREATE)),
+            bearer(&mint(&admin, &nsid(CREATE))),
             crate::Method::from_nsid(CREATE),
             body(json!({ "name": "anemone" })),
         )
@@ -937,8 +954,8 @@ fn subject_body(repo: Option<&RepoDid>, subject: &AccountDid) -> serde_json::Val
 async fn offer(world: &World, repo: Option<&RepoDid>, subject: &AccountDid) -> StatusCode {
     let body = subject_body(repo, subject);
     match repo {
-        None => as_admin(world, add_member, ADD_MEMBER, body).await,
-        Some(_) => as_member(world, add_collaborator, ADD_COLLAB, body).await,
+        None => as_admin(world, add_member, &nsid(ADD_MEMBER), body).await,
+        Some(_) => as_member(world, add_collaborator, &nsid(ADD_COLLAB), body).await,
     }
     .status()
 }
@@ -948,58 +965,63 @@ async fn create_repo_helper(world: &World, name: &str) -> RepoDid {
         as_member(
             world,
             crate::repos::create_repo,
-            CREATE,
+            &nsid(CREATE),
             json!({ "name": name })
         )
         .await
         .status(),
         StatusCode::OK
     );
-    match resolve(world, name) {
+    match resolve(world, &RepoName::new(name).unwrap()) {
         Resolved::Ready(Some(did)) => did,
         other => panic!("Repo {name} wasn't registered: {other:?}"),
     }
 }
 
 async fn create_status(world: &World, actor: &Actor, value: serde_json::Value) -> StatusCode {
-    call(world, crate::repos::create_repo, actor, CREATE, value)
+    call(world, crate::repos::create_repo, actor, &nsid(CREATE), value)
         .await
         .status()
 }
 
-async fn reserve_status(world: &World, actor: &Actor, did: &str) -> StatusCode {
+async fn reserve_status(world: &World, actor: &Actor, did: &RepoDid) -> StatusCode {
     call(
         world,
         crate::repos::reserve_key,
         actor,
-        RESERVE,
+        &nsid(RESERVE),
         json!({ "repoDid": did }),
     )
     .await
     .status()
 }
 
-async fn reserve_repo_key(world: &World, did_web: &str) -> String {
+async fn reserve_repo_key(world: &World, did: &RepoDid) -> String {
     let response = as_member(
         world,
         crate::repos::reserve_key,
-        RESERVE,
-        json!({ "repoDid": did_web }),
+        &nsid(RESERVE),
+        json!({ "repoDid": did }),
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let key = json_of(response).await["key"].as_str().unwrap().to_string();
-    let host = did_web.strip_prefix("did:web:").unwrap();
+    let host = did.as_str().strip_prefix("did:web:").unwrap();
     world.publish_repo_doc(host, &key);
     key
 }
 
-async fn rename_repo_as(world: &World, actor: &Actor, repo: &RepoDid, rkey: &str) -> StatusCode {
+async fn rename_repo_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    rkey: &RepoRkey,
+) -> StatusCode {
     call(
         world,
         crate::repos::rename_repo,
         actor,
-        RENAME,
+        &nsid(RENAME),
         json!({ "repo": repo, "rkey": rkey, "name": rkey }),
     )
     .await
@@ -1016,7 +1038,7 @@ async fn set_policy_response(
         world,
         crate::repos::set_contribution_policy,
         actor,
-        SET_POLICY,
+        &nsid(SET_POLICY),
         json!({ "repo": repo, "contributionPolicy": policy }),
     )
     .await
@@ -1138,7 +1160,7 @@ async fn on_repo<F, Fut>(
     world: &World,
     handler: F,
     actor: &Actor,
-    nsid: &str,
+    nsid: &Nsid,
     repo: &RepoDid,
     value: serde_json::Value,
 ) -> (StatusCode, serde_json::Value)
@@ -1146,12 +1168,12 @@ where
     F: FnOnce(State<SharedState>, HeaderMap, crate::Method, Bytes) -> Fut,
     Fut: Future<Output = Result<Response, crate::XrpcError>>,
 {
-    let token = mint_for(actor, nsid, repo.as_str());
+    let token = mint_for(actor, nsid, &ServiceDid::new(repo.as_str()).unwrap());
     let response = into_response(
         handler(
             world.state(),
             bearer(&token),
-            crate::Method::from_nsid(nsid),
+            crate::Method::from_nsid(nsid.as_str()),
             body(value),
         )
         .await,
@@ -1189,8 +1211,8 @@ async fn create_as(
     world: &World,
     actor: &Actor,
     repo: &RepoDid,
-    collection: &str,
-    rkey: Option<String>,
+    collection: &RecordCollection,
+    rkey: Option<RecordRkey>,
     record: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
     let mut value = json!({ "repo": repo, "collection": collection, "record": record });
@@ -1201,7 +1223,7 @@ async fn create_as(
         world,
         crate::social::create_record,
         actor,
-        CREATE_RECORD,
+        &nsid(CREATE_RECORD),
         repo,
         value,
     )
@@ -1212,8 +1234,8 @@ async fn put_as(
     world: &World,
     actor: &Actor,
     repo: &RepoDid,
-    collection: &str,
-    rkey: String,
+    collection: &RecordCollection,
+    rkey: RecordRkey,
     swap: serde_json::Value,
     record: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
@@ -1225,7 +1247,7 @@ async fn put_as(
         world,
         crate::social::put_record,
         actor,
-        PUT_RECORD,
+        &nsid(PUT_RECORD),
         repo,
         value,
     )
@@ -1236,8 +1258,8 @@ async fn delete_as(
     world: &World,
     actor: &Actor,
     repo: &RepoDid,
-    collection: &str,
-    rkey: String,
+    collection: &RecordCollection,
+    rkey: RecordRkey,
     swap: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
     let value = merged(
@@ -1248,7 +1270,7 @@ async fn delete_as(
         world,
         crate::social::delete_record,
         actor,
-        DELETE_RECORD,
+        &nsid(DELETE_RECORD),
         repo,
         value,
     )
@@ -1275,7 +1297,7 @@ impl<'a> Ticket<'a> {
             self.world,
             actor,
             self.repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             None,
             ticket_record(self.repo, title, text),
         )
@@ -1292,7 +1314,15 @@ impl<'a> Ticket<'a> {
         actor: &Actor,
         record: serde_json::Value,
     ) -> (StatusCode, serde_json::Value) {
-        create_as(self.world, actor, self.repo, TICKET, None, record).await
+        create_as(
+            self.world,
+            actor,
+            self.repo,
+            &RecordCollection::new(TICKET).unwrap(),
+            None,
+            record,
+        )
+        .await
     }
 
     async fn refused_create(&self, record: serde_json::Value) -> serde_json::Value {
@@ -1313,7 +1343,7 @@ impl<'a> Ticket<'a> {
             self.world,
             actor,
             self.repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             rkey_of(uri),
             json!({ "swapRecord": from }),
             record,
@@ -1359,7 +1389,7 @@ impl<'a> Ticket<'a> {
             self.world,
             actor,
             self.repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             rkey_of(uri),
             json!({ "swapRecord": from }),
         )
@@ -1416,11 +1446,8 @@ impl TicketDraft {
     }
 }
 
-fn rkey_of(uri: &AtUri<String>) -> String {
-    uri.rkey()
-        .expect("An AT-URI ends in a record key")
-        .as_ref()
-        .to_owned()
+fn rkey_of(uri: &AtUri<String>) -> RecordRkey {
+    RecordRkey::new(uri.rkey().expect("An AT-URI ends in a record key").as_ref()).unwrap()
 }
 
 fn record_of(
@@ -1436,7 +1463,7 @@ fn record_of(
                 .as_str(),
         )
         .unwrap(),
-        rkey: knot_types::UriRkey::new(rkey_of(uri)).unwrap(),
+        rkey: knot_types::UriRkey::new(rkey_of(uri).as_str()).unwrap(),
         cid,
     }
 }
@@ -1458,7 +1485,7 @@ async fn record_at(
     (status, json_of(response).await)
 }
 
-async fn records_in(world: &World, repo: &RepoDid, collection: &str) -> Vec<String> {
+async fn records_in(world: &World, repo: &RepoDid, collection: &RecordCollection) -> Vec<String> {
     let params: crate::atproto::ListRecordsParams =
         serde_json::from_value(json!({ "repo": repo, "collection": collection })).unwrap();
     let listed = json_of(
@@ -1606,7 +1633,7 @@ async fn stranger_opens_tickets_until_policy_closes_and_reads_collaborators_reme
         "the editor ought to be the authenticated writer, never the repo DID"
     );
     assert_eq!(
-        records_in(&world, &repo, TICKET).await,
+        records_in(&world, &repo, &RecordCollection::new(TICKET).unwrap()).await,
         vec![uri.as_str().to_owned()]
     );
 
@@ -1643,7 +1670,7 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
             &world,
             &world.stranger,
             &repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             Some(rkey_of(&uri)),
             ticket_record(&repo, "again", ""),
         )
@@ -1652,33 +1679,41 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
     );
     message_contains(&minted, &["mints the record key"]);
 
-    futures::stream::iter([Some("3lubrptx57d22".to_owned()), None])
-        .for_each(|rkey| {
-            let (world, repo) = (&world, &repo);
-            async move {
-                let rejected = failed(
-                    create_as(
-                        world,
-                        &world.stranger,
-                        repo,
-                        "com.example.gripe",
-                        rkey,
-                        retype(ticket_record(repo, "no", ""), "com.example.gripe"),
-                    )
-                    .await,
-                    StatusCode::BAD_REQUEST,
-                );
-                message_contains(&rejected, &["isn't a collection this knot takes"]);
-            }
-        })
-        .await;
+    futures::stream::iter([
+        ("cafe.oyster.gripe", Some("3lubrptx57d22".to_owned())),
+        ("cafe.oyster.gripe", None),
+        ("org.tangled.knot.member", Some("did:plc:whelk".to_owned())),
+        (
+            "org.tangled.graph.collaborator",
+            Some("did:plc:whelk".to_owned()),
+        ),
+    ])
+    .for_each(|(collection, rkey)| {
+        let (world, repo) = (&world, &repo);
+        async move {
+            let rejected = failed(
+                create_as(
+                    world,
+                    &world.stranger,
+                    repo,
+                    &RecordCollection::new(collection).unwrap(),
+                    rkey.map(|rkey| RecordRkey::new(rkey).unwrap()),
+                    retype(ticket_record(repo, "no", ""), collection),
+                )
+                .await,
+                StatusCode::BAD_REQUEST,
+            );
+            message_contains(&rejected, &["isn't a collection this knot takes"]);
+        }
+    })
+    .await;
 
     let wrong_type = failed(
         create_as(
             &world,
             &world.stranger,
             &repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             None,
             retype(ticket_record(&repo, "kelp", ""), "org.tangled.review.patch"),
         )
@@ -1692,7 +1727,7 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
             &world,
             &world.stranger,
             &repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             rkey_of(&uri),
             json!({ "swapCommit": cid }),
         )
@@ -1706,7 +1741,7 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
             &world,
             &world.stranger,
             &repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             rkey_of(&uri),
             json!({}),
         )
@@ -1720,7 +1755,7 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
             &world,
             &world.member,
             &repo,
-            "org.tangled.feed.reaction",
+            &RecordCollection::new("org.tangled.feed.reaction").unwrap(),
             rkey_of(&uri),
             json!({ "swapRecord": cid }),
             json!({
@@ -1775,7 +1810,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
             .await,
         StatusCode::FORBIDDEN,
     );
-    assert_eq!(records_in(&world, &repo, TICKET).await.len(), 1);
+    assert_eq!(records_in(&world, &repo, &RecordCollection::new(TICKET).unwrap()).await.len(), 1);
 
     let same = ok(ticket.edit(&world.stranger, &uri, &v2, "kelp, again").await);
     assert_eq!(
@@ -1817,7 +1852,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
             &world,
             &world.admin,
             &repo,
-            TICKET,
+            &RecordCollection::new(TICKET).unwrap(),
             rkey_of(&uri),
             json!({ "swapRecord": "bafyreidoesnotparse" }),
         )
@@ -1839,7 +1874,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     let (status, gone) = record_at(&world, &repo, &uri, None).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(gone["error"], "RecordNotFound");
-    assert!(records_in(&world, &repo, TICKET).await.is_empty());
+    assert!(records_in(&world, &repo, &RecordCollection::new(TICKET).unwrap()).await.is_empty());
     assert!(
         block_served(&world, &repo, &v1).await,
         "The block tree still keeps the prose git can't delete"
@@ -1916,7 +1951,7 @@ async fn sync_record_blocks(
                     .as_str(),
             )
             .unwrap(),
-            rkey: knot_types::UriRkey::new(rkey_of(uri)).unwrap(),
+            rkey: knot_types::UriRkey::new(rkey_of(uri).as_str()).unwrap(),
         }),
     )
     .await
@@ -1967,7 +2002,7 @@ fn cob_version_bytes(
                 .as_str(),
         )
         .unwrap(),
-        knot_types::RecordRkey::new(rkey_of(uri)).unwrap(),
+        rkey_of(uri),
     );
     let object = match world.state.index.social_object_at(repo, &address) {
         knot_index::Resolved::Ready(Some(object)) => object,
@@ -2018,7 +2053,7 @@ async fn deleted_prose_stays_off_every_presenting_route_and_reachable_from_histo
         "The deleted version's own CID mustn't resurrect it."
     );
     assert!(
-        records_in(&world, &repo, TICKET).await.is_empty(),
+        records_in(&world, &repo, &RecordCollection::new(TICKET).unwrap()).await.is_empty(),
         "listRecords must drop the row."
     );
     let proof = sync_record_blocks(&world, &repo, &uri).await;
@@ -2434,7 +2469,7 @@ async fn blocklist_lifecycle() {
         as_admin(
             &world,
             crate::blocklist::ban,
-            BAN,
+            &nsid(BAN),
             json!({ "subject": subject })
         )
         .await
@@ -2455,7 +2490,7 @@ async fn blocklist_lifecycle() {
         as_admin(
             &world,
             crate::blocklist::unban,
-            UNBAN,
+            &nsid(UNBAN),
             json!({ "subject": subject })
         )
         .await
@@ -2476,7 +2511,7 @@ async fn blocklist_lifecycle() {
         as_admin(
             &world,
             crate::blocklist::ban,
-            BAN,
+            &nsid(BAN),
             json!({ "subject": format!("did:web:{ADMIN_HOST}") })
         )
         .await
@@ -2488,7 +2523,7 @@ async fn blocklist_lifecycle() {
         as_stranger(
             &world,
             crate::blocklist::ban,
-            BAN,
+            &nsid(BAN),
             json!({ "subject": format!("did:web:{MEMBER_HOST}") })
         )
         .await
@@ -2520,7 +2555,7 @@ async fn member_lifecycle() {
         as_admin(
             &world,
             crate::members::remove_member,
-            REMOVE_MEMBER,
+            &nsid(REMOVE_MEMBER),
             subject.clone()
         )
         .await
@@ -2536,7 +2571,7 @@ async fn member_lifecycle() {
         as_admin(
             &world,
             crate::members::remove_member,
-            REMOVE_MEMBER,
+            &nsid(REMOVE_MEMBER),
             subject
         )
         .await
@@ -2558,9 +2593,9 @@ async fn redeem(world: &World, actor: &Actor, code: &str) -> StatusCode {
         actor,
         // derived, never spelled twice: these tests call the handler directly, so
         // a token minted for the wrong nsid would still agree with itself
-        crate::invite_codes::REDEEM_ROUTE
+        &nsid(crate::invite_codes::REDEEM_ROUTE
             .strip_prefix("/xrpc/")
-            .expect("xrpc route paths are prefixed"),
+            .expect("xrpc route paths are prefixed")),
         json!({ "code": code }),
     )
     .await
@@ -2619,7 +2654,7 @@ async fn a_link_redeemed_by_a_member_the_admin_had_already_added_is_a_no_op() {
     assert_eq!(
         redeem(&world, &world.member, &code).await,
         StatusCode::OK,
-        "a redemption by an account already on the roll must answer ok, not conflict"
+        "a redemption by an account already on the grant list must answer ok, not conflict"
     );
     assert_eq!(
         world.state.index.effective_member(&member),
@@ -2658,7 +2693,7 @@ async fn add_member_auth_outcomes() {
 
     let world = World::new();
     let lowercase = {
-        let token = mint(&world.admin, ADD_MEMBER);
+        let token = mint(&world.admin, &nsid(ADD_MEMBER));
         let mut headers = HeaderMap::new();
         headers.insert(
             AUTHORIZATION,
@@ -2668,7 +2703,7 @@ async fn add_member_auth_outcomes() {
     };
     let cases = vec![
         Case {
-            headers: bearer(&mint(&world.member, ADD_MEMBER)),
+            headers: bearer(&mint(&world.member, &nsid(ADD_MEMBER))),
             body: json!({ "subject": "did:web:olaren.dev" }),
             status: StatusCode::FORBIDDEN,
             why: "a non-admin cannot add a member",
@@ -2680,7 +2715,7 @@ async fn add_member_auth_outcomes() {
             why: "a request without a token is unauthorized",
         },
         Case {
-            headers: bearer(&mint(&world.admin, ADD_MEMBER)),
+            headers: bearer(&mint(&world.admin, &nsid(ADD_MEMBER))),
             body: json!({ "subject": "not-a-did" }),
             status: StatusCode::BAD_REQUEST,
             why: "an invalid DID is rejected at decode by the newtype Deserialize, never reaching a handler",
@@ -2722,7 +2757,7 @@ async fn a_transient_upstream_identity_failure_is_a_503_named_upstream_unavailab
     });
     let (_dir, state) = build_state(responder, true);
     let admin = actor(1, ADMIN_HOST);
-    let token = mint(&admin, ADD_MEMBER);
+    let token = mint(&admin, &nsid(ADD_MEMBER));
     let response = into_response(
         crate::members::add_member(
             State(state),
@@ -2751,17 +2786,18 @@ async fn concurrent_first_member_adds_converge_to_a_single_cob_object() {
     use knot_git::Repo;
 
     let world = World::new();
+    let method = nsid(ADD_MEMBER);
     let (left, right) = tokio::join!(
         as_admin(
             &world,
             crate::members::add_member,
-            ADD_MEMBER,
+            &method,
             json!({ "subject": "did:web:witchcraft.systems" })
         ),
         as_admin(
             &world,
             crate::members::add_member,
-            ADD_MEMBER,
+            &method,
             json!({ "subject": "did:web:isabelroses.com" })
         ),
     );
@@ -2777,9 +2813,9 @@ async fn concurrent_first_member_adds_converge_to_a_single_cob_object() {
     let hosts = ["witchcraft.systems", "isabelroses.com"];
     hosts.iter().for_each(|host| {
         assert_eq!(
-            world.on_roll(None, &account(host)),
+            world.on_grant_list(None, &account(host)),
             Resolved::Ready(true),
-            "both concurrent adds reached the one roll, and {host} is on it"
+            "both concurrent adds wrote to the same grant list, and {host} is on it"
         );
     });
 }
@@ -2813,7 +2849,7 @@ async fn re_adding_a_member_under_warming_appends_no_redundant_change() {
         )
         .unwrap();
 
-    let token = mint(&admin, ADD_MEMBER);
+    let token = mint(&admin, &nsid(ADD_MEMBER));
     assert_eq!(
         into_response(
             crate::members::add_member(
@@ -2864,7 +2900,7 @@ async fn create_mints_a_did_plc_repo_and_refuses_a_duplicate_name() {
         "a second repo of the same name is refused, never silently overwritten"
     );
     assert_eq!(
-        resolve(&world, "anemone"),
+        resolve(&world, &RepoName::new("anemone").unwrap()),
         Resolved::Ready(Some(repo_did.clone())),
         "the original repo still owns the name"
     );
@@ -2917,20 +2953,25 @@ async fn create_and_reserve_reject_bad_identities() {
         "a did:web create without a prior reserveKey is refused"
     );
     assert_eq!(
-        resolve(&world, "uni"),
+        resolve(&world, &RepoName::new("uni").unwrap()),
         Resolved::Ready(None),
         "nothing was registered for the unproven did:web"
     );
 
     assert_eq!(
-        reserve_status(&world, &world.member, &format!("did:web:{KNOT_HOST}")).await,
+        reserve_status(
+            &world,
+            &world.member,
+            &RepoDid::new(format!("did:web:{KNOT_HOST}")).unwrap(),
+        )
+        .await,
         StatusCode::BAD_REQUEST,
         "the knot's own DID cannot have a repo key reserved against it"
     );
 
-    let unpublished = "did:web:conch.olaren.dev";
+    let unpublished = RepoDid::new("did:web:conch.olaren.dev").unwrap();
     assert_eq!(
-        reserve_status(&world, &world.member, unpublished).await,
+        reserve_status(&world, &world.member, &unpublished).await,
         StatusCode::OK
     );
     let impostor = knot_types::crypto::multikey(0xe7, signer(99).public_key().as_bytes());
@@ -2939,7 +2980,7 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.member,
-            json!({ "name": "conch", "did": unpublished })
+            json!({ "name": "conch", "did": &unpublished })
         )
         .await,
         StatusCode::BAD_REQUEST,
@@ -2948,15 +2989,15 @@ async fn create_and_reserve_reject_bad_identities() {
     assert!(
         world
             .layout
-            .open(&RepoDid::new(unpublished).unwrap())
+            .open(&unpublished)
             .is_err(),
         "the repo was never created on disk"
     );
 
-    let victim = "did:web:victim.olaren.dev";
-    let reserved = reserve_repo_key(&world, victim).await;
+    let victim = RepoDid::new("did:web:victim.olaren.dev").unwrap();
+    let reserved = reserve_repo_key(&world, &victim).await;
     assert_eq!(
-        reserve_repo_key(&world, victim).await,
+        reserve_repo_key(&world, &victim).await,
         reserved,
         "re-reserving returns the same key so an already-published document stays valid"
     );
@@ -2964,14 +3005,14 @@ async fn create_and_reserve_reject_bad_identities() {
         create_status(
             &world,
             &world.admin,
-            json!({ "name": "victim", "did": victim })
+            json!({ "name": "victim", "did": &victim })
         )
         .await,
         StatusCode::BAD_REQUEST,
         "only the account that reserved the did:web may create it"
     );
     assert!(
-        world.layout.open(&RepoDid::new(victim).unwrap()).is_err(),
+        world.layout.open(&victim).is_err(),
         "the hijack attempt created no repo on disk"
     );
 
@@ -2997,12 +3038,12 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
     let did = "did:web:nautilus.olaren.dev";
-    let reserved_key = reserve_repo_key(&world, did).await;
+    let reserved_key = reserve_repo_key(&world, &RepoDid::new(did).unwrap()).await;
 
     let response = as_member(
         &world,
         crate::repos::create_repo,
-        CREATE,
+        &nsid(CREATE),
         json!({ "name": "nautilus", "did": did }),
     )
     .await;
@@ -3035,7 +3076,7 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
         as_member(
             &world,
             crate::collaborators::add_collaborator,
-            ADD_COLLAB,
+            &nsid(ADD_COLLAB),
             json!({ "repo": did, "subject": "did:web:witchcraft.systems" })
         )
         .await
@@ -3054,7 +3095,7 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
     let squid = "did:web:squid.olaren.dev";
     let victim = RepoDid::new(squid).unwrap();
     world.layout.create(&victim).unwrap();
-    reserve_repo_key(&world, squid).await;
+    reserve_repo_key(&world, &victim).await;
     assert_eq!(
         create_status(
             &world,
@@ -3130,7 +3171,7 @@ async fn deleting_a_repo_records_the_deactivation_for_get_repo_status() {
     as_member(
         &world,
         crate::repos::delete_repo,
-        DELETE,
+        &nsid(DELETE),
         json!({ "repo": repo.as_str() }),
     )
     .await;
@@ -3152,7 +3193,7 @@ async fn resolve_by_name_matches_the_rkey_case_sensitively() {
         into_response(
             crate::repos::create_repo(
                 State(Arc::clone(&state)),
-                bearer(&mint(&admin, CREATE)),
+                bearer(&mint(&admin, &nsid(CREATE))),
                 crate::Method::from_nsid(CREATE),
                 body(json!({ "name": "anemone" })),
             )
@@ -3178,17 +3219,32 @@ async fn reserve_key_refuses_once_the_pending_limit_is_reached() {
     world.grandfather(MEMBER_HOST);
 
     assert_eq!(
-        reserve_status(&world, &world.member, "did:web:p0.olaren.dev").await,
+        reserve_status(
+            &world,
+            &world.member,
+            &RepoDid::new("did:web:p0.olaren.dev").unwrap(),
+        )
+        .await,
         StatusCode::OK,
         "first reservation is within the limit"
     );
     assert_eq!(
-        reserve_status(&world, &world.member, "did:web:p1.olaren.dev").await,
+        reserve_status(
+            &world,
+            &world.member,
+            &RepoDid::new("did:web:p1.olaren.dev").unwrap(),
+        )
+        .await,
         StatusCode::OK,
         "second reservation reaches the limit"
     );
     assert_eq!(
-        reserve_status(&world, &world.member, "did:web:p2.olaren.dev").await,
+        reserve_status(
+            &world,
+            &world.member,
+            &RepoDid::new("did:web:p2.olaren.dev").unwrap(),
+        )
+        .await,
         StatusCode::TOO_MANY_REQUESTS,
         "member cannot grow the sealed store without bound past the pending-reservation limit"
     );
@@ -3200,21 +3256,34 @@ async fn one_account_cannot_exhaust_the_global_reservation_budget() {
     world.grandfather(MEMBER_HOST);
 
     let world_ref = &world;
-    futures::stream::iter(["did:web:m0.olaren.dev", "did:web:m1.olaren.dev"])
-        .for_each(|did| async move {
+    futures::stream::iter([
+        RepoDid::new("did:web:m0.olaren.dev").unwrap(),
+        RepoDid::new("did:web:m1.olaren.dev").unwrap(),
+    ])
+    .for_each(|did| async move {
             assert_eq!(
-                reserve_status(world_ref, &world_ref.member, did).await,
+                reserve_status(world_ref, &world_ref.member, &did).await,
                 StatusCode::OK
             );
         })
         .await;
     assert_eq!(
-        reserve_status(&world, &world.member, "did:web:m2.olaren.dev").await,
+        reserve_status(
+            &world,
+            &world.member,
+            &RepoDid::new("did:web:m2.olaren.dev").unwrap(),
+        )
+        .await,
         StatusCode::TOO_MANY_REQUESTS,
         "member is held to its per-actor reservation budget"
     );
     assert_eq!(
-        reserve_status(&world, &world.admin, "did:web:admin0.olaren.dev").await,
+        reserve_status(
+            &world,
+            &world.admin,
+            &RepoDid::new("did:web:admin0.olaren.dev").unwrap(),
+        )
+        .await,
         StatusCode::OK,
         "a different account keeps its own budget while global capacity remains"
     );
@@ -3228,7 +3297,7 @@ async fn concurrent_reserve_key_calls_all_succeed() {
     let handles: Vec<_> = (0..24)
         .map(|i| {
             let state = world.state();
-            let token = mint(&world.member, RESERVE);
+            let token = mint(&world.member, &nsid(RESERVE));
             let payload = body(json!({ "repoDid": format!("did:web:r{i}.olaren.dev") }));
             tokio::spawn(async move {
                 into_response(
@@ -3278,7 +3347,7 @@ async fn collaborator_lifecycle() {
         as_member(
             &world,
             crate::collaborators::remove_collaborator,
-            REMOVE_COLLAB,
+            &nsid(REMOVE_COLLAB),
             subject()
         )
         .await
@@ -3297,7 +3366,7 @@ async fn collaborator_lifecycle() {
         as_member(
             &world,
             crate::collaborators::remove_collaborator,
-            REMOVE_COLLAB,
+            &nsid(REMOVE_COLLAB),
             subject()
         )
         .await
@@ -3316,7 +3385,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
         as_admin(
             &world,
             crate::collaborators::add_collaborator,
-            ADD_COLLAB,
+            &nsid(ADD_COLLAB),
             json!({ "repo": repo_did, "subject": "did:web:isabelroses.com" })
         )
         .await
@@ -3328,7 +3397,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
         as_stranger(
             &world,
             crate::branches::set_default_branch,
-            SET_DEFAULT,
+            &nsid(SET_DEFAULT),
             json!({ "repo": repo_did, "defaultBranch": "trunk" })
         )
         .await
@@ -3340,7 +3409,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
         as_stranger(
             &world,
             crate::branches::delete_branch,
-            DELETE_BRANCH,
+            &nsid(DELETE_BRANCH),
             json!({ "repo": repo_did, "branch": "trunk" })
         )
         .await
@@ -3352,7 +3421,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
         as_stranger(
             &world,
             crate::repos::delete_repo,
-            DELETE,
+            &nsid(DELETE),
             json!({ "repo": repo_did })
         )
         .await
@@ -3362,7 +3431,13 @@ async fn repo_management_is_owner_or_collaborator_gated() {
     );
 
     assert_eq!(
-        rename_repo_as(&world, &world.stranger, &repo_did, "stolen").await,
+        rename_repo_as(
+            &world,
+            &world.stranger,
+            &repo_did,
+            &RepoRkey::new("stolen").unwrap(),
+        )
+        .await,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -3373,7 +3448,13 @@ async fn repo_management_is_owner_or_collaborator_gated() {
 
     world.grandfather_collaborator(&repo_did, STRANGER_HOST);
     assert_eq!(
-        rename_repo_as(&world, &world.stranger, &repo_did, "periwinkle").await,
+        rename_repo_as(
+            &world,
+            &world.stranger,
+            &repo_did,
+            &RepoRkey::new("periwinkle").unwrap(),
+        )
+        .await,
         StatusCode::OK,
         "rename is gated by can_push, so a collaborator may rename"
     );
@@ -3389,7 +3470,7 @@ async fn the_owner_sets_the_default_branch_by_repo_did() {
         as_member(
             &world,
             crate::branches::set_default_branch,
-            SET_DEFAULT,
+            &nsid(SET_DEFAULT),
             json!({ "repo": repo_did, "defaultBranch": "trunk" })
         )
         .await
@@ -3441,7 +3522,7 @@ async fn set_default_branch_rejections() {
         as_member(
             &world,
             crate::branches::set_default_branch,
-            SET_DEFAULT,
+            &nsid(SET_DEFAULT),
             json!({ "repo": "did:web:squid.oyster.cafe", "defaultBranch": "trunk" })
         )
         .await
@@ -3453,7 +3534,7 @@ async fn set_default_branch_rejections() {
         as_member(
             &world,
             crate::branches::set_default_branch,
-            SET_DEFAULT,
+            &nsid(SET_DEFAULT),
             json!({ "repo": repo_did, "defaultBranch": "ghost" })
         )
         .await
@@ -3505,7 +3586,7 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
         as_member(
             &world,
             crate::branches::delete_branch,
-            DELETE_BRANCH,
+            &nsid(DELETE_BRANCH),
             json!({ "repo": repo_did, "branch": "trunk" })
         )
         .await
@@ -3523,7 +3604,7 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
         as_member(
             &world,
             crate::branches::delete_branch,
-            DELETE_BRANCH,
+            &nsid(DELETE_BRANCH),
             json!({ "repo": repo_did, "branch": "main" })
         )
         .await
@@ -3543,7 +3624,7 @@ async fn delete_repo_lifecycle_and_guards() {
         as_member(
             &world,
             crate::repos::delete_repo,
-            DELETE,
+            &nsid(DELETE),
             json!({ "repo": plain })
         )
         .await
@@ -3555,16 +3636,16 @@ async fn delete_repo_lifecycle_and_guards() {
         "bare repo is removed from disk"
     );
     assert_eq!(
-        resolve(&world, "whelk"),
+        resolve(&world, &RepoName::new("whelk").unwrap()),
         Resolved::Ready(None),
         "repo is deregistered"
     );
 
     let guarded = create_repo_helper(&world, "conch").await;
-    world.publish_pds_record("conch");
+    world.publish_pds_record(&RecordRkey::new("conch").unwrap());
     let delete_conch = || json!({ "repo": guarded });
     assert_eq!(
-        as_member(&world, crate::repos::delete_repo, DELETE, delete_conch())
+        as_member(&world, crate::repos::delete_repo, &nsid(DELETE), delete_conch())
             .await
             .status(),
         StatusCode::CONFLICT,
@@ -3577,14 +3658,14 @@ async fn delete_repo_lifecycle_and_guards() {
 
     let force_conch = || json!({ "repo": guarded, "force": true });
     assert_eq!(
-        as_member(&world, crate::repos::delete_repo, DELETE, force_conch())
+        as_member(&world, crate::repos::delete_repo, &nsid(DELETE), force_conch())
             .await
             .status(),
         StatusCode::FORBIDDEN,
         "force is an admin-only escape hatch instead of the owner's"
     );
     assert_eq!(
-        as_admin(&world, crate::repos::delete_repo, DELETE, force_conch())
+        as_admin(&world, crate::repos::delete_repo, &nsid(DELETE), force_conch())
             .await
             .status(),
         StatusCode::OK,
@@ -3603,16 +3684,16 @@ async fn rename_alias_lifecycle() {
 
     let repo_a = create_repo_helper(&world, "alpha").await;
     assert_eq!(
-        rename_repo_as(&world, &world.member, &repo_a, "alphanew").await,
+        rename_repo_as(&world, &world.member, &repo_a, &RepoRkey::new("alphanew").unwrap()).await,
         StatusCode::OK
     );
     assert_eq!(
-        resolve(&world, "alphanew"),
+        resolve(&world, &RepoName::new("alphanew").unwrap()),
         Resolved::Ready(Some(repo_a.clone())),
         "the new rkey resolves on the very next read"
     );
     assert_eq!(
-        resolve(&world, "alpha"),
+        resolve(&world, &RepoName::new("alpha").unwrap()),
         Resolved::Ready(Some(repo_a.clone())),
         "the prior rkey keeps resolving as an alias"
     );
@@ -3625,38 +3706,38 @@ async fn rename_alias_lifecycle() {
     let repo_a2 = create_repo_helper(&world, "alpha").await;
     assert_ne!(repo_a2, repo_a, "a brand-new repo DID was minted");
     assert_eq!(
-        resolve(&world, "alpha"),
+        resolve(&world, &RepoName::new("alpha").unwrap()),
         Resolved::Ready(Some(repo_a2.clone())),
         "the reused rkey now resolves to the new repo"
     );
     assert_eq!(
-        resolve(&world, "alphanew"),
+        resolve(&world, &RepoName::new("alphanew").unwrap()),
         Resolved::Ready(Some(repo_a.clone())),
         "the renamed repo keeps its canonical rkey"
     );
 
     let repo_b = create_repo_helper(&world, "beta").await;
     assert_eq!(
-        rename_repo_as(&world, &world.member, &repo_b, "alpha").await,
+        rename_repo_as(&world, &world.member, &repo_b, &RepoRkey::new("alpha").unwrap()).await,
         StatusCode::CONFLICT,
         "a rename cannot take the canonical rkey of another live repo"
     );
     assert_eq!(
-        resolve(&world, "alpha"),
+        resolve(&world, &RepoName::new("alpha").unwrap()),
         Resolved::Ready(Some(repo_a2)),
         "the contested rkey still belongs to its original repo"
     );
 
     let repo_g = create_repo_helper(&world, "gamma").await;
     assert_eq!(
-        rename_repo_as(&world, &world.member, &repo_g, "gammanew").await,
+        rename_repo_as(&world, &world.member, &repo_g, &RepoRkey::new("gammanew").unwrap()).await,
         StatusCode::OK
     );
     assert_eq!(
         as_member(
             &world,
             crate::repos::delete_repo,
-            DELETE,
+            &nsid(DELETE),
             json!({ "repo": repo_g })
         )
         .await
@@ -3668,14 +3749,14 @@ async fn rename_alias_lifecycle() {
         "a renamed repo is deleted through its new rkey"
     );
     assert_eq!(
-        resolve(&world, "gamma"),
+        resolve(&world, &RepoName::new("gamma").unwrap()),
         Resolved::Ready(None),
         "deletion drops the retained alias along with the repo"
     );
 
     let ghost = RepoDid::new("did:web:ghost.nel.pet").unwrap();
     assert_eq!(
-        rename_repo_as(&world, &world.member, &ghost, "kelp").await,
+        rename_repo_as(&world, &world.member, &ghost, &RepoRkey::new("kelp").unwrap()).await,
         StatusCode::NOT_FOUND,
         "renaming a repo this knot doesn't host is 404 instead of 403"
     );
@@ -3689,7 +3770,7 @@ async fn a_rename_against_a_warming_registry_is_unavailable_not_forbidden() {
     });
     let (_dir, state) = build_state(responder, false);
 
-    let token = mint(&admin, RENAME);
+    let token = mint(&admin, &nsid(RENAME));
     assert_eq!(
         into_response(
             crate::repos::rename_repo(
@@ -3772,14 +3853,14 @@ async fn the_router_binds_each_route_to_its_matched_method_scope() {
         request
     };
 
-    let matched = mint(&world.admin, ADD_MEMBER);
+    let matched = mint(&world.admin, &nsid(ADD_MEMBER));
     assert_eq!(
         app.clone().oneshot(post(matched)).await.unwrap().status(),
         StatusCode::OK,
         "a token whose lxm is the route's own method authenticates"
     );
 
-    let sibling = mint(&world.admin, REMOVE_MEMBER);
+    let sibling = mint(&world.admin, &nsid(REMOVE_MEMBER));
     assert_eq!(
         app.oneshot(post(sibling)).await.unwrap().status(),
         StatusCode::UNAUTHORIZED,
@@ -3991,7 +4072,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({
                     "repo": repo_did,
                     "branch": "main",
@@ -4056,7 +4137,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({
                     "repo": repo_did,
                     "branch": "main",
@@ -4117,7 +4198,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({
                     "repo": repo_did,
                     "branch": "main",
@@ -4162,7 +4243,7 @@ mod merge_endpoints {
             as_stranger(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({ "repo": repo_did, "branch": "main", "patch": UNIFIED_PATCH })
             )
             .await
@@ -4175,7 +4256,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({ "repo": repo_did, "branch": "main", "patch": UNIFIED_PATCH })
             )
             .await
@@ -4190,12 +4271,12 @@ mod merge_endpoints {
         );
 
         assert_eq!(
-            as_member(&world, crate::merge::merge, MERGE, json!({ "repo": repo_did, "branch": "driftwood", "patch": UNIFIED_PATCH, "commitMessage": "tide" })).await.status(),
+            as_member(&world, crate::merge::merge, &nsid(MERGE), json!({ "repo": repo_did, "branch": "driftwood", "patch": UNIFIED_PATCH, "commitMessage": "tide" })).await.status(),
             StatusCode::BAD_REQUEST,
             "merging into a branch the repo lacks is an invalid request"
         );
 
-        let response = as_member(&world, crate::merge::merge, MERGE, json!({ "repo": repo_did, "branch": "main", "patch": CONFLICTING_PATCH, "commitMessage": "tide" })).await;
+        let response = as_member(&world, crate::merge::merge, &nsid(MERGE), json!({ "repo": repo_did, "branch": "main", "patch": CONFLICTING_PATCH, "commitMessage": "tide" })).await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
         let json = json_of(response).await;
         assert_eq!(json["error"], "MergeConflict");
@@ -4275,7 +4356,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::repos::create_repo,
-                CREATE,
+                &nsid(CREATE),
                 json!({ "name": "Periwinkle" })
             )
             .await
@@ -4283,10 +4364,10 @@ mod merge_endpoints {
             StatusCode::OK
         );
         assert!(matches!(
-            resolve(&world, "Periwinkle"),
+            resolve(&world, &RepoName::new("Periwinkle").unwrap()),
             Resolved::Ready(None)
         ));
-        let repo_did = match resolve(&world, "periwinkle") {
+        let repo_did = match resolve(&world, &RepoName::new("periwinkle").unwrap()) {
             Resolved::Ready(Some(did)) => did,
             other => panic!("Repo wasn't registered under its lowercased name: {other:?}"),
         };
@@ -4319,7 +4400,7 @@ mod merge_endpoints {
             as_member(
                 &world,
                 crate::merge::merge,
-                MERGE,
+                &nsid(MERGE),
                 json!({ "repo": repo_did, "branch": "main", "patch": UNIFIED_PATCH, "commitMessage": "tide" })
             )
             .await
@@ -4412,8 +4493,8 @@ mod fork_endpoints {
         OwnerDid::new(format!("did:web:{MEMBER_HOST}")).unwrap()
     }
 
-    fn source_url(rkey: &str) -> String {
-        format!("https://{KNOT_HOST}/did:web:{MEMBER_HOST}/{rkey}")
+    fn source_url(rkey: &RepoRkey) -> String {
+        format!("https://{KNOT_HOST}/did:web:{MEMBER_HOST}/{}", rkey.as_str())
     }
 
     fn described_content(world: &World, did: &RepoDid) -> Option<String> {
@@ -4425,7 +4506,7 @@ mod fork_endpoints {
             as_member(
                 world,
                 crate::repos::create_repo,
-                CREATE,
+                &nsid(CREATE),
                 json!({ "name": name, "source": source })
             )
             .await
@@ -4442,15 +4523,15 @@ mod fork_endpoints {
         }
     }
 
-    fn tangled(did: &str) -> serde_json::Value {
-        json!({ "$type": knot_record::manifest::SOURCE_TANGLED, "did": did })
+    fn tangled(did: &Did) -> serde_json::Value {
+        json!({ "$type": knot_record::manifest::SOURCE_TANGLED, "did": did.as_str() })
     }
 
     fn external(uri: &str) -> serde_json::Value {
         json!({ "$type": knot_record::manifest::SOURCE_EXTERNAL, "uri": uri })
     }
 
-    async fn fork_repo(world: &World, source: &str, pds: &str, name: &str) -> RepoDid {
+    async fn fork_repo(world: &World, source: &Did, pds: &KnotServiceUrl, name: &str) -> RepoDid {
         world.publish_plc_doc(source, pds);
         let did = create_repo_from(world, tangled(source), name).await;
         crate::imports::run_one(&world.state, &did).await;
@@ -4504,7 +4585,7 @@ mod fork_endpoints {
         as_member(
             world,
             crate::repos::create_repo,
-            CREATE,
+            &nsid(CREATE),
             json!({ "name": "uni", "source": external(source) }),
         )
         .await
@@ -4521,7 +4602,7 @@ mod fork_endpoints {
         .await;
         let tip = tips[1];
 
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         let job = read_job(&world, &did);
         assert_eq!(
             job.state,
@@ -4561,7 +4642,7 @@ mod fork_endpoints {
         source.set_head(&master_ref()).unwrap();
         let tip = advance(&source, &master_ref(), "reef.txt", "kelp forest\n", 1_000);
 
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         rewrite_sidecar(&world, &did, |job| {
             job["refs"]["head_symref"] = serde_json::Value::Null;
         });
@@ -4577,7 +4658,7 @@ mod fork_endpoints {
         let world = import_world();
         let (source_did, _) = kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;
         let source = world.layout.open(&source_did).unwrap();
-        let source_url = source_url("kelp");
+        let source_url = source_url(&RepoRkey::new("kelp").unwrap());
         let did = import_of(&world, &source_url).await;
         let old = world
             .layout
@@ -4597,7 +4678,7 @@ mod fork_endpoints {
             as_member(
                 &world,
                 crate::repos::create_repo,
-                CREATE,
+                &nsid(CREATE),
                 json!({ "name": "uni", "source": external(&source_url) })
             )
             .await
@@ -4647,7 +4728,7 @@ mod fork_endpoints {
         )
         .await;
         let new = tips[1];
-        let source_url = source_url("kelp");
+        let source_url = source_url(&RepoRkey::new("kelp").unwrap());
         let did = import_of(&world, &source_url).await;
 
         rewrite_sidecar(&world, &did, |job| {
@@ -4682,7 +4763,7 @@ mod fork_endpoints {
     async fn describe_repo_hides_the_import_reason_from_anonymous_callers() {
         let world = import_world();
         let _ = kelp_source(&world, &[]).await;
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         // point the stored source at a host that never answers, so the fetch fails
         rewrite_sidecar(&world, &did, |job| {
             job["source"] = json!("https://barnacle.nel.pet/did:plc:nowhere/uni");
@@ -4713,7 +4794,7 @@ mod fork_endpoints {
             "an anonymous caller gets the stable reason, never the raw import error"
         );
 
-        let owner_token = mint(&world.member, DESCRIBE_REPO);
+        let owner_token = mint(&world.member, &nsid(DESCRIBE_REPO));
         let owner = described_repo(&world, bearer(&owner_token), &did).await;
         assert_eq!(owner["content"], json!("failed"));
         let raw_reason = owner["reason"]
@@ -4730,7 +4811,7 @@ mod fork_endpoints {
             as_member(
                 &world,
                 crate::repos::create_repo,
-                CREATE,
+                &nsid(CREATE),
                 json!({ "name": "uni", "source": external("http://kelp.example/uni") })
             )
             .await
@@ -4743,7 +4824,7 @@ mod fork_endpoints {
     async fn queued_imports_are_recovered_without_scanning_git_internals() {
         let world = import_world();
         let _ = kelp_source(&world, &[]).await;
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         let repo_path = world.state.layout.repo_path(&did).unwrap();
         let nested = repo_path.join("objects/aa");
         std::fs::create_dir_all(&nested).unwrap();
@@ -4770,7 +4851,7 @@ mod fork_endpoints {
     async fn a_failed_fetch_stays_on_the_record() {
         let world = import_world();
         let _ = kelp_source(&world, &[]).await;
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         // point the stored source at a host that never answers, so the fetch fails
         rewrite_sidecar(&world, &did, |job| {
             job["source"] = json!("https://barnacle.nel.pet/did:plc:nowhere/uni");
@@ -4791,7 +4872,7 @@ mod fork_endpoints {
     async fn a_fetch_interrupted_by_a_restart_is_reported_not_resumed() {
         let world = import_world();
         let _ = kelp_source(&world, &[]).await;
-        let did = import_of(&world, &source_url("kelp")).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         rewrite_sidecar(&world, &did, |job| job["state"] = json!("fetching"));
 
         crate::imports::recover(&world.state);
@@ -4829,7 +4910,7 @@ mod fork_endpoints {
         .await;
         let tip = tips[1];
 
-        let imported_did = import_of(&world, &source_url("kelp")).await;
+        let imported_did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
         crate::imports::run_one(&world.state, &imported_did).await;
         let imported = world.layout.open(&imported_did).unwrap();
         assert_eq!(
@@ -4879,8 +4960,8 @@ mod fork_endpoints {
         });
         let fork_did = fork_repo(
             &world,
-            source_did.as_str(),
-            &format!("https://{KNOT_HOST}"),
+            &Did::new_owned(source_did.as_str()).unwrap(),
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
             "uni",
         )
         .await;
@@ -4902,7 +4983,7 @@ mod fork_endpoints {
             world,
             crate::forks::fork_sync,
             actor,
-            FORK_SYNC,
+            &nsid(FORK_SYNC),
             json!({ "repo": fork_did, "branch": branch }),
         )
         .await
@@ -4918,7 +4999,7 @@ mod fork_endpoints {
         as_member(
             world,
             crate::forks::hidden_ref,
-            HIDDEN_REF,
+            &nsid(HIDDEN_REF),
             json!({
                 "repo": fork_did,
                 "forkRef": fork_ref,
@@ -4971,15 +5052,19 @@ mod fork_endpoints {
     #[tokio::test]
     async fn forking_a_source_this_knot_does_not_host_is_not_found() {
         const GHOST: &str = "did:plc:whelkwhelkwhelkwhelkwhel";
+        let ghost = Did::new_owned(GHOST).unwrap();
         let world = World::new();
         world.grandfather(MEMBER_HOST);
-        world.publish_plc_doc(GHOST, &format!("https://{KNOT_HOST}"));
+        world.publish_plc_doc(
+            &ghost,
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
+        );
         assert_eq!(
             as_member(
                 &world,
                 crate::repos::create_repo,
-                CREATE,
-                json!({ "name": "uni", "source": tangled(GHOST) })
+                &nsid(CREATE),
+                json!({ "name": "uni", "source": tangled(&ghost) })
             )
             .await
             .status(),
@@ -5047,8 +5132,8 @@ mod fork_endpoints {
 
         let fork_did = fork_repo(
             &world,
-            source_did.as_str(),
-            &format!("https://{KNOT_HOST}"),
+            &Did::new_owned(source_did.as_str()).unwrap(),
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
             "Nautilus",
         )
         .await;
@@ -5266,9 +5351,15 @@ mod fork_endpoints {
             "a repo with no upstream still uses this knot's configured format"
         );
 
-        let squid = "did:plc:squidsquidsquidsquidsqui";
-        let remote = format!("https://barnacle.nel.pet/{squid}");
-        let fork_did = fork_repo(&world, squid, "https://barnacle.nel.pet", "uni").await;
+        let squid = Did::new_owned("did:plc:squidsquidsquidsquidsqui").unwrap();
+        let remote = format!("https://barnacle.nel.pet/{}", squid.as_str());
+        let fork_did = fork_repo(
+            &world,
+            &squid,
+            &KnotServiceUrl::new("https://barnacle.nel.pet").unwrap(),
+            "uni",
+        )
+        .await;
         let fork = world.layout.open(&fork_did).unwrap();
         assert_eq!(
             fork.object_format(),
@@ -5334,7 +5425,12 @@ mod legacy_admin_route {
 
     const SECRET: &str = "nekomilk2";
 
-    async fn call(router: &axum::Router, user: &str, password: &str, subject: &str) -> StatusCode {
+    async fn call(
+        router: &axum::Router,
+        user: &str,
+        password: &str,
+        subject: &AccountDid,
+    ) -> StatusCode {
         call_at(router, ADD_MEMBER_ROUTE, user, password, subject).await
     }
 
@@ -5343,7 +5439,7 @@ mod legacy_admin_route {
         route: &str,
         user: &str,
         password: &str,
-        subject: &str,
+        subject: &AccountDid,
     ) -> StatusCode {
         let encoded = base64::engine::general_purpose::STANDARD
             .encode(format!("{user}:{password}").as_bytes());
@@ -5366,7 +5462,7 @@ mod legacy_admin_route {
             Arc::clone(&world.state),
             LegacyAdminSecret::new(SECRET).unwrap(),
         ));
-        let subject = format!("did:web:{MEMBER_HOST}");
+        let subject = account(MEMBER_HOST);
 
         let version = http::Request::builder()
             .method("GET")
@@ -5390,14 +5486,25 @@ mod legacy_admin_route {
                 .all(|status| *status == StatusCode::UNAUTHORIZED),
             "the knot refuses a wrong user or secret, got {refused:?}"
         );
-        assert_eq!(
-            call(
-                &router,
-                "admin",
-                SECRET,
-                &"n".repeat(world.state.byte_limits.body.get() + 1)
+        let oversized = http::Request::builder()
+            .method("POST")
+            .uri(ADD_MEMBER_ROUTE)
+            .header(
+                AUTHORIZATION,
+                format!(
+                    "Basic {}",
+                    base64::engine::general_purpose::STANDARD
+                        .encode(format!("admin:{SECRET}").as_bytes())
+                ),
             )
-            .await,
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(
+                json!({ "subject": "n".repeat(world.state.byte_limits.body.get() + 1) })
+                    .to_string(),
+            ))
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(oversized).await.unwrap().status(),
             StatusCode::PAYLOAD_TOO_LARGE
         );
         assert_eq!(
@@ -5413,20 +5520,20 @@ mod legacy_admin_route {
         assert_eq!(
             world.state.index.effective_member(&account(MEMBER_HOST)),
             Resolved::Ready(true),
-            "the legacy route adds a member outright, the same as the xrpc one"
+            "the legacy route adds a member outright, just like the xrpc route"
         );
         let Resolved::Ready(members) = world.state.index.member_entries() else {
-            panic!("Member roll is warm in this test");
+            panic!("The member grant list is warm in this test");
         };
         assert_eq!(
             members
                 .iter()
                 .find(|(subject, _)| *subject == account(MEMBER_HOST))
-                .expect("Member is on roll")
+                .expect("Member is on the grant list")
                 .1
                 .added_by,
             world.state.service_owner,
-            "the legacy route has no actor of its own, so `added_by` is the service owner"
+            "the legacy route doesn't take an actor, so `added_by` is the service owner"
         );
 
         assert_eq!(
@@ -5447,7 +5554,7 @@ mod legacy_admin_route {
             Arc::clone(&world.state),
             LegacyAdminSecret::new(SECRET).unwrap(),
         );
-        let stranger = format!("did:web:{STRANGER_HOST}");
+        let stranger = account(STRANGER_HOST);
         let blocked = || world.state.index.is_blocked(&account(STRANGER_HOST));
 
         assert_eq!(
@@ -5475,14 +5582,14 @@ mod legacy_admin_route {
                 BAN_USER_ROUTE,
                 "admin",
                 SECRET,
-                &format!("did:web:{ADMIN_HOST}")
+                &account(ADMIN_HOST)
             )
             .await,
             StatusCode::FORBIDDEN,
             "the secret doesn't lift the admin carve-out"
         );
 
-        let member = format!("did:web:{MEMBER_HOST}");
+        let member = account(MEMBER_HOST);
         assert_eq!(
             call_at(&router, TEMP_ADD_MEMBER_ROUTE, "admin", SECRET, &member).await,
             StatusCode::OK
@@ -5564,58 +5671,58 @@ mod legacy_admin_route {
     }
 }
 
-mod rolls {
+mod grant_lists {
     use super::*;
 
-    const DENIED: &str = "you have no live collaboration on this repository";
+    const DENIED: &str = "you don't have a live collaboration on this repository";
     const GRACE: u64 = 21_600;
 
     #[derive(Debug, Clone, Copy)]
-    enum WhichRoll {
+    enum WhichGrantList {
         Knot,
         Repository,
     }
 
-    struct Seat {
+    struct Fixture {
         world: World,
         from: String,
         repo: Option<RepoDid>,
         subject: AccountDid,
     }
 
-    impl Seat {
-        async fn opened(which: WhichRoll) -> Self {
+    impl Fixture {
+        async fn opened(which: WhichGrantList) -> Self {
             let world = World::new();
             let repo = match which {
-                WhichRoll::Knot => None,
-                WhichRoll::Repository => {
+                WhichGrantList::Knot => None,
+                WhichGrantList::Repository => {
                     world.grandfather(MEMBER_HOST);
                     Some(create_repo_helper(&world, "nautilus").await)
                 }
             };
             let subject = account(STRANGER_HOST);
             world.seed(repo.as_ref(), STRANGER_HOST);
-            let seat = Self {
+            let fixture = Self {
                 world,
                 from: format!("{which:?}"),
                 repo,
                 subject,
             };
             assert_eq!(
-                seat.on_roll(),
+                fixture.on_grant_list(),
                 Resolved::Ready(true),
-                "{}: the fixture must open on the roll",
-                seat.from
+                "{}: the fixture must open on the grant list",
+                fixture.from
             );
-            seat
+            fixture
         }
 
         fn repo(&self) -> Option<&RepoDid> {
             self.repo.as_ref()
         }
 
-        fn on_roll(&self) -> Resolved<bool> {
-            self.world.on_roll(self.repo(), &self.subject)
+        fn on_grant_list(&self) -> Resolved<bool> {
+            self.world.on_grant_list(self.repo(), &self.subject)
         }
 
         async fn allowed(&self) -> bool {
@@ -5628,18 +5735,18 @@ mod rolls {
         }
     }
 
-    async fn every_roll(check: impl AsyncFn(Seat)) {
-        check(Seat::opened(WhichRoll::Knot).await).await;
-        check(Seat::opened(WhichRoll::Repository).await).await;
+    async fn every_grant_list(check: impl AsyncFn(Fixture)) {
+        check(Fixture::opened(WhichGrantList::Knot).await).await;
+        check(Fixture::opened(WhichGrantList::Repository).await).await;
     }
 
     #[tokio::test]
     async fn a_second_add_leaves_the_entry_and_the_admins_revocation_clears_it() {
-        every_roll(async |seated: Seat| {
-            let from = &seated.from;
-            let world = &seated.world;
+        every_grant_list(async |fixture: Fixture| {
+            let from = &fixture.from;
+            let world = &fixture.world;
 
-            let repeated = offer(world, seated.repo(), &seated.subject).await;
+            let repeated = offer(world, fixture.repo(), &fixture.subject).await;
             assert_eq!(
                 repeated,
                 StatusCode::OK,
@@ -5647,15 +5754,15 @@ mod rolls {
                     than appending another"
             );
             assert_eq!(
-                seated.on_roll(),
+                fixture.on_grant_list(),
                 Resolved::Ready(true),
                 "{from}: a second add leaves the entry alone"
             );
 
-            let body = subject_body(seated.repo(), &seated.subject);
-            let revoked = match seated.repo() {
-                None => as_admin(world, remove_member, REMOVE_MEMBER, body).await,
-                Some(_) => as_member(world, remove_collaborator, REMOVE_COLLAB, body).await,
+            let body = subject_body(fixture.repo(), &fixture.subject);
+            let revoked = match fixture.repo() {
+                None => as_admin(world, remove_member, &nsid(REMOVE_MEMBER), body).await,
+                Some(_) => as_member(world, remove_collaborator, &nsid(REMOVE_COLLAB), body).await,
             }
             .status();
             assert_eq!(
@@ -5664,7 +5771,7 @@ mod rolls {
                 "{from}: a revocation is one of the two changes an acl consumer reads"
             );
             assert_eq!(
-                seated.on_roll(),
+                fixture.on_grant_list(),
                 Resolved::Ready(false),
                 "{from}: the revocation has to leave a Removal behind"
             );
@@ -5673,19 +5780,19 @@ mod rolls {
     }
 
     #[tokio::test]
-    async fn the_roll_alone_decides_every_gated_call_and_never_reads_a_pds() {
-        every_roll(async |seated: Seat| {
-            let from = &seated.from;
+    async fn the_knot_authorizes_from_the_grant_list_and_never_a_pds() {
+        every_grant_list(async |fixture: Fixture| {
+            let from = &fixture.from;
             assert_eq!(
-                (seated.allowed().await, seated.world.record_reads()),
+                (fixture.allowed().await, fixture.world.record_reads()),
                 (true, 0),
-                "{from}: the roll says this account is seated, and that is the whole answer"
+                "{from}: the knot authorizes from the grant list with zero pds reads"
             );
-            seated.world.advance(GRACE * 2);
+            fixture.world.advance(GRACE * 2);
             assert_eq!(
-                (seated.allowed().await, seated.world.record_reads()),
+                (fixture.allowed().await, fixture.world.record_reads()),
                 (true, 0),
-                "{from}: an entry never expires, so no amount of time sends the knot to a pds"
+                "{from}: an entry never expires, and the knot still hasn't read a pds"
             );
         })
         .await;
@@ -5706,7 +5813,7 @@ mod rolls {
         }
 
         #[tokio::test]
-        async fn no_roll_change_ever_publishes_a_record() {
+        async fn an_offered_member_becomes_a_record_on_the_knot_account() {
             let world = World::new();
             let state = world.state();
             let (code, _) = state.invite_codes.mint(&*state.entropy, state.now());
@@ -5716,11 +5823,22 @@ mod rolls {
             );
             assert_eq!(redeem(&world, &world.stranger, &code).await, StatusCode::OK);
 
+            let meta_path = world.state.meta_path.clone();
+            let mut leaves = leaves_at(move || Repo::open(meta_path).unwrap()).await;
+            leaves.sort();
+            assert_eq!(
+                leaves,
+                vec![
+                    format!("org.tangled.knot.member/{}", account(MEMBER_HOST).as_str()),
+                    format!("org.tangled.knot.member/{}", world.stranger.did.as_str()),
+                ],
+                "both the offer and the redemption become member records on the knot account"
+            );
             assert!(
                 members_changes(&world)
                     .iter()
                     .all(|change| change.record.bytes().is_none()),
-                "the knot holds the list and nothing about it reaches atproto"
+                "the record is a projection, and the member change log doesn't store it"
             );
         }
 
@@ -5759,7 +5877,7 @@ mod rolls {
             knot_record::chain::materialize(
                 &meta,
                 &did,
-                &records,
+                &knot_record::chain::in_tree(records),
                 &signer,
                 &mut jacquard_common::types::tid::Ticker::new(),
                 UnixSeconds::new(2_000),
@@ -5782,20 +5900,35 @@ mod rolls {
                 .events
         }
 
+        async fn leaves_at(open: impl FnOnce() -> Repo + Send + 'static) -> Vec<String> {
+            tokio::task::spawn_blocking(move || {
+                futures::executor::block_on(knot_record::chain::leaves(&open()))
+                    .unwrap()
+                    .into_keys()
+                    .map(|key| key.as_str().to_owned())
+                    .collect()
+            })
+            .await
+            .unwrap()
+        }
+
         #[tokio::test]
-        async fn a_roll_never_puts_a_chain_on_the_knots_own_repository() {
+        async fn every_member_of_the_grant_list_gets_a_record_on_the_knot_account() {
             let world = World::new();
             world.seed(None, "limpet.nel.pet");
             world.seed(None, "whelk.nel.pet");
-            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
-            crate::materialize::enable_surfaces(&world.state);
-            assert!(
-                knot_record::chain::tip(&meta).unwrap().is_none(),
-                "the roll is the knot's own truth, and none of it is mirrored to atproto"
-            );
-            assert!(
-                framed_events(&world).is_empty(),
-                "a roll write reaches no firehose consumer"
+            world.refresh(None);
+            let surfaces = world.state.clone();
+            tokio::task::spawn_blocking(move || crate::materialize::enable_surfaces(&surfaces))
+                .await
+                .unwrap();
+            let meta_path = world.state.meta_path.clone();
+            assert_eq!(
+                leaves_at(move || Repo::open(meta_path).unwrap())
+                    .await
+                    .len(),
+                2,
+                "each member of the grant list gets one record on the knot account"
             );
         }
 
@@ -5808,16 +5941,16 @@ mod rolls {
 
             let world = World::new();
             let app = crate::router(Arc::clone(&world.state));
-            let post = |nsid: &'static str, subject: &str| {
+            let post = |method: &'static str, subject: &AccountDid| {
                 let mut request = http::Request::builder()
                     .method("POST")
-                    .uri(match nsid {
+                    .uri(match method {
                         ADD_MEMBER => crate::members::ADD_ROUTE,
                         _ => crate::members::REMOVE_ROUTE,
                     })
                     .header(
                         http::header::AUTHORIZATION,
-                        format!("Bearer {}", mint(&world.admin, nsid)),
+                        format!("Bearer {}", mint(&world.admin, &nsid(method))),
                     )
                     .body(Body::from(
                         serde_json::to_vec(&json!({ "subject": subject })).unwrap(),
@@ -5829,44 +5962,86 @@ mod rolls {
                 app.clone().oneshot(request)
             };
 
-            let holds = |world: &World, subject: &str| match world.state.index.member_entries() {
+            let holds =
+                |world: &World, subject: &AccountDid| match world.state.index.member_entries() {
                 knot_index::Resolved::Ready(entries) => {
-                    entries.iter().any(|(did, _)| did.as_str() == subject)
+                    entries.iter().any(|(did, _)| did.as_str() == subject.as_str())
                 }
                 knot_index::Resolved::Warming => panic!("The members projection is warming"),
             };
-            let response = post(ADD_MEMBER, "did:plc:limpet").await.unwrap();
+            let limpet = AccountDid::new("did:plc:limpet").unwrap();
+            let response = post(ADD_MEMBER, &limpet).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK, "the healthy add lands");
-            assert!(holds(&world, "did:plc:limpet"));
+            assert!(holds(&world, &limpet));
 
             let meta = Repo::open(world.state.meta_path.clone()).unwrap();
             let junk = meta.git().write_blob(b"not a commit").unwrap().detach();
-            meta.update_ref(&knot_git::RefUpdate::Create {
-                name: knot_types::RefName::new(knot_record::chain::CHAIN_REF).unwrap(),
+            let chain_ref = knot_types::RefName::new(knot_record::chain::CHAIN_REF).unwrap();
+            let healthy = knot_record::chain::tip(&meta).unwrap().unwrap().git;
+            meta.update_ref(&knot_git::RefUpdate::Update {
+                name: chain_ref,
+                old: healthy,
                 new: knot_types::Oid::from(junk),
             })
             .unwrap();
 
-            let response = post(ADD_MEMBER, "did:plc:whelk").await.unwrap();
+            let whelk = AccountDid::new("did:plc:whelk").unwrap();
+            let response = post(ADD_MEMBER, &whelk).await.unwrap();
             assert_eq!(
                 response.status(),
                 StatusCode::OK,
                 "an add stands even when the chain is unreadable"
             );
             assert!(
-                holds(&world, "did:plc:whelk"),
+                holds(&world, &whelk),
                 "the projection refreshes even with a broken chain ref"
             );
 
-            let response = post(REMOVE_MEMBER, "did:plc:whelk").await.unwrap();
+            let response = post(REMOVE_MEMBER, &whelk).await.unwrap();
             assert_eq!(
                 response.status(),
                 StatusCode::OK,
                 "the removal stands even when the chain is unreadable"
             );
             assert!(
-                !holds(&world, "did:plc:whelk"),
+                !holds(&world, &whelk),
                 "the projection drops the removed member"
+            );
+        }
+        #[tokio::test]
+        async fn a_legacy_repository_with_social_records_gets_its_chain_at_boot() {
+            let world = World::new();
+            world.grandfather(MEMBER_HOST);
+            let repo = create_repo_helper(&world, "anemone").await;
+            let ticket = Ticket::on(&world, &repo);
+            let (uri, _version) = ticket.opened(&world.member, "kelp").await;
+
+            let git = world.layout.open(&repo).unwrap();
+            let chain_ref = knot_types::RefName::new(knot_record::chain::CHAIN_REF).unwrap();
+            let healthy = knot_record::chain::tip(&git).unwrap().unwrap().git;
+            git.update_ref(&knot_git::RefUpdate::Delete {
+                name: chain_ref,
+                old: healthy,
+            })
+            .unwrap();
+            assert!(
+                knot_record::chain::tip(&git).unwrap().is_none(),
+                "the fixture now matches a repository from before chains existed"
+            );
+
+            let surfaces = world.state.clone();
+            tokio::task::spawn_blocking(move || crate::materialize::enable_surfaces(&surfaces))
+                .await
+                .unwrap();
+
+            let leaves = leaves_at(move || world.layout.open(&repo).unwrap()).await;
+            let record = uri.as_str().rsplit('/').next().unwrap().to_owned();
+            assert!(
+                leaves
+                    .iter()
+                    .any(|key| key == &format!("{TICKET}/{record}")),
+                "boot materializes the repository's record chain, and the social record that \
+                 predates chains is on it, among {leaves:?}"
             );
         }
 
@@ -6078,7 +6253,15 @@ impl<'a> Contribution<'a> {
         actor: &Actor,
         record: serde_json::Value,
     ) -> (StatusCode, serde_json::Value) {
-        create_as(self.world, actor, self.repo, COMMENT, None, record).await
+        create_as(
+            self.world,
+            actor,
+            self.repo,
+            &RecordCollection::new(COMMENT).unwrap(),
+            None,
+            record,
+        )
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -6106,7 +6289,7 @@ impl<'a> Contribution<'a> {
             self.world,
             actor,
             self.repo,
-            COMMENT,
+            &RecordCollection::new(COMMENT).unwrap(),
             rkey_of(uri),
             json!({ "swapRecord": from }),
             record,
@@ -6125,7 +6308,7 @@ impl<'a> Contribution<'a> {
             self.world,
             actor,
             self.repo,
-            REACTION,
+            &RecordCollection::new(REACTION).unwrap(),
             None,
             json!({
                 "$type": REACTION,
@@ -6140,7 +6323,7 @@ impl<'a> Contribution<'a> {
     async fn erase(
         &self,
         actor: &Actor,
-        collection: &str,
+        collection: &RecordCollection,
         uri: &AtUri<String>,
         from: &crate::out::CidString,
     ) -> (StatusCode, serde_json::Value) {
@@ -6215,7 +6398,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
             .starts_with(&format!("at://{}/{COMMENT}/", repo.as_str()))
     );
     assert_eq!(
-        records_in(&world, &repo, COMMENT).await,
+        records_in(&world, &repo, &RecordCollection::new(COMMENT).unwrap()).await,
         vec![comment_uri.as_str().to_owned()]
     );
     let record = ok(record_at(&world, &repo, &comment_uri, None).await);
@@ -6281,7 +6464,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
     assert!(denied["message"].as_str().unwrap().contains("author"));
 
     let deleted = ok(contribution
-        .erase(&world.member, COMMENT, &comment_uri, &v3)
+        .erase(&world.member, &RecordCollection::new(COMMENT).unwrap(), &comment_uri, &v3)
         .await);
     assert!(
         deleted.get("uri").is_none() && deleted.get("cid").is_none(),
@@ -6347,7 +6530,7 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
     let missing = at_of(
         &repo,
         knot_types::RecordCollection::new(TICKET).unwrap(),
-        "3lubrptx57d33",
+        &RecordRkey::new("3lubrptx57d33").unwrap(),
     );
     let rejected = failed(
         contribution
@@ -6375,8 +6558,8 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
 
     let on_state = at_of(
         &repo,
-        knot_types::RecordCollection::new("com.example.gripe").unwrap(),
-        "3lubrptx57d44",
+        knot_types::RecordCollection::new("cafe.oyster.gripe").unwrap(),
+        &RecordRkey::new("3lubrptx57d44").unwrap(),
     );
     let wrong_collection = failed(
         contribution
@@ -6394,7 +6577,7 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
             &world,
             &world.stranger,
             &repo,
-            LEGACY_COMMENT,
+            &RecordCollection::new(LEGACY_COMMENT).unwrap(),
             None,
             retype(
                 comment_record(&issue.uri, &current, "old world"),
@@ -6411,8 +6594,8 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
             &world,
             &world.stranger,
             &repo,
-            COMMENT,
-            Some("3lubrptx57d55".to_owned()),
+            &RecordCollection::new(COMMENT).unwrap(),
+            Some(RecordRkey::new("3lubrptx57d55").unwrap()),
             comment_record(&issue.uri, &current, "mine"),
         )
         .await,
@@ -6452,9 +6635,8 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
         .await);
 }
 
-fn at_of(repo: &RepoDid, collection: knot_types::RecordCollection, rkey: &str) -> AtUri<String> {
-    knot_types::RecordAddress::new(collection, knot_types::RecordRkey::new(rkey).unwrap())
-        .at_uri(repo)
+fn at_of(repo: &RepoDid, collection: RecordCollection, rkey: &RecordRkey) -> AtUri<String> {
+    knot_types::RecordAddress::new(collection, rkey.clone()).at_uri(repo)
 }
 
 #[tokio::test]
@@ -6487,7 +6669,7 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
         again["commit"]["rev"], liked["commit"]["rev"],
         "the second identical react should return the first commit"
     );
-    assert_eq!(records_in(&world, &repo, REACTION).await.len(), 1);
+    assert_eq!(records_in(&world, &repo, &RecordCollection::new(REACTION).unwrap()).await.len(), 1);
 
     let rocket = ok(issue.react(&world.stranger, "🚀").await);
     let rocket_uri = uri_of(&rocket);
@@ -6496,14 +6678,14 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
     let members_uri = uri_of(&members);
     assert_ne!(members_uri, like_uri);
     assert_ne!(members_uri, rocket_uri);
-    assert_eq!(records_in(&world, &repo, REACTION).await.len(), 3);
+    assert_eq!(records_in(&world, &repo, &RecordCollection::new(REACTION).unwrap()).await.len(), 3);
 
     let put = failed(
         put_as(
             &world,
             &world.stranger,
             &repo,
-            REACTION,
+            &RecordCollection::new(REACTION).unwrap(),
             rkey_of(&like_uri),
             json!({ "swapRecord": like_v1 }),
             json!({
@@ -6518,7 +6700,7 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
     message_contains(&put, &["never edited"]);
 
     let erased = ok(contribution
-        .erase(&world.member, REACTION, &like_uri, &like_v1)
+        .erase(&world.member, &RecordCollection::new(REACTION).unwrap(), &like_uri, &like_v1)
         .await);
     assert!(erased.get("uri").is_none());
     let (status, gone) = record_at(&world, &repo, &like_uri, None).await;
@@ -6534,7 +6716,12 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
 
     let denied = failed(
         contribution
-            .erase(&world.stranger, REACTION, &members_uri, &cid_of(&members))
+            .erase(
+                &world.stranger,
+                &RecordCollection::new(REACTION).unwrap(),
+                &members_uri,
+                &cid_of(&members),
+            )
             .await,
         StatusCode::FORBIDDEN,
     );
@@ -6563,7 +6750,7 @@ async fn reaction_opens_only_on_live_subjects() {
     let missing = at_of(
         &repo,
         knot_types::RecordCollection::new(TICKET).unwrap(),
-        "3lubrptx57d33",
+        &RecordRkey::new("3lubrptx57d33").unwrap(),
     );
     let rejected = failed(
         contribution
@@ -6609,10 +6796,10 @@ async fn comment_outlives_its_subject_on_record_reads() {
         "the comment must stay readable after its issue is deleted"
     );
     assert_eq!(
-        records_in(&world, &repo, COMMENT).await,
+        records_in(&world, &repo, &RecordCollection::new(COMMENT).unwrap()).await,
         vec![comment_uri.as_str().to_owned()]
     );
-    assert!(records_in(&world, &repo, TICKET).await.is_empty());
+    assert!(records_in(&world, &repo, &RecordCollection::new(TICKET).unwrap()).await.is_empty());
     assert_eq!(
         versions_page(&world, &comment_uri, None).await["versions"]
             .as_array()
@@ -6797,7 +6984,7 @@ async fn reaction_accepts_any_live_record_as_subject() {
         .react(&world.member, &reaction_uri, &reaction_cid, "❤️")
         .await);
 
-    assert_eq!(records_in(&world, &repo, REACTION).await.len(), 3);
+    assert_eq!(records_in(&world, &repo, &RecordCollection::new(REACTION).unwrap()).await.len(), 3);
     assert_eq!(
         ok(record_at(&world, &repo, &reaction_uri, None).await)["value"]["subject"]["uri"],
         drifter_uri.as_str(),
@@ -6882,7 +7069,7 @@ async fn reaction_dedup_wont_answer_when_policy_rejects() {
     let again = ok(issue.react(&world.stranger, "❤️").await);
     assert_eq!(again["uri"], like_uri.as_str());
     assert_eq!(
-        records_in(&world, &repo, REACTION).await.len(),
+        records_in(&world, &repo, &RecordCollection::new(REACTION).unwrap()).await.len(),
         1,
         "the rejected second react shouldn't create a duplicate"
     );
@@ -6913,8 +7100,8 @@ async fn define_label(
         world,
         &world.member,
         repo,
-        LABEL_DEF,
-        Some(slug.to_owned()),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        Some(RecordRkey::new(slug).unwrap()),
         def_body(name, color),
     )
     .await);
@@ -6934,8 +7121,8 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
             &world,
             &world.stranger,
             &repo,
-            LABEL_DEF,
-            Some("wontfix".to_owned()),
+            &RecordCollection::new(LABEL_DEF).unwrap(),
+            Some(RecordRkey::new("wontfix").unwrap()),
             def_body("wontfix", Some("#79ffe1")),
         )
         .await,
@@ -6948,8 +7135,8 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
             &world,
             &world.admin,
             &repo,
-            LABEL_DEF,
-            Some("wontfix".to_owned()),
+            &RecordCollection::new(LABEL_DEF).unwrap(),
+            Some(RecordRkey::new("wontfix").unwrap()),
             def_body("wontfix", Some("#79ffe1")),
         )
         .await,
@@ -6965,7 +7152,7 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
             &world,
             &world.member,
             &repo,
-            LABEL_DEF,
+            &RecordCollection::new(LABEL_DEF).unwrap(),
             None,
             def_body("wontfix", Some("#79ffe1")),
         )
@@ -6981,7 +7168,7 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         "the def's record key is the slug the owner sent"
     );
     assert_eq!(
-        records_in(&world, &repo, LABEL_DEF).await,
+        records_in(&world, &repo, &RecordCollection::new(LABEL_DEF).unwrap()).await,
         vec![uri.as_str().to_owned()]
     );
     let served = ok(record_at(&world, &repo, &uri, None).await);
@@ -6994,8 +7181,8 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
             &world,
             &world.member,
             &repo,
-            LABEL_DEF,
-            Some("wontfix".to_owned()),
+            &RecordCollection::new(LABEL_DEF).unwrap(),
+            Some(RecordRkey::new("wontfix").unwrap()),
             def_body("wontfix2", Some("#79ffe1")),
         )
         .await,
@@ -7007,8 +7194,8 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         &world,
         &world.member,
         &repo,
-        LABEL_DEF,
-        "wontfix".to_owned(),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        RecordRkey::new("wontfix").unwrap(),
         json!({ "swapRecord": cid }),
         def_body("never_happening", Some("#ff0000")),
     )
@@ -7022,8 +7209,8 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
             &world,
             &world.stranger,
             &repo,
-            LABEL_DEF,
-            "wontfix".to_owned(),
+            &RecordCollection::new(LABEL_DEF).unwrap(),
+            RecordRkey::new("wontfix").unwrap(),
             json!({ "swapRecord": cid_of(&edited) }),
             def_body("taken_over", Some("#79ffe1")),
         )
@@ -7039,13 +7226,13 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         &world,
         &world.member,
         &repo,
-        LABEL_DEF,
-        "wontfix".to_owned(),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        RecordRkey::new("wontfix").unwrap(),
         json!({ "swapRecord": cid_of(&edited) }),
     )
     .await);
     assert_eq!(
-        records_in(&world, &repo, LABEL_DEF).await,
+        records_in(&world, &repo, &RecordCollection::new(LABEL_DEF).unwrap()).await,
         Vec::<String>::new(),
         "the erased def stops serving, the way every social record does"
     );
@@ -7059,8 +7246,8 @@ async fn erased_def_slug_stays_retired() {
         &world,
         &world.member,
         &repo,
-        LABEL_DEF,
-        "wontfix".to_owned(),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        RecordRkey::new("wontfix").unwrap(),
         json!({ "swapRecord": cid }),
     )
     .await);
@@ -7069,8 +7256,8 @@ async fn erased_def_slug_stays_retired() {
             &world,
             &world.member,
             &repo,
-            LABEL_DEF,
-            Some("wontfix".to_owned()),
+            &RecordCollection::new(LABEL_DEF).unwrap(),
+            Some(RecordRkey::new("wontfix").unwrap()),
             def_body("wontfix", Some("#79ffe1")),
         )
         .await,
@@ -7078,7 +7265,7 @@ async fn erased_def_slug_stays_retired() {
     );
     message_contains(&refused, &["was erased at", "slug stays retired"]);
     assert_eq!(
-        records_in(&world, &repo, LABEL_DEF).await,
+        records_in(&world, &repo, &RecordCollection::new(LABEL_DEF).unwrap()).await,
         Vec::<String>::new(),
         "the erased def doesn't serve, and the slug stays retired: one record address is \
          one object for life"
@@ -7115,8 +7302,8 @@ async fn tickets_cite_label_defs_the_repository_actually_serves() {
         &world,
         &world.member,
         &repo,
-        LABEL_DEF,
-        "wontfix".to_owned(),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        RecordRkey::new("wontfix").unwrap(),
         json!({ "swapRecord": def_cid }),
     )
     .await);
@@ -7136,8 +7323,8 @@ async fn a_stranger_probing_a_taken_slug_hears_ownership_first() {
         &world,
         &world.stranger,
         &repo,
-        LABEL_DEF,
-        Some("wontfix".to_owned()),
+        &RecordCollection::new(LABEL_DEF).unwrap(),
+        Some(RecordRkey::new("wontfix").unwrap()),
         def_body("wontfix", Some("#79ffe1")),
     )
     .await;
@@ -7276,7 +7463,15 @@ mod pulls {
             actor: &Actor,
             record: serde_json::Value,
         ) -> (StatusCode, serde_json::Value) {
-            create_as(self.world, actor, self.repo, PULL, None, record).await
+            create_as(
+                self.world,
+                actor,
+                self.repo,
+                &RecordCollection::new(PULL).unwrap(),
+                None,
+                record,
+            )
+            .await
         }
 
         async fn opened(&self, actor: &Actor, record: serde_json::Value) -> AtUri<String> {
@@ -7290,23 +7485,27 @@ mod pulls {
             )
         }
 
-        async fn merge(&self, actor: &Actor, rkey: &str) -> (StatusCode, serde_json::Value) {
+        async fn merge(
+            &self,
+            actor: &Actor,
+            rkey: &RecordRkey,
+        ) -> (StatusCode, serde_json::Value) {
             on_repo(
                 self.world,
                 crate::social::merge_pull,
                 actor,
-                "sh.tangled.repo.pull.merge",
+                &nsid("sh.tangled.repo.pull.merge"),
                 self.repo,
                 json!({ "repo": self.repo, "rkey": rkey }),
             )
             .await
         }
 
-        async fn merged(&self, rkey: &str) -> serde_json::Value {
+        async fn merged(&self, rkey: &RecordRkey) -> serde_json::Value {
             ok(self.merge(&self.world.member, rkey).await)
         }
 
-        async fn refused_merge(&self, rkey: &str) -> serde_json::Value {
+        async fn refused_merge(&self, rkey: &RecordRkey) -> serde_json::Value {
             failed(
                 self.merge(&self.world.member, rkey).await,
                 StatusCode::CONFLICT,
@@ -7360,7 +7559,7 @@ mod pulls {
         );
         let address = knot_types::RecordAddress::new(
             knot_types::RecordCollection::new(PULL).unwrap(),
-            knot_types::RecordRkey::new(rkey_of(&uri)).unwrap(),
+            rkey_of(&uri),
         );
         for pinned in [base, head] {
             let keep = crate::git::keep_ref(repo.as_str(), &address, pinned).unwrap();
@@ -7411,7 +7610,7 @@ mod pulls {
         let (world, repo, base, head, ticket, uri, cid) = kelp_patch().await;
         let pulls = Pulls::on(&world, &repo);
         assert_eq!(
-            rkey_of(&uri),
+            rkey_of(&uri).as_str(),
             cid.to_string(),
             "the patch's record key is the CID of its own record"
         );
@@ -7422,7 +7621,7 @@ mod pulls {
                 &world,
                 &world.stranger,
                 &repo,
-                PULL,
+                &RecordCollection::new(PULL).unwrap(),
                 rkey_of(&uri),
                 json!({ "swapRecord": cid }),
                 pulls.record(&ticket, base, again),
@@ -7442,7 +7641,7 @@ mod pulls {
             "resubmission is a new patch record, not an edit"
         );
         assert_eq!(
-            rkey_of(&resubmitted_uri),
+            rkey_of(&resubmitted_uri).as_str(),
             resubmitted_cid.to_string(),
             "the new patch is keyed by its own CID too"
         );

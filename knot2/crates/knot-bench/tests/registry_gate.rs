@@ -8,20 +8,20 @@ fn a_checkpointed_registry_write_reads_a_bounded_object_set() {
     let small = build_registry_checkpointed(RepoCount::new(512));
     let large = build_registry_checkpointed(RepoCount::new(1024));
 
-    let (_, full_small) = measure(|| small.full_fold());
-    let (_, full_large) = measure(|| large.full_fold());
+    let (_, full_small) = measure(|| small.full_replay());
+    let (_, full_large) = measure(|| large.full_replay());
     let (_, write_small) = measure(|| small.probe());
     let (_, write_large) = measure(|| large.probe());
 
     assert_eq!(
         full_small.get(),
         2 * 512,
-        "full fold reads every change's commit and payload, so twice the change count"
+        "a full replay reads every change's commit and payload, so twice the change count"
     );
     assert_eq!(
         full_large.get(),
         2 * 1024,
-        "full fold the checkpoint replaces is linear in repo count"
+        "the full replay the checkpoint replaces is linear in repo count"
     );
     assert_eq!(
         write_small.get(),
@@ -37,7 +37,7 @@ fn a_checkpointed_registry_write_reads_a_bounded_object_set() {
     );
     assert!(
         write_large.get() < full_large.get() / 3,
-        "checkpoint cuts per-write object reads far below the full fold, {} vs {}",
+        "checkpoint cuts per-write object reads far below the full replay, {} vs {}",
         write_large.get(),
         full_large.get()
     );

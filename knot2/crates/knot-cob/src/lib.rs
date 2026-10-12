@@ -807,8 +807,8 @@ impl<'r> CobStore<'r> {
                     let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&state));
                     if suffix.saturating_add(1) >= stride {
                         let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
-                        let folded = E::apply(state, materialized.change, &author);
-                        if let Err(error) = self.write_checkpoint::<E>(object, tip, &folded) {
+                        let applied = E::apply(state, materialized.change, &author);
+                        if let Err(error) = self.write_checkpoint::<E>(object, tip, &applied) {
                             tracing::warn!(
                                 cob = type_name.as_str(),
                                 object = %object.oid().to_hex(),
@@ -851,8 +851,8 @@ impl<'r> CobStore<'r> {
             Some((checkpoint_tip, state)) => {
                 match self.changes_since::<E>(object, Some(checkpoint_tip)) {
                     Ok(delta) => {
-                        let folded = object::fold_changes::<E>(state, &delta.changes, &type_name)?;
-                        Ok((folded, tip, delta.changes.len()))
+                        let applied = object::apply_changes::<E>(state, &delta.changes, &type_name)?;
+                        Ok((applied, tip, delta.changes.len()))
                     }
                     Err(
                         unusable @ (CobError::DivergedTip { .. }
@@ -861,7 +861,7 @@ impl<'r> CobStore<'r> {
                         tracing::warn!(
                             %object,
                             error = %unusable,
-                            "checkpoint no longer bounds this object's history, fold starts over from its root change"
+                            "checkpoint no longer bounds this object's history, the replay starts over from its root change"
                         );
                         self.full_state::<E>(object)
                             .map(|state| (state, tip, usize::MAX))
@@ -1233,7 +1233,7 @@ mod tests {
     }
 
     #[test]
-    fn checkpointed_writes_match_a_full_fold_and_leave_a_snapshot() {
+    fn checkpointed_writes_match_a_full_replay_and_leave_a_snapshot() {
         let (_dir, repo) = fixture();
         let store = CobStore::new(&repo);
         let key = signer(1);
@@ -1258,11 +1258,11 @@ mod tests {
             ));
         });
 
-        let folded = store.get::<Names>(object).unwrap();
+        let replayed = store.get::<Names>(object).unwrap();
         assert_eq!(
-            folded.state().len(),
+            replayed.state().len(),
             total,
-            "every checkpointed write landed and full fold agrees"
+            "a full replay counts every checkpointed write"
         );
         let snapshot = backend::checkpoint_ref_name(&NameChange::type_name(), object).unwrap();
         assert!(
@@ -1293,7 +1293,7 @@ mod tests {
         assert_eq!(
             checkpoint_stride(SnapshotStride::new(256), StateSize::new(4_000_000)),
             backend::MAX_GRAPH_CHANGES,
-            "the stride stops at the serving limit so the boot tail always folds incrementally, never overflowing into a full rebuild"
+            "the stride stops at the serving limit so the boot tail always replays incrementally, never overflowing into a full rebuild"
         );
     }
 
@@ -1327,7 +1327,7 @@ mod tests {
         assert_eq!(
             store.get::<Names>(object).unwrap().state().len(),
             total,
-            "full fold still agrees after adaptive snapshotting"
+            "a full replay still counts every write after adaptive snapshotting"
         );
 
         let (_state, _tip, suffix) = store.checkpointed_state::<Names>(object).unwrap();
@@ -1424,7 +1424,7 @@ mod tests {
             assert_eq!(
                 &state,
                 store.get::<Names>(object).unwrap().state(),
-                "healed snapshot matches the full fold"
+                "healed snapshot matches the full replay"
             );
         });
     }
@@ -1507,7 +1507,7 @@ mod tests {
         let one_gib = backend::rebuild_change_limit_for(available(1024 * 1024 * 1024));
         assert!(
             (100_000..150_000).contains(&one_gib),
-            "on a 1 GiB host the fold budget tracks the measured per-change cost near the serving limit, was {one_gib}"
+            "on a 1 GiB host the rebuild budget tracks the measured per-change cost near the serving limit, was {one_gib}"
         );
         let roomy = backend::rebuild_change_limit_for(available(64 * 1024 * 1024 * 1024));
         assert!(
@@ -2191,7 +2191,7 @@ mod tests {
                 CobStore::new(&diverged_repo).changes_since::<Tags>(diverged, Some(stranger)),
                 Err(CobError::DivergedTip { .. })
             ),
-            "a since that doesn't descend from the indexed tip is refused, not re-folded onto stale state"
+            "a since that doesn't descend from the indexed tip is refused, not applied onto stale state"
         );
 
         let (_forked_dir, forked_repo) = fixture();
@@ -2209,11 +2209,11 @@ mod tests {
                 forked_store.changes_since::<LinearTags>(forked, None),
                 Err(CobError::ForkedHistory { .. })
             ),
-            "changes_since refuses the same fork instead of folding it for the index"
+            "changes_since rejects the same fork instead of replaying it for the index"
         );
         assert!(
             forked_store.changes_since::<Tags>(forked, None).is_ok(),
-            "convergent class still folds the same graph"
+            "convergent class still replays the same graph"
         );
     }
 
@@ -2353,7 +2353,7 @@ mod tests {
         #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
 
         #[test]
-        fn prop_concurrent_changes_converge_to_the_causal_fold((ops, keys) in ops_and_perm()) {
+        fn prop_concurrent_changes_converge_to_the_causal_order((ops, keys) in ops_and_perm()) {
             let identity: Vec<usize> = (0..ops.len()).collect();
             let model = model_state(&ops);
 
@@ -2830,7 +2830,7 @@ mod tests {
     }
 
     #[test]
-    fn two_edits_from_one_folded_state_end_as_one_write_and_one_conflict() {
+    fn two_edits_from_one_materialized_state_end_as_one_write_and_one_conflict() {
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path());
         let did = squid();
@@ -2921,7 +2921,7 @@ mod tests {
     }
 
     #[test]
-    fn a_forked_social_history_folds_through_the_convergent_arm() {
+    fn a_forked_social_history_replays_through_the_convergent_arm() {
         let (_dir, repo) = fixture();
         let key = signer(16);
         let store = CobStore::new(&repo);
@@ -2949,22 +2949,22 @@ mod tests {
         })
         .unwrap();
 
-        let folded = store.get::<Notes>(object).unwrap();
+        let replayed = store.get::<Notes>(object).unwrap();
         assert_eq!(
-            folded.state().text,
+            replayed.state().text,
             vec!["kelp", "left", "right", "merged"],
             "Causal order puts fork's branches in timestamp order under merge"
         );
         assert_eq!(
-            folded.state().version,
+            replayed.state().version,
             merge_change.change.emits().version(),
-            "the current version is the merge's, which fold order reaches last"
+            "the current version is the merge's, which replay order reaches last"
         );
         let again = store.get::<Notes>(object).unwrap();
         assert_eq!(
-            serde_ipld_dagcbor::to_vec(folded.state()).unwrap(),
+            serde_ipld_dagcbor::to_vec(replayed.state()).unwrap(),
             serde_ipld_dagcbor::to_vec(again.state()).unwrap(),
-            "Second fold of one forked history reaches byte-identical state"
+            "a second replay of one forked history reaches byte-identical state"
         );
     }
 
@@ -3010,7 +3010,7 @@ mod tests {
         #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
 
         #[test]
-        fn prop_a_social_fork_folds_the_same_whatever_order_its_changes_arrived(
+        fn prop_a_social_fork_replays_the_same_whatever_order_its_changes_arrived(
             keys in prop::collection::vec(any::<u32>(), 1..8usize)
         ) {
             let identity: Vec<usize> = (0..keys.len()).collect();
@@ -3033,18 +3033,18 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_of_one_edit_folds_root_edit_and_merge_once_each() {
+    fn a_fork_of_one_edit_replays_root_edit_and_merge_once_each() {
         let (_dir, repo, object) = note_fan(&[0]);
-        let folded = CobStore::new(&repo).get::<Notes>(object).unwrap();
+        let replayed = CobStore::new(&repo).get::<Notes>(object).unwrap();
         assert_eq!(
-            folded.state().text,
+            replayed.state().text,
             vec!["kelp", "edit0", "merged"],
-            "Fold order is causal sort, not the order git took objects in"
+            "replay order is causal sort, not the order git took objects in"
         );
     }
 
     #[test]
-    fn a_merge_that_forks_below_a_checkpoint_folds_from_the_root_instead_of_double_counting() {
+    fn a_merge_that_forks_below_a_checkpoint_replays_from_the_root_instead_of_double_counting() {
         let (_dir, repo, created, mut live) = opened_note(17);
         let key = signer(17);
         let store = CobStore::new(&repo);
@@ -3082,11 +3082,11 @@ mod tests {
         .unwrap();
 
         let (materialized, tip) = store.materialize::<Notes>(object).unwrap();
-        let folded = store.get::<Notes>(object).unwrap();
+        let replayed = store.get::<Notes>(object).unwrap();
         assert_eq!(tip, merge);
         assert_eq!(
             materialized,
-            *folded.state(),
+            *replayed.state(),
             "checkpoint is abandoned, rather than trusted, delta under that mr checkpoint would count its prefix twice"
         );
         assert_eq!(

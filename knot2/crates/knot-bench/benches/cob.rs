@@ -13,11 +13,11 @@ fn main() {
 }
 
 #[divan::bench(args = GRADES)]
-fn fold(bencher: Bencher, changes: u32) {
+fn replay(bencher: Bencher, changes: u32) {
     let cob = build_linear_cob(ChangeCount::new(changes));
     bencher
         .counter(ItemsCount::new(changes as usize))
-        .bench_local(|| cob.fold());
+        .bench_local(|| cob.replay());
 }
 
 #[divan::bench(args = REPO_GRADES)]

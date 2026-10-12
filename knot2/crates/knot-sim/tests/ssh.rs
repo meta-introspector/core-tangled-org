@@ -9,7 +9,7 @@ use knot_git::{Layout, Repo};
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
-use knot_types::{KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{Did, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use url::Url;
@@ -20,6 +20,18 @@ const OWNER_DID: &str = "did:plc:nel";
 const PDS_HOST: &str = "pds.oyster.cafe";
 const KNOT_DID: &str = "did:web:nel.pet";
 const PINNED_DATE: &str = "2026-06-20T12:00:00+00:00";
+
+fn repo_did() -> RepoDid {
+    RepoDid::new(REPO_DID).unwrap()
+}
+
+fn owner_did() -> OwnerDid {
+    OwnerDid::new(OWNER_DID).unwrap()
+}
+
+fn knot_id() -> KnotId {
+    KnotId::new(KNOT_DID).unwrap()
+}
 
 fn git(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     let mut command = knot_fixtures::command_at(cwd, PINNED_DATE);
@@ -61,15 +73,15 @@ fn keygen(dir: &Path) -> (String, String) {
     (path.to_str().unwrap().to_string(), public_line)
 }
 
-fn did_document(signer: &K256Signer, did: &str) -> Vec<u8> {
+fn did_document(signer: &K256Signer, did: &Did) -> Vec<u8> {
     let multikey = knot_types::crypto::multikey(0xe7, signer.public_key().as_bytes());
     serde_json::to_vec(&serde_json::json!({
-        "id": did,
+        "id": did.as_str(),
         "alsoKnownAs": ["at://nel.pet"],
         "verificationMethod": [{
-            "id": format!("{did}#atproto"),
+            "id": format!("{}#atproto", did.as_str()),
             "type": "Multikey",
-            "controller": did,
+            "controller": did.as_str(),
             "publicKeyMultibase": multikey
         }],
         "service": [{
@@ -84,7 +96,7 @@ fn did_document(signer: &K256Signer, did: &str) -> Vec<u8> {
 fn list_records_body(public_line: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "records": [{
-            "uri": format!("at://{OWNER_DID}/org.tangled.key.sshKey/1"),
+            "uri": format!("at://{}/org.tangled.key.sshKey/1", owner_did()),
             "value": {
                 "$type": "org.tangled.key.sshKey",
                 "publicKey": public_line,
@@ -98,15 +110,17 @@ fn list_records_body(public_line: &str) -> Vec<u8> {
 
 fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     let signer = K256Signer::generate(&SeededEntropy::new(1));
+    let owner = Did::new_owned(OWNER_DID).unwrap();
+    let repo = Did::new_owned(REPO_DID).unwrap();
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
         let body = if host == PDS_HOST {
             list_records_body(&published_line)
-        } else if path.ends_with(OWNER_DID) {
-            did_document(&signer, OWNER_DID)
-        } else if path.ends_with(REPO_DID) {
-            did_document(&signer, REPO_DID)
+        } else if path.ends_with(owner.as_str()) {
+            did_document(&signer, &owner)
+        } else if path.ends_with(repo.as_str()) {
+            did_document(&signer, &repo)
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,
@@ -142,16 +156,16 @@ async fn spawn(published_line: String) -> Server {
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scan.path().join("repos"));
-    let repo_did = RepoDid::new(REPO_DID).unwrap();
+    let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
     let meta = Repo::open(&meta_path).unwrap();
     CobStore::new(&meta)
         .create(
-            &CobHome::from(&KnotId::new(KNOT_DID).unwrap()),
+            &CobHome::from(&knot_id()),
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
+                owner: owner_did(),
                 rkey: RepoRkey::new(REPO_NAME).unwrap(),
                 name: RepoName::new(REPO_NAME).unwrap(),
                 repo: repo_did.clone(),
@@ -169,7 +183,7 @@ async fn spawn(published_line: String) -> Server {
     let atproto = Arc::new(Atproto::new(
         fake_http(published_line),
         ManualClock::new(UnixMicros::new(1_000_000_000)),
-        KnotId::new(KNOT_DID).unwrap(),
+        knot_id(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
     ));
     let key_dir = scan.path().join("hostkey");
@@ -220,8 +234,9 @@ async fn push_once(scratch: &Path) -> (String, Option<knot_types::Oid>) {
     let (key_path, public_line) = keygen(scratch);
     let server = spawn(public_line).await;
     let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
+        "ssh://git@127.0.0.1:{}/{}/{REPO_NAME}",
+        server.port,
+        owner_did()
     );
     let ssh = ssh_command(&key_path);
     let work = scratch.join("work");

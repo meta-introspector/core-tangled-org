@@ -4,7 +4,7 @@ use axum::body::Body;
 use futures::StreamExt;
 use http::{Request, StatusCode, header};
 use knot_lfs::{LfsOid, LfsStore, Pool};
-use knot_types::RepoDid;
+use knot_types::{RepoDid, RepoName};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
@@ -112,7 +112,7 @@ async fn batch(world: &World, did: &RepoDid, oids: &[LfsOid], tag: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn sustained_anonymous_downloads_stay_bounded_and_leak_nothing() {
     let world = World::unshed();
-    let (did, _bare, _work) = empty_repo(&world, "nautilus");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("nautilus").unwrap());
     let oids = seed_objects(&world, &did);
 
     let storm = |round: usize| {

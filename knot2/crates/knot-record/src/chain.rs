@@ -145,34 +145,32 @@ pub struct CommitChunk {
     pub blocks: BTreeMap<Cid, Bytes>,
 }
 
-pub trait Records {
-    fn placed(&self) -> &BTreeMap<MstKey, RecordCid>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Due {
+    Keep(RecordCid),
+    Write(RecordBody),
+}
 
-    fn body(&self, key: &MstKey) -> Result<RecordBody, ChainError>;
+pub trait Records {
+    fn due(&self) -> &BTreeMap<MstKey, Due>;
 }
 
 pub struct InTree {
-    placed: BTreeMap<MstKey, RecordCid>,
-    bodies: BTreeMap<MstKey, RecordBody>,
+    due: BTreeMap<MstKey, Due>,
 }
 
 pub fn in_tree(bodies: BTreeMap<MstKey, RecordBody>) -> impl Records {
-    let placed = bodies
-        .iter()
-        .map(|(key, body)| (key.clone(), body.cid()))
-        .collect();
-    InTree { placed, bodies }
+    InTree {
+        due: bodies
+            .into_iter()
+            .map(|(key, body)| (key, Due::Write(body)))
+            .collect(),
+    }
 }
 
 impl Records for InTree {
-    fn placed(&self) -> &BTreeMap<MstKey, RecordCid> {
-        &self.placed
-    }
-
-    fn body(&self, key: &MstKey) -> Result<RecordBody, ChainError> {
-        self.bodies.get(key).cloned().ok_or_else(|| {
-            ChainError::Malformed(format!("the record key {key} came without its bytes"))
-        })
+    fn due(&self) -> &BTreeMap<MstKey, Due> {
+        &self.due
     }
 }
 
@@ -491,7 +489,7 @@ pub async fn initialize(
 pub async fn materialize(
     repo: &Repo,
     did: &RepoDid,
-    records: &BTreeMap<MstKey, RecordBody>,
+    records: &dyn Records,
     signer: &dyn Signer,
     emit: &mut dyn Emit,
     now: UnixSeconds,
@@ -500,12 +498,18 @@ pub async fn materialize(
         return Err(ChainError::AlreadyMaterialized);
     }
     let ops: Vec<VerifiedWriteOp> = records
+        .due()
         .iter()
-        .map(|(key, body)| VerifiedWriteOp::Create {
-            key: key.as_str().into(),
-            cid: crate::cid_of(body.as_bytes()),
+        .map(|(key, due)| match due {
+            Due::Write(record) => Ok(VerifiedWriteOp::Create {
+                key: key.as_str().into(),
+                cid: record.cid().cid(),
+            }),
+            Due::Keep(_) => Err(ChainError::Malformed(format!(
+                "a kept record can't seed an empty chain: {key}"
+            ))),
         })
-        .collect();
+        .collect::<Result<Vec<_>, ChainError>>()?;
     let mut plan = Plan {
         repo,
         did: did_of(did)?,
@@ -518,7 +522,7 @@ pub async fn materialize(
         blocks_tree: None,
         now,
     };
-    plan_chunks(&mut plan, &in_tree(records.clone()), ops).await
+    plan_chunks(&mut plan, records, ops).await
 }
 
 pub async fn sync(
@@ -539,7 +543,7 @@ pub async fn sync(
             .iter()
             .any(|prefix| key.as_str().starts_with(prefix))
     };
-    if let Some(key) = records.placed().keys().find(|key| !synced(key)) {
+    if let Some(key) = records.due().keys().find(|key| !synced(key)) {
         return Err(ChainError::Malformed(format!(
             "the record key {key} isn't in the collections this chain syncs"
         )));
@@ -550,28 +554,31 @@ pub async fn sync(
     let before = load_tree(repo, &tip);
     let leaves = keyed_leaves(&before).await?;
     let mut ops: Vec<VerifiedWriteOp> = records
-        .placed()
+        .due()
         .iter()
-        .filter_map(|(key, placed)| {
-            let cid = placed.cid();
-            match leaves.get(key) {
-                None => Some(VerifiedWriteOp::Create {
+        .filter_map(|(key, due)| match (due, leaves.get(key)) {
+            (Due::Write(record), None) => Some(Ok(VerifiedWriteOp::Create {
+                key: key.as_str().into(),
+                cid: record.cid().cid(),
+            })),
+            (Due::Write(record), Some(prev)) if *prev != record.cid().cid() => {
+                Some(Ok(VerifiedWriteOp::Update {
                     key: key.as_str().into(),
-                    cid,
-                }),
-                Some(prev) if *prev != cid => Some(VerifiedWriteOp::Update {
-                    key: key.as_str().into(),
-                    cid,
+                    cid: record.cid().cid(),
                     prev: *prev,
-                }),
-                Some(_) => None,
+                }))
             }
+            (Due::Keep(kept), Some(prev)) if *prev == kept.cid() => None,
+            (Due::Keep(_), _) => Some(Err(ChainError::Malformed(format!(
+                "a kept record isn't on the chain: {key}"
+            )))),
+            (Due::Write(_), Some(_)) => None,
         })
-        .collect();
+        .collect::<Result<Vec<_>, ChainError>>()?;
     ops.extend(
         leaves
             .iter()
-            .filter(|(key, _)| synced(key) && !records.placed().contains_key(*key))
+            .filter(|(key, _)| synced(key) && !records.due().contains_key(*key))
             .map(|(key, prev)| VerifiedWriteOp::Delete {
                 key: key.as_str().into(),
                 prev: *prev,
@@ -593,6 +600,21 @@ pub async fn sync(
         now,
     };
     plan_chunks(&mut plan, records, ops).await
+}
+
+pub async fn settle(
+    repo: &Repo,
+    did: &RepoDid,
+    collections: &[RecordCollection],
+    records: &dyn Records,
+    signer: &dyn Signer,
+    emit: &mut dyn Emit,
+    now: UnixSeconds,
+) -> Result<Vec<CommitChunk>, ChainError> {
+    match tip(repo)? {
+        Some(_) => sync(repo, did, collections, records, signer, emit, now).await,
+        None => materialize(repo, did, records, signer, emit, now).await,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -876,12 +898,9 @@ async fn draft_chunk<S: BlockStore + Sync + 'static>(
             }
             VerifiedWriteOp::Delete { .. } => continue,
         };
-        if !records.placed().contains_key(key.as_str()) {
+        let Some(Due::Write(body)) = records.due().get(key.as_str()) else {
             continue;
-        }
-        let key = MstKey::new(key.as_str().to_owned())
-            .map_err(|error| ChainError::Malformed(error.to_string()))?;
-        let body = records.body(&key)?;
+        };
         blocks.insert(*cid, Bytes::copy_from_slice(body.as_bytes()));
     }
     Ok(ChunkDraft {
@@ -1071,7 +1090,7 @@ mod tests {
         materialize(
             repo,
             &repo_did(),
-            records,
+            &in_tree(records.clone()),
             signer,
             &mut Ticker::new(),
             UnixSeconds::new(1),
@@ -1141,12 +1160,12 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty(),
-            "empty roll doesn't materialize any commit at all"
+            "an empty grant list doesn't materialize any commit"
         );
         assert!(tip(&repo).unwrap().is_none());
         assert!(
             leaves_of(&repo).await.is_empty(),
-            "a chain that never materialized must answer an empty leaf list rather than failing the reader"
+            "a repo without a chain serves an empty leaf list instead of an error"
         );
         let first = enable(&repo, &records(1), &key()).await.unwrap();
         assert!(matches!(
@@ -1558,7 +1577,7 @@ mod tests {
         let enabled = materialize(
             &repo,
             &repo_did(),
-            &records(2),
+            &in_tree(records(2)),
             &key(),
             &mut emit,
             UnixSeconds::new(1),
@@ -1620,7 +1639,7 @@ mod tests {
         materialize(
             &repo,
             &repo_did(),
-            &records(2),
+            &in_tree(records(2)),
             &key(),
             &mut emit,
             UnixSeconds::new(1),
@@ -1672,7 +1691,7 @@ mod tests {
         materialize(
             &repo,
             &repo_did(),
-            &records(2),
+            &in_tree(records(2)),
             &key(),
             &mut emit,
             UnixSeconds::new(1),
@@ -1717,7 +1736,7 @@ mod tests {
         materialize(
             &right,
             &repo_did(),
-            &records(2),
+            &in_tree(records(2)),
             &key(),
             &mut Collecting::default(),
             UnixSeconds::new(3),
@@ -2115,7 +2134,7 @@ mod tests {
             materialize(
                 repo,
                 &repo_did(),
-                base,
+                &in_tree(base.clone()),
                 &key(),
                 &mut Stamped(ENABLED_AT),
                 UnixSeconds::new(1),

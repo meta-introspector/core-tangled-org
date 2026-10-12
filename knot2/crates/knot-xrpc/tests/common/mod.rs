@@ -19,74 +19,79 @@ async fn serve_router(router: axum::Router) -> std::net::SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service()).await.unwrap();
+        axum::serve(listener, router.into_make_service())
+            .await
+            .unwrap();
     });
     addr
 }
 
-fn knot_multikey(world: &World) -> String {
+fn knot_multikey(world: &World) -> ActorId {
     let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let sec1 = knot_runtime::Signer::public_key(&signer).as_bytes().to_vec();
-    knot_types::crypto::multikey(0xe7, &sec1)
+    let sec1 = knot_runtime::Signer::public_key(&signer)
+        .as_bytes()
+        .to_vec();
+    ActorId::new(knot_types::crypto::multikey(0xe7, &sec1)).unwrap()
 }
 
 pub async fn serve_local_plc(world: &World) -> std::net::SocketAddr {
     let multikey = knot_multikey(world);
-    let endpoint = world.state.knot_service_url.as_str().to_string();
-    serve_router(
-        axum::Router::new().route(
-            "/{did}",
-            axum::routing::get(
-                move |axum::extract::Path(did): axum::extract::Path<String>| {
-                    let multikey = multikey.clone();
-                    let endpoint = endpoint.clone();
-                    async move {
-                        let doc = did_doc(&did, &multikey, &endpoint);
-                        let mut headers = axum::http::HeaderMap::new();
-                        headers.insert(
-                            axum::http::header::CONTENT_TYPE,
-                            axum::http::HeaderValue::from_static("application/did+json"),
-                        );
-                        (headers, axum::Json(doc))
-                    }
-                },
-            ),
+    let endpoint = world.state.knot_service_url.clone();
+    serve_router(axum::Router::new().route(
+        "/{did}",
+        axum::routing::get(
+            move |axum::extract::Path(did): axum::extract::Path<String>| {
+                let multikey = multikey.clone();
+                let endpoint = endpoint.clone();
+                async move {
+                    let did = Did::new_owned(did).expect("the plc request path is a DID");
+                    let doc = did_doc(&did, &multikey, &endpoint);
+                    let mut headers = axum::http::HeaderMap::new();
+                    headers.insert(
+                        axum::http::header::CONTENT_TYPE,
+                        axum::http::HeaderValue::from_static("application/did+json"),
+                    );
+                    (headers, axum::Json(doc))
+                }
+            },
         ),
-    )
+    ))
     .await
 }
 
 pub async fn serve_bob_pds(
-    bob_did: &str,
-    attestation_rkey: &str,
-    subject_uri: &str,
-    subject_cid: &str,
+    bob_did: &Did,
+    attestation_rkey: &RecordRkey,
+    subject_uri: &AtUri,
+    subject_cid: &RecordCid,
 ) -> std::net::SocketAddr {
-    let collection = "org.tangled.graph.attestation";
-    let uri = format!("at://{bob_did}/{collection}/{attestation_rkey}");
-    let cid = subject_cid.to_string();
+    let subject_cid = *subject_cid;
+    let collection = RecordCollection::new("org.tangled.graph.attestation").unwrap();
+    let uri = format!(
+        "at://{}/{}/{}",
+        bob_did.as_str(),
+        collection.as_str(),
+        attestation_rkey.as_str()
+    );
     let value = serde_json::json!({
-        "$type": collection,
+        "$type": collection.as_str(),
         "createdAt": "2026-09-11T00:00:00Z",
-        "subject": { "uri": subject_uri, "cid": subject_cid }
+        "subject": { "uri": subject_uri.as_str(), "cid": subject_cid.cid().to_string() }
     });
-    serve_router(
-        axum::Router::new().route(
-            "/xrpc/com.atproto.repo.getRecord",
-            axum::routing::get(move || {
-                let uri = uri.clone();
-                let cid = cid.clone();
-                let value = value.clone();
-                async move {
-                    axum::Json(serde_json::json!({
-                        "uri": uri,
-                        "cid": cid,
-                        "value": value,
-                    }))
-                }
-            }),
-        ),
-    )
+    serve_router(axum::Router::new().route(
+        "/xrpc/com.atproto.repo.getRecord",
+        axum::routing::get(move || {
+            let uri = uri.clone();
+            let value = value.clone();
+            async move {
+                axum::Json(serde_json::json!({
+                    "uri": uri,
+                    "cid": subject_cid.cid().to_string(),
+                    "value": value,
+                }))
+            }
+        }),
+    ))
     .await
 }
 
@@ -129,14 +134,14 @@ pub async fn http_push(
     work: &Path,
     addr: std::net::SocketAddr,
     did: &knot_types::RepoDid,
-    actor: &str,
+    actor: &knot_types::AccountDid,
     refspecs: &[&str],
 ) -> (bool, String) {
     let header = format!(
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!(
             "x-tangled-token:{}",
-            service_jwt("sh.tangled.repo.push", actor)
+            service_jwt(&nsid("sh.tangled.repo.push"), actor)
         ))
     );
     let url = format!("http://{addr}/{did}");
@@ -211,27 +216,63 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AuthorName, Email, KnotHostname, KnotId, ObjectFormat, Oid, OwnerDid, RecordRkey,
-    RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, ActorId, AtUri, AuthorName, Did, DidRkey, Email, KnotHostname, KnotId,
+    KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
     PreAuthLimiter, Reservations, ResponseLimit, XrpcState,
 };
 
-pub const KNOT_HOST: &str = "knot.nel.pet";
-pub const FIXTURE_COLLECTION: &str = "sh.tangled.test.record";
-pub const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
-pub const PATCH_COLLECTION: &str = "org.tangled.review.patch";
+const KNOT_HOST: &str = "knot.nel.pet";
+const OWNER: &str = "did:web:olaren.dev";
+const FIXTURE_COLLECTION: &str = "sh.tangled.test.record";
+const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
+const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 
-pub fn fixture_collection() -> knot_types::RecordCollection {
-    knot_types::RecordCollection::new(FIXTURE_COLLECTION).unwrap()
+pub fn knot_host() -> KnotHostname {
+    KnotHostname::new(KNOT_HOST).unwrap()
+}
+
+pub fn knot_service_did() -> ServiceDid {
+    ServiceDid::new(format!("did:web:{KNOT_HOST}")).unwrap()
+}
+
+pub fn owner() -> AccountDid {
+    AccountDid::new(OWNER).unwrap()
+}
+
+fn owner_did() -> OwnerDid {
+    OwnerDid::new(OWNER).unwrap()
+}
+
+pub fn nsid(name: &str) -> Nsid {
+    Nsid::new_owned(name).expect("the xrpc method is an NSID")
+}
+
+pub fn fixture_collection() -> RecordCollection {
+    RecordCollection::new(FIXTURE_COLLECTION).unwrap()
+}
+
+pub fn ticket_collection() -> RecordCollection {
+    RecordCollection::new(TICKET_COLLECTION).unwrap()
+}
+
+pub fn patch_collection() -> RecordCollection {
+    RecordCollection::new(PATCH_COLLECTION).unwrap()
 }
 
 pub fn blob_cid_of(value: &serde_json::Value) -> knot_types::BlobCid {
     let sent = value.as_str().expect("a blob CID is a string");
     knot_types::BlobCid::new(cid::Cid::try_from(sent).expect("the CID parses"))
         .expect("the CID is raw sha2-256")
+}
+
+pub fn record_cid_of(value: &serde_json::Value) -> RecordCid {
+    let sent = value.as_str().expect("a record CID is a string");
+    RecordCid::new(cid::Cid::try_from(sent).expect("the CID parses"))
+        .expect("the CID is dag-cbor sha2-256")
 }
 
 pub fn listed_cids(response: &serde_json::Value) -> Vec<knot_types::BlobCid> {
@@ -267,18 +308,19 @@ pub async fn create_ticket(
     repo: &RepoDid,
     title: &str,
     body: &str,
-) -> (RecordRkey, String) {
+) -> (RecordRkey, RecordCid) {
+    let collection = ticket_collection();
     let (status, written) = post_as(
         world,
-        "/xrpc/com.atproto.repo.createRecord",
-        OWNER,
-        repo.as_str(),
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &ServiceDid::new(repo.as_str()).unwrap(),
         serde_json::json!({
-            "repo": repo.as_str(),
-            "collection": TICKET_COLLECTION,
+            "repo": repo,
+            "collection": &collection,
             "record": {
-                "$type": TICKET_COLLECTION,
-                "repo": repo.as_str(),
+                "$type": &collection,
+                "repo": repo,
                 "title": title,
                 "body": body,
                 "state": "open",
@@ -290,7 +332,7 @@ pub async fn create_ticket(
     assert_eq!(status, StatusCode::OK, "{written}");
     (
         rkey_of(&written),
-        written["cid"].as_str().unwrap().to_owned(),
+        record_cid_of(&written["cid"]),
     )
 }
 
@@ -300,17 +342,18 @@ pub async fn create_patch(
     ticket: &RecordRkey,
     base: &Oid,
     head: &Oid,
-) -> (RecordRkey, String) {
+) -> (RecordRkey, RecordCid) {
+    let collection = patch_collection();
     let (status, written) = post_as(
         world,
-        "/xrpc/com.atproto.repo.createRecord",
-        OWNER,
-        repo.as_str(),
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &ServiceDid::new(repo.as_str()).unwrap(),
         serde_json::json!({
-            "repo": repo.as_str(),
-            "collection": PATCH_COLLECTION,
+            "repo": repo,
+            "collection": &collection,
             "record": {
-                "$type": PATCH_COLLECTION,
+                "$type": &collection,
                 "ticket": ticket,
                 "base": { "oid": base.to_hex() },
                 "head": { "oid": head.to_hex() },
@@ -322,34 +365,34 @@ pub async fn create_patch(
     assert_eq!(status, StatusCode::OK, "{written}");
     (
         rkey_of(&written),
-        written["cid"].as_str().unwrap().to_owned(),
+        record_cid_of(&written["cid"]),
     )
 }
 
 #[derive(serde::Serialize)]
-struct FixtureRecord {
+struct FixtureRecord<'a> {
     #[serde(rename = "$type")]
-    record_type: &'static str,
+    record_type: &'a RecordCollection,
     #[serde(rename = "createdAt")]
     created_at: String,
     #[serde(rename = "x-tngl-editor")]
-    editor: &'static str,
+    editor: &'a AccountDid,
 }
 
-pub fn fixture_record(created_at: i64) -> knot_types::RecordBody {
+pub fn fixture_record(created_at: UnixSeconds) -> knot_types::RecordBody {
+    let editor = owner();
     knot_types::RecordBody::new(
         serde_ipld_dagcbor::to_vec(&FixtureRecord {
-            record_type: FIXTURE_COLLECTION,
-            created_at: chrono::DateTime::from_timestamp(created_at, 0)
+            record_type: &fixture_collection(),
+            created_at: chrono::DateTime::from_timestamp(created_at.get(), 0)
                 .unwrap()
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-            editor: OWNER,
+            editor: &editor,
         })
         .unwrap(),
     )
     .unwrap()
 }
-pub const OWNER: &str = "did:web:olaren.dev";
 
 pub type Responder = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkError> + Send + Sync>;
 
@@ -361,15 +404,15 @@ pub struct World {
     pub lfs_dir: std::path::PathBuf,
     pub router: Router,
     pub state: Arc<XrpcState<FakeHttp<Responder>, ManualClock>>,
-    plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
 }
 
 impl World {
-    pub fn publish_plc_pds(&self, did: &str, pds: &str) {
+    pub fn publish_plc_pds(&self, did: &Did, pds: &KnotServiceUrl) {
         self.plc_pds
             .lock()
             .unwrap()
-            .insert(did.to_string(), pds.to_string());
+            .insert(did.clone(), pds.clone());
     }
 
     pub fn new() -> Self {
@@ -501,22 +544,24 @@ impl World {
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
             let did = match host {
-                "plc.directory" => request.url.path().trim_start_matches('/').to_string(),
+                "plc.directory" => Some(request.url.path().trim_start_matches('/').to_string()),
                 host if request.url.path().ends_with("/.well-known/did.json") => {
-                    format!("did:web:{host}")
+                    Some(format!("did:web:{host}"))
                 }
-                _ => String::new(),
-            };
-            let body = match did.starts_with("did:") {
-                true => did_doc_at(
+                _ => None,
+            }
+            .and_then(|did| Did::new_owned(did).ok());
+            let body = match did {
+                Some(did) => did_doc_at(
                     &did,
-                    pds_of
+                    &pds_of
                         .lock()
                         .unwrap()
                         .get(&did)
-                        .map_or("https://pds.oyster.cafe", String::as_str),
+                        .cloned()
+                        .unwrap_or_else(default_pds),
                 ),
-                false => Bytes::new(),
+                None => Bytes::new(),
             };
             Ok(HttpResponse {
                 status: StatusCode::OK,
@@ -569,6 +614,7 @@ impl World {
             admins,
             admission: knot_types::AdmissionPolicy::Closed,
             contribution_policy: policy,
+            knot_repo: knot_xrpc::knot_repo(&knot).unwrap(),
             knot_did: knot,
             knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
             meta_path,
@@ -650,15 +696,15 @@ impl World {
         }
     }
 
-    pub fn register(&self, did: &RepoDid, rkey: &str) {
+    pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let registration = Registration {
-            owner: OwnerDid::new(OWNER).unwrap(),
-            rkey: RepoRkey::new(rkey).unwrap(),
-            name: RepoName::new(rkey).unwrap(),
+            owner: owner_did(),
+            rkey: rkey.clone(),
+            name: name.clone(),
             repo: did.clone(),
             created_at: UnixSeconds::new(1_000),
             policy: self.state.contribution_policy,
@@ -690,26 +736,36 @@ impl World {
         self.state.index.refresh_registry().unwrap();
     }
 
-    pub fn add_member(&self, subject: &str, added_by: &str, at: i64) {
+    pub fn add_member(&self, subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) {
         self.member(MembersChange::Add(grant(subject, added_by, at)), at);
     }
 
-    pub fn remove_member(&self, subject: &str, at: i64) {
-        let subject = AccountDid::new(subject).unwrap();
-        self.member(MembersChange::Remove(Removal { subject }), at);
+    pub fn remove_member(&self, subject: &AccountDid, at: UnixSeconds) {
+        self.member(
+            MembersChange::Remove(Removal {
+                subject: subject.clone(),
+            }),
+            at,
+        );
     }
 
-    pub fn ban(&self, subject: &str, at: i64) {
-        self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, OWNER, at)), at);
+    pub fn ban(&self, subject: &AccountDid, at: UnixSeconds) {
+        self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, &owner(), at)), at);
         self.state.index.refresh_blocklist().unwrap();
     }
 
-    pub fn add_collaborator(&self, repo: &RepoDid, subject: &str, added_by: &str, at: i64) {
+    pub fn add_collaborator(
+        &self,
+        repo: &RepoDid,
+        subject: &AccountDid,
+        added_by: &AccountDid,
+        at: UnixSeconds,
+    ) {
         let change = CollaboratorsChange::Add(grant(subject, added_by, at));
         self.collaborator(repo, change, at);
     }
 
-    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, at: i64) {
+    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, at: UnixSeconds) {
         self.collaborator(
             repo,
             CollaboratorsChange::Remove(Removal {
@@ -719,12 +775,12 @@ impl World {
         );
     }
 
-    fn member(&self, change: MembersChange, at: i64) {
+    fn member(&self, change: MembersChange, at: UnixSeconds) {
         self.on_meta::<MembersCob>(change, at);
         self.state.index.refresh_members().unwrap();
     }
 
-    fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: i64) {
+    fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: UnixSeconds) {
         self.append::<CollaboratorsCob>(
             self.layout.open(repo).unwrap(),
             CobHome::from(repo),
@@ -734,19 +790,23 @@ impl World {
         self.state.index.refresh_collaborators(repo).unwrap();
     }
 
-    pub fn publish_meta(&self, rkeys: &[&str], at: i64) {
+    pub fn publish_meta(&self, rkeys: &[DidRkey], at: UnixSeconds) {
         let did = RepoDid::new(self.state.knot_did.as_str()).unwrap();
         let path = self.state.meta_path.clone();
-        self.publish(&did, &path, rkeys, at);
+        let rkeys = rkeys
+            .iter()
+            .map(|rkey| RecordRkey::Subject(rkey.clone()))
+            .collect::<Vec<_>>();
+        self.publish(&did, &path, &rkeys, at);
     }
 
-    pub fn publish(&self, did: &RepoDid, path: &Path, rkeys: &[&str], at: i64) {
-        let now = UnixSeconds::new(at);
+    pub fn publish(&self, did: &RepoDid, path: &Path, rkeys: &[RecordRkey], at: UnixSeconds) {
+        let now = at;
         let records: std::collections::BTreeMap<knot_types::MstKey, knot_types::RecordBody> = rkeys
             .iter()
             .map(|rkey| {
                 (
-                    knot_types::MstKey::new(format!("{FIXTURE_COLLECTION}/{rkey}")).unwrap(),
+                    RecordAddress::new(fixture_collection(), rkey.clone()).mst_key(),
                     fixture_record(at),
                 )
             })
@@ -762,24 +822,17 @@ impl World {
                         .enable_all()
                         .build()
                         .unwrap();
-                    match knot_record::chain::tip(&git).unwrap() {
-                        None => runtime
-                            .block_on(knot_record::chain::materialize(
-                                &git, did, &records, &signer, &mut emit, now,
-                            ))
-                            .unwrap(),
-                        Some(_) => runtime
-                            .block_on(knot_record::chain::sync(
-                                &git,
-                                did,
-                                std::slice::from_ref(&fixture_collection()),
-                                &knot_record::chain::in_tree(records),
-                                &signer,
-                                &mut emit,
-                                now,
-                            ))
-                            .unwrap(),
-                    };
+                    runtime
+                        .block_on(knot_record::chain::settle(
+                            &git,
+                            did,
+                            std::slice::from_ref(&fixture_collection()),
+                            &knot_record::chain::in_tree(records),
+                            &signer,
+                            &mut emit,
+                            now,
+                        ))
+                        .unwrap();
                     emit.finish().unwrap();
                 })
                 .join()
@@ -787,7 +840,7 @@ impl World {
         });
     }
 
-    fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64)
+    fn on_meta<E: Evaluate>(&self, change: E::Change, at: UnixSeconds)
     where
         E::Change: knot_cob::KnotAuthored,
     {
@@ -795,14 +848,13 @@ impl World {
         self.append::<E>(meta, CobHome::from(&self.state.knot_did), change, at);
     }
 
-    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: i64)
+    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: UnixSeconds)
     where
         E::Change: knot_cob::KnotAuthored,
     {
         let store = CobStore::new(&git);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let kind = <E::Change as ChangePayload>::TYPE;
-        let at = UnixSeconds::new(at);
         match store.list::<E>().unwrap().as_slice() {
             [] => _ = store.create(&home, &change, &signer, at).unwrap(),
             [object] => _ = store.update(&home, *object, &change, &signer, at).unwrap(),
@@ -811,11 +863,11 @@ impl World {
     }
 }
 
-fn grant(subject: &str, added_by: &str, at: i64) -> Grant {
+fn grant(subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) -> Grant {
     Grant {
-        subject: AccountDid::new(subject).unwrap(),
-        added_by: AccountDid::new(added_by).unwrap(),
-        created_at: UnixSeconds::new(at),
+        subject: subject.clone(),
+        added_by: added_by.clone(),
+        created_at: at,
     }
 }
 
@@ -823,51 +875,55 @@ fn actor_key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32].into()).unwrap()
 }
 
-fn did_doc(did: &str, multikey: &str, endpoint: &str) -> serde_json::Value {
+fn did_doc(did: &Did, multikey: &ActorId, endpoint: &KnotServiceUrl) -> serde_json::Value {
     serde_json::json!({
-        "id": did,
+        "id": did.as_str(),
         "alsoKnownAs": [],
         "verificationMethod": [{
-            "id": format!("{did}#atproto"),
+            "id": format!("{}#atproto", did.as_str()),
             "type": "Multikey",
-            "controller": did,
-            "publicKeyMultibase": multikey
+            "controller": did.as_str(),
+            "publicKeyMultibase": multikey.as_str()
         }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": endpoint
+            "serviceEndpoint": endpoint.as_str()
         }]
     })
 }
 
-fn did_doc_at(did: &str, endpoint: &str) -> Bytes {
+fn did_doc_at(did: &Did, endpoint: &KnotServiceUrl) -> Bytes {
     let sec1 = actor_key()
         .verifying_key()
         .to_encoded_point(true)
         .as_bytes()
         .to_vec();
-    let multikey = knot_types::crypto::multikey(0xe7, &sec1);
+    let multikey = ActorId::new(knot_types::crypto::multikey(0xe7, &sec1)).unwrap();
     let doc = did_doc(did, &multikey, endpoint);
     Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
-static JTI: AtomicU64 = AtomicU64::new(0);
-
-pub fn service_jwt(nsid: &str, actor: &str) -> String {
-    service_jwt_for(nsid, actor, &format!("did:web:{KNOT_HOST}"))
+fn default_pds() -> KnotServiceUrl {
+    KnotServiceUrl::new("https://pds.oyster.cafe").unwrap()
 }
 
-pub fn service_jwt_for(nsid: &str, actor: &str, audience: &str) -> String {
+static JTI: AtomicU64 = AtomicU64::new(0);
+
+pub fn service_jwt(method: &Nsid, actor: &AccountDid) -> String {
+    service_jwt_for(method, actor, &knot_service_did())
+}
+
+pub fn service_jwt_for(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
-        "iss": actor,
-        "aud": audience,
+        "iss": actor.as_str(),
+        "aud": audience.as_str(),
         "exp": 1_001,
         "iat": 999,
         "jti": format!("nonce-{nonce}"),
-        "lxm": nsid,
+        "lxm": method.as_str(),
     });
     let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
     let signing_input = format!("{header}.{payload}");
@@ -890,27 +946,24 @@ async fn oneshot_json(world: &World, request: Request<Body>) -> (StatusCode, ser
 
 pub async fn post_authed(
     world: &World,
-    path: &str,
-    actor: &str,
+    method: &Nsid,
+    actor: &AccountDid,
     value: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
-    post_as(world, path, actor, &format!("did:web:{KNOT_HOST}"), value).await
+    post_as(world, method, actor, &knot_service_did(), value).await
 }
 
 pub async fn post_as(
     world: &World,
-    path: &str,
-    actor: &str,
-    audience: &str,
+    method: &Nsid,
+    actor: &AccountDid,
+    audience: &ServiceDid,
     value: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
-    let nsid = path
-        .strip_prefix("/xrpc/")
-        .expect("post_authed path names an xrpc method");
-    let token = service_jwt_for(nsid, actor, audience);
+    let token = service_jwt_for(method, actor, audience);
     let request = http::Request::builder()
         .method("POST")
-        .uri(path)
+        .uri(format!("/xrpc/{}", method.as_str()))
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .body(Body::from(serde_json::to_vec(&value).unwrap()))
@@ -930,9 +983,9 @@ pub fn enable_chain(world: &World, did: &RepoDid) {
 
 pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
     did_doc(
-        did.as_str(),
+        &Did::new_owned(did.as_str()).unwrap(),
         &knot_multikey(world),
-        world.state.knot_service_url.as_str(),
+        &world.state.knot_service_url,
     )
 }
 
@@ -985,10 +1038,10 @@ pub fn commit_file(work: &Path, file: &str, contents: &[u8], message: &str, when
     sh_git_at(work, when, &["commit", "-q", "-m", message]);
 }
 
-pub fn seeded(world: &World, rkey: &str) -> (RepoDid, tempfile::TempDir) {
-    let did = RepoDid::new(format!("did:plc:{rkey}fixture")).unwrap();
+pub fn seeded(world: &World, name: &RepoName) -> (RepoDid, tempfile::TempDir) {
+    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
     let object_format = world.layout.create(&did).unwrap().object_format();
-    world.register(&did, rkey);
+    world.register(&did, name, &RepoRkey::new(name.as_str()).unwrap());
     let bare = world.layout.repo_path(&did).unwrap();
     let work_dir = tempfile::tempdir().unwrap();
     let work = work_dir.path();
@@ -1041,10 +1094,10 @@ fn init_args(object_format: ObjectFormat) -> Vec<&'static str> {
     }
 }
 
-pub fn empty_repo(world: &World, rkey: &str) -> (RepoDid, String, tempfile::TempDir) {
-    let did = RepoDid::new(format!("did:plc:{rkey}fixture")).unwrap();
+pub fn empty_repo(world: &World, name: &RepoName) -> (RepoDid, String, tempfile::TempDir) {
+    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
     let object_format = world.layout.create(&did).unwrap().object_format();
-    world.register(&did, rkey);
+    world.register(&did, name, &RepoRkey::new(name.as_str()).unwrap());
     let bare = world
         .layout
         .repo_path(&did)
@@ -1069,8 +1122,8 @@ fn at(clock: &str) -> String {
     format!("2026-06-01T{clock}+02:00")
 }
 
-pub fn seeded_feature_branch(world: &World, rkey: &str) -> (RepoDid, Oid, Oid) {
-    let (did, bare, work_dir) = empty_repo(world, rkey);
+pub fn seeded_feature_branch(world: &World, name: &RepoName) -> (RepoDid, Oid, Oid) {
+    let (did, bare, work_dir) = empty_repo(world, name);
     let work = work_dir.path();
     let commits = |list: Vec<(&str, Vec<u8>, &str, &str)>| {
         list.into_iter().for_each(|(file, bytes, message, minute)| {
@@ -1213,7 +1266,7 @@ pub async fn archive_full(world: &World, did: &RepoDid) -> (String, String, Byte
     (etag, last_modified, body)
 }
 
-fn immutable_target(headers: &HeaderMap) -> &str {
+fn immutable_target<'a>(headers: &'a HeaderMap, origin: &KnotServiceUrl) -> &'a str {
     headers[header::LINK]
         .to_str()
         .unwrap()
@@ -1221,7 +1274,7 @@ fn immutable_target(headers: &HeaderMap) -> &str {
         .split('>')
         .next()
         .unwrap()
-        .strip_prefix(&format!("https://{KNOT_HOST}"))
+        .strip_prefix(origin.as_str())
         .expect("the immutable link points at this knot")
 }
 
@@ -1231,7 +1284,7 @@ pub async fn assert_immutable_round_trip(
     full: &Bytes,
     etag: &str,
 ) {
-    let immutable = immutable_target(headers);
+    let immutable = immutable_target(headers, &world.state.knot_service_url);
 
     let (status, immutable_headers, immutable_body) = get(world, immutable).await;
     assert_eq!(status, StatusCode::OK);
@@ -1245,7 +1298,7 @@ pub async fn assert_immutable_round_trip(
         "the immutable link shares the etag of the response that advertised it"
     );
     assert_eq!(
-        immutable_target(&immutable_headers),
+        immutable_target(&immutable_headers, &world.state.knot_service_url),
         immutable,
         "the immutable response advertises the same link, so one commit has one archive URL"
     );
@@ -1261,7 +1314,7 @@ pub async fn assert_immutable_round_trip(
     assert_eq!(status, StatusCode::NOT_MODIFIED);
     assert!(body.is_empty());
     assert_eq!(
-        immutable_target(&revalidated),
+        immutable_target(&revalidated, &world.state.knot_service_url),
         immutable,
         "the 304 advertises the immutable link too, because a proxy that only revalidates never sees the 200"
     );
@@ -1277,11 +1330,11 @@ pub async fn assert_warming(world: &World, path: &str, expected_error: Option<&s
 
 pub async fn assert_post_rejected(
     world: &World,
-    path: &str,
-    actor: &str,
+    method: &Nsid,
+    actor: &AccountDid,
     value: serde_json::Value,
 ) {
-    let (status, body) = post_authed(world, path, actor, value).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
-    assert_eq!(body["error"], "InvalidRequest", "{path}");
+    let (status, body) = post_authed(world, method, actor, value).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{}: {body}", method.as_str());
+    assert_eq!(body["error"], "InvalidRequest", "{}", method.as_str());
 }

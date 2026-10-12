@@ -3,11 +3,11 @@ mod common;
 use std::collections::BTreeMap;
 
 use axum::body::Body;
-use common::{OWNER, World, empty_repo, enable_chain, get, post_as, service_jwt_for};
+use common::{World, empty_repo, enable_chain, get, nsid, owner, post_as, service_jwt_for};
 use futures::{StreamExt, TryStreamExt};
 use http::{Request, StatusCode, header};
 use jacquard_common::types::tid::Tid;
-use knot_types::{BlobCid, RecordRkey, RepoDid, Sha256Digest};
+use knot_types::{BlobCid, RecordRkey, RepoDid, RepoName, ServiceDid, Sha256Digest};
 use proptest::prelude::*;
 use serde_json::json;
 use tower::ServiceExt;
@@ -107,9 +107,9 @@ impl Model {
         }
     }
 
-    fn ticket_json(&self, repo: &str, title: &str, token: u16) -> serde_json::Value {
+    fn ticket_json(&self, repo: &RepoDid, title: &str, token: u16) -> serde_json::Value {
         json!({
-            "$type": "org.tangled.track.ticket",
+            "$type": common::ticket_collection(),
             "repo": repo,
             "title": title,
             "body": {
@@ -167,7 +167,11 @@ async fn upload(world: &World, repo: &RepoDid, body: &[u8]) -> (StatusCode, serd
             header::AUTHORIZATION,
             format!(
                 "Bearer {}",
-                service_jwt_for("com.atproto.repo.uploadBlob", OWNER, repo.as_str())
+                service_jwt_for(
+                    &nsid("com.atproto.repo.uploadBlob"),
+                    &owner(),
+                    &ServiceDid::new(repo.as_str()).unwrap(),
+                )
             ),
         )
         .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -186,9 +190,8 @@ async fn upload(world: &World, repo: &RepoDid, body: &[u8]) -> (StatusCode, serd
 
 async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
     let world = World::unshed();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
-    let repo = did.as_str();
     let model = Model {
         uploaded: BTreeMap::new(),
         live: Vec::new(),
@@ -197,7 +200,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
     let model = futures::stream::iter(ops)
         .map(Ok)
         .try_fold(model, |mut model, op| {
-            let (world, did, repo) = (&world, &did, repo);
+            let (world, did) = (&world, &did);
             async move {
                 match op {
                     Op::Upload(token) => {
@@ -212,13 +215,13 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                         }
                         let (status, written) = post_as(
                             world,
-                            "/xrpc/com.atproto.repo.createRecord",
-                            OWNER,
-                            repo,
+                            &nsid("com.atproto.repo.createRecord"),
+                            &owner(),
+                            &ServiceDid::new(did.as_str()).unwrap(),
                             json!({
-                                "repo": repo,
-                                "collection": "org.tangled.track.ticket",
-                                "record": model.ticket_json(repo, "kelp under test", token),
+                                "repo": did,
+                                "collection": common::ticket_collection(),
+                                "record": model.ticket_json(did, "kelp under test", token),
                             }),
                         )
                         .await;
@@ -242,15 +245,15 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                         }
                         let (status, written) = post_as(
                             world,
-                            "/xrpc/com.atproto.repo.putRecord",
-                            OWNER,
-                            repo,
+                            &nsid("com.atproto.repo.putRecord"),
+                            &owner(),
+                            &ServiceDid::new(did.as_str()).unwrap(),
                             json!({
-                                "repo": repo,
-                                "collection": "org.tangled.track.ticket",
+                                "repo": did,
+                                "collection": common::ticket_collection(),
                                 "rkey": rkey.to_string(),
                                 "swapRecord": swap.to_string(),
-                                "record": model.ticket_json(repo, "kelp under test, again", token),
+                                "record": model.ticket_json(did, "kelp under test, again", token),
                             }),
                         )
                         .await;
@@ -271,12 +274,12 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                         };
                         let (status, response) = post_as(
                             world,
-                            "/xrpc/com.atproto.repo.deleteRecord",
-                            OWNER,
-                            repo,
+                            &nsid("com.atproto.repo.deleteRecord"),
+                            &owner(),
+                            &ServiceDid::new(did.as_str()).unwrap(),
                             json!({
-                                "repo": repo,
-                                "collection": "org.tangled.track.ticket",
+                                "repo": did,
+                                "collection": common::ticket_collection(),
                                 "rkey": rkey.to_string(),
                                 "swapRecord": swap.to_string(),
                             }),
@@ -289,7 +292,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
 
                 let (status, _headers, listed) = get(
                     world,
-                    &format!("/xrpc/com.atproto.sync.listBlobs?did={repo}"),
+                    &format!("/xrpc/com.atproto.sync.listBlobs?did={did}"),
                 )
                 .await;
                 let listed: serde_json::Value = serde_json::from_slice(&listed).unwrap_or_default();
@@ -311,12 +314,12 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
     futures::stream::iter(&model.uploaded)
         .map(Ok)
         .try_for_each(|(token, bytes)| {
-            let (world, repo) = (&world, repo);
+            let (world, did) = (&world, &did);
             async move {
                 let (status, headers, served) = get(
                     world,
                     &format!(
-                        "/xrpc/com.atproto.sync.getBlob?did={repo}&cid={}",
+                        "/xrpc/com.atproto.sync.getBlob?did={did}&cid={}",
                         blob_cid(bytes)
                     ),
                 )
@@ -332,12 +335,12 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
     futures::stream::iter(&model.live)
         .map(Ok)
         .try_for_each(|(rkey, record)| {
-            let (world, repo, uploaded) = (&world, &repo, &model.uploaded);
+            let (world, did, uploaded) = (&world, &did, &model.uploaded);
             async move {
                 let (status, _headers, response) = get(
                     world,
                     &format!(
-                        "/xrpc/com.atproto.repo.getRecord?repo={repo}&collection=org.tangled.track.ticket&rkey={rkey}"
+                        "/xrpc/com.atproto.repo.getRecord?repo={did}&collection=org.tangled.track.ticket&rkey={rkey}"
                     ),
                 )
                 .await;

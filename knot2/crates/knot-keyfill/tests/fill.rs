@@ -110,13 +110,13 @@ fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> 
         })
     };
     if let Some((first, rest)) = members.split_first() {
-        let roll = store
+        let list = store
             .create(&home, &granted(first), &signer, UnixSeconds::new(1))
             .unwrap()
             .object;
         rest.iter().for_each(|subject| {
             store
-                .update(&home, roll, &granted(subject), &signer, UnixSeconds::new(2))
+                .update(&home, list, &granted(subject), &signer, UnixSeconds::new(2))
                 .unwrap();
         });
     }

@@ -94,7 +94,7 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     )
     .await?;
     let ReserveInput { repo_did } = decode(&body)?;
-    if repo_did.as_str() == state.knot_did.as_str() {
+    if repo_did == state.knot_repo {
         return Err(XrpcError::invalid_request(
             "repoDid mustn't be knot's own identity",
         ));

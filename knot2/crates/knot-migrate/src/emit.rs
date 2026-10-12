@@ -152,7 +152,7 @@ fn write_grant_set<E>(
     make: impl Fn(Grant) -> E::Change,
 ) -> Result<GrantSetOutcome, EmitError>
 where
-    E: Checkpoint + Evaluate<State = knot_cobs::Roll>,
+    E: Checkpoint + Evaluate<State = knot_cobs::GrantList>,
     E::State: Serialize + DeserializeOwned,
     E::Change: KnotAuthored + Clone,
 {
@@ -164,7 +164,7 @@ where
         signer,
         |grant| make(to_grant(grant)),
         |grant| grant.created_at,
-        |roll, grant| roll.contains(&grant.subject),
+        |list, grant| list.contains(&grant.subject),
         |_| Ok(()),
     )
 }
@@ -297,8 +297,8 @@ where
             .map_err(fail)
     })?;
 
-    let (folded, _) = store.materialize::<E>(object).map_err(fail)?;
-    let absent = items.iter().filter(|item| !present(&folded, item)).count();
+    let (list, _) = store.materialize::<E>(object).map_err(fail)?;
+    let absent = items.iter().filter(|item| !present(&list, item)).count();
     match absent {
         0 => Ok(GrantSetOutcome {
             appended: created + missing.len() as u64,

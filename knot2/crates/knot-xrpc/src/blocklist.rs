@@ -13,7 +13,7 @@ use knot_git::Repo;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
 
-use crate::cob::{Authorized, roll_apply};
+use crate::cob::{Authorized, grant_list_apply};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -100,7 +100,7 @@ async fn commit_blocklist<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        roll_apply::<BlocklistCob>(
+        grant_list_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
             Authorized::by_decree(change),

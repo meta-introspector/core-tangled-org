@@ -12,9 +12,9 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 use knot_runtime::{Entropy, K256Signer, SeededEntropy, Signer};
-use knot_types::{AccountDid, HttpStatus, KnotHostname, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, HttpStatus, KnotHostname, Nsid, RepoDid, UnixSeconds};
 
-use crate::harness::{Harness, SUBJECT_DIDS};
+use crate::harness::{Harness, subject_dids};
 use crate::trace::{OperationIndex, Outcome, Projection, RoundNumber, Step, Trace, fnv1a};
 
 const SKEW_BACKDATE_SECS: i64 = 600;
@@ -184,9 +184,9 @@ struct Model {
 }
 
 pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
-    let subject_did =
-        |subject: SubjectIndex| AccountDid::new(SUBJECT_DIDS[subject.0]).expect("subject did");
-    let plan = plan(seed, rounds, SUBJECT_DIDS.len());
+    let subjects = subject_dids();
+    let subject_did = |subject: SubjectIndex| subjects[subject.0].clone();
+    let plan = plan(seed, rounds, subjects.len());
     let ops = || plan.iter().flat_map(|round| round.phase.ops());
     let repos = 1 + ops().filter(|planned| planned.creates_a_repo()).count();
     let model = ops().fold(Model::default(), |mut model, planned| {
@@ -632,7 +632,7 @@ fn admin_request(
         AdminOp::AddMember(subject) => admin_post(
             harness,
             "addMember",
-            "sh.tangled.knot.addMember",
+            &nsid("sh.tangled.knot.addMember"),
             json!({ "subject": subjects[subject.0] }),
             skew,
             round,
@@ -641,7 +641,7 @@ fn admin_request(
         AdminOp::RemoveMember(subject) => admin_post(
             harness,
             "removeMember",
-            "sh.tangled.knot.removeMember",
+            &nsid("sh.tangled.knot.removeMember"),
             json!({ "subject": subjects[subject.0] }),
             skew,
             round,
@@ -650,7 +650,7 @@ fn admin_request(
         AdminOp::Ban(subject) => admin_post(
             harness,
             "ban",
-            "sh.tangled.knot.ban",
+            &nsid("sh.tangled.knot.ban"),
             json!({ "subject": subjects[subject.0] }),
             skew,
             round,
@@ -659,7 +659,7 @@ fn admin_request(
         AdminOp::Unban(subject) => admin_post(
             harness,
             "unban",
-            "sh.tangled.knot.unban",
+            &nsid("sh.tangled.knot.unban"),
             json!({ "subject": subjects[subject.0] }),
             skew,
             round,
@@ -670,7 +670,7 @@ fn admin_request(
             admin_post(
                 harness,
                 "create",
-                "org.tangled.repo.createRepo",
+                &nsid("org.tangled.repo.createRepo"),
                 json!({ "name": name }),
                 skew,
                 round,
@@ -680,7 +680,7 @@ fn admin_request(
         AdminOp::AddCollaborator(repo, subject) => admin_post(
             harness,
             "addCollaborator",
-            "sh.tangled.repo.addCollaborator",
+            &nsid("sh.tangled.repo.addCollaborator"),
             json!({
                 "repo": repo_at(repos, repo),
                 "subject": subjects[subject.0],
@@ -703,7 +703,7 @@ fn probe_request(
         harness,
         &actor.signer,
         &actor.did,
-        "sh.tangled.knot.addMember",
+        &nsid("sh.tangled.knot.addMember"),
         &harness.knot_aud,
         json!({ "subject": harness.subjects[0] }),
         false,
@@ -725,11 +725,15 @@ fn repo_get(method: &str, param: &str, repo: &RepoDid) -> Request {
     ))
 }
 
+fn nsid(name: &str) -> Nsid {
+    Nsid::new_owned(name).expect("the xrpc method is an NSID")
+}
+
 pub(crate) fn signed_post(
     harness: &Harness,
     signer: &K256Signer,
     did: &AccountDid,
-    nsid: &'static str,
+    method: &Nsid,
     aud: &impl AsRef<str>,
     body: Value,
     skew: bool,
@@ -740,14 +744,14 @@ pub(crate) fn signed_post(
         signer,
         did,
         aud,
-        nsid,
+        method,
         jwt_window(harness, skew),
         round,
         OperationIndex::new(slot as u32),
     );
     Request {
         method: Method::POST,
-        uri: format!("/xrpc/{nsid}"),
+        uri: format!("/xrpc/{method}"),
         token: Some(token),
         body: encode_body(body),
         actor: String::new(),
@@ -770,7 +774,7 @@ pub(crate) fn maintain_outcome(harness: &Harness, repo: &RepoDid) -> Outcome {
 fn admin_post(
     harness: &Harness,
     method_short: &str,
-    nsid: &'static str,
+    method: &Nsid,
     body: Value,
     skew: bool,
     round: RoundNumber,
@@ -780,7 +784,7 @@ fn admin_post(
         harness,
         &harness.admin.signer,
         &harness.admin.did,
-        nsid,
+        method,
         &harness.knot_aud,
         body,
         skew,
@@ -807,7 +811,7 @@ pub(crate) fn mint(
     signer: &K256Signer,
     issuer: &AccountDid,
     aud: &impl AsRef<str>,
-    nsid: &str,
+    nsid: &Nsid,
     window: (UnixSeconds, UnixSeconds),
     round: RoundNumber,
     index: OperationIndex,
@@ -856,7 +860,10 @@ pub(crate) async fn http_call(
             [127, 0, 0, 1],
             4242,
         ))));
-    let response = router.oneshot(request).await.expect("router must return a response");
+    let response = router
+        .oneshot(request)
+        .await
+        .expect("router must return a response");
     let status = HttpStatus::from(response.status());
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await

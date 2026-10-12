@@ -12,6 +12,7 @@ pub mod chain;
 pub mod comment;
 pub mod git_ref;
 pub mod git_refs;
+pub mod grant;
 pub mod label;
 pub mod manifest;
 pub mod mst;

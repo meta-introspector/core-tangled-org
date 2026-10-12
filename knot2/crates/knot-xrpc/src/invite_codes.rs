@@ -15,7 +15,7 @@ use knot_types::{KnotHostname, UnixSeconds};
 use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::members::commit_members;
-use crate::{XrpcState, decode, folded_member, ok_empty};
+use crate::{XrpcState, current_member, decode, ok_empty};
 
 pub(crate) const REDEEM_ROUTE: &str = "/xrpc/org.tangled.temp.server.redeemInviteCode";
 
@@ -84,7 +84,7 @@ pub(crate) async fn redeem_invite_code<H: HttpTransport, C: Clock>(
         ));
     }
 
-    match folded_member(&state, &actor).await? {
+    match current_member(&state, &actor).await? {
         Resolved::Warming => {
             return Err(XrpcError::warming(
                 "member projection is still warming, please retry shortly",

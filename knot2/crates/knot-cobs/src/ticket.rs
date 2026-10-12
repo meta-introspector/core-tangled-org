@@ -74,7 +74,7 @@ mod tests {
         assert_eq!(
             TicketChange::decode(&change.encode().unwrap()).unwrap(),
             change,
-            "the state the write path signed is the state the fold reads back"
+            "the state the write path signed is the state the replay reads back"
         );
     }
 }

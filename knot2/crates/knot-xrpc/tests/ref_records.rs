@@ -1,16 +1,20 @@
 mod common;
 
 use common::{
-    KNOT_HOST, OWNER, World, commit_file, empty_repo, get_json, http_push, percent_encode,
-    post_authed, serve_pushes, sh_git,
+    World, commit_file, empty_repo, get_json, http_push, nsid, owner, percent_encode, post_authed,
+    serve_pushes, sh_git,
 };
 use knot_events::{EventCursor, ReplayBounds, ReplayBytes, ReplayEvents};
 use knot_record::{chain, git_ref};
-use knot_types::{RepoDid, UnixMicros};
+use knot_types::{
+    AccountDid, Did, KnotServiceUrl, RecordCollection, RepoDid, RepoName, UnixMicros, UnixSeconds
+};
 use serde::Deserialize;
 use serde_json::Value;
 
-const COLLECTION: &str = "sh.tangled.git.ref";
+fn collection() -> RecordCollection {
+    RecordCollection::new("sh.tangled.git.ref").unwrap()
+}
 
 fn seed(work: &std::path::Path, contents: &[u8]) {
     commit_file(
@@ -26,8 +30,9 @@ async fn records(world: &World, did: &RepoDid) -> Vec<Value> {
     get_json(
         world,
         &format!(
-            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={COLLECTION}",
-            percent_encode(did.as_str())
+            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={}",
+            percent_encode(did.as_str()),
+            collection()
         ),
     )
     .await["records"]
@@ -42,7 +47,7 @@ fn record_of<'r>(items: &'r [Value], rkey: &str) -> &'r Value {
         .find(|item| {
             item["uri"]
                 .as_str()
-                .is_some_and(|uri| uri.ends_with(&format!("{COLLECTION}/{rkey}")))
+                .is_some_and(|uri| uri.ends_with(&format!("{}/{rkey}", collection())))
         })
         .unwrap_or_else(|| panic!("no record for rkey {rkey} in {items:?}"))
 }
@@ -93,17 +98,17 @@ fn frames(world: &World) -> Vec<(&'static str, Option<CommitProbe>)> {
 #[tokio::test]
 async fn a_push_lands_one_record_per_ref_the_knot_serves_over_com_atproto() {
     let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, "squid");
+    let (did, _bare, work) = empty_repo(&world, &RepoName::new("squid").unwrap());
     seed(work.path(), b"hello\n");
     sh_git(work.path(), &["tag", "v1"]);
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, OWNER, &["main", "v1"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["main", "v1"]).await;
 
     let items = records(&world, &did).await;
     assert_eq!(items.len(), 2, "one record per live ref: {items:?}");
     let main = record_of(&items, "refs~2fheads~2fmain");
     assert_eq!(
-        main["value"]["$type"], COLLECTION,
+        main["value"]["$type"], collection().as_str(),
         "the stored bytes carry their own type"
     );
     assert_eq!(
@@ -112,7 +117,7 @@ async fn a_push_lands_one_record_per_ref_the_knot_serves_over_com_atproto() {
         "the record value is the ref's present object"
     );
     assert_eq!(
-        main["value"]["x-tngl-editor"], OWNER,
+        main["value"]["x-tngl-editor"], owner().as_str(),
         "the pusher rides the undeclared editor field"
     );
     assert_eq!(
@@ -135,14 +140,14 @@ async fn a_push_lands_one_record_per_ref_the_knot_serves_over_com_atproto() {
     );
 
     sh_git(work.path(), &["branch", "feature"]);
-    http_push(work.path(), addr, &did, OWNER, &["feature"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["feature"]).await;
     assert_eq!(
         records(&world, &did).await.len(),
         3,
         "the branch's record landed before anything deletes it"
     );
 
-    http_push(work.path(), addr, &did, OWNER, &[":feature"]).await;
+    http_push(work.path(), addr, &did, &owner(), &[":feature"]).await;
     let items = records(&world, &did).await;
     assert_eq!(items.len(), 2, "the deleted branch's record went with it");
     assert!(record_of(&items, "refs~2fheads~2fmain")["value"].is_object());
@@ -155,7 +160,7 @@ async fn a_push_lands_one_record_per_ref_the_knot_serves_over_com_atproto() {
         .collect::<Vec<_>>();
     assert_eq!(
         deletes,
-        [format!("{COLLECTION}/refs~2fheads~2ffeature")],
+        [format!("{}/refs~2fheads~2ffeature", collection())],
         "the deletion rides the op list as a deleteRecord"
     );
 }
@@ -163,11 +168,12 @@ async fn a_push_lands_one_record_per_ref_the_knot_serves_over_com_atproto() {
 #[tokio::test]
 async fn the_pusher_and_the_skip_ci_option_ride_the_undeclared_fields() {
     let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, "anemone");
+    let (did, _bare, work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     seed(work.path(), b"first\n");
-    world.add_collaborator(&did, "did:plc:limpet", OWNER, 1_000);
+    let limpet = AccountDid::new("did:plc:limpet").unwrap();
+    world.add_collaborator(&did, &limpet, &owner(), UnixSeconds::new(1_000));
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, OWNER, &["-o", "skip-ci", "main"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["-o", "skip-ci", "main"]).await;
 
     commit_file(
         work.path(),
@@ -177,13 +183,13 @@ async fn the_pusher_and_the_skip_ci_option_ride_the_undeclared_fields() {
         "2026-06-01T12:31:00+02:00",
     );
     sh_git(work.path(), &["checkout", "-q", "-b", "feature"]);
-    http_push(work.path(), addr, &did, "did:plc:limpet", &["feature"]).await;
+    http_push(work.path(), addr, &did, &limpet, &["feature"]).await;
 
     let items = records(&world, &did).await;
     assert_eq!(items.len(), 2, "main and feature, one record each");
     let main = record_of(&items, "refs~2fheads~2fmain");
     assert_eq!(
-        main["value"]["x-tngl-editor"], OWNER,
+        main["value"]["x-tngl-editor"], owner().as_str(),
         "a push that doesn't touch main leaves its stored record bytes alone"
     );
     assert_eq!(
@@ -204,7 +210,7 @@ async fn the_pusher_and_the_skip_ci_option_ride_the_undeclared_fields() {
         .unwrap()
         .unwrap()
         .git;
-    http_push(work.path(), addr, &did, OWNER, &["feature"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["feature"]).await;
     assert_eq!(
         chain::tip(&world.layout.open(&did).unwrap())
             .unwrap()
@@ -223,13 +229,13 @@ async fn the_pusher_and_the_skip_ci_option_ride_the_undeclared_fields() {
 #[tokio::test]
 async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
     let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, "atoll");
+    let (did, _bare, work) = empty_repo(&world, &RepoName::new("atoll").unwrap());
     seed(work.path(), b"first\n");
     (1..=250).for_each(|branch| {
         sh_git(work.path(), &["branch", &format!("b{branch}")]);
     });
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, OWNER, &["--all"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["--all"]).await;
 
     let repo = world.layout.open(&did).unwrap();
     let tip = chain::tip(&repo).unwrap().expect("the chain exists");
@@ -260,7 +266,7 @@ async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
                     op.action == "create"
                         && (op
                             .path
-                            .starts_with(&format!("{COLLECTION}/refs~2fheads~2f"))
+                            .starts_with(&format!("{}/refs~2fheads~2f", collection()))
                             || op.path == "org.tangled.git.refs/self")
                 }),
                 "every op names a head ref record or the summary seeded at birth: {:?}",
@@ -271,7 +277,7 @@ async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
                 .iter()
                 .filter(|op| {
                     op.path
-                        .starts_with(&format!("{COLLECTION}/refs~2fheads~2f"))
+                        .starts_with(&format!("{}/refs~2fheads~2f", collection()))
                 })
                 .count();
             *seq
@@ -287,10 +293,10 @@ async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_boot_pass_catches_up_a_ref_that_moved_without_a_record() {
     let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, "coral");
+    let (did, _bare, work) = empty_repo(&world, &RepoName::new("coral").unwrap());
     seed(work.path(), b"first\n");
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, OWNER, &["main"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["main"]).await;
 
     let repo = world.layout.open(&did).unwrap();
     let main = repo
@@ -343,7 +349,7 @@ async fn the_boot_pass_catches_up_a_ref_that_moved_without_a_record() {
 
     let long = "a".repeat(git_ref::MAX_RKEY_BYTES);
     sh_git(work.path(), &["branch", &long]);
-    http_push(work.path(), addr, &did, OWNER, &["main", &long]).await;
+    http_push(work.path(), addr, &did, &owner(), &["main", &long]).await;
     let items = records(&world, &did).await;
     assert_eq!(
         items.len(),
@@ -360,23 +366,26 @@ async fn the_boot_pass_catches_up_a_ref_that_moved_without_a_record() {
 #[tokio::test]
 async fn created_fork_serves_its_upstream_refs_at_birth() {
     let world = World::administered();
-    world.add_member(OWNER, OWNER, 1_000);
-    let (source_did, _bare, work) = empty_repo(&world, "anchorage");
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let (source_did, _bare, work) = empty_repo(&world, &RepoName::new("anchorage").unwrap());
     seed(work.path(), b"base\n");
     sh_git(work.path(), &["tag", "v1"]);
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &source_did, OWNER, &["main", "v1"]).await;
+    http_push(work.path(), addr, &source_did, &owner(), &["main", "v1"]).await;
 
-    world.publish_plc_pds(source_did.as_str(), &format!("https://{KNOT_HOST}"));
+    world.publish_plc_pds(
+        &Did::new_owned(source_did.as_str()).unwrap(),
+        &KnotServiceUrl::new("https://knot.nel.pet").unwrap(),
+    );
     let (status, created) = post_authed(
         &world,
-        "/xrpc/org.tangled.repo.createRepo",
-        OWNER,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
         serde_json::json!({
             "name": "reef",
             "source": {
                 "$type": "org.tangled.repo.defs#sourceTangled",
-                "did": source_did.as_str(),
+                "did": &source_did,
             },
         }),
     )
@@ -411,7 +420,7 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
         "the seeded record names the upstream tip"
     );
     assert_eq!(
-        main["value"]["$type"], COLLECTION,
+        main["value"]["$type"], collection().as_str(),
         "the seeded bytes carry the collection type"
     );
     assert!(
@@ -423,11 +432,11 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
 #[tokio::test]
 async fn create_repo_writes_its_manifest_into_the_repo_account() {
     let world = World::new();
-    world.add_member(OWNER, OWNER, 1_000);
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let (status, created) = post_authed(
         &world,
-        "/xrpc/org.tangled.repo.createRepo",
-        OWNER,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
         serde_json::json!({
             "name": "Lagoon",
             "description": "a shallow lagoon",
@@ -448,7 +457,7 @@ async fn create_repo_writes_its_manifest_into_the_repo_account() {
     .await;
     let value = &record["value"];
     assert_eq!(value["$type"], "org.tangled.repo.manifest");
-    assert_eq!(value["declaration"]["owner"], OWNER);
+    assert_eq!(value["declaration"]["owner"], owner().as_str());
     assert_eq!(value["declaration"]["name"], "Lagoon");
     assert_eq!(value["description"], "a shallow lagoon");
     assert_eq!(value["topics"], serde_json::json!(["reef", "tide"]));
@@ -472,8 +481,8 @@ async fn the_legacy_create_route_is_gone() {
     let world = World::new();
     let (status, _) = post_authed(
         &world,
-        "/xrpc/sh.tangled.repo.create",
-        OWNER,
+        &nsid("sh.tangled.repo.create"),
+        &owner(),
         serde_json::json!({ "rkey": "lagoon", "name": "lagoon" }),
     )
     .await;

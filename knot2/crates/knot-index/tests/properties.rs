@@ -122,9 +122,9 @@ proptest! {
         full.rebuild().unwrap();
 
         let canonical = store.get::<MembersCob>(object).unwrap();
-        let roll = canonical.state();
+        let list = canonical.state();
         let expected: Vec<Resolved<bool>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roll.contains(&acc(subject))))
+            .map(|subject| Resolved::Ready(list.contains(&acc(subject))))
             .collect();
         prop_assert_eq!(
             (0u8..4).map(|s| incremental.effective_member(&acc(s))).collect::<Vec<_>>(),
@@ -168,9 +168,9 @@ proptest! {
         full.refresh_collaborators(&repo).unwrap();
 
         let canonical = store.get::<CollaboratorsCob>(object).unwrap();
-        let roll = canonical.state();
+        let list = canonical.state();
         let expected: Vec<Resolved<bool>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roll.contains(&acc(subject))))
+            .map(|subject| Resolved::Ready(list.contains(&acc(subject))))
             .collect();
         prop_assert_eq!(
             (0u8..4).map(|s| incremental.effective_collaborator(&repo, &acc(s))).collect::<Vec<_>>(),

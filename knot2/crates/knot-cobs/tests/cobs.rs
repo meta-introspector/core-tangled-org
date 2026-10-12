@@ -53,23 +53,23 @@ fn members_roundtrip_and_reload_is_identical() {
         .unwrap();
 
     let object = store.get::<MembersCob>(created.object).unwrap();
-    let roll = object.state();
-    assert!(roll.contains(&account("nel")));
+    let list = object.state();
+    assert!(list.contains(&account("nel")));
     assert_eq!(
-        roll.get(&account("olaren")).unwrap().added_by,
+        list.get(&account("olaren")).unwrap().added_by,
         account("nel")
     );
-    assert!(!roll.contains(&account("teq")));
-    assert_eq!(roll.len(), 2);
+    assert!(!list.contains(&account("teq")));
+    assert_eq!(list.len(), 2);
 
-    let listed: Vec<&AccountDid> = roll.entries().map(|(subject, _)| subject).collect();
+    let listed: Vec<&AccountDid> = list.entries().map(|(subject, _)| subject).collect();
     assert_eq!(listed, vec![&account("nel"), &account("olaren")]);
 
     let reopened = reopen(repo);
     let reloaded = CobStore::new(&reopened)
         .get::<MembersCob>(created.object)
         .unwrap();
-    assert_eq!(roll, reloaded.state());
+    assert_eq!(list, reloaded.state());
 
     let (_dup_dir, dup_repo) = fixture();
     let dup_store = CobStore::new(&dup_repo);

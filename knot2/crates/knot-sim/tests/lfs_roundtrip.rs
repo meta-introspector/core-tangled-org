@@ -21,8 +21,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, OwnerDid, RepoDid,
-    RepoName, RepoRkey, UnixSeconds,
+    AccountDid, ActorId, AdmissionPolicy, AuthorName, Did, Email, KnotHostname, KnotId,
+    KnotServiceUrl, Nsid, OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -36,6 +36,18 @@ const OWNER_DID: &str = "did:plc:nel";
 const PDS_HOST: &str = "pds.oyster.cafe";
 const KNOT_DID: &str = "did:web:nel.pet";
 const PINNED_DATE: &str = "2026-07-07T12:00:00+00:00";
+
+fn repo_did() -> RepoDid {
+    RepoDid::new(REPO_DID).unwrap()
+}
+
+fn owner() -> AccountDid {
+    AccountDid::new(OWNER_DID).unwrap()
+}
+
+fn knot_service_did() -> ServiceDid {
+    ServiceDid::new(KNOT_DID).unwrap()
+}
 
 fn require_git_lfs() -> bool {
     let available = Command::new("git-lfs")
@@ -136,21 +148,25 @@ fn actor_signer() -> K256Signer {
     K256Signer::from_slice(&[9u8; 32]).unwrap()
 }
 
-fn did_document(did: &str, pds: &str) -> Vec<u8> {
-    let multikey = knot_types::crypto::multikey(0xe7, actor_signer().public_key().as_bytes());
+fn did_document(did: &Did, pds: &KnotServiceUrl) -> Vec<u8> {
+    let multikey = ActorId::new(knot_types::crypto::multikey(
+        0xe7,
+        actor_signer().public_key().as_bytes(),
+    ))
+    .unwrap();
     serde_json::to_vec(&serde_json::json!({
-        "id": did,
+        "id": did.as_str(),
         "alsoKnownAs": ["at://nel.pet"],
         "verificationMethod": [{
-            "id": format!("{did}#atproto"),
+            "id": format!("{}#atproto", did.as_str()),
             "type": "Multikey",
-            "controller": did,
-            "publicKeyMultibase": multikey
+            "controller": did.as_str(),
+            "publicKeyMultibase": multikey.as_str()
         }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": pds
+            "serviceEndpoint": pds.as_str()
         }]
     }))
     .unwrap()
@@ -159,7 +175,7 @@ fn did_document(did: &str, pds: &str) -> Vec<u8> {
 fn list_records_body(public_line: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "records": [{
-            "uri": format!("at://{OWNER_DID}/org.tangled.key.sshKey/1"),
+            "uri": format!("at://{}/org.tangled.key.sshKey/1", owner()),
             "value": {
                 "$type": "org.tangled.key.sshKey",
                 "publicKey": public_line,
@@ -173,12 +189,13 @@ fn list_records_body(public_line: &str) -> Vec<u8> {
 
 fn fake_http(
     published_line: String,
-    knot_pds: String,
+    knot_pds: KnotServiceUrl,
 ) -> FakeHttp<
     impl Fn(&knot_runtime::HttpRequest) -> Result<HttpResponse, knot_runtime::NetworkError>
     + Send
     + Sync,
 > {
+    let foreign_pds = KnotServiceUrl::new(format!("https://{PDS_HOST}")).unwrap();
     FakeHttp::new(move |request: &knot_runtime::HttpRequest| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
@@ -187,11 +204,12 @@ fn fake_http(
         } else if host == "plc.directory" && request.method == http::Method::POST {
             b"{}".to_vec()
         } else if host == "plc.directory" && path.starts_with("/did:") {
-            let did = path.trim_start_matches('/');
-            match did == REPO_DID {
-                true => did_document(did, &knot_pds),
-                false => did_document(did, &format!("https://{PDS_HOST}")),
-            }
+            let did = Did::new_owned(path.trim_start_matches('/')).expect("the plc path is a DID");
+            let pds = match did.as_str() == repo_did().as_str() {
+                true => &knot_pds,
+                false => &foreign_pds,
+            };
+            did_document(&did, pds)
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,
@@ -207,19 +225,28 @@ fn fake_http(
     })
 }
 
-fn service_jwt(nsid: &str, jti: &str) -> String {
-    service_jwt_as(OWNER_DID, nsid, jti)
+fn nsid(name: &str) -> Nsid {
+    Nsid::new_owned(name).expect("the xrpc method is an NSID")
 }
 
-fn service_jwt_as(iss: &str, nsid: &str, jti: &str) -> String {
+fn service_jwt(method: &Nsid, jti: &str) -> String {
+    service_jwt_as(
+        &Did::new_owned(OWNER_DID).unwrap(),
+        &knot_service_did(),
+        method,
+        jti,
+    )
+}
+
+fn service_jwt_as(iss: &Did, audience: &ServiceDid, method: &Nsid, jti: &str) -> String {
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
         "iss": iss,
-        "aud": KNOT_DID,
+        "aud": audience.as_str(),
         "exp": 1_001,
         "iat": 999,
         "jti": jti,
-        "lxm": nsid,
+        "lxm": method,
     });
     let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
     let signing_input = format!("{header}.{payload}");
@@ -251,7 +278,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scan.path().join("repos"));
-    let repo_did = RepoDid::new(REPO_DID).unwrap();
+    let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
     let knot = KnotId::new(KNOT_DID).unwrap();
@@ -290,7 +317,10 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let http_port = http_listener.local_addr().unwrap().port();
     let http_base = format!("http://127.0.0.1:{http_port}");
     let atproto = Arc::new(Atproto::new(
-        fake_http(published_line, format!("https://127.0.0.1:{http_port}")),
+        fake_http(
+            published_line,
+            KnotServiceUrl::new(format!("https://127.0.0.1:{http_port}")).unwrap(),
+        ),
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot.clone(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
@@ -316,7 +346,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
             hostname: KnotHostname::new("nel.pet").unwrap(),
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
-            admins: BTreeSet::from([AccountDid::new(OWNER_DID).unwrap()]),
+            admins: BTreeSet::from([owner()]),
             admission: AdmissionPolicy::Closed,
             max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
             archive_limit: knot_git::ArchiveLimit::default(),
@@ -340,7 +370,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         secrets,
         entropy: Arc::new(OsEntropy),
         invite_codes: Default::default(),
-        admins: BTreeSet::from([AccountDid::new(OWNER_DID).unwrap()]),
+        admins: BTreeSet::from([owner()]),
         admission: AdmissionPolicy::Closed,
         contribution_policy: knot_types::ContributionPolicy::Anyone,
         writes: Arc::new(knot_resource::SubjectLimiter::new(
@@ -350,6 +380,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             },
         )),
         social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
+        knot_repo: knot_xrpc::knot_repo(&knot).unwrap(),
         knot_did: knot,
         knot_hostname: KnotHostname::new("nel.pet").unwrap(),
         meta_path,
@@ -377,7 +408,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             ))
         })),
         pack_limits: knot_pack::PackLimits::default(),
-        service_owner: AccountDid::new(OWNER_DID).unwrap(),
+        service_owner: owner(),
         firehose: Arc::new(knot_events::EventLog::new(
             ManualClock::new(UnixMicros::new(1_000_000_000)),
             knot_events::ReplayBounds::new(
@@ -528,12 +559,12 @@ fn clone_and_pull(base: &Path, url: &str, name: &str, env: &[(String, String)]) 
 }
 
 async fn create_fork(world: &World, jti: &str) -> (http::StatusCode, serde_json::Value) {
-    let token = service_jwt("org.tangled.repo.createRepo", jti);
+    let token = service_jwt(&nsid("org.tangled.repo.createRepo"), jti);
     let body = serde_json::json!({
         "name": FORK_NAME,
         "source": {
             "$type": "org.tangled.repo.defs#sourceTangled",
-            "did": REPO_DID,
+            "did": repo_did(),
         },
     });
     let request = http::Request::builder()
@@ -578,8 +609,9 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
     seed_lfs_work(&work, &env, &media);
 
     let push_url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        world.ssh_port
+        "ssh://git@127.0.0.1:{}/{}/{REPO_NAME}",
+        world.ssh_port,
+        owner()
     );
     let (ok, out) = {
         let work = work.clone();
@@ -588,7 +620,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
     };
     assert!(ok, "lfs push over ssh failed:\n{out}");
 
-    let source_repo = RepoDid::new(REPO_DID).unwrap();
+    let source_repo = repo_did();
     assert_eq!(
         world
             .lfs
@@ -599,7 +631,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
         "pushed media must be durable in the store"
     );
 
-    let clone_url = format!("{}/{OWNER_DID}/{REPO_NAME}", world.http_base);
+    let clone_url = format!("{}/{}/{REPO_NAME}", world.http_base, owner());
     let dst = {
         let base = scratch.path().to_path_buf();
         let env = env.clone();
@@ -652,7 +684,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
         "fork prefix must hold its own copy of the media"
     );
 
-    let fork_url = format!("{}/{OWNER_DID}/{FORK_NAME}", world.http_base);
+    let fork_url = format!("{}/{}/{FORK_NAME}", world.http_base, owner());
     let fork_dst = {
         let base = scratch.path().to_path_buf();
         let env = env.clone();
@@ -718,8 +750,9 @@ async fn many_objects_ride_default_git_lfs_concurrency_over_both_transports() {
     seed_many_lfs(&work, &env, count);
 
     let push_url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        world.ssh_port
+        "ssh://git@127.0.0.1:{}/{}/{REPO_NAME}",
+        world.ssh_port,
+        owner()
     );
     let (ok, out) = {
         let work = work.clone();
@@ -732,7 +765,7 @@ async fn many_objects_ride_default_git_lfs_concurrency_over_both_transports() {
          the per-peer connection limit:\n{out}"
     );
 
-    let clone_url = format!("{}/{OWNER_DID}/{REPO_NAME}", world.http_base);
+    let clone_url = format!("{}/{}/{REPO_NAME}", world.http_base, owner());
     let dst = {
         let base = scratch.path().to_path_buf();
         let env = env.clone();
@@ -889,8 +922,9 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
     });
 
     let knot_push_url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        world.ssh_port
+        "ssh://git@127.0.0.1:{}/{}/{REPO_NAME}",
+        world.ssh_port,
+        owner()
     );
     let reference_push_url = format!("ssh://ref@localhost{}", upstream.display());
     let pushes = {
@@ -915,7 +949,7 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
         assert!(ok, "push failed:\n{out}");
     });
 
-    let source_repo = RepoDid::new(REPO_DID).unwrap();
+    let source_repo = repo_did();
     let knot_objects: std::collections::BTreeSet<(String, u64)> = world
         .lfs
         .store
@@ -937,7 +971,7 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
         "both servers hold identical object sets after the same push"
     );
 
-    let knot_clone_url = format!("{}/{OWNER_DID}/{REPO_NAME}", world.http_base);
+    let knot_clone_url = format!("{}/{}/{REPO_NAME}", world.http_base, owner());
     let (knot_dst, reference_dst) = {
         let base = scratch.path().to_path_buf();
         let knot_env = knot_env.clone();
@@ -1037,7 +1071,7 @@ async fn lfs_batch(
     });
     let mut builder = http::Request::builder()
         .method("POST")
-        .uri(format!("/{OWNER_DID}/{REPO_NAME}/info/lfs/objects/batch"))
+        .uri(format!("/{}/{REPO_NAME}/info/lfs/objects/batch", owner()))
         .header(http::header::CONTENT_TYPE, "application/vnd.git-lfs+json");
     if let Some(auth) = auth {
         builder = builder.header(http::header::AUTHORIZATION, auth);
@@ -1065,7 +1099,8 @@ async fn lfs_put(
     let mut builder = http::Request::builder()
         .method("PUT")
         .uri(format!(
-            "/{OWNER_DID}/{REPO_NAME}/info/lfs/objects/{}",
+            "/{}/{REPO_NAME}/info/lfs/objects/{}",
+            owner(),
             oid.as_str()
         ))
         .header(http::header::CONTENT_LENGTH, bytes.len());
@@ -1092,7 +1127,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
     let scratch = tempfile::tempdir().unwrap();
     let (_key_path, public_line) = keygen(scratch.path());
     let world = spawn_world(public_line).await;
-    let repo = RepoDid::new(REPO_DID).unwrap();
+    let repo = repo_did();
 
     let payload: Vec<u8> = (0..4096u32)
         .map(|n| (n.wrapping_mul(17) % 251) as u8)
@@ -1102,7 +1137,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
 
     let bearer = format!(
         "Bearer {}",
-        service_jwt("sh.tangled.repo.push", "lfs-http-push-1")
+        service_jwt(&nsid("sh.tangled.repo.push"), "lfs-http-push-1")
     );
     let (status, body) = lfs_batch(&world, Some(&bearer), "upload", &oid, size).await;
     assert_eq!(
@@ -1116,8 +1151,9 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
     assert_eq!(
         href,
         format!(
-            "{}/{OWNER_DID}/{REPO_NAME}/info/lfs/objects/{}",
+            "{}/{}/{REPO_NAME}/info/lfs/objects/{}",
             world.http_base,
+            owner(),
             oid.as_str()
         ),
         "upload href points at the object route on this knot"
@@ -1152,7 +1188,8 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
     let get = http::Request::builder()
         .method("GET")
         .uri(format!(
-            "/{OWNER_DID}/{REPO_NAME}/info/lfs/objects/{}",
+            "/{}/{REPO_NAME}/info/lfs/objects/{}",
+            owner(),
             oid.as_str()
         ))
         .body(axum::body::Body::empty())
@@ -1176,7 +1213,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
         .map(|n| (n.wrapping_mul(29) % 251) as u8)
         .collect();
     let oid2 = LfsOid::from_digest(knot_types::Sha256Digest::hash(&payload2));
-    let basic = basic_auth(&service_jwt("sh.tangled.repo.push", "lfs-http-push-2"));
+    let basic = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "lfs-http-push-2"));
     let (status, body) =
         lfs_batch(&world, Some(&basic), "upload", &oid2, payload2.len() as u64).await;
     assert_eq!(
@@ -1218,7 +1255,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
 
     let wrong_method = format!(
         "Bearer {}",
-        service_jwt("org.tangled.repo.createRepo", "lfs-http-neg-method")
+        service_jwt(&nsid("org.tangled.repo.createRepo"), "lfs-http-neg-method")
     );
     let (status, _) = lfs_batch(&world, Some(&wrong_method), "upload", &oid, size).await;
     assert_eq!(
@@ -1229,7 +1266,12 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
 
     let stranger = format!(
         "Bearer {}",
-        service_jwt_as(REPO_DID, "sh.tangled.repo.push", "lfs-http-neg-acl")
+        service_jwt_as(
+            &Did::new_owned(REPO_DID).unwrap(),
+            &knot_service_did(),
+            &nsid("sh.tangled.repo.push"),
+            "lfs-http-neg-acl",
+        )
     );
     let (status, _) = lfs_batch(&world, Some(&stranger), "upload", &oid, size).await;
     assert_eq!(
@@ -1248,7 +1290,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
         world
             .lfs
             .store
-            .probe(Pool::Lfs, &RepoDid::new(REPO_DID).unwrap(), &oid)
+            .probe(Pool::Lfs, &repo_did(), &oid)
             .unwrap()
             .is_none(),
         "no rejected request may leave an object behind"
@@ -1277,7 +1319,7 @@ async fn git_push_over_http_authenticates_and_lands_the_ref() {
     let (ok, out) = git(&work, &env, &["commit", "-q", "-m", "init over http"]);
     assert!(ok, "commit failed:\n{out}");
 
-    let url = format!("{}/{OWNER_DID}/{REPO_NAME}", world.http_base);
+    let url = format!("{}/{}/{REPO_NAME}", world.http_base, owner());
 
     let (ok, out) = {
         let work = work.clone();
@@ -1290,7 +1332,7 @@ async fn git_push_over_http_authenticates_and_lands_the_ref() {
         "an unauthenticated http push must be refused, git reported success:\n{out}"
     );
 
-    let token = service_jwt("sh.tangled.repo.push", "git-http-push-1");
+    let token = service_jwt(&nsid("sh.tangled.repo.push"), "git-http-push-1");
     let header = format!(
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("x-tangled-token:{token}"))
@@ -1320,7 +1362,7 @@ async fn git_push_over_http_authenticates_and_lands_the_ref() {
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!(
             "x-tangled-token:{}",
-            service_jwt("org.tangled.repo.createRepo", "git-http-push-neg")
+            service_jwt(&nsid("org.tangled.repo.createRepo"), "git-http-push-neg")
         ))
     );
     std::fs::write(work.join("README.md"), "second write\n").unwrap();
@@ -1404,10 +1446,10 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
     let pack = build_pack(&work, &env, &tip);
 
     let advert_uri =
-        format!("https://localhost/{OWNER_DID}/{REPO_NAME}/info/refs?service=git-receive-pack");
-    let receive_uri = format!("https://localhost/{OWNER_DID}/{REPO_NAME}/git-receive-pack");
+        format!("https://localhost/{}/{REPO_NAME}/info/refs?service=git-receive-pack", owner());
+    let receive_uri = format!("https://localhost/{}/{REPO_NAME}/git-receive-pack", owner());
     let warmup =
-        format!("https://localhost/{OWNER_DID}/{REPO_NAME}/info/refs?service=git-upload-pack");
+        format!("https://localhost/{}/{REPO_NAME}/info/refs?service=git-upload-pack", owner());
     const RECEIVE_CT: &str = "application/x-git-receive-pack-request";
 
     let (status, _) =
@@ -1418,7 +1460,7 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "an unauthenticated receive advertisement must be challenged over h3"
     );
 
-    let token = basic_auth(&service_jwt("sh.tangled.repo.push", "git-h3-adv-1"));
+    let token = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "git-h3-adv-1"));
     let (status, advert) = common::h3_request(
         edge,
         Method::GET,
@@ -1454,7 +1496,7 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "an unauthenticated receive-pack post must be challenged over h3"
     );
 
-    let wrong = basic_auth(&service_jwt("org.tangled.repo.createRepo", "git-h3-neg"));
+    let wrong = basic_auth(&service_jwt(&nsid("org.tangled.repo.createRepo"), "git-h3-neg"));
     let (status, _) = common::h3_request(
         edge,
         Method::POST,
@@ -1473,7 +1515,7 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "a token bound to another method cannot authorize a receive-pack over h3"
     );
 
-    let good = basic_auth(&service_jwt("sh.tangled.repo.push", "git-h3-push-1"));
+    let good = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "git-h3-push-1"));
     let (status, report) = common::h3_request(
         edge,
         Method::POST,
@@ -1497,7 +1539,7 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "the ref update must be accepted over h3:\n{report}"
     );
 
-    let repo = world.layout.open(&RepoDid::new(REPO_DID).unwrap()).unwrap();
+    let repo = world.layout.open(&repo_did()).unwrap();
     let landed = repo.references().unwrap().into_iter().any(|record| {
         record.name.as_str() == "refs/heads/main" && record.target.to_string() == tip
     });

@@ -69,6 +69,19 @@ impl<H: HttpTransport, C: Clock> knot_pack::HandleResolver for AtprotoHandleReso
     }
 }
 
+struct GrantSweeper<H: HttpTransport, C: Clock>(Arc<XrpcState<H, C>>);
+
+impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H, C> {
+    fn sweep(&self, scope: knot_maintenance::GrantScope) {
+        match scope {
+            knot_maintenance::GrantScope::Knot => knot_xrpc::grants::sweep_members(&self.0),
+            knot_maintenance::GrantScope::Repo(repo) => {
+                knot_xrpc::grants::sweep_collaborators(&self.0, &repo)
+            }
+        }
+    }
+}
+
 fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
@@ -234,13 +247,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .meta_path(&knot_did)
         .context("resolve meta-repo path")?;
 
-    knot_types::DidRkey::new(knot_did.as_str()).with_context(|| {
-        format!(
-            "{} can't be the record key of an acceptance record, so no member could ever accept \
-             this knot: a did:web with a port or a path is a development form",
-            knot_did.as_str()
-        )
-    })?;
+    let knot_repo = knot_types::DidRkey::new(knot_did.as_str())
+        .with_context(|| {
+            format!(
+                "{} is a did:web with a port or a path, a development form that isn't valid \
+                 as a record key, so the knot account can't exist",
+                knot_did.as_str()
+            )
+        })
+        .map(|rkey| knot_types::RepoDid::from(&rkey))?;
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
@@ -550,7 +565,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     knot_config::init(config);
 
     let blob_views = Arc::new(knot_xrpc::BlobViews::default());
-    let (maintenance_handle, maintenance_shutdown, maintenance_task) = if maintenance_enabled {
+    let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
             layout.clone(),
             Arc::new(IndexRepos(Arc::clone(&index))),
@@ -568,15 +583,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                 ))),
             None => scheduler,
         };
-        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        let task = tokio::spawn(scheduler.run(shutdown_rx));
-        tracing::info!(
-            interval_secs = maintenance_interval.as_secs(),
-            "maintenance scheduler running"
-        );
-        (handle, Some(shutdown_tx), Some(task))
+        (Some(scheduler), handle)
     } else {
-        (knot_maintenance::MaintenanceHandle::disabled(), None, None)
+        (None, knot_maintenance::MaintenanceHandle::disabled())
     };
 
     let slots = knot_resource::Slots::for_machine();
@@ -612,6 +621,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         admission,
         contribution_policy,
         knot_did,
+        knot_repo,
         knot_hostname: hostname,
         meta_path,
         knot_service_url,
@@ -649,6 +659,19 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Some(handle) => ssh_base.with_lfs(handle.clone(), lfs_max_ssh_transfers),
         None => ssh_base,
     });
+    let (maintenance_shutdown, maintenance_task) = maintenance_scheduler
+        .map(|scheduler| {
+            let scheduler =
+                scheduler.with_grant_sync(Arc::new(GrantSweeper(Arc::clone(&xrpc_state))));
+            let (shutdown, rx) = tokio::sync::watch::channel(false);
+            let task = tokio::spawn(scheduler.run(rx));
+            tracing::info!(
+                interval_secs = maintenance_interval.as_secs(),
+                "maintenance scheduler running"
+            );
+            (shutdown, task)
+        })
+        .unzip();
     {
         let state = Arc::clone(&xrpc_state);
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));

@@ -132,7 +132,7 @@ fn serve_dids() -> Arc<dyn RepoResolver> {
     })
 }
 
-async fn clone_over_h3(edge: &Edge, did: &str, tip: &str) -> Vec<u8> {
+async fn clone_over_h3(edge: &Edge, did: &RepoDid, tip: &str) -> Vec<u8> {
     let connection = edge
         .client
         .connect(edge.addr, "localhost")
@@ -185,7 +185,7 @@ async fn clone_over_h3(edge: &Edge, did: &str, tip: &str) -> Vec<u8> {
 
 async fn cloned_set(
     layout: &Layout,
-    did: &str,
+    did: &RepoDid,
     tip: &str,
     format: ObjectFormat,
 ) -> BTreeSet<String> {
@@ -211,19 +211,18 @@ async fn cloned_set(
     object_set(clonedir.path())
 }
 
-async fn the_live_h3_transport_is_logically_reproducible(format: ObjectFormat, did_str: &str) {
+async fn the_live_h3_transport_is_logically_reproducible(format: ObjectFormat, did: &RepoDid) {
     let scan = tempfile::tempdir().unwrap();
     let scratch = tempfile::tempdir().unwrap();
 
-    let did = RepoDid::new(did_str).unwrap();
     let layout = Layout::new(scan.path()).with_object_format(format);
-    layout.create(&did).unwrap();
-    let bare = layout.repo_path(&did).unwrap();
+    layout.create(did).unwrap();
+    let bare = layout.repo_path(did).unwrap();
     let tip = seed_bare(&scratch.path().join("work"), &bare, format);
     let truth = object_set(&bare);
 
-    let first = cloned_set(&layout, did_str, &tip, format).await;
-    let second = cloned_set(&layout, did_str, &tip, format).await;
+    let first = cloned_set(&layout, did, &tip, format).await;
+    let second = cloned_set(&layout, did, &tip, format).await;
 
     assert_eq!(
         first, second,
@@ -237,6 +236,14 @@ async fn the_live_h3_transport_is_logically_reproducible(format: ObjectFormat, d
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_new_h3_transport_replays_to_the_same_object_set_off_the_recorded_trace() {
-    the_live_h3_transport_is_logically_reproducible(ObjectFormat::SHA1, "did:plc:squid").await;
-    the_live_h3_transport_is_logically_reproducible(ObjectFormat::SHA256, "did:plc:cuttle").await;
+    the_live_h3_transport_is_logically_reproducible(
+        ObjectFormat::SHA1,
+        &RepoDid::new("did:plc:squid").unwrap(),
+    )
+    .await;
+    the_live_h3_transport_is_logically_reproducible(
+        ObjectFormat::SHA256,
+        &RepoDid::new("did:plc:cuttle").unwrap(),
+    )
+    .await;
 }

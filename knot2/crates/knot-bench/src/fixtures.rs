@@ -40,7 +40,7 @@ at_least_one! {
     ChangeCount of u32
     RepoCount of u64
     RefCount of u32
-    RollCount of u32
+    GrantListCount of u32
     IssueCount of u32
 }
 
@@ -352,14 +352,14 @@ pub fn build_registry(repos: RepoCount) -> BuiltRegistry {
     }
 }
 
-pub struct BuiltRoll {
+pub struct BuiltGrantList {
     _dir: TempDir,
     meta_path: PathBuf,
     layout: Layout,
     repo: RepoDid,
 }
 
-impl BuiltRoll {
+impl BuiltGrantList {
     pub fn index(&self) -> Index {
         Index::new(&self.meta_path, self.layout.clone())
     }
@@ -368,7 +368,7 @@ impl BuiltRoll {
     }
 }
 
-pub fn build_collaborator_roll(collaborators: RollCount) -> BuiltRoll {
+pub fn build_collaborator_grant_list(collaborators: GrantListCount) -> BuiltGrantList {
     let dir = tempfile::tempdir().expect("tempdir");
     let meta_path = dir.path().join("meta.git");
     Repo::create(&meta_path).expect("create meta");
@@ -402,7 +402,7 @@ pub fn build_collaborator_roll(collaborators: RollCount) -> BuiltRoll {
             .expect("add collaborator");
     });
 
-    BuiltRoll {
+    BuiltGrantList {
         _dir: dir,
         meta_path,
         layout,
@@ -623,15 +623,15 @@ impl BuiltRegistryWriter {
             &self.signer,
             UnixSeconds::new(GENESIS_SECONDS),
         )
-        .expect("idempotent re-register folds registry");
+        .expect("idempotent re-register refreshes the registry");
     }
 
-    pub fn full_fold(&self) {
+    pub fn full_replay(&self) {
         let meta = Repo::open(&self.meta_path).expect("reopen meta");
         let store = CobStore::new(&meta);
         store
             .get::<RepoRegistryCob>(self.object)
-            .expect("full fold of registry");
+            .expect("full replay of the registry");
     }
 }
 
@@ -690,27 +690,27 @@ impl BuiltMembersWriter {
                 self.object,
                 &self.signer,
                 UnixSeconds::new(GENESIS_SECONDS),
-                |roll| {
-                    Ok(if roll.contains(&grant(0).subject) {
+                |list| {
+                    Ok(if list.contains(&grant(0).subject) {
                         None
                     } else {
                         Some(MembersChange::Add(grant(0)))
                     })
                 },
             )
-            .expect("idempotent re-add folds the bounded suffix");
+            .expect("idempotent re-add refreshes the bounded suffix");
     }
 
-    pub fn full_fold(&self) {
+    pub fn full_replay(&self) {
         let meta = Repo::open(&self.meta_path).expect("reopen meta");
         let store = CobStore::new(&meta);
         store
             .get::<MembersCob>(self.object)
-            .expect("full fold of members");
+            .expect("full replay of members");
     }
 }
 
-pub fn build_members_checkpointed(members: RollCount) -> BuiltMembersWriter {
+pub fn build_members_checkpointed(members: GrantListCount) -> BuiltMembersWriter {
     let dir = tempfile::tempdir().expect("tempdir");
     let meta_path = dir.path().join("meta.git");
     Repo::create(&meta_path).expect("create meta");
@@ -754,11 +754,11 @@ pub struct BuiltLinearCob {
 }
 
 impl BuiltLinearCob {
-    pub fn fold(&self) -> usize {
+    pub fn replay(&self) -> usize {
         let store = CobStore::new(&self.repo);
         store
             .get::<RepoRegistryCob>(self.object)
-            .expect("fold registry")
+            .expect("full replay of registry")
             .state()
             .len()
     }

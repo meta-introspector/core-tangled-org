@@ -25,6 +25,7 @@ Location key:
 
 - **User PDS**: the author's own account.
 - **Repo account**: the repository DID's account, hosted by its knot.
+- **Knot account**: the Knot has an overarching DID, hosting the Knot-level records such as membership (offers).
 - **Not a record**: a schema for an object or event that is never stored
   in a PDS.
 
@@ -36,6 +37,10 @@ Location key:
 | `org.tangled.repo.declaration`   | User PDS (owner) | Repository slug | The owner's half of the claim: `{repo: repoDid}`. A repository is listed under `owner/slug` only while manifest and declaration agree.                                       |
 | `org.tangled.graph.collaborator` | Repo account     | Invitee DID     | Collaboration offer. Indexed by bobbin. Collaborator access itself is granted on the knot with `sh.tangled.repo.addCollaborator`.                                            |
 | `org.tangled.label.definition`   | Repo account     | any             | A label in the repository's catalogue: `{name, color}`.                                                                                                                      |
+
+## Knots
+
+- **`org.tangled.knot.member`**: a membership offer record, under the holistic Knot-level "account", where the rkey is the member's DID. Member access itself is granted on the knot with `sh.tangled.knot.addMember`, subject to change when we figure out the best way to use the more atproto-native way of`createRecord` of a member record, with a knot-level session.
 
 ## Issues and pull requests
 

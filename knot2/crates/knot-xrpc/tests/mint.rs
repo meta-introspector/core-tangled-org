@@ -6,14 +6,12 @@ use http::StatusCode;
 
 use knot_atproto::ServiceJwt;
 use knot_types::service_auth::{PublicKey, parse_jwt, verify_signature};
-use knot_types::{AccountDid, DidService, Nsid, RepoDid};
+use knot_types::{AccountDid, DidService, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds};
 
-use common::{OWNER, World, empty_repo, post_as, post_authed};
+use common::{World, empty_repo, owner, post_as, post_authed};
 
-const MINT: &str = "/xrpc/org.tangled.repo.mintToken";
-
-fn owner() -> AccountDid {
-    AccountDid::new(OWNER).expect("OWNER parses as an account DID")
+fn mint_method() -> Nsid {
+    Nsid::new_owned("org.tangled.repo.mintToken").expect("the mint method NSID parses")
 }
 
 fn stranger() -> AccountDid {
@@ -52,12 +50,22 @@ fn mint_as(
     exp: i64,
 ) -> (StatusCode, serde_json::Value) {
     let body = mint_body(repo, exp);
-    futures::executor::block_on(post_as(world, MINT, actor.as_str(), repo.as_str(), body))
+    futures::executor::block_on(post_as(
+        world,
+        &mint_method(),
+        actor,
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        body,
+    ))
 }
 
 fn token_in(response: &serde_json::Value) -> ServiceJwt {
-    ServiceJwt::new(response["token"].as_str().expect("The mint returns a token."))
-        .expect("This minted token has three JWT segments.")
+    ServiceJwt::new(
+        response["token"]
+            .as_str()
+            .expect("The mint returns a token."),
+    )
+    .expect("This minted token has three JWT segments.")
 }
 
 fn claims_of(token: &ServiceJwt) -> serde_json::Value {
@@ -77,7 +85,7 @@ fn claims_of(token: &ServiceJwt) -> serde_json::Value {
 #[tokio::test]
 async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     let (status, response) = mint_as(&world, &repo, &owner(), 1_030);
     assert_eq!(status, StatusCode::OK, "{response}");
@@ -109,7 +117,7 @@ async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
 #[tokio::test]
 async fn stranger_mint_ought_to_return_403_mentioning_roster() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     let (status, response) = mint_as(&world, &repo, &stranger(), 1_030);
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
@@ -123,14 +131,14 @@ async fn stranger_mint_ought_to_return_403_mentioning_roster() {
 #[tokio::test]
 async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
     let collaborator = collaborator();
-    world.add_collaborator(&repo, collaborator.as_str(), owner().as_str(), 1_000);
+    world.add_collaborator(&repo, &collaborator, &owner(), UnixSeconds::new(1_000));
 
     let (admitted, _) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(admitted, StatusCode::OK);
 
-    world.remove_collaborator(&repo, &collaborator, 1_001);
+    world.remove_collaborator(&repo, &collaborator, UnixSeconds::new(1_001));
     let (status, response) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
     assert!(
@@ -145,7 +153,7 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
 #[tokio::test]
 async fn out_of_bounds_exp_should_be_refused() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     for (exp, want) in [(999, "future"), (1_100, "60")] {
         let (status, response) = mint_as(&world, &repo, &owner(), exp);
@@ -158,33 +166,39 @@ async fn out_of_bounds_exp_should_be_refused() {
 #[tokio::test]
 async fn mint_without_lxm_ought_to_be_refused() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     let body = serde_json::json!({
         "repo": repo,
         "aud": spindle(),
         "exp": 1_030,
     });
-    let (status, response) =
-        futures::executor::block_on(post_as(&world, MINT, owner().as_str(), repo.as_str(), body));
+
+    let (status, response) = futures::executor::block_on(post_as(
+        &world,
+        &mint_method(),
+        &owner(),
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        body,
+    ));
     assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
 }
 
 #[tokio::test]
 async fn calling_session_should_be_addressed_to_repo() {
     let world = World::new();
-    let (repo, _bare, _work) = empty_repo(&world, "kelp");
+    let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     let body = mint_body(&repo, 1_030);
     let (status, response) =
-        futures::executor::block_on(post_authed(&world, MINT, owner().as_str(), body));
+        futures::executor::block_on(post_authed(&world, &mint_method(), &owner(), body));
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{response}");
 }
 
 #[tokio::test]
 async fn mint_for_unhosted_repo_should_return_404() {
     let world = World::new();
-    let _ = empty_repo(&world, "kelp");
+    let _ = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
     let body = serde_json::json!({
         "repo": foreign_repo(),
@@ -194,9 +208,9 @@ async fn mint_for_unhosted_repo_should_return_404() {
     });
     let (status, response) = futures::executor::block_on(post_as(
         &world,
-        MINT,
-        owner().as_str(),
-        foreign_repo().as_str(),
+        &mint_method(),
+        &owner(),
+        &ServiceDid::new(foreign_repo().as_str()).unwrap(),
         body,
     ));
     assert_eq!(status, StatusCode::NOT_FOUND, "{response}");

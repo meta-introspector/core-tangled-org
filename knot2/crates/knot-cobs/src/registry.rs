@@ -582,7 +582,7 @@ mod tests {
         ]);
         assert_eq!(state.resolve(&owner("nel"), &rkey("anemone")), None);
         assert_eq!(state.resolve(&owner("nel"), &rkey("barnacle")), None);
-        assert!(state.is_empty(), "replaying a deregister folds as a no-op");
+        assert!(state.is_empty(), "replaying a deregister is a no-op");
         assert_eq!(state, Registry::default());
     }
 
@@ -655,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn a_registration_written_before_the_policy_field_still_folds() {
+    fn a_registration_written_before_the_policy_field_still_applies() {
         #[derive(Serialize)]
         struct Before<'a> {
             owner: &'a str,
@@ -680,10 +680,10 @@ mod tests {
         }))
         .unwrap();
         let decoded = RegistryChange::decode(&bytes)
-            .expect("Change from before this field existed still folds");
-        let folded = fold(vec![decoded]);
+            .expect("Change from before this field existed still applies");
+        let state = fold(vec![decoded]);
         assert_eq!(
-            folded.record_of(&repo("squid")).unwrap().policy,
+            state.record_of(&repo("squid")).unwrap().policy,
             ContributionPolicy::Collaborators,
             "Repository registered before this field existed takes the safe policy, not the open one"
         );

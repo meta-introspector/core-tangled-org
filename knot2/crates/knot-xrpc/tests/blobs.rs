@@ -8,9 +8,10 @@ use serde_json::json;
 use tower::ServiceExt;
 
 use common::{
-    OWNER, World, empty_repo, enable_chain, get, post_as, seeded_feature_branch, service_jwt_for,
+    World, empty_repo, enable_chain, get, nsid, owner, post_as, seeded_feature_branch,
+    service_jwt_for,
 };
-use knot_types::RepoDid;
+use knot_types::{AccountDid, RepoDid, RepoName, ServiceDid};
 
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
@@ -23,6 +24,10 @@ const SECOND: &[u8] = &[
     0x00, 0x01,
 ];
 const STRANGER: &str = "did:web:stranger.nel.pet";
+
+fn stranger() -> AccountDid {
+    AccountDid::new(STRANGER).unwrap()
+}
 
 fn blob_cid_link(bytes: &[u8]) -> knot_types::BlobCid {
     knot_types::BlobCid::from_digest(knot_types::Sha256Digest::hash(bytes))
@@ -47,7 +52,11 @@ async fn upload_as(
             header::AUTHORIZATION,
             format!(
                 "Bearer {}",
-                service_jwt_for("com.atproto.repo.uploadBlob", OWNER, repo.as_str())
+                service_jwt_for(
+                    &nsid("com.atproto.repo.uploadBlob"),
+                    &owner(),
+                    &ServiceDid::new(repo.as_str()).unwrap(),
+                )
             ),
         )
         .header(header::CONTENT_TYPE, hint)
@@ -74,16 +83,16 @@ async fn get_json(world: &World, path_and_query: &str) -> (StatusCode, serde_jso
 
 async fn create_with_blob(
     world: &World,
-    actor: Option<&str>,
+    actor: Option<&AccountDid>,
     repo: &RepoDid,
     blob: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
     let record = json!({
-        "repo": repo.as_str(),
-        "collection": "org.tangled.track.ticket",
+        "repo": repo,
+        "collection": common::ticket_collection(),
         "record": {
-            "$type": "org.tangled.track.ticket",
-            "repo": repo.as_str(),
+            "$type": common::ticket_collection(),
+            "repo": repo,
             "title": "kelp with a picture",
             "body": {
                 "$type": "org.tangled.markup.markdown",
@@ -101,9 +110,9 @@ async fn create_with_blob(
         Some(actor) => {
             post_as(
                 world,
-                "/xrpc/com.atproto.repo.createRecord",
+                &nsid("com.atproto.repo.createRecord"),
                 actor,
-                repo.as_str(),
+                &ServiceDid::new(repo.as_str()).unwrap(),
                 record,
             )
             .await
@@ -125,7 +134,7 @@ fn aged_blob_path(world: &World, repo: &RepoDid, body: &[u8]) -> std::path::Path
 #[tokio::test]
 async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str().to_owned();
 
@@ -140,7 +149,7 @@ async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
     );
 
     let blob = uploaded["blob"].clone();
-    let (status, written) = create_with_blob(&world, Some(OWNER), &did, blob).await;
+    let (status, written) = create_with_blob(&world, Some(&owner()), &did, blob).await;
     assert_eq!(status, StatusCode::OK, "{written}");
     let uri = written["uri"].as_str().unwrap().to_owned();
     let rkey = uri.rsplit('/').next().unwrap().to_owned();
@@ -202,7 +211,7 @@ async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
     .for_each(|(blob, refused)| {
         let (world, did) = (&world, &did);
         async move {
-            let (status, response) = create_with_blob(world, Some(OWNER), did, blob).await;
+            let (status, response) = create_with_blob(world, Some(&owner()), did, blob).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
             assert!(
                 response["message"].as_str().unwrap().contains(refused),
@@ -216,7 +225,7 @@ async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
 #[tokio::test]
 async fn uploads_without_lfs_store_return_503_with_the_setting() {
     let world = World::lfs_less();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     let (status, refused) = upload(&world, &did, PNG).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
     assert!(
@@ -229,7 +238,7 @@ async fn uploads_without_lfs_store_return_503_with_the_setting() {
 
     enable_chain(&world, &did);
     let referenced = blob_ref_json(blob_cid_link(PNG), "image/png", PNG.len() as u64);
-    let (status, refused) = create_with_blob(&world, Some(OWNER), &did, referenced).await;
+    let (status, refused) = create_with_blob(&world, Some(&owner()), &did, referenced).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
     assert!(
         refused["message"]
@@ -243,7 +252,7 @@ async fn uploads_without_lfs_store_return_503_with_the_setting() {
 #[tokio::test]
 async fn upload_bounds_take_any_bytes_under_one_mime_budget() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     let mut boundary = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     boundary.resize(1_000_000, 0);
     let (status, accepted) = upload(&world, &did, &boundary).await;
@@ -255,7 +264,7 @@ async fn upload_bounds_take_any_bytes_under_one_mime_budget() {
 #[tokio::test]
 async fn unsniffable_bytes_take_the_hint_except_html() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     let mystery = b"<html>an unsniffable body</html>";
     let (status, trusted) = upload_as(&world, &did, mystery, "application/x-whelk-report").await;
     assert_eq!(status, StatusCode::OK, "{trusted}");
@@ -285,7 +294,7 @@ async fn pdf_svg_and_mp4_uploads_take_the_sniffed_mime() {
         assert_eq!(response["blob"]["mimeType"], mime, "{response}");
     }
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     upload_returns_mime(
         &world,
         &did,
@@ -312,7 +321,7 @@ async fn pdf_svg_and_mp4_uploads_take_the_sniffed_mime() {
 #[tokio::test]
 async fn getblob_returns_blob_not_found_for_unknown_cid() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str().to_owned();
     let (status, response) = get_json(
@@ -330,7 +339,7 @@ async fn getblob_returns_blob_not_found_for_unknown_cid() {
 #[tokio::test]
 async fn listblobs_pages_and_applies_since_at_each_records_rev() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str().to_owned();
 
@@ -342,7 +351,7 @@ async fn listblobs_pages_and_applies_since_at_each_records_rev() {
                     let (status, uploaded) = upload(world, did, body).await;
                     assert_eq!(status, StatusCode::OK, "{uploaded}");
                     let (status, written) =
-                        create_with_blob(world, Some(OWNER), did, uploaded["blob"].clone()).await;
+                        create_with_blob(world, Some(&owner()), did, uploaded["blob"].clone()).await;
                     assert_eq!(status, StatusCode::OK, "{written}");
                     (common::commit_rev_of(&written), blob_cid_link(body))
                 }
@@ -469,7 +478,7 @@ fn header_of<'a>(headers: &'a [(String, String)], name: &str) -> &'a str {
 #[tokio::test]
 async fn attachments_round_trip_over_real_tcp_against_live_listener() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "conch");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("conch").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str();
     let addr = common::serve(&world).await;
@@ -478,7 +487,11 @@ async fn attachments_round_trip_over_real_tcp_against_live_listener() {
         addr,
         "POST",
         "/xrpc/com.atproto.repo.uploadBlob",
-        Some(&service_jwt_for("com.atproto.repo.uploadBlob", OWNER, repo)),
+        Some(&service_jwt_for(
+            &nsid("com.atproto.repo.uploadBlob"),
+            &owner(),
+            &ServiceDid::new(repo).unwrap(),
+        )),
         Some("image/png"),
         PNG,
     )
@@ -511,7 +524,7 @@ async fn attachments_round_trip_over_real_tcp_against_live_listener() {
 #[tokio::test]
 async fn refused_writers_leave_stored_blobs_grace_window_untouched() {
     let world = World::under(knot_types::ContributionPolicy::Collaborators);
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
     let (status, uploaded) = upload(&world, &did, PNG).await;
     assert_eq!(status, StatusCode::OK, "{uploaded}");
@@ -528,7 +541,7 @@ async fn refused_writers_leave_stored_blobs_grace_window_untouched() {
     let blob = uploaded["blob"].clone();
     let (status, refused) = create_with_blob(&world, None, &did, blob.clone()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
-    let (status, refused) = create_with_blob(&world, Some(STRANGER), &did, blob).await;
+    let (status, refused) = create_with_blob(&world, Some(&stranger()), &did, blob).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     assert_eq!(
         std::fs::metadata(&path).unwrap().modified().unwrap(),
@@ -540,16 +553,16 @@ async fn refused_writers_leave_stored_blobs_grace_window_untouched() {
 #[tokio::test]
 async fn listblobs_keeps_shared_blob_at_latest_referencing_record() {
     let world = World::new();
-    let (did, _bare, _work) = empty_repo(&world, "anemone");
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str().to_owned();
 
     let (status, uploaded) = upload(&world, &did, PNG).await;
     assert_eq!(status, StatusCode::OK, "{uploaded}");
     let blob = uploaded["blob"].clone();
-    let (status, first) = create_with_blob(&world, Some(OWNER), &did, blob.clone()).await;
+    let (status, first) = create_with_blob(&world, Some(&owner()), &did, blob.clone()).await;
     assert_eq!(status, StatusCode::OK, "{first}");
-    let (status, second) = create_with_blob(&world, Some(OWNER), &did, blob).await;
+    let (status, second) = create_with_blob(&world, Some(&owner()), &did, blob).await;
     assert_eq!(status, StatusCode::OK, "{second}");
 
     let at_first = common::commit_rev_of(&first);
@@ -569,14 +582,14 @@ async fn listblobs_keeps_shared_blob_at_latest_referencing_record() {
 #[tokio::test]
 async fn pull_attachments_live_on_the_ticket_not_the_patch() {
     let world = World::new();
-    let (did, base, head) = seeded_feature_branch(&world, "whelk");
+    let (did, base, head) = seeded_feature_branch(&world, &RepoName::new("whelk").unwrap());
     enable_chain(&world, &did);
     let repo = did.as_str().to_owned();
     let (status, uploaded) = upload(&world, &did, PNG).await;
     assert_eq!(status, StatusCode::OK, "{uploaded}");
 
     let (status, ticket) =
-        create_with_blob(&world, Some(OWNER), &did, uploaded["blob"].clone()).await;
+        create_with_blob(&world, Some(&owner()), &did, uploaded["blob"].clone()).await;
     assert_eq!(status, StatusCode::OK, "{ticket}");
     let ticket_rkey = common::rkey_of(&ticket);
 

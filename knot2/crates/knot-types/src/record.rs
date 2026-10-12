@@ -24,7 +24,7 @@ pub enum AddressParseError {
     Authority,
     #[error("Collection is missing from the URI or isn't a record collection")]
     Collection,
-    #[error("The URI's record key is missing, or rkey isn't a TID or label key")]
+    #[error("The URI's record key is missing, or rkey isn't a TID, label key, or DID")]
     RecordKey,
 }
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -423,15 +423,21 @@ mod tests {
         );
         assert!(
             RecordRkey::new("self").is_ok_and(|rkey| rkey.as_label_key().is_some()),
-            "`self` is a slug here, and a DID can't spell a slug: the colon isn't in the slug \
+            "`self` is a slug here, and a DID isn't a slug: the colon isn't in the slug \
              charset"
         );
-        assert!(RecordRkey::new("did:plc:squid").is_err());
+        assert!(
+            RecordRkey::new("did:plc:squid").is_ok_and(|rkey| rkey.as_label_key().is_none()),
+            "a grant record is keyed by the subject's DID"
+        );
+        assert!(
+            RecordRkey::new("did:web:knot.nel.pet:8080").is_err(),
+            "a ported did:web is a development form that isn't valid as a record key"
+        );
         assert!(RecordRkey::new("").is_err());
         assert!(
             crate::LabelKey::new("3lubrptx57d22").is_err(),
-            "a key that spells a TID parses as a TID, so a TID-shaped slug never reaches the \
-             composed arm"
+            "a TID-shaped key parses as a TID, so it never reaches the composed arm"
         );
         let composed = RecordRkey::composed(crate::LabelKey::new("wont-fix.2").unwrap());
         assert!(

@@ -13,7 +13,7 @@ use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
-use crate::cob::{Authorized, roll_apply};
+use crate::cob::{Authorized, grant_list_apply};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -90,6 +90,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
+    let surfaces = Arc::clone(state);
     run_blocking(move || {
         let _guard = cob_locks.repo(&repo);
         owner_unmoved(&index, &repo, &owner)?;
@@ -97,7 +98,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             return Ok(());
         }
         let git = layout.open(&repo)?;
-        roll_apply::<CollaboratorsCob>(
+        grant_list_apply::<CollaboratorsCob>(
             &CobStore::new(&git),
             &CobHome::from(&repo),
             change,
@@ -105,6 +106,10 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             now,
         )?;
         index.refresh_collaborators(&repo)?;
+        crate::grants::noted(
+            crate::grants::sync_collaborators(&surfaces, &git, &repo),
+            knot_record::grant::GrantCollection::Collaborator,
+        );
         Ok(())
     })
     .await?;

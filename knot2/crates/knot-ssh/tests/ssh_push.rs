@@ -16,7 +16,8 @@ use knot_runtime::{
     FakeDns, FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
 use knot_types::{
-    AccountDid, KnotId, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, Did, KnotId, KnotServiceUrl, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey,
+    UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -29,6 +30,38 @@ const TID_REPO_DID: &str = "did:plc:limpet";
 const TID_RKEY: &str = "3mizfnpxii522";
 const TID_REPO_NAME: &str = "periwinkle.cloud";
 const PDS_HOST: &str = "pds.oyster.cafe";
+
+fn repo_did() -> RepoDid {
+    RepoDid::new(REPO_DID).unwrap()
+}
+
+fn repo_name() -> RepoName {
+    RepoName::new(REPO_NAME).unwrap()
+}
+
+fn owner() -> AccountDid {
+    AccountDid::new(OWNER_DID).unwrap()
+}
+
+fn owner_did() -> OwnerDid {
+    OwnerDid::new(OWNER_DID).unwrap()
+}
+
+fn tid_repo_did() -> RepoDid {
+    RepoDid::new(TID_REPO_DID).unwrap()
+}
+
+fn tid_rkey() -> RepoRkey {
+    RepoRkey::new(TID_RKEY).unwrap()
+}
+
+fn tid_repo_name() -> RepoName {
+    RepoName::new(TID_REPO_NAME).unwrap()
+}
+
+fn pds_url() -> KnotServiceUrl {
+    KnotServiceUrl::new(format!("https://{PDS_HOST}")).unwrap()
+}
 
 fn git(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     let mut command = knot_fixtures::command(cwd);
@@ -72,21 +105,21 @@ fn keygen(dir: &Path, name: &str) -> (String, String) {
     (path.to_str().unwrap().to_string(), public_line)
 }
 
-fn did_document(signer: &K256Signer, did: &str, pds: &str) -> Vec<u8> {
+fn did_document(signer: &K256Signer, did: &Did, pds: &KnotServiceUrl) -> Vec<u8> {
     let multikey = knot_types::crypto::multikey(0xe7, signer.public_key().as_bytes());
     serde_json::to_vec(&serde_json::json!({
-        "id": did,
+        "id": did.as_str(),
         "alsoKnownAs": ["at://nel.pet"],
         "verificationMethod": [{
-            "id": format!("{did}#atproto"),
+            "id": format!("{}#atproto", did.as_str()),
             "type": "Multikey",
-            "controller": did,
+            "controller": did.as_str(),
             "publicKeyMultibase": multikey
         }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": pds
+            "serviceEndpoint": pds.as_str()
         }]
     }))
     .unwrap()
@@ -120,7 +153,7 @@ fn ok_body(body: Vec<u8>) -> HttpResponse {
 fn fake_dns() -> impl knot_runtime::DnsTxtResolver {
     FakeDns::new(|name: &str| {
         Ok(match name {
-            "_atproto.nel.pet" => vec![format!("did={OWNER_DID}")],
+            "_atproto.nel.pet" => vec![format!("did={}", owner())],
             _ => Vec::new(),
         })
     })
@@ -148,18 +181,21 @@ fn server_error() -> HttpResponse {
 
 fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     let signer = K256Signer::generate(&SeededEntropy::new(1));
-    let pds = format!("https://{PDS_HOST}");
+    let pds = pds_url();
+    let repo = Did::new_owned(REPO_DID).unwrap();
+    let tid_repo = Did::new_owned(TID_REPO_DID).unwrap();
+    let owner = Did::new_owned(OWNER_DID).unwrap();
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
-        let body = if host == PDS_HOST {
+        let body = if host == pds.authority() {
             list_records_body(&[&published_line])
-        } else if path.ends_with(REPO_DID) {
-            did_document(&signer, REPO_DID, &pds)
-        } else if path.ends_with(TID_REPO_DID) {
-            did_document(&signer, TID_REPO_DID, &pds)
-        } else if path.ends_with(OWNER_DID) {
-            did_document(&signer, OWNER_DID, &pds)
+        } else if path.ends_with(repo.as_str()) {
+            did_document(&signer, &repo, &pds)
+        } else if path.ends_with(tid_repo.as_str()) {
+            did_document(&signer, &tid_repo, &pds)
+        } else if path.ends_with(owner.as_str()) {
+            did_document(&signer, &owner, &pds)
         } else {
             return Ok(not_found());
         };
@@ -169,38 +205,38 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
 
 #[derive(Default, Clone)]
 struct Accounts {
-    identities: Arc<Mutex<HashMap<String, Vec<String>>>>,
-    unreachable: Arc<Mutex<HashSet<String>>>,
+    identities: Arc<Mutex<HashMap<AccountDid, Vec<String>>>>,
+    unreachable: Arc<Mutex<HashSet<AccountDid>>>,
     listings: Arc<AtomicUsize>,
 }
 
 impl Accounts {
-    fn publishing(identities: HashMap<String, Vec<String>>) -> Self {
+    fn publishing(identities: HashMap<AccountDid, Vec<String>>) -> Self {
         Self {
             identities: Arc::new(Mutex::new(identities)),
             ..Self::default()
         }
     }
 
-    fn unreachable(self, dids: HashSet<String>) -> Self {
+    fn unreachable(self, dids: HashSet<AccountDid>) -> Self {
         *self.unreachable.lock().unwrap() = dids;
         self
     }
 
-    fn restore(&self, did: &str) {
+    fn restore(&self, did: &AccountDid) {
         self.unreachable.lock().unwrap().remove(did);
     }
 
-    fn publish(&self, did: &str, line: String) {
+    fn publish(&self, did: &AccountDid, line: String) {
         self.identities
             .lock()
             .unwrap()
-            .entry(did.to_string())
+            .entry(did.clone())
             .or_default()
             .push(line);
     }
 
-    fn published_by(&self, did: &str) -> Vec<String> {
+    fn published_by(&self, did: &AccountDid) -> Vec<String> {
         self.identities
             .lock()
             .unwrap()
@@ -216,24 +252,32 @@ impl Accounts {
 
 fn multi_http(accounts: Accounts) -> impl knot_runtime::HttpTransport {
     let signer = K256Signer::generate(&SeededEntropy::new(77));
+    let pds_test = KnotServiceUrl::new("https://pds.test").unwrap();
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         if host == "plc.directory" {
-            let did = request.url.path().trim_start_matches('/').to_string();
-            return Ok(ok_body(did_document(&signer, &did, "https://pds.test")));
+            let did = Did::new_owned(request.url.path().trim_start_matches('/'))
+                .map(|did| did_document(&signer, &did, &pds_test))
+                .unwrap_or_default();
+            return Ok(ok_body(did));
         }
         if host == "pds.test" {
             let repo = request
                 .url
                 .query_pairs()
                 .find(|(key, _)| key == "repo")
-                .map(|(_, value)| value.into_owned())
-                .unwrap_or_default();
+                .and_then(|(_, value)| AccountDid::new(value).ok());
             accounts.listings.fetch_add(1, Ordering::SeqCst);
-            if accounts.unreachable.lock().unwrap().contains(&repo) {
+            if repo
+                .as_ref()
+                .is_some_and(|did| accounts.unreachable.lock().unwrap().contains(did))
+            {
                 return Ok(server_error());
             }
-            let lines = accounts.published_by(&repo);
+            let lines = repo
+                .as_ref()
+                .map(|did| accounts.published_by(did))
+                .unwrap_or_default();
             let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
             return Ok(ok_body(list_records_body(&refs)));
         }
@@ -298,7 +342,7 @@ async fn spawn_server_core(
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scan.path().join("repos"));
-    let repo_did = RepoDid::new(REPO_DID).unwrap();
+    let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
@@ -309,9 +353,9 @@ async fn spawn_server_core(
         .create(
             &home,
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
+                owner: owner_did(),
                 rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
+                name: repo_name(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
@@ -322,16 +366,16 @@ async fn spawn_server_core(
         .unwrap()
         .object;
 
-    let tid_repo_did = RepoDid::new(TID_REPO_DID).unwrap();
+    let tid_repo_did = tid_repo_did();
     layout.create(&tid_repo_did).unwrap();
     store
         .update(
             &home,
             registry,
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(TID_RKEY).unwrap(),
-                name: RepoName::new(TID_REPO_NAME).unwrap(),
+                owner: owner_did(),
+                rkey: tid_rkey(),
+                name: tid_repo_name(),
                 repo: tid_repo_did,
                 created_at: UnixSeconds::new(2),
                 policy: knot_types::ContributionPolicy::default(),
@@ -390,6 +434,7 @@ async fn spawn_server_core(
                 },
             )),
             social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
+            knot_repo: knot_xrpc::knot_repo(&knot).unwrap(),
             knot_did: knot,
             knot_hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
             meta_path: scan.path().join("meta"),
@@ -415,7 +460,7 @@ async fn spawn_server_core(
                 |_request: &knot_runtime::HttpRequest| Ok(not_found()),
             )),
             pack_limits: knot_pack::PackLimits::default(),
-            service_owner: AccountDid::new(OWNER_DID).unwrap(),
+            service_owner: owner(),
             subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),
@@ -540,15 +585,20 @@ fn seed_commits(work: &Path, count: usize) {
     });
 }
 
-fn seed_cob(work: &Path, signer_seed: u64, subject: &str, home: &CobHome) -> (Oid, String, String) {
+fn seed_cob(
+    work: &Path,
+    signer_seed: u64,
+    subject: &AccountDid,
+    home: &CobHome,
+) -> (Oid, String, String) {
     let repo = Repo::open(work).unwrap();
     let signer = K256Signer::generate(&SeededEntropy::new(signer_seed));
     let created = CobStore::new(&repo)
         .create(
             home,
             &MembersChange::Add(Grant {
-                subject: AccountDid::new(subject).unwrap(),
-                added_by: AccountDid::new(OWNER_DID).unwrap(),
+                subject: subject.clone(),
+                added_by: owner(),
                 created_at: UnixSeconds::new(1),
             }),
             &signer,
@@ -608,10 +658,7 @@ async fn fixture_with_archive_limit(archive_limit: ArchiveLimit) -> Fixture {
         false,
     )
     .await;
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
     let work = scratch.path().join("work");
     Fixture {
         scratch,
@@ -643,10 +690,7 @@ async fn incremental_fetch_exit(
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server(public_line, MaxWireBytes::new(1 << 30)).await;
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
 
     let work = scratch.path().join("work");
     seed_commits(&work, seed_count);
@@ -704,12 +748,12 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
     let head = seed_work(&fx.work);
     let head_oid = Oid::from_hex(&head).unwrap();
     let port = fx.server.port;
-    let target = RepoDid::new(TID_REPO_DID).unwrap();
+    let target = tid_repo_did();
     let variants = [
-        format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/{TID_REPO_NAME}"),
-        format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/{TID_REPO_NAME}.git"),
-        format!("ssh://git@127.0.0.1:{port}/nel.pet/{TID_REPO_NAME}"),
-        format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/{TID_RKEY}"),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}.git", owner(), tid_repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", tid_repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_rkey()),
     ];
     let fx = &fx;
     let target = &target;
@@ -731,7 +775,7 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
 
     let (ok, out) = push(
         &fx.work,
-        &format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/whelk"),
+        &format!("ssh://git@127.0.0.1:{port}/{}/whelk", owner()),
         &fx.key_path,
         &["main"],
     )
@@ -749,10 +793,10 @@ async fn addressing_variants_land() {
     let head_oid = Oid::from_hex(&head).unwrap();
     let port = fx.server.port;
     let variants = [
-        format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/{REPO_NAME}"),
-        format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/{REPO_NAME}.git"),
-        format!("ssh://git@127.0.0.1:{port}/nel.pet/{REPO_NAME}"),
-        format!("ssh://git@127.0.0.1:{port}/{REPO_DID}"),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}.git", owner(), repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
     ];
     let fx = &fx;
     futures::stream::iter(variants)
@@ -773,10 +817,7 @@ async fn a_push_while_the_index_is_warming_is_refused() {
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server_with(public_line, MaxWireBytes::new(1 << 30), false).await;
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
 
     let work = scratch.path().join("work");
     seed_work(&work);
@@ -798,7 +839,7 @@ async fn unresolvable_targets_refused() {
     seed_work(&fx.work);
     let port = fx.server.port;
 
-    let bad_name = format!("ssh://git@127.0.0.1:{port}/{OWNER_DID}/conch");
+    let bad_name = format!("ssh://git@127.0.0.1:{port}/{}/conch", owner());
     let (ok, out) = push(&fx.work, &bad_name, &fx.key_path, &["main"]).await;
     assert!(
         !ok,
@@ -887,10 +928,7 @@ async fn an_oversized_push_is_refused_at_the_ssh_boundary() {
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server(public_line, MaxWireBytes::new(64)).await;
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
 
     let work = scratch.path().join("work");
     seed_work(&work);
@@ -930,10 +968,7 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
     let (_registered_path, registered_line) = keygen(scratch.path(), "registered");
     let (attacker_path, _attacker_line) = keygen(scratch.path(), "attacker");
     let (server, _index) = spawn_server(registered_line, MaxWireBytes::new(1 << 30)).await;
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
@@ -1002,20 +1037,22 @@ async fn ref_namespace_policy() {
 async fn cob_ref_guard_lifecycle() {
     let fx = fixture().await;
     seed_work(&fx.work);
-    let home = CobHome::from(&RepoDid::new(REPO_DID).unwrap());
+    let home = CobHome::from(&repo_did());
     let foreign = CobHome::from(&RepoDid::new("did:plc:whelk").unwrap());
 
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
     assert!(ok, "head must land for the advertisement check:\n{out}");
 
-    let (owned_tip, owned_ref, owned_spec) = seed_cob(&fx.work, 1, "did:plc:limpet", &home);
+    let (owned_tip, owned_ref, owned_spec) =
+        seed_cob(&fx.work, 1, &AccountDid::new("did:plc:limpet").unwrap(), &home);
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
     assert!(
         ok,
         "COB ref signed by the repository key must verify and land over ssh:\n{out}"
     );
 
-    let (_forged_tip, forged_ref, forged_spec) = seed_cob(&fx.work, 9, "did:plc:whelk", &home);
+    let (_forged_tip, forged_ref, forged_spec) =
+        seed_cob(&fx.work, 9, &AccountDid::new("did:plc:whelk").unwrap(), &home);
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[forged_spec.as_str()]).await;
     assert!(
         !ok,
@@ -1023,7 +1060,7 @@ async fn cob_ref_guard_lifecycle() {
     );
 
     let (_transplant_tip, transplant_ref, transplant_spec) =
-        seed_cob(&fx.work, 1, "did:plc:mussel", &foreign);
+        seed_cob(&fx.work, 1, &AccountDid::new("did:plc:mussel").unwrap(), &foreign);
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[transplant_spec.as_str()]).await;
     assert!(
         !ok,
@@ -1064,7 +1101,7 @@ async fn cob_ref_guard_lifecycle() {
             knot_types::CobId::new(owned_tip),
             &MembersChange::Add(Grant {
                 subject: AccountDid::new("did:plc:bailey").unwrap(),
-                added_by: AccountDid::new(OWNER_DID).unwrap(),
+                added_by: owner(),
                 created_at: UnixSeconds::new(2),
             }),
             &K256Signer::generate(&SeededEntropy::new(1)),
@@ -1124,7 +1161,7 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
     );
 
     fx.index.keys().record(
-        &AccountDid::new(OWNER_DID).unwrap(),
+        &owner(),
         vec![knot_types::OfferedKey::from_bytes(registered_blob(&fx))],
         forever(),
     );
@@ -1317,7 +1354,7 @@ async fn a_handle_in_the_url_identifies_a_visitor_and_lets_a_multi_key_client_fi
         "ssh -i {unregistered_path} -i {} {UNSHARED_SSH}",
         fx.key_path
     );
-    let identified = format!("ssh://nel.pet@127.0.0.1:{}/{REPO_DID}", fx.server.port);
+    let identified = format!("ssh://nel.pet@127.0.0.1:{}/{}", fx.server.port, repo_did());
     let (ok, out) = {
         let (work, url) = (fx.work.clone(), identified.clone());
         tokio::task::spawn_blocking(move || {
@@ -1366,7 +1403,7 @@ fn registered_index(
     let meta_path = scratch.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scratch.path().join("repos"));
-    let repo_did = RepoDid::new(REPO_DID).unwrap();
+    let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
@@ -1375,9 +1412,9 @@ fn registered_index(
         .create(
             &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
+                owner: owner_did(),
                 rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
+                name: repo_name(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
@@ -1400,8 +1437,8 @@ async fn an_unreachable_pds_reads_as_transient_and_its_keys_get_in_once_it_recov
     let (fresh_key, fresh_line) = keygen(scratch.path(), "fresh");
     let (layout, repo_did, index) = registered_index(&scratch, knot_index::KeyBudget::DEFAULT);
 
-    let accounts = Accounts::publishing(HashMap::from([(OWNER_DID.to_string(), vec![stale_line])]))
-        .unreachable(HashSet::from([OWNER_DID.to_string()]));
+    let accounts = Accounts::publishing(HashMap::from([(owner(), vec![stale_line])]))
+        .unreachable(HashSet::from([owner()]));
     let port = launch(
         &scratch.path().join("hostkey"),
         layout.clone(),
@@ -1409,7 +1446,7 @@ async fn an_unreachable_pds_reads_as_transient_and_its_keys_get_in_once_it_recov
         accounts.clone(),
     )
     .await;
-    let url = format!("ssh://git@127.0.0.1:{port}/{REPO_DID}");
+    let url = format!("ssh://git@127.0.0.1:{port}/{}", repo_did);
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
@@ -1432,14 +1469,14 @@ async fn an_unreachable_pds_reads_as_transient_and_its_keys_get_in_once_it_recov
         "the refused push leaves the repo empty"
     );
 
-    accounts.restore(OWNER_DID);
+    accounts.restore(&owner());
     let (ok, out) = push(&work, &url, &stale_key, &["main"]).await;
     assert!(
         ok,
         "the key the owner publishes must push once its PDS answers again:\n{out}"
     );
 
-    accounts.publish(OWNER_DID, fresh_line);
+    accounts.publish(&owner(), fresh_line);
     let (ok, out) = push(&work, &url, &fresh_key, &["main", "--force"]).await;
     assert!(
         ok,
@@ -1465,7 +1502,7 @@ async fn an_account_the_budget_couldnt_fit_still_clears_the_handshake_and_pushes
         .unwrap();
     assert_eq!(
         index.keys().record(
-            &AccountDid::new(OWNER_DID).unwrap(),
+            &owner(),
             vec![knot_types::OfferedKey::from_bytes(blob)],
             forever(),
         ),
@@ -1478,10 +1515,10 @@ async fn an_account_the_budget_couldnt_fit_still_clears_the_handshake_and_pushes
         &scratch.path().join("hostkey"),
         layout.clone(),
         Arc::clone(&index),
-        Accounts::publishing(HashMap::from([(OWNER_DID.to_string(), vec![owner_line])])),
+        Accounts::publishing(HashMap::from([(owner(), vec![owner_line])])),
     )
     .await;
-    let url = format!("ssh://git@127.0.0.1:{port}/{REPO_DID}");
+    let url = format!("ssh://git@127.0.0.1:{port}/{}", repo_did);
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
@@ -1499,11 +1536,6 @@ async fn an_account_the_budget_couldnt_fit_still_clears_the_handshake_and_pushes
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collaborate_on() {
-    const REPO_A: &str = "did:plc:squid";
-    const REPO_B: &str = "did:plc:clam";
-    const OWNER: &str = "did:plc:nel";
-    const COLLAB: &str = "did:plc:olaren";
-
     let scratch = tempfile::tempdir().unwrap();
     let (owner_key, owner_line) = keygen(scratch.path(), "owner");
     let (collab_key, collab_line) = keygen(scratch.path(), "collab");
@@ -1511,8 +1543,8 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     let meta_path = scratch.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scratch.path().join("repos"));
-    let repo_a = RepoDid::new(REPO_A).unwrap();
-    let repo_b = RepoDid::new(REPO_B).unwrap();
+    let repo_a = repo_did();
+    let repo_b = RepoDid::new("did:plc:clam").unwrap();
     let git_a = layout.create(&repo_a).unwrap();
     layout.create(&repo_b).unwrap();
 
@@ -1524,7 +1556,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
         .create(
             &knot_home,
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER).unwrap(),
+                owner: owner_did(),
                 rkey: RepoRkey::new("anemone").unwrap(),
                 name: RepoName::new("anemone").unwrap(),
                 repo: repo_a.clone(),
@@ -1540,7 +1572,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
             &knot_home,
             reg.object,
             &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER).unwrap(),
+                owner: owner_did(),
                 rkey: RepoRkey::new("barnacle").unwrap(),
                 name: RepoName::new("barnacle").unwrap(),
                 repo: repo_b.clone(),
@@ -1555,8 +1587,8 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
         .create(
             &knot_home,
             &MembersChange::Add(Grant {
-                subject: AccountDid::new(COLLAB).unwrap(),
-                added_by: AccountDid::new(OWNER).unwrap(),
+                subject: new_collab(),
+                added_by: owner(),
                 created_at: UnixSeconds::new(1),
             }),
             &signer,
@@ -1567,8 +1599,8 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
         .create(
             &CobHome::from(&repo_a),
             &CollaboratorsChange::Add(Grant {
-                subject: AccountDid::new(COLLAB).unwrap(),
-                added_by: AccountDid::new(OWNER).unwrap(),
+                subject: new_collab(),
+                added_by: owner(),
                 created_at: UnixSeconds::new(1),
             }),
             &signer,
@@ -1581,8 +1613,8 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     index.warm_collaborators();
 
     let identities = HashMap::from([
-        (OWNER.to_string(), vec![owner_line]),
-        (COLLAB.to_string(), vec![collab_line]),
+        (owner(), vec![owner_line]),
+        (new_collab(), vec![collab_line]),
     ]);
     let accounts = Accounts::publishing(identities);
     let port = launch(
@@ -1595,7 +1627,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
 
     let work_a = scratch.path().join("work_a");
     let head_a = seed_work(&work_a);
-    let url_a = format!("ssh://git@127.0.0.1:{port}/{REPO_A}");
+    let url_a = format!("ssh://git@127.0.0.1:{port}/{}", repo_a);
     let (ok, out) = push(&work_a, &url_a, &collab_key, &["main"]).await;
     assert!(
         ok,
@@ -1609,7 +1641,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
 
     let work_b = scratch.path().join("work_b");
     seed_work(&work_b);
-    let url_b = format!("ssh://git@127.0.0.1:{port}/{REPO_B}");
+    let url_b = format!("ssh://git@127.0.0.1:{port}/{}", repo_b);
     let (denied, out) = push(&work_b, &url_b, &collab_key, &["main"]).await;
     assert!(
         !denied,
@@ -1645,6 +1677,14 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
 const NEW_COLLAB: &str = "did:plc:olaren";
 const COLLAB_BYSTANDER: &str = "did:plc:bailey";
 
+fn new_collab() -> AccountDid {
+    AccountDid::new(NEW_COLLAB).unwrap()
+}
+
+fn collab_bystander() -> AccountDid {
+    AccountDid::new(COLLAB_BYSTANDER).unwrap()
+}
+
 struct Invitation {
     scratch: TempDir,
     layout: Layout,
@@ -1657,7 +1697,7 @@ struct Invitation {
 
 impl Invitation {
     fn tip(&self) -> Option<Oid> {
-        main_tip(&self.layout, &RepoDid::new(REPO_DID).unwrap())
+        main_tip(&self.layout, &repo_did())
     }
     async fn push(&self, key: &str) -> (bool, String) {
         let work = self.scratch.path().join("work");
@@ -1675,8 +1715,8 @@ async fn a_new_collaborator(pds_down: bool) -> Invitation {
     let head = Oid::from_hex(&seed_work(&dir.join("work"))).unwrap();
     let now = UnixSeconds::new(1);
     let invited = CollaboratorsChange::Add(Grant {
-        subject: AccountDid::new(NEW_COLLAB).unwrap(),
-        added_by: AccountDid::new(OWNER_DID).unwrap(),
+        subject: new_collab(),
+        added_by: owner(),
         created_at: now,
     });
     let signer = K256Signer::generate(&SeededEntropy::new(2));
@@ -1689,19 +1729,18 @@ async fn a_new_collaborator(pds_down: bool) -> Invitation {
         let key = russh::keys::ssh_key::PublicKey::from_openssh(line).unwrap();
         vec![knot_types::OfferedKey::from_bytes(key.to_bytes().unwrap())]
     };
-    let owner = AccountDid::new(OWNER_DID).unwrap();
-    let bystander = AccountDid::new(COLLAB_BYSTANDER).unwrap();
+    let bystander = collab_bystander();
     let keys = index.keys();
-    keys.record(&owner, held(&owner_line), forever());
+    keys.record(&owner(), held(&owner_line), forever());
     keys.record(&bystander, held(&bystander_line), forever());
 
     let records = Accounts::publishing(HashMap::from([
-        (OWNER_DID.to_string(), vec![owner_line]),
-        (NEW_COLLAB.to_string(), vec![collab_line]),
+        (owner(), vec![owner_line]),
+        (new_collab(), vec![collab_line]),
     ]));
     let accounts = match pds_down {
         false => records,
-        true => records.unreachable(HashSet::from([NEW_COLLAB.to_string()])),
+        true => records.unreachable(HashSet::from([new_collab()])),
     };
     let port = launch(dir, layout.clone(), Arc::clone(&index), accounts.clone()).await;
     Invitation {
@@ -1721,8 +1760,8 @@ async fn a_new_collaborator_pushes_once_the_knot_reads_their_keys() {
     let (ok, out) = invitation.push(&invitation.collab_key).await;
     assert!(
         ok,
-        "the roll seats this account and the push is what makes the knot read their keys, so \
-         no second call from the client is needed:\n{out}"
+        "the grant list admits this account and the push is what makes the knot read their keys, \
+         so the client doesn't need a second call:\n{out}"
     );
     assert_eq!(invitation.tip(), Some(invitation.head));
 }
@@ -1736,7 +1775,7 @@ async fn wide_door_admits_whichever_key_a_new_collaborator_offers_first() {
     assert!(
         !ok,
         "the ssh username is git and the repository arrives in the exec command, so at key \
-         identification the knot can't know which roll to weigh a key against:\n{out}"
+         identification the knot can't know which grant list to weigh a key against:\n{out}"
     );
     assert!(
         out.contains("IdentitiesOnly"),
@@ -1755,14 +1794,14 @@ async fn a_new_collaborators_first_push_survives_a_strangers_failed_one() {
     let (ok, out) = invitation.push(&invitation.bystander_key).await;
     assert!(
         !ok,
-        "bystander's push is refused, and roll doesn't list their key anywhere"
+        "bystander's push is refused, and the grant list doesn't list their key anywhere"
     );
     assert!(
         out.contains("couldn't read the account records"),
         "key is on file: session doesn't cost a miss reservation, and fan-out runs, which is what spends the collaborator's pacer while their pds is down:\n{out}"
     );
 
-    invitation.accounts.restore(NEW_COLLAB);
+    invitation.accounts.restore(&new_collab());
     let (ok, out) = invitation.push(&invitation.collab_key).await;
     assert!(
         ok,
@@ -1974,7 +2013,7 @@ fn trickled_lfs_upload(
             "-p",
             &port.to_string(),
             "git@127.0.0.1",
-            &format!("git-lfs-transfer '{OWNER_DID}/{REPO_NAME}' upload"),
+            &format!("git-lfs-transfer '{}/{}' upload", owner(), repo_name()),
         ])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -2088,7 +2127,7 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
         .expect("the drained listener must exit promptly once transfers finish")
         .unwrap();
 
-    let repo_did = RepoDid::new(REPO_DID).unwrap();
+    let repo_did = repo_did();
     assert_eq!(
         handle
             .store
@@ -2151,10 +2190,7 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
     .await;
     let firehose = firehose.expect("the projection fixture serves a firehose");
 
-    let url = format!(
-        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
-        server.port
-    );
+    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
     let work = scratch.path().join("work");
     let head = seed_work(&work);
 

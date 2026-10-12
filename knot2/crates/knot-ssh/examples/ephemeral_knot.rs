@@ -11,7 +11,8 @@ use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
 use knot_types::{
-    AdmissionPolicy, KnotHostname, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, OwnerDid, RepoDid,
+    RepoName, RepoRkey, UnixSeconds,
 };
 use tokio::net::TcpListener;
 use url::Url;
@@ -64,21 +65,25 @@ fn vm_hwm_mib() -> u64 {
         .unwrap_or(0)
 }
 
-fn did_document(signer: &K256Signer, did: &str, pds: &str) -> Vec<u8> {
-    let multikey = knot_types::crypto::multikey(0xe7, signer.public_key().as_bytes());
+fn did_document(signer: &K256Signer, did: &Did, pds: &KnotServiceUrl) -> Vec<u8> {
+    let multikey = ActorId::new(knot_types::crypto::multikey(
+        0xe7,
+        signer.public_key().as_bytes(),
+    ))
+    .unwrap();
     serde_json::to_vec(&serde_json::json!({
-        "id": did,
+        "id": did.as_str(),
         "alsoKnownAs": ["at://nel.pet"],
         "verificationMethod": [{
-            "id": format!("{did}#atproto"),
+            "id": format!("{}#atproto", did.as_str()),
             "type": "Multikey",
-            "controller": did,
-            "publicKeyMultibase": multikey
+            "controller": did.as_str(),
+            "publicKeyMultibase": multikey.as_str()
         }],
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": pds
+            "serviceEndpoint": pds.as_str()
         }]
     }))
     .unwrap()
@@ -116,16 +121,16 @@ fn not_found() -> HttpResponse {
 
 fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     let signer = K256Signer::generate(&SeededEntropy::new(1));
-    let pds = format!("https://{PDS_HOST}");
+    let pds = KnotServiceUrl::new(format!("https://{PDS_HOST}")).unwrap();
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
         let body = if host == PDS_HOST {
             list_records_body(&published_line)
         } else if path.ends_with(REPO_DID) {
-            did_document(&signer, REPO_DID, &pds)
+            did_document(&signer, &Did::new_owned(REPO_DID).unwrap(), &pds)
         } else if path.ends_with(OWNER_DID) {
-            did_document(&signer, OWNER_DID, &pds)
+            did_document(&signer, &Did::new_owned(OWNER_DID).unwrap(), &pds)
         } else {
             return Ok(not_found());
         };

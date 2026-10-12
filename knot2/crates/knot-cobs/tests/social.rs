@@ -145,7 +145,7 @@ fn a_social_object_opens_edits_and_erases_through_the_approved_doors_only() {
     assert_eq!(
         live(store.get::<NoteCob>(created.object).unwrap().state()),
         produced,
-        "Version edit named is version fold ends on"
+        "Version edit named is version the replay ends on"
     );
 
     let stranger = context(&olaren, &squid, RepoRole::Stranger);
@@ -209,7 +209,7 @@ fn a_social_object_opens_edits_and_erases_through_the_approved_doors_only() {
 }
 
 #[test]
-fn a_social_object_past_the_snapshot_stride_writes_a_checkpoint_that_folds_to_the_same_state() {
+fn a_social_object_past_the_snapshot_stride_writes_a_checkpoint_that_replays_to_the_same_state() {
     let (_dir, repo) = fixture();
     let store = CobStore::new(&repo);
     let key = signer(32);
@@ -250,12 +250,12 @@ fn a_social_object_past_the_snapshot_stride_writes_a_checkpoint_that_folds_to_th
     assert_eq!(
         serde_ipld_dagcbor::to_vec(&materialized).unwrap(),
         serde_ipld_dagcbor::to_vec(store.get::<NoteCob>(object).unwrap().state()).unwrap(),
-        "Checkpointed fold and fold from root are byte-identical"
+        "Checkpointed replay and replay from root are byte-identical"
     );
 }
 
 #[test]
-fn a_forked_social_history_written_outside_the_knot_folds_through_the_convergent_arm() {
+fn a_forked_social_history_written_outside_the_knot_replays_through_the_convergent_arm() {
     let (_dir, repo) = fixture();
     let nsid = NoteChange::type_name();
     let actor = owner_of(33);
@@ -290,20 +290,20 @@ fn a_forked_social_history_written_outside_the_knot_folds_through_the_convergent
     })
     .unwrap();
 
-    let folded = CobStore::new(&repo).get::<NoteCob>(object).unwrap();
+    let replayed = CobStore::new(&repo).get::<NoteCob>(object).unwrap();
     let left_version = edited(&nel, opened_at, "left", 2)
         .change
         .emits()
         .version()
         .unwrap();
     assert_eq!(
-        live(folded.state()),
+        live(replayed.state()),
         left_version,
         "First edit in causal order takes version, and two that named root's \
             version after it are stale"
     );
     assert_eq!(
-        folded.state().object().map(SocialObject::updated_at),
+        replayed.state().object().map(SocialObject::updated_at),
         Some(UnixSeconds::new(2))
     );
 }

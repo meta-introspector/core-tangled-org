@@ -87,7 +87,7 @@ pub trait Checkpoint: Evaluate {
     fn checkpoint_size(state: &Self::State) -> StateSize;
 }
 
-pub(crate) fn fold_changes<E: Evaluate>(
+pub(crate) fn apply_changes<E: Evaluate>(
     state: E::State,
     changes: &[Change],
     expected: &TypeName,
@@ -115,7 +115,7 @@ pub(crate) fn evaluate<E: Evaluate>(
 ) -> Result<(E::State, History), CobError> {
     let root = ChangeId::new(graph.root().oid());
     let ordered = graph.into_ordered();
-    let state = fold_changes::<E>(E::initial(), &ordered, expected)?;
+    let state = apply_changes::<E>(E::initial(), &ordered, expected)?;
     Ok((state, History::new(root, ordered)))
 }
 

@@ -280,9 +280,9 @@ fn parse_record_collection(value: &str) -> Option<Nsid<String>> {
 
     // I try to capture why this isn't just me dicking around, in the test
     // a_collection_that_would_overrun_an_mst_key_isnt_a_record_collection.
-    // Our rkeys are always gonna be 13 bytes, and an MST is not gonna like a key over 256 bytes,
-    // so we can handle those two things nicely here instead of downstream having to deal with
-    // len error later.
+    // A tid rkey is always 13 bytes, a did rkey is longer, and an MST is not gonna like a key
+    // over 256 bytes, so tid-keyed collections get their whole bound here and `MstKey::new`
+    // stops a did rkey that overruns.
     let room = crate::record::MST_KEY_MAX_BYTES - crate::record::RECORD_RKEY_BYTES - 1;
     (nsid.as_str().len() <= room).then_some(nsid)
 }
@@ -445,7 +445,7 @@ impl RecordRkey {
     pub fn as_label_key(&self) -> Option<&LabelKey> {
         match self {
             Self::Composed(key) => Some(key),
-            Self::Minted(_) => None,
+            Self::Minted(_) | Self::Subject(_) => None,
         }
     }
 }
@@ -454,6 +454,7 @@ impl RecordRkey {
 pub enum RecordRkey {
     Minted(Tid),
     Composed(LabelKey),
+    Subject(DidRkey),
 }
 
 impl RecordRkey {
@@ -461,7 +462,9 @@ impl RecordRkey {
         let value = value.into();
         match parse_tid(&value) {
             Some(tid) => Ok(Self::Minted(tid)),
-            None => LabelKey::new(value).map(Self::Composed),
+            None => DidRkey::new(value.clone())
+                .map(Self::Subject)
+                .or_else(|_| LabelKey::new(value).map(Self::Composed)),
         }
     }
 
@@ -469,6 +472,7 @@ impl RecordRkey {
         match self {
             Self::Minted(tid) => tid.as_str(),
             Self::Composed(key) => key.as_str(),
+            Self::Subject(key) => key.as_str(),
         }
     }
 }

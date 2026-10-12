@@ -50,7 +50,7 @@ const NO_REFLOG_EXPIRY_FLOOR_SECS: i64 = i64::MAX / 4;
 const NO_PRUNE_EXPIRY_GRACE_SECS: u64 = (i64::MAX / 4) as u64;
 const MAINTAIN_ATTEMPTS: usize = 4;
 
-pub(crate) const SUBJECT_DIDS: [&str; 8] = [
+const SUBJECT_DIDS: [&str; 8] = [
     "did:plc:limpet",
     "did:plc:whelk",
     "did:plc:mussel",
@@ -60,6 +60,14 @@ pub(crate) const SUBJECT_DIDS: [&str; 8] = [
     "did:plc:periwinkle",
     "did:plc:nautilus",
 ];
+
+fn knot_host() -> KnotHostname {
+    KnotHostname::new(KNOT_HOST).unwrap()
+}
+
+pub(crate) fn subject_dids() -> [AccountDid; 8] {
+    SUBJECT_DIDS.map(|did| AccountDid::new(did).expect("subject did"))
+}
 
 pub(crate) type Responder =
     Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkError> + Send + Sync>;
@@ -162,7 +170,7 @@ pub(crate) struct Harness {
 impl Harness {
     pub(crate) fn build(seed: u64, stranger_pool: usize) -> Self {
         let dir = tempfile::tempdir().expect("sim tempdir");
-        let knot = KnotId::new(format!("did:web:{KNOT_HOST}")).expect("knot did");
+        let knot = knot_host().knot_did();
         let layout = Layout::new(dir.path().join("repos"))
             .reserving_meta(&knot)
             .expect("reserve meta");
@@ -180,7 +188,7 @@ impl Harness {
         );
         let knot_pubkey = secrets.ensure(&knot).expect("seal knot key");
         let knot_service_url =
-            KnotServiceUrl::new(format!("https://{KNOT_HOST}")).expect("knot service url");
+            KnotServiceUrl::new(format!("https://{}", knot_host())).expect("knot service url");
 
         let admin = actor(ADMIN_HOST, 1);
         let strangers: Vec<Actor> = (0..stranger_pool)
@@ -189,10 +197,7 @@ impl Harness {
                 actor(&host, STRANGER_SEED_BASE + index as u64)
             })
             .collect();
-        let subjects: Vec<AccountDid> = SUBJECT_DIDS
-            .iter()
-            .map(|did| AccountDid::new(*did).expect("subject did"))
-            .collect();
+        let subjects: Vec<AccountDid> = subject_dids().into();
 
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
         seed_on_disk(&layout, &seed_repo);
@@ -224,7 +229,7 @@ impl Harness {
             admins: BTreeSet::from([admin.did.clone()]),
             admission: AdmissionPolicy::Closed,
             knot: knot.clone(),
-            knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
+            knot_hostname: knot_host(),
             meta_path,
             knot_service_url,
             service_owner: admin.did.clone(),
@@ -412,10 +417,7 @@ impl Harness {
             tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&boot))
                 .await
                 .expect("enable_surfaces must finish");
-        assert_eq!(
-            failed, 0,
-            "enable_surfaces must report zero failures"
-        );
+        assert_eq!(failed, 0, "enable_surfaces must report zero failures");
     }
 
     pub(crate) fn router(&self) -> Router {
@@ -804,6 +806,7 @@ fn assemble_router(
         admins,
         admission,
         contribution_policy: knot_types::ContributionPolicy::Anyone,
+        knot_repo: knot_xrpc::knot_repo(&knot).unwrap(),
         knot_did: knot,
         knot_hostname,
         meta_path,

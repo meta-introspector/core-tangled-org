@@ -70,6 +70,7 @@ impl Interner {
                     .expect("A minted record key is a TID of thirteen bytes"),
             ),
             RecordRkey::Composed(key) => RecordKey::Slug(self.0.get_or_intern(key.as_str())),
+            RecordRkey::Subject(key) => RecordKey::Slug(self.0.get_or_intern(key.as_str())),
         }
     }
 
@@ -80,6 +81,7 @@ impl Interner {
                     .expect("A minted record key is a TID of thirteen bytes"),
             )),
             RecordRkey::Composed(key) => self.0.get(key.as_str()).map(RecordKey::Slug),
+            RecordRkey::Subject(key) => self.0.get(key.as_str()).map(RecordKey::Slug),
         }
     }
 

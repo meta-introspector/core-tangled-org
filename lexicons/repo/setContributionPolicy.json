@@ -26,7 +26,7 @@
                 "members",
                 "collaborators"
               ],
-              "description": "anyone: any account with a DID can contribute. Members: accounts on this knot's member roll. Collaborators: the owner and the repository's collaborators."
+              "description": "anyone: any account with a DID can contribute. Members: accounts on this knot's member grant list. Collaborators: the owner and the repository's collaborators."
             }
           }
         }
