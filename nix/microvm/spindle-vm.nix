@@ -11,7 +11,12 @@
       services.tangled.shuttle.enable = true;
 
       environment.etc = {
-        "spindle/nixos/base.nix".source = ./base.nix;
+        # copied rather than linked, or nix resolves base.nix's ./spindle-profile.sh inside /nix/store
+        "spindle/nixos/base.nix" = {
+          source = ./base.nix;
+          mode = "0444";
+        };
+        "spindle/nixos/spindle-profile.sh".source = ./spindle-profile.sh;
         "spindle/nixos/runner.nix".source = runnerModule;
         "spindle/nixos/shuttle.nix".text = ''
           { config, lib, pkgs, ... }:
