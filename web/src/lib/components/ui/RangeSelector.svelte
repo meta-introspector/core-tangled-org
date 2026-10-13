@@ -254,6 +254,13 @@
 		};
 	}
 
+	const gripCursor: Record<Grip, string> = {
+		start: "cursor-n-resize",
+		end: "cursor-s-resize",
+		both: "cursor-ns-resize",
+		move: "cursor-grabbing"
+	};
+
 	function handleKeyDown(event: KeyboardEvent, grip: "start" | "end") {
 		const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
 		if (!delta) return;
@@ -276,8 +283,7 @@
 	bind:this={list}
 	role="group"
 	aria-label="Range"
-	class:cursor-ns-resize={drag !== null}
-	class="grid grid-cols-1"
+	class="grid grid-cols-1 {drag ? gripCursor[drag.grip] : ''}"
 	style={palette}
 	onpointermove={move}
 	onpointerup={release}
@@ -321,10 +327,7 @@
 	{#snippet handle(grip: "start" | "end", label: string)}
 		{@const single = gripRows.start === gripRows.end}
 		<div
-			class="z-40 h-5 w-10 cursor-ns-resize touch-none self-start {grip === 'end'
-				? 'mt-5'
-				: ''}"
-			class:h-10={single && grip === "start"}
+			class="z-40 w-10 touch-none {gripCursor[single ? 'both' : grip]}"
 			class:pointer-events-none={single && grip === "end"}
 			style="grid-column: 1; grid-row: {gripRows[grip] + 1}"
 			role="slider"
@@ -352,10 +355,10 @@
 			)}
 		{/if}
 		{@render pill(displayRows)}
-		{#if gripRows.end > gripRows.start}
+		{#if gripRows.end - gripRows.start > 1}
 			<div
-				class="z-30 my-5 w-10 cursor-ns-resize touch-none"
-				style="grid-column: 1; grid-row: {gripRows.start + 1} / {gripRows.end + 2}"
+				class="z-30 w-10 cursor-grab touch-none"
+				style="grid-column: 1; grid-row: {gripRows.start + 2} / {gripRows.end + 1}"
 				aria-hidden="true"
 				onpointerdown={(e) => grab(e, "move")}
 			></div>
