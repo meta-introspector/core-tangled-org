@@ -43,6 +43,7 @@ export * as OrgTangledReviewPatch from "./types/org/tangled/review/patch.js";
 export * as OrgTangledSecretAddSecret from "./types/org/tangled/secret/addSecret.js";
 export * as OrgTangledSecretListSecrets from "./types/org/tangled/secret/listSecrets.js";
 export * as OrgTangledSecretRemoveSecret from "./types/org/tangled/secret/removeSecret.js";
+export * as OrgTangledShTombstone from "./types/org/tangled/shTombstone.js";
 export * as OrgTangledSnippetString from "./types/org/tangled/snippet/string.js";
 export * as OrgTangledTempAccountAddEmail from "./types/org/tangled/temp/account/addEmail.js";
 export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/account/beginSignup.js";
