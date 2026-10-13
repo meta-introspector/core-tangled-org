@@ -63,11 +63,6 @@
   color: var(--color-foreground-default);
 }
 
-/* the landing title is one line, so it needs a wider column than prose */
-:root[data-has-hero] {
-  --sl-content-width: 48rem;
-}
-
 /* ButtonCard is sized for app chrome (12px). on the landing page the cards
    are content, so step them up like the welcome tiles in web: title one
    step above the description, the description one step below the body */
@@ -94,12 +89,29 @@
   height: 1rem;
 }
 
+/*
+ * pages without a table of contents drop `data-has-toc`, and starlight then
+ * lets the main pane fill the full width and centers its content, so prose
+ * jumps sideways between pages. size and align it as if the right column were
+ * still there, leaving the space reserved, so nothing shifts
+ */
+@media (min-width: 72rem) {
+  [data-has-sidebar]:not([data-has-toc]) .main-pane {
+    --sl-content-margin-inline: auto 0;
+    order: 1;
+    width: calc(
+      var(--sl-content-width) +
+        (100% - var(--sl-content-width) - var(--sl-sidebar-width)) / 2
+    );
+  }
+}
+
 /* hero tweaks for the landing page */
 [data-has-hero] .hero {
   padding-block: 0 3rem;
 }
 
-[data-has-hero] .hero h1 {
-  font-size: clamp(2rem, 5vw, 3.25rem);
+[data-has-hero] .hero h2 {
+  font-size: clamp(1.75rem, 4.5vw, 2.5rem);
   letter-spacing: -0.02em;
 }

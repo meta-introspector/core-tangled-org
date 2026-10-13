@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightLlmActions from "starlight-llm-actions";
+import starlightLinksValidator from "starlight-links-validator";
+import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
@@ -29,15 +31,26 @@ export default defineConfig({
 			title: "Tangled Docs",
 			titleDelimiter: "·",
 			disable404Route: true,
+			routeMiddleware: ["./src/starlightRouteData.ts"],
+			tableOfContents: { minHeadingLevel: 2, maxHeadingLevel: 2 },
 			plugins: [
 				starlightLlmActions({
 					renderMarkdown: "simple",
 					linkAlternate: true,
 					llmsTxt: { exclude: ["index"] },
 				}),
+				starlightLinksValidator(),
 			],
 			description:
 				"Documentation for Tangled — decentralized code collaboration built on the AT Protocol.",
+			social: [
+				{ icon: "x.com", label: "X", href: "https://x.com/tangled_org" },
+				{
+					icon: "blueSky",
+					label: "Bluesky",
+					href: "https://bsky.app/profile/tangled.org",
+				},
+			],
 			favicon: "/favicon.svg",
 			head: [
 				{
@@ -108,9 +121,8 @@ export default defineConfig({
 						"guides/repositories",
 						"guides/pull-requests",
 						"guides/access",
-						"guides/social",
+						"guides/vouching",
 						"guides/notifications",
-						"guides/strings",
 						"guides/organizations",
 						"guides/signing-commits",
 						"guides/importing",
@@ -193,6 +205,7 @@ export default defineConfig({
 				},
 			],
 		}),
+		sitemap(),
 		svelte(),
 	],
 	vite: {
@@ -202,6 +215,8 @@ export default defineConfig({
 			alias: {
 				$lib: webLib,
 				"$icon/": "~icons/lucide/",
+				// routing is sveltekit-only; components that build hrefs import it
+				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),
 			},
 			// web/ has no node_modules in the nix build: resolve the components'
 			// runtime deps (and svelte itself, which must be a single copy) from here
