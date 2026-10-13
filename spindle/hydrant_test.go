@@ -871,6 +871,18 @@ func TestBackfillRequeuesOwnersWhenHydrantFailsToStart(t *testing.T) {
 	}
 }
 
+func TestBackfillSettingsAllowPrivateNetworksOnlyInDev(t *testing.T) {
+	for _, dev := range []bool{false, true} {
+		cfg := &config.Config{}
+		cfg.Server.Dev = dev
+		b := newBackfill(&Spindle{cfg: cfg}, slog.Default(), shortTempDir(t))
+		got, ok := b.settings()["HYDRANT_ALLOW_PRIVATE_NETWORKS"]
+		if ok != dev || (dev && got != "true") {
+			t.Errorf("dev=%v: HYDRANT_ALLOW_PRIVATE_NETWORKS = %q (set: %v)", dev, got, ok)
+		}
+	}
+}
+
 // real hydrant, offline. nothing resolves so nothing backfills, but it has to
 // start, answer, shut down and let go of its db for the next round
 func TestBackfillRunsEmbeddedHydrant(t *testing.T) {

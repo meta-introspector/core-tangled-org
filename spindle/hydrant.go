@@ -267,7 +267,7 @@ func (b *backfill) cursorPath() string {
 }
 
 func (b *backfill) settings() map[string]string {
-	return map[string]string{
+	settings := map[string]string{
 		"HYDRANT_DATABASE_PATH":      filepath.Join(b.dir, "db"),
 		"HYDRANT_API_BIND":           "unix:" + b.socketPath(),
 		"HYDRANT_PLC_URL":            b.s.cfg.Server.PlcUrl,
@@ -281,6 +281,11 @@ func (b *backfill) settings() map[string]string {
 		"HYDRANT_IDENTITY_CACHE_SIZE": "50000",
 		"RUST_LOG":                    "warn",
 	}
+	// dev hosts resolve to loopback, so hydrant needs the private network flag
+	if b.s.cfg.Server.Dev {
+		settings["HYDRANT_ALLOW_PRIVATE_NETWORKS"] = "true"
+	}
+	return settings
 }
 
 // round starts hydrant, hands it the queued owners and due retries, and
