@@ -503,7 +503,7 @@ mod tests {
                 12,
             ),
             (&[b'B', b'M', 1, 2, 3, 4], "image/bmp", 6),
-            (b"<svg xmlns=\"sh.tangled\"", "image/svg+xml", 4),
+            (b"<svg xmlns=\"org.tangled\"", "image/svg+xml", 4),
             (b"%PDF-1.7\n%a paper\n", "application/pdf", 4),
             (
                 &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
@@ -531,7 +531,7 @@ mod tests {
             "Sniffing reads a window of bytes, not the whole body."
         );
         assert_eq!(
-            sniffed(b"<?xml version=\"1.0\"?>\n<svg xmlns=\"sh.tangled\""),
+            sniffed(b"<?xml version=\"1.0\"?>\n<svg xmlns=\"org.tangled\""),
             Some("image/svg+xml"),
             "An XML declaration before the root still sniffs as SVG."
         );

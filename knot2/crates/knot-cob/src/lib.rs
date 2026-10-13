@@ -15,7 +15,38 @@ pub use object::{
     SnapshotStride, StateSize, WriteContext,
 };
 
-pub use backend::{CHECKPOINTS_PREFIX, parse_cob_ref};
+pub use backend::{CHECKPOINTS_PREFIX, migrate_legacy_refs, parse_cob_ref};
+
+const LEGACY_TYPE_ALIASES: [(&str, &str); 4] = [
+    ("sh.tangled.knot.member", "org.tangled.knot.member"),
+    ("sh.tangled.knot.block", "org.tangled.knot.block"),
+    (
+        "sh.tangled.knot.repoRegistry",
+        "org.tangled.knot.repoRegistry",
+    ),
+    (
+        "sh.tangled.repo.collaborator",
+        "org.tangled.graph.collaborator",
+    ),
+];
+
+pub fn legacy_type_of(modern: &TypeName) -> Option<TypeName> {
+    LEGACY_TYPE_ALIASES
+        .iter()
+        .find(|(_, modern_name)| modern.as_str() == *modern_name)
+        .and_then(|(legacy, _)| TypeName::new(*legacy).ok())
+}
+
+pub fn modernized_type_of(legacy: &TypeName) -> Option<TypeName> {
+    LEGACY_TYPE_ALIASES
+        .iter()
+        .find(|(legacy_name, _)| legacy.as_str() == *legacy_name)
+        .and_then(|(_, modern)| TypeName::new(*modern).ok())
+}
+
+pub fn accepts_change_type(expected: &TypeName, found: &TypeName) -> bool {
+    found == expected || legacy_type_of(expected).is_some_and(|legacy| &legacy == found)
+}
 
 use std::collections::BTreeSet;
 
@@ -667,7 +698,7 @@ impl<'r> CobStore<'r> {
             backend::MAX_GRAPH_CHANGES,
         )?;
         graph.into_ordered().into_iter().try_for_each(|change| {
-            if change.type_name != type_name {
+            if !accepts_change_type(&type_name, &change.type_name) {
                 return Err(CobError::UnexpectedChangeType {
                     change: change.id,
                     expected: type_name.clone(),
@@ -851,7 +882,8 @@ impl<'r> CobStore<'r> {
             Some((checkpoint_tip, state)) => {
                 match self.changes_since::<E>(object, Some(checkpoint_tip)) {
                     Ok(delta) => {
-                        let applied = object::apply_changes::<E>(state, &delta.changes, &type_name)?;
+                        let applied =
+                            object::apply_changes::<E>(state, &delta.changes, &type_name)?;
                         Ok((applied, tip, delta.changes.len()))
                     }
                     Err(
@@ -940,14 +972,15 @@ mod tests {
     use knot_git::{Layout, Repo};
     use knot_runtime::{K256Signer, SeededEntropy, Signature, Signer};
     use knot_types::{
-        Blocked, ContributionPermission, ContributionPolicy, RecordBody, RecordCid, RepoDid,
-        RepoRole, UnixSeconds,
+        Blocked, ContributionPermission, ContributionPolicy, RecordBody, RecordCid, RefName,
+        RepoDid, RepoRole, UnixSeconds,
     };
     use proptest::prelude::*;
     use serde::{Deserialize, Serialize};
     use tempfile::TempDir;
 
     use super::*;
+    use crate::backend::{checkpoint_ref_name, cob_ref_name};
 
     #[derive(Debug, Serialize, Deserialize)]
     #[serde(tag = "op", content = "subject")]
@@ -957,7 +990,7 @@ mod tests {
     }
 
     impl ChangePayload for Tag {
-        const TYPE: &'static str = "sh.tangled.test.tag";
+        const TYPE: &'static str = "org.tangled.test.tag";
     }
 
     impl KnotAuthored for Tag {}
@@ -1008,7 +1041,7 @@ mod tests {
     }
 
     impl ChangePayload for NameChange {
-        const TYPE: &'static str = "sh.tangled.test.name";
+        const TYPE: &'static str = "org.tangled.test.name";
     }
 
     impl KnotAuthored for NameChange {}
@@ -1865,7 +1898,7 @@ mod tests {
         assert_eq!(parse_cob_ref(name.as_str()), Some((nsid, object)));
         assert_eq!(parse_cob_ref("refs/heads/main"), None);
         assert_eq!(
-            parse_cob_ref("refs/cobs/sh.tangled.test.tag/not-an-oid"),
+            parse_cob_ref("refs/cobs/org.tangled.test.tag/not-an-oid"),
             None
         );
     }
@@ -2251,7 +2284,7 @@ mod tests {
 
         let (_other_dir, other_repo) = fixture();
         let key = signer(53);
-        let foreign = TypeName::new("sh.tangled.test.other").unwrap();
+        let foreign = TypeName::new("org.tangled.test.other").unwrap();
         let root = tag_root(&other_repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
         let child = backend::write_change(
@@ -2405,7 +2438,7 @@ mod tests {
     }
 
     impl ChangePayload for NoteChange {
-        const TYPE: &'static str = "sh.tangled.test.note";
+        const TYPE: &'static str = "org.tangled.test.note";
 
         fn address(&self) -> Option<knot_types::RecordAddress> {
             match self {
@@ -2510,7 +2543,7 @@ mod tests {
 
     fn note_address(rkey: &str) -> knot_types::RecordAddress {
         knot_types::RecordAddress::new(
-            knot_types::RecordCollection::new("sh.tangled.test.note").unwrap(),
+            knot_types::RecordCollection::new("org.tangled.test.note").unwrap(),
             knot_types::RecordRkey::new(rkey).unwrap(),
         )
     }
@@ -3192,5 +3225,57 @@ mod tests {
             matches!(grown, Err(CobError::StaleTip { .. })),
             "Replay of root whose object has moved on conflicts, got {grown:?}"
         );
+    }
+
+    #[test]
+    fn the_alias_table_maps_both_ways() {
+        let legacy = TypeName::new("sh.tangled.repo.collaborator").unwrap();
+        let modern = TypeName::new("org.tangled.graph.collaborator").unwrap();
+        assert_eq!(modernized_type_of(&legacy), Some(modern.clone()));
+        assert_eq!(legacy_type_of(&modern), Some(legacy.clone()));
+        assert!(accepts_change_type(&modern, &legacy));
+        assert!(accepts_change_type(&modern, &modern));
+        let stranger = TypeName::new("org.tangled.feed.comment").unwrap();
+        assert!(!accepts_change_type(&modern, &stranger));
+        assert_eq!(legacy_type_of(&stranger), None);
+        assert_eq!(modernized_type_of(&stranger), None);
+    }
+
+    #[test]
+    fn legacy_cob_refs_rename_to_their_modern_type_once() {
+        let (dir, repo) = fixture();
+        let object = CobId::new(Oid::from_hex("4444444444444444444444444444444444444444").unwrap());
+        let legacy = RefName::new(format!(
+            "refs/cobs/sh.tangled.knot.member/{}",
+            object.oid().to_hex()
+        ))
+        .unwrap();
+        let tip = Oid::from_hex("5555555555555555555555555555555555555555").unwrap();
+        repo.set_reference(&legacy, tip).unwrap();
+        let legacy_checkpoint = RefName::new(format!(
+            "refs/cob-checkpoints/sh.tangled.repo.collaborator/{}",
+            object.oid().to_hex()
+        ))
+        .unwrap();
+        repo.set_reference(&legacy_checkpoint, tip).unwrap();
+
+        assert_eq!(migrate_legacy_refs(&repo).unwrap(), 2);
+        let modern =
+            cob_ref_name(&TypeName::new("org.tangled.knot.member").unwrap(), object).unwrap();
+        assert_eq!(repo.find_ref(&modern).unwrap(), Some(tip));
+        assert_eq!(repo.find_ref(&legacy).unwrap(), None);
+        let modern_checkpoint = checkpoint_ref_name(
+            &TypeName::new("org.tangled.graph.collaborator").unwrap(),
+            object,
+        )
+        .unwrap();
+        assert_eq!(repo.find_ref(&modern_checkpoint).unwrap(), Some(tip));
+        assert_eq!(repo.find_ref(&legacy_checkpoint).unwrap(), None);
+        assert_eq!(
+            migrate_legacy_refs(&repo).unwrap(),
+            0,
+            "a second sweep finds no refs left to rename"
+        );
+        drop(dir);
     }
 }

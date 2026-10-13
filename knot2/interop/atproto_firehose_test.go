@@ -199,7 +199,7 @@ func TestKnotServesSubscribeRepos(t *testing.T) {
 	assert.Less(t, account.Account.Seq, genesis.Seq, "account precedes the genesis commit")
 	assert.Less(t, genesis.Seq, sync.Sync.Seq, "the commit precedes its assertion")
 
-	authedPost(t, "/xrpc/sh.tangled.repo.delete", deleteToken, map[string]any{
+	authedPost(t, "/xrpc/org.tangled.repo.deleteRepo", deleteToken, map[string]any{
 		"repo":  repoDid,
 		"force": true,
 	})

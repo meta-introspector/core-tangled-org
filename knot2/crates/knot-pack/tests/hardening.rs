@@ -145,7 +145,7 @@ fn ls_refs_prefix_and_cob_hiding() {
     )
     .unwrap();
     bare.update_ref(&RefUpdate::Create {
-        name: RefName::new("refs/cobs/sh.tangled.repo.collaborator/secret").unwrap(),
+        name: RefName::new("refs/cobs/org.tangled.graph.collaborator/secret").unwrap(),
         new: Oid::from_hex(&c1).unwrap(),
     })
     .unwrap();
@@ -198,8 +198,8 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
 
     let cases: [(&str, &str, bool); 7] = [
         (
-            "refs/cobs/sh.tangled.repo.collaborator/evil",
-            "ng refs/cobs/sh.tangled.repo.collaborator/evil",
+            "refs/cobs/org.tangled.graph.collaborator/evil",
+            "ng refs/cobs/org.tangled.graph.collaborator/evil",
             false,
         ),
         (
@@ -210,8 +210,8 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
         ("refs/atproto/commit", "ng refs/atproto/commit", false),
         ("refs/atproto", "ng refs/atproto", false),
         (
-            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
-            "ng refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "refs/cob-checkpoints/org.tangled.knot.member/beef",
+            "ng refs/cob-checkpoints/org.tangled.knot.member/beef",
             false,
         ),
         ("refs/cob-checkpoints", "ng refs/cob-checkpoints", false),

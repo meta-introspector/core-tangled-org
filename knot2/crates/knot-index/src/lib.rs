@@ -521,7 +521,11 @@ impl Index {
             })
     }
 
-    fn materialize_collaborators(&self, repo: &RepoDid, repo_key: RepoKey) -> Result<(), IndexError> {
+    fn materialize_collaborators(
+        &self,
+        repo: &RepoDid,
+        repo_key: RepoKey,
+    ) -> Result<(), IndexError> {
         let git = self.layout.open(repo)?;
         let store = CobStore::new(&git);
         match store.list::<CollaboratorsCob>()?.as_slice() {
@@ -695,6 +699,10 @@ impl Index {
 
     pub fn is_blocked(&self, did: &AccountDid) -> Resolved<bool> {
         self.blocklist.holds(&self.interner, did)
+    }
+
+    pub fn blocklist_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.blocklist.entries(&self.interner)
     }
 
     pub fn blocked(&self) -> Resolved<Vec<AccountDid>> {

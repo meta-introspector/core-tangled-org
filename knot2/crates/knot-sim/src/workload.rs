@@ -12,13 +12,28 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 use knot_runtime::{Entropy, K256Signer, SeededEntropy, Signer};
-use knot_types::{AccountDid, HttpStatus, KnotHostname, Nsid, RepoDid, UnixSeconds};
+use knot_types::{
+    AccountDid, Datetime, HttpStatus, KnotHostname, Nsid, RecordCollection, RepoDid, UnixSeconds,
+};
 
 use crate::harness::{Harness, subject_dids};
 use crate::trace::{OperationIndex, Outcome, Projection, RoundNumber, Step, Trace, fnv1a};
 
 const SKEW_BACKDATE_SECS: i64 = 600;
 const SKEW_LIFETIME_SECS: i64 = 60;
+const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
+const DELETE_RECORD_NSID: &str = "com.atproto.repo.deleteRecord";
+pub(crate) fn member_collection() -> RecordCollection {
+    RecordCollection::new("org.tangled.knot.member").expect("literal NSID parses")
+}
+
+pub(crate) fn block_collection() -> RecordCollection {
+    RecordCollection::new("org.tangled.knot.block").expect("literal NSID parses")
+}
+
+pub(crate) fn collaborator_collection() -> RecordCollection {
+    RecordCollection::new("org.tangled.graph.collaborator").expect("literal NSID parses")
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct RepoIndex(usize);
@@ -32,7 +47,7 @@ struct StrangerIndex(usize);
 #[derive(Clone, Copy)]
 enum ReadOp {
     Version,
-    Owner,
+    DescribeKnot,
     ListMembers,
     DidJson,
     InfoRefs(RepoIndex),
@@ -49,7 +64,7 @@ impl ReadOp {
     fn name(self) -> &'static str {
         match self {
             ReadOp::Version => "version",
-            ReadOp::Owner => "owner",
+            ReadOp::DescribeKnot => "describeKnot",
             ReadOp::ListMembers => "listMembers",
             ReadOp::DidJson => "didJson",
             ReadOp::InfoRefs(_) => "infoRefs",
@@ -305,7 +320,7 @@ fn mutate_round(
 fn observe_round(rng: &Rng, available: u32) -> Vec<Observation> {
     let mut ops: Vec<Observation> = [
         ReadOp::Version,
-        ReadOp::Owner,
+        ReadOp::DescribeKnot,
         ReadOp::ListMembers,
         ReadOp::DidJson,
     ]
@@ -478,7 +493,7 @@ async fn run_op(
             }
         }
         Planned::Observe(Observation { op, killed }) => {
-            let request = read_request(repos, op);
+            let request = read_request(harness, repos, op);
             if killed {
                 drive_kill(harness.router(), request.method, &request.uri, request.body).await;
                 return OpResult {
@@ -580,13 +595,16 @@ impl Request {
     }
 }
 
-fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
+fn read_request(harness: &Harness, repos: &[RepoDid], op: ReadOp) -> Request {
     match op {
         ReadOp::Version => get("/xrpc/org.tangled.knot.describeKnot"),
-        ReadOp::Owner => get("/xrpc/sh.tangled.owner"),
-        ReadOp::ListMembers => {
-            get("/xrpc/sh.tangled.knot.listMembers?subject=did:web:knot.nel.pet")
-        }
+        ReadOp::DescribeKnot => get("/xrpc/org.tangled.knot.describeKnot"),
+        ReadOp::ListMembers => get(format!(
+            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={}",
+            enc(&harness.knot_aud),
+            member_collection()
+        )
+        .as_str()),
         ReadOp::DidJson => get("/.well-known/did.json"),
         ReadOp::InfoRefs(repo) => Request {
             method: Method::GET,
@@ -598,18 +616,27 @@ fn read_request(repos: &[RepoDid], op: ReadOp) -> Request {
             body: Bytes::new(),
             actor: "anon".to_string(),
         },
-        ReadOp::Branches(repo) => repo_get("branches", "repo", repo_at(repos, repo)),
-        ReadOp::Log(repo) => repo_get("log", "repo", repo_at(repos, repo)),
-        ReadOp::DescribeRepo(repo) => repo_get("describeRepo", "repoDid", repo_at(repos, repo)),
-        ReadOp::Tree(repo) => repo_get("tree", "repo", repo_at(repos, repo)),
-        ReadOp::Languages(repo) => repo_get("languages", "repo", repo_at(repos, repo)),
-        ReadOp::ListCollaborators(repo) => {
-            repo_get("listCollaborators", "subject", repo_at(repos, repo))
+        ReadOp::Branches(repo) => repo_get("org.tangled.git.listBranches", repo_at(repos, repo)),
+        ReadOp::Log(repo) => get(format!(
+            "/xrpc/org.tangled.git.listCommits?repo={}&ref=HEAD",
+            enc(repo_at(repos, repo))
+        )
+        .as_str()),
+        ReadOp::DescribeRepo(repo) => {
+            repo_get("com.atproto.repo.describeRepo", repo_at(repos, repo))
         }
+        ReadOp::Tree(repo) => repo_get("org.tangled.git.getTree", repo_at(repos, repo)),
+        ReadOp::Languages(repo) => repo_get("org.tangled.git.listLanguages", repo_at(repos, repo)),
+        ReadOp::ListCollaborators(repo) => get(format!(
+            "/xrpc/com.atproto.repo.listRecords?repo={}&collection={}",
+            enc(repo_at(repos, repo)),
+            collaborator_collection()
+        )
+        .as_str()),
         ReadOp::Blob(repo) => Request {
             method: Method::GET,
             uri: format!(
-                "/xrpc/sh.tangled.repo.blob?repo={}&path=README.md",
+                "/xrpc/org.tangled.git.getBlob?repo={}&path=README.md&ref=HEAD",
                 enc(repo_at(repos, repo))
             ),
             token: None,
@@ -628,42 +655,59 @@ fn admin_request(
     index: OperationIndex,
 ) -> Request {
     let subjects = &harness.subjects;
+    let now = iso_utc(harness.now_seconds());
     match op {
         AdminOp::AddMember(subject) => admin_post(
             harness,
             "addMember",
-            &nsid("sh.tangled.knot.addMember"),
-            json!({ "subject": subjects[subject.0] }),
-            skew,
-            round,
-            index,
+            &nsid(CREATE_RECORD_NSID),
+            &harness.knot_aud,
+            grant_body(
+                harness.knot_repo(),
+                &member_collection(),
+                &subjects[subject.0],
+                Some(&now),
+            ),
+            OpSlot { skew, round, index },
         ),
         AdminOp::RemoveMember(subject) => admin_post(
             harness,
             "removeMember",
-            &nsid("sh.tangled.knot.removeMember"),
-            json!({ "subject": subjects[subject.0] }),
-            skew,
-            round,
-            index,
+            &nsid(DELETE_RECORD_NSID),
+            &harness.knot_aud,
+            grant_body(
+                harness.knot_repo(),
+                &member_collection(),
+                &subjects[subject.0],
+                None,
+            ),
+            OpSlot { skew, round, index },
         ),
         AdminOp::Ban(subject) => admin_post(
             harness,
             "ban",
-            &nsid("sh.tangled.knot.ban"),
-            json!({ "subject": subjects[subject.0] }),
-            skew,
-            round,
-            index,
+            &nsid(CREATE_RECORD_NSID),
+            &harness.knot_aud,
+            grant_body(
+                harness.knot_repo(),
+                &block_collection(),
+                &subjects[subject.0],
+                Some(&now),
+            ),
+            OpSlot { skew, round, index },
         ),
         AdminOp::Unban(subject) => admin_post(
             harness,
             "unban",
-            &nsid("sh.tangled.knot.unban"),
-            json!({ "subject": subjects[subject.0] }),
-            skew,
-            round,
-            index,
+            &nsid(DELETE_RECORD_NSID),
+            &harness.knot_aud,
+            grant_body(
+                harness.knot_repo(),
+                &block_collection(),
+                &subjects[subject.0],
+                None,
+            ),
+            OpSlot { skew, round, index },
         ),
         AdminOp::CreateRepo(key) => {
             let name = format!("repo{key}");
@@ -671,23 +715,23 @@ fn admin_request(
                 harness,
                 "create",
                 &nsid("org.tangled.repo.createRepo"),
+                &harness.knot_aud,
                 json!({ "name": name }),
-                skew,
-                round,
-                index,
+                OpSlot { skew, round, index },
             )
         }
         AdminOp::AddCollaborator(repo, subject) => admin_post(
             harness,
             "addCollaborator",
-            &nsid("sh.tangled.repo.addCollaborator"),
-            json!({
-                "repo": repo_at(repos, repo),
-                "subject": subjects[subject.0],
-            }),
-            skew,
-            round,
-            index,
+            &nsid(CREATE_RECORD_NSID),
+            &repo_at(repos, repo),
+            grant_body(
+                repo_at(repos, repo),
+                &collaborator_collection(),
+                &subjects[subject.0],
+                Some(&now),
+            ),
+            OpSlot { skew, round, index },
         ),
     }
 }
@@ -703,12 +747,19 @@ fn probe_request(
         harness,
         &actor.signer,
         &actor.did,
-        &nsid("sh.tangled.knot.addMember"),
+        &nsid(CREATE_RECORD_NSID),
         &harness.knot_aud,
-        json!({ "subject": harness.subjects[0] }),
-        false,
-        round,
-        index.get() as usize,
+        grant_body(
+            harness.knot_repo(),
+            &member_collection(),
+            &harness.subjects[0],
+            Some(&iso_utc(harness.now_seconds())),
+        ),
+        OpSlot {
+            skew: false,
+            round,
+            index,
+        },
     );
     request.actor = actor.host.to_string();
     request
@@ -718,11 +769,8 @@ fn get(path: &str) -> Request {
     Request::get(path)
 }
 
-fn repo_get(method: &str, param: &str, repo: &RepoDid) -> Request {
-    Request::get(format!(
-        "/xrpc/sh.tangled.repo.{method}?{param}={}",
-        enc(repo)
-    ))
+fn repo_get(method: &str, repo: &RepoDid) -> Request {
+    Request::get(format!("/xrpc/{method}?repo={}", enc(repo)))
 }
 
 fn nsid(name: &str) -> Nsid {
@@ -736,9 +784,7 @@ pub(crate) fn signed_post(
     method: &Nsid,
     aud: &impl AsRef<str>,
     body: Value,
-    skew: bool,
-    round: RoundNumber,
-    slot: usize,
+    OpSlot { skew, round, index }: OpSlot,
 ) -> Request {
     let token = mint(
         signer,
@@ -747,7 +793,7 @@ pub(crate) fn signed_post(
         method,
         jwt_window(harness, skew),
         round,
-        OperationIndex::new(slot as u32),
+        index,
     );
     Request {
         method: Method::POST,
@@ -771,25 +817,28 @@ pub(crate) fn maintain_outcome(harness: &Harness, repo: &RepoDid) -> Outcome {
     }
 }
 
+pub(crate) struct OpSlot {
+    pub(crate) skew: bool,
+    pub(crate) round: RoundNumber,
+    pub(crate) index: OperationIndex,
+}
+
 fn admin_post(
     harness: &Harness,
     method_short: &str,
     method: &Nsid,
+    aud: &impl AsRef<str>,
     body: Value,
-    skew: bool,
-    round: RoundNumber,
-    index: OperationIndex,
+    OpSlot { skew, round, index }: OpSlot,
 ) -> Request {
     let mut request = signed_post(
         harness,
         &harness.admin.signer,
         &harness.admin.did,
         method,
-        &harness.knot_aud,
+        aud,
         body,
-        skew,
-        round,
-        index.get() as usize,
+        OpSlot { skew, round, index },
     );
     request.actor = format!("admin:{method_short}");
     request
@@ -915,6 +964,50 @@ pub(crate) fn encode_body(value: Value) -> Bytes {
 
 pub(crate) fn enc(value: impl std::fmt::Display) -> String {
     value.to_string().replace(':', "%3A")
+}
+
+pub(crate) fn grant_body(
+    repo: &RepoDid,
+    collection: &RecordCollection,
+    rkey: &AccountDid,
+    created_at: Option<&Datetime>,
+) -> Value {
+    match created_at {
+        Some(now) => json!({
+            "repo": repo,
+            "collection": collection,
+            "rkey": rkey,
+            "record": { "createdAt": now }
+        }),
+        None => json!({
+            "repo": repo,
+            "collection": collection,
+            "rkey": rkey,
+        }),
+    }
+}
+
+pub(crate) fn iso_utc(seconds: UnixSeconds) -> Datetime {
+    let seconds = seconds.get();
+    let (days, secs_of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let (month, year) = if mp < 10 {
+        (mp + 3, yoe + era * 400)
+    } else {
+        (mp - 9, yoe + era * 400 + 1)
+    };
+    Datetime::raw_str(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        secs_of_day / 3600,
+        secs_of_day % 3600 / 60,
+        secs_of_day % 60
+    ))
 }
 
 fn repo_at(repos: &[RepoDid], index: RepoIndex) -> &RepoDid {

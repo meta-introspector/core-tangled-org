@@ -257,7 +257,7 @@ fn a_cob_ref_verifies_against_the_owner_key_and_is_refused_for_a_stranger() {
         .unwrap();
     let tip = created.tip.oid().to_hex();
     let refname = format!(
-        "refs/cobs/sh.tangled.knot.member/{}",
+        "refs/cobs/org.tangled.knot.member/{}",
         created.object.oid().to_hex()
     );
 
@@ -327,7 +327,7 @@ fn a_reserved_ref_update_is_refused_even_when_the_guard_allows_it() {
     let did = RepoDid::new("did:plc:squid").unwrap();
     let bare = layout.create(&did).unwrap();
 
-    let cob_ref = format!("refs/cobs/sh.tangled.knot.member/{}", "a".repeat(40));
+    let cob_ref = format!("refs/cobs/org.tangled.knot.member/{}", "a".repeat(40));
     let old = "1".repeat(40);
     let new = "2".repeat(40);
     let report = receive_pack_guarded(
@@ -391,7 +391,7 @@ fn the_push_guard_allows_a_branch_and_names_the_namespace_it_refuses() {
     [
         ("refs/atproto/commit", "atproto commit chain"),
         (
-            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "refs/cob-checkpoints/org.tangled.knot.member/beef",
             "knot-written collaborative-object snapshots",
         ),
         ("refs/hidden/feature/main", "server-side fork staging"),

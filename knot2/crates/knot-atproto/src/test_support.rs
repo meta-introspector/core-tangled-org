@@ -17,7 +17,7 @@ use crate::{MintNonce, ServiceJwt};
 pub(crate) const SQUID: &str = "did:plc:squid";
 pub(crate) const LIMPET: &str = "did:plc:limpet";
 pub(crate) const KNOT: &str = "did:web:nel.pet";
-pub(crate) const METHOD: &str = "sh.tangled.knot.addMember";
+pub(crate) const METHOD: &str = "org.tangled.knot.member";
 
 pub(crate) fn did(value: &str) -> AccountDid {
     AccountDid::new(value).unwrap()
@@ -182,11 +182,9 @@ pub(crate) fn repo_nonce(seed: u64) -> MintNonce {
     )
 }
 
-pub(crate) fn member_pointer() -> knot_lexicons::sh_tangled::knot::member::Member {
-    knot_lexicons::sh_tangled::knot::member::Member {
+pub(crate) fn member_pointer() -> knot_lexicons::org_tangled::knot::member::Member {
+    knot_lexicons::org_tangled::knot::member::Member {
         created_at: knot_types::Datetime::raw_str("2026-06-11T00:00:00Z"),
-        domain: "knot.nel.pet".into(),
-        subject: knot_types::Did::new_owned("did:plc:lyna").unwrap(),
         extra_data: None,
     }
 }

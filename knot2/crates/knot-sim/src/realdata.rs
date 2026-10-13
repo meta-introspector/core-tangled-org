@@ -13,9 +13,10 @@ use knot_types::{
 
 use crate::harness::{Harness, SocialProgress, SocialStage};
 use crate::trace::{OperationIndex, Outcome, RoundNumber, Snapshot, Step, Trace, fnv1a};
+use crate::workload::OpSlot;
 use crate::workload::{
-    Request, Rng, body_digest, drive_kill, enc, http_call, maintain_outcome, repo_did_of,
-    signed_post,
+    Request, Rng, block_collection, body_digest, collaborator_collection, drive_kill, enc,
+    grant_body, http_call, iso_utc, maintain_outcome, member_collection, repo_did_of, signed_post,
 };
 
 pub(crate) const SAMPLE_TAG: u64 = 0x5a3d_e005;
@@ -27,7 +28,8 @@ const DRIVE_TAG: u64 = 0x11c7_0005;
 const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
 const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
-const PULL_MERGE_NSID: &str = "sh.tangled.repo.pull.merge";
+const DELETE_RECORD_NSID: &str = "com.atproto.repo.deleteRecord";
+const PULL_MERGE_NSID: &str = "org.tangled.review.mergePatch";
 
 fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
@@ -248,12 +250,12 @@ fn arm_drops(harness: &Harness, execs: &[Exec]) -> Vec<KnotHostname> {
     hosts
 }
 
-fn member_verb(draw: u64) -> (Nsid, &'static str) {
+fn member_verb(draw: u64) -> (&'static str, RecordCollection, bool) {
     match draw {
-        0 => (nsid("sh.tangled.knot.addMember"), "addMember"),
-        1 => (nsid("sh.tangled.knot.removeMember"), "removeMember"),
-        2 => (nsid("sh.tangled.knot.ban"), "ban"),
-        _ => (nsid("sh.tangled.knot.unban"), "unban"),
+        0 => ("addMember", member_collection(), true),
+        1 => ("removeMember", member_collection(), false),
+        2 => ("ban", block_collection(), true),
+        _ => ("unban", block_collection(), false),
     }
 }
 
@@ -271,18 +273,31 @@ fn mutate(
         .iter()
         .filter(|_| rng.chance(2, 3))
         .for_each(|subject| {
-            let (method, short) = member_verb(rng.below(4));
+            let (short, collection, creates) = member_verb(rng.below(4));
+            let method = nsid(if creates {
+                CREATE_RECORD_NSID
+            } else {
+                DELETE_RECORD_NSID
+            });
             let skew = rng.chance(1, 5);
+            let body = grant_body(
+                harness.knot_repo(),
+                &collection,
+                subject,
+                creates.then(|| iso_utc(harness.now_seconds())).as_ref(),
+            );
             let request = signed_post(
                 harness,
                 &harness.admin.signer,
                 &harness.admin.did,
                 &method,
                 &harness.knot_aud,
-                json!({ "subject": subject }),
-                skew,
-                round,
-                execs.len(),
+                body,
+                OpSlot {
+                    skew,
+                    round,
+                    index: OperationIndex::new(execs.len() as u32),
+                },
             );
             execs.push(Exec::Http {
                 op: short,
@@ -309,12 +324,19 @@ fn mutate(
                     harness,
                     &owner_signer(actors.seed, owner),
                     &AccountDid::from(owner.clone()),
-                    &nsid("sh.tangled.repo.addCollaborator"),
-                    &harness.knot_aud,
-                    json!({ "repo": repo, "subject": subject }),
-                    skew,
-                    round,
-                    execs.len(),
+                    &nsid(CREATE_RECORD_NSID),
+                    repo,
+                    grant_body(
+                        repo,
+                        &collaborator_collection(),
+                        subject,
+                        Some(&iso_utc(harness.now_seconds())),
+                    ),
+                    OpSlot {
+                        skew,
+                        round,
+                        index: OperationIndex::new(execs.len() as u32),
+                    },
                 );
                 execs.push(Exec::Http {
                     op: "addCollaborator",
@@ -346,9 +368,11 @@ fn mutate(
             &nsid("org.tangled.repo.createRepo"),
             &harness.knot_aud,
             json!({ "name": name }),
-            skew,
-            round,
-            execs.len(),
+            OpSlot {
+                skew,
+                round,
+                index: OperationIndex::new(execs.len() as u32),
+            },
         );
         execs.push(Exec::Http {
             op: "createRepo",
@@ -371,12 +395,19 @@ fn mutate(
                 harness,
                 &stranger.signer,
                 &stranger.did,
-                &nsid("sh.tangled.knot.addMember"),
+                &nsid(CREATE_RECORD_NSID),
                 &harness.knot_aud,
-                json!({ "subject": subjects[0] }),
-                false,
-                round,
-                execs.len(),
+                grant_body(
+                    harness.knot_repo(),
+                    &member_collection(),
+                    &subjects[0],
+                    Some(&iso_utc(harness.now_seconds())),
+                ),
+                OpSlot {
+                    skew: false,
+                    round,
+                    index: OperationIndex::new(execs.len() as u32),
+                },
             );
             execs.push(Exec::Http {
                 op: "probe",
@@ -456,7 +487,7 @@ fn mutate(
                 nsid(PULL_MERGE_NSID),
                 json!({
                     "repo": repo,
-                    "rkey": pull.expect("pull rkey")
+                    "patch": pull.expect("pull rkey")
                 }),
             ),
         };
@@ -467,9 +498,11 @@ fn mutate(
             &method,
             &repo,
             body,
-            false,
-            round,
-            execs.len(),
+            OpSlot {
+                skew: false,
+                round,
+                index: OperationIndex::new(execs.len() as u32),
+            },
         );
         execs.push(Exec::Http {
             op,
@@ -490,9 +523,9 @@ fn skew_fault(skew: bool) -> &'static str {
 }
 
 fn reads(working: &[RepoDid], rng: &Rng) -> Vec<Exec> {
-    let mut execs: Vec<Exec> = [
+    let mut execs: Vec<_> = [
         ("version", "/xrpc/org.tangled.knot.describeKnot"),
-        ("owner", "/xrpc/sh.tangled.owner"),
+        ("describeKnot", "/xrpc/org.tangled.knot.describeKnot"),
         ("didJson", "/.well-known/did.json"),
     ]
     .into_iter()
@@ -505,17 +538,29 @@ fn reads(working: &[RepoDid], rng: &Rng) -> Vec<Exec> {
         .for_each(|repo| {
             let killed = rng.chance(1, 5);
             let exec = match rng.below(7) {
-                0 => repo_read("branches", "repo", repo, killed),
-                1 => repo_read("log", "repo", repo, killed),
-                2 => repo_read("describeRepo", "repoDid", repo, killed),
+                0 => repo_read("branches", "org.tangled.git.listBranches", repo, killed),
+                1 => anon_read(
+                    "log",
+                    &format!(
+                        "/xrpc/org.tangled.git.listCommits?repo={}&ref=HEAD",
+                        enc(repo)
+                    ),
+                    killed,
+                ),
+                2 => repo_read(
+                    "describeRepo",
+                    "com.atproto.repo.describeRepo",
+                    repo,
+                    killed,
+                ),
                 3 => anon_read(
                     "infoRefs",
                     &format!("/{}/info/refs?service=git-upload-pack", repo),
                     killed,
                 ),
-                4 => repo_read("tree", "repo", repo, killed),
+                4 => repo_read("tree", "org.tangled.git.getTree", repo, killed),
                 5 => blob_read(repo, killed),
-                _ => repo_read("languages", "repo", repo, killed),
+                _ => repo_read("languages", "org.tangled.git.listLanguages", repo, killed),
             };
             execs.push(exec);
         });
@@ -534,19 +579,15 @@ fn anon_read(op: &'static str, uri: &str, killed: bool) -> Exec {
     }
 }
 
-fn repo_read(op: &'static str, param: &str, repo: &RepoDid, killed: bool) -> Exec {
-    anon_read(
-        op,
-        &format!("/xrpc/sh.tangled.repo.{op}?{param}={}", enc(repo)),
-        killed,
-    )
+fn repo_read(op: &'static str, method: &str, repo: &RepoDid, killed: bool) -> Exec {
+    anon_read(op, &format!("/xrpc/{method}?repo={}", enc(repo)), killed)
 }
 
 fn blob_read(repo: &RepoDid, killed: bool) -> Exec {
     anon_read(
         "blob",
         &format!(
-            "/xrpc/sh.tangled.repo.blob?repo={}&path=README.md",
+            "/xrpc/org.tangled.git.getBlob?repo={}&path=README.md&ref=HEAD",
             enc(repo)
         ),
         killed,

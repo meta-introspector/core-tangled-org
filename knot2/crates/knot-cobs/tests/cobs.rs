@@ -150,7 +150,7 @@ fn collaborators_live_in_a_per_repo_cob_namespace() {
         record
             .name
             .as_str()
-            .contains("sh.tangled.repo.collaborator")
+            .contains("org.tangled.graph.collaborator")
     });
     assert!(cob_ref.is_some(), "collaborators live under refs/cobs");
     assert!(repo.advertised_refs().unwrap().is_empty());

@@ -551,6 +551,21 @@ impl Repo {
         Ok(())
     }
 
+    pub fn rename_references(
+        &self,
+        renames: impl IntoIterator<Item = (RefName, RefName, Oid)>,
+    ) -> Result<(), GitError> {
+        renames
+            .into_iter()
+            .try_for_each(|(legacy, modern, target)| {
+                self.set_reference(&modern, target)?;
+                self.update_ref(&RefUpdate::Delete {
+                    name: legacy,
+                    old: target,
+                })
+            })
+    }
+
     pub fn references(&self) -> Result<Vec<RefRecord>, GitError> {
         self.git
             .references()
@@ -1686,7 +1701,7 @@ mod tests {
         );
 
         repo.update_ref(&RefUpdate::Create {
-            name: RefName::new("refs/cobs/sh.tangled.repo.collaborator/limpet").unwrap(),
+            name: RefName::new("refs/cobs/org.tangled.graph.collaborator/limpet").unwrap(),
             new: oid(B),
         })
         .unwrap();
@@ -1749,7 +1764,7 @@ mod tests {
             ("refs/atproto/commit", RefClass::Atproto),
             ("refs/atproto-mirror/commit", RefClass::Public),
             ("refs/cobs", RefClass::Cob),
-            ("refs/cobs/sh.tangled.knot.member/beef", RefClass::Cob),
+            ("refs/cobs/org.tangled.knot.member/beef", RefClass::Cob),
             ("refs/cob-checkpoints", RefClass::Checkpoint),
             ("refs/cob-checkpoints/main", RefClass::Checkpoint),
             ("refs/hidden", RefClass::Hidden),

@@ -143,7 +143,19 @@ pub fn decode_payload<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, PayloadErr
     serde_ipld_dagcbor::from_slice(bytes).map_err(|error| PayloadError::Decode(error.to_string()))
 }
 
-const SIGNING_CONTEXT: &str = "sh.tangled.knot.cob.change.v1";
+const SIGNING_CONTEXT: SigningContext = SigningContext::MODERN;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SigningContext(&'static str);
+
+impl SigningContext {
+    pub(crate) const MODERN: Self = Self("org.tangled.knot.cob.change.v1");
+    pub(crate) const LEGACY: Self = Self("sh.tangled.knot.cob.change.v1");
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        self.0
+    }
+}
 
 #[derive(Serialize)]
 struct SignedChange<'a> {
@@ -170,8 +182,31 @@ pub(crate) fn signing_bytes(
     timestamp: UnixSeconds,
     object: Option<CobId>,
 ) -> Vec<u8> {
+    signing_bytes_in(
+        SIGNING_CONTEXT,
+        home,
+        revision,
+        parents,
+        type_name,
+        author,
+        timestamp,
+        object,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn signing_bytes_in(
+    context: SigningContext,
+    home: &CobHome,
+    revision: Oid,
+    parents: &[ChangeId],
+    type_name: &TypeName,
+    author: &ActorId,
+    timestamp: UnixSeconds,
+    object: Option<CobId>,
+) -> Vec<u8> {
     let view = SignedChange {
-        context: SIGNING_CONTEXT,
+        context: context.as_str(),
         home_kind: home.kind(),
         home: home.as_str(),
         revision,
@@ -217,9 +252,23 @@ pub(crate) fn verify_signature(
         timestamp,
         object_binding(parents, object),
     );
-    VerifyingKey::from(&verifying)
-        .verify(&message, &signature)
-        .is_ok()
+    let verifying = VerifyingKey::from(&verifying);
+    verifying.verify(&message, &signature).is_ok()
+        || verifying
+            .verify(
+                &signing_bytes_in(
+                    SigningContext::LEGACY,
+                    home,
+                    revision,
+                    parents,
+                    type_name,
+                    author,
+                    timestamp,
+                    object_binding(parents, object),
+                ),
+                &signature,
+            )
+            .is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -266,7 +315,7 @@ mod tests {
     use super::*;
 
     fn type_name() -> TypeName {
-        TypeName::new("sh.tangled.test.tag").unwrap()
+        TypeName::new("org.tangled.test.tag").unwrap()
     }
 
     fn cob_home() -> CobHome {
@@ -304,6 +353,54 @@ mod tests {
     }
 
     #[test]
+    fn a_change_signed_under_the_legacy_context_still_verifies() {
+        let signer = K256Signer::generate(&SeededEntropy::new(21));
+        let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
+        let revision = Oid::from_hex("7777777777777777777777777777777777777777").unwrap();
+        let timestamp = UnixSeconds::new(1);
+        let legacy_type = TypeName::new("sh.tangled.knot.member").unwrap();
+        let bytes = signing_bytes_in(
+            SigningContext::LEGACY,
+            &cob_home(),
+            revision,
+            &[],
+            &legacy_type,
+            &author,
+            timestamp,
+            None,
+        );
+        let signature = signer.sign(&bytes);
+        assert!(
+            verify_signature(
+                &cob_home(),
+                revision,
+                &[],
+                &legacy_type,
+                &author,
+                timestamp,
+                None,
+                signature.as_bytes()
+            ),
+            "a change the previous release signed still verifies"
+        );
+        let mut tampered = signature.as_bytes().to_vec();
+        tampered[0] ^= 0xff;
+        assert!(
+            !verify_signature(
+                &cob_home(),
+                revision,
+                &[],
+                &legacy_type,
+                &author,
+                timestamp,
+                None,
+                &tampered
+            ),
+            "the legacy context is an accepted signing domain, not a bypass"
+        );
+    }
+
+    #[test]
     fn signing_bytes_stay_byte_stable() {
         let author = {
             let mut compressed = [0u8; 33];
@@ -328,7 +425,7 @@ mod tests {
         );
         assert_eq!(
             knot_types::lowercase_hex(&bytes),
-            "a964686f6d656d6469643a706c633a737175696466617574686f7278317a513373684e317652664257527847397234564c3251796466474e675955715a5a385836743971535359774b636a644a50666f626a65637478283333333333333333333333333333333333333333333333333333333333333333333333333333333367636f6e74657874781d73682e74616e676c65642e6b6e6f742e636f622e6368616e67652e763167706172656e74738178283232323232323232323232323232323232323232323232323232323232323232323232323232323268686f6d654b696e64647265706f687265766973696f6e78283131313131313131313131313131313131313131313131313131313131313131313131313131313168747970654e616d657373682e74616e676c65642e746573742e7461676974696d657374616d701a6553f100"
+            "a964686f6d656d6469643a706c633a737175696466617574686f7278317a513373684e317652664257527847397234564c3251796466474e675955715a5a385836743971535359774b636a644a50666f626a65637478283333333333333333333333333333333333333333333333333333333333333333333333333333333367636f6e74657874781e6f72672e74616e676c65642e6b6e6f742e636f622e6368616e67652e763167706172656e74738178283232323232323232323232323232323232323232323232323232323232323232323232323232323268686f6d654b696e64647265706f687265766973696f6e78283131313131313131313131313131313131313131313131313131313131313131313131313131313168747970654e616d65746f72672e74616e676c65642e746573742e7461676974696d657374616d701a6553f100"
         );
     }
 

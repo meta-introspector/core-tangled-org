@@ -19,7 +19,7 @@ fn union_has(traces: &[Trace], predicate: impl Fn(&Step) -> bool) -> bool {
 
 const READ_OPS: [&str; 12] = [
     "version",
-    "owner",
+    "describeKnot",
     "listMembers",
     "listCollaborators",
     "didJson",

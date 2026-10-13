@@ -377,7 +377,7 @@ mod tests {
 
     fn address() -> RecordAddress {
         RecordAddress::new(
-            RecordCollection::new("sh.tangled.repo.issue").unwrap(),
+            RecordCollection::new("org.tangled.repo.issue").unwrap(),
             RecordRkey::new("3lubrptx57d22").unwrap(),
         )
     }
@@ -402,11 +402,11 @@ mod tests {
         let repo = RepoDid::new("did:plc:squid").unwrap();
         assert_eq!(
             address().mst_key().as_str(),
-            "sh.tangled.repo.issue/3lubrptx57d22"
+            "org.tangled.repo.issue/3lubrptx57d22"
         );
         assert_eq!(
             address().at_uri(&repo).as_str(),
-            "at://did:plc:squid/sh.tangled.repo.issue/3lubrptx57d22",
+            "at://did:plc:squid/org.tangled.repo.issue/3lubrptx57d22",
             "At-uri client resolves is an address under repository DID"
         );
     }
@@ -472,8 +472,13 @@ mod tests {
     #[test]
     fn a_collection_that_would_overrun_an_mst_key_isnt_a_record_collection() {
         let room = MST_KEY_MAX_BYTES - super::RECORD_RKEY_BYTES - 1;
-        let segments: Vec<String> = (0..4).map(|_| "a".repeat(57)).collect();
-        let longest = format!("sh.tangled.{}", segments.join("."));
+        let segments = [
+            "a".repeat(57),
+            "a".repeat(57),
+            "a".repeat(57),
+            "a".repeat(56),
+        ];
+        let longest = format!("org.tangled.{}", segments.join("."));
         assert_eq!(longest.len(), room);
         let collection = RecordCollection::new(&longest).expect("Longest key still fits");
         assert_eq!(
@@ -523,11 +528,11 @@ mod tests {
             "parse_path ought to undo mst_key exactly"
         );
         assert!(
-            RecordAddress::parse_path("sh.tangled.repo.issue").is_err(),
+            RecordAddress::parse_path("org.tangled.repo.issue").is_err(),
             "a path without a record key can't be a record address"
         );
         assert!(
-            RecordAddress::parse_path("sh.tangled.repo.issue/not-a-tid-or-key!").is_err(),
+            RecordAddress::parse_path("org.tangled.repo.issue/not-a-tid-or-key!").is_err(),
             "a path whose key half isn't an rkey can't be a record address"
         );
     }

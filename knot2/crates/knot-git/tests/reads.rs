@@ -507,7 +507,7 @@ fn reachable_from_public_excludes_cob_only_commits() {
             "push",
             "-q",
             bare_path.to_str().unwrap(),
-            "HEAD:refs/cobs/sh.tangled.repo.collaborator/secret",
+            "HEAD:refs/cobs/org.tangled.graph.collaborator/secret",
         ],
     );
 

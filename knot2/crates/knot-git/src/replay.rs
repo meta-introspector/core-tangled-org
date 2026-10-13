@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-use knot_types::Oid;
+use knot_types::{Oid, RepoPath};
 
 use crate::error::GitError;
 use crate::objects::{CommitRange, FileChange, Identity};
@@ -12,9 +12,9 @@ pub enum ReplayError {
     #[error("the commit history has a cycle the replay can't order")]
     Cycle,
     #[error("{path} changed on the target branch too")]
-    Conflict { path: String },
+    Conflict { path: RepoPath },
     #[error("{path} went missing from its own commit between two reads")]
-    Vanished { path: String },
+    Vanished { path: RepoPath },
     #[error(transparent)]
     Git(#[from] GitError),
 }
@@ -130,7 +130,7 @@ fn restage(
                         let kind = repo
                             .entry_at(commit, &path)?
                             .ok_or_else(|| ReplayError::Vanished {
-                                path: path.as_str().to_owned(),
+                                path: path.clone(),
                             })?
                             .kind;
                         StagedChange {
@@ -144,9 +144,7 @@ fn restage(
                     },
                 }),
                 _ => {
-                    return Err(ReplayError::Conflict {
-                        path: path.as_str().to_owned(),
-                    });
+                    return Err(ReplayError::Conflict { path });
                 }
             };
             Ok(staged)

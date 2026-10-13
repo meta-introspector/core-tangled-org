@@ -928,8 +928,7 @@ impl EdgeStore {
         ) {
             (Some((_, collection, rkey)), Some(did)) => {
                 let author = self.lookup_did(did)?;
-                let collection =
-                    CollectionId::from_spur(self.collection_interner.get(collection)?);
+                let collection = CollectionId::from_spur(self.collection_interner.get(collection)?);
                 format!("{}/{}/{}", author.index(), collection.index(), rkey)
             }
             _ => source.as_ref().to_owned(),

@@ -257,8 +257,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         limiter: limiter.clone(),
         budget,
     });
-    let breaker_threshold = FailureThreshold::new(cfg.mirror.breaker_threshold)
-        .context("mirror.breaker_threshold")?;
+    let breaker_threshold =
+        FailureThreshold::new(cfg.mirror.breaker_threshold).context("mirror.breaker_threshold")?;
     let breaker_cooldown = Duration::from_secs(cfg.mirror.breaker_cooldown_secs);
     let mirror = cfg
         .mirror

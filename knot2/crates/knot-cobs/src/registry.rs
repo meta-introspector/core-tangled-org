@@ -89,7 +89,7 @@ pub enum RegistryChange {
 }
 
 impl ChangePayload for RegistryChange {
-    const TYPE: &'static str = "sh.tangled.knot.repoRegistry";
+    const TYPE: &'static str = "org.tangled.knot.repoRegistry";
 }
 
 impl KnotAuthored for RegistryChange {}

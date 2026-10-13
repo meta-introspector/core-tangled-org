@@ -504,7 +504,7 @@ async fn http_upload_archive_serves_a_framed_tar_and_guards_refuse_cob_raw_oids_
     );
 
     repo.update_ref(&RefUpdate::Create {
-        name: RefName::new("refs/cobs/sh.tangled.repo.collaborator/secret").unwrap(),
+        name: RefName::new("refs/cobs/org.tangled.graph.collaborator/secret").unwrap(),
         new: head,
     })
     .unwrap();
@@ -515,7 +515,7 @@ async fn http_upload_archive_serves_a_framed_tar_and_guards_refuse_cob_raw_oids_
     .unwrap();
     let cob = archive(&[
         "argument --format=tar\n",
-        "argument refs/cobs/sh.tangled.repo.collaborator/secret\n",
+        "argument refs/cobs/org.tangled.graph.collaborator/secret\n",
     ]);
     assert!(
         String::from_utf8_lossy(&cob).contains("NACK"),

@@ -203,6 +203,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "gitmirror-index" = rec {
+      packageId = "gitmirror-index";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gitmirror-index";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "gitmirror-ingest" = rec {
       packageId = "gitmirror-ingest";
       build = internal.buildRustCrateWithFeatures {
@@ -3398,6 +3408,7 @@ rec {
           {
             name = "bobbin-types";
             packageId = "bobbin-types";
+            features = [ "streaming" ];
           }
           {
             name = "bytes";
@@ -3436,6 +3447,10 @@ rec {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
           }
           {
             name = "serde_json";
@@ -3485,6 +3500,11 @@ rec {
           {
             name = "http";
             packageId = "http";
+          }
+          {
+            name = "ipld-core";
+            packageId = "ipld-core";
+            features = [ "serde" ];
           }
           {
             name = "opentelemetry_sdk";
@@ -10298,6 +10318,10 @@ rec {
             packageId = "gitmirror-git";
           }
           {
+            name = "gitmirror-index";
+            packageId = "gitmirror-index";
+          }
+          {
             name = "gitmirror-ingest";
             packageId = "gitmirror-ingest";
           }
@@ -10464,6 +10488,82 @@ rec {
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+          }
+        ];
+
+      };
+      "gitmirror-index" = rec {
+        crateName = "gitmirror-index";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-index; };
+        libName = "gitmirror_index";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "gitmirror-db";
+            packageId = "gitmirror-db";
+          }
+          {
+            name = "gitmirror-git";
+            packageId = "gitmirror-git";
+          }
+          {
+            name = "gitmirror-types";
+            packageId = "gitmirror-types";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-langs";
+            packageId = "knot-langs";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "scc";
+            packageId = "scc";
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
           }
         ];
 
@@ -10662,6 +10762,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
             name = "jacquard-common";
             packageId = "jacquard-common";
           }
@@ -10707,6 +10811,10 @@ rec {
             packageId = "futures-lite";
           }
           {
+            name = "gitmirror-db";
+            packageId = "gitmirror-db";
+          }
+          {
             name = "gitmirror-git";
             packageId = "gitmirror-git";
           }
@@ -10747,6 +10855,18 @@ rec {
             name = "jacquard-identity";
             packageId = "jacquard-identity";
             features = [ "cache" ];
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-langs";
+            packageId = "knot-langs";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
           }
           {
             name = "lexicons";
@@ -19841,15 +19961,19 @@ rec {
             features = [ "codegen" ];
           }
           {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
             name = "walkdir";
             packageId = "walkdir";
           }
         ];
         features = {
-          "default" = [ "sh_tangled" ];
-          "sh_tangled" = [ "com_atproto" ];
+          "default" = [ "com_atproto" "org_tangled" ];
         };
-        resolvedDefaultFeatures = [ "com_atproto" "com_bad_example" "default" "org_tangled" "sh_tangled" "streaming" ];
+        resolvedDefaultFeatures = [ "com_atproto" "default" "org_tangled" "streaming" ];
       };
       "knot-lfs" = rec {
         crateName = "knot-lfs";
@@ -20541,6 +20665,11 @@ rec {
             name = "tracing";
             packageId = "tracing";
           }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
         ];
         devDependencies = [
           {
@@ -21065,6 +21194,10 @@ rec {
             packageId = "h3-quinn";
           }
           {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
             name = "knot-edge";
             packageId = "knot-edge";
           }
@@ -21075,6 +21208,10 @@ rec {
           {
             name = "knot-lfs";
             packageId = "knot-lfs";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "knot-ssh";

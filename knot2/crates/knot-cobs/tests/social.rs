@@ -21,7 +21,7 @@ social_cob! {
     body = NoteBody,
     change = NoteChange,
     cob = NoteCob,
-    collection = "sh.tangled.test.note",
+    collection = "org.tangled.test.note",
     opening = knot_cobs::Opening::Contribution,
 }
 
@@ -31,7 +31,7 @@ fn squid() -> RepoDid {
 
 fn address() -> RecordAddress {
     RecordAddress::new(
-        RecordCollection::new("sh.tangled.test.note").unwrap(),
+        RecordCollection::new("org.tangled.test.note").unwrap(),
         RecordRkey::new("3lubrptx57d22").unwrap(),
     )
 }

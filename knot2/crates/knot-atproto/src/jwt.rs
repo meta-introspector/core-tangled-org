@@ -176,9 +176,11 @@ struct RepoTokenClaims<'a> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MintExpiryError {
-#[error("Exp must be in the future.")]
+    #[error("Exp must be in the future.")]
     NotAfterMint,
-    #[error("Exp is {lifespan} seconds after minting, past the {REPO_TOKEN_MAX_LIFETIME_SECS}-second limit.")]
+    #[error(
+        "Exp is {lifespan} seconds after minting, past the {REPO_TOKEN_MAX_LIFETIME_SECS}-second limit."
+    )]
     TooLong { lifespan: i64 },
 }
 
@@ -447,7 +449,7 @@ mod tests {
         },
         ClaimsCase {
             name: "bound to another method",
-            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": "sh.tangled.repo.delete" }),
+            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": "org.tangled.repo.deleteRepo" }),
             now: 900,
             expect: |r| matches!(r, Err(JwtError::MethodMismatch { .. })),
         },

@@ -502,7 +502,7 @@ mod tests {
         body = NoteBody,
         change = NoteChange,
         cob = NoteCob,
-        collection = "sh.tangled.test.note",
+        collection = "org.tangled.test.note",
         opening = Opening::Contribution,
     }
 

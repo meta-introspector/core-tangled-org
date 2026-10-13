@@ -3,6 +3,7 @@ package knotfeed
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -185,6 +186,56 @@ func readStringArray(r *bytes.Reader) ([]string, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+func DecodeRefsSnapshot(data []byte) (defaultBranch string, packedRefs []byte, err error) {
+	r := bytes.NewReader(data)
+	maj, count, err := cbg.CborReadHeader(r)
+	if err != nil {
+		return "", nil, err
+	}
+	if maj != cbg.MajMap {
+		return "", nil, fmt.Errorf("expected a cbor map, got major type %d", maj)
+	}
+	var sawBranch, sawRefs bool
+	for range count {
+		key, err := cbg.ReadString(r)
+		if err != nil {
+			return "", nil, err
+		}
+		switch key {
+		case "defaultBranch":
+			if defaultBranch, err = cbg.ReadString(r); err != nil {
+				return "", nil, err
+			}
+			sawBranch = true
+		case "refs":
+			maj, n, err := cbg.CborReadHeader(r)
+			if err != nil {
+				return "", nil, err
+			}
+			if maj != cbg.MajByteString {
+				return "", nil, fmt.Errorf("refs should be bytes, got major type %d", maj)
+			}
+			packedRefs = make([]byte, n)
+			if _, err := io.ReadFull(r, packedRefs); err != nil {
+				return "", nil, err
+			}
+			sawRefs = true
+		default:
+			var skipped cbg.Deferred
+			if err := skipped.UnmarshalCBOR(r); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	if !sawBranch {
+		return "", nil, fmt.Errorf("refs snapshot is missing defaultBranch")
+	}
+	if !sawRefs {
+		return "", nil, fmt.Errorf("refs snapshot is missing refs")
+	}
+	return defaultBranch, packedRefs, nil
 }
 
 type cborBuf struct{ bytes.Buffer }

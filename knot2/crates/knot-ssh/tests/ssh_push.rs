@@ -606,7 +606,7 @@ fn seed_cob(
         )
         .unwrap();
     let cob_ref = format!(
-        "refs/cobs/sh.tangled.knot.member/{}",
+        "refs/cobs/org.tangled.knot.member/{}",
         created.object.oid().to_hex()
     );
     let spec = format!("{cob_ref}:{cob_ref}");
@@ -658,7 +658,12 @@ async fn fixture_with_archive_limit(archive_limit: ArchiveLimit) -> Fixture {
         false,
     )
     .await;
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
     let work = scratch.path().join("work");
     Fixture {
         scratch,
@@ -690,7 +695,12 @@ async fn incremental_fetch_exit(
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server(public_line, MaxWireBytes::new(1 << 30)).await;
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
 
     let work = scratch.path().join("work");
     seed_commits(&work, seed_count);
@@ -751,7 +761,11 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
     let target = tid_repo_did();
     let variants = [
         format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/{}/{}.git", owner(), tid_repo_name()),
+        format!(
+            "ssh://git@127.0.0.1:{port}/{}/{}.git",
+            owner(),
+            tid_repo_name()
+        ),
         format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", tid_repo_name()),
         format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_rkey()),
     ];
@@ -817,7 +831,12 @@ async fn a_push_while_the_index_is_warming_is_refused() {
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server_with(public_line, MaxWireBytes::new(1 << 30), false).await;
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
 
     let work = scratch.path().join("work");
     seed_work(&work);
@@ -928,7 +947,12 @@ async fn an_oversized_push_is_refused_at_the_ssh_boundary() {
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
     let (server, _index) = spawn_server(public_line, MaxWireBytes::new(64)).await;
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
 
     let work = scratch.path().join("work");
     seed_work(&work);
@@ -968,7 +992,12 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
     let (_registered_path, registered_line) = keygen(scratch.path(), "registered");
     let (attacker_path, _attacker_line) = keygen(scratch.path(), "attacker");
     let (server, _index) = spawn_server(registered_line, MaxWireBytes::new(1 << 30)).await;
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
@@ -995,7 +1024,7 @@ async fn ref_namespace_policy() {
         ("main:refs/hidden/feature/main", "server-side fork staging"),
         ("main:refs/atproto/commit", "atproto commit chain"),
         (
-            "main:refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "main:refs/cob-checkpoints/org.tangled.knot.member/beef",
             "knot-written collaborative-object snapshots",
         ),
     ] {
@@ -1043,24 +1072,36 @@ async fn cob_ref_guard_lifecycle() {
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
     assert!(ok, "head must land for the advertisement check:\n{out}");
 
-    let (owned_tip, owned_ref, owned_spec) =
-        seed_cob(&fx.work, 1, &AccountDid::new("did:plc:limpet").unwrap(), &home);
+    let (owned_tip, owned_ref, owned_spec) = seed_cob(
+        &fx.work,
+        1,
+        &AccountDid::new("did:plc:limpet").unwrap(),
+        &home,
+    );
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
     assert!(
         ok,
         "COB ref signed by the repository key must verify and land over ssh:\n{out}"
     );
 
-    let (_forged_tip, forged_ref, forged_spec) =
-        seed_cob(&fx.work, 9, &AccountDid::new("did:plc:whelk").unwrap(), &home);
+    let (_forged_tip, forged_ref, forged_spec) = seed_cob(
+        &fx.work,
+        9,
+        &AccountDid::new("did:plc:whelk").unwrap(),
+        &home,
+    );
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[forged_spec.as_str()]).await;
     assert!(
         !ok,
         "COB ref signed by a stranger must be refused at the receive boundary:\n{out}"
     );
 
-    let (_transplant_tip, transplant_ref, transplant_spec) =
-        seed_cob(&fx.work, 1, &AccountDid::new("did:plc:mussel").unwrap(), &foreign);
+    let (_transplant_tip, transplant_ref, transplant_spec) = seed_cob(
+        &fx.work,
+        1,
+        &AccountDid::new("did:plc:mussel").unwrap(),
+        &foreign,
+    );
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[transplant_spec.as_str()]).await;
     assert!(
         !ok,
@@ -2190,7 +2231,12 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
     .await;
     let firehose = firehose.expect("the projection fixture serves a firehose");
 
-    let url = format!("ssh://git@127.0.0.1:{}/{}/{}", server.port, owner(), repo_name());
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
     let work = scratch.path().join("work");
     let head = seed_work(&work);
 
@@ -2213,11 +2259,11 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
         .events
         .iter()
         .flat_map(|event| frame_kind_and_ops(&event.frame).1)
-        .filter(|path| path.starts_with("sh.tangled.git.ref/"))
+        .filter(|path| path.starts_with("org.tangled.git.refs/"))
         .collect();
     assert_eq!(
         ref_ops,
-        vec!["sh.tangled.git.ref/refs~2fheads~2fmain".to_string()],
+        vec!["org.tangled.git.refs/self".to_string()],
         "the ssh push projected its ref into an atproto record, exactly as the http push does"
     );
 }

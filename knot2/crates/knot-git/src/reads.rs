@@ -297,6 +297,43 @@ impl Repo {
         )
     }
 
+    pub fn log_window_bounded(
+        &self,
+        start: Oid,
+        skip: LogSkip,
+        limit: LogLimit,
+    ) -> Result<Vec<Commit>, GitError> {
+        self.walk_from(start, None)?
+            .enumerate()
+            .filter(|(index, _)| *index >= skip.get())
+            .take(limit.get())
+            .map(|(_, oid)| oid.and_then(|oid| self.find_commit(oid)))
+            .collect()
+    }
+
+    pub fn log_past_bounded(
+        &self,
+        start: Oid,
+        past: Oid,
+        limit: LogLimit,
+    ) -> Result<Option<Vec<Commit>>, GitError> {
+        let mut found = false;
+        let mut window = Vec::new();
+        for oid in self.walk_from(start, None)? {
+            let oid = oid?;
+            if found {
+                if window.len() < limit.get() {
+                    window.push(self.find_commit(oid)?);
+                } else {
+                    break;
+                }
+            } else if oid == past {
+                found = true;
+            }
+        }
+        Ok(found.then_some(window))
+    }
+
     pub fn merge_base(&self, one: Oid, two: Oid) -> Result<Option<Oid>, GitError> {
         use gix::repository::merge_base::Error;
         match self.git().merge_base(one.object_id(), two.object_id()) {

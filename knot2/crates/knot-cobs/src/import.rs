@@ -49,6 +49,7 @@ pub fn verify_cob_ref(
 ) -> Result<CobId, ImportError> {
     let (type_name, object) = parse_cob_ref(refname.as_str())
         .ok_or_else(|| ImportError::NotCobRef(refname.as_str().to_string()))?;
+    let type_name = knot_cob::modernized_type_of(&type_name).unwrap_or(type_name);
     let verifier = verifier_for(&type_name).ok_or(ImportError::UnknownType(type_name))?;
     verifier(store, home, object, owner)?;
     Ok(object)

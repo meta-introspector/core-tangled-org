@@ -219,7 +219,11 @@ impl LabelIndex {
     fn active(&self, subject: LabelSubject, now: UnixMicros) -> SmallVec<[LabelEntry; 1]> {
         self.by_subject
             .read_sync(&subject, |_, entries| {
-                entries.iter().filter(|e| e.is_active(now)).copied().collect()
+                entries
+                    .iter()
+                    .filter(|e| e.is_active(now))
+                    .copied()
+                    .collect()
             })
             .unwrap_or_default()
     }
@@ -270,7 +274,7 @@ mod tests {
         Did::new_owned(BOB_DID).unwrap()
     }
 
-    fn label(target: LabelTarget<'_>, val: &'static str) -> IncomingLabel<'_> {
+    fn label<'a>(target: LabelTarget<'a>, val: &'static str) -> IncomingLabel<'a> {
         IncomingLabel {
             target,
             cid: None,
@@ -283,7 +287,10 @@ mod tests {
     }
 
     fn vals(index: &LabelIndex, entries: &[LabelEntry]) -> Vec<String> {
-        entries.iter().map(|e| index.val_str(e.val).to_owned()).collect()
+        entries
+            .iter()
+            .map(|e| index.val_str(e.val).to_owned())
+            .collect()
     }
 
     #[test]
@@ -293,7 +300,10 @@ mod tests {
         let now = UnixMicros::new(10);
         index.apply(label(LabelTarget::Account(&bob), "!warn"));
         index.apply(label(LabelTarget::Account(&bob), "spam"));
-        assert_eq!(vals(&index, &index.account_labels(&bob, now)), ["!warn", "spam"]);
+        assert_eq!(
+            vals(&index, &index.account_labels(&bob, now)),
+            ["!warn", "spam"]
+        );
 
         index.apply(IncomingLabel {
             neg: true,
@@ -321,7 +331,10 @@ mod tests {
         let entries = index.account_labels(&bob, UnixMicros::new(10));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].seq, 7);
-        assert_eq!(entries[0].val, LabelVal::Moderation(ModerationLabel::Takedown));
+        assert_eq!(
+            entries[0].val,
+            LabelVal::Moderation(ModerationLabel::Takedown)
+        );
     }
 
     #[test]
@@ -402,9 +415,15 @@ mod tests {
     #[test]
     fn targets_come_from_the_parsed_label_uri() {
         let record = UriValue::new_owned(REPO).unwrap();
-        assert!(matches!(LabelTarget::try_from(&record), Ok(LabelTarget::Record(_))));
+        assert!(matches!(
+            LabelTarget::try_from(&record),
+            Ok(LabelTarget::Record(_))
+        ));
         let account = UriValue::new_owned(BOB_DID).unwrap();
-        assert!(matches!(LabelTarget::try_from(&account), Ok(LabelTarget::Account(_))));
+        assert!(matches!(
+            LabelTarget::try_from(&account),
+            Ok(LabelTarget::Account(_))
+        ));
         let other = UriValue::new_owned("https://tangled.org").unwrap();
         assert!(LabelTarget::try_from(&other).is_err());
     }

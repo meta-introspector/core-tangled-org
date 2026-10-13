@@ -1137,7 +1137,7 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
 
     let bearer = format!(
         "Bearer {}",
-        service_jwt(&nsid("sh.tangled.repo.push"), "lfs-http-push-1")
+        service_jwt(&nsid("org.tangled.git.receivePack"), "lfs-http-push-1")
     );
     let (status, body) = lfs_batch(&world, Some(&bearer), "upload", &oid, size).await;
     assert_eq!(
@@ -1213,7 +1213,10 @@ async fn lfs_http_push_stores_an_object_with_a_push_token() {
         .map(|n| (n.wrapping_mul(29) % 251) as u8)
         .collect();
     let oid2 = LfsOid::from_digest(knot_types::Sha256Digest::hash(&payload2));
-    let basic = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "lfs-http-push-2"));
+    let basic = basic_auth(&service_jwt(
+        &nsid("org.tangled.git.receivePack"),
+        "lfs-http-push-2",
+    ));
     let (status, body) =
         lfs_batch(&world, Some(&basic), "upload", &oid2, payload2.len() as u64).await;
     assert_eq!(
@@ -1269,7 +1272,7 @@ async fn lfs_http_push_rejects_missing_and_mismatched_credentials() {
         service_jwt_as(
             &Did::new_owned(REPO_DID).unwrap(),
             &knot_service_did(),
-            &nsid("sh.tangled.repo.push"),
+            &nsid("org.tangled.git.receivePack"),
             "lfs-http-neg-acl",
         )
     );
@@ -1332,7 +1335,7 @@ async fn git_push_over_http_authenticates_and_lands_the_ref() {
         "an unauthenticated http push must be refused, git reported success:\n{out}"
     );
 
-    let token = service_jwt(&nsid("sh.tangled.repo.push"), "git-http-push-1");
+    let token = service_jwt(&nsid("org.tangled.git.receivePack"), "git-http-push-1");
     let header = format!(
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!("x-tangled-token:{token}"))
@@ -1445,11 +1448,15 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
     let tip = tip.trim().to_string();
     let pack = build_pack(&work, &env, &tip);
 
-    let advert_uri =
-        format!("https://localhost/{}/{REPO_NAME}/info/refs?service=git-receive-pack", owner());
+    let advert_uri = format!(
+        "https://localhost/{}/{REPO_NAME}/info/refs?service=git-receive-pack",
+        owner()
+    );
     let receive_uri = format!("https://localhost/{}/{REPO_NAME}/git-receive-pack", owner());
-    let warmup =
-        format!("https://localhost/{}/{REPO_NAME}/info/refs?service=git-upload-pack", owner());
+    let warmup = format!(
+        "https://localhost/{}/{REPO_NAME}/info/refs?service=git-upload-pack",
+        owner()
+    );
     const RECEIVE_CT: &str = "application/x-git-receive-pack-request";
 
     let (status, _) =
@@ -1460,7 +1467,10 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "an unauthenticated receive advertisement must be challenged over h3"
     );
 
-    let token = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "git-h3-adv-1"));
+    let token = basic_auth(&service_jwt(
+        &nsid("org.tangled.git.receivePack"),
+        "git-h3-adv-1",
+    ));
     let (status, advert) = common::h3_request(
         edge,
         Method::GET,
@@ -1496,7 +1506,10 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "an unauthenticated receive-pack post must be challenged over h3"
     );
 
-    let wrong = basic_auth(&service_jwt(&nsid("org.tangled.repo.createRepo"), "git-h3-neg"));
+    let wrong = basic_auth(&service_jwt(
+        &nsid("org.tangled.repo.createRepo"),
+        "git-h3-neg",
+    ));
     let (status, _) = common::h3_request(
         edge,
         Method::POST,
@@ -1515,7 +1528,10 @@ async fn git_push_over_h3_authenticates_and_lands_the_ref() {
         "a token bound to another method cannot authorize a receive-pack over h3"
     );
 
-    let good = basic_auth(&service_jwt(&nsid("sh.tangled.repo.push"), "git-h3-push-1"));
+    let good = basic_auth(&service_jwt(
+        &nsid("org.tangled.git.receivePack"),
+        "git-h3-push-1",
+    ));
     let (status, report) = common::h3_request(
         edge,
         Method::POST,

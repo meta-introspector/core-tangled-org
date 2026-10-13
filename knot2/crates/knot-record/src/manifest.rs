@@ -3,7 +3,8 @@ use std::str::FromStr;
 
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
 use knot_types::{
-    AccountDid, OwnerDid, RecordBody, RecordBodyError, RepoDid, RepoName, ServiceDid, UnixSeconds,
+    AccountDid, BranchName, ContributionPolicy, OwnerDid, RecordBody, RecordBodyError, RepoDid,
+    RepoName, ServiceDid, UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;
@@ -102,6 +103,8 @@ pub struct ManifestMeta {
     pub website: Option<Url>,
     pub topics: Option<RepoTopics>,
     pub source: Option<ManifestSource>,
+    pub default_branch: Option<BranchName>,
+    pub contribution_policy: Option<ContributionPolicy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +159,10 @@ struct ManifestEncoding<'a> {
     topics: &'a Option<RepoTopics>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source: &'a Option<ManifestSource>,
+    #[serde(rename = "defaultBranch", skip_serializing_if = "Option::is_none")]
+    default_branch: Option<&'a BranchName>,
+    #[serde(rename = "contributionPolicy", skip_serializing_if = "Option::is_none")]
+    contribution_policy: Option<&'a ContributionPolicy>,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
     #[serde(rename = "x-tngl-editor")]
@@ -175,6 +182,8 @@ impl Serialize for ManifestRecord {
             website: self.meta.website.as_ref().map(Url::as_str),
             topics: &self.meta.topics,
             source: &self.meta.source,
+            default_branch: self.meta.default_branch.as_ref(),
+            contribution_policy: self.meta.contribution_policy.as_ref(),
             created_at: &self.created_at,
             editor: &self.editor,
         }

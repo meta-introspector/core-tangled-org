@@ -453,7 +453,7 @@ fn verify_cob_ref_boundary_cases() {
         Err(ImportError::NotCobRef(_))
     ));
 
-    let stray = cob_ref(&TypeName::new("sh.tangled.test.unknown").unwrap(), object);
+    let stray = cob_ref(&TypeName::new("org.tangled.test.unknown").unwrap(), object);
     assert!(matches!(
         verify_cob_ref(&store, &home(), &stray, &owner),
         Err(ImportError::UnknownType(_))

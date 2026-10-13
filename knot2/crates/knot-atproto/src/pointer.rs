@@ -132,13 +132,13 @@ mod tests {
     #[test]
     fn a_receipt_round_trips_its_uri_and_cid() {
         let body = serde_json::json!({
-            "uri": "at://did:plc:squid/sh.tangled.knot.member/3jzfcijpj2z2a",
+            "uri": "at://did:plc:squid/org.tangled.knot.member/3jzfcijpj2z2a",
             "cid": "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a"
         });
         let receipt = receipt_from_response(&serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(
             receipt.uri.as_str(),
-            "at://did:plc:squid/sh.tangled.knot.member/3jzfcijpj2z2a"
+            "at://did:plc:squid/org.tangled.knot.member/3jzfcijpj2z2a"
         );
         assert_eq!(
             receipt.cid.as_str(),
@@ -157,7 +157,7 @@ mod tests {
             receipt_from_response(&serde_json::to_vec(&bad_uri).unwrap()),
             Err(AtprotoError::MalformedReceipt(_))
         ));
-        let bad_cid = serde_json::json!({ "uri": "at://did:plc:squid/sh.tangled.knot.member/3jzfcijpj2z2a", "cid": "not-a-cid" });
+        let bad_cid = serde_json::json!({ "uri": "at://did:plc:squid/org.tangled.knot.member/3jzfcijpj2z2a", "cid": "not-a-cid" });
         assert!(matches!(
             receipt_from_response(&serde_json::to_vec(&bad_cid).unwrap()),
             Err(AtprotoError::MalformedReceipt(_))

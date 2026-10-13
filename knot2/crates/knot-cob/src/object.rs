@@ -93,7 +93,7 @@ pub(crate) fn apply_changes<E: Evaluate>(
     expected: &TypeName,
 ) -> Result<E::State, CobError> {
     changes.iter().try_fold(state, |state, change| {
-        if change.type_name != *expected {
+        if !crate::accepts_change_type(expected, &change.type_name) {
             return Err(CobError::UnexpectedChangeType {
                 change: change.id,
                 expected: expected.clone(),

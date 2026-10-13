@@ -259,7 +259,7 @@ pub struct XrpcConfig {
     pub max_response_bytes: u64,
 
     /// Upper bound on bytes that a single archive spools,
-    /// across all our surfaces: the sh.tangled.repo.archive query,
+    /// across all our surfaces: the org.tangled.git.getArchive query,
     /// `git archive --remote` over SSH,
     /// and the smart HTTP archive route.
     /// The knot will refuse writing smth that would blast an archive past this bound.

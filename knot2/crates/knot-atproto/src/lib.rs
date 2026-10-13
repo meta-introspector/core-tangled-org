@@ -81,6 +81,9 @@ const NEGATIVE_TTL: Duration = Duration::from_secs(30);
 const STALE_TTL: Duration = Duration::from_secs(30);
 const PUBKEY_PAGE_LIMIT: u16 = 100;
 fn repo_collection() -> Nsid {
+    Nsid::new_static("org.tangled.repo.declaration").expect("Literal NSID parses")
+}
+fn legacy_repo_collection() -> Nsid {
     Nsid::new_static("sh.tangled.repo").expect("Literal NSID parses")
 }
 const PUBKEY_MAX_PAGES: usize = 8;
@@ -535,29 +538,34 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         owner: &AccountDid,
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
-        self.record_present(owner, &repo_collection(), rkey.as_str())
-            .await
-    }
-
-    async fn record_present(
-        &self,
-        owner: &AccountDid,
-        collection: &Nsid,
-        rkey: &str,
-    ) -> Result<RecordPresence, AtprotoError> {
         let cached = self.identity(owner).await?;
-        let read = self
-            .read_record(&cached.value, owner, collection, rkey)
-            .await?;
+        let read = self.read_declared(&cached.value, owner, rkey).await?;
         match read {
             RecordPresence::Absent if !cached.fresh => {
                 let current = self.fetch_identity(owner).await?;
                 match current.pds.url() == cached.value.pds.url() {
                     true => Ok(RecordPresence::Absent),
-                    false => self.read_record(&current, owner, collection, rkey).await,
+                    false => self.read_declared(&current, owner, rkey).await,
                 }
             }
             settled => Ok(settled),
+        }
+    }
+    async fn read_declared(
+        &self,
+        identity: &Identity,
+        owner: &AccountDid,
+        rkey: &RepoRkey,
+    ) -> Result<RecordPresence, AtprotoError> {
+        match self
+            .read_record(identity, owner, &repo_collection(), rkey.as_str())
+            .await?
+        {
+            RecordPresence::Present => Ok(RecordPresence::Present),
+            RecordPresence::Absent => {
+                self.read_record(identity, owner, &legacy_repo_collection(), rkey.as_str())
+                    .await
+            }
         }
     }
 
@@ -1251,20 +1259,30 @@ mod tests {
                 return Ok(ok(squid_doc(&signing)));
             }
             assert!(request.url.path().ends_with("com.atproto.repo.getRecord"));
-            assert!(request.url.query().unwrap().contains("sh.tangled.repo"));
+            assert!(
+                request.url.query().unwrap().contains("repo.declaration")
+                    || request.url.query().unwrap().contains("sh.tangled.repo")
+            );
+            let collection = request
+                .url
+                .query_pairs()
+                .find(|(key, _)| key == "collection")
+                .map(|(_, value)| value.into_owned())
+                .unwrap_or_default();
             let rkey = request
                 .url
                 .query_pairs()
                 .find(|(key, _)| key == "rkey")
                 .map(|(_, value)| value.into_owned())
                 .unwrap_or_default();
-            let (st, body) = match rkey.as_str() {
-                "present" => (StatusCode::OK, Bytes::new()),
-                "missing" => (
+            let (st, body) = match (collection.as_str(), rkey.as_str()) {
+                (_, "boom") => (StatusCode::INTERNAL_SERVER_ERROR, Bytes::new()),
+                ("sh.tangled.repo", "legacy") => (StatusCode::OK, Bytes::new()),
+                ("org.tangled.repo.declaration", "present") => (StatusCode::OK, Bytes::new()),
+                _ => (
                     StatusCode::BAD_REQUEST,
                     Bytes::from_static(b"{\"error\":\"RecordNotFound\"}"),
                 ),
-                _ => (StatusCode::INTERNAL_SERVER_ERROR, Bytes::new()),
             };
             Ok(status(st, body))
         });
@@ -1283,6 +1301,14 @@ mod tests {
                 .await
                 .unwrap(),
             RecordPresence::Absent
+        );
+        assert_eq!(
+            atproto
+                .repo_record_present(&owner, &RepoRkey::new("legacy").unwrap())
+                .await
+                .unwrap(),
+            RecordPresence::Present,
+            "a declaration the previous release wrote still counts as declared"
         );
         assert!(
             atproto
@@ -1782,7 +1808,7 @@ mod tests {
         JwtCase {
             name: "method mismatch is refused before resolution",
             header: JWT_HEADER,
-            mutate: |c| c["lxm"] = serde_json::json!("sh.tangled.repo.delete"),
+            mutate: |c| c["lxm"] = serde_json::json!("org.tangled.repo.deleteRepo"),
             expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::MethodMismatch { .. }))),
             zero_network: true,
         },
@@ -2306,13 +2332,12 @@ mod tests {
             let body: serde_json::Value =
                 serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
             assert_eq!(body["repo"], SQUID);
-            assert_eq!(body["collection"], "sh.tangled.knot.member");
+            assert_eq!(body["collection"], "org.tangled.knot.member");
             assert_eq!(body["rkey"], POINTER_RKEY);
-            assert_eq!(body["record"]["$type"], "sh.tangled.knot.member");
-            assert_eq!(body["record"]["subject"], "did:plc:lyna");
-            assert_eq!(body["record"]["domain"], "knot.nel.pet");
+            assert_eq!(body["record"]["$type"], "org.tangled.knot.member");
+            assert_eq!(body["record"]["createdAt"], "2026-06-11T00:00:00Z");
             let receipt = serde_json::json!({
-                "uri": format!("at://{SQUID}/sh.tangled.knot.member/{POINTER_RKEY}"),
+                "uri": format!("at://{SQUID}/org.tangled.knot.member/{POINTER_RKEY}"),
                 "cid": POINTER_CID,
             });
             Ok(ok(Bytes::from(serde_json::to_vec(&receipt).unwrap())))
@@ -2330,7 +2355,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             receipt.uri.as_str(),
-            format!("at://{SQUID}/sh.tangled.knot.member/{POINTER_RKEY}")
+            format!("at://{SQUID}/org.tangled.knot.member/{POINTER_RKEY}")
         );
         assert_eq!(receipt.cid.as_str(), POINTER_CID);
     }

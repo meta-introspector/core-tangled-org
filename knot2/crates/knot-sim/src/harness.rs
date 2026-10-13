@@ -428,6 +428,10 @@ impl Harness {
         UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64)
     }
 
+    pub(crate) fn knot_repo(&self) -> &RepoDid {
+        &self.boot_state.knot_repo
+    }
+
     pub(crate) fn advance(&self, delta: std::time::Duration) {
         self.clock.advance(delta);
     }
@@ -765,12 +769,9 @@ struct StateParts {
     did_document: serde_json::Value,
 }
 
-fn assemble_router(
-    parts: StateParts,
-) -> (
-    Router,
-    Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
-) {
+type FakeState = Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>;
+
+fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let StateParts {
         layout,
         index,

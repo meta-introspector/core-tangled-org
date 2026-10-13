@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,8 +22,6 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 	require.NotEmpty(t, addr, "KNOT_TEST_ADDR names the knot's host:port")
 	repoDid, err := syntax.ParseDID(os.Getenv("KNOT_TEST_REPO_DID"))
 	require.NoError(t, err, "KNOT_TEST_REPO_DID names the pushed repository")
-	editor := os.Getenv("KNOT_TEST_EDITOR")
-	require.NotEmpty(t, editor, "KNOT_TEST_EDITOR names the pushing account")
 	wantSha := os.Getenv("KNOT_TEST_SHA")
 	require.NotEmpty(t, wantSha, "KNOT_TEST_SHA names the pushed tip")
 
@@ -51,7 +50,7 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 				return nil
 			}
 			for _, op := range message.Commit.Records {
-				if op.Collection == knotfeed.GitRefCollection && op.Action == tapc.RecordCreateAction {
+				if op.Collection.String() == "org.tangled.git.refs" && op.Action == tapc.RecordCreateAction {
 					select {
 					case records <- op:
 					default:
@@ -65,18 +64,30 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 
 	select {
 	case op := <-records:
-		refname, ok := knotfeed.UnescapeRkey(op.Rkey)
-		require.True(t, ok, "the record key %q decodes", op.Rkey)
-		assert.Equal(t, "refs/heads/main", refname)
-		rec, err := knotfeed.DecodeRefRecord(op.Bytes)
+		assert.Equal(t, "self", op.Rkey.String(), "the refs snapshot is a single self record")
+		def, refs, err := knotfeed.DecodeRefsSnapshot(op.Bytes)
 		require.NoError(t, err, "the frozen record envelope decodes")
-		assert.Equal(t, wantSha, rec.Sha.String(), "the record carries the pushed tip")
-		assert.Equal(t, editor, rec.Editor.String(), "the record names the pusher")
-		require.Len(t, rec.PushOptions, 1)
-		assert.Equal(t, "skip-ci", rec.PushOptions[0], "the push options ride the undeclared field")
+		assert.Equal(t, "main", def, "the snapshot names the default branch")
+		var mainSha string
+		mainLines := 0
+		for _, line := range strings.Split(string(refs), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || line[0] == '#' || line[0] == '^' {
+				continue
+			}
+			sha, name, ok := strings.Cut(line, " ")
+			require.True(t, ok, "packed-refs lines pair an object id with a refname: %q", line)
+			if name != "refs/heads/main" {
+				continue
+			}
+			mainLines++
+			mainSha = sha
+		}
+		require.Equal(t, 1, mainLines, "exactly one packed-refs line maps refs/heads/main")
+		assert.Equal(t, wantSha, mainSha, "refs/heads/main maps to the pushed tip")
 		require.Eventually(t, func() bool { return cursor.Load() >= int64(1) },
 			5*time.Second, 10*time.Millisecond, "the consumer advanced its cursor")
 	case <-ctx.Done():
-		t.Fatal("no ref record arrived before the deadline")
+		t.Fatal("no refs record arrived before the deadline")
 	}
 }

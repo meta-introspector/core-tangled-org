@@ -289,7 +289,7 @@ mod tests {
         let f = fixture();
 
         let (cob, cob_size) = put_media(&f, b"media under a collaborative object");
-        commit_pointer(&f, "refs/cobs/sh.tangled.knot.member/beef", &cob, cob_size);
+        commit_pointer(&f, "refs/cobs/org.tangled.knot.member/beef", &cob, cob_size);
         age(&f, &cob, MONTHS);
 
         let (chain, chain_size) = put_media(&f, b"media under the atproto commit chain");
@@ -299,7 +299,7 @@ mod tests {
         let (snapshot, snapshot_size) = put_media(&f, b"media under a cob checkpoint");
         commit_pointer(
             &f,
-            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "refs/cob-checkpoints/org.tangled.knot.member/beef",
             &snapshot,
             snapshot_size,
         );

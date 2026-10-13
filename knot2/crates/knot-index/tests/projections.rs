@@ -28,7 +28,7 @@ enum BadMembers {
     Explode(u8),
 }
 impl ChangePayload for BadMembers {
-    const TYPE: &'static str = "sh.tangled.knot.member";
+    const TYPE: &'static str = "org.tangled.knot.member";
 }
 impl KnotAuthored for BadMembers {}
 
@@ -768,7 +768,9 @@ fn an_unmaterialized_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_gr
     index.refresh_collaborators(&created).unwrap();
 
     let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
-        panic!("One repo the knot hasn't materialized mustn't stop it filling the keys it can enumerate");
+        panic!(
+            "One repo the knot hasn't materialized mustn't stop it filling the keys it can enumerate"
+        );
     };
     assert_eq!(
         work.hosted,
@@ -2289,7 +2291,7 @@ enum BadNote {
     Explode(u8),
 }
 impl ChangePayload for BadNote {
-    const TYPE: &'static str = "sh.tangled.test.note";
+    const TYPE: &'static str = "org.tangled.test.note";
 }
 impl KnotAuthored for BadNote {}
 

@@ -10,7 +10,6 @@ pub mod attachment;
 pub mod blocks;
 pub mod chain;
 pub mod comment;
-pub mod git_ref;
 pub mod git_refs;
 pub mod grant;
 pub mod label;

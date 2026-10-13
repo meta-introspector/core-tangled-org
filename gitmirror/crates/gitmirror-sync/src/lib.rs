@@ -10,11 +10,11 @@ use gitmirror_db::{Db, DbError};
 use gitmirror_git::layout::Layout;
 use gitmirror_types::{KnotPolicy, backoff_us, now_us};
 use jacquard_common::types::did::Did;
+use metrics::{gauge, histogram};
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
-use metrics::{gauge, histogram};
-use tracing::{error, info, warn, Instrument as _};
+use tracing::{Instrument as _, error, info, warn};
 
 mod admission;
 mod task;
@@ -180,7 +180,7 @@ impl BackfillWorker {
 
                         let duration = started.elapsed().as_secs_f64();
                         let outcome = match &res {
-                            Ok(task::TaskDisposition::Finished {..}) => "finished",
+                            Ok(task::TaskDisposition::Finished { .. }) => "finished",
                             Ok(task::TaskDisposition::Deferred) => "deferred",
                             Err(_) => "failed",
                         };
@@ -199,8 +199,9 @@ impl BackfillWorker {
                                 default_branch_commit,
                             }) => {
                                 let commit = default_branch_commit.map(|oid| oid.to_string());
-                                let res =
-                                    db.mark_synced(&row.did, &row.refs_cid, commit.as_deref()).await;
+                                let res = db
+                                    .mark_synced(&row.did, &row.refs_cid, commit.as_deref())
+                                    .await;
                                 if res.is_ok() {
                                     index_notify.notify_one();
                                 }

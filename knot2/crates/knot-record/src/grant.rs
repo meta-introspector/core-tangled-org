@@ -9,10 +9,13 @@ pub const MEMBER_COLLECTION: &str = "org.tangled.knot.member";
 
 pub const COLLABORATOR_COLLECTION: &str = "org.tangled.graph.collaborator";
 
+pub const BLOCK_COLLECTION: &str = "org.tangled.knot.block";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantCollection {
     Member,
     Collaborator,
+    Block,
 }
 
 impl GrantCollection {
@@ -20,6 +23,7 @@ impl GrantCollection {
         match self {
             Self::Member => MEMBER_COLLECTION,
             Self::Collaborator => COLLABORATOR_COLLECTION,
+            Self::Block => BLOCK_COLLECTION,
         }
     }
 
@@ -31,6 +35,7 @@ impl GrantCollection {
         match self {
             Self::Member => "members",
             Self::Collaborator => "collaborators",
+            Self::Block => "blocklist",
         }
     }
 }
@@ -43,6 +48,15 @@ struct GrantEncoding<'a> {
     created_at: &'a CreatedAt,
 }
 
+pub fn record_key(subject: &AccountDid, collection: GrantCollection) -> Result<MstKey, String> {
+    DidRkey::new(subject.as_str())
+        .map_err(|error| error.to_string())
+        .and_then(|rkey| {
+            MstKey::new(format!("{}/{}", collection.nsid(), rkey.as_str()))
+                .map_err(|error| error.to_string())
+        })
+}
+
 pub fn bodies<'a>(
     entries: impl IntoIterator<Item = (&'a AccountDid, UnixSeconds)>,
     collection: GrantCollection,
@@ -50,12 +64,7 @@ pub fn bodies<'a>(
     entries
         .into_iter()
         .filter_map(|(subject, offered_at)| {
-            let key = DidRkey::new(subject.as_str())
-                .map_err(|error| error.to_string())
-                .and_then(|rkey| {
-                    MstKey::new(format!("{}/{}", collection.nsid(), rkey.as_str()))
-                        .map_err(|error| error.to_string())
-                });
+            let key = record_key(subject, collection);
             let Ok(key) = key else {
                 tracing::warn!(
                     subject = subject.as_str(),
@@ -135,7 +144,10 @@ mod tests {
         let whelk = subject("did:plc:whelk");
         let encoded = bodies(
             [
-                stamped(&subject(&format!("did:web:{}.oyster.cafe", "a".repeat(300))), 1),
+                stamped(
+                    &subject(&format!("did:web:{}.oyster.cafe", "a".repeat(300))),
+                    1,
+                ),
                 stamped(&subject("did:web:knot.nel.pet:8080"), 2),
                 stamped(&whelk, i64::MIN),
                 stamped(&whelk, 1_700_000_000),

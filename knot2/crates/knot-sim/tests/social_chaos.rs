@@ -240,7 +240,7 @@ fn social_chaos() {
         "some trial must be killed before every social write is stored, or the kill delays are all too long"
     );
     assert!(
-        outcomes.iter().any(|records| *records == full_records),
+        outcomes.contains(&full_records),
         "some trial must reach the full social write set, or the kill delays are all too short"
     );
 }

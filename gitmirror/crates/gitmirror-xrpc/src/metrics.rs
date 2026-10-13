@@ -86,10 +86,7 @@ fn describe_metrics() {
         "gitmirror_sync_repos",
         "Repos by sync state and whether they are due for a sync"
     );
-    metrics::describe_gauge!(
-        "gitmirror_sync_in_flight",
-        "Sync tasks currently running"
-    );
+    metrics::describe_gauge!("gitmirror_sync_in_flight", "Sync tasks currently running");
     metrics::describe_histogram!(
         "gitmirror_sync_task_duration_seconds",
         "Sync task duration in seconds"

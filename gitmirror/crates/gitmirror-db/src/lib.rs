@@ -221,7 +221,10 @@ impl Db {
         )
         .fetch_all(&self.0)
         .await?;
-        Ok(rows.into_iter().map(|r| (r.state, r.due, r.count)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.state, r.due, r.count))
+            .collect())
     }
 
     pub async fn mark_synced(
@@ -429,6 +432,8 @@ impl Db {
         )
         .fetch_all(&self.0)
         .await?;
-        Ok(Some(rows.into_iter().map(|r| (r.language, r.size)).collect()))
+        Ok(Some(
+            rows.into_iter().map(|r| (r.language, r.size)).collect(),
+        ))
     }
 }

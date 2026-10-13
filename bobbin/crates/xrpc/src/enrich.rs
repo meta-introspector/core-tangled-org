@@ -7,8 +7,8 @@ use axum::{
     http::{Request, StatusCode},
     response::Response,
 };
-use bobbin_types::sh_tangled::query::enrich_response::Labels;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
+use bobbin_types::sh_tangled::query::enrich_response::Labels;
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
@@ -320,7 +320,7 @@ pub async fn enrich(
                         labels,
                         extra_data: None,
                     })
-                        .map_err(|e| XrpcError::Internal(format!("labels encode: {e}")))?;
+                    .map_err(|e| XrpcError::Internal(format!("labels encode: {e}")))?;
                     put(
                         &mut data,
                         subject.as_str(),
@@ -748,7 +748,10 @@ mod tests {
     #[test]
     fn labels_read_the_record_or_its_repo() {
         let labels = PayloadType::parse(TYPE_LABELS).unwrap();
-        for ok in ["org.tangled.actor.profile:.", "org.tangled.feed.comment:.repo"] {
+        for ok in [
+            "org.tangled.actor.profile:.",
+            "org.tangled.feed.comment:.repo",
+        ] {
             assert!(validate_source(&LinkSource::parse(ok).unwrap(), &labels).is_ok());
         }
         let subject = LinkSource::parse("org.tangled.feed.star:subject").unwrap();

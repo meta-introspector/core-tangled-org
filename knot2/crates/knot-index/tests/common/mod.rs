@@ -562,7 +562,7 @@ knot_cobs::social_cob! {
     body = NoteBody,
     change = NoteChange,
     cob = NoteCob,
-    collection = "sh.tangled.test.note",
+    collection = "org.tangled.test.note",
     opening = knot_cobs::Opening::Contribution,
 }
 

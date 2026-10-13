@@ -247,6 +247,17 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .meta_path(&knot_did)
         .context("resolve meta-repo path")?;
 
+    let meta_repo =
+        knot_git::Repo::open(&meta_path).context("open the meta-repo for the legacy ref sweep")?;
+    let migrated = knot_xrpc::migrate::legacy_meta_refs(&meta_repo)
+        .context("migrate legacy sh.tangled cob refs in the meta-repo")?;
+    if migrated > 0 {
+        tracing::info!(
+            migrated,
+            "meta-repo cob refs renamed to org.tangled on boot"
+        );
+    }
+
     let knot_repo = knot_types::DidRkey::new(knot_did.as_str())
         .with_context(|| {
             format!(
@@ -672,6 +683,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             (shutdown, task)
         })
         .unzip();
+    {
+        let state = Arc::clone(&xrpc_state);
+        let swept = tokio::task::spawn_blocking(move || knot_xrpc::migrate::legacy_state(&state))
+            .await
+            .context("join the legacy sweep")?
+            .context("sweep legacy sh.tangled refs and records")?;
+        if swept > 0 {
+            tracing::info!(swept, "legacy sh.tangled refs and records swept on boot");
+        }
+    }
     {
         let state = Arc::clone(&xrpc_state);
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));

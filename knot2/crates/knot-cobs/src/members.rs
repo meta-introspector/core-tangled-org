@@ -5,5 +5,5 @@ grant_cob! {
     ops = { Add(Grant), Invite(Invite), Accept(Accept), Remove(Removal) },
     cob = MembersCob,
     state = Members,
-    type_name = "sh.tangled.knot.member",
+    type_name = "org.tangled.knot.member",
 }

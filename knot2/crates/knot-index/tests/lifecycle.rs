@@ -345,9 +345,9 @@ fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_materializatio
     world.seed_collaborator(&present, "lyna");
 
     let index = world.index();
-    index
-        .rebuild()
-        .expect("boot materializes members and registry only, so a missing repo dir never fails it");
+    index.rebuild().expect(
+        "boot materializes members and registry only, so a missing repo dir never fails it",
+    );
 
     index.ensure_collaborators(&present).unwrap();
     assert_eq!(

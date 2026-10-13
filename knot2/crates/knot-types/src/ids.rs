@@ -325,8 +325,7 @@ fn parse_ci_logs_addr(value: &str) -> Option<CiLogsAddr> {
 }
 
 fn parse_branch_name(value: &str) -> Option<BranchName> {
-    RefName::new(format!("refs/heads/{value}"))
-        .is_ok()
+    (value.len() <= 244 && RefName::new(format!("refs/heads/{value}")).is_ok())
         .then(|| BranchName(value.to_string()))
 }
 
@@ -1279,7 +1278,7 @@ mod tests {
     fn ref_names_follow_git_rules() {
         assert!(RefName::new("refs/heads/main").is_ok());
         assert!(RefName::new("refs/heads/feature/x").is_ok());
-        assert!(RefName::new("refs/cobs/sh.tangled.repo.collaborator/limpet").is_ok());
+        assert!(RefName::new("refs/cobs/org.tangled.graph.collaborator/limpet").is_ok());
         assert!(RefName::new("refs/heads/bad..name").is_err());
         assert!(RefName::new("refs/heads/space bar").is_err());
         assert!(RefName::new("trailing.lock").is_err());
@@ -1339,7 +1338,7 @@ mod tests {
 
     #[test]
     fn type_name_is_an_nsid() {
-        assert!(TypeName::new("sh.tangled.repo.collaborator").is_ok());
+        assert!(TypeName::new("org.tangled.graph.collaborator").is_ok());
         assert!(TypeName::new("not an nsid").is_err());
     }
 
