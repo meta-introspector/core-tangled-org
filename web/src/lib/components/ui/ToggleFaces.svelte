@@ -29,67 +29,32 @@
 
 	const icon = $derived(buttonIcon({ size }));
 	const face = $derived(failed ? "err" : on ? "on" : "off");
+	const layer = (key: typeof face) => `swap-layer ${icon}${key === face ? "" : " swap-icon-out"}`;
+
+	let armed = $state(false);
+
+	const armOnClick = (node: HTMLElement) => {
+		const control = node.closest("button, a") ?? node;
+		const arm = () => (armed = true);
+		control.addEventListener("click", arm, { capture: true });
+		return () => control.removeEventListener("click", arm, { capture: true });
+	};
 </script>
 
-<span class="contents" style="--swap: {CROSSFADE_DURATION}ms; --swap-ease: {CROSSFADE_EASING}">
-	<span class={["faces grid", icon]} data-face={face} aria-hidden="true">
-		{@render off(`face off ${icon}`)}
-		{@render onIcon(`face on ${icon}`)}
-		{@render err(`face err ${icon}`)}
+<span
+	class="contents"
+	{@attach armOnClick}
+	style:--swap-duration={armed ? `${CROSSFADE_DURATION}ms` : "0ms"}
+	style:--swap-easing={CROSSFADE_EASING}
+>
+	<span class={["grid", icon]} aria-hidden="true">
+		{@render off(layer("off"))}
+		{@render onIcon(layer("on"))}
+		{@render err(layer("err"))}
 	</span>
-	<span class={["labels", labelClass]} data-on={on} aria-hidden="true">
-		<span class="label off">{offLabel}</span>
-		<span class="label on">{onLabel}</span>
+	<span class={["grid", labelClass]} aria-hidden="true">
+		<span class={["whitespace-nowrap swap-layer", on && "swap-label-out"]}>{offLabel}</span>
+		<span class={["whitespace-nowrap swap-layer", !on && "swap-label-out"]}>{onLabel}</span>
 	</span>
 	<span class="sr-only">{on ? onLabel : offLabel}</span>
 </span>
-
-<style>
-	.faces :global(.face) {
-		grid-column: 1;
-		grid-row: 1;
-		opacity: 0;
-		scale: 0.25;
-		filter: blur(4px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			scale var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.faces[data-face="off"] :global(.off),
-	.faces[data-face="on"] :global(.on),
-	.faces[data-face="err"] :global(.err) {
-		opacity: 1;
-		scale: 1;
-		filter: blur(0);
-	}
-
-	.labels {
-		display: grid;
-	}
-
-	.label {
-		grid-area: 1 / 1;
-		white-space: nowrap;
-		opacity: 0;
-		filter: blur(1px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.labels[data-on="false"] .off,
-	.labels[data-on="true"] .on {
-		opacity: 1;
-		filter: blur(0);
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.faces :global(.face),
-		.label {
-			scale: 1;
-			filter: none;
-		}
-	}
-</style>

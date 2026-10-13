@@ -67,8 +67,9 @@
 	};
 
 	const iconSize = $derived(buttonIcon({ size }));
-	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
 	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
+	const layer = (key: CopyStatus) =>
+		`swap-layer ${iconSize}${key === status ? "" : " swap-icon-out"}`;
 	const labels = $derived<[CopyStatus, string][]>([
 		["idle", label],
 		["copied", copiedLabel],
@@ -84,14 +85,14 @@
 	{title}
 	aria-label={ariaLabel ?? label}
 	onclick={() => void copy()}
-	style="--copy-fade: {fade}ms; --copy-fade-ease: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
+	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
 >
 	<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
-		<Copy class="layer idle {iconSize}" />
+		<Copy class={layer("idle")} />
 		<!-- lucide's check reversed, so the stroke draws from the short leg up to the
 		     tip the way a hand would write it. pathLength normalises the dash to 1. -->
 		<svg
-			class="layer ok {iconSize}"
+			class={layer("copied")}
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -101,12 +102,14 @@
 		>
 			<path class="check" pathLength="1" d="M4 12l5 5L20 6" />
 		</svg>
-		<X class="layer err {iconSize}" />
+		<X class={layer("error")} />
 	</span>
 	{#if showLabel}
-		<span class="cell grid" data-status={status} aria-hidden="true">
+		<span class="grid" aria-hidden="true">
 			{#each labels as [key, text] (key)}
-				<span class="label label-{key}">{text}</span>
+				<span class={["whitespace-nowrap swap-layer", key !== status && "swap-label-out"]}
+					>{text}</span
+				>
 			{/each}
 		</span>
 	{/if}
@@ -116,27 +119,6 @@
 </Button>
 
 <style>
-	.cell :global(.layer),
-	.label {
-		grid-column: 1;
-		grid-row: 1;
-	}
-
-	.cell :global(.layer) {
-		opacity: 0;
-		scale: 0.92;
-		transition:
-			opacity var(--copy-fade) var(--copy-fade-ease),
-			scale var(--copy-fade) var(--copy-fade-ease);
-	}
-
-	.cell[data-status="idle"] :global(.idle),
-	.cell[data-status="copied"] :global(.ok),
-	.cell[data-status="error"] :global(.err) {
-		opacity: 1;
-		scale: 1;
-	}
-
 	.check {
 		stroke-dasharray: 1;
 		stroke-dashoffset: 1;
@@ -145,24 +127,5 @@
 
 	.cell[data-status="copied"] .check {
 		stroke-dashoffset: 0;
-	}
-
-	.label {
-		white-space: nowrap;
-		opacity: 0;
-		translate: 0 3px;
-		filter: blur(3px);
-		transition:
-			opacity var(--copy-fade) var(--copy-fade-ease),
-			translate var(--copy-fade) var(--copy-fade-ease),
-			filter var(--copy-fade) var(--copy-fade-ease);
-	}
-
-	.cell[data-status="idle"] .label-idle,
-	.cell[data-status="copied"] .label-copied,
-	.cell[data-status="error"] .label-error {
-		opacity: 1;
-		translate: 0 0;
-		filter: blur(0);
 	}
 </style>
