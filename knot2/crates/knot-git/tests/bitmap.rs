@@ -3,8 +3,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use knot_git::{
-    Haves, Repo, Wants, open_bitmap_index, reachable_via_bitmap, verbatim_clone_pack, write_bitmap,
-    write_midx_bitmap,
+    Haves, Repo, Wants, count_commits, open_bitmap_index, reachable_via_bitmap,
+    verbatim_clone_pack, write_bitmap, write_midx_bitmap,
 };
 use knot_types::Oid;
 
@@ -330,5 +330,48 @@ fn bitmap_selection_samples_history_not_refs() {
         closure(&repo, &[unsampled], &[]),
         rev_list(path, &["b150"]),
         "a ref without its own bitmap walks down to one"
+    );
+}
+
+fn rev_count(path: &Path, rev: &str) -> u64 {
+    ok(path, &["rev-list", "--count", rev])
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn count_commits_matches_rev_list_with_and_without_bitmap() {
+    if !git_available() {
+        eprintln!("skipping count_commits: git unavailable");
+        return;
+    }
+    let dir = seed("sha1");
+    let path = dir.path();
+    let later = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let count = |rev: &str| {
+        let repo = Repo::open(path).unwrap();
+        count_commits(&repo, rev_parse(path, rev), later).unwrap()
+    };
+    assert_eq!(count("HEAD"), Some(rev_count(path, "HEAD")), "plain walk");
+
+    let repo = Repo::open(path).unwrap();
+    assert!(write_bitmap(&repo, &find_pack(path, ".idx"), None).unwrap());
+    for rev in ["HEAD", "feature", "HEAD~1"] {
+        assert_eq!(count(rev), Some(rev_count(path, rev)), "bitmap {rev}");
+    }
+
+    commit(path, "e.txt", "epsilon\n", "after repack");
+    assert_eq!(
+        count("HEAD"),
+        Some(rev_count(path, "HEAD")),
+        "commits outside the bitmap are walked"
+    );
+
+    let past = std::time::Instant::now();
+    assert_eq!(
+        count_commits(&Repo::open(path).unwrap(), rev_parse(path, "HEAD"), past).unwrap(),
+        None,
+        "an elapsed deadline gives up"
     );
 }

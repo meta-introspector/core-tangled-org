@@ -7,6 +7,7 @@ use crate::objects::{Haves, Wants};
 use crate::repo::Repo;
 
 mod bitset;
+mod count;
 mod ewah;
 mod midx;
 mod reach;
@@ -54,6 +55,23 @@ pub fn reachable_via_bitmap(
         resolved.in_bitmap.extend(resolved.outside);
         resolved.in_bitmap
     }))
+}
+
+/// Commits reachable from `tip` (which must be a commit), or `None` if `deadline` passes first.
+pub fn count_commits(
+    repo: &Repo,
+    tip: Oid,
+    deadline: std::time::Instant,
+) -> Result<Option<u64>, GitError> {
+    let Some(loaded) = open_bitmap_index(repo)? else {
+        return count::count(repo, tip, deadline, None);
+    };
+    let maps = reader::parse(&loaded.bytes, repo.object_format().kind(), loaded.rev.len())?;
+    let indexed = count::Indexed {
+        rev: &loaded.rev,
+        maps: &maps,
+    };
+    count::count(repo, tip, deadline, Some(indexed))
 }
 
 pub struct BitmapIndex {

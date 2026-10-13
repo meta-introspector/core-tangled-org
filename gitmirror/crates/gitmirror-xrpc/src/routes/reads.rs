@@ -19,7 +19,7 @@ use lexicons::org_tangled::temp::git::{
 };
 use lexicons::sh_tangled::git::temp::list_languages;
 use sha2::{Digest as _, Sha256};
-use tracing::warn;
+use tracing::{error, warn};
 
 use crate::routes::git::{GixSignature, allocation_limited};
 use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
@@ -34,6 +34,8 @@ const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
 const ARCHIVE_CHUNK: usize = 64 * 1024;
 
 const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
+const TOTAL_COMMITS_BUDGET: Duration = Duration::from_secs(1);
+const TOTAL_COMMITS_OVER_BUDGET: i64 = 999;
 
 const DEFAULT_REFS_LIMIT: i64 = 50;
 const MAX_REFS_LIMIT: i64 = 100;
@@ -753,6 +755,7 @@ pub(crate) async fn get_ref(
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
+    let path = state.layout.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
     crate::metrics::blocking(BlockingKind::Git, move || {
@@ -766,14 +769,24 @@ pub(crate) async fn get_ref(
             .ok_or_else(|| not_found("the mirror holds no such reference"))?;
         let (_, info) = tag_info(&repo, &reference)?
             .ok_or_else(|| not_found("reference does not point at a commit"))?;
-        let total_commits = reference
-            .peel_to_commit()
-            .map_err(internal)?
-            .ancestors()
-            .all()
-            .map_err(internal)?
-            .try_fold(0, |count, info| info.map(|_| count + 1))
-            .map_err(internal)?;
+        let tip = reference.peel_to_commit().map_err(internal)?.id;
+        let counted = knot_git::count_commits(
+            &knot_git::Repo::open(path).map_err(internal)?,
+            knot_types::Oid::from(tip),
+            Instant::now() + TOTAL_COMMITS_BUDGET,
+        )
+        .map_err(internal)?;
+        let total_commits = counted.map_or_else(
+            || {
+                error!(
+                    %tip,
+                    budget = ?TOTAL_COMMITS_BUDGET,
+                    "commit count exceeded budget; reporting a placeholder",
+                );
+                TOTAL_COMMITS_OVER_BUDGET
+            },
+            |count| i64::try_from(count).unwrap_or(i64::MAX),
+        );
         Ok(get_ref::GetRefOutput {
             name: reference.name().as_bstr().to_str_lossy().as_ref().into(),
             oid: info.oid,

@@ -79,6 +79,14 @@ impl Bitset {
             .for_each(|(slot, bits)| *slot |= *bits);
     }
 
+    pub(crate) fn count_common(&self, other: &Bitset) -> u64 {
+        self.words
+            .iter()
+            .zip(&other.words)
+            .map(|(a, b)| u64::from((a & b).count_ones()))
+            .sum()
+    }
+
     pub(crate) fn ones(&self) -> impl Iterator<Item = BitPosition> + '_ {
         self.words
             .iter()
