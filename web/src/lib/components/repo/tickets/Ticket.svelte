@@ -105,7 +105,7 @@
 
 <div class="flex flex-col">
 	<header class="flex flex-wrap items-center gap-xs">
-		<h1 class="flex-1 typography-paragraph-large">
+		<h1 class="flex-1 typography-paragraph-large wrap-anywhere">
 			<span data-testid="ticketTitle" class="font-medium"
 				>{editing ? "Editing" : ticket.title}</span
 			>
