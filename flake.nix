@@ -275,7 +275,8 @@
         pkgs.e2fsprogs
         pkgs.util-linux
         pkgs.pnpm
-        pkgs.nodejs
+        # e2e needs node 26, whose fetch accepts undici's dispatcher
+        pkgs.nodejs_26
       ]
       ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
         pkgs.parted
