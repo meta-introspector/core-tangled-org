@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-import { browserArgs, config } from "./harness/config";
+import { browserLaunch, config } from "./harness/config";
 
 export default defineConfig({
 	globalSetup: "./harness/global.ts",
@@ -14,7 +14,7 @@ export default defineConfig({
 		ignoreHTTPSErrors: true,
 		// screenshots are most of a trace's cost, the dom snapshots show each step
 		trace: { mode: "retain-on-failure", screenshots: false },
-		launchOptions: { args: browserArgs }
+		launchOptions: browserLaunch
 	},
 	projects: [
 		{ name: "setup", testMatch: "harness/auth.setup.ts" },

@@ -19,7 +19,13 @@ const loginThrough = (value = "minted") => {
 };
 
 // every stack name resolves to the host's caddy in the browser
-export const browserArgs = ["--host-resolver-rules=MAP *.tngl.boltless.dev 127.0.0.1"];
+const browserArgs = ["--host-resolver-rules=MAP *.tngl.boltless.dev 127.0.0.1"];
+
+// E2E_CHROMIUM swaps in a browser where playwright's download can't run
+export const browserLaunch = {
+	args: browserArgs,
+	executablePath: process.env.E2E_CHROMIUM || undefined
+};
 
 export const config = {
 	webUrl: process.env.E2E_WEB_URL ?? host("web"),

@@ -1,7 +1,7 @@
 import { chromium } from "@playwright/test";
 
 import { replay } from "./chores";
-import { browserArgs } from "./config";
+import { browserLaunch } from "./config";
 
 export default async () => {
 	// a killed run leaves leaks, so the next run reports them and the end fails on them
@@ -9,7 +9,7 @@ export default async () => {
 	const server =
 		process.env.E2E_SHARED_BROWSER === "0"
 			? undefined
-			: await chromium.launchServer({ args: browserArgs });
+			: await chromium.launchServer(browserLaunch);
 	if (server) process.env.E2E_BROWSER_WS = server.wsEndpoint();
 	return async () => {
 		await server?.close();

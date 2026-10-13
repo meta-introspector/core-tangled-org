@@ -33,6 +33,11 @@ if [ "$E2E_STACK" = pc ]; then
 	root="$(cd "$here/.." && pwd)"
 	E2E_KNOT_SCAN="${E2E_KNOT_SCAN:-$(here="$root/localinfra/pc" && . "$here/bin/env.sh" && echo "$TNGL_STATE/data/knot2/repositories")}"
 	export E2E_KNOT_SCAN
+	# playwright's own chromium download won't run here, so the nix app supplies one
+	if [ -z "${E2E_CHROMIUM:-}" ] && command -v nix >/dev/null 2>&1; then
+		E2E_CHROMIUM=$(cd "$root" && nix run .#localinfra -- --exec printenv E2E_CHROMIUM 2>/dev/null) || E2E_CHROMIUM=
+		export E2E_CHROMIUM
+	fi
 fi
 
 status=0
@@ -62,7 +67,7 @@ esac
 
 cd "$here"
 [ -d node_modules ] || pnpm install
-pnpm exec playwright install chromium
+[ -n "${E2E_CHROMIUM:-}" ] || pnpm exec playwright install chromium
 if [ -n "$sweep" ]; then
 	export E2E_SWEEP=1
 	set -- --project=sweep "$@"

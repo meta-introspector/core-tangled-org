@@ -701,6 +701,8 @@
                 # npm's workerd needs a nix loader, bin/patch-workerd reads these
                 export TNGL_DYNAMIC_LINKER=${pkgs.stdenv.cc.bintools.dynamicLinker}
                 export TNGL_NIX_LIBS=${pkgs.lib.makeLibraryPath [pkgs.stdenv.cc.cc.lib pkgs.stdenv.cc.libc]}
+                # e2e/run uses this chromium because playwright's own won't run on nixos
+                export E2E_CHROMIUM=${pkgs.chromium}/bin/chromium
               ''}
               exec "$rootDir/localinfra/pc/bin/up" "$@"
             '';

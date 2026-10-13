@@ -2,7 +2,7 @@ import { expect, test, type Browser, type TestStepInfo } from "@playwright/test"
 import { fileURLToPath } from "node:url";
 
 import { setPolicy, type Policy } from "./api";
-import { browserArgs, config, type Account } from "./config";
+import { browserLaunch, config, type Account } from "./config";
 import type { Reply } from "./net";
 import { recorded } from "./record";
 import { Run, openPull, openTicket, pushFiles, traceNewRepo, waitForMirror } from "./run";
@@ -294,7 +294,7 @@ const withWorld = test.extend<{ world: Run }, { browser: Browser; stream: void }
 			const shared = process.env.E2E_BROWSER_WS;
 			const browser = shared
 				? await playwright.chromium.connect(shared)
-				: await playwright.chromium.launch({ args: browserArgs });
+				: await playwright.chromium.launch(browserLaunch);
 			await use(browser);
 			await browser.close();
 		},
