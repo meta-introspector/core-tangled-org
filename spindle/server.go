@@ -564,6 +564,29 @@ func (s *Spindle) backfillOwners() ([]syntax.DID, error) {
 	return dids, nil
 }
 
+var errMicrovmUnsupported = errors.New("microvm engine is only supported on Linux")
+
+func localEngines(ctx context.Context, cfg *config.Config, d *db.DB, qStore quota.ReservationStore, logger *slog.Logger) (map[string]models.Engine, error) {
+	nixeryEng, err := nixery.New(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	engines := map[string]models.Engine{
+		"nixery": nixeryEng,
+		"dummy":  dummy.New(logger),
+	}
+	microvmEng, err := newMicrovmEngine(ctx, cfg, d, qStore)
+	switch {
+	case errors.Is(err, errMicrovmUnsupported):
+		logger.Warn("microvm engine unavailable, workflows that use it will fail", "error", err)
+	case err != nil:
+		return nil, err
+	default:
+		engines["microvm"] = microvmEng
+	}
+	return engines, nil
+}
+
 func Run(ctx context.Context) error {
 	cfg, err := config.Load(ctx)
 	if err != nil {
@@ -663,25 +686,15 @@ func Run(ctx context.Context) error {
 		}
 	} else {
 		// standalone and executor both run real engines locally
-		nixeryEng, err := nixery.New(ctx, cfg)
-		if err != nil {
-			return err
-		}
 		var engineQStore quota.ReservationStore
 		if cfg.Role == config.RoleExecutor {
 			quotaClient = executor.NewQuotaClient()
-			engineQStore = nil
 		} else {
 			engineQStore = qs
 		}
-		microvmEng, err := newMicrovmEngine(ctx, cfg, d, engineQStore)
+		engines, err = localEngines(ctx, cfg, d, engineQStore, logger)
 		if err != nil {
 			return err
-		}
-		engines = map[string]models.Engine{
-			"nixery":  nixeryEng,
-			"microvm": microvmEng,
-			"dummy":   dummy.New(logger),
 		}
 	}
 

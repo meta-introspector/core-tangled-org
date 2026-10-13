@@ -4,7 +4,6 @@ package spindle
 
 import (
 	"context"
-	"fmt"
 
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -13,5 +12,5 @@ import (
 )
 
 func newMicrovmEngine(ctx context.Context, cfg *config.Config, d *db.DB, qStore quota.ReservationStore) (models.Engine, error) {
-	return nil, fmt.Errorf("microvm engine is only supported on Linux")
+	return nil, errMicrovmUnsupported
 }
