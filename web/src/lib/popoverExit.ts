@@ -23,22 +23,6 @@ import type { Attachment } from "svelte/attachments";
  * contents lazily and would otherwise empty itself out mid-exit.
  */
 
-const pinned = [
-	"display",
-	"position",
-	"position-area",
-	"position-try-fallbacks",
-	"justify-self",
-	"align-self",
-	"margin",
-	"top",
-	"left",
-	"right",
-	"bottom",
-	"width",
-	"height"
-];
-
 const fixedOrigin = (parent: HTMLElement) => {
 	const probe = document.createElement("div");
 	probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0";
@@ -52,11 +36,16 @@ export const popoverExit =
 	(onExiting?: (exiting: boolean) => void): Attachment<HTMLElement> =>
 	(node) => {
 		let exiting = false;
+		let unpinned: [string, string][] = [];
 
 		const settle = () => {
 			if (!exiting) return;
 			exiting = false;
-			for (const property of pinned) node.style.removeProperty(property);
+			for (const [property, value] of unpinned) {
+				if (value) node.style.setProperty(property, value);
+				else node.style.removeProperty(property);
+			}
+			unpinned = [];
 			onExiting?.(false);
 		};
 
@@ -69,6 +58,7 @@ export const popoverExit =
 				display: getComputedStyle(node).display,
 				position: "fixed",
 				// the anchor rules own the insets, so they have to stand down first
+				"position-anchor": "none",
 				"position-area": "none",
 				"position-try-fallbacks": "none",
 				"justify-self": "normal",
@@ -81,6 +71,10 @@ export const popoverExit =
 				width: `${box.width}px`,
 				height: `${box.height}px`
 			};
+			unpinned = Object.keys(pin).map((property) => [
+				property,
+				node.style.getPropertyValue(property)
+			]);
 			for (const [property, value] of Object.entries(pin))
 				node.style.setProperty(property, value);
 		};
