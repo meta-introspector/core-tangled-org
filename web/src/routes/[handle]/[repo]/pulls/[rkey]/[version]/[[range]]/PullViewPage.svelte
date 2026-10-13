@@ -8,8 +8,6 @@
 	import { goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import BellPlus from "$icon/bell-plus";
-	import BellMinus from "$icon/bell-minus";
 	import ChevronUp from "$icon/chevron-up";
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronsLeftRightEllipsis from "$icon/chevrons-left-right-ellipsis";
@@ -22,11 +20,7 @@
 	import MessagesSquare from "$icon/messages-square";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
-	import {
-		deleteSubscription,
-		ensureEntitySubscription,
-		getSubscriptionRkey
-	} from "$lib/api/graph";
+	import { ensureEntitySubscription } from "$lib/api/graph";
 	import { createComment, editComment } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import { createPatch, deleteBranch, mergePull } from "$lib/api/pull";
@@ -47,6 +41,7 @@
 	import { previewMarkup } from "$lib/markup";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
+	import TicketSubscribeButton from "$lib/components/repo/tickets/TicketSubscribeButton.svelte";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -59,7 +54,6 @@
 	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
@@ -126,67 +120,6 @@
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
 	});
-
-	let subscribed = $state(false);
-	let subLoading = $state(true);
-	let subToggling = $state(false);
-	let subRkey = $state<string | null>(null);
-	let subError = $state<string | null>(null);
-
-	$effect(() => {
-		const bobbinUrl = data.publicConfig?.bobbinUrl;
-		const did = auth.currentDid;
-		if (!bobbinUrl || !did) {
-			subscribed = false;
-			subRkey = null;
-			subLoading = false;
-			return;
-		}
-		let cancelled = false;
-		subLoading = true;
-		subError = null;
-		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-		getSubscriptionRkey(ctx, did, entityUri)
-			.then((rkey) => {
-				if (cancelled) return;
-				subRkey = rkey;
-				subscribed = !!rkey;
-				subLoading = false;
-			})
-			.catch(() => {
-				if (!cancelled) {
-					subLoading = false;
-					subError = "Could not load subscription state";
-				}
-			});
-		return () => {
-			cancelled = true;
-		};
-	});
-
-	const toggleSubscription = async () => {
-		const agent = auth.agent;
-		const did = auth.currentDid;
-		const bobbinUrl = data.publicConfig?.bobbinUrl;
-		if (!agent || !did || !bobbinUrl || subLoading || subToggling) return;
-		subError = null;
-		subToggling = true;
-		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-		try {
-			if (subscribed && subRkey) {
-				await deleteSubscription(agent, subRkey);
-				subscribed = false;
-				subRkey = null;
-			} else {
-				subRkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
-				subscribed = true;
-			}
-		} catch {
-			subError = "Failed to update subscription";
-		} finally {
-			subToggling = false;
-		}
-	};
 
 	const check = createLoad(async () => {
 		if (pullState !== "open" || !data.repo.repoDid || !head) return undefined;
@@ -715,33 +648,10 @@
 					footer={canPush || hasLabels ? labelPanel : undefined}
 				>
 					{#snippet extraActions()}
-						<Button
-							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-							disabled={subLoading || subToggling}
-							class="max-sm:hidden"
-							onclick={toggleSubscription}
-						>
-							{#if subToggling}
-								{subscribed ? "Unsubscribing..." : "Subscribing..."}
-							{:else}
-								{subscribed ? "Unsubscribe" : "Subscribe"}
-							{/if}
-						</Button>
-						<Button
-							icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-							disabled={subLoading || subToggling}
-							aria-label={subscribed ? "Unsubscribe" : "Subscribe"}
-							title={subscribed ? "Unsubscribe" : "Subscribe"}
-							class="sm:hidden"
-							onclick={toggleSubscription}
+						<TicketSubscribeButton
+							{entityUri}
+							bobbinUrl={data.publicConfig?.bobbinUrl}
 						/>
-						{#if subError}
-							<span
-								role="status"
-								class="typography-paragraph-regular text-foreground-danger"
-								>{subError}</span
-							>
-						{/if}
 						{#if !discussionOpen}
 							<Button
 								variant="ghost"

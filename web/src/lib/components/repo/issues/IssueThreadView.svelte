@@ -23,16 +23,9 @@
 	import { MediaQuery } from "svelte/reactivity";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import BellMinus from "$icon/bell-minus";
-	import BellPlus from "$icon/bell-plus";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "$lib/api/client";
-	import {
-		deleteSubscription,
-		ensureEntitySubscription,
-		getSubscriptionRkey
-	} from "$lib/api/graph";
 	import { cobRefOf } from "$lib/api/cob";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
 	import { knotFor } from "$lib/api/repo";
@@ -48,6 +41,7 @@
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "$lib/api/labels";
 	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
+	import TicketSubscribeButton from "$lib/components/repo/tickets/TicketSubscribeButton.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -105,65 +99,6 @@
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
 	});
-
-	let subscribed = $state(false);
-	let subLoading = $state(true);
-	let subToggling = $state(false);
-	let subRkey = $state<string | null>(null);
-	let subError = $state<string | null>(null);
-
-	$effect(() => {
-		const did = auth.currentDid;
-		if (!props.bobbinUrl || !did) {
-			subscribed = false;
-			subRkey = null;
-			subLoading = false;
-			return;
-		}
-		let cancelled = false;
-		subLoading = true;
-		subError = null;
-		const ctx = createBobbinClient({ serviceUrl: props.bobbinUrl });
-		getSubscriptionRkey(ctx, did, entityUri)
-			.then((rkey) => {
-				if (cancelled) return;
-				subRkey = rkey;
-				subscribed = !!rkey;
-				subLoading = false;
-			})
-			.catch(() => {
-				if (!cancelled) {
-					subLoading = false;
-					subError = "Could not load subscription state";
-				}
-			});
-		return () => {
-			cancelled = true;
-		};
-	});
-
-	const toggleSubscription = async () => {
-		const agent = auth.agent;
-		const did = auth.currentDid;
-		if (!agent || !did || !props.bobbinUrl || subLoading || subToggling) return;
-		subError = null;
-		subToggling = true;
-		const ctx = createBobbinClient({ serviceUrl: props.bobbinUrl });
-		try {
-			if (subscribed && subRkey) {
-				await deleteSubscription(agent, subRkey);
-				subscribed = false;
-				subRkey = null;
-			} else {
-				subRkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
-				subscribed = true;
-			}
-		} catch {
-			subError = "Failed to update subscription";
-		} finally {
-			subToggling = false;
-		}
-	};
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
@@ -304,27 +239,7 @@
 							{/if}
 						{/if}
 						{#if auth.currentDid}
-							<Button
-								icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
-								disabled={subLoading || subToggling}
-								hideLabelOnMobile
-								onclick={toggleSubscription}
-								data-subscribed={subscribed}
-								data-pending={subToggling}
-							>
-								{#if subToggling}
-									{subscribed ? "Unsubscribing..." : "Subscribing..."}
-								{:else}
-									{subscribed ? "Unsubscribe" : "Subscribe"}
-								{/if}
-							</Button>
-							{#if subError}
-								<span
-									role="status"
-									class="typography-paragraph-small text-foreground-danger"
-									>{subError}</span
-								>
-							{/if}
+							<TicketSubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} />
 						{/if}
 					{/snippet}
 				</Ticket>

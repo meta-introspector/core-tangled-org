@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { ComponentProps } from "svelte";
+	import { holdErrorReset } from "$storybook/holdErrorReset";
 	import {
 		base,
 		bobbinUrl,
@@ -515,9 +516,18 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Subscription unavailable"
+	beforeEach={holdErrorReset}
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "error" } }}
 	play={async ({ canvas }) => {
-		await expect(await canvas.findByText("Could not load subscription state")).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Subscribe" })).toHaveAttribute(
+				"data-variant",
+				"danger"
+			)
+		);
+		await expect(canvas.getByRole("status")).toHaveTextContent(
+			"Could not load subscription state"
+		);
 	}}
 />
 
