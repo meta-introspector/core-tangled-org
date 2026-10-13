@@ -7,19 +7,19 @@ use serde::Serialize;
 
 use knot_capability::Capability;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::AccountDid;
+use knot_types::KnotId;
 
 use crate::XrpcState;
-
+use crate::error::XrpcError;
 pub(crate) const VERSION_ROUTE: &str = "/xrpc/org.tangled.knot.describeKnot";
-pub(crate) const OWNER_ROUTE: &str = "/xrpc/sh.tangled.owner";
+pub(crate) const RECEIVE_PACK_ROUTE: &str = "/xrpc/org.tangled.git.receivePack";
 pub(crate) const HEALTH_ROUTE: &str = "/xrpc/_health";
 
 const WIRE_VERSION: &str = "v1.15.0";
 
 #[derive(Serialize)]
 struct VersionWire {
-    did: String,
+    did: KnotId,
     version: &'static str,
     capabilities: Vec<&'static str>,
 }
@@ -47,16 +47,11 @@ pub(crate) async fn health<H: HttpTransport, C: Clock>(
     .into_response()
 }
 
-#[derive(Serialize)]
-struct OwnerWire {
-    owner: AccountDid,
-}
-
 pub(crate) async fn version<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
 ) -> Response {
     Json(VersionWire {
-        did: state.knot_did.as_str().to_string(),
+        did: state.knot_did.clone(),
         version: WIRE_VERSION,
         capabilities: Capability::SERVED
             .iter()
@@ -66,11 +61,11 @@ pub(crate) async fn version<H: HttpTransport, C: Clock>(
     .into_response()
 }
 
-pub(crate) async fn owner<H: HttpTransport, C: Clock>(
+pub(crate) async fn receive_pack<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
-) -> Response {
-    Json(OwnerWire {
-        owner: state.service_owner.clone(),
-    })
-    .into_response()
+    headers: http::HeaderMap,
+    method: crate::Method,
+) -> Result<Response, XrpcError> {
+    state.authenticate_write(&headers, &method).await?;
+    Ok(axum::http::StatusCode::OK.into_response())
 }

@@ -14,13 +14,12 @@ use knot_pack::{FetchError, HaveOids, PackLimits, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{BranchName, ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName};
 
-use crate::body::{ForkRef, RemoteRef, SourceUrl};
+use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::reads::{HostedRepo, require_hosted};
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
-pub(crate) const SYNC_ROUTE: &str = "/xrpc/sh.tangled.repo.forkSync";
-pub(crate) const HIDDEN_REF_ROUTE: &str = "/xrpc/sh.tangled.repo.hiddenRef";
+pub(crate) const SYNC_ROUTE: &str = "/xrpc/org.tangled.repo.forkSync";
 
 #[derive(Clone)]
 pub(crate) enum Upstream {
@@ -436,7 +435,7 @@ fn load_fork_state(repo: &Repo) -> Result<ForkState, XrpcError> {
         .references()?
         .into_iter()
         .filter(|record| match RefClass::of(&record.name) {
-            RefClass::Public | RefClass::Hidden => true,
+            RefClass::Public | RefClass::Hidden | RefClass::Tngl => true,
             RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => false,
         })
         .map(|record| record.target)
@@ -599,57 +598,4 @@ pub(crate) async fn fork_sync<H: HttpTransport, C: Clock>(
         )
             .into_response()),
     }
-}
-
-#[derive(Deserialize)]
-struct HiddenRefInput {
-    repo: RepoDid,
-    #[serde(rename = "forkRef")]
-    fork_ref: ForkRef,
-    #[serde(rename = "remoteRef")]
-    remote_ref: RemoteRef,
-}
-
-#[derive(Serialize)]
-struct HiddenRefOutput {
-    success: bool,
-    #[serde(rename = "ref")]
-    ref_name: RefName,
-    #[serde(rename = "lfsMissing", skip_serializing_if = "Vec::is_empty")]
-    lfs_missing: Vec<knot_lfs::LfsOid>,
-}
-
-pub(crate) async fn hidden_ref<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
-    let input: HiddenRefInput = decode(&body)?;
-    let repo_did = require_hosted(&state, input.repo)?;
-    crate::authorize_push(&state, &actor, &repo_did, FORK_DENIED).await?;
-    let branch = input.remote_ref.head_ref();
-    let target = input
-        .fork_ref
-        .hidden_ref(&input.remote_ref)
-        .ok_or_else(|| {
-            XrpcError::invalid_request("forkRef and remoteRef don't form a valid ref")
-        })?;
-    let sync = pull_upstream_branch(
-        &state,
-        &repo_did,
-        SourceRef::new(&branch),
-        TargetRef::new(&target),
-    )
-    .await?;
-    Ok((
-        http::StatusCode::OK,
-        Json(HiddenRefOutput {
-            success: true,
-            ref_name: target,
-            lfs_missing: sync.lfs_missing,
-        }),
-    )
-        .into_response())
 }

@@ -1188,7 +1188,7 @@ mod tests {
         (dir, layout, did, repo, signer)
     }
 
-    const COLLECTION: &str = "sh.tangled.test.record";
+    const COLLECTION: &str = "org.tangled.test.record";
 
     fn collection() -> knot_types::RecordCollection {
         knot_types::RecordCollection::new(COLLECTION).unwrap()

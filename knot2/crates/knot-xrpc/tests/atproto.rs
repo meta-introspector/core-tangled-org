@@ -6,9 +6,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use cid::Cid;
-use common::{
-    World, fixture_collection, knot_host, nsid, owner, percent_encode, post_authed,
-};
+use common::{World, fixture_collection, knot_host, nsid, owner, percent_encode, post_authed};
 use futures::StreamExt;
 use http::{HeaderValue, StatusCode, header};
 use jacquard_repo::Mst;
@@ -65,7 +63,10 @@ async fn error_of(world: &World, path_and_query: &str) -> (StatusCode, serde_jso
 
 fn published_world() -> World {
     let world = World::new();
-    world.publish_meta(&[DidRkey::new("did:plc:limpet").unwrap()], UnixSeconds::new(1_000));
+    world.publish_meta(
+        &[DidRkey::new("did:plc:limpet").unwrap()],
+        UnixSeconds::new(1_000),
+    );
     world.publish_meta(
         &[
             DidRkey::new("did:plc:limpet").unwrap(),
@@ -194,7 +195,8 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     assert_eq!(record["createdAt"], "1970-01-01T00:18:20Z");
     assert_eq!(record["x-tngl-editor"], owner().as_str());
     assert_eq!(
-        record["$type"], collection.as_str(),
+        record["$type"],
+        collection.as_str(),
         "the stored bytes carry their own $type, so a cold car reader can type the record"
     );
 
@@ -229,7 +231,8 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     )
     .await;
     assert_eq!(
-        described["handle"], knot_host().as_str(),
+        described["handle"],
+        knot_host().as_str(),
         "the knot's own handle is its hostname"
     );
     assert!(
@@ -254,7 +257,10 @@ async fn an_unmodified_cold_client_verifies_a_record_off_the_proof_car() {
     assert_eq!(described["did"], knot.as_str());
     let resolved = get_json(
         &world,
-        &format!("/xrpc/com.atproto.identity.resolveHandle?handle={}", knot_host()),
+        &format!(
+            "/xrpc/com.atproto.identity.resolveHandle?handle={}",
+            knot_host()
+        ),
     )
     .await;
     assert_eq!(resolved["did"], knot.as_str());
@@ -312,7 +318,10 @@ async fn a_removal_takes_the_record_off_the_surface() {
     let world = published_world();
     let knot = knot_repo(&world);
     let collection = fixture_collection();
-    world.publish_meta(&[DidRkey::new("did:plc:whelk").unwrap()], UnixSeconds::new(1_200));
+    world.publish_meta(
+        &[DidRkey::new("did:plc:whelk").unwrap()],
+        UnixSeconds::new(1_200),
+    );
     let listed = get_json(
         &world,
         &format!("/xrpc/com.atproto.repo.listRecords?repo={knot}&collection={collection}"),
@@ -534,7 +543,7 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
 
     let (status, body) = post_authed(
         &world,
-        &nsid("sh.tangled.repo.delete"),
+        &nsid("org.tangled.repo.deleteRepo"),
         &owner(),
         serde_json::json!({ "repo": repo_did, "force": true }),
     )

@@ -46,6 +46,10 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     crate::grants::sync_members(state, &meta),
                     knot_record::grant::GrantCollection::Member,
                 );
+                crate::grants::noted(
+                    crate::grants::sync_blocks(state, &meta),
+                    knot_record::grant::GrantCollection::Block,
+                );
                 announce_unframed(state, &meta, &knot_did, now);
             }
             Err(error) => {
@@ -68,14 +72,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     );
                     announce_unframed(state, &git, &did, now);
                 }
-                commits += crate::refrecords::sync_refs(
-                    state,
-                    &git,
-                    &did,
-                    &[],
-                    None,
-                    &knot_types::PushOptions::default(),
-                );
+                commits += crate::refrecords::sync_refs(state, &git, &did, &[]);
             }
             Err(error) => {
                 tracing::warn!(repo = did.as_str(), %error, "a collaborator chain failed to enable");

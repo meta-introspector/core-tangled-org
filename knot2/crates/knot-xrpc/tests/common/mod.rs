@@ -141,7 +141,7 @@ pub async fn http_push(
         "http.extraHeader=Authorization: Basic {}",
         base64::engine::general_purpose::STANDARD.encode(format!(
             "x-tangled-token:{}",
-            service_jwt(&nsid("sh.tangled.repo.push"), actor)
+            service_jwt(&nsid("org.tangled.git.receivePack"), actor)
         ))
     );
     let url = format!("http://{addr}/{did}");
@@ -227,7 +227,7 @@ use knot_xrpc::{
 
 const KNOT_HOST: &str = "knot.nel.pet";
 const OWNER: &str = "did:web:olaren.dev";
-const FIXTURE_COLLECTION: &str = "sh.tangled.test.record";
+const FIXTURE_COLLECTION: &str = "org.tangled.test.record";
 const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
 const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 
@@ -261,6 +261,43 @@ pub fn ticket_collection() -> RecordCollection {
 
 pub fn patch_collection() -> RecordCollection {
     RecordCollection::new(PATCH_COLLECTION).unwrap()
+}
+
+pub fn member_collection() -> RecordCollection {
+    RecordCollection::new("org.tangled.knot.member").unwrap()
+}
+
+pub fn collaborator_collection() -> RecordCollection {
+    RecordCollection::new("org.tangled.graph.collaborator").unwrap()
+}
+
+pub fn grant_body(
+    repo: &RepoDid,
+    collection: &RecordCollection,
+    subject: &AccountDid,
+    created_at: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "repo": repo,
+        "collection": collection,
+        "rkey": subject.as_str(),
+        "record": {
+            "$type": collection,
+            "createdAt": created_at,
+        },
+    })
+}
+
+pub fn grant_delete_body(
+    repo: &RepoDid,
+    collection: &RecordCollection,
+    subject: &AccountDid,
+) -> serde_json::Value {
+    serde_json::json!({
+        "repo": repo,
+        "collection": collection,
+        "rkey": subject.as_str(),
+    })
 }
 
 pub fn blob_cid_of(value: &serde_json::Value) -> knot_types::BlobCid {
@@ -330,10 +367,7 @@ pub async fn create_ticket(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{written}");
-    (
-        rkey_of(&written),
-        record_cid_of(&written["cid"]),
-    )
+    (rkey_of(&written), record_cid_of(&written["cid"]))
 }
 
 pub async fn create_patch(
@@ -363,10 +397,7 @@ pub async fn create_patch(
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{written}");
-    (
-        rkey_of(&written),
-        record_cid_of(&written["cid"]),
-    )
+    (rkey_of(&written), record_cid_of(&written["cid"]))
 }
 
 #[derive(serde::Serialize)]
@@ -1217,7 +1248,7 @@ pub async fn get_error(world: &World, path_and_query: &str) -> (StatusCode, Stri
     (status, value["error"].as_str().unwrap().to_string())
 }
 
-pub fn ref_names(value: &serde_json::Value, key: &str) -> Vec<String> {
+pub fn ref_list(value: &serde_json::Value, key: &str) -> Vec<String> {
     value[key]
         .as_array()
         .unwrap()
@@ -1231,23 +1262,14 @@ pub fn repo_dids(value: &serde_json::Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|entry| entry["repo"].as_str().unwrap().to_string())
+        .map(|entry| entry["did"].as_str().unwrap().to_string())
         .collect()
 }
 
-pub fn column<'p>(page: &'p serde_json::Value, field: &str) -> Vec<&'p str> {
-    page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item[field].as_str().unwrap())
-        .collect()
-}
-
-pub async fn archive_full(world: &World, did: &RepoDid) -> (String, String, Bytes) {
+pub async fn archive_full(world: &World, did: &RepoDid, prefix: &str) -> (String, String, Bytes) {
     let (status, headers, body) = get(
         world,
-        &format!("/xrpc/sh.tangled.repo.archive?repo={did}&ref=main"),
+        &format!("/xrpc/org.tangled.git.getArchive?repo={did}&ref=main&prefix={prefix}"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1259,7 +1281,7 @@ pub async fn archive_full(world: &World, did: &RepoDid) -> (String, String, Byte
         .to_string();
     let last_modified = headers
         .get(header::LAST_MODIFIED)
-        .unwrap()
+        .expect("the archive includes the commit's time for date revalidation")
         .to_str()
         .unwrap()
         .to_string();
@@ -1335,6 +1357,11 @@ pub async fn assert_post_rejected(
     value: serde_json::Value,
 ) {
     let (status, body) = post_authed(world, method, actor, value).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{}: {body}", method.as_str());
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "{}: {body}",
+        method.as_str()
+    );
     assert_eq!(body["error"], "InvalidRequest", "{}", method.as_str());
 }

@@ -128,17 +128,7 @@ impl ImportJob {
         std::fs::write(&staged, serde_json::to_vec(self)?)?;
         std::fs::rename(&staged, repo_path.join(SIDECAR))
     }
-
-    pub(crate) fn content(&self) -> &'static str {
-        match self.state {
-            ImportState::Queued | ImportState::Fetching => "fetching",
-            ImportState::Present => "present",
-            ImportState::Partial => "partial",
-            ImportState::Failed => "failed",
-        }
-    }
 }
-
 pub struct ImportQueue {
     wake: mpsc::UnboundedSender<RepoDid>,
     processed: AtomicUsize,
@@ -356,14 +346,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         let placed = repo.clone();
         let _ = crate::run_blocking(move || {
             let git = state.layout.open(&placed)?;
-            crate::refrecords::sync_refs(
-                &state,
-                &git,
-                &placed,
-                &[],
-                None,
-                &knot_types::PushOptions::default(),
-            );
+            crate::refrecords::sync_refs(&state, &git, &placed, &[]);
             Ok(())
         })
         .await;

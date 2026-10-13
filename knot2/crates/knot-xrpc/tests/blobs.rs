@@ -351,7 +351,8 @@ async fn listblobs_pages_and_applies_since_at_each_records_rev() {
                     let (status, uploaded) = upload(world, did, body).await;
                     assert_eq!(status, StatusCode::OK, "{uploaded}");
                     let (status, written) =
-                        create_with_blob(world, Some(&owner()), did, uploaded["blob"].clone()).await;
+                        create_with_blob(world, Some(&owner()), did, uploaded["blob"].clone())
+                            .await;
                     assert_eq!(status, StatusCode::OK, "{written}");
                     (common::commit_rev_of(&written), blob_cid_link(body))
                 }

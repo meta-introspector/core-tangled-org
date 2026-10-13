@@ -14,15 +14,7 @@ use crate::error::XrpcError;
 use crate::reads::require_hosted;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
-pub(crate) const SET_DEFAULT_ROUTE: &str = "/xrpc/sh.tangled.repo.setDefaultBranch";
-pub(crate) const DELETE_ROUTE: &str = "/xrpc/sh.tangled.repo.deleteBranch";
-
-#[derive(Deserialize)]
-struct SetDefaultBranchInput {
-    repo: RepoDid,
-    #[serde(rename = "defaultBranch")]
-    default_branch: BranchName,
-}
+pub(crate) const DELETE_ROUTE: &str = "/xrpc/org.tangled.git.deleteBranch";
 
 #[derive(Deserialize)]
 struct DeleteBranchInput {
@@ -32,34 +24,17 @@ struct DeleteBranchInput {
 
 const BRANCH_DENIED: &str = "only repository owner or a collaborator may change its branches";
 
-pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
-    let input: SetDefaultBranchInput = decode(&body)?;
-    let repo_did = require_hosted(&state, input.repo)?;
-    crate::authorize_push(&state, &actor, &repo_did, BRANCH_DENIED).await?;
-    let refname = input.default_branch.head_ref();
-
-    let layout = state.layout.clone();
-    let target = repo_did.clone();
-    run_blocking(move || {
-        let repo = layout.open(&target)?;
-        let target_exists = repo.find_ref(&refname)?.is_some();
-        let has_branches = !repo.branches()?.is_empty();
-        if !target_exists && has_branches {
-            return Err(XrpcError::not_found("no such branch to set as default"));
-        }
-        repo.set_head(&refname).map_err(XrpcError::from)
-    })
-    .await?;
-
-    crate::refrecords::sync_default_branch(&state, &repo_did).await;
-
-    Ok(ok_empty())
+pub(crate) fn set_default_head(
+    repo: &knot_git::Repo,
+    default_branch: &BranchName,
+) -> Result<(), XrpcError> {
+    let refname = default_branch.head_ref();
+    let target_exists = repo.find_ref(&refname)?.is_some();
+    let has_branches = !repo.branches()?.is_empty();
+    if !target_exists && has_branches {
+        return Err(XrpcError::not_found("no such branch to set as default"));
+    }
+    repo.set_head(&refname).map_err(XrpcError::from)
 }
 
 pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(

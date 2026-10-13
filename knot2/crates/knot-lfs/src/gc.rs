@@ -43,7 +43,7 @@ fn unix_seconds(now: SystemTime) -> UnixSeconds {
 fn reachable_pointers(repo: &Repo, floor: UnixSeconds) -> Result<HashSet<LfsOid>, GitError> {
     let roots: Vec<Oid> = repo
         .retained_oids(floor, |class| match class {
-            RefClass::Public | RefClass::Hidden => true,
+            RefClass::Public | RefClass::Hidden | RefClass::Tngl => true,
             RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => false,
         })?
         .into_iter()

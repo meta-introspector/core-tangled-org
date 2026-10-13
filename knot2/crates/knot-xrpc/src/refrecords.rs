@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use knot_git::{RefUpdate, Repo};
 use knot_record::chain;
-use knot_record::git_ref::{self, GIT_REF_COLLECTION};
 use knot_record::git_refs;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, Oid, PushOptions, RefName, RepoDid};
@@ -16,8 +15,6 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
     git: &Repo,
     did: &RepoDid,
     applied: &[RefUpdate],
-    editor: Option<&AccountDid>,
-    push_options: &PushOptions,
 ) -> usize {
     let _guard = state.cob_locks.repo(did);
     let now = state.now();
@@ -25,17 +22,6 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
         Ok(signer) => signer,
         Err(error) => {
             tracing::error!(%error, "the signing key wouldn't load, so this repository's ref records stay unwritten");
-            return 0;
-        }
-    };
-    let records = match git_ref::desired_records(git, applied, editor, push_options.as_slice()) {
-        Ok(records) => records,
-        Err(error) => {
-            tracing::error!(
-                repo = did.as_str(),
-                %error,
-                "the ref record set wouldn't build, a restart resyncs it"
-            );
             return 0;
         }
     };
@@ -52,39 +38,23 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
     };
     let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
     let chunks = match futures::executor::block_on(async {
-        match (chain::tip(git), records.is_empty() && refs_self.is_empty()) {
+        match (chain::tip(git), refs_self.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
-                let seeded = chain::in_tree(records.into_iter().chain(refs_self).collect());
+                let seeded = chain::in_tree(refs_self);
                 chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
             }
             (Ok(Some(_)), _) => {
-                let mut chunks = chain::sync(
+                chain::sync(
                     git,
                     did,
-                    std::slice::from_ref(
-                        &knot_types::RecordCollection::new(GIT_REF_COLLECTION)
-                            .expect("Git ref collection is valid nsid"),
-                    ),
-                    &chain::in_tree(records),
+                    std::slice::from_ref(&git_refs::git_refs_collection()),
+                    &chain::in_tree(refs_self),
                     &signer,
                     &mut emit,
                     now,
                 )
-                .await?;
-                chunks.extend(
-                    chain::sync(
-                        git,
-                        did,
-                        std::slice::from_ref(&git_refs::git_refs_collection()),
-                        &chain::in_tree(refs_self),
-                        &signer,
-                        &mut emit,
-                        now,
-                    )
-                    .await?,
-                );
-                Ok(chunks)
+                .await
             }
             (Err(error), _) => Err(error),
         }
@@ -126,7 +96,7 @@ pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
     refname: RefName,
     old: Option<Oid>,
     new: Oid,
-    actor: AccountDid,
+    _actor: AccountDid,
 ) -> Result<(), XrpcError> {
     let layout = state.layout.clone();
     let state = Arc::clone(state);
@@ -140,14 +110,7 @@ pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
             },
             None => RefUpdate::Create { name: refname, new },
         };
-        sync_refs(
-            &state,
-            &repo,
-            &did,
-            std::slice::from_ref(&update),
-            Some(&actor),
-            &PushOptions::default(),
-        );
+        sync_refs(&state, &repo, &did, std::slice::from_ref(&update));
         Ok(())
     })
     .await
@@ -163,14 +126,7 @@ pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
     let target = did.clone();
     if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
         let repo = layout.open(&target)?;
-        sync_refs(
-            &state,
-            &repo,
-            &target,
-            std::slice::from_ref(&update),
-            None,
-            &PushOptions::default(),
-        );
+        sync_refs(&state, &repo, &target, std::slice::from_ref(&update));
         Ok(())
     })
     .await
@@ -188,7 +144,7 @@ pub(crate) async fn sync_default_branch<H: HttpTransport, C: Clock>(
     let target = did.clone();
     if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
         let repo = layout.open(&target)?;
-        sync_refs(&state, &repo, &target, &[], None, &PushOptions::default());
+        sync_refs(&state, &repo, &target, &[]);
         Ok(())
     })
     .await
@@ -210,7 +166,7 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         pusher: &AccountDid,
         options: &PushOptions,
     ) {
-        sync_refs(&self.state, repo, repo_did, applied, Some(pusher), options);
+        sync_refs(&self.state, repo, repo_did, applied);
         match self.state.secrets.signer(&self.state.knot_did) {
             Ok(signer) => firehose::publish_push(
                 &self.state.firehose,

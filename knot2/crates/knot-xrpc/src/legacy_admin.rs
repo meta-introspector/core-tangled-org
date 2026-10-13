@@ -18,9 +18,13 @@ use crate::blocklist::{ban_account, unban_account};
 use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::invite_codes::invite_url;
-use crate::members::{SubjectInput, commit_members, offer_membership};
+use crate::members::{commit_members, offer_membership};
 use crate::{XrpcState, basic_credentials, decode, enforce_pre_auth_limit};
 
+#[derive(serde::Deserialize)]
+struct SubjectInput {
+    subject: knot_types::AccountDid,
+}
 pub const ADD_MEMBER_ROUTE: &str = "/admin/addMember";
 pub const CREATE_INVITE_CODE_ROUTE: &str = "/xrpc/org.tangled.temp.server.createInviteCode";
 pub const TEMP_ADD_MEMBER_ROUTE: &str = "/xrpc/org.tangled.temp.server.addMember";

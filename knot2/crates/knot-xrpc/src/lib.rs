@@ -14,14 +14,13 @@ pub mod imports;
 pub mod invite_codes;
 pub mod legacy_admin;
 mod lfs;
-mod lists;
 mod locks;
 pub mod materialize;
 mod members;
 mod merge;
+pub mod migrate;
 mod mint;
 mod out;
-mod patchtext;
 pub mod plc;
 mod query;
 mod reads;
@@ -30,7 +29,6 @@ mod refrecords;
 mod repos;
 mod reservations;
 mod service;
-mod sniff;
 mod social;
 
 #[cfg(test)]
@@ -91,7 +89,7 @@ use knot_resource::{
     AdmitGuard, Rejection, SocialBudgetBytes, SocialCharge, SubjectKey, SubjectLimiter,
 };
 
-pub(crate) const PUSH_NSID: &str = "sh.tangled.repo.push";
+pub(crate) const PUSH_NSID: &str = "org.tangled.git.receivePack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadBudget {
@@ -258,19 +256,6 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)
     }
 
-    // identifies the caller when one is presented, anonymous otherwise;
-    // invalid presented credentials still fail the request
-    pub(crate) async fn authenticate_optional(
-        &self,
-        headers: &HeaderMap,
-        method: &Method,
-    ) -> Result<Option<AccountDid>, XrpcError> {
-        match headers.contains_key(AUTHORIZATION) {
-            true => self.authenticate(headers, method).await.map(Some),
-            false => Ok(None),
-        }
-    }
-
     pub(crate) async fn authenticate_write(
         &self,
         headers: &HeaderMap,
@@ -356,26 +341,13 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     let merge_routes = Router::new()
-        // .route(merge::MERGE_ROUTE, post(merge::merge::<H, C>))
         .route(merge::MERGE_CHECK_ROUTE, post(merge::merge_check::<H, C>))
         .layer(DefaultBodyLimit::max(state.byte_limits.patch.get()));
     Router::new()
         .merge(merge_routes)
-        .route(members::ADD_ROUTE, post(members::add_member::<H, C>))
-        .route(members::REMOVE_ROUTE, post(members::remove_member::<H, C>))
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
-        )
-        .route(blocklist::BAN_ROUTE, post(blocklist::ban::<H, C>))
-        .route(blocklist::UNBAN_ROUTE, post(blocklist::unban::<H, C>))
-        .route(
-            collaborators::ADD_ROUTE,
-            post(collaborators::add_collaborator::<H, C>),
-        )
-        .route(
-            collaborators::REMOVE_ROUTE,
-            post(collaborators::remove_collaborator::<H, C>),
         )
         .route(
             social::CREATE_RECORD_ROUTE,
@@ -387,30 +359,23 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             post(social::delete_record::<H, C>),
         )
         .route(
-            social::LIST_COB_VERSIONS_ROUTE,
-            get(social::list_cob_versions::<H, C>),
+            social::LIST_RECORD_VERSIONS_ROUTE,
+            get(social::list_record_versions::<H, C>),
         )
-        .route(social::PULL_MERGE_ROUTE, post(social::merge_pull::<H, C>))
+        .route(social::MERGE_PATCH_ROUTE, post(social::merge_pull::<H, C>))
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
-        .route(repos::RENAME_ROUTE, post(repos::rename_repo::<H, C>))
-        .route(
-            repos::POLICY_ROUTE,
-            post(repos::set_contribution_policy::<H, C>),
-        )
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
         .route(mint::MINT_TOKEN_ROUTE, post(mint::mint_token::<H, C>))
         .route(
-            branches::SET_DEFAULT_ROUTE,
-            post(branches::set_default_branch::<H, C>),
+            service::RECEIVE_PACK_ROUTE,
+            post(service::receive_pack::<H, C>),
         )
         .route(
             branches::DELETE_ROUTE,
             post(branches::delete_branch::<H, C>),
         )
-        .route(git::KEEP_COMMIT_ROUTE, post(git::keep_commit::<H, C>))
         .route(forks::SYNC_ROUTE, post(forks::fork_sync::<H, C>))
-        .route(forks::HIDDEN_REF_ROUTE, post(forks::hidden_ref::<H, C>))
         .route(reads::TREE_ROUTE, get(reads::repo_tree::<H, C>))
         .route(reads::LOG_ROUTE, get(reads::repo_log::<H, C>))
         .route(reads::BRANCHES_ROUTE, get(reads::repo_branches::<H, C>))
@@ -418,28 +383,13 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(reads::TAGS_ROUTE, get(reads::repo_tags::<H, C>))
         .route(reads::TAG_ROUTE, get(reads::repo_tag::<H, C>))
         .route(reads::BLOB_ROUTE, get(reads::repo_blob::<H, C>))
+        .route(reads::ENTRY_ROUTE, get(reads::repo_entry::<H, C>))
         .route(reads::BLAME_ROUTE, get(reads::repo_blame::<H, C>))
         .route(reads::DIFF_ROUTE, get(reads::repo_diff::<H, C>))
-        .route(reads::COMPARE_ROUTE, get(reads::repo_compare::<H, C>))
         .route(reads::ARCHIVE_ROUTE, get(reads::repo_archive::<H, C>))
         .route(reads::LANGUAGES_ROUTE, get(reads::repo_languages::<H, C>))
-        .route(
-            reads::GET_DEFAULT_BRANCH_ROUTE,
-            get(reads::repo_get_default_branch::<H, C>),
-        )
-        .route(
-            reads::DESCRIBE_REPO_ROUTE,
-            get(reads::repo_describe_repo::<H, C>),
-        )
         .route(reads::LIST_REFS_ROUTE, get(reads::git_list_refs::<H, C>))
-        .route(reads::LIST_REPOS_ROUTE, get(reads::sync_list_repos::<H, C>))
-        .route(lists::LIST_MEMBERS_ROUTE, get(lists::list_members::<H, C>))
-        .route(
-            lists::LIST_COLLABORATORS_ROUTE,
-            get(lists::list_collaborators::<H, C>),
-        )
         .route(service::VERSION_ROUTE, get(service::version::<H, C>))
-        .route(service::OWNER_ROUTE, get(service::owner::<H, C>))
         .route(
             "/xrpc/com.atproto.sync.getRepo",
             get(atproto::sync_get_repo::<H, C>),

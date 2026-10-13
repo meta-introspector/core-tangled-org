@@ -344,7 +344,8 @@ fn collect_roots(repo: &Repo, retention_floor: UnixSeconds) -> Result<HashSet<Oi
         | RefClass::Cob
         | RefClass::Checkpoint
         | RefClass::Hidden
-        | RefClass::Atproto => true,
+        | RefClass::Atproto
+        | RefClass::Tngl => true,
     })
     .map_err(MaintError::from)
 }

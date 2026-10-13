@@ -2,7 +2,6 @@ use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 
-use knot_types::RefName;
 use url::Url;
 
 #[derive(Clone, Debug)]
@@ -53,46 +52,4 @@ knot_types::text_newtype! {
     pub(crate) struct Patch(String) => verbatim;
     pub(crate) struct CommitMessage(String) => verbatim;
     pub(crate) struct CommitBody(String) => verbatim;
-}
-
-pub(crate) struct ForkRef(RefName);
-
-impl ForkRef {
-    pub(crate) fn hidden_ref(&self, remote: &RemoteRef) -> Option<RefName> {
-        RefName::new(format!("{}/{}", self.0.as_str(), remote.as_str())).ok()
-    }
-}
-
-// Comes as a bare name,
-// and `refs/hidden/` is the only place a fork staging ref is allowed to exist,
-// so `Deserialize` prepends the prefix & `RefName::new` validates the whole string,
-// therefore there's nothing to append after check.
-impl<'de> Deserialize<'de> for ForkRef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        RefName::new(format!("refs/hidden/{raw}"))
-            .map(ForkRef)
-            .map_err(|_| de::Error::custom("invalid fork ref"))
-    }
-}
-
-pub(crate) struct RemoteRef(knot_types::BranchName);
-
-impl RemoteRef {
-    pub(crate) fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-
-    pub(crate) fn head_ref(&self) -> RefName {
-        self.0.head_ref()
-    }
-}
-
-impl<'de> Deserialize<'de> for RemoteRef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        knot_types::BranchName::new(raw)
-            .map(RemoteRef)
-            .map_err(|_| de::Error::custom("invalid remote ref"))
-    }
 }

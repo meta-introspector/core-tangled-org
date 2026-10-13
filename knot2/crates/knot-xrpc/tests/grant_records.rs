@@ -6,7 +6,6 @@ use futures::StreamExt;
 use knot_record::grant::GrantCollection;
 use knot_types::{AccountDid, RecordCollection, RepoDid, RepoName};
 use serde::Deserialize;
-use serde_json::json;
 
 #[derive(Deserialize)]
 struct CommitLine {
@@ -78,6 +77,59 @@ async fn records_of(
     parsed["records"].as_array().cloned().unwrap_or_default()
 }
 
+async fn offer_member(
+    world: &World,
+    subject: &AccountDid,
+) -> (http::StatusCode, serde_json::Value) {
+    common::post_authed(
+        world,
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        common::grant_body(
+            &world.state.knot_repo,
+            &GrantCollection::Member.records(),
+            subject,
+            "2026-09-11T00:00:00Z",
+        ),
+    )
+    .await
+}
+
+async fn offer_collaborator(
+    world: &World,
+    repo: &RepoDid,
+    subject: &AccountDid,
+) -> (http::StatusCode, serde_json::Value) {
+    common::post_as(
+        world,
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &knot_types::ServiceDid::new(repo.as_str()).unwrap(),
+        common::grant_body(
+            repo,
+            &GrantCollection::Collaborator.records(),
+            subject,
+            "2026-09-11T00:00:00Z",
+        ),
+    )
+    .await
+}
+
+async fn revoke_collaborator(
+    world: &World,
+    repo: &RepoDid,
+    subject: &AccountDid,
+) -> (http::StatusCode, serde_json::Value) {
+    common::post_as(
+        world,
+        &nsid("com.atproto.repo.deleteRecord"),
+        &owner(),
+        &knot_types::ServiceDid::new(repo.as_str()).unwrap(),
+        common::grant_delete_body(repo, &GrantCollection::Collaborator.records(), subject),
+    )
+    .await
+}
+
 #[tokio::test]
 async fn the_offer_is_a_record_the_generic_surface_serves() {
     let world = World::administered();
@@ -95,28 +147,16 @@ async fn the_offer_is_a_record_the_generic_surface_serves() {
     let member_collection = GrantCollection::Member.records();
     let collaborator_collection = GrantCollection::Collaborator.records();
 
-    let (status, body) = common::post_authed(
-        &world,
-        &nsid("sh.tangled.knot.addMember"),
-        &owner(),
-        json!({ "subject": &member }),
-    )
-    .await;
-    assert_eq!(status, 200, "addMember served the offer: {body}");
-    let (status, body) = common::post_authed(
-        &world,
-        &nsid("sh.tangled.repo.addCollaborator"),
-        &owner(),
-        json!({ "repo": &repo, "subject": &collaborator }),
-    )
-    .await;
-    assert_eq!(status, 200, "addCollaborator served the offer: {body}");
+    let (status, body) = offer_member(&world, &member).await;
+    assert_eq!(status, 200, "createRecord served the member offer: {body}");
+    let (status, body) = offer_collaborator(&world, &repo, &collaborator).await;
+    assert_eq!(status, 200, "createRecord served the offer: {body}");
 
     let during = commits(&mut ws).await;
     assert_eq!(
         ops(&during, &knot_repo),
         vec![("create".into(), format!("{member_collection}/{member}"))],
-        "addMember emits one commit on the knot account: a create of the member record"
+        "the member offer emits 1 commit on the knot account: a create of the member record"
     );
     assert_eq!(
         ops(&during, &repo),
@@ -124,7 +164,7 @@ async fn the_offer_is_a_record_the_generic_surface_serves() {
             "create".into(),
             format!("{collaborator_collection}/{collaborator}")
         )],
-        "addCollaborator emits one commit on the repository: a create of the collaborator record"
+        "the collaborator offer emits 1 commit on the repository: a create of the record"
     );
 
     let members = records_of(&world, &knot_repo, &member_collection).await;
@@ -164,21 +204,15 @@ async fn the_offer_is_a_record_the_generic_surface_serves() {
         "getRecord finds the record by its DID rkey"
     );
 
-    let (status, _body) = common::post_authed(
-        &world,
-        &nsid("sh.tangled.repo.removeCollaborator"),
-        &owner(),
-        json!({ "repo": &repo, "subject": &collaborator }),
-    )
-    .await;
-    assert_eq!(status, 200, "removeCollaborator succeeds");
+    let (status, _body) = revoke_collaborator(&world, &repo, &collaborator).await;
+    assert_eq!(status, 200, "deleteRecord revokes the collaborator");
     assert_eq!(
         ops(&commits(&mut ws).await, &repo),
         vec![(
             "delete".into(),
             format!("{collaborator_collection}/{collaborator}")
         )],
-        "removeCollaborator emits one commit on the repository: a delete of the collaborator record"
+        "deleteRecord emits 1 commit on the repository: a delete of the collaborator record"
     );
     assert_eq!(
         records_of(&world, &repo, &collaborator_collection)

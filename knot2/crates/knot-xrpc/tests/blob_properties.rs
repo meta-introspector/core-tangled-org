@@ -24,7 +24,7 @@ const MAGICS: [(&[u8], &str); 8] = [
         "image/webp",
     ),
     (&[b'B', b'M', 1, 2, 3, 4], "image/bmp"),
-    (b"<svg xmlns=\"sh.tangled\"", "image/svg+xml"),
+    (b"<svg xmlns=\"org.tangled\"", "image/svg+xml"),
     (b"%PDF-1.7\n", "application/pdf"),
     (
         &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],

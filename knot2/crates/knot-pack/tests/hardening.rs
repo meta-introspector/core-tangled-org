@@ -196,7 +196,7 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
     let did = RepoDid::new("did:plc:squid").unwrap();
     let (bare, _work, c1, pack) = seeded(&layout, &did);
 
-    let cases: [(&str, &str, bool); 7] = [
+    let cases: [(&str, &str, bool); 8] = [
         (
             "refs/cobs/org.tangled.graph.collaborator/evil",
             "ng refs/cobs/org.tangled.graph.collaborator/evil",
@@ -215,6 +215,11 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
             false,
         ),
         ("refs/cob-checkpoints", "ng refs/cob-checkpoints", false),
+        (
+            "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
+            "ng refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
+            false,
+        ),
         ("refs/notes/commits", "ok refs/notes/commits", true),
     ];
     cases.iter().for_each(|(refname, verdict, lands)| {

@@ -525,7 +525,7 @@ mod tests {
     async fn a_stale_write_answers_the_uri_and_cid_a_client_rebases_onto() {
         let uri = knot_types::AtUri::from_parts_owned(
             "did:plc:squid",
-            "sh.tangled.repo.issue",
+            "org.tangled.track.ticket",
             "3lubrptx57d22",
         )
         .unwrap();

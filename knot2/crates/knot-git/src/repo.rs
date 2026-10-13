@@ -411,15 +411,17 @@ pub enum RefClass {
     Checkpoint,
     Hidden,
     Atproto,
+    Tngl,
 }
 
 impl RefClass {
-    pub const ALL: [RefClass; 5] = [
+    pub const ALL: [RefClass; 6] = [
         RefClass::Public,
         RefClass::Cob,
         RefClass::Checkpoint,
         RefClass::Hidden,
         RefClass::Atproto,
+        RefClass::Tngl,
     ];
 
     pub fn of(name: &RefName) -> RefClass {
@@ -433,6 +435,7 @@ impl RefClass {
             "cob-checkpoints" => RefClass::Checkpoint,
             "hidden" => RefClass::Hidden,
             "atproto" => RefClass::Atproto,
+            "tngl" => RefClass::Tngl,
             _ => RefClass::Public,
         }
     }
@@ -444,13 +447,18 @@ impl RefClass {
             RefClass::Checkpoint => Some("refs/cob-checkpoints"),
             RefClass::Hidden => Some("refs/hidden"),
             RefClass::Atproto => Some("refs/atproto"),
+            RefClass::Tngl => Some("refs/tngl"),
         }
     }
 
     pub fn is_public(self) -> bool {
         match self {
             RefClass::Public => true,
-            RefClass::Cob | RefClass::Checkpoint | RefClass::Hidden | RefClass::Atproto => false,
+            RefClass::Cob
+            | RefClass::Checkpoint
+            | RefClass::Hidden
+            | RefClass::Atproto
+            | RefClass::Tngl => false,
         }
     }
 }
@@ -1769,6 +1777,11 @@ mod tests {
             ("refs/cob-checkpoints/main", RefClass::Checkpoint),
             ("refs/hidden", RefClass::Hidden),
             ("refs/hidden/feature/main", RefClass::Hidden),
+            ("refs/tngl", RefClass::Tngl),
+            (
+                "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
+                RefClass::Tngl,
+            ),
         ];
         cases.iter().for_each(|(raw, class)| {
             assert_eq!(

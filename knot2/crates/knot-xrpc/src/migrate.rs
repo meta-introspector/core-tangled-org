@@ -1,0 +1,143 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use knot_git::Repo;
+use knot_record::chain;
+use knot_runtime::{Clock, HttpTransport};
+use knot_types::{RefName, RepoDid, UnixSeconds};
+
+use crate::XrpcState;
+
+#[derive(Debug, thiserror::Error)]
+pub enum MigrateError {
+    #[error(transparent)]
+    Cob(#[from] knot_cob::CobError),
+    #[error(transparent)]
+    Chain(#[from] chain::ChainError),
+    #[error(transparent)]
+    Git(#[from] knot_git::GitError),
+    #[error(transparent)]
+    Frames(#[from] crate::firehose::UnstampedFrames),
+    #[error("the signing key wouldn't load for the legacy sweep: {0}")]
+    Key(#[from] knot_secrets::SecretsError),
+}
+
+const LEGACY_COLLECTIONS: [&str; 4] = [
+    "sh.tangled.git.ref",
+    "sh.tangled.knot.member",
+    "sh.tangled.knot.block",
+    "sh.tangled.repo.collaborator",
+];
+
+pub fn legacy_meta_refs(meta: &Repo) -> Result<usize, MigrateError> {
+    Ok(knot_cob::migrate_legacy_refs(meta)?)
+}
+
+pub fn legacy_state<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+) -> Result<usize, MigrateError> {
+    let meta = Repo::open(&state.meta_path)?;
+    let mut swept = knot_cob::migrate_legacy_refs(&meta)?;
+    swept += sweep_legacy_records(state, &meta, &state.knot_repo)?;
+    for repo in state.index.hosted_repos() {
+        let git = state.layout.open(&repo)?;
+        swept += knot_cob::migrate_legacy_refs(&git)?;
+        swept += normalize_keep_refs(&git)?;
+        swept += sweep_legacy_records(state, &git, &repo)?;
+    }
+    Ok(swept)
+}
+
+fn sweep_legacy_records<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+) -> Result<usize, MigrateError> {
+    if chain::tip(git)?.is_none() {
+        return Ok(0);
+    }
+    let now: UnixSeconds = state.now();
+    let records = chain::in_tree(BTreeMap::new());
+    let collections: Vec<_> = LEGACY_COLLECTIONS
+        .iter()
+        .map(|nsid| knot_types::RecordCollection::new(*nsid).expect("literal NSID parses"))
+        .collect();
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let chunks = futures::executor::block_on(chain::settle(
+        git,
+        did,
+        &collections,
+        &records,
+        &signer,
+        &mut emit,
+        now,
+    ))?;
+    emit.finish()?;
+    Ok(chunks.len())
+}
+
+fn normalize_keep_refs(git: &Repo) -> Result<usize, MigrateError> {
+    let renamed: Vec<_> = git
+        .references()?
+        .into_iter()
+        .filter_map(|record| {
+            let modern = normalized_keep_name(&record.name)?;
+            Some((record.name, modern, record.target))
+        })
+        .collect();
+    let count = renamed.len();
+    git.rename_references(renamed)?;
+    Ok(count)
+}
+
+fn normalized_keep_name(name: &RefName) -> Option<RefName> {
+    const KEEP_PREFIX: &str = "refs/tngl/keep/";
+    let rest = name.as_str().strip_prefix(KEEP_PREFIX)?;
+    let components: Vec<_> = rest
+        .split('/')
+        .map(modernized_component)
+        .collect::<Option<_>>()?;
+    let joined = components.join("/");
+    (joined != rest)
+        .then(|| format!("{KEEP_PREFIX}{joined}"))
+        .and_then(|modern| RefName::new(modern).ok())
+}
+
+fn modernized_component(component: &str) -> Option<String> {
+    let decoded = percent_decode(component)?;
+    let modern = match knot_types::TypeName::new(&decoded) {
+        Ok(type_name) => knot_cob::modernized_type_of(&type_name)
+            .map(|modern| modern.as_str().to_string())
+            .unwrap_or_else(|| {
+                decoded
+                    .strip_prefix("sh.tangled.")
+                    .map(|rest| format!("org.tangled.{rest}"))
+                    .unwrap_or(decoded.clone())
+            }),
+        Err(_) => decoded,
+    };
+    Some(crate::git::encode_ref_component(&modern))
+}
+
+fn percent_decode(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' => {
+                let pair = bytes.get(at + 1..at + 3)?;
+                let high = (pair[0] as char).to_digit(16)?;
+                let low = (pair[1] as char).to_digit(16)?;
+                out.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}

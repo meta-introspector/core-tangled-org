@@ -395,6 +395,10 @@ fn the_push_guard_allows_a_branch_and_names_the_namespace_it_refuses() {
             "knot-written collaborative-object snapshots",
         ),
         ("refs/hidden/feature/main", "server-side fork staging"),
+        (
+            "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
+            "knot-written keep refs",
+        ),
     ]
     .iter()
     .for_each(|(refname, names_itself)| {

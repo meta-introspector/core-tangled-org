@@ -74,7 +74,7 @@ async fn an_indigo_client_consumes_the_firehose() {
             ),
             (
                 "KNOT_TEST_DELETE_TOKEN",
-                common::service_jwt(&nsid("sh.tangled.repo.delete"), &owner()),
+                common::service_jwt(&nsid("org.tangled.repo.deleteRepo"), &owner()),
             ),
         ],
     )
@@ -93,7 +93,7 @@ async fn a_knotfeed_consumer_reads_the_ref_records() {
         "2026-06-01T12:30:00+02:00",
     );
     let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, &owner(), &["-o", "skip-ci", "main"]).await;
+    http_push(work.path(), addr, &did, &owner(), &["main"]).await;
     let sha = sh_git(work.path(), &["rev-parse", "HEAD"]);
 
     go_test(
@@ -101,7 +101,6 @@ async fn a_knotfeed_consumer_reads_the_ref_records() {
         &[
             ("KNOT_TEST_ADDR", format!("127.0.0.1:{}", addr.port())),
             ("KNOT_TEST_REPO_DID", did.as_str().to_owned()),
-            ("KNOT_TEST_EDITOR", owner().to_string()),
             ("KNOT_TEST_SHA", sha.trim().to_owned()),
         ],
     )

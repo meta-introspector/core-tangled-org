@@ -120,49 +120,9 @@ pub(crate) fn next_cursor<const DEFAULT: usize, const MAX: usize>(
         .filter(|&end| end < total.get())
         .map(Cursor::new)
 }
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Order {
-    #[default]
-    Desc,
-    Asc,
-}
-
-impl Order {
-    pub(crate) fn descending(self) -> bool {
-        matches!(self, Order::Desc)
-    }
-}
-
-impl<'de> Deserialize<'de> for Order {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        match String::deserialize(deserializer)?.as_str() {
-            "" | "desc" => Ok(Order::Desc),
-            "asc" => Ok(Order::Asc),
-            _ => Err(de::Error::custom("order must be 'asc' or 'desc'")),
-        }
-    }
-}
-
 pub(crate) enum RepoArg {
     Did(RepoDid),
     OwnerRkey { owner: OwnerDid, rkey: RepoRkey },
-}
-
-impl RepoArg {
-    pub(crate) fn basename(&self) -> &str {
-        match self {
-            RepoArg::Did(did) => did.as_str(),
-            RepoArg::OwnerRkey { rkey, .. } => rkey.as_str(),
-        }
-    }
-
-    pub(crate) fn to_param(&self) -> String {
-        match self {
-            RepoArg::Did(did) => did.as_str().to_string(),
-            RepoArg::OwnerRkey { owner, rkey } => format!("{}/{}", owner.as_str(), rkey.as_str()),
-        }
-    }
 }
 
 impl<'de> Deserialize<'de> for RepoArg {
@@ -292,20 +252,5 @@ impl<'de> Deserialize<'de> for TreePath {
                 Err(_) => TreePath::Outside(raw),
             },
         })
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct RawFlag(bool);
-
-impl RawFlag {
-    pub(crate) fn requested(&self) -> bool {
-        self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for RawFlag {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(RawFlag(String::deserialize(deserializer)? == "true"))
     }
 }

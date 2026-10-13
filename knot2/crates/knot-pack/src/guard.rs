@@ -43,6 +43,7 @@ impl PushGuard {
             }
             RefClass::Hidden => RefDecision::Reject(self.messages.reject.hidden_reserved.text()),
             RefClass::Atproto => RefDecision::Reject(self.messages.reject.atproto_reserved.text()),
+            RefClass::Tngl => RefDecision::Reject(self.messages.reject.tngl_reserved.text()),
         }
     }
 

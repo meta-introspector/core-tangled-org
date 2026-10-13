@@ -100,7 +100,7 @@ fn blame_timeout() -> XrpcError {
 
 fn names_reserved(refspec: &str) -> bool {
     match RefClass::of_revspec(refspec) {
-        RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => true,
+        RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto | RefClass::Tngl => true,
         RefClass::Public | RefClass::Hidden => false,
     }
 }
