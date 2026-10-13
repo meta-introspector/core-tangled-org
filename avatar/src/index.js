@@ -7,6 +7,7 @@ import {
   PlcDidDocumentResolver,
   WebDidDocumentResolver,
 } from "@atcute/identity-resolver";
+import { gradientSvg } from "./gradient.js";
 
 // Initialize resolvers for Cloudflare Workers
 const handleResolver = new CompositeHandleResolver({
@@ -43,20 +44,6 @@ const getActorResolver = (env) => {
 
 export default {
   async fetch(request, env) {
-    // Helper function to generate a color from a string
-    const stringToColor = (str) => {
-      let hash = 0;
-      for (let i = 0; i < str.length; i++) {
-        hash = str.charCodeAt(i) + ((hash << 5) - hash);
-      }
-      let color = "#";
-      for (let i = 0; i < 3; i++) {
-        const value = (hash >> (i * 8)) & 0xff;
-        color += ("00" + value.toString(16)).substr(-2);
-      }
-      return color;
-    };
-
     // Helper function to fetch Tangled profile from PDS
     const getTangledAvatarFromPDS = async (actor) => {
       try {
@@ -254,16 +241,16 @@ You can't use this directly unfortunately since all requests are signed and may 
       }
 
       if (!avatarUrl) {
-        // Generate a random color based on the actor string
+        // No avatar anywhere, so generate an atmospheric gradient placeholder
+        // that is deterministic for this actor.
         console.log({
           level: "debug",
           message: "no avatar found, generating placeholder",
           actor: actor,
         });
 
-        const bgColor = stringToColor(actor);
         const size = width ?? 128;
-        const svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size}" fill="${bgColor}"/></svg>`;
+        const svg = gradientSvg(actor, size);
         const svgData = new TextEncoder().encode(svg);
 
         response = new Response(svgData, {

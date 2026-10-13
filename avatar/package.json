@@ -8,6 +8,7 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
+    "playground": "npx --yes serve -l 8787 .",
     "test": "vitest"
   },
   "dependencies": {
