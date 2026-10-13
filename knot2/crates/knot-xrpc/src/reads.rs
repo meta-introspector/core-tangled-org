@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -7,61 +7,51 @@ use axum::extract::{Query, Request, State};
 use axum::response::{IntoResponse, Response};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use serde::de::{self, Deserializer};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use tokio::time::timeout;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use knot_cobs::RepoRef;
 use knot_git::{
-    ArchiveFormat, BinaryBudget, Commit, CommitRange, EntryKind, GitError, Layout, LogLimit,
-    LogSkip, RefClass, Repo, SizedEntry,
+    ArchiveFormat, BinaryBudget, BinaryDiff, BranchInfo, BranchTip, Commit, EntryKind, FilePatch,
+    GitError, Identity, Layout, LineOp, LogLimit, LogSkip, PatchBody, PatchStatus, RefClass, Repo,
+    SizedEntry, TagInfo,
 };
-use knot_index::{Coverage, Resolved};
+use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AuthorName, Email, Oid, OwnerDid, RepoDid, RepoPath, RepoRkey};
+use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName};
 
 use crate::error::XrpcError;
-use crate::out::{
-    BranchJson, CommitJson, FileJson, FormatPatchJson, PatchIdentityJson, TagJson, ZERO_TIME,
-    fold_subject, message_body, nice_diff, normalize_message_section, rfc2822, rfc3339,
-};
-use crate::patchtext::{render_format_patch, render_patches};
+use crate::out::{fold_subject, rfc3339};
 use crate::query::{
-    BranchArg, Limit, Offset, Order, RawFlag, RepoArg, Revspec, TagArg, Total, TreePath,
-    ValidatedQuery, next_cursor,
+    BranchArg, Limit, Offset, RepoArg, Revspec, TagArg, Total, TreePath, ValidatedQuery,
+    next_cursor,
 };
-use crate::{XrpcState, run_blocking, sniff};
+use crate::{XrpcState, run_blocking};
 
-pub(crate) const TREE_ROUTE: &str = "/xrpc/sh.tangled.repo.tree";
-pub(crate) const LOG_ROUTE: &str = "/xrpc/sh.tangled.repo.log";
-pub(crate) const BRANCHES_ROUTE: &str = "/xrpc/sh.tangled.repo.branches";
-pub(crate) const BRANCH_ROUTE: &str = "/xrpc/sh.tangled.repo.branch";
-pub(crate) const TAGS_ROUTE: &str = "/xrpc/sh.tangled.repo.tags";
-pub(crate) const TAG_ROUTE: &str = "/xrpc/sh.tangled.repo.tag";
-pub(crate) const BLOB_ROUTE: &str = "/xrpc/sh.tangled.repo.blob";
-pub(crate) const BLAME_ROUTE: &str = "/xrpc/sh.tangled.repo.blame";
-pub(crate) const DIFF_ROUTE: &str = "/xrpc/sh.tangled.repo.diff";
-pub(crate) const COMPARE_ROUTE: &str = "/xrpc/sh.tangled.repo.compare";
-pub(crate) const ARCHIVE_ROUTE: &str = "/xrpc/sh.tangled.repo.archive";
-pub(crate) const LANGUAGES_ROUTE: &str = "/xrpc/sh.tangled.repo.languages";
-pub(crate) const GET_DEFAULT_BRANCH_ROUTE: &str = "/xrpc/sh.tangled.repo.getDefaultBranch";
-pub(crate) const DESCRIBE_REPO_ROUTE: &str = "/xrpc/sh.tangled.repo.describeRepo";
-pub(crate) const LIST_REFS_ROUTE: &str = "/xrpc/sh.tangled.git.listRefs";
-pub(crate) const LIST_REPOS_ROUTE: &str = "/xrpc/sh.tangled.sync.listRepos";
+pub(crate) const TREE_ROUTE: &str = "/xrpc/org.tangled.git.getTree";
+pub(crate) const LOG_ROUTE: &str = "/xrpc/org.tangled.git.listCommits";
+pub(crate) const BRANCHES_ROUTE: &str = "/xrpc/org.tangled.git.listBranches";
+pub(crate) const BRANCH_ROUTE: &str = "/xrpc/org.tangled.git.getBranch";
+pub(crate) const TAGS_ROUTE: &str = "/xrpc/org.tangled.git.listTags";
+pub(crate) const TAG_ROUTE: &str = "/xrpc/org.tangled.git.getTag";
+pub(crate) const BLOB_ROUTE: &str = "/xrpc/org.tangled.git.getBlob";
+pub(crate) const ENTRY_ROUTE: &str = "/xrpc/org.tangled.git.getEntry";
+pub(crate) const BLAME_ROUTE: &str = "/xrpc/org.tangled.git.getBlame";
+pub(crate) const DIFF_ROUTE: &str = "/xrpc/org.tangled.git.getDiff";
+pub(crate) const ARCHIVE_ROUTE: &str = "/xrpc/org.tangled.git.getArchive";
+pub(crate) const LANGUAGES_ROUTE: &str = "/xrpc/org.tangled.git.listLanguages";
+pub(crate) const LIST_REFS_ROUTE: &str = "/xrpc/org.tangled.git.listRefs";
 
 const DEFAULT_PAGE: usize = 50;
 const MAX_PAGE: usize = 100;
 const LIST_REFS_DEFAULT: usize = 100;
 const LIST_REFS_MAX: usize = 1000;
-const LIST_REPOS_DEFAULT: usize = 50;
-const LIST_REPOS_MAX: usize = 1000;
 const MAX_BLOB_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_BLAME_OBJECT_BYTES: u64 = 1024 * 1024;
 const MAX_BLAME_RUNS: usize = 50_000;
 const BLAME_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_COMPARE_COMMITS: usize = 500;
 const RAW_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 pub(crate) fn repo_not_found() -> XrpcError {
@@ -106,17 +96,6 @@ fn blame_timeout() -> XrpcError {
         "BlameTimeout",
         "blame exceeded its computation time budget",
     )
-}
-
-fn blob_serving_limit(raw: bool, response_limit: usize) -> u64 {
-    match raw {
-        true => MAX_BLOB_BYTES,
-        false => MAX_BLOB_BYTES.min(response_limit as u64 / 4 * 3),
-    }
-}
-
-fn readme_serving_limit(response_limit: usize) -> u64 {
-    response_limit as u64 / 8
 }
 
 fn names_reserved(refspec: &str) -> bool {
@@ -251,15 +230,6 @@ pub(crate) fn json(value: impl Serialize, limit: usize) -> Result<Response, Xrpc
     }
 }
 
-#[derive(Deserialize)]
-pub(crate) struct TreeParams {
-    repo: RepoArg,
-    #[serde(rename = "ref", default)]
-    refspec: Revspec,
-    #[serde(default)]
-    path: TreePath,
-}
-
 #[derive(Serialize)]
 struct SignatureOut {
     name: AuthorName,
@@ -267,13 +237,59 @@ struct SignatureOut {
     when: String,
 }
 
+impl SignatureOut {
+    fn of(identity: &Identity) -> Self {
+        Self {
+            name: identity.name.clone(),
+            email: identity.email.clone(),
+            when: rfc3339(identity.time.get(), identity.offset_seconds),
+        }
+    }
+
+    fn zero() -> Self {
+        Self {
+            name: AuthorName::new(""),
+            email: Email::new(""),
+            when: rfc3339(0, 0),
+        }
+    }
+}
+
+// org.tangled.git.defs#commit
 #[derive(Serialize)]
-struct LastCommitOut {
+struct CommitOut {
     hash: Oid,
+    author: SignatureOut,
+    committer: SignatureOut,
     message: String,
-    when: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    author: Option<SignatureOut>,
+    tree: Oid,
+}
+
+impl CommitOut {
+    fn of(commit: &Commit) -> Self {
+        Self {
+            hash: commit.id,
+            author: SignatureOut::of(&commit.author),
+            committer: SignatureOut::of(&commit.committer),
+            message: commit.message.clone(),
+            tree: commit.tree,
+        }
+    }
+}
+
+fn commit_out_of(repo: &Repo, id: Oid) -> Option<CommitOut> {
+    repo.find_commit(id)
+        .ok()
+        .map(|commit| CommitOut::of(&commit))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TreeParams {
+    repo: RepoDid,
+    #[serde(rename = "ref", default)]
+    refspec: Revspec,
+    #[serde(default)]
+    path: TreePath,
 }
 
 #[derive(Serialize)]
@@ -281,75 +297,22 @@ struct TreeEntryOut {
     name: String,
     mode: String,
     size: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_commit: Option<LastCommitOut>,
-}
-
-#[derive(Serialize)]
-struct ReadmeOut {
-    filename: String,
-    contents: String,
+    #[serde(rename = "lastCommit", skip_serializing_if = "Option::is_none")]
+    last_commit: Option<CommitOut>,
 }
 
 #[derive(Serialize)]
 struct TreeOut {
-    #[serde(rename = "ref")]
-    refspec: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dotdot: Option<String>,
-    files: Vec<TreeEntryOut>,
+    entries: Vec<TreeEntryOut>,
     #[serde(rename = "lastCommit", skip_serializing_if = "Option::is_none")]
-    last_commit: Option<LastCommitOut>,
-    readme: ReadmeOut,
-}
-
-fn is_readme(entry: &SizedEntry) -> bool {
-    let lower = entry.name.to_ascii_lowercase();
-    entry.kind.is_file()
-        && (lower == "readme"
-            || lower
-                .strip_prefix("readme.")
-                .is_some_and(|extension| !extension.is_empty() && !extension.contains('.')))
-}
-
-fn readme_of(
-    repo: &Repo,
-    commit: Oid,
-    dir: Option<&RepoPath>,
-    entries: &[SizedEntry],
-    response_limit: usize,
-) -> ReadmeOut {
-    entries
-        .iter()
-        .filter(|entry| is_readme(entry))
-        .find_map(|entry| {
-            let path = match dir {
-                None => RepoPath::new(entry.name.as_str()).ok()?,
-                Some(dir) => RepoPath::new(format!("{dir}/{}", entry.name)).ok()?,
-            };
-            let target = repo.entry_at(commit, &path).ok().flatten()?;
-            if repo.blob_size(target.oid).ok()? > readme_serving_limit(response_limit) {
-                return None;
-            }
-            let contents = repo.read_blob(target.oid).ok()?;
-            String::from_utf8(contents).ok().map(|contents| ReadmeOut {
-                filename: entry.name.clone(),
-                contents,
-            })
-        })
-        .unwrap_or(ReadmeOut {
-            filename: String::new(),
-            contents: String::new(),
-        })
+    last_commit: Option<CommitOut>,
 }
 
 pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<TreeParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
     let limit = state.byte_limits.response.get();
     let tree_deadline = state.budgets.tree_last_commit.get().deadline();
@@ -364,7 +327,6 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
             )
         };
         let dir = params.path.dir().ok_or_else(path_not_found)?;
-        let path = params.path.as_str();
         let entries = repo
             .tree_entries_at(commit, dir)?
             .ok_or_else(path_not_found)?;
@@ -378,38 +340,17 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
                 name: entry.name.clone(),
                 mode: entry.kind.mode_octal().to_string(),
                 size: entry.size as i64,
-                last_commit: attributed.get(&entry.name).map(|last| LastCommitOut {
-                    hash: last.id,
-                    message: last.subject.clone(),
-                    when: rfc3339(last.time.get(), 0),
-                    author: None,
-                }),
+                last_commit: attributed
+                    .get(&entry.name)
+                    .and_then(|last| commit_out_of(&repo, last.id)),
             })
             .collect();
         let newest = attributed.values().max_by_key(|last| (last.time, last.id));
-        let last_commit = newest.map(|last| LastCommitOut {
-            hash: last.id,
-            message: last.subject.clone(),
-            when: rfc3339(last.time.get(), 0),
-            author: repo.find_commit(last.id).ok().map(|commit| SignatureOut {
-                name: commit.author.name,
-                email: commit.author.email,
-                when: String::new(),
-            }),
-        });
-        let readme = readme_of(&repo, commit, dir, &entries, limit);
-        let parent = (!path.is_empty()).then(|| path.to_string());
-        let dotdot = (!path.is_empty())
-            .then(|| path.rsplit_once('/').map(|(parent, _)| parent.to_string()))
-            .flatten();
+        let last_commit = newest.and_then(|last| commit_out_of(&repo, last.id));
         json(
             TreeOut {
-                refspec: params.refspec.as_str().to_string(),
-                parent,
-                dotdot,
-                files,
+                entries: files,
                 last_commit,
-                readme,
             },
             limit,
         )
@@ -419,7 +360,7 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct LogParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(rename = "ref", default)]
     refspec: Revspec,
     #[serde(default)]
@@ -427,61 +368,115 @@ pub(crate) struct LogParams {
     #[serde(default)]
     limit: Limit<DEFAULT_PAGE, MAX_PAGE>,
     #[serde(default)]
-    cursor: Offset,
+    cursor: CommitCursor,
+}
+
+// the listCommits cursor is the commit id of the last commit of the
+// previous page, so pages resume right after it instead of counting
+// offsets that drift while history moves
+#[derive(Default)]
+struct CommitCursor(Option<Oid>);
+
+impl<'de> Deserialize<'de> for CommitCursor {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)? {
+            raw if raw.is_empty() => Ok(Self(None)),
+            raw => Oid::from_hex(&raw)
+                .map(Some)
+                .map(Self)
+                .map_err(|_| de::Error::custom("cursor must be a commit id of this repository")),
+        }
+    }
 }
 
 #[derive(Serialize)]
 struct LogOut {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    commits: Vec<CommitJson>,
-    #[serde(rename = "ref", skip_serializing_if = "String::is_empty")]
-    refspec: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    description: String,
-    log: bool,
-    #[serde(skip_serializing_if = "is_zero")]
-    total: usize,
-    page: usize,
-    per_page: usize,
+    commits: Vec<CommitOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<Oid>,
 }
 
-fn is_zero(value: &usize) -> bool {
-    *value == 0
+// does this commit change anything under `path` (a file or a directory)?
+// merge commits compare against their first parent only, which matches
+// how single-commit patches get rendered
+fn commit_touches(repo: &Repo, commit: &Commit, path: &TreePath) -> Result<bool, XrpcError> {
+    let path = match path {
+        TreePath::Root => return Ok(true),
+        TreePath::Outside(_) => return Ok(false),
+        TreePath::At(path) => path,
+    };
+    let patches = repo.commit_patches(
+        knot_git::PatchRange {
+            base: commit.parents.first().copied(),
+            head: commit.id,
+        },
+        &mut BinaryBudget::Omit,
+    )?;
+    Ok(patches.iter().any(|patch| {
+        patch.path.as_str() == path.as_str()
+            || patch
+                .path
+                .as_str()
+                .strip_prefix(path.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    }))
 }
 
 pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<LogParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
-    let offset = params.cursor.get();
+    if params.refspec.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing ref parameter"));
+    }
+    let did = require_hosted(&state, params.repo)?;
     let limit = params.limit.get();
     let layout = state.layout.clone();
     let response_limit = state.byte_limits.response.get();
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let start = commit_for(&repo, &params.refspec)?;
-        let (commits, total) =
-            repo.log_window(start, LogSkip::new(offset), LogLimit::new(limit))?;
-        json(
-            LogOut {
-                commits: commits.iter().map(CommitJson::of).collect(),
-                refspec: params.refspec.as_str().to_string(),
-                description: params.path.as_str().to_string(),
-                log: true,
-                total,
-                page: (offset / limit) + 1,
-                per_page: limit,
-            },
-            response_limit,
-        )
+        // one candidate beyond the page tells whether a cursor is due
+        let candidates: Vec<Commit> = match params.cursor.0 {
+            None => repo.log_window_bounded(
+                start,
+                LogSkip::new(0),
+                LogLimit::new(limit.saturating_add(1)),
+            )?,
+            Some(cursor) => {
+                let resume = repo.find_commit(cursor).map_err(|_| {
+                    XrpcError::invalid_request("cursor must be a commit id of this repository")
+                })?;
+                repo.log_past_bounded(start, resume.id, LogLimit::new(limit.saturating_add(1)))?
+                    .ok_or_else(|| {
+                        XrpcError::invalid_request(
+                            "cursor must sit in the ref's history, not beside it",
+                        )
+                    })?
+            }
+        };
+        let mut commits: Vec<CommitOut> = Vec::new();
+        for commit in candidates.iter().take(limit) {
+            if commit_touches(&repo, commit, &params.path)? {
+                commits.push(CommitOut::of(commit));
+            }
+        }
+        let cursor = (candidates.len() > limit)
+            .then(|| {
+                commits
+                    .last()
+                    .map(|last| last.hash)
+                    .or_else(|| candidates.get(limit - 1).map(|commit| commit.id))
+            })
+            .flatten();
+        json(LogOut { commits, cursor }, response_limit)
     })
     .await
 }
 
 #[derive(Deserialize)]
 pub(crate) struct BranchesParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(default)]
     limit: Limit<DEFAULT_PAGE, MAX_PAGE>,
     #[serde(default)]
@@ -489,18 +484,54 @@ pub(crate) struct BranchesParams {
 }
 
 #[derive(Serialize)]
+struct BranchInfoOut {
+    name: BranchName,
+    oid: Oid,
+    message: String,
+    author: SignatureOut,
+    committer: SignatureOut,
+}
+
+impl BranchInfoOut {
+    fn of(branch: &BranchInfo) -> Self {
+        match &branch.tip {
+            BranchTip::Commit(commit) => Self {
+                name: branch.name.clone(),
+                oid: commit.id,
+                message: commit.message.clone(),
+                author: SignatureOut::of(&commit.author),
+                committer: SignatureOut::of(&commit.committer),
+            },
+            // a ref pointing past a commit has no identities to cite,
+            // and listing it at all is already a courtesy
+            BranchTip::Opaque { id, message, .. } => Self {
+                name: branch.name.clone(),
+                oid: *id,
+                message: message.trim_end().to_owned(),
+                author: SignatureOut::zero(),
+                committer: SignatureOut::zero(),
+            },
+        }
+    }
+}
+
+#[derive(Serialize)]
 struct BranchesOut {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    branches: Vec<BranchJson>,
+    branches: Vec<BranchInfoOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<crate::query::Cursor>,
+    total: usize,
+    #[serde(rename = "defaultBranch", skip_serializing_if = "Option::is_none")]
+    default_branch: Option<BranchName>,
 }
 
 pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<BranchesParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
-    let offset = params.cursor.get();
-    let limit = params.limit.get();
+    let did = require_hosted(&state, params.repo)?;
+    let offset = params.cursor;
+    let limit = params.limit;
     let layout = state.layout.clone();
     let response_limit = state.byte_limits.response.get();
     run_blocking(move || {
@@ -512,54 +543,49 @@ pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
                 .cmp(&a.tip.created_at())
                 .then_with(|| a.name.cmp(&b.name))
         });
-        let default = repo
-            .default_branch()
-            .map(|name| name.as_str().trim_start_matches("refs/heads/").to_string());
-        let absent = repo.object_format().null_oid();
-        let window: Vec<BranchJson> = branches
+        let total = branches.len();
+        let default = repo.default_branch().and_then(|name| name.branch_name());
+        let window: Vec<BranchInfoOut> = branches
             .iter()
-            .skip(offset)
-            .take(limit)
-            .map(|branch| {
-                BranchJson::of(
-                    branch,
-                    default.as_deref() == Some(branch.name.as_str()),
-                    absent,
-                )
-            })
-            .rev()
+            .skip(offset.get())
+            .take(limit.get())
+            .map(BranchInfoOut::of)
             .collect();
-        json(BranchesOut { branches: window }, response_limit)
+        json(
+            BranchesOut {
+                branches: window,
+                cursor: next_cursor(offset, limit, Total::new(total)),
+                total,
+                default_branch: default,
+            },
+            response_limit,
+        )
     })
     .await
 }
 
 #[derive(Deserialize)]
 pub(crate) struct BranchParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(default)]
     name: BranchArg,
 }
 
 #[derive(Serialize)]
 struct BranchOut {
-    name: String,
-    hash: String,
-    #[serde(rename = "shortHash")]
-    short_hash: String,
-    when: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<String>,
+    name: BranchName,
+    hash: Oid,
+    message: String,
     author: SignatureOut,
-    #[serde(rename = "isDefault")]
-    is_default: bool,
+    #[serde(rename = "totalCommits")]
+    total_commits: usize,
 }
 
 pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<BranchParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    let did = require_hosted(&state, params.repo)?;
     let Some(name) = params.name.get().cloned() else {
         return Err(XrpcError::invalid_request("missing name parameter"));
     };
@@ -575,23 +601,16 @@ pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
             .flatten()
             .ok_or_else(branch_not_found)?;
         let commit = repo.find_commit(target).map_err(|_| branch_not_found())?;
-        let default = repo
-            .default_branch()
-            .map(|name| name.as_str().trim_start_matches("refs/heads/").to_string());
-        let hash = target.to_hex();
+        // a zero-width window still walks the graph once and returns
+        // the full count, without decoding a single commit
+        let (_, total_commits) = repo.log_window(target, LogSkip::new(0), LogLimit::new(0))?;
         json(
             BranchOut {
-                name: name.to_string(),
-                short_hash: hash[..7].to_string(),
-                hash,
-                when: rfc3339(commit.author.time.get(), commit.author.offset_seconds),
-                message: (!commit.message.is_empty()).then(|| commit.message.clone()),
-                author: SignatureOut {
-                    name: commit.author.name.clone(),
-                    email: commit.author.email.clone(),
-                    when: rfc3339(commit.author.time.get(), commit.author.offset_seconds),
-                },
-                is_default: default.as_deref() == Some(name.as_str()),
+                name,
+                hash: target,
+                message: commit.message.clone(),
+                author: SignatureOut::of(&commit.author),
+                total_commits,
             },
             limit,
         )
@@ -601,26 +620,76 @@ pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct TagsParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(default)]
     limit: Limit<DEFAULT_PAGE, MAX_PAGE>,
     #[serde(default)]
     cursor: Offset,
 }
 
+// org.tangled.git.listTags#annotation
+#[derive(Serialize)]
+struct AnnotationOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tagger: Option<SignatureOut>,
+    message: String,
+}
+
+#[derive(Serialize)]
+struct TagInfoOut {
+    name: TagName,
+    oid: Oid,
+    message: String,
+    author: SignatureOut,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    annotation: Option<AnnotationOut>,
+}
+
+impl TagInfoOut {
+    fn of(repo: &Repo, info: &TagInfo) -> Result<Self, XrpcError> {
+        let annotation = info.annotated.as_ref().map(|annotated| AnnotationOut {
+            tagger: annotated.tagger.as_ref().map(SignatureOut::of),
+            message: info.message.trim_end().to_owned(),
+        });
+        // the lexicon's oid and message are the peeled commit's; only
+        // a tag pointing somewhere stranger falls back to the ref itself
+        let target = match &info.annotated {
+            Some(annotated) => annotated.target,
+            None => info.id,
+        };
+        let (oid, message, author) = match repo
+            .peel_to_commit(target)
+            .ok()
+            .and_then(|oid| repo.find_commit(oid).ok())
+        {
+            Some(commit) => (commit.id, commit.message, SignatureOut::of(&commit.author)),
+            None => (info.id, info.message.clone(), SignatureOut::zero()),
+        };
+        Ok(Self {
+            name: info.name.clone(),
+            oid,
+            message,
+            author,
+            annotation,
+        })
+    }
+}
+
 #[derive(Serialize)]
 struct TagsOut {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<TagJson>,
+    tags: Vec<TagInfoOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<crate::query::Cursor>,
+    total: usize,
 }
 
 pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<TagsParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
-    let offset = params.cursor.get();
-    let limit = params.limit.get();
+    let did = require_hosted(&state, params.repo)?;
+    let offset = params.cursor;
+    let limit = params.limit;
     let layout = state.layout.clone();
     let response_limit = state.byte_limits.response.get();
     run_blocking(move || {
@@ -631,34 +700,37 @@ pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
                 .cmp(&a.created_at)
                 .then_with(|| a.name.cmp(&b.name))
         });
-        let window: Vec<TagJson> = tags
+        let total = tags.len();
+        let window: Vec<TagInfoOut> = tags
             .iter()
-            .skip(offset)
-            .take(limit)
-            .map(TagJson::of)
-            .collect();
-        json(TagsOut { tags: window }, response_limit)
+            .skip(offset.get())
+            .take(limit.get())
+            .map(|info| TagInfoOut::of(&repo, info))
+            .collect::<Result<Vec<_>, _>>()?;
+        json(
+            TagsOut {
+                tags: window,
+                cursor: next_cursor(offset, limit, Total::new(total)),
+                total,
+            },
+            response_limit,
+        )
     })
     .await
 }
 
 #[derive(Deserialize)]
 pub(crate) struct TagParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(default)]
     tag: TagArg,
-}
-
-#[derive(Serialize)]
-struct TagOut {
-    tag: TagJson,
 }
 
 pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<TagParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    let did = require_hosted(&state, params.repo)?;
     let Some(name) = params.tag.get().cloned() else {
         return Err(XrpcError::invalid_request("missing tag parameter"));
     };
@@ -670,56 +742,19 @@ pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
             .tag_list()?
             .into_iter()
             .find(|tag| tag.name == name)
-            .ok_or_else(|| {
-                XrpcError::named(StatusCode::BAD_REQUEST, "TagNotFound", "tag not found")
-            })?;
-        json(
-            TagOut {
-                tag: TagJson::of(&info),
-            },
-            limit,
-        )
+            .ok_or_else(ref_not_found)?;
+        json(TagInfoOut::of(&repo, &info)?, limit)
     })
     .await
 }
 
 #[derive(Deserialize)]
 pub(crate) struct BlobParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(rename = "ref", default)]
     refspec: Revspec,
     #[serde(default)]
     path: TreePath,
-    #[serde(default)]
-    raw: RawFlag,
-}
-
-#[derive(Serialize)]
-struct SubmoduleOut {
-    name: String,
-    url: String,
-    branch: String,
-}
-
-#[derive(Serialize)]
-struct BlobOut {
-    #[serde(rename = "ref")]
-    refspec: String,
-    path: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    content: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    encoding: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    size: Option<i64>,
-    #[serde(rename = "isBinary", skip_serializing_if = "Option::is_none")]
-    is_binary: Option<bool>,
-    #[serde(rename = "mimeType", skip_serializing_if = "Option::is_none")]
-    mime_type: Option<&'static str>,
-    #[serde(rename = "lastCommit", skip_serializing_if = "Option::is_none")]
-    last_commit: Option<LastCommitOut>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    submodule: Option<SubmoduleOut>,
 }
 
 fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
@@ -738,49 +773,26 @@ fn quoted_etag(digest: &[u8]) -> String {
     format!("\"{}\"", knot_types::lowercase_hex(digest))
 }
 
-fn serve_raw(
-    headers: &HeaderMap,
-    mime: &'static str,
-    contents: Vec<u8>,
-) -> Result<Response, XrpcError> {
-    if mime.starts_with("image/") || mime.starts_with("video/") {
-        let etag = quoted_etag(&Sha256::digest(&contents));
-        if etag_matches(headers, &etag) {
-            return Ok(StatusCode::NOT_MODIFIED.into_response());
-        }
-        return Ok((
-            StatusCode::OK,
-            [
-                (header::ETAG, etag),
-                (header::CONTENT_TYPE, mime.to_string()),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-                (header::CONTENT_SECURITY_POLICY, RAW_CSP.to_string()),
-            ],
-            contents,
-        )
-            .into_response());
+// the lexicon pins this query to raw bytes, so every blob rides
+// application/octet-stream behind nosniff and a sandbox, whatever
+// the content sniffs as
+fn serve_blob(headers: &HeaderMap, contents: Vec<u8>) -> Response {
+    let etag = quoted_etag(&Sha256::digest(&contents));
+    if etag_matches(headers, &etag) {
+        return StatusCode::NOT_MODIFIED.into_response();
     }
-    if sniff::is_textual_mime(mime) {
-        return Ok((
-            StatusCode::OK,
-            [
-                (header::CACHE_CONTROL, "public, no-cache".to_string()),
-                (
-                    header::CONTENT_TYPE,
-                    "text/plain; charset=utf-8".to_string(),
-                ),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
-                (header::CONTENT_SECURITY_POLICY, RAW_CSP.to_string()),
-            ],
-            contents,
-        )
-            .into_response());
-    }
-    Err(XrpcError::named(
-        StatusCode::FORBIDDEN,
-        "InvalidRequest",
-        "only image, video, and text files can be accessed directly",
-    ))
+    (
+        StatusCode::OK,
+        [
+            (header::ETAG, etag),
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::CONTENT_SECURITY_POLICY, RAW_CSP.to_string()),
+        ],
+        contents,
+    )
+        .into_response()
 }
 
 pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
@@ -788,47 +800,14 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<BlobParams>,
     headers: HeaderMap,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    let did = require_hosted(&state, params.repo)?;
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
-    let blob_deadline = state.budgets.blob_last_commit.get().deadline();
     run_blocking(move || {
-        let refspec = params.refspec.as_str().to_string();
-        let path = params.path.as_str().to_string();
-        let raw = params.raw.requested();
         let repo = open(&layout, &did)?;
         let commit = commit_for(&repo, &params.refspec)?;
-        let submodule = repo
-            .submodules(commit)
-            .unwrap_or_default()
-            .into_iter()
-            .find(|submodule| submodule.path.as_str() == path);
-        if let Some(submodule) = submodule {
-            return json(
-                BlobOut {
-                    refspec,
-                    path,
-                    content: None,
-                    encoding: None,
-                    size: None,
-                    is_binary: None,
-                    mime_type: None,
-                    last_commit: None,
-                    submodule: Some(SubmoduleOut {
-                        name: submodule.name,
-                        url: submodule.url,
-                        branch: submodule
-                            .branch
-                            .map(|branch| branch.to_string())
-                            .unwrap_or_default(),
-                    }),
-                },
-                limit,
-            );
-        }
         let file_not_found = || {
             XrpcError::named(
                 StatusCode::NOT_FOUND,
@@ -846,58 +825,124 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
                 )
             })
             .ok_or_else(file_not_found)?;
-        if repo.blob_size(entry.oid).map_err(|_| file_not_found())? > blob_serving_limit(raw, limit)
-        {
+        if repo.blob_size(entry.oid).map_err(|_| file_not_found())? > MAX_BLOB_BYTES {
             return Err(blob_too_large());
         }
         let contents = repo.read_blob(entry.oid).map_err(|_| file_not_found())?;
-        let mime = sniff::override_by_extension(&path, sniff::detect_content_type(&contents));
+        Ok(serve_blob(&headers, contents))
+    })
+    .await
+}
 
-        if raw {
-            return serve_raw(&headers, mime, contents);
-        }
+#[derive(Deserialize)]
+pub(crate) struct EntryParams {
+    repo: RepoDid,
+    #[serde(rename = "ref", default)]
+    refspec: Revspec,
+    #[serde(default)]
+    path: TreePath,
+}
 
-        let is_binary = !sniff::is_textual_mime(mime);
-        let size = contents.len() as i64;
-        let (content, encoding) = match is_binary {
-            true => (
-                base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &contents),
-                "base64",
-            ),
-            false => (String::from_utf8_lossy(&contents).into_owned(), "utf-8"),
-        };
+// org.tangled.git.defs#submodule
+#[derive(Serialize)]
+struct SubmoduleOut {
+    name: String,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    branch: Option<BranchName>,
+}
+
+#[derive(Serialize)]
+struct EntryOut {
+    name: String,
+    mode: String,
+    oid: Oid,
+    size: i64,
+    #[serde(rename = "lastCommit", skip_serializing_if = "Option::is_none")]
+    last_commit: Option<CommitOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    submodule: Option<SubmoduleOut>,
+}
+
+fn entry_not_found() -> XrpcError {
+    XrpcError::named(
+        StatusCode::NOT_FOUND,
+        "EntryNotFound",
+        "entry not found at specified path",
+    )
+}
+
+pub(crate) async fn repo_entry<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    ValidatedQuery(params): ValidatedQuery<EntryParams>,
+) -> Result<Response, XrpcError> {
+    let did = require_hosted(&state, params.repo)?;
+    if params.path.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing path parameter"));
+    }
+    let layout = state.layout.clone();
+    let limit = state.byte_limits.response.get();
+    let entry_deadline = state.budgets.blob_last_commit.get().deadline();
+    run_blocking(move || {
+        let repo = open(&layout, &did)?;
+        let commit = commit_for(&repo, &params.refspec)?;
+        let file_path = params.path.file().ok_or_else(entry_not_found)?;
         let dir = file_path.parent();
         let name = file_path.file_name().to_string();
+        let submodule = repo
+            .submodules(commit)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|submodule| submodule.path.as_str() == file_path.as_str());
+        let (entry, submodule_out) = match submodule {
+            Some(submodule) => {
+                let entry = repo
+                    .entry_at(commit, file_path)?
+                    .filter(|entry| entry.kind == EntryKind::Commit)
+                    .ok_or_else(entry_not_found)?;
+                (
+                    SizedEntry {
+                        name: name.clone(),
+                        oid: entry.oid,
+                        kind: EntryKind::Commit,
+                        size: 0,
+                    },
+                    Some(SubmoduleOut {
+                        name: submodule.name,
+                        url: submodule.url,
+                        branch: submodule.branch,
+                    }),
+                )
+            }
+            None => {
+                let entries = repo
+                    .tree_entries_at(commit, dir.as_ref())?
+                    .ok_or_else(entry_not_found)?;
+                let entry = entries
+                    .into_iter()
+                    .find(|entry| entry.name == name)
+                    .ok_or_else(entry_not_found)?;
+                (entry, None)
+            }
+        };
         let last_commit = repo
             .last_commits(
                 commit,
                 dir.as_ref(),
                 std::slice::from_ref(&name),
-                blob_deadline,
+                entry_deadline,
             )
             .ok()
             .and_then(|attributed| attributed.get(&name).cloned())
-            .map(|last| LastCommitOut {
-                hash: last.id,
-                message: last.subject,
-                when: rfc3339(last.time.get(), 0),
-                author: repo.find_commit(last.id).ok().map(|commit| SignatureOut {
-                    name: commit.author.name,
-                    email: commit.author.email,
-                    when: String::new(),
-                }),
-            });
+            .and_then(|last| commit_out_of(&repo, last.id));
         json(
-            BlobOut {
-                refspec,
-                path,
-                content: Some(content),
-                encoding: Some(encoding),
-                size: Some(size),
-                is_binary: Some(is_binary),
-                mime_type: Some(mime),
+            EntryOut {
+                name: entry.name.clone(),
+                mode: entry.kind.mode_octal().to_string(),
+                oid: entry.oid,
+                size: entry.size as i64,
                 last_commit,
-                submodule: None,
+                submodule: submodule_out,
             },
             limit,
         )
@@ -907,7 +952,7 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct BlameParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(rename = "ref", default)]
     refspec: Revspec,
     #[serde(default)]
@@ -947,7 +992,10 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<BlameParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    if params.refspec.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing ref parameter"));
+    }
+    let did = require_hosted(&state, params.repo)?;
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
@@ -1042,253 +1090,262 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct DiffParams {
-    repo: RepoArg,
-    #[serde(rename = "ref", default)]
-    refspec: Revspec,
+    repo: RepoDid,
+    #[serde(default)]
+    base: Revspec,
+    #[serde(default)]
+    head: Revspec,
+    #[serde(default)]
+    paths: PathsArg,
+}
+
+// the query extractor's urlencoded deserializer can't surface repeated
+// keys as a sequence, so the lexicon's `paths` array rides one
+// comma-separated parameter
+#[derive(Default)]
+struct PathsArg(Vec<String>);
+
+impl<'de> Deserialize<'de> for PathsArg {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Ok(Self(
+            raw.split(',')
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(str::to_string)
+                .collect(),
+        ))
+    }
+}
+
+// org.tangled.git.defs#diffSrc
+#[derive(Serialize)]
+struct DiffSrcOut {
+    #[serde(serialize_with = "serialize_diff_path")]
+    path: Option<RepoPath>,
+    oid: Oid,
+    size: i64,
+    #[serde(rename = "isBinary")]
+    is_binary: bool,
+    #[serde(rename = "isSubmodule")]
+    is_submodule: bool,
+}
+
+fn serialize_diff_path<S: Serializer>(
+    path: &Option<RepoPath>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(path.as_ref().map(RepoPath::as_str).unwrap_or(""))
+}
+
+fn diff_src(
+    repo: &Repo,
+    path: Option<&RepoPath>,
+    oid: Oid,
+    kind: Option<EntryKind>,
+    is_binary: bool,
+) -> DiffSrcOut {
+    DiffSrcOut {
+        path: path.cloned(),
+        oid,
+        size: kind
+            .filter(|kind| {
+                matches!(
+                    kind,
+                    EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link
+                )
+            })
+            .and_then(|_| repo.blob_size(oid).ok())
+            .map(|size| size as i64)
+            .unwrap_or(0),
+        is_binary,
+        is_submodule: kind == Some(EntryKind::Commit),
+    }
+}
+
+// org.tangled.git.defs#linePair, 0-based on both sides
+#[derive(Serialize)]
+struct LinePairOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lhs: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rhs: Option<u32>,
+}
+
+// org.tangled.git.defs#diffHunk
+#[derive(Serialize)]
+struct DiffHunkOut {
+    #[serde(rename = "novelLhs")]
+    novel_lhs: Vec<u32>,
+    #[serde(rename = "novelRhs")]
+    novel_rhs: Vec<u32>,
+    lines: Vec<LinePairOut>,
+}
+
+fn diff_hunk(hunk: &knot_git::Hunk) -> DiffHunkOut {
+    let mut novel_lhs = Vec::new();
+    let mut novel_rhs = Vec::new();
+    let mut lines = Vec::new();
+    let mut lhs = hunk.old_start.get().saturating_sub(1);
+    let mut rhs = hunk.new_start.get().saturating_sub(1);
+    for line in &hunk.lines {
+        match line.op {
+            LineOp::Context => {
+                lines.push(LinePairOut {
+                    lhs: Some(lhs),
+                    rhs: Some(rhs),
+                });
+                lhs += 1;
+                rhs += 1;
+            }
+            LineOp::Delete => {
+                novel_lhs.push(lhs);
+                lines.push(LinePairOut {
+                    lhs: Some(lhs),
+                    rhs: None,
+                });
+                lhs += 1;
+            }
+            LineOp::Add => {
+                novel_rhs.push(rhs);
+                lines.push(LinePairOut {
+                    lhs: None,
+                    rhs: Some(rhs),
+                });
+                rhs += 1;
+            }
+        }
+    }
+    DiffHunkOut {
+        novel_lhs,
+        novel_rhs,
+        lines,
+    }
+}
+
+// org.tangled.git.defs#byteChanges
+#[derive(Serialize)]
+struct ByteChangesOut {
+    lhs: u64,
+    rhs: u64,
+}
+
+// org.tangled.git.defs#fileDiff
+#[derive(Serialize)]
+struct FileDiffOut {
+    #[serde(rename = "lhsSrc")]
+    lhs_src: DiffSrcOut,
+    #[serde(rename = "rhsSrc")]
+    rhs_src: DiffSrcOut,
+    hunks: Vec<DiffHunkOut>,
+    #[serde(rename = "hasByteChanges", skip_serializing_if = "Option::is_none")]
+    has_byte_changes: Option<ByteChangesOut>,
+    #[serde(rename = "hasSyntacticChanges")]
+    has_syntactic_changes: bool,
+}
+
+fn file_diff(repo: &Repo, patch: &FilePatch) -> FileDiffOut {
+    let old_path = match patch.status {
+        PatchStatus::Added => None,
+        _ => Some(&patch.path),
+    };
+    let new_path = match patch.status {
+        PatchStatus::Deleted => None,
+        _ => Some(&patch.path),
+    };
+    let is_binary = patch.is_binary();
+    FileDiffOut {
+        lhs_src: diff_src(repo, old_path, patch.old_oid, patch.old_kind, is_binary),
+        rhs_src: diff_src(repo, new_path, patch.new_oid, patch.new_kind, is_binary),
+        hunks: patch.hunks().iter().map(diff_hunk).collect(),
+        has_byte_changes: match &patch.body {
+            PatchBody::Binary(BinaryDiff::Encoded { sizes, .. })
+            | PatchBody::Binary(BinaryDiff::Omitted(sizes)) => Some(ByteChangesOut {
+                lhs: sizes.old,
+                rhs: sizes.new,
+            }),
+            PatchBody::Binary(BinaryDiff::Unchanged(_)) | PatchBody::Text(_) => None,
+        },
+        has_syntactic_changes: patch
+            .hunks()
+            .iter()
+            .any(|hunk| hunk.added().get() > 0 || hunk.deleted().get() > 0),
+    }
+}
+
+// org.tangled.git.defs#diffStat
+#[derive(Serialize)]
+struct DiffStatOut {
+    insertions: i64,
+    deletions: i64,
+    #[serde(rename = "filesChanged")]
+    files_changed: i64,
 }
 
 #[derive(Serialize)]
 struct DiffOut {
-    #[serde(rename = "ref", skip_serializing_if = "String::is_empty")]
-    refspec: String,
-    diff: crate::out::NiceDiffJson,
+    diffs: Vec<FileDiffOut>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stats: Option<DiffStatOut>,
 }
 
 pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<DiffParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    if params.base.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing base parameter"));
+    }
+    if params.head.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing head parameter"));
+    }
+    let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
     let limit = state.byte_limits.response.get();
     run_blocking(move || {
         let repo = open(&layout, &did)?;
-        let target = commit_for(&repo, &params.refspec)?;
-        let commit = repo.find_commit(target)?;
-        let patches = repo.commit_patches(
+        let base = commit_for(&repo, &params.base)?;
+        let head = commit_for(&repo, &params.head)?;
+        let mut patches = repo.commit_patches(
             knot_git::PatchRange {
-                base: commit.parents.first().copied(),
-                head: target,
+                base: Some(base),
+                head,
             },
             &mut BinaryBudget::Omit,
         )?;
+        if !params.paths.0.is_empty() {
+            patches.retain(|patch| {
+                params.paths.0.iter().any(|filter| {
+                    patch.path.as_str() == filter
+                        || patch
+                            .path
+                            .as_str()
+                            .strip_prefix(filter)
+                            .is_some_and(|rest| rest.starts_with('/'))
+                })
+            });
+        }
+        let stats = DiffStatOut {
+            insertions: patches
+                .iter()
+                .flat_map(|patch| patch.hunks().iter())
+                .map(|hunk| hunk.added().get() as i64)
+                .sum(),
+            deletions: patches
+                .iter()
+                .flat_map(|patch| patch.hunks().iter())
+                .map(|hunk| hunk.deleted().get() as i64)
+                .sum(),
+            files_changed: patches.len() as i64,
+        };
+        let diffs: Vec<FileDiffOut> = patches
+            .iter()
+            .map(|patch| file_diff(&repo, patch))
+            .collect();
         json(
             DiffOut {
-                refspec: params.refspec.as_str().to_string(),
-                diff: nice_diff(&commit, &patches),
-            },
-            limit,
-        )
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-pub(crate) struct CompareParams {
-    repo: RepoArg,
-    #[serde(default)]
-    rev1: Revspec,
-    #[serde(default)]
-    rev2: Revspec,
-}
-
-#[derive(Serialize)]
-struct CompareOut {
-    rev1: String,
-    rev2: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    merge_base: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    format_patch: Vec<FormatPatchJson>,
-    #[serde(rename = "patch", skip_serializing_if = "String::is_empty")]
-    patch_raw: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    combined_patch: Option<Vec<FileJson>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    combined_patch_raw: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    binary_omitted: Option<bool>,
-}
-
-fn format_patch_entry(
-    commit: &Commit,
-    patches: &[knot_git::FilePatch],
-    raw: &str,
-) -> FormatPatchJson {
-    let title = fold_subject(&commit.message);
-    let mut raw_headers: BTreeMap<String, Vec<String>> = BTreeMap::from([
-        (
-            "From".to_string(),
-            vec![format!("{} <{}>", commit.author.name, commit.author.email)],
-        ),
-        (
-            "Date".to_string(),
-            vec![rfc2822(
-                commit.author.time.get(),
-                commit.author.offset_seconds,
-            )],
-        ),
-        ("Subject".to_string(), vec![format!("[PATCH] {title}")]),
-    ]);
-    if let Some(change_id) = commit.change_id() {
-        raw_headers.insert("Change-Id".to_string(), vec![change_id.to_string()]);
-    }
-    let files: Vec<FileJson> = patches.iter().map(FileJson::of).collect();
-    FormatPatchJson {
-        files: (!files.is_empty()).then_some(files),
-        sha: commit.id,
-        author: Some(PatchIdentityJson {
-            name: commit.author.name.clone(),
-            email: commit.author.email.clone(),
-        }),
-        author_date: rfc3339(commit.author.time.get(), commit.author.offset_seconds),
-        committer: None,
-        committer_date: ZERO_TIME.to_string(),
-        title,
-        body: normalize_message_section(message_body(&commit.message).lines()),
-        subject_prefix: "[PATCH] ".to_string(),
-        body_appendix: normalize_message_section(appendix_lines(raw)),
-        raw_headers: Some(raw_headers),
-        raw: raw.trim().to_string(),
-    }
-}
-
-fn appendix_lines(raw: &str) -> impl Iterator<Item = &str> {
-    raw.split_once("\n---\n")
-        .map(|(_, rest)| rest)
-        .unwrap_or_default()
-        .split("\ndiff --git ")
-        .next()
-        .unwrap_or_default()
-        .lines()
-}
-
-pub(crate) async fn repo_compare<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    ValidatedQuery(params): ValidatedQuery<CompareParams>,
-) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
-    let rev1 = params.rev1.as_str().to_string();
-    if rev1.is_empty() {
-        return Err(XrpcError::invalid_request("missing rev1 parameter"));
-    }
-    let rev2 = params.rev2.as_str().to_string();
-    if rev2.is_empty() {
-        return Err(XrpcError::invalid_request("missing rev2 parameter"));
-    }
-    let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
-    let mut series_binary = state.byte_limits.binary_patch();
-    let mut combined_binary = state.byte_limits.binary_patch();
-    run_blocking(move || {
-        let repo = open(&layout, &did)?;
-        let resolve = |rev: &str| {
-            let revision_not_found = || {
-                XrpcError::named(
-                    StatusCode::BAD_REQUEST,
-                    "RevisionNotFound",
-                    format!("error resolving revision {rev}"),
-                )
-            };
-            if names_reserved(rev) {
-                return Err(revision_not_found());
-            }
-            let commit = repo
-                .resolve_revision(rev)
-                .and_then(|oid| repo.peel_to_commit(oid).ok())
-                .ok_or_else(revision_not_found)?;
-            if hidden_staging_commit(&repo, rev) == Some(commit) {
-                return Ok(commit);
-            }
-            match repo.reachable_from_public(commit) {
-                Ok(true) => Ok(commit),
-                Ok(false) => Err(revision_not_found()),
-                Err(error) => Err(error.into()),
-            }
-        };
-        let base = resolve(&rev1)?;
-        let head = resolve(&rev2)?;
-        let compare_error = |error: knot_git::GitError| {
-            XrpcError::named(
-                StatusCode::BAD_REQUEST,
-                "CompareError",
-                format!("error comparing revisions: {error}"),
-            )
-        };
-        let between = repo
-            .commits_between(
-                CommitRange { base, head },
-                LogLimit::new(MAX_COMPARE_COMMITS + 1),
-            )
-            .map_err(compare_error)?;
-        if between.len() > MAX_COMPARE_COMMITS {
-            return Err(XrpcError::named(
-                StatusCode::BAD_REQUEST,
-                "CompareError",
-                format!("comparison spans more than maximum of {MAX_COMPARE_COMMITS} commits"),
-            ));
-        }
-        let commits: Vec<Commit> = between
-            .into_iter()
-            .map(|oid| repo.find_commit(oid))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(compare_error)?
-            .into_iter()
-            .rev()
-            .filter(|commit| commit.parents.len() <= 1)
-            .collect();
-        let entries: Vec<(FormatPatchJson, String)> = commits
-            .iter()
-            .map(|commit| {
-                repo.commit_patches(
-                    knot_git::PatchRange {
-                        base: commit.parents.first().copied(),
-                        head: commit.id,
-                    },
-                    &mut series_binary,
-                )
-                .map(|patches| {
-                    let raw = render_format_patch(commit, &patches);
-                    (format_patch_entry(commit, &patches, &raw), raw)
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(compare_error)?;
-        let patch_raw: String = entries
-            .iter()
-            .flat_map(|(_, raw)| [raw.as_str(), "\n"])
-            .collect();
-        let merge_base = repo.merge_base(base, head).ok().flatten();
-        let (combined_patch, combined_patch_raw) = match (commits.len() >= 2, merge_base) {
-            (true, Some(merge_base)) => repo
-                .commit_patches(
-                    knot_git::PatchRange {
-                        base: Some(merge_base),
-                        head,
-                    },
-                    &mut combined_binary,
-                )
-                .ok()
-                .map(|patches| {
-                    (
-                        Some(patches.iter().map(FileJson::of).collect::<Vec<_>>()),
-                        Some(render_patches(&patches)),
-                    )
-                })
-                .unwrap_or((None, None)),
-            _ => (None, None),
-        };
-        json(
-            CompareOut {
-                rev1: base.to_hex(),
-                rev2: head.to_hex(),
-                merge_base: merge_base.map(|oid| oid.to_hex()),
-                format_patch: entries.into_iter().map(|(entry, _)| entry).collect(),
-                patch_raw,
-                combined_patch,
-                combined_patch_raw,
-                binary_omitted: (series_binary.omitted() || combined_binary.omitted())
-                    .then_some(true),
+                diffs,
+                stats: Some(stats),
             },
             limit,
         )
@@ -1328,7 +1385,7 @@ impl ArchiveFormatArg {
 impl<'de> Deserialize<'de> for ArchiveFormatArg {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         match String::deserialize(deserializer)?.as_str() {
-            "" | "tar.gz" => Ok(ArchiveFormatArg(ArchiveFormat::TarGz)),
+            "tar.gz" => Ok(ArchiveFormatArg(ArchiveFormat::TarGz)),
             "zip" => Ok(ArchiveFormatArg(ArchiveFormat::Zip)),
             _ => Err(de::Error::custom(
                 "only tar.gz and zip formats are supported",
@@ -1337,8 +1394,10 @@ impl<'de> Deserialize<'de> for ArchiveFormatArg {
     }
 }
 
-#[derive(Default)]
-struct ArchivePrefixArg(Option<knot_git::ArchivePrefix>);
+// the lexicon makes prefix a required parameter, so a missing or
+// cleaning-to-empty value is rejected instead of falling back to a
+// derived name
+struct ArchivePrefixArg(knot_git::ArchivePrefix);
 
 impl<'de> Deserialize<'de> for ArchivePrefixArg {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -1349,13 +1408,13 @@ impl<'de> Deserialize<'de> for ArchivePrefixArg {
             .collect::<Vec<_>>()
             .join("/");
         match cleaned.is_empty() {
-            true => Ok(Self(None)),
+            true => Err(de::Error::custom("archive prefix mustn't be empty")),
             false => knot_git::ArchivePrefix::new(cleaned)
                 .ok()
                 .filter(|prefix| {
                     !prefix.as_str().contains('\\') && !prefix.as_str().contains(char::is_control)
                 })
-                .map(|prefix| Self(Some(prefix)))
+                .map(ArchivePrefixArg)
                 .ok_or_else(|| {
                     de::Error::custom(format!(
                         "archive prefix must stay inside the archive root within {} bytes, and mustn't contain a backslash or a control character",
@@ -1368,20 +1427,12 @@ impl<'de> Deserialize<'de> for ArchivePrefixArg {
 
 #[derive(Deserialize)]
 pub(crate) struct ArchiveParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(rename = "ref", default)]
     refspec: Revspec,
     #[serde(default)]
     format: ArchiveFormatArg,
-    #[serde(default)]
     prefix: ArchivePrefixArg,
-}
-
-fn short_ref(refspec: &str) -> &str {
-    ["refs/heads/", "refs/tags/", "refs/remotes/", "refs/"]
-        .into_iter()
-        .find_map(|prefix| refspec.strip_prefix(prefix))
-        .unwrap_or(refspec)
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -1477,20 +1528,13 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
     let params = Query::<ArchiveParams>::try_from_uri(request.uri())
         .map_err(|rejection| XrpcError::invalid_request(rejection.body_text()))?
         .0;
-    let did = resolve_repo(&state, &params.repo)?;
+    if params.refspec.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing ref parameter"));
+    }
+    let did = require_hosted(&state, params.repo)?;
     let format = params.format;
     let format_name = format.name();
-    let archive_prefix = match &params.prefix.0 {
-        Some(prefix) => prefix.clone(),
-        None => {
-            let registered = state.index.rkey_of(&did);
-            let name = match &registered {
-                Resolved::Ready(Some(rkey)) => rkey.as_str(),
-                _ => params.repo.basename(),
-            };
-            knot_git::ArchivePrefix::stem(name, short_ref(params.refspec.as_str()))
-        }
-    };
+    let archive_prefix = params.prefix.0.clone();
 
     let (resolved, modified_secs) = run_blocking({
         let layout = state.layout.clone();
@@ -1513,9 +1557,9 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
         query.append_pair("format", format_name);
         query.append_pair("prefix", archive_prefix.as_str());
         query.append_pair("ref", &resolved.to_hex());
-        query.append_pair("repo", &params.repo.to_param());
+        query.append_pair("repo", did.as_str());
         format!(
-            "<{}/xrpc/sh.tangled.repo.archive?{}>; rel=\"immutable\"",
+            "<{}/xrpc/org.tangled.git.getArchive?{}>; rel=\"immutable\"",
             state.knot_service_url.as_str(),
             query.finish()
         )
@@ -1557,7 +1601,11 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
             )
             .map_err(|error| {
                 match matches!(error, knot_git::GitError::ArchiveTooLarge { .. }) {
-                    true => XrpcError::from(error),
+                    true => XrpcError::named(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "ArchiveTooLarge",
+                        format!("archive exceeds the size limit: {error}"),
+                    ),
                     false => XrpcError::named(
                         StatusCode::BAD_REQUEST,
                         "ArchiveError",
@@ -1597,7 +1645,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
 
 #[derive(Deserialize)]
 pub(crate) struct LanguagesParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(rename = "ref", default)]
     refspec: Revspec,
 }
@@ -1613,7 +1661,7 @@ struct LanguageOut {
 struct LanguagesOut {
     #[serde(rename = "ref")]
     refspec: String,
-    languages: Option<Vec<LanguageOut>>,
+    languages: Vec<LanguageOut>,
     #[serde(rename = "totalSize", skip_serializing_if = "Option::is_none")]
     total_size: Option<u64>,
     #[serde(rename = "totalFiles", skip_serializing_if = "Option::is_none")]
@@ -1624,7 +1672,7 @@ pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<LanguagesParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
+    let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
     let limit = state.byte_limits.response.get();
     let languages_deadline = state.budgets.languages.get().deadline();
@@ -1647,7 +1695,7 @@ pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
         json(
             LanguagesOut {
                 refspec: params.refspec.as_str().to_string(),
-                languages: (!languages.is_empty()).then_some(languages),
+                languages,
                 total_size: (total > 0).then_some(total),
                 total_files: (total > 0).then_some(count),
             },
@@ -1657,135 +1705,17 @@ pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
     .await
 }
 
-#[derive(Deserialize)]
-pub(crate) struct DefaultBranchParams {
-    repo: RepoArg,
-}
-
-#[derive(Serialize)]
-struct DefaultBranchOut {
-    name: String,
-    hash: String,
-    when: String,
-}
-
-pub(crate) async fn repo_get_default_branch<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    ValidatedQuery(params): ValidatedQuery<DefaultBranchParams>,
-) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
-    let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
-    run_blocking(move || {
-        let repo = open(&layout, &did)?;
-        let name = repo
-            .default_branch()
-            .map(|name| name.as_str().trim_start_matches("refs/heads/").to_string())
-            .ok_or_else(|| {
-                XrpcError::named(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "InvalidRequest",
-                    "failed to get default branch",
-                )
-            })?;
-        json(
-            DefaultBranchOut {
-                name,
-                hash: String::new(),
-                when: rfc3339(0, 0),
-            },
-            limit,
-        )
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-pub(crate) struct DescribeRepoParams {
-    #[serde(rename = "repoDid")]
-    pub(crate) repo_did: RepoDid,
-}
-
-#[derive(Serialize)]
-struct DescribeRepoOut {
-    #[serde(rename = "repoDid")]
-    repo_did: RepoDid,
-    #[serde(rename = "ownerDid")]
-    owner_did: OwnerDid,
-    rkey: RepoRkey,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    content: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-}
-
-// what anyone who is not the owner or a knot admin gets instead of the import
-// error itself, which quotes upstream urls and knot internals. it still says
-// why a repo looks empty or incomplete
-pub(crate) const GENERIC_IMPORT_REASON: &str =
-    "the import from the source didn't finish; the repo owner can see details";
-
-pub(crate) fn import_content<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    did: &RepoDid,
-) -> Option<(String, Option<String>)> {
-    state
-        .layout
-        .repo_path(did)
-        .ok()
-        .and_then(|path| crate::imports::ImportJob::read(&path))
-        .and_then(Result::ok)
-        .map(|job| (job.content().to_string(), job.error))
-}
-
-pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    ValidatedQuery(params): ValidatedQuery<DescribeRepoParams>,
-) -> Result<Response, XrpcError> {
-    let did = params.repo_did;
-    let caller = state.authenticate_optional(&headers, &method).await?;
-    let RepoRef { owner, rkey } = match state.index.ownership_of(&did) {
-        Resolved::Ready(Some(found)) => found,
-        Resolved::Ready(None) => return Err(repo_not_found()),
-        Resolved::Warming => return Err(warming()),
-    };
-    let (content, reason) = import_content(&state, &did)
-        .map(|(content, reason)| {
-            let trusted = caller
-                .as_ref()
-                .is_some_and(|did| did.as_str() == owner.as_str() || state.admins.contains(did));
-            let reason = reason.map(|reason| match trusted {
-                true => reason,
-                false => GENERIC_IMPORT_REASON.to_string(),
-            });
-            (Some(content), reason)
-        })
-        .unwrap_or_default();
-    json(
-        DescribeRepoOut {
-            repo_did: did,
-            owner_did: owner,
-            rkey,
-            content,
-            reason,
-        },
-        state.byte_limits.response.get(),
-    )
-}
-
 #[derive(Serialize)]
 struct DefaultBranchWire {
     #[serde(rename = "ref")]
-    name: String,
+    name: RefName,
     #[serde(skip_serializing_if = "Option::is_none")]
-    head: Option<String>,
+    head: Option<Oid>,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct ListRefsParams {
-    repo: RepoArg,
+    repo: RepoDid,
     #[serde(default)]
     limit: Limit<LIST_REFS_DEFAULT, LIST_REFS_MAX>,
     #[serde(default)]
@@ -1795,7 +1725,7 @@ pub(crate) struct ListRefsParams {
 #[derive(Serialize)]
 struct RefWire {
     #[serde(rename = "ref")]
-    name: String,
+    name: RefName,
     sha: Oid,
 }
 
@@ -1812,9 +1742,9 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<ListRefsParams>,
 ) -> Result<Response, XrpcError> {
-    let did = resolve_repo(&state, &params.repo)?;
     let offset = params.cursor;
     let limit = params.limit;
+    let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
     let response_limit = state.byte_limits.response.get();
     run_blocking(move || {
@@ -1831,14 +1761,14 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
             .skip(offset.get())
             .take(limit.get())
             .map(|record| RefWire {
-                name: record.name.as_str().to_string(),
+                name: record.name.clone(),
                 sha: record.target,
             })
             .collect();
         let cursor = next_cursor(offset, limit, Total::new(total));
         let default_branch = repo.head().map(|head| DefaultBranchWire {
-            name: head.name.as_str().to_string(),
-            head: Some(head.target.to_hex()),
+            name: head.name,
+            head: Some(head.target),
         });
         json(
             ListRefsOut {
@@ -1848,72 +1778,6 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
             },
             response_limit,
         )
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-pub(crate) struct ListReposParams {
-    #[serde(default)]
-    limit: Limit<LIST_REPOS_DEFAULT, LIST_REPOS_MAX>,
-    #[serde(default)]
-    cursor: Offset,
-    #[serde(default)]
-    order: Order,
-}
-
-#[derive(Serialize)]
-struct RepoWire {
-    repo: RepoDid,
-    status: &'static str,
-    #[serde(rename = "defaultBranch", skip_serializing_if = "Option::is_none")]
-    default_branch: Option<DefaultBranchWire>,
-}
-
-#[derive(Serialize)]
-struct ListReposOut {
-    repos: Vec<RepoWire>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<crate::query::Cursor>,
-}
-
-pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    ValidatedQuery(params): ValidatedQuery<ListReposParams>,
-) -> Result<Response, XrpcError> {
-    if matches!(state.index.coverage().registry, Coverage::Warming) {
-        return Err(warming());
-    }
-    let offset = params.cursor;
-    let limit = params.limit;
-    let mut repos = state.index.hosted_repos();
-    if params.order.descending() {
-        repos.reverse();
-    }
-    let total = repos.len();
-    let page: Vec<RepoDid> = repos
-        .into_iter()
-        .skip(offset.get())
-        .take(limit.get())
-        .collect();
-    let cursor = next_cursor(offset, limit, Total::new(total));
-    let layout = state.layout.clone();
-    let response_limit = state.byte_limits.response.get();
-    run_blocking(move || {
-        let repos: Vec<RepoWire> =
-            page.iter()
-                .map(|did| RepoWire {
-                    repo: did.clone(),
-                    status: "active",
-                    default_branch: open(&layout, did).ok().and_then(|repo| repo.head()).map(
-                        |head| DefaultBranchWire {
-                            name: head.name.as_str().to_string(),
-                            head: Some(head.target.to_hex()),
-                        },
-                    ),
-                })
-                .collect();
-        json(ListReposOut { repos, cursor }, response_limit)
     })
     .await
 }
