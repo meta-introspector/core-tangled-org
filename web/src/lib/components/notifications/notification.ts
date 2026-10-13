@@ -129,5 +129,5 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;
-	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.uri}`;
+	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.number}`;
 };

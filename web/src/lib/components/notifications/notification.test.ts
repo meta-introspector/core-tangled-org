@@ -20,9 +20,7 @@ const summary = (overrides: Partial<NotificationSummary> = {}): NotificationSumm
 
 describe("notificationHref", () => {
 	it("links a named repo issue to its owner/repo path", () => {
-		expect(notificationHref(summary())).toBe(
-			"/alice.test/core/issues/at://did:plc:owner/sh.tangled.repo.issue/abc"
-		);
+		expect(notificationHref(summary())).toBe("/alice.test/core/issues/abc");
 	});
 
 	it("links a repo-only notification to the owner/repo path", () => {
