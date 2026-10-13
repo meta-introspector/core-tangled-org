@@ -27,6 +27,14 @@ while [ "$n" -gt 0 ]; do
 	esac
 done
 
+E2E_STACK="$("$here/up" --stack)"
+export E2E_STACK
+if [ "$E2E_STACK" = pc ]; then
+	root="$(cd "$here/.." && pwd)"
+	E2E_KNOT_SCAN="${E2E_KNOT_SCAN:-$(here="$root/localinfra/pc" && . "$here/bin/env.sh" && echo "$TNGL_STATE/data/knot2/repositories")}"
+	export E2E_KNOT_SCAN
+fi
+
 status=0
 "$here/up" --check || status=$?
 case $status in

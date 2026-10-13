@@ -20,11 +20,15 @@ or lower might be useful for less RAM / CPU (it uses a ton of cpu in a vm like c
 the html report is drawn with the web's own components, so it needs `pnpm install` in `web/`
 (or `--web-modules=<a web node_modules>`).
 
-the web runs as a prod build (`localinfra/docker-compose.web-build.yml`), made when the web
-container starts. `pnpm e2e` and `pnpm e2e:up` rebuild it by themselves when anything under
-`web/` changed.
+the web runs as a prod build (`localinfra/docker-compose.web-build.yml` for compose, the web
+service's `setup` for pc), made when the web starts. `pnpm e2e` and `pnpm e2e:up` rebuild it by
+themselves when anything under `web/` changed.
 
 you need the localinfra stack, its dev ca in `localinfra/certs`, and `pnpm install` here.
+the stack is either compose or the container-free one in `localinfra/pc`. `E2E_STACK=compose` or
+`E2E_STACK=pc` picks, otherwise it is whichever is running, otherwise compose when docker or podman
+is installed. for pc run `pnpm e2e:up` (the nix app brings go and cargo), it
+starts the stack in the background, and `localinfra/pc/bin/pc down` stops it.
 service urls come from `E2E_*_URL` (see `harness/config.ts`) and default to the localinfra
 hostnames. making accounts needs the pds admin password, read from `localinfra/pds.env` or
 `E2E_PDS_ADMIN_PASSWORD`.
@@ -38,7 +42,7 @@ add in case a crash or something occurs.
 
 ```
 run                     checks the stack, rebuilds the web if it changed, starts playwright
-up                      brings the stack up
+up                      brings the stack up, compose or pc
 harness/
   flow.ts               what a spec is written with, flow("...").open(...).click(...)
   vocabulary.ts         the things a spec points at, like buttons, pages and records

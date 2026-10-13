@@ -1,13 +1,97 @@
 #!/bin/sh
 # starts the localinfra stack the way e2e needs it, with the web as a production build.
 # --check says whether it is up and its web build is current: 0 yes, 1 not up, 2 web out of date
+# a live pc stack wins over compose, so this check has to come first
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."
 
-# the web container builds what is in web/ when it starts, so it is recreated when web/ changes
 E2E_WEB_SRC="$(node "$here/harness/web-hash.ts")"
 export E2E_WEB_SRC
+
+pcdir="$PWD/localinfra/pc"
+state="$(here="$pcdir" && . "$pcdir/bin/env.sh" && echo "$TNGL_STATE")"
+sock="$state/run/pc.sock"
+pc() { curl -sf --unix-socket "$sock" "$@"; }
+pc_running() { pc http://localhost/live >/dev/null 2>&1; }
+
+stack="${E2E_STACK:-}"
+if [ -z "$stack" ]; then
+	if pc_running; then
+		stack=pc
+	elif command -v podman >/dev/null 2>&1 || command -v docker >/dev/null 2>&1; then
+		stack=compose
+	else
+		stack=pc
+	fi
+fi
+
+if [ "${1:-}" = "--stack" ]; then
+	echo "$stack"
+	exit
+fi
+
+# only the browser knows these names, so curl needs --resolve to reach caddy
+alice_resolves() {
+	curl -sf --cacert localinfra/certs/root.crt --resolve pds.tngl.boltless.dev:443:127.0.0.1 \
+		"https://pds.tngl.boltless.dev/xrpc/com.atproto.identity.resolveHandle?handle=alice.pds.tngl.boltless.dev" >/dev/null
+}
+
+if [ "$stack" = pc ]; then
+	# setup writes the hash of what it built next to a hash of the web's env
+	built="$(cut -d ' ' -f 1 "$state/data/web/built" 2>/dev/null || true)"
+
+	if [ "${1:-}" = "--check" ]; then
+		pc_running || exit 1
+		[ "$built" = "$E2E_WEB_SRC" ] || exit 2
+		exit
+	fi
+
+	if pc_running; then
+		if [ "$built" != "$E2E_WEB_SRC" ]; then
+			(here="$pcdir" && . "$pcdir/bin/env.sh" && sh "$pcdir/services/web/setup")
+			pc -X POST http://localhost/process/restart/web >/dev/null
+		fi
+	elif command -v nix >/dev/null 2>&1; then
+		nix run .#localinfra -- -t=false -D
+	else
+		"$pcdir/bin/up" -t=false -D
+	fi
+
+	# every process is ready or has finished, and nothing has failed
+	node -e '
+		const http = require("node:http");
+		const list = () =>
+			new Promise((resolve, reject) =>
+				http
+					.get({ socketPath: process.argv[1], path: "/processes" }, (res) => {
+						let body = "";
+						res.on("data", (chunk) => (body += chunk));
+						res.on("end", () => resolve(JSON.parse(body).data));
+					})
+					.on("error", reject)
+			);
+		const failed = (p) => p.status === "Error" || (p.status === "Completed" && p.exit_code !== 0);
+		(async () => {
+			for (;;) {
+				const all = await list().catch(() => []);
+				const bad = all.find(failed);
+				if (bad) {
+					console.error(`${bad.name} failed, its log is in the stack`);
+					process.exit(1);
+				}
+				if (all.length && all.every((p) => p.status === "Completed" || p.is_ready === "Ready")) return;
+				await new Promise((resolve) => setTimeout(resolve, 2000));
+			}
+		})();
+	' "$sock"
+
+	if ! alice_resolves; then
+		echo "alice doesn't resolve, the stack's init-data hasn't run" >&2
+		exit 1
+	fi
+	exit
+fi
 
 # the web is a production build here, so no page waits on a module compiling when it is first asked for
 web="-f localinfra/docker-compose.web-build.yml"
@@ -35,11 +119,10 @@ if [ ! -f localinfra/certs/root.crt ]; then
 	exit 1
 fi
 
+# compose only recreates the web when this label value changes
 $compose up -d --wait
 
-# the browser resolves the stack's names itself, node and curl need the host's caddy
-if ! curl -sf --cacert localinfra/certs/root.crt --resolve pds.tngl.boltless.dev:443:127.0.0.1 \
-	"https://pds.tngl.boltless.dev/xrpc/com.atproto.identity.resolveHandle?handle=alice.pds.tngl.boltless.dev" >/dev/null; then
+if ! alice_resolves; then
 	echo "alice doesn't resolve, the stack's init-data hasn't run" >&2
 	exit 1
 fi

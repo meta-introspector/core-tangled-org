@@ -20,7 +20,12 @@ const installed = (program: string) =>
 		() => false
 	);
 
-const findKnot = async () => {
+type Knot = { scan: string } | { engine: string; container: string; scan: string };
+
+const findKnot = async (): Promise<Knot> => {
+	// outside a container the knot's repos sit on this disk, so E2E_KNOT_SCAN points straight at them
+	const own = process.env.E2E_KNOT_SCAN;
+	if (own) return { scan: own };
 	const engine = process.env.E2E_ENGINE ?? ((await installed("podman")) ? "podman" : "docker");
 	const root = await realpath("..");
 	const listed = await exec(engine, [
@@ -67,9 +72,9 @@ const LOOP = `check() {
 		echo "change $change $type $author $(git ls-tree --name-only "$change" | tr '\\n' ,)"
 	done
 	if git cat-file -e "$tip:record" 2>/dev/null; then
-		echo "record $(git cat-file blob "$tip:record" | base64 -w0)"
+		echo "record $(git cat-file blob "$tip:record" | base64 | tr -d '\\n')"
 	fi
-	echo "payload $(git cat-file blob "$3:payload" | base64 -w0)"
+	echo "payload $(git cat-file blob "$3:payload" | base64 | tr -d '\\n')"
 }
 while read -r repo nsid root; do
 	(check "$repo" "$nsid" "$root") 2>&1 || echo "failed $?"
@@ -83,28 +88,42 @@ interface Asked {
 	fail: (cause: Error) => void;
 }
 
+// the knot's repos are owned by another user, so git refuses them without safe.directory
+const SAFE_DIRECTORY = {
+	GIT_CONFIG_COUNT: "1",
+	GIT_CONFIG_KEY_0: "safe.directory",
+	GIT_CONFIG_VALUE_0: "*"
+};
+
+const spawnGit = (box: Knot) =>
+	"engine" in box
+		? spawn(
+				box.engine,
+				[
+					"run",
+					"-i",
+					"--rm",
+					"--network=none",
+					`--volumes-from=${box.container}:ro`,
+					...Object.entries(SAFE_DIRECTORY).map(
+						([key, value]) => `--env=${key}=${value}`
+					),
+					"--entrypoint=sh",
+					GIT_IMAGE,
+					"-c",
+					LOOP
+				],
+				{ stdio: ["pipe", "pipe", "pipe"] }
+			)
+		: spawn("sh", ["-c", LOOP], {
+				env: { ...process.env, ...SAFE_DIRECTORY },
+				stdio: ["pipe", "pipe", "pipe"]
+			});
+
 const startHelper = async () => {
 	const box = await findKnot();
-	const child = spawn(
-		box.engine,
-		[
-			"run",
-			"-i",
-			"--rm",
-			"--network=none",
-			`--volumes-from=${box.container}:ro`,
-			// git refuses repos owned by another user, the knot's are
-			"--env=GIT_CONFIG_COUNT=1",
-			"--env=GIT_CONFIG_KEY_0=safe.directory",
-			"--env=GIT_CONFIG_VALUE_0=*",
-			"--entrypoint=sh",
-			GIT_IMAGE,
-			"-c",
-			LOOP
-		],
-		{ stdio: ["pipe", "pipe", "pipe"] }
-	);
-	// closing stdin ends it and --rm takes the container with it
+	const child = spawnGit(box);
+	// the loop only ends when stdin closes, and --rm cleans the container up then
 	const answers = child.stdout as unknown as Socket;
 	child.unref();
 	for (const pipe of [child.stdin, child.stdout, child.stderr])
@@ -121,8 +140,7 @@ const startHelper = async () => {
 		asked.done(asked.lines);
 	});
 	const ended = new Promise<Error>((resolve) => {
-		const gone = (why: string) =>
-			resolve(new Error(`the git helper in ${GIT_IMAGE} ${why}: ${said.trim()}`));
+		const gone = (why: string) => resolve(new Error(`the git helper ${why}: ${said.trim()}`));
 		child.on("error", (cause) => gone(cause.message));
 		child.on("exit", (code) => gone(`exited with ${code}`));
 	});
