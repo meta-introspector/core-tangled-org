@@ -32,11 +32,18 @@ require_handle() {
 }
 
 # login DID/Handle → access JWT on stdout
+# each login costs ~0.4s of password hashing on the pds, so LOGIN_CACHE skips it
 login() {
-  curl -fsS -H "Content-Type: application/json" \
+  if [ -n "${LOGIN_CACHE:-}" ] && [ -s "$LOGIN_CACHE/$1" ]; then
+    cat "$LOGIN_CACHE/$1"
+    return 0
+  fi
+  lg_jwt=$(curl -fsS -H "Content-Type: application/json" \
     -d "{\"identifier\":\"$1\",\"password\":\"${PASSWORD}\"}" \
     "${PDS_URL}/xrpc/com.atproto.server.createSession" \
-    | jq -er '.accessJwt'
+    | jq -er '.accessJwt') || return 1
+  [ -z "${LOGIN_CACHE:-}" ] || printf '%s\n' "$lg_jwt" > "$LOGIN_CACHE/$1"
+  printf '%s\n' "$lg_jwt"
 }
 
 # service_token JWT LXM [AUD] → service auth JWT for the knot, on stdout.
@@ -64,7 +71,6 @@ put_record() {
   pr_rkey=${pr_rest#*/}
   pr_record=$(cat "${FIXTURES:-/fixtures}/records/$pr_did/$pr_collection/$pr_rkey/$2.json")
 
-  # one login per record — the dev PDS runs with rate limits disabled
   pr_jwt=$(login "$pr_did")
 
   pr_payload=$(jq -nc \
