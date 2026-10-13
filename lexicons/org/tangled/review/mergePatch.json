@@ -1,0 +1,72 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.review.mergePatch",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Merge a patch into its target branch. The merged status is written in the same critical section as the branch update.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["repo", "patch"],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of the repository"
+            },
+            "patch": {
+              "type": "string",
+              "format": "cid",
+              "description": "Record key of the org.tangled.review.patch record to merge"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["tip", "merged"],
+          "properties": {
+            "tip": {
+              "type": "string",
+              "description": "Commit Object ID the target branch ended on; the current tip when no move was needed"
+            },
+            "merged": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "at-uri"
+              },
+              "description": "Patch records merged by this call"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "MergeConflict",
+          "description": "The merge has unresolved conflicts"
+        },
+        {
+          "name": "ClosedTicket",
+          "description": "The patch's ticket is closed"
+        },
+        {
+          "name": "AlreadyMerged",
+          "description": "The patch is already merged"
+        },
+        {
+          "name": "BranchMoved",
+          "description": "The target branch kept moving during the merge; a boot pass finishes the move once the branch is back at the old tip"
+        },
+        {
+          "name": "NoSuchBranch",
+          "description": "The target branch doesn't exist"
+        }
+      ]
+    }
+  }
+}

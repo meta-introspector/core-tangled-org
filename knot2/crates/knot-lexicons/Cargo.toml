@@ -20,14 +20,13 @@ url = { workspace = true }
 [build-dependencies]
 anyhow = { workspace = true }
 jacquard-lexicon = { workspace = true, features = ["codegen"] }
+serde_json = { workspace = true }
 walkdir = { workspace = true }
 
 [features]
-default = ["sh_tangled"]
+default = ["com_atproto", "org_tangled"]
 com_atproto = []
-com_bad_example = []
 org_tangled = []
-sh_tangled = ["com_atproto", "org_tangled"]
 streaming = []
 
 [lints.clippy]

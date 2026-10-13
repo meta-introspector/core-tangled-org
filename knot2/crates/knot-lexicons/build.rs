@@ -66,6 +66,16 @@ fn stage_lexicons(src: &Path, dst: &Path) -> Result<()> {
             })
         })
         .try_for_each(|entry| -> Result<()> {
+            let staged_namespace =
+                std::fs::read(entry.path()).context("read lexicon for staging")?;
+            let staged_namespace = serde_json::from_slice::<serde_json::Value>(&staged_namespace)
+                .context("parse lexicon for staging")?;
+            let staged_namespace = staged_namespace["id"].as_str().unwrap_or_default();
+            if !staged_namespace.starts_with("com.atproto.")
+                && !staged_namespace.starts_with("org.tangled.")
+            {
+                return Ok(());
+            }
             let rel = entry.path().strip_prefix(src).context("strip src prefix")?;
             let target = dst.join(rel);
             if let Some(parent) = target.parent() {

@@ -48,6 +48,17 @@
               "org.tangled.repo.defs#sourceExternal"
             ]
           },
+          "defaultBranch": {
+            "type": "string",
+            "description": "Default branch name without the refs/heads/ prefix. The knot will move HEAD to match when this field changes.",
+            "examples": ["main", "master"],
+            "maxLength": 244
+          },
+          "contributionPolicy": {
+            "type": "string",
+            "knownValues": ["anyone", "members", "collaborators"],
+            "description": "Who may open tickets and patches on this repo. anyone = any DID, members = the knot's member roll, collaborators = the owner plus repo collaborators. Absent means the knot-wide default."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime"

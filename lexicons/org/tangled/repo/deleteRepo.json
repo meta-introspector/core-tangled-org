@@ -14,6 +14,10 @@
             "repo": {
               "type": "string",
               "format": "did"
+            },
+            "force": {
+              "type": "boolean",
+              "description": "Skip the check for a declaration record on the owner's PDS. Knot admins only."
             }
           }
         }

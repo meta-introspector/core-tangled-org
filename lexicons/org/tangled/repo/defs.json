@@ -15,6 +15,31 @@
       "properties": {
         "uri": { "type": "string", "format": "uri", "description": "git-clone uri of the repo" }
       }
+    },
+    "repoViewBasic": {
+      "type": "object",
+      "required": ["did", "owner", "slug", "createdAt"],
+      "properties": {
+        "did": { "type": "string", "format": "did" },
+        "owner": { "type": "ref", "ref": "org.tangled.actor.defs#profileViewBasic" },
+        "slug": { "type": "string" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "datetime" },
+        "forkCount": { "type": "integer" },
+        "starCount": { "type": "integer" },
+        "openIssueCount": { "type": "integer" },
+        "openPullCount": { "type": "integer" },
+        "viewer": { "type": "ref", "ref": "#viewerState" },
+        "isStarred": { "type": "boolean" }
+      }
+    },
+    "viewerState": {
+      "type": "object",
+      "description": "Metadata about the requesting account's relationship with the subject content. Only has meaningful content for authed requests.",
+      "properties": {
+        "fork": { "type": "string", "format": "at-uri" },
+        "star": { "type": "string", "format": "at-uri" }
+      }
     }
   }
 }

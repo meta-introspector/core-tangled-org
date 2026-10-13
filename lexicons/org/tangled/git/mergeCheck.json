@@ -1,0 +1,85 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.git.mergeCheck",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Check whether a patch record merges cleanly into its target branch, without writing anything.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["repo", "patch"],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of the repository"
+            },
+            "patch": {
+              "type": "string",
+              "format": "cid",
+              "description": "Record key of the org.tangled.review.patch record to check"
+            },
+            "branch": {
+              "type": "string",
+              "description": "Target branch. Defaults to the ticket's targetBranch, falling back to the repo's default branch."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["isConflicted", "conflicts"],
+          "properties": {
+            "isConflicted": {
+              "type": "boolean",
+              "description": "Whether the merge has unresolved conflicts"
+            },
+            "conflicts": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#conflict"
+              }
+            },
+            "message": {
+              "type": "string",
+              "description": "Additional detail, e.g. unrelated histories"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RepoNotFound",
+          "description": "Repo is not registered on this knot"
+        },
+        {
+          "name": "PatchNotFound",
+          "description": "No org.tangled.review.patch record exists under the given key"
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "Invalid request parameters"
+        }
+      ]
+    },
+    "conflict": {
+      "type": "object",
+      "required": ["filename", "reason"],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "description": "Path of the conflicted file"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the file conflicts"
+        }
+      }
+    }
+  }
+}
