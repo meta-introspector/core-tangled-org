@@ -34,7 +34,7 @@ import {
 	type RepoAvailability
 } from "$lib/api/repoIndex";
 import type { RepoInfo } from "$lib/components/repo/types";
-import { renderDocument } from "$lib/server/markup/render";
+import { renderDocument } from "$lib/markup/render";
 
 export interface RepoParent {
 	publicConfig: { bobbinUrl: string; camoEnabled: boolean };

@@ -16,7 +16,7 @@ import { orNull, toHttpError } from "$lib/api/load";
 import { toTreeCommitSummary } from "$lib/api/repo";
 import type { StringRecord } from "$lib/api/records";
 import { isMarkdownFile, type MarkupContext } from "$lib/markup";
-import { renderDocument } from "$lib/server/markup/render";
+import { renderDocument } from "$lib/markup/render";
 import { renderReadme, type RepoLoadEvent, type RepoParent } from "$lib/server/repoIndex";
 
 export const loadRepoBlob = async (

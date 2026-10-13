@@ -10,7 +10,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
-	import { previewMarkup } from "$lib/markup";
+	import { renderPreview } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import { getAuth } from "$lib/auth.svelte";
@@ -40,7 +40,7 @@
 	const auth = getAuth();
 
 	async function submit(body: string) {
-		const bodyHtml = await previewMarkup(body, markup);
+		const bodyHtml = await renderPreview(body, markup);
 		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}

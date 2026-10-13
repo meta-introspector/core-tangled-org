@@ -7,7 +7,7 @@ import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { early, settle, stream } from "$lib/api/load";
 import type { MarkupContext } from "$lib/markup";
-import { renderMarkup } from "$lib/server/markup/render";
+import { renderMarkup } from "$lib/markup/render";
 import type { CommentListPage } from "$lib/api/comment";
 import {
 	COMMENT_ENRICH,

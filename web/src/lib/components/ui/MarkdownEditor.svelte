@@ -118,7 +118,7 @@
 		scrollEditorToLine,
 		scrollPreviewToLine
 	} from "$lib/components/ui/markdownScroll";
-	import { previewMarkup, type MarkupContext } from "$lib/markup";
+	import { loadMarkup, renderPreview, type MarkupContext } from "$lib/markup";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 
 	interface Tool {
@@ -288,7 +288,7 @@
 
 	const rendered = $derived(
 		preview && hasContent
-			? previewMarkup(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
+			? renderPreview(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
 			: null
 	);
 
@@ -514,6 +514,7 @@
 			oninput={() => typeahead?.refresh()}
 			onclick={() => typeahead?.refresh()}
 			onscroll={() => typeahead?.refresh()}
+			onfocus={() => void loadMarkup().catch(() => {})}
 			onblur={() => typeahead?.close()}
 			class={classes.field()}
 		/>

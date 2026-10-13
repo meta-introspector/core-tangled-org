@@ -11,7 +11,7 @@ import { TICKET_COLLECTION } from "$lib/api/ticket";
 import type { RecordView, TicketViewDetailed } from "$lib/api/records";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import { httpStatusFor, settle, stream } from "$lib/api/load";
-import { renderMarkup } from "$lib/server/markup/render";
+import { renderMarkup } from "$lib/markup/render";
 import type { MarkupContext } from "$lib/markup/paths";
 import {
 	buildCommentThreads,

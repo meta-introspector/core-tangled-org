@@ -14,7 +14,7 @@ import {
 	type ThreadInput
 } from "$lib/components/comment/comments";
 import type { MarkupContext } from "$lib/markup/paths";
-import { renderMarkup } from "$lib/server/markup/render";
+import { renderMarkup } from "$lib/markup/render";
 
 export const toThreadInputs = async (
 	items: CommentListPage["items"],

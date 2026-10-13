@@ -1,15 +1,11 @@
 import type { MarkupContext } from "$lib/markup/paths";
 
-export const previewMarkup = async (
+export const loadMarkup = () => import("$lib/markup/render");
+
+export const renderPreview = async (
 	contents: string,
-	{ repo, ref, dir, sourceLines }: MarkupContext
+	ctx: MarkupContext
 ): Promise<string | null> => {
-	const response = await fetch("/_internal/markup", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ contents, repo, ref, dir, sourceLines })
-	});
-	if (!response.ok) throw new Error(`markup render failed: ${response.status}`);
-	const { html } = (await response.json()) as { html: string | null };
-	return html;
+	const { renderMarkup } = await loadMarkup();
+	return renderMarkup(contents, ctx);
 };

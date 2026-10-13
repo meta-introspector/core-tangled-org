@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SOURCE_LIMIT } from "$lib/server/markup/markdown";
-import { renderDocument, renderMarkup } from "$lib/server/markup/render";
+import { SOURCE_LIMIT } from "$lib/markup/markdown";
+import { renderDocument, renderMarkup } from "$lib/markup/render";
 import type { MarkupContext } from "$lib/markup/paths";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };

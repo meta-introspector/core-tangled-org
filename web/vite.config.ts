@@ -108,10 +108,10 @@ export default defineConfig({
 					})
 				],
 				// vite only crawls kit routes here, so undeclared story deps would
-				// optimize mid-run and wedge chromium
+				// optimize mid-run and wedge chromium; sanitize-html is cjs
 				optimizeDeps: {
 					noDiscovery: true,
-					include: ["storybook/test", "textarea-caret"]
+					include: ["storybook/test", "sanitize-html", "textarea-caret"]
 				},
 				test: {
 					name: "storybook",
