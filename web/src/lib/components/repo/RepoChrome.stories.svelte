@@ -35,6 +35,7 @@
 			repo,
 			counts,
 			viewerStarRkey: null,
+			viewerSubscriptionRkey: null,
 			source: null,
 			access: accessFor("owner"),
 			activeTab: "overview"

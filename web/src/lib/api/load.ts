@@ -103,13 +103,10 @@ export type Settled<T> = {
 	[K in keyof T]: Awaited<T[K]> | T[K];
 };
 
-// the navigation waits on these, so the page it is leaving stays until the next one can paint
-export const settle = async <T extends Record<string, unknown>>(
+export const hold = async <T extends Record<string, unknown>>(
 	data: T,
 	event?: DataEvent
 ): Promise<Settled<T>> => {
-	if (!browser && !event?.isDataRequest) return data as Settled<T>;
-
 	const left = event ? serverPatience(event) : patience();
 
 	const entries = await Promise.all(
@@ -121,6 +118,15 @@ export const settle = async <T extends Record<string, unknown>>(
 	);
 
 	return Object.fromEntries(entries) as Settled<T>;
+};
+
+// the navigation waits on these, so the page it is leaving stays until the next one can paint
+export const settle = async <T extends Record<string, unknown>>(
+	data: T,
+	event?: DataEvent
+): Promise<Settled<T>> => {
+	if (!browser && !event?.isDataRequest) return data as Settled<T>;
+	return hold(data, event);
 };
 
 export const early = async (event: DataEvent, promise: Promise<unknown>): Promise<void> => {

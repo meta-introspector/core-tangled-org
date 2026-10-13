@@ -9,6 +9,7 @@
 		repo: RepoInfo | Promise<RepoInfo>;
 		counts: Promise<RepoCounts> | RepoCounts;
 		viewerStarRkey: Promise<string | null> | string | null;
+		viewerSubscriptionRkey: Promise<string | null> | string | null;
 		source: Promise<RepoSource | null> | RepoSource | null;
 		access: RepoAccess | Promise<RepoAccess>;
 		activeTab: string;
@@ -19,6 +20,7 @@
 		repo: repoField,
 		counts,
 		viewerStarRkey,
+		viewerSubscriptionRkey,
 		source,
 		access,
 		activeTab,
@@ -28,7 +30,7 @@
 	const repo = $derived(await repoField);
 </script>
 
-<RepoHeader {repo} {counts} {viewerStarRkey} {source} />
+<RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} />
 {#if showTabs}
 	<RepoTabs {repo} {counts} {access} active={activeTab} />
 {/if}

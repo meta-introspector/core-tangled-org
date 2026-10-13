@@ -4,9 +4,9 @@ import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
-import { getStarRkey } from "$lib/api/graph";
+import { getStarRkey, getSubscriptionRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { early, orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
+import { early, hold, orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
 import type { RepoRecord } from "$lib/api/records";
 import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
@@ -137,6 +137,14 @@ export const load: LayoutServerLoad = async (event) => {
 		)
 	);
 
+	const viewerSubscriptionPromise = stream(
+		resolved.then(({ repo }) =>
+			viewerDid && repo.repoDid
+				? getSubscriptionRkey(ctx, viewerDid, repo.repoDid).catch(() => null)
+				: null
+		)
+	);
+
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
 	const viewerAccessPromise = stream(
@@ -150,16 +158,26 @@ export const load: LayoutServerLoad = async (event) => {
 		}
 		// race stats for the crawler og card without blocking ssr on cold knots,
 		// and untrack the route read so tab switches don't re-run this layout
-		let counts: RepoCounts | null = null;
-		if (event.untrack(() => event.route.id === "/[handle]/[repo]")) {
+		const raceCounts = async (): Promise<RepoCounts | null> => {
+			if (!event.untrack(() => event.route.id === "/[handle]/[repo]")) return null;
 			const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
-			counts = await Promise.race([orNull(countsPromise), timeout]);
-		}
+			return Promise.race([orNull(countsPromise), timeout]);
+		};
+		const [counts, viewer] = await Promise.all([
+			raceCounts(),
+			hold(
+				{
+					viewerStarRkey: viewerStarPromise,
+					viewerSubscriptionRkey: viewerSubscriptionPromise
+				},
+				event
+			)
+		]);
 		return settle(
 			{
 				repo,
 				counts: counts ?? countsPromise,
-				viewerStarRkey: viewerStarPromise,
+				...viewer,
 				viewerAccess: viewerAccessPromise,
 				source: sourcePromise
 			},
@@ -174,6 +192,7 @@ export const load: LayoutServerLoad = async (event) => {
 			repo: repoPromise,
 			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
+			viewerSubscriptionRkey: viewerSubscriptionPromise,
 			viewerAccess: viewerAccessPromise,
 			source: sourcePromise
 		},

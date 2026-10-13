@@ -17,10 +17,11 @@
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
 		viewerStarRkey?: string | null | Promise<string | null>;
+		viewerSubscriptionRkey?: string | null | Promise<string | null>;
 		source?: RepoSource | null | Promise<RepoSource | null>;
 	}
 
-	let { repo, counts, viewerStarRkey, source }: Props = $props();
+	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -68,7 +69,11 @@
 				</Button>
 			{/if}
 		</ButtonGroup>
-		<SubscribeButton repoDid={repo.repoDid ?? ""} class={compact ? "min-w-0" : undefined} />
+		<SubscribeButton
+			repoDid={repo.repoDid ?? ""}
+			initialRkey={viewerSubscriptionRkey}
+			class={compact ? "min-w-0" : undefined}
+		/>
 	</div>
 {/snippet}
 

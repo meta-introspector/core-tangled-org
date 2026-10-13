@@ -21,6 +21,7 @@
 	// nothing awaits at this level, the component holding a boundary has to render synchronously
 	const counts = $derived(data.counts);
 	const viewerStarRkey = $derived(data.viewerStarRkey);
+	const viewerSubscriptionRkey = $derived(data.viewerSubscriptionRkey);
 	const source = $derived(data.source);
 	const access = $derived(data.viewerAccess);
 
@@ -231,6 +232,7 @@
 					repo={data.repo}
 					{counts}
 					{viewerStarRkey}
+					{viewerSubscriptionRkey}
 					{source}
 					{access}
 					{activeTab}

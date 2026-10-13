@@ -105,13 +105,14 @@
 
 <!-- signed in the star segment toggles instead of linking to log in -->
 <Story name="Signed in" asChild play={groupsShareAHeight} parameters={{ auth: true }}>
-	<RepoHeader {repo} {counts} viewerStarRkey={null} />
+	<RepoHeader {repo} {counts} viewerStarRkey={null} viewerSubscriptionRkey={null} />
 </Story>
 <Story name="Signed in, starred" asChild parameters={{ auth: true }}>
 	<RepoHeader
 		{repo}
 		counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }}
 		viewerStarRkey="3jzstar"
+		viewerSubscriptionRkey="3lksub"
 	/>
 </Story>
 <Story name="Signed out" asChild play={signedOutStars}>
