@@ -1,4 +1,5 @@
 import { error } from "@sveltejs/kit";
+import { getRequestEvent } from "$app/server";
 import {
 	classifyBlob,
 	contentStats,
@@ -24,8 +25,9 @@ export const loadRepoBlob = async (
 	ref: string,
 	path: string
 ): Promise<RepoBlobView> => {
+	const { fetch } = getRequestEvent();
 	const repo = await parent.repo;
-	const git = gitTarget(parent.publicConfig, repo, event.fetch);
+	const git = gitTarget(parent.publicConfig, repo, fetch);
 
 	// the knot 404s directories and missing paths alike
 	// knot2's repo_blob answers 413 over its serving limit instead of

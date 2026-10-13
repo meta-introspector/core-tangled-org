@@ -1,4 +1,5 @@
 import { error } from "@sveltejs/kit";
+import { getRequestEvent } from "$app/server";
 import { createBobbinClient } from "$lib/api/client";
 import {
 	branch as gitBranch,
@@ -41,7 +42,6 @@ export interface RepoParent {
 }
 
 export interface RepoLoadEvent {
-	fetch: typeof globalThis.fetch;
 	url: URL;
 }
 
@@ -105,12 +105,13 @@ export const loadRepoIndex = (
 	// files. the default branch renders whatever the knot managed to answer
 	{ requireRef = false, importStatus: withImportStatus = false }: RepoIndexOptions = {}
 ) => {
+	const { fetch } = getRequestEvent();
 	const repoP = Promise.resolve(parent.repo);
 
 	// each list falls back on its own, so half a page still renders
 	const loaded = repoP.then(async (repo) => {
 		const targetRef = ref ?? (await repo.defaultBranch);
-		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+		const git = gitTarget(parent.publicConfig, repo, fetch);
 
 		const results = await parallel({
 			tree: attempt(gitTree(git, { ref: targetRef })),
@@ -125,7 +126,7 @@ export const loadRepoIndex = (
 		const commits = await withAuthorHandles(
 			(results.log.value?.commits ?? []).map(toMirrorCommitSummary),
 			parent.publicConfig.bobbinUrl,
-			event.fetch
+			fetch
 		);
 		const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
 
@@ -166,7 +167,7 @@ export const loadRepoIndex = (
 
 	const languages = repoP.then(async (repo) => {
 		const targetRef = ref ?? (await repo.defaultBranch);
-		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+		const git = gitTarget(parent.publicConfig, repo, fetch);
 		const result = await attempt(gitLanguages(git, targetRef));
 		return toLanguageSlices(result.value?.languages ?? []);
 	});
@@ -180,7 +181,7 @@ export const loadRepoIndex = (
 				if (!repo.importSource) return null;
 				const ctx = createBobbinClient({
 					serviceUrl: parent.publicConfig.bobbinUrl,
-					fetch: event.fetch
+					fetch
 				});
 				const state = await orNull(importState(ctx, repo));
 				return state ? { ...state, source: repo.importSource } : null;
@@ -202,10 +203,11 @@ export const loadRepoTree = (
 	ref: string,
 	path: string
 ) => {
+	const { fetch } = getRequestEvent();
 	const repoP = Promise.resolve(parent.repo);
 
 	const loaded = repoP.then(async (repo) => {
-		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+		const git = gitTarget(parent.publicConfig, repo, fetch);
 		const result = await orNull(gitTree(git, { ref, path }));
 		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
 		// git cannot store an empty directory. so nothing here means the path is a
