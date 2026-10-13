@@ -346,12 +346,13 @@ apply unchanged, with `systemctl status knot-rs` in place of `knot`.
 
 ```sh
 curl -s https://knot.example.com/xrpc/_health
-curl -s https://knot.example.com/xrpc/sh.tangled.owner
+curl -s https://knot.example.com/xrpc/org.tangled.knot.describeKnot
 ssh-keyscan -t ed25519 knot.example.com
 ```
 
 The health endpoint should return `{"version":"knot 2.0.0"}`,
-`sh.tangled.owner` should return your own DID, and the keyscan (add
+`org.tangled.knot.describeKnot` should return the knot's DID and
+version, and the keyscan (add
 `-p 2222` if the knot isn't on port 22) should match the fingerprint
 your users already have. Then clone a repository anonymously, and push
 to a repository you own.

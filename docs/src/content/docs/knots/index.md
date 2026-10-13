@@ -115,16 +115,15 @@ are no server-side hooks.
 | -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | [Web](/components/other-services/#web) | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID), `sh.tangled.repo.pull.merge` |
 | [Hydrant](/components/bobbin/#hydrant) | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                                                        |
-| Spindle                                | out       | Follows `subscribeRepos` for `sh.tangled.git.ref` record ops; clones over HTTPS                                                  |
+| Spindle                                | out       | Follows `subscribeRepos` for `org.tangled.git.refs` record ops; clones over HTTPS                                                |
 | [Gitmirror](/components/gitmirror/)    | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                                                        |
 | PLC directory                          | out       | Submits genesis and update ops for repo DIDs, with retries                                                                       |
 | User PDSes                             | out       | Reads identities and SSH keys                                                                                                    |
 
-After every push, the knot writes one `sh.tangled.git.ref` record per
-changed ref and updates `org.tangled.git.refs/self` with the full ref
-set, then emits a knot-signed `org.tangled.git.pushEvent` frame (repo,
-pusher, ref edits, push options) on the firehose. Each record written on
-behalf of a user carries `x-tngl-editor`, the DID that actually acted.
+After every push, the knot rewrites the single `org.tangled.git.refs`
+record (rkey `self`) with a snapshot of every ref and the default
+branch, then emits a knot-signed `org.tangled.git.pushEvent` frame
+(repo, pusher, ref edits, push options) on the firehose.
 
 `org.tangled.knot.describeKnot` returns the knot's DID, version and
 capabilities: `tangled1.0`, `knot-acl`, `repo-did-input`,
@@ -137,8 +136,8 @@ bitmaps and a geometric repack every six hours, with prune and reflog
 grace periods (`[maintenance]`).
 
 **Health:** `curl https://<knot>/xrpc/_health` returns the version, or
-503 if the LFS store is unwritable. `/xrpc/sh.tangled.owner` returns the
-first admin, and `/.well-known/did.json` the knot's DID document.
+503 if the LFS store is unwritable. `/xrpc/org.tangled.knot.describeKnot`
+describes the knot, and `/.well-known/did.json` the knot's DID document.
 
 **Admin CLI.** `knot-server admin` posts to the knot's own
 `https://<server.hostname>` with Basic auth. It only works when

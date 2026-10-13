@@ -51,7 +51,7 @@ cp example.toml config.toml
 The most important values have no default and thus the knot won't start without them:
 
 - `server.hostname`: Public hostname, which will also be the knot's identity as `did:web:<hostname>`, so it oughtta be a public, good, solid, representative name.
-- `server.admins`: List of atproto DIDs, where the first one is the knot's "full owner", which is the DID the operator registers the knot under & what `sh.tangled.owner` returns. Every other admin has the same powers, just no claim to the fancy title, the way tangled is *currently* set up. Admin & minions.
+- `server.admins`: List of atproto DIDs, where the first is the knot's "full owner", which is the DID the operator registers the knot under. Every other admin has the same powers, just no claim to the fancy title, the way tangled is *currently* set up. Admin & minions.
 - `server.ssh_host_key_file`: Path for the SSH host key.
 - `repo.scan_path`: Path to the directory that gets the actual git repos.
 - `secrets.sealed_key_file`: Path to the sealed key store.
@@ -287,11 +287,11 @@ ACME here uses the TLS-ALPN-01 challenge, so the knot has to be the reciever (in
 
 ```sh
 curl -s https://knot.oyster.cafe/xrpc/_health
-curl -s https://knot.oyster.cafe/xrpc/sh.tangled.owner
+curl -s https://knot.oyster.cafe/xrpc/org.tangled.knot.describeKnot
 curl -s https://knot.oyster.cafe/.well-known/did.json
 ```
 
-`_health` reports the version, and if LFS is on it returns an error status when the LFS store isn't writable. `sh.tangled.owner` returns the first DID in `server.admins`, which is what the Tangled appview reads to confirm the operator is who they say they are when they register the knot. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
+`_health` reports the version, and if LFS is on it returns an error status when the LFS store isn't writable. `org.tangled.knot.describeKnot` describes the knot, returning its DID, version and capabilities. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
 
 If any of the above endpoints doesn't pong, check out the stderr logs, `podman logs -f knot-oyster` in my case.
 

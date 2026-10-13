@@ -3359,8 +3359,7 @@ pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
                     http::StatusCode::CONFLICT,
                     "ClosedTicket",
                     format!(
-                        "the patch at {} rides a closed ticket, and a closed ticket isn't \
-                         merged",
+                        "the patch at {} is on a closed ticket",
                         address.at_uri(ledger.repo),
                     ),
                 ));

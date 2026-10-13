@@ -132,15 +132,14 @@ helper; you need one that mints the token through your PDS.
 Either way, you must be the repository's owner or a collaborator and not
 banned on the knot. After the knot accepts the pack it:
 
-1. writes or updates one `sh.tangled.git.ref` record per changed ref,
-   carrying your DID and push options;
-2. rewrites the `org.tangled.git.refs/self` snapshot;
-3. emits a signed `org.tangled.git.pushEvent` frame on its firehose;
-4. prints push messages: an acknowledgement, an "Open pull request" link
+1. rewrites the `org.tangled.git.refs/self` snapshot, the one record
+   with every ref and the default branch;
+2. emits a signed `org.tangled.git.pushEvent` frame on its firehose;
+3. prints push messages: an acknowledgment, an "Open pull request" link
    for new branches, and workflow diagnostics.
 
 [Data Model](/architecture/data-model/#git-state-as-records) describes
-the three outputs.
+the record outputs.
 
 ## Reading
 
@@ -185,7 +184,7 @@ succeeded. For deletions, web polls for up to five seconds.
 | Bobbin    | Hydrant `/stream`                       | Every Tangled collection it indexes                                                  | Updates indexes, releases waiting `awaitRecord` calls               |
 | Gitmirror | Hydrant `/stream`                       | `org.tangled.git.refs`                                                               | Fetches the repo from its knot                                      |
 | Deliberi  | Hydrant's Jetstream-style feed          | Manifests, tickets, comments, stars, follows, @mentions                              | Notifications and email digests                                     |
-| Spindle   | Each knot's firehose, directly          | `sh.tangled.git.ref`, collaborator invites                                           | Push pipelines, collaborator sync                                   |
+| Spindle   | Each knot's firehose, directly          | `org.tangled.git.refs`, collaborator invites                                           | Push pipelines, collaborator sync                                 |
 | Spindle   | Its Jetstream and embedded hydrant      | `sh.tangled.repo`, `spindle.member`, `repo.collaborator`, `repo.pull`, `pull.status` | Attaching repos, members, pull-request pipelines                    |
 
 [Security Model](/architecture/security/) covers what each of these
