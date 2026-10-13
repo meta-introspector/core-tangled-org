@@ -106,7 +106,7 @@ const subjectFromUri = (
 	kind,
 	uri,
 	number: rkeyFromUri(uri),
-	title: title ?? rkeyFromUri(uri)
+	title
 });
 
 /** resolve rows best-effort: missing actor, repo, or entity falls back to the raw value */

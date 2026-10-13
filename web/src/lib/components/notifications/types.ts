@@ -36,7 +36,7 @@ export interface NotificationSubject {
 	kind: "issue" | "pull";
 	uri: string;
 	number: string;
-	title: string;
+	title?: string;
 }
 
 export interface NotificationSummary {

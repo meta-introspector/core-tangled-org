@@ -15,8 +15,10 @@
 			timing: "relative flex items-center",
 			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
 			toggle: "absolute inset-0 z-10 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
-			number: "col-start-1 row-start-2 text-left typography-paragraph-small text-foreground-subtle",
-			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-subtle"
+			subject:
+				"col-span-2 col-start-2 row-start-2 flex min-w-0 gap-xs typography-paragraph-small text-foreground-subtle",
+			number: "shrink-0",
+			title: "truncate"
 		},
 		variants: {
 			read: {
@@ -86,7 +88,7 @@
 			handle={notification.actor.handle}
 			did={notification.actor.did}
 			size="small"
-			class="shrink-0"
+			class="min-w-0"
 		/>
 		<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
@@ -125,7 +127,11 @@
 	</div>
 
 	{#if notification.subject}
-		<span class={style.number()}>#{notification.subject.number}</span>
-		<div class={style.title()}>{notification.subject.title}</div>
+		<div class={style.subject()}>
+			<span class={style.number()}>#{notification.subject.number}</span>
+			{#if notification.subject.title}
+				<span class={style.title()}>{notification.subject.title}</span>
+			{/if}
+		</div>
 	{/if}
 </div>
