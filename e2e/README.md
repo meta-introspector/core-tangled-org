@@ -28,7 +28,7 @@ you need the localinfra stack, its dev ca in `localinfra/certs`, and `pnpm insta
 the stack is either compose or the container-free one in `localinfra/pc`. `E2E_STACK=compose` or
 `E2E_STACK=pc` picks, otherwise it is whichever is running, otherwise compose when docker or podman
 is installed. for pc run `pnpm e2e:up` (the nix app brings go and cargo), it
-starts the stack in the background, and `localinfra/pc/bin/pc down` stops it.
+starts the stack in the background, and `localinfra/pc/bin/pc down`, from the repo root, stops it.
 service urls come from `E2E_*_URL` (see `harness/config.ts`) and default to the localinfra
 hostnames. making accounts needs the pds admin password, read from `localinfra/pds.env` or
 `E2E_PDS_ADMIN_PASSWORD`.

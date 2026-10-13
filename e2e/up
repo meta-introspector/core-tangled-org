@@ -38,7 +38,9 @@ alice_resolves() {
 }
 
 if [ "$stack" = pc ]; then
-	# setup writes the hash of what it built next to a hash of the web's env
+	log="$state/up.log"
+	launcher=0
+	# setup writes the source hash first, then the env checksum
 	built="$(cut -d ' ' -f 1 "$state/data/web/built" 2>/dev/null || true)"
 
 	if [ "${1:-}" = "--check" ]; then
@@ -51,14 +53,36 @@ if [ "$stack" = pc ]; then
 		if [ "$built" != "$E2E_WEB_SRC" ]; then
 			(here="$pcdir" && . "$pcdir/bin/env.sh" && sh "$pcdir/services/web/setup")
 			pc -X POST http://localhost/process/restart/web >/dev/null
+			# a restart keeps reporting the old exit code until the new process is up, so poll for ready
+			tries=0
+			until pc http://localhost/process/web | grep -q '"is_ready":"Ready"'; do
+				tries=$((tries + 1))
+				[ "$tries" -lt 300 ] || { echo "the web did not come back after its restart" >&2; exit 1; }
+				sleep 1
+			done
 		fi
-	elif command -v nix >/dev/null 2>&1; then
-		nix run .#localinfra -- -t=false -D
 	else
-		"$pcdir/bin/up" -t=false -D
+		mkdir -p "$state"
+		# pipeline specs need a spindle, and compose always runs one
+		case ",${TNGL_PROFILES:-}," in
+		*,spindle,*) ;;
+		*) TNGL_PROFILES=${TNGL_PROFILES:+$TNGL_PROFILES,}spindle ;;
+		esac
+		export TNGL_PROFILES
+		# not -D, linux port forwarders and slirp die with the foreground process
+		# own session, so a caller killing its process group doesn't take the stack down
+		own_session() {
+			if command -v setsid >/dev/null 2>&1; then exec setsid "$@"; fi
+			exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$@"
+		}
+		if command -v nix >/dev/null 2>&1; then
+			own_session nix run .#localinfra -- -t=false >"$log" 2>&1 &
+		else
+			own_session "$pcdir/bin/up" -t=false >"$log" 2>&1 &
+		fi
+		launcher=$!
 	fi
 
-	# every process is ready or has finished, and nothing has failed
 	node -e '
 		const http = require("node:http");
 		const list = () =>
@@ -72,6 +96,17 @@ if [ "$stack" = pc ]; then
 					.on("error", reject)
 			);
 		const failed = (p) => p.status === "Error" || (p.status === "Completed" && p.exit_code !== 0);
+		const launcher = Number(process.argv[2]);
+		const deadline = Date.now() + Number(process.argv[3]) * 1000;
+		const launcherGone = () => {
+			if (!launcher) return false;
+			try {
+				process.kill(launcher, 0);
+				return false;
+			} catch {
+				return true;
+			}
+		};
 		(async () => {
 			for (;;) {
 				const all = await list().catch(() => []);
@@ -81,10 +116,17 @@ if [ "$stack" = pc ]; then
 					process.exit(1);
 				}
 				if (all.length && all.every((p) => p.status === "Completed" || p.is_ready === "Ready")) return;
+				if (launcherGone() || Date.now() > deadline) {
+					console.error("the stack did not come up");
+					process.exit(1);
+				}
 				await new Promise((resolve) => setTimeout(resolve, 2000));
 			}
 		})();
-	' "$sock"
+	' "$sock" "$launcher" "${E2E_UP_TIMEOUT:-3600}" || {
+		[ "$launcher" = 0 ] || tail -n 30 "$log" >&2
+		exit 1
+	}
 
 	if ! alice_resolves; then
 		echo "alice doesn't resolve, the stack's init-data hasn't run" >&2
