@@ -86,6 +86,19 @@ pub(crate) fn sync_collaborators<H: HttpTransport, C: Clock>(
     )
 }
 
+pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    meta: &Repo,
+) -> Result<usize, SyncError> {
+    sync_grants_for(
+        state,
+        meta,
+        &state.knot_repo,
+        state.index.blocklist_entries(),
+        GrantCollection::Block,
+    )
+}
+
 pub fn sweep_members<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
     let _guard = state.cob_locks.meta();
     match Repo::open(&state.meta_path) {

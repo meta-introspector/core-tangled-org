@@ -1,10 +1,6 @@
 use std::sync::Arc;
 
-use axum::body::Bytes;
-use axum::extract::State;
 use axum::response::Response;
-use http::HeaderMap;
-use serde::Deserialize;
 
 use knot_acl::{KnotAcl, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
@@ -15,16 +11,7 @@ use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
 use crate::cob::{Authorized, grant_list_apply};
 use crate::error::XrpcError;
-use crate::{XrpcState, decode, ok_empty, run_blocking};
-
-pub(crate) const ADD_ROUTE: &str = "/xrpc/sh.tangled.repo.addCollaborator";
-pub(crate) const REMOVE_ROUTE: &str = "/xrpc/sh.tangled.repo.removeCollaborator";
-
-#[derive(Deserialize)]
-struct CollaboratorInput {
-    repo: RepoDid,
-    subject: AccountDid,
-}
+use crate::{XrpcState, ok_empty, run_blocking};
 
 fn registered_owner<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
@@ -55,28 +42,27 @@ fn require_owner<H: HttpTransport, C: Clock>(
     }
 }
 
-pub(crate) async fn add_collaborator<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
-    let CollaboratorInput { repo, subject } = decode(&body)?;
-    let owner = require_owner(&state, &actor, &repo)?;
+pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    subject: AccountDid,
+) -> Result<(), XrpcError> {
+    let owner = require_owner(state, actor, repo)?;
     let now = state.now();
     commit_collaborators(
-        &state,
-        repo,
+        state,
+        repo.clone(),
         owner,
         Authorized::by_decree(CollaboratorsChange::Add(Grant {
             subject,
-            added_by: actor,
+            added_by: actor.clone(),
             created_at: now,
         })),
         now,
     )
     .await
+    .map(|_| ())
 }
 
 async fn commit_collaborators<H: HttpTransport, C: Clock>(
@@ -130,22 +116,21 @@ fn owner_unmoved(
     }
 }
 
-pub(crate) async fn remove_collaborator<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
-    let CollaboratorInput { repo, subject } = decode(&body)?;
-    let owner = require_owner(&state, &actor, &repo)?;
+pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    subject: AccountDid,
+) -> Result<(), XrpcError> {
+    let owner = require_owner(state, actor, repo)?;
 
     commit_collaborators(
-        &state,
-        repo,
+        state,
+        repo.clone(),
         owner,
         Authorized::by_decree(CollaboratorsChange::Remove(Removal { subject })),
         state.now(),
     )
     .await
+    .map(|_| ())
 }

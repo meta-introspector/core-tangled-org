@@ -13,9 +13,9 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest, Opening, Patch,
-    Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject, Ticket,
-    TicketChange,
+    Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest, ManifestChange,
+    Opening, Patch, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject,
+    Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry};
@@ -26,7 +26,10 @@ use knot_record::label::{
     LabelColor, LabelDef as RecordLabelDef, LabelDefRecord, LabelName, LabelToken,
     label_def_collection,
 };
-use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
+use knot_record::manifest::{
+    MANIFEST_RKEY, ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
+    manifest_collection,
+};
 use knot_record::pull::{PatchRecord, patch_collection};
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_record::ticket::{
@@ -36,9 +39,10 @@ use knot_record::ticket::{
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, AtUri, ChangeId, CobId, ContributionPermission, Decision, MstKey, Oid,
-    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, SubjectNumber,
-    Tid, TypeName, UnixSeconds,
+    AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, ContributionPolicy,
+    Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection,
+    RecordRkey, RefName, RepoDid, RepoName, RepoPath, RepoRkey, ServiceDid, SubjectNumber, Tid,
+    TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -50,7 +54,7 @@ use crate::{XrpcState, admit_social, decode, project_collaborators, run_blocking
 pub(crate) const CREATE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.createRecord";
 pub(crate) const PUT_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.putRecord";
 pub(crate) const DELETE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.deleteRecord";
-pub(crate) const LIST_COB_VERSIONS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCobVersions";
+pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.listRecordVersions";
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
 
@@ -451,6 +455,21 @@ impl LabelDefDraft {
     fn parse(self, collection: &RecordCollection) -> Result<RecordLabelDef, XrpcError> {
         kind_matches(self.kind.as_ref(), collection)?;
         Ok(RecordLabelDef::new(self.name, self.color))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GrantDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    #[serde(rename = "createdAt", default)]
+    _created_at: Option<knot_types::Datetime>,
+}
+
+impl GrantDraft {
+    fn parse(self, collection: &RecordCollection) -> Result<(), XrpcError> {
+        kind_matches(self.kind.as_ref(), collection)
     }
 }
 
@@ -980,6 +999,7 @@ enum Doing<'a> {
     },
 }
 
+#[derive(Clone)]
 pub(crate) struct Session {
     pub(crate) actor: AccountDid,
     pub(crate) repo: RepoDid,
@@ -1025,15 +1045,17 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     })
 }
 
-async fn on_repo<H, C, T, F>(
+/// The manifest's settings write runs in more than one ledger pass, so the
+/// critical section lives here and `on_repo` keeps answering with a body.
+async fn in_ledger<H, C, T, F>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
     work: F,
-) -> Result<Response, XrpcError>
+) -> Result<T, XrpcError>
 where
     H: HttpTransport,
     C: Clock,
-    T: Serialize + Send + 'static,
+    T: Send + 'static,
     F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<T, XrpcError> + Send + 'static,
 {
     let signer = state.secrets.signer(&state.knot_did)?;
@@ -1059,7 +1081,22 @@ where
         work(&ledger, &cx)
     })
     .await
-    .map(|written| Json(written).into_response())
+}
+
+async fn on_repo<H, C, T, F>(
+    state: &Arc<XrpcState<H, C>>,
+    session: Session,
+    work: F,
+) -> Result<Response, XrpcError>
+where
+    H: HttpTransport,
+    C: Clock,
+    T: Serialize + Send + 'static,
+    F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<T, XrpcError> + Send + 'static,
+{
+    in_ledger(state, session, work)
+        .await
+        .map(|written| Json(written).into_response())
 }
 
 pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
@@ -1101,6 +1138,8 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         label_def_open(&state, &headers, &method, repo, rkey, record).await
     } else if collection == patch_collection() {
         patch_open(&state, &headers, &method, repo, record).await
+    } else if grant_of(&collection).is_some() {
+        grant_open(&state, &headers, &method, repo, collection, rkey, record).await
     } else {
         Err(rejected_collection(&collection))
     }
@@ -1217,7 +1256,7 @@ fn require_label_defs<H: HttpTransport, C: Clock>(
                 "tangledLabels cites {key}, which isn't a label def on this repository"
             ))
         })?;
-        serving_object(ledger, &address, object)?.ok_or_else(|| {
+        serving_object(ledger.git, &address, object)?.ok_or_else(|| {
             XrpcError::invalid_request(format!(
                 "tangledLabels cites {key}, whose label def was deleted"
             ))
@@ -1456,6 +1495,9 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::reaction::REACTION_COLLECTION => "reaction",
         knot_record::label::LABEL_DEF_COLLECTION => "label def",
         knot_record::pull::PATCH_COLLECTION => "patch",
+        knot_record::grant::MEMBER_COLLECTION => "member",
+        knot_record::grant::COLLABORATOR_COLLECTION => "collaborator",
+        knot_record::grant::BLOCK_COLLECTION => "block",
         knot_record::manifest::MANIFEST_COLLECTION => "manifest",
         _ => "record",
     }
@@ -1465,7 +1507,7 @@ fn standing<H: HttpTransport, C: Clock>(
     address: &RecordAddress,
 ) -> Result<(CobId, SocialObject), XrpcError> {
     let object = object_at(ledger.state, ledger.repo, address)?;
-    let live = serving_object(ledger, address, object)?
+    let live = serving_object(ledger.git, address, object)?
         .ok_or_else(|| deleted(ledger, address, XrpcError::not_found))?;
     Ok((object, live))
 }
@@ -1491,7 +1533,7 @@ fn live_record_at<H: HttpTransport, C: Clock>(
             address.at_uri(ledger.repo)
         ))
     })?;
-    serving_object(ledger, address, object)?
+    serving_object(ledger.git, address, object)?
         .ok_or_else(|| deleted(ledger, address, XrpcError::invalid_request))
 }
 
@@ -1507,12 +1549,12 @@ fn deleted<H: HttpTransport, C: Clock>(
     ))
 }
 
-fn serving_object<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
+fn serving_object(
+    git: &Repo,
     address: &RecordAddress,
     object: CobId,
 ) -> Result<Option<SocialObject>, XrpcError> {
-    Ok(state_at(ledger.git, address, object)?
+    Ok(state_at(git, address, object)?
         .0
         .object()
         .filter(|live| !live.is_erased())
@@ -1624,6 +1666,14 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
             "createRecord makes a patch and deleteRecord removes it; a patch is immutable, so \
              resubmit a new patch with createRecord",
         )),
+        knot_record::grant::MEMBER_COLLECTION
+        | knot_record::grant::COLLABORATOR_COLLECTION
+        | knot_record::grant::BLOCK_COLLECTION => Err(XrpcError::invalid_request(
+            "a grant is never edited; delete and recreate",
+        )),
+        knot_record::manifest::MANIFEST_COLLECTION => {
+            manifest_put(&state, &headers, &method, swap, record).await
+        }
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -1809,6 +1859,11 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         knot_record::pull::PATCH_COLLECTION => {
             erase_of::<Patch, H, C>(&state, &headers, &method, swap).await
         }
+        knot_record::grant::MEMBER_COLLECTION
+        | knot_record::grant::COLLABORATOR_COLLECTION
+        | knot_record::grant::BLOCK_COLLECTION => {
+            grant_erase(&state, &headers, &method, swap).await
+        }
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -1841,6 +1896,116 @@ where
         Ok(Deleted { commit: head })
     })
     .await
+}
+
+fn grant_of(collection: &RecordCollection) -> Option<knot_record::grant::GrantCollection> {
+    [
+        knot_record::grant::GrantCollection::Member,
+        knot_record::grant::GrantCollection::Collaborator,
+        knot_record::grant::GrantCollection::Block,
+    ]
+    .into_iter()
+    .find(|grant| grant.nsid() == collection.as_str())
+}
+
+fn grant_subject(
+    collection: &RecordCollection,
+    rkey: Option<RecordRkey>,
+) -> Result<AccountDid, XrpcError> {
+    let rkey = rkey.ok_or_else(|| {
+        XrpcError::invalid_request(format!(
+            "a {}'s record key is the subject's DID; send that DID as the rkey",
+            noun_of(collection)
+        ))
+    })?;
+    AccountDid::new(rkey.as_str()).map_err(|_| {
+        XrpcError::invalid_request(format!(
+            "a {}'s record key is the subject's DID, and {} isn't one",
+            noun_of(collection),
+            rkey.as_str()
+        ))
+    })
+}
+
+/// Grants live on the knot's own chain for members and blocks, and on the
+/// repository's chain for collaborators, so the repo in the request decides
+/// which audience the token is minted for.
+async fn grant_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    collection: RecordCollection,
+    rkey: Option<RecordRkey>,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let subject = grant_subject(&collection, rkey)?;
+    typed::<GrantDraft>(record, &collection)?.parse(&collection)?;
+    let grant = grant_of(&collection).ok_or_else(|| rejected_collection(&collection))?;
+    knot_record::grant::record_key(&subject, grant).map_err(|error| {
+        XrpcError::invalid_request(format!(
+            "the subject's DID doesn't fit as a record key under {}: {error}",
+            collection.as_str()
+        ))
+    })?;
+    let actor = grant_actor(state, headers, method, &repo, &collection).await?;
+    match collection.as_str() {
+        knot_record::grant::MEMBER_COLLECTION => {
+            crate::members::member_add(state, &actor, subject).await
+        }
+        knot_record::grant::BLOCK_COLLECTION => {
+            crate::blocklist::block_add(state, &actor, subject).await
+        }
+        _ => crate::collaborators::collaborator_add(state, &actor, &repo, subject).await,
+    }?;
+    Ok(crate::ok_empty())
+}
+
+async fn grant_erase<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+) -> Result<Response, XrpcError> {
+    let SwapInput {
+        repo,
+        collection,
+        rkey,
+        swap_record: _,
+        swap_commit,
+    } = swap;
+    if swap_commit.is_some() {
+        return Err(no_swap_commit());
+    }
+    let subject = grant_subject(&collection, Some(rkey))?;
+    let actor = grant_actor(state, headers, method, &repo, &collection).await?;
+    match collection.as_str() {
+        knot_record::grant::MEMBER_COLLECTION => {
+            crate::members::member_remove(state, &actor, subject).await
+        }
+        knot_record::grant::BLOCK_COLLECTION => {
+            crate::blocklist::block_remove(state, &actor, subject).await
+        }
+        _ => crate::collaborators::collaborator_remove(state, &actor, &repo, subject).await,
+    }?;
+    Ok(crate::ok_empty())
+}
+
+async fn grant_actor<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: &RepoDid,
+    collection: &RecordCollection,
+) -> Result<AccountDid, XrpcError> {
+    if collection.as_str() == knot_record::grant::COLLABORATOR_COLLECTION {
+        state
+            .authenticate_write_for_repo(headers, method, repo)
+            .await
+    } else {
+        on_this_knot(repo, &state.knot_repo, "record")?;
+        state.authenticate_write(headers, method).await
+    }
 }
 
 const NOT_LABEL_AUTHORITY: &str = "label defs belong to the repository's owner alone";
@@ -1896,7 +2061,7 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
         record,
         LabelDef,
         move |ledger, _| match object_at(ledger.state, ledger.repo, &address) {
-            Ok(object) => match serving_object(ledger, &address, object) {
+            Ok(object) => match serving_object(ledger.git, &address, object) {
                 Ok(Some(_)) => Err(XrpcError::conflict(format!(
                     "a label def already stands at {}",
                     address.at_uri(ledger.repo)
@@ -1958,6 +2123,339 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
     .await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestDeclaration {
+    owner: OwnerDid,
+    name: RepoName,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    declaration: ManifestDeclaration,
+    #[serde(default)]
+    spindle: Option<ServiceDid>,
+    #[serde(default)]
+    description: Option<RepoDescription>,
+    #[serde(default)]
+    website: Option<url::Url>,
+    #[serde(default)]
+    topics: Option<RepoTopics>,
+    #[serde(default)]
+    source: Option<ManifestSource>,
+    #[serde(rename = "defaultBranch", default)]
+    default_branch: Option<BranchName>,
+    #[serde(rename = "contributionPolicy", default)]
+    contribution_policy: Option<ContributionPolicy>,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
+    #[serde(rename = "x-tngl-editor", default)]
+    _editor: Option<serde::de::IgnoredAny>,
+}
+
+/// The live manifest read off the chain, decoded leniently the way the
+/// stored ticket is: the knot wrote it, so an unknown field is a newer knot.
+#[derive(Deserialize)]
+struct StoredManifest {
+    declaration: StoredDeclaration,
+    #[serde(rename = "defaultBranch", default)]
+    default_branch: Option<BranchName>,
+    #[serde(rename = "contributionPolicy", default)]
+    contribution_policy: Option<ContributionPolicy>,
+}
+
+#[derive(Deserialize)]
+struct StoredDeclaration {
+    owner: OwnerDid,
+    name: RepoName,
+}
+
+fn stored_manifest_of<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+    object: CobId,
+    live: &SocialObject,
+) -> Result<StoredManifest, XrpcError> {
+    let version = live
+        .version()
+        .ok_or_else(|| XrpcError::internal("A live manifest is missing its version"))?;
+    let body = tree_body(
+        &CobStore::new(ledger.git),
+        address.collection(),
+        object,
+        version,
+    )?
+    .ok_or_else(|| XrpcError::internal("A live manifest is missing its record bytes"))?;
+    serde_ipld_dagcbor::from_slice(body.as_bytes())
+        .map_err(|error| XrpcError::internal(format!("The manifest record doesn't parse: {error}")))
+}
+
+const SETTINGS_DENIED: &str = "settings belong to the repository's owner alone";
+
+fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcError> {
+    Opening::Ownership
+        .decide(permission)
+        .is_allowed()
+        .then_some(())
+        .ok_or_else(|| XrpcError::forbidden(SETTINGS_DENIED))
+}
+
+#[derive(Default, Clone)]
+struct ManifestEffects {
+    rename: Option<(RepoRkey, RepoName)>,
+    policy: Option<ContributionPolicy>,
+    branch: Option<BranchName>,
+}
+
+struct ManifestPlan {
+    /// The draft already matches the live record, so the plan has no effects
+    /// and no write left to do.
+    reply: Option<Written>,
+    effects: ManifestEffects,
+    object: CobId,
+    from: RecordCid,
+    record: RecordBody,
+}
+
+/// The settings write validates the whole draft against the live record
+/// before any of it takes effect: the rename, the policy, and the default
+/// branch are applied to the registry or the refs, and only then is the
+/// manifest record itself written with the new values.
+fn manifest_plan<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    cx: &WriteContext<'_>,
+    address: &RecordAddress,
+    from: RecordCid,
+    draft: ManifestDraft,
+) -> Result<ManifestPlan, XrpcError> {
+    settings_authority(cx.permission())?;
+    let (object, live) = standing(ledger, address)?;
+    let stored = stored_manifest_of(ledger, address, object, &live)?;
+    if stored.declaration.owner != draft.declaration.owner {
+        return Err(XrpcError::invalid_request(format!(
+            "the repository's owner is set at creation: the manifest declares {}, and the \
+             edit declares {}",
+            stored.declaration.owner, draft.declaration.owner,
+        )));
+    }
+    let mut effects = ManifestEffects::default();
+    if stored.declaration.name != draft.declaration.name {
+        let name = draft.declaration.name.clone();
+        RepoRkey::new(name.as_str())
+            .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+        let rkey = RepoRkey::new(name.as_str().to_lowercase())
+            .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+        match ready(
+            ledger
+                .state
+                .index
+                .resolve_repo(&stored.declaration.owner, &rkey),
+            "registry",
+        )? {
+            Some(existing) if existing != *ledger.repo => {
+                return Err(XrpcError::conflict(format!(
+                    "the record key {rkey} already belongs to another repository"
+                )));
+            }
+            _ => effects.rename = Some((rkey, name)),
+        }
+    }
+    match (stored.default_branch, draft.default_branch.clone()) {
+        (Some(_), None) => {
+            return Err(XrpcError::invalid_request(
+                "clearing the manifest's defaultBranch isn't supported; point it at another \
+                 branch instead",
+            ));
+        }
+        (old, Some(new)) if old != Some(new.clone()) => {
+            if ledger.git.find_ref(&new.head_ref())?.is_none() && !ledger.git.branches()?.is_empty()
+            {
+                return Err(XrpcError::invalid_request(format!(
+                    "the manifest's defaultBranch opens onto a branch in this repository, and \
+                     {new} isn't one of them",
+                )));
+            }
+            effects.branch = Some(new);
+        }
+        _ => {}
+    }
+    match (stored.contribution_policy, draft.contribution_policy) {
+        (Some(_), None) => {
+            return Err(XrpcError::invalid_request(
+                "clearing the manifest's contributionPolicy isn't supported; set it to a policy",
+            ));
+        }
+        (old, Some(new)) if old != Some(new) => effects.policy = Some(new),
+        _ => {}
+    }
+    let record = ManifestRecord::new(
+        stored.declaration.owner.clone(),
+        draft.declaration.name.clone(),
+        ManifestMeta {
+            spindle: draft.spindle,
+            description: draft.description,
+            website: draft.website,
+            topics: draft.topics,
+            source: draft.source,
+            default_branch: draft.default_branch,
+            contribution_policy: draft.contribution_policy,
+        },
+        live.created_at(),
+        cx.actor().clone(),
+    )?
+    .body()?;
+    let produces = record.cid();
+    if live.version() == Some(produces) && from == produces {
+        return Ok(ManifestPlan {
+            reply: Some(wrote(ledger.repo, address, produces, &ledger.head()?)),
+            effects: ManifestEffects::default(),
+            object,
+            from,
+            record,
+        });
+    }
+    Ok(ManifestPlan {
+        reply: None,
+        effects,
+        object,
+        from,
+        record,
+    })
+}
+
+async fn manifest_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (repo, rkey, from) = swap.edit_of(&manifest_collection())?;
+    if rkey.as_str() != MANIFEST_RKEY {
+        return Err(XrpcError::invalid_request(format!(
+            "the manifest's record key is `{MANIFEST_RKEY}`, and this knot won't write it as \
+             {rkey}",
+        )));
+    }
+    let collection = manifest_collection();
+    let draft = typed::<ManifestDraft>(record, &collection)?;
+    kind_matches(draft.kind.as_ref(), &collection)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let state = Arc::clone(state);
+    let Session {
+        actor,
+        repo,
+        permission,
+        now,
+    } = session;
+    let home = CobHome::from(&state.knot_did);
+    let planned = address.clone();
+    let repo_for_sync = repo.clone();
+    let state_for_sync = Arc::clone(&state);
+    let (written, branch) = run_blocking(
+        move || -> Result<(Written, Option<BranchName>), XrpcError> {
+            let _repo_guard = state.cob_locks.repo(&repo);
+            let _meta_guard = state.cob_locks.meta();
+            let _social_guard = state.index.guard_social(&repo)?;
+            let git = state.layout.open(&repo)?;
+            let meta = Repo::open(&state.meta_path)?;
+            let ledger = Ledger {
+                state: &state,
+                git: &git,
+                repo: &repo,
+                signer: &signer,
+                now,
+            };
+            let cx = WriteContext::new(&actor, &repo, permission);
+            let plan = manifest_plan(&ledger, &cx, &planned, from, draft)?;
+            let ManifestPlan {
+                reply,
+                effects,
+                object,
+                from,
+                record,
+            } = plan;
+            if let Some(reply) = reply {
+                return Ok((reply, None));
+            }
+            let ManifestEffects {
+                rename,
+                policy,
+                branch,
+            } = effects;
+            if rename.is_some() || policy.is_some() {
+                let owner = match state.index.owner_of(&repo) {
+                    Resolved::Ready(Some(owner)) => owner,
+                    Resolved::Ready(None) => {
+                        return Err(XrpcError::not_found("no such repository on this knot"));
+                    }
+                    Resolved::Warming => {
+                        return Err(XrpcError::warming(
+                            "registry projection is still warming, please retry shortly",
+                        ));
+                    }
+                };
+                if let Some((rkey, name)) = rename {
+                    crate::repos::rename_in_registry(
+                        &meta,
+                        &home,
+                        owner.clone(),
+                        &repo,
+                        rkey,
+                        name,
+                        &signer,
+                        now,
+                    )?;
+                }
+                if let Some(policy) = policy {
+                    crate::repos::set_policy_in_registry(
+                        &meta, &home, owner, &repo, policy, &signer, now,
+                    )?;
+                }
+            }
+            if let Some(branch) = &branch {
+                crate::branches::set_default_head(&git, branch)?;
+            }
+            let produces = record.cid();
+            let change: ManifestChange = SocialChange::Edit {
+                editing: Editing {
+                    author: actor.clone(),
+                    from,
+                    produces,
+                    edited_at: now,
+                },
+                body: Manifest,
+            };
+            let (_, _, head) = ledger.write(
+                &cx,
+                &address,
+                change,
+                Doing::Edit {
+                    object,
+                    from,
+                    body: &record,
+                },
+            )?;
+            state.index.refresh_registry().map_err(|error| {
+                XrpcError::internal(format!(
+                    "repo {repo} took new settings but registry projection refresh failed: {error}"
+                ))
+            })?;
+            Ok((wrote(&repo, &address, produces, &head), branch))
+        },
+    )
+    .await?;
+    if branch.is_some() {
+        crate::refrecords::sync_default_branch(&state_for_sync, &repo_for_sync).await;
+    }
+    Ok(Json(written).into_response())
+}
+
 fn held<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     range: CommitRange,
@@ -1994,7 +2492,7 @@ fn pinned<H: HttpTransport, C: Clock>(
     [range.base, range.head]
         .into_iter()
         .try_for_each(|commit| {
-            let name = crate::git::keep_ref(ledger.repo.as_str(), address, commit)?;
+            let name = crate::git::keep_ref(&ledger.repo, address, commit)?;
             if ledger
                 .git
                 .find_ref(&name)?
@@ -2023,14 +2521,11 @@ struct StoredPatch {
     head: OidDraft,
 }
 
-fn patch_ends<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    address: &RecordAddress,
-) -> Result<CommitRange, XrpcError> {
-    let tip = chain::tip(ledger.git)?
+fn patch_ends(git: &Repo, address: &RecordAddress) -> Result<CommitRange, XrpcError> {
+    let tip = chain::tip(git)?
         .ok_or_else(|| XrpcError::internal("a repository with a live patch has its chain tip"))?;
-    let tree = chain::load_tree(ledger.git, &tip);
-    let store = knot_record::blocks::GitBlocks::at(ledger.git, tip.blocks);
+    let tree = chain::load_tree(git, &tip);
+    let store = knot_record::blocks::GitBlocks::at(git, tip.blocks);
     let bytes = futures::executor::block_on(async {
         let cid = tree
             .get(address.mst_key().as_str())
@@ -2090,7 +2585,7 @@ async fn patch_open<H: HttpTransport, C: Clock>(
         record,
         Patch,
         move |ledger, _cx| match object_at(ledger.state, ledger.repo, &address) {
-            Ok(object) => match serving_object(ledger, &address, object) {
+            Ok(object) => match serving_object(ledger.git, &address, object) {
                 Ok(Some(live)) => {
                     let serving = live.version().ok_or_else(|| {
                         XrpcError::internal("a serving patch is missing its version")
@@ -2186,7 +2681,7 @@ struct Versions {
     versions: Vec<Version>,
 }
 
-pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
+pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(query): ValidatedQuery<VersionsQuery>,
 ) -> Result<Response, XrpcError> {
@@ -2250,7 +2745,7 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
     )
 }
 
-pub(crate) const PULL_MERGE_ROUTE: &str = "/xrpc/sh.tangled.repo.pull.merge";
+pub(crate) const MERGE_PATCH_ROUTE: &str = "/xrpc/org.tangled.review.mergePatch";
 
 const MERGE_DENIED: &str = "merging belongs to the repository's owner and collaborators";
 
@@ -2258,9 +2753,9 @@ const MERGE_LANDING_ATTEMPTS: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MergePullInput {
+struct MergePatchInput {
     repo: RepoDid,
-    rkey: RecordRkey,
+    patch: RecordRkey,
 }
 
 struct MergeMove {
@@ -2294,8 +2789,8 @@ fn sunk(sink: &Mutex<Vec<CompletedMove>>, moved: CompletedMove) {
 }
 
 #[derive(Serialize)]
-struct PullMergeOutput {
-    tip: String,
+struct MergePatchOutput {
+    tip: Oid,
     merged: Vec<AtUri<String>>,
 }
 
@@ -2358,16 +2853,13 @@ struct StoredBody {
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
 }
 
-fn stored_ticket_of<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    ticket: &LiveTicket,
-) -> Result<StoredTicket, XrpcError> {
+fn stored_ticket_of(git: &Repo, ticket: &LiveTicket) -> Result<StoredTicket, XrpcError> {
     let version = ticket
         .live
         .version()
         .ok_or_else(|| XrpcError::internal("A live ticket is missing its version"))?;
     let body = tree_body(
-        &CobStore::new(ledger.git),
+        &CobStore::new(git),
         ticket.address.collection(),
         ticket.object,
         version,
@@ -2377,15 +2869,12 @@ fn stored_ticket_of<H: HttpTransport, C: Clock>(
         .map_err(|error| XrpcError::internal(format!("The ticket record doesn't parse: {error}")))
 }
 
-fn merge_target<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    stored: &StoredTicket,
-) -> Option<knot_types::RefName> {
+fn merge_target(git: &Repo, stored: &StoredTicket) -> Option<RefName> {
     stored
         .target_branch
         .as_ref()
         .map(TargetBranch::head_ref)
-        .or_else(|| ledger.git.default_branch())
+        .or_else(|| git.default_branch())
 }
 
 fn complete_ticket<H: HttpTransport, C: Clock>(
@@ -2397,7 +2886,7 @@ fn complete_ticket<H: HttpTransport, C: Clock>(
         .live
         .version()
         .ok_or_else(|| XrpcError::internal("A live ticket is missing its version"))?;
-    let stored = stored_ticket_of(ledger, ticket)?;
+    let stored = stored_ticket_of(ledger.git, ticket)?;
     let unusable = |what: &'static str| {
         move |error| XrpcError::internal(format!("The ticket's {what} is unusable: {error}"))
     };
@@ -2446,12 +2935,37 @@ fn complete_ticket<H: HttpTransport, C: Clock>(
     Ok(())
 }
 
-fn committer_of<H: HttpTransport, C: Clock>(ledger: &Ledger<'_, H, C>) -> knot_git::Identity {
+fn committer_at<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    now: UnixSeconds,
+) -> knot_git::Identity {
     knot_git::Identity {
-        name: ledger.state.committer.name.clone(),
-        email: ledger.state.committer.email.clone(),
-        time: ledger.now,
+        name: state.committer.name.clone(),
+        email: state.committer.email.clone(),
+        time: now,
         offset_seconds: 0,
+    }
+}
+
+fn committer_of<H: HttpTransport, C: Clock>(ledger: &Ledger<'_, H, C>) -> knot_git::Identity {
+    committer_at(ledger.state, ledger.now)
+}
+
+/// The merge a patch landing takes, without any of its writes: fast-forward
+/// when the tip already sits under the head, the tip itself when the head is
+/// already in, and a replay of the range's commits onto the tip otherwise.
+/// The replay writes the commits it lands into the object store, where they
+/// stay unreachable until a real merge lands them.
+pub(crate) fn merge_dry_run(
+    git: &Repo,
+    committer: &knot_git::Identity,
+    tip: Oid,
+    range: CommitRange,
+) -> Result<Oid, knot_git::ReplayError> {
+    match git.merge_base(tip, range.head)? {
+        Some(merged) if merged == tip => Ok(range.head),
+        Some(merged) if merged == range.head => Ok(tip),
+        _ => knot_git::replay_onto(git, tip, range, committer),
     }
 }
 
@@ -2461,16 +2975,7 @@ fn merge_outcome<H: HttpTransport, C: Clock>(
     tip: Oid,
     range: CommitRange,
 ) -> Result<Oid, XrpcError> {
-    let merged_at = match ledger
-        .git
-        .merge_base(tip, range.head)
-        .map_err(XrpcError::from)?
-    {
-        Some(merged) if merged == tip => range.head,
-        Some(merged) if merged == range.head => tip,
-        _ => knot_git::replay_onto(ledger.git, tip, range, committer).map_err(replay_refused)?,
-    };
-    Ok(merged_at)
+    merge_dry_run(ledger.git, committer, tip, range).map_err(replay_refused)
 }
 
 fn merge_pair<H: HttpTransport, C: Clock>(
@@ -2567,7 +3072,7 @@ fn mend_patch<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
 ) -> Result<Option<CompletedMove>, XrpcError> {
-    let range = patch_ends(ledger, address)?;
+    let range = patch_ends(ledger.git, address)?;
     let (_, patch_live) = standing(ledger, address)?;
     let live = ticket_of_patch(ledger, &patch_live)?;
     let ticket = opened_ticket(ledger, live.object)?;
@@ -2575,8 +3080,8 @@ fn mend_patch<H: HttpTransport, C: Clock>(
         return Ok(None);
     }
     pinned(ledger, address, range, "at boot");
-    let stored = stored_ticket_of(ledger, &live)?;
-    let branch = merge_target(ledger, &stored).ok_or_else(|| {
+    let stored = stored_ticket_of(ledger.git, &live)?;
+    let branch = merge_target(ledger.git, &stored).ok_or_else(|| {
         XrpcError::internal("A completed patch's repository has no default branch")
     })?;
     let tip = crate::merge::branch_tip(ledger.git, &branch)?;
@@ -2715,21 +3220,130 @@ async fn seal_moves<H: HttpTransport, C: Clock>(
     }
     moves.len()
 }
+
+fn patch_not_found(rkey: &RecordRkey) -> XrpcError {
+    XrpcError::named(
+        http::StatusCode::NOT_FOUND,
+        "PatchNotFound",
+        format!("no org.tangled.review.patch record stands under the key {rkey}"),
+    )
+}
+
+pub(crate) struct LivePatch {
+    pub(crate) range: CommitRange,
+    /// The ticket's target branch, or the repository's default branch; a
+    /// caller who sends a branch of its own overrides this.
+    pub(crate) target: Option<RefName>,
+}
+
+fn live_patch<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    git: &Repo,
+    repo: &RepoDid,
+    rkey: &RecordRkey,
+) -> Result<LivePatch, XrpcError> {
+    let address = RecordAddress::new(patch_collection(), rkey.clone());
+    let object = match object_at(state, repo, &address) {
+        Ok(object) => object,
+        Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {
+            return Err(patch_not_found(rkey));
+        }
+        Err(other) => return Err(other),
+    };
+    let live = serving_object(git, &address, object)?.ok_or_else(|| patch_not_found(rkey))?;
+    let range = patch_ends(git, &address)?;
+    let ticket_branch = match live.parent() {
+        Some(ticket) => ticket_target(state, git, repo, ticket)?,
+        None => None,
+    };
+    let target = ticket_branch.or_else(|| git.default_branch());
+    Ok(LivePatch { range, target })
+}
+
+fn ticket_target<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    git: &Repo,
+    repo: &RepoDid,
+    address: &RecordAddress,
+) -> Result<Option<RefName>, XrpcError> {
+    let object = match object_at(state, repo, address) {
+        Ok(object) => object,
+        Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => return Ok(None),
+        Err(other) => return Err(other),
+    };
+    let live = match serving_object(git, address, object)? {
+        Some(live) => live,
+        None => return Ok(None),
+    };
+    let stored = stored_ticket_of(
+        git,
+        &LiveTicket {
+            address: address.clone(),
+            object,
+            live,
+        },
+    )?;
+    Ok(merge_target(git, &stored))
+}
+
+pub(crate) enum PatchMerge {
+    Clean,
+    /// The replay stops at the first file that changed on the target branch
+    /// too, so one conflict is all it can report.
+    Conflict {
+        path: RepoPath,
+    },
+}
+
+pub(crate) async fn check_patch_merge<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+    rkey: &RecordRkey,
+    branch: Option<BranchName>,
+) -> Result<PatchMerge, XrpcError> {
+    warm_social(state, repo).await?;
+    let index_state = Arc::clone(state);
+    let layout = state.layout.clone();
+    let repo = repo.clone();
+    let rkey = rkey.clone();
+    let override_branch = branch.map(|branch| branch.head_ref());
+    let committer = committer_at(state, state.now());
+    run_blocking(move || {
+        let git = layout.open(&repo)?;
+        let patch = live_patch(&index_state, &git, &repo, &rkey)?;
+        let branch = override_branch.or(patch.target).ok_or_else(|| {
+            XrpcError::invalid_request(
+                "the repository has no default branch to check against, and the patch's \
+                 ticket cites no target branch",
+            )
+        })?;
+        let tip = crate::merge::branch_tip(&git, &branch)?;
+        match merge_dry_run(&git, &committer, tip, patch.range) {
+            Ok(_) => Ok(PatchMerge::Clean),
+            Err(knot_git::ReplayError::Conflict { path }) => Ok(PatchMerge::Conflict { path }),
+            Err(knot_git::ReplayError::Vanished { .. } | knot_git::ReplayError::Cycle) => Err(
+                XrpcError::internal("the patch's history can't be ordered for a replay"),
+            ),
+            Err(knot_git::ReplayError::Git(error)) => Err(XrpcError::from(error)),
+        }
+    })
+    .await
+}
 pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let input = decode::<MergePullInput>(&body)?;
-    let address = RecordAddress::new(patch_collection(), input.rkey);
+    let input = decode::<MergePatchInput>(&body)?;
+    let address = RecordAddress::new(patch_collection(), input.patch);
     let session = session(&state, &headers, &method, input.repo.clone()).await?;
     crate::authorize_push(&state, &session.actor, &input.repo, MERGE_DENIED).await?;
     let moved_refs = Arc::new(Mutex::new(Vec::<CompletedMove>::new()));
     let sink = Arc::clone(&moved_refs);
     let outcome = on_repo(&state, session, move |ledger, cx| {
         let (_, patch_live) = standing(ledger, &address)?;
-        let range = patch_ends(ledger, &address)?;
+        let range = patch_ends(ledger.git, &address)?;
         let live = ticket_of_patch(ledger, &patch_live)?;
         let ticket = opened_ticket(ledger, live.object)?;
         match ticket.state {
@@ -2737,23 +3351,24 @@ pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
                 return Err(XrpcError::named(
                     http::StatusCode::CONFLICT,
                     "AlreadyMerged",
-                    format!("pull at {} is already merged", address.at_uri(ledger.repo)),
+                    format!("patch at {} is already merged", address.at_uri(ledger.repo)),
                 ));
             }
             TicketState::Closed => {
                 return Err(XrpcError::named(
                     http::StatusCode::CONFLICT,
-                    "ClosedPull",
+                    "ClosedTicket",
                     format!(
-                        "pull at {} is closed, and a closed pull isn't merged",
+                        "the patch at {} rides a closed ticket, and a closed ticket isn't \
+                         merged",
                         address.at_uri(ledger.repo),
                     ),
                 ));
             }
             TicketState::Open => {}
         }
-        let stored = stored_ticket_of(ledger, &live)?;
-        let branch = merge_target(ledger, &stored).ok_or_else(|| {
+        let stored = stored_ticket_of(ledger.git, &live)?;
+        let branch = merge_target(ledger.git, &stored).ok_or_else(|| {
             XrpcError::named(
                 http::StatusCode::CONFLICT,
                 "NoSuchBranch",
@@ -2764,8 +3379,8 @@ pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
         if moved.old != moved.new {
             sunk(&sink, CompletedMove::by(cx.actor().clone(), &moved));
         }
-        Ok(PullMergeOutput {
-            tip: moved.new.to_hex(),
+        Ok(MergePatchOutput {
+            tip: moved.new,
             merged: vec![address.at_uri(ledger.repo)],
         })
     })
@@ -2779,7 +3394,7 @@ pub(crate) async fn merge_pull<H: HttpTransport, C: Clock>(
         &state,
         &input.repo,
         &moves,
-        "Post-receive after pull merge failed",
+        "Post-receive after patch merge failed",
     )
     .await;
     outcome
