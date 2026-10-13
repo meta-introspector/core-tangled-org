@@ -77,3 +77,34 @@ export const popoverOrigin =
 		node.addEventListener("toggle", onToggle);
 		return () => node.removeEventListener("toggle", onToggle);
 	};
+
+export const popoverResize: Attachment<HTMLElement> = (body) => {
+	const card = body.parentElement;
+	if (!card) return;
+	let animation: Animation | undefined;
+	let height = 0;
+
+	const observer = new ResizeObserver(() => {
+		const from =
+			animation?.playState === "running" ? parseFloat(getComputedStyle(card).height) : height;
+		animation?.cancel();
+		const to = (height = card.offsetHeight);
+		if (
+			!card.matches(":popover-open") ||
+			!from ||
+			from === to ||
+			matchMedia("(prefers-reduced-motion: reduce)").matches
+		)
+			return;
+		animation = card.animate(
+			{ height: [`${from}px`, `${to}px`], overflow: ["clip", "clip"] },
+			{ duration: 120, easing: "ease-out" }
+		);
+	});
+
+	observer.observe(body);
+	return () => {
+		observer.disconnect();
+		animation?.cancel();
+	};
+};

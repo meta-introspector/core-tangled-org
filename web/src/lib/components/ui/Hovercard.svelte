@@ -3,6 +3,7 @@
 	import {
 		popoverAnchorName,
 		popoverOrigin,
+		popoverResize,
 		popoverSingleton,
 		type PopoverOrigin
 	} from "$lib/components/ui/popover.svelte";
@@ -68,6 +69,7 @@
 		cardClass?: string;
 		// fired when the card opens; a good place to lazily load its content
 		onOpen?: () => void;
+		onIntent?: () => void;
 		origin?: PopoverOrigin;
 	}
 
@@ -81,6 +83,7 @@
 		class: className,
 		cardClass,
 		onOpen,
+		onIntent,
 		origin
 	}: Props = $props();
 
@@ -130,6 +133,7 @@
 		// touch has no hover; a tap would open the card and swallow the tap's own action
 		if (inactive || event.pointerType === "touch") return;
 		clearTimeout(closeTimer);
+		onIntent?.();
 		openTimer = setTimeout(show, openDelay);
 	};
 
@@ -216,7 +220,9 @@
 		)}
 	>
 		{#if mounted}
-			{@render content()}
+			<div {@attach popoverResize}>
+				{@render content()}
+			</div>
 		{/if}
 	</div>
 {/if}

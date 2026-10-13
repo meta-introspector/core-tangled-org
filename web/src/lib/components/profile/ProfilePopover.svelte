@@ -103,7 +103,7 @@
 	};
 </script>
 
-<Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-sm" onOpen={load}>
+<Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-sm" onIntent={load}>
 	{#snippet content()}
 		{#if status === "loaded" && gate.masked}
 			<ModerationNotice {gate} />
@@ -181,14 +181,13 @@
 				Couldn't load profile.
 			</p>
 		{:else}
-			<div class="flex animate-pulse flex-col gap-sm" aria-label="Loading profile">
+			<div class="flex animate-pulse flex-col gap-xs" aria-label="Loading profile">
 				<div class="flex items-center gap-xs">
-					<div class="size-12 rounded-full bg-background-subtle"></div>
+					<div class="size-12 shrink-0 rounded-full bg-background-subtle"></div>
 					<div class="h-4 w-32 rounded-md bg-background-subtle"></div>
 				</div>
-				<div class="h-3 w-full rounded-md bg-background-subtle"></div>
-				<div class="h-3 w-2/3 rounded-md bg-background-subtle"></div>
-				<div class="h-9 rounded-md bg-background-subtle"></div>
+				<div class="my-2xs h-4 w-2/3 rounded-md bg-background-subtle"></div>
+				<div class="h-8 rounded-md bg-background-subtle"></div>
 			</div>
 		{/if}
 	{/snippet}
