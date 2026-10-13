@@ -1,4 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
+import { missingPermissions, type Permission } from "$lib/auth/scopes";
 import metadata, { loopbackClientId, loopbackScope } from "$lib/oauth-client-metadata";
 
 const KNOT_WRITE_LXMS = [
@@ -22,6 +26,31 @@ describe("oauth client scope", () => {
 
 	it("grants repo scope over org.tangled.graph.attestation", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
+	});
+});
+
+const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
+
+const recordCollections = (dir: string): string[] =>
+	readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+		const file = path.join(dir, entry.name);
+		if (entry.isDirectory()) return recordCollections(file);
+		const lexicon = JSON.parse(readFileSync(file, "utf8")) as {
+			id: string;
+			defs: { main?: { type?: string } };
+		};
+		return lexicon.defs.main?.type === "record" ? [lexicon.id] : [];
+	});
+
+describe("liar migration scope", () => {
+	it("grants repo scope over every org.tangled record, since the import writes whatever the repo holds", () => {
+		const wanted = recordCollections(lexicons).map((collection): Permission => ({
+			resource: "repo",
+			collection: collection as Nsid,
+			actions: ["create"]
+		}));
+		expect(wanted.length).toBeGreaterThan(20);
+		expect(missingPermissions(metadata.scope, wanted)).toEqual([]);
 	});
 });
 

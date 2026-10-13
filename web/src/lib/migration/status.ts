@@ -1,0 +1,71 @@
+import type { BobbinContext } from "$lib/api/client";
+import { fetchMiniDoc, type MiniDoc } from "$lib/api/identity";
+
+export interface MigrationConfig {
+	liarPdsUrl: string;
+	liarMock: boolean;
+}
+
+const originOf = (url: string): string | null => {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return null;
+	}
+};
+
+export const pointsAtLiar = (pds: string | undefined, liarPdsUrl: string): boolean => {
+	const liar = originOf(liarPdsUrl);
+	return liar !== null && pds !== undefined && originOf(pds) === liar;
+};
+
+// not cached, it has to flip as soon as hydrant sees the tombstone
+export const migrationPending = async (
+	ctx: BobbinContext,
+	did: string,
+	config: MigrationConfig
+): Promise<boolean> => {
+	if (!config.liarPdsUrl) return false;
+	let doc: MiniDoc = await fetchMiniDoc(ctx, did);
+	if (config.liarMock) {
+		const { mockHydrantDoc } = await import("$lib/migration/mock");
+		doc = await mockHydrantDoc(doc, config.liarPdsUrl, ctx.fetch);
+	}
+	return pointsAtLiar(doc.pds, config.liarPdsUrl);
+};
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+	new Promise<void>((done, fail) => {
+		if (signal?.aborted) return fail(signal.reason);
+		const onAbort = () => {
+			clearTimeout(timer);
+			fail(signal?.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			done();
+		}, ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+
+// hydrant reads the tombstone off the firehose, so the doc lags the write
+export const waitForMigration = async (
+	ctx: BobbinContext,
+	did: string,
+	config: MigrationConfig,
+	{
+		intervalMs = 2000,
+		timeoutMs = 60_000,
+		signal
+	}: { intervalMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<boolean> => {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		// the records are already moved, so a failed lookup is just another poll
+		const pending = await migrationPending(ctx, did, config).catch(() => true);
+		if (!pending) return true;
+		const left = deadline - Date.now();
+		if (left <= 0) return false;
+		await sleep(Math.min(intervalMs, left), signal);
+	}
+};

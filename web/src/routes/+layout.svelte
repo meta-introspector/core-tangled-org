@@ -10,6 +10,7 @@
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
 	import AttestationBanner from "$lib/components/attestations/AttestationBanner.svelte";
+	import MigrationLanding from "$lib/components/migration/MigrationLanding.svelte";
 	import Lightbox from "$lib/components/ui/Lightbox.svelte";
 	import { lightbox, zoomMarkupImages } from "$lib/lightbox.svelte";
 	import { onMount, setContext, untrack } from "svelte";
@@ -83,6 +84,7 @@
 		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
 	);
 	const topbarVariant = $derived(isMarketingShell ? "marketing" : "app");
+	const migrating = $derived(data.migrationPending && !isBareShell);
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
 </script>
 
@@ -105,7 +107,7 @@
 				? "relative flex min-h-screen flex-col overflow-clip bg-background-canvas text-foreground-default"
 				: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 	>
-		{#if !isBareShell && !isWelcomeShell}
+		{#if !isBareShell && !isWelcomeShell && !migrating}
 			<header
 				class={isMarketingShell
 					? "absolute inset-x-0 top-0 z-30 px-sm pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-xl"
@@ -122,13 +124,19 @@
 				/>
 			</header>
 		{/if}
-		<AttestationBanner />
+		{#if !migrating}
+			<AttestationBanner />
+		{/if}
 
 		<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
-			{@render children()}
+			{#if migrating}
+				<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
+			{:else}
+				{@render children()}
+			{/if}
 		</main>
 
-		{#if !isBareShell && !isWelcomeShell}
+		{#if !isBareShell && !isWelcomeShell && !migrating}
 			<Footer variant={isMarketingShell ? "full" : "minimal"} />
 		{/if}
 	</div>

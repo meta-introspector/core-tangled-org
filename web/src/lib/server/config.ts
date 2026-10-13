@@ -51,6 +51,10 @@ export type WebConfig = {
 	ssrDiffMaxBytes: number;
 	migratorUrl: string;
 	googleSiteVerification: string[];
+	/** empty turns the migration off */
+	liarPdsUrl: string;
+	/** fakes the liar pds and hydrant's tombstone pickup */
+	liarMock: boolean;
 };
 
 export type PublicWebConfig = Pick<
@@ -70,6 +74,8 @@ export type PublicWebConfig = Pick<
 	| "ogreUrl"
 	| "migratorUrl"
 	| "googleSiteVerification"
+	| "liarPdsUrl"
+	| "liarMock"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -99,6 +105,8 @@ type WebConfigEnv = {
 	TURNSTILE_SITE_KEY?: string;
 	MIGRATOR_URL?: string;
 	GOOGLE_SITE_VERIFICATION?: string;
+	LIAR_PDS_URL?: string;
+	LIAR_MOCK?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -126,7 +134,9 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
-	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION)
+	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
+	liarPdsUrl: cleanUrl(values.LIAR_PDS_URL, ""),
+	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? "")
 });
 
 // process env takes precedence over platform bindings in dev
@@ -156,6 +166,8 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		ogreUrl: config.ogreUrl,
 		migratorUrl: config.migratorUrl,
 		googleSiteVerification: config.googleSiteVerification,
+		liarPdsUrl: config.liarPdsUrl,
+		liarMock: config.liarMock,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

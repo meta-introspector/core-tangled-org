@@ -56,7 +56,10 @@
 		get sub() {
 			return knownAccounts[0]?.did;
 		},
-		session: { token: { scope: config.scope ?? oauthMetadata.scope } },
+		session: {
+			info: { aud: "https://pds.example.test" },
+			token: { scope: config.scope ?? oauthMetadata.scope }
+		},
 		handle: (pathname: string, init: RequestInit) =>
 			config.respond
 				? Promise.resolve(config.respond(pathname, init))

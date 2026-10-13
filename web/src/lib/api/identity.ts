@@ -8,14 +8,22 @@ export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 
 export const INVALID_HANDLE = "handle.invalid";
 
+export const fetchMiniDoc = (
+	ctx: BobbinContext,
+	identifier: string,
+	init?: XrpcRequestInit
+): Promise<MiniDoc> =>
+	jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init);
+
 export const resolveMiniDoc = (
 	ctx: BobbinContext,
 	identifier: string,
 	init?: XrpcRequestInit
 ): Promise<MiniDoc> =>
 	cached(`minidoc:${identifier.toLowerCase()}`, 60_000, () =>
-		jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init)
+		fetchMiniDoc(ctx, identifier, init)
 	);
+
 // did/handle cache with in-flight de-dupe.
 export class IdentityCache {
 	readonly #ctx: BobbinContext;
