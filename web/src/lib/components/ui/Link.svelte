@@ -49,6 +49,7 @@
 		variant?: LinkVariants["variant"];
 		size?: LinkVariants["size"];
 		href?: ResolvedPathname;
+		fragment?: string;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
@@ -61,6 +62,7 @@
 		variant = "default",
 		size = "regular",
 		href,
+		fragment,
 		type = "button",
 		disabled = false,
 		iconLeft,
@@ -74,9 +76,9 @@
 	const iconSize = "size-3.5";
 </script>
 
-{#if href}
+{#if href || fragment !== undefined}
 	<a
-		{href}
+		href={fragment === undefined ? href : `#${fragment}`}
 		class={classes}
 		aria-disabled={disabled ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}

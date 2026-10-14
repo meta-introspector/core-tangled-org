@@ -46,6 +46,7 @@
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
@@ -91,6 +92,7 @@
 	}: Props = $props();
 
 	const classes = $derived(comment({ variant, deleted }));
+	const anchorId = $derived(anchor ? `comment-${anchor}` : undefined);
 
 	const ownGate = createAuthorGate(
 		() => moderation,
@@ -100,16 +102,18 @@
 </script>
 
 {#if deleted}
-	<div data-testid="deletedCommentNotice" class={classes.root()}>This comment was deleted.</div>
+	<div id={anchorId} data-testid="deletedCommentNotice" class={classes.root()}>
+		This comment was deleted.
+	</div>
 {:else if gate.masked}
-	<div class={comment({ variant, masked: true }).root()}>
+	<div id={anchorId} class={comment({ variant, masked: true }).root()}>
 		<span class={avatar({ size: "large", class: classes.avatar() })}>
 			<TriangleAlert class="size-1/2" aria-hidden="true" />
 		</span>
 		<ModerationNotice {gate} icon={false} />
 	</div>
 {:else}
-	<div class={classes.root()}>
+	<div id={anchorId} class={classes.root()}>
 		<div class={classes.avatar()}>
 			<ProfilePopover identifier={authorDid}>
 				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />
@@ -125,14 +129,8 @@
 					handleClass="font-semibold"
 				/>
 			</ProfilePopover>
-			{#if anchor}
-				<a
-					id="comment-{anchor}"
-					href="#comment-{anchor}"
-					class="text-inherit no-underline hover:underline"
-				>
-					<TimeAgo value={createdAt} />
-				</a>
+			{#if anchorId}
+				<Link fragment={anchorId} variant="inherit"><TimeAgo value={createdAt} /></Link>
 			{:else}
 				<TimeAgo value={createdAt} />
 			{/if}
