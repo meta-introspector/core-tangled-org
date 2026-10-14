@@ -5,14 +5,9 @@ description:
   repository.
 ---
 
-Sites serve static files from a repository at `<name>.tngl.io` or
-`<handle>.tngl.sh`, much like GitHub Pages. We host them; there is
-nothing to self-host.
-
-```text
-alice.tngl.sh              → root site (one repository)
-alice.tngl.sh/my-project   → sub-path site for the my-project repository
-```
+Sites serve static files from a repository at a Tangled provided domain.
+All users can claim a domain from
+[**Settings**](https://tangled.org/settings).
 
 ## Domains
 
@@ -22,19 +17,17 @@ under **Settings → Sites**. You can hold one domain at a time. Releasing
 it disables every site on it, deletes their files, and puts the name in
 a 30-day cooldown before anyone else can claim it.
 
-Custom domains are not supported.
+Custom domains are not supported at the moment.
 
 ## Configuring a site
 
 In the repository, open **Settings → Sites** and set:
 
-| Setting          | Meaning                                                                                            |
-| ---------------- | -------------------------------------------------------------------------------------------------- |
-| Branch           | The branch to publish from.                                                                        |
-| Deploy directory | The directory served as the site root, e.g. `/`, `/docs`, `/public`. It must contain `index.html`. |
-| Site type        | **Index** (served at the domain root) or **Sub-path** (served at `/<repo>/`).                      |
+- Branch: the branch to publish from.
+- Deploy directory: the directory served as the site root, e.g. `/`, `/docs`, `/public`. It must contain `index.html`.
+- Site type: **Index** (served at the domain root) or **Sub-path** (served at `/<repo>/`).
 
-A domain has at most one root (**Index**) site. If another repository
+A domain has at most one root site. If another repository
 already holds it, only the sub-path option is available.
 
 A site is redeployed on every push to the configured branch and whenever
@@ -49,8 +42,6 @@ its settings change.
 
 ## Disabling a site
 
-Select **Disable** in the repository's **Settings → Sites**. The
-configuration is removed, the site stops being served, and its files are
-deleted.
-
-[Project status](/status/) tracks what is still missing.
+Select **Disable** in the repository's **Settings → Sites**.
+The configuration is removed, the site stops being served,
+and its files are deleted.

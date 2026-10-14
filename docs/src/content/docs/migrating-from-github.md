@@ -16,8 +16,8 @@ repositories without the importer.
 This is a quick and easy way to migrate most of your data from GitHub to
 Tangled:
 
-1. Head to the [importer](https://tangled.org/repo/migrate)
-2. Authorize the importer to grant read access to your GitHub account
+1. Head to the [importer](https://tangled.org/repo/migrate).
+2. Authorize the importer to grant read access to your GitHub account.
 3. Configure repositories and migrate them!
 
 The importer requries read-only access to your GitHub account, and you

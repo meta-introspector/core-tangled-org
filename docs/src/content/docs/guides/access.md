@@ -68,7 +68,7 @@ which always needs the owner or a collaborator.
 | `collaborators` | The owner and collaborators only                  |
 
 A new repository takes the knot's default, set by
-`[repo] contribution_policy` in the knot config, which is
+`repo.contribution_policy` in the knot config, which is
 `collaborators` unless the operator changes it. When the policy refuses
 you, the knot answers:
 
@@ -78,7 +78,7 @@ Please ask the repo owner to add you as a collaborator, or to open the contribut
 
 ## Knot membership
 
-Members can create repositories on a knot whose `[acl] admission` is
+Members can create repositories on a knot whose `acl.admission` is
 `closed`, the default. With `open` admission, anyone not blocked can
 create repositories. Admins create invite codes with
 `knot-server admin create-invite-code`; you redeem one through an invite

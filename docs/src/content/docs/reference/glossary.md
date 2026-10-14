@@ -191,8 +191,7 @@ Tangled's self-hostable CI runner. A repository chooses one. See
 ## String
 
 A shareable text snippet (like a gist), stored as
-`org.tangled.snippet.string` in your PDS. See
-[Strings](/guides/strings/).
+`org.tangled.snippet.string` in your PDS.
 
 ## Ticket
 
@@ -204,7 +203,7 @@ requests. A ticket with `targetBranch` set is a pull request. See
 
 `org.tangled.graph.vouch`, a public statement that you trust (`vouch`)
 or distrust (`denounce`) another account. It changes no permissions. See
-[Following, Stars, and Vouches](/guides/social/).
+[Vouch network](/guides/vouching/).
 
 ## x-tngl-editor
 

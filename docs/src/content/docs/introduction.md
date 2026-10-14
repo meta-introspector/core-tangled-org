@@ -17,13 +17,14 @@ their repos. However, Tangled is different from the rest:
 - It is hackable
 
 The individual servers talk to each other through public interfaces, so
-you can replace any of them with your own: people have written a knot
-that keeps repositories on code.storage, or Cloudflare Artifacts, and a
-spindle that runs CI on Buildkite! [Federation and
-hackability](/architecture/federation/) shows how.
+you can replace any of them with your own: people have written knots
+that store repositories on code.storage, or Cloudflare Artifacts, and
+spindles that runs CI on Buildkite or Tekton! See [Federation and
+hackability](/architecture/federation/) for more.
 
-However, you don't need to run anything to use Tangled. Sign in, create 
-a repository, and push. [Quick start](/quick-start/) walks through it.
+That being said, you don't need to run anything to use Tangled. Sign in,
+create a repository, and push. [Quick start](/quick-start/) walks
+through it.
 
 ## How it is split
 

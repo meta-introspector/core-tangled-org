@@ -68,15 +68,15 @@ self-hosted knot.
 
 ## Create a repository
 
-Open **New repository** (`/repo/new`) and fill in:
+Head to the [New Repository](https://tangled.org/repo/new) page and fill in:
 
 1. **Repository name**: letters, digits, `.`, `_` and `-`, up to 100
    characters. A trailing `.git` is dropped, and `self` is reserved.
 2. **Description**: optional, up to 140 characters.
 3. **Default branch**: `main` unless you change it.
 4. **Hosting**: by default the repository is hosted with Tangled. If you
-   self-host a knot, you can host it there instead; see
-   [Running a knot](/knots/self-hosting/).
+   self-host a knot, you can host it there instead; see [Running a
+   knot](/knots/self-hosting/).
 5. **CI**: optional, under **Advanced**. Run it with Tangled, or on a
    spindle you self-host.
 
@@ -93,8 +93,8 @@ git push -u origin main
 
 For repositories hosted by Tangled, the SSH host is `tangled.org`. On a
 self-hosted knot it is the knot's own hostname, for example
-`git@knot.example.com:alice.tngl.sh/my-project`. Note that this entirely
-depends on your self-hosted knot's SSH setup.
+`git@knot.example.com:alice.tngl.sh/my-project`. Note that this depends
+on your self-hosted knot's SSH setup.
 
 ## Moving an existing repository
 
@@ -107,14 +107,6 @@ git push origin --all
 git push origin --tags
 ```
 
-To keep pushing to both places, add Tangled as a second push URL. Git
-then pushes to both on every `git push`, and still fetches from the
-first:
-
-```sh
-git remote set-url --add --push origin git@github.com:alice/my-project.git
-git remote set-url --add --push origin git@tangled.org:alice.tngl.sh/my-project
-```
-
-[Importing repositories](/guides/importing/) imports from a URL or from
-GitHub without a local clone.
+If you are coming from GitHub, check out the [Migration
+guide](/migrating-from-github/), that walks you through a mass
+repository migration tool.

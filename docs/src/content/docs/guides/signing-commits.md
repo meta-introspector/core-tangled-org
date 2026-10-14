@@ -5,26 +5,26 @@ description:
   your account.
 ---
 
-Git stores a commit signature inside the commit object, so a signed
-commit stays signed wherever it is copied. Tangled also links each
-commit's author to an account by its email address. These are two
-separate things: signing proves who made the commit, the email decides
-whose profile it shows on.
+Tangled supports SSH commit signatures. For verified
+commits, Tangled displays a green badge and the fingerprint
+of the SSH key used to sign that commit.
 
-```sh
+
+## Signing with SSH
+
+To sign commits using your SSH key in git:
+
+
+``sh
 git config --global gpg.format ssh
 git config --global user.signingkey ~/.ssh/id_ed25519.pub
 git config --global commit.gpgsign true
 ```
 
-## Signing with SSH
+The key you sign with can be any key that has been added to your Tangled
+account in **Settings → SSH Keys**.
 
-The commands above make Git sign every commit with your SSH key. The key
-can be the same one you push with; add its public half under **Settings
-→ SSH Keys** so it is published with your account, where anyone can
-fetch it to check your signatures.
-
-With Jujutsu, add this to your config:
+If you are using Jujutsu, add this to your config:
 
 ```toml
 [signing]
@@ -32,9 +32,6 @@ behavior = "own"
 backend = "ssh"
 key = "~/.ssh/id_ed25519.pub"
 ```
-
-GPG signing works as in any Git setup (`gpg.format openpgp`,
-`user.signingkey <key-id>`). Tangled stores the signature unchanged.
 
 ## Linking commits to your account
 
@@ -44,15 +41,8 @@ Tangled maps a commit to your account when its author email is either:
   and open the link sent to each), or
 - your DID itself, for example `git config user.email did:plc:abcd1234`.
 
-Linked commits count toward your profile heatmap, and their authors are
-linked on the repository page, in blame, and in `Signed-off-by:`
-trailers. Only verified emails count, so nobody can claim your commits
-by adding your address to their account. If email verification is
-temporarily unavailable, only commits that use your DID as the email are
-counted.
-
-Commits with an unverified or unknown email still exist and display
-normally; they just aren't linked to anyone.
-
-[Troubleshooting](/troubleshooting/#commits-not-linked-to-your-account)
-has the checklist.
+Authors of linked commits are listed correctly in the repository page,
+in blame views, and in `Signed-off-by:` trailers. Only verified emails
+count, so nobody can claim your commits by adding your address to their
+account. Commits with an unverified or unknown email still exist and
+display normally; they just aren't linked to your Tangled account.
