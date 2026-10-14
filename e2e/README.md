@@ -49,6 +49,7 @@ harness/
   shared.ts             steps and checks that more than one spec uses
   run.ts                who acts, which repo, what each step does
   services.ts           asking pds, knot, etc. what they have after a write
+  attestations.ts       claiming the attestation the page writes to the pds after a knot write
   cobgit.ts             looking inside the knot's git for what a write left there
   versions.ts           every version the knot has of a record
   stream.ts             watching hydrant's event stream for a write to show up

@@ -2,7 +2,6 @@ import { expect } from "@playwright/test";
 
 import { comments } from "../harness/api";
 import {
-	attestationId,
 	bobbin,
 	commentId,
 	component,
@@ -144,7 +143,6 @@ flow("reacting to an issue and taking the reaction back")
 	)
 	.sees(not(chip))
 	.trace(reaction, through(knot, hydrant, bobbin))
-	.trace(attestationId, through(pds))
 	.sees(chipSaying(1))
 	.reload()
 	.sees(chipSaying(1))
@@ -166,7 +164,6 @@ flow("a reaction from each of two people adds up and one taking theirs back leav
 	.click(issuePicker)
 	.click(thumbs)
 	.trace(reaction, through(knot, hydrant, bobbin))
-	.trace(attestationId, through(pds))
 	.sees(chipSaying(1))
 
 	.actor("fan")
@@ -175,7 +172,6 @@ flow("a reaction from each of two people adds up and one taking theirs back leav
 	.click(chip)
 	.sends(reaction, knot, { record: { reaction: "👍" } }, "create")
 	.trace(reaction, through(knot, hydrant, bobbin))
-	.trace(attestationId, through(pds))
 	.sees(chipSaying(2))
 	.reload()
 	.sees(chipSaying(2))
@@ -205,7 +201,6 @@ withOneComment("reacting to a comment and taking the reaction back")
 		"create"
 	)
 	.trace(reaction, through(knot, hydrant, bobbin))
-	.trace(attestationId, through(pds))
 	.sees(chipSaying(1))
 	.reload()
 	.sees(chipSaying(1))
@@ -249,7 +244,6 @@ withOneComment("editing a comment keeps its reactions on screen")
 	.click(commentPicker)
 	.click(thumbs)
 	.trace(reaction, through(knot, hydrant, bobbin))
-	.trace(attestationId, through(pds))
 	.sees(chipSaying(1))
 
 	.click(within(component("CommentCard"), testid("moreMenu")))

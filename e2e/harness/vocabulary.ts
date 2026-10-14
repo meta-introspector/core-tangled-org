@@ -21,7 +21,7 @@ export const manifestId = record("org.tangled.repo.manifest");
 export const refsId = record("org.tangled.git.refs");
 
 // a pull is a ticket too, its own slot so one flow can hold an issue and a pull at once
-// the page also fires subscribe and attest writes on its own, the flow has to let them through
+// the page also fires a subscribe write on its own, the flow has to let it through
 export const ticketId = record("org.tangled.track.ticket");
 export const pullId = record("org.tangled.track.ticket");
 export const patchId = record("org.tangled.review.patch");

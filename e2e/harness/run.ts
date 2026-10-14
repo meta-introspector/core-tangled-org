@@ -201,8 +201,8 @@ export class Run implements Ctx {
 		return this.tabs.open(this.actor, this.people.signsInThroughThePage(this.actor));
 	}
 
-	hold(slot: Slot) {
-		return this.tabs.hold(this.actor, slot);
+	hold(slot: Slot, matching?: (body: any) => boolean) {
+		return this.tabs.hold(this.actor, slot, matching);
 	}
 
 	// a refused write is never recorded, so the slot keeps what it had

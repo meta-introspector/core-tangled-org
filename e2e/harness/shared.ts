@@ -8,7 +8,6 @@ import { ok, selfUri, until, xrpc, type Reply, type Written } from "./net";
 import { bobbin, hydrant, knot, pds, refsNaming, spindle } from "./services";
 import {
 	alerts,
-	attestationId,
 	commentId,
 	commentMenu,
 	confirmDelete,
@@ -252,16 +251,7 @@ export const sendsPatch =
 				}),
 				"create"
 			)
-			.trace(patchId, through(knot, hydrant, bobbin))
-			.sends(
-				attestationId,
-				pds,
-				(ctx) => ({
-					record: { subject: { uri: ctx.get(patchId).uri, cid: ctx.get(patchId).cid } }
-				}),
-				"put"
-			)
-			.trace(attestationId, through(pds));
+			.trace(patchId, through(knot, hydrant, bobbin));
 
 export const subscribesToPull = (flow: Flow) =>
 	flow

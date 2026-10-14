@@ -2,6 +2,7 @@ import { expect, test, type Browser, type TestStepInfo } from "@playwright/test"
 import { fileURLToPath } from "node:url";
 
 import { setPolicy, type Policy } from "./api";
+import { claimAttestation, isAttested } from "./attestations";
 import { browserLaunch, config, type Account } from "./config";
 import type { Reply } from "./net";
 import { recorded } from "./record";
@@ -224,6 +225,7 @@ class Flow {
 			const before = { ...(await lookBefore(hops, held)), released: Date.now() };
 			const written = await run.release(slot, held);
 			await settle(written, hops, run.actor, slot.nsid, held.method, before);
+			if (isAttested(held)) await claimAttestation(run, written);
 		});
 	}
 

@@ -66,10 +66,16 @@ const holdWrites = async (where: Page | BrowserContext) => {
 
 	const describe = (w: Write) => `${w.nsid} ${w.body.collection} to ${w.host}`;
 
-	const next = async (collection: string, timeout = 10_000): Promise<Held> => {
+	const next = async (
+		collection: string,
+		timeout = 10_000,
+		matching?: (body: any) => boolean
+	): Promise<Held> => {
 		const deadline = Date.now() + timeout;
 		for (;;) {
-			const at = parked.findIndex((w) => w.body.collection === collection);
+			const at = parked.findIndex(
+				(w) => w.body.collection === collection && (!matching || matching(w.body))
+			);
 			if (at >= 0) {
 				const { nsid, host, body, route } = parked.splice(at, 1)[0];
 				return {
@@ -88,7 +94,10 @@ const holdWrites = async (where: Page | BrowserContext) => {
 			const left = deadline - Date.now();
 			if (left <= 0) {
 				const held = parked.map(describe).join(", ") || "nothing";
-				throw new Error(`no write to ${collection} was sent, the page sent: ${held}`);
+				const which = matching ? " that matched" : "";
+				throw new Error(
+					`no write to ${collection}${which} was sent, the page sent: ${held}`
+				);
 			}
 			await new Promise<void>((wake) => {
 				waiting.push(wake);
@@ -177,11 +186,12 @@ export class Tabs {
 			await test.step("log in through the login page", () => logIn(page, account));
 	}
 
-	async hold(account: Account, slot: Slot) {
+	// a slot already holding a write answers with that one, whatever it is asked to match
+	async hold(account: Account, slot: Slot, matching?: (body: any) => boolean) {
 		const tab = this.of(account);
 		let held = tab.held.get(slot);
 		if (!held) {
-			held = await tab.writes.next(slot.nsid);
+			held = await tab.writes.next(slot.nsid, undefined, matching);
 			tab.held.set(slot, held);
 		}
 		return held;
