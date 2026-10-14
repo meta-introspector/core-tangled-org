@@ -20,30 +20,43 @@ export const hostOf = (input: string): string =>
 		.replace(/\/.*$/, "")
 		.toLowerCase();
 
-export const getPreferences = async (ctx: BobbinContext): Promise<Preferences> => {
-	try {
-		const { preferences } = await ok(ctx.xrpc.call(getPreferencesSchema, { params: {} }));
-		const values = (type: string): string[] =>
-			preferences
-				.filter((pref) => pref.$type === type)
-				.flatMap((pref) => pref.items.map((item) => item.value));
-		return { knots: values(KNOT_PREF), spindles: values(SPINDLE_PREF) };
-	} catch {
-		return { knots: [], spindles: [] };
-	}
+type StoredPreferences = Awaited<ReturnType<typeof readStored>>;
+
+const readStored = async (ctx: BobbinContext) => {
+	const { preferences } = await ok(ctx.xrpc.call(getPreferencesSchema, { params: {} }));
+	return preferences;
 };
 
-export const putPreferences = async (
+const itemsOf = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
+
+const valuesOf = (stored: StoredPreferences, type: string): string[] =>
+	stored
+		.filter((pref) => pref.$type === type)
+		.flatMap((pref) => pref.items.map((item) => item.value));
+
+const servicesOf = (stored: StoredPreferences): Preferences => ({
+	knots: valuesOf(stored, KNOT_PREF),
+	spindles: valuesOf(stored, SPINDLE_PREF)
+});
+
+// throws on failure so callers never mistake a failed read for an empty list
+export const getPreferences = async (ctx: BobbinContext): Promise<Preferences> =>
+	servicesOf(await readStored(ctx));
+
+// put replaces the whole list, so entries of other types are sent back as read
+const putStored = async (
 	ctx: BobbinContext,
+	stored: StoredPreferences,
 	preferences: Preferences
 ): Promise<void> => {
-	const items = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
+	const others = stored.filter((pref) => pref.$type !== KNOT_PREF && pref.$type !== SPINDLE_PREF);
 	await ok(
 		ctx.xrpc.call(putPreferencesSchema, {
 			input: {
 				preferences: [
-					{ $type: KNOT_PREF, items: items(preferences.knots) },
-					{ $type: SPINDLE_PREF, items: items(preferences.spindles) }
+					...others,
+					{ $type: KNOT_PREF, items: itemsOf(preferences.knots) },
+					{ $type: SPINDLE_PREF, items: itemsOf(preferences.spindles) }
 				]
 			}
 		})
@@ -56,8 +69,9 @@ export const editSavedServices = async (
 	kind: ServiceKind,
 	edit: (hosts: string[]) => string[]
 ): Promise<string[]> => {
-	const targets = await getPreferences(ctx);
+	const stored = await readStored(ctx);
+	const targets = servicesOf(stored);
 	const next = { ...targets, [kind]: edit(targets[kind]) };
-	await putPreferences(ctx, next);
+	await putStored(ctx, stored, next);
 	return next[kind];
 };

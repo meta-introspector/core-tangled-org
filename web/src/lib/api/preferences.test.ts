@@ -43,6 +43,16 @@ describe("getPreferences", () => {
 		]);
 	});
 
+	it("a failed read throws instead of looking like an empty account", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			async () =>
+				new Response(JSON.stringify({ error: "InternalServerError" }), { status: 500 })
+		);
+		const { ctx } = contextFor(null, fetch);
+
+		await expect(getPreferences(ctx)).rejects.toThrow();
+	});
+
 	it("an account that saved nothing gets two empty lists", async () => {
 		const { ctx } = contextFor({ preferences: [] });
 
@@ -92,6 +102,7 @@ describe("editSavedServices", () => {
 		return {
 			ctx: createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch }),
 			sent,
+			seed: (pref: Record<string, unknown>) => stored.preferences.push(pref as never),
 			read: () => stored
 		};
 	};
@@ -107,6 +118,26 @@ describe("editSavedServices", () => {
 			knots: ["one.example", "two.example"],
 			spindles: ["spindle.example"]
 		});
+	});
+
+	it("leaves preference types it does not know about untouched", async () => {
+		const { ctx, sent, seed } = roundTrip();
+		const foreign = { $type: "com.example.other#pref", flag: true };
+		seed(foreign);
+
+		await editSavedServices(ctx, "knots", (hosts) => [...hosts, "two.example"]);
+
+		expect((sent[0] as { preferences: unknown[] }).preferences).toContainEqual(foreign);
+	});
+
+	it("never writes when the read fails", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			async () => new Response(null, { status: 503 })
+		);
+		const { ctx } = contextFor(null, fetch);
+
+		await expect(editSavedServices(ctx, "knots", (hosts) => hosts)).rejects.toThrow();
+		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
 	it("a removed host is gone from the stored preferences", async () => {
