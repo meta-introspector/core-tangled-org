@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { atUriOf, cidOf, datetimeOf, didOf, gitOidOf, knotOf, recordKeyOf } from "$lib/api/syntax";
-import type { AttestationSubject } from "$lib/api/attestation";
 
 vi.mock("$app/environment", () => ({ browser: false }));
 
@@ -25,7 +24,7 @@ const load = async () => {
 	vi.resetModules();
 	const legacy: { collection: string; rkey: string; record: Record<string, unknown> }[] = [];
 	const knotWrites: { collection?: string; record?: unknown; uri?: string }[] = [];
-	const attested: AttestationSubject[] = [];
+	const attested: unknown[] = [];
 	const awaited: string[] = [];
 	vi.doMock("$lib/api/repo", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
 	vi.doMock("$lib/api/write", () => ({
@@ -39,8 +38,8 @@ const load = async () => {
 		deleteRecord: vi.fn(async () => {})
 	}));
 	vi.doMock("$lib/api/attestation", () => ({
-		attest: vi.fn((_a: unknown, written: AttestationSubject) => {
-			attested.push({ uri: written.uri, cid: written.cid });
+		attest: vi.fn((_a: unknown, subject: unknown) => {
+			attested.push(subject);
 		})
 	}));
 	vi.doMock("$lib/api/awaitRecord", () => ({
@@ -119,9 +118,9 @@ describe("comment write targets", () => {
 		expect(attested).toEqual([]);
 	});
 
-	it("drops embeds on knot writes, attests creates, and restates image embeds on edits", async () => {
+	it("drops embeds on knot writes and restates image embeds on edits", async () => {
 		capabilities(["knot-social-writes"]);
-		const { comment, knotWrites, attested } = await load();
+		const { comment, knotWrites } = await load();
 		const written = await comment.openComment(agent, "https://bobbin.test", repoDid, {
 			subject,
 			text: "look",
@@ -131,7 +130,6 @@ describe("comment write targets", () => {
 		expect(written.rkey).toBe("3lnew");
 		expect(knotWrites[0]?.collection).toBe("org.tangled.feed.comment");
 		expect((knotWrites[0]?.record as Record<string, unknown>).embed).toBeUndefined();
-		expect(attested).toEqual([{ uri: written.uri, cid: written.cid }]);
 
 		await comment.editCommentOn(agent, "https://bobbin.test", repoDid, {
 			subject,
@@ -149,6 +147,5 @@ describe("comment write targets", () => {
 				{ image: { ref: { $link: "bafyreinew" + "a".repeat(49) } } }
 			]
 		});
-		expect(attested).toHaveLength(1);
 	});
 });

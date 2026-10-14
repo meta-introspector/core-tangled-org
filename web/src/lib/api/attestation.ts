@@ -100,11 +100,19 @@ const readSettled = (did: Did): PendingAttestation[] => entriesUnder(under(SETTL
 
 export const pendingAttestations = (did: Did): readonly PendingAttestation[] => read(did);
 
-const isQueued = (entries: readonly PendingAttestation[], subject: AttestationSubject): boolean =>
-	entries.some((entry) => entry.subject.uri === subject.uri && entry.subject.cid === subject.cid);
+type Claim = Pick<PendingAttestation, "subject" | "change">;
 
-const isSettled = (did: Did, subject: AttestationSubject): boolean =>
-	isQueued(readSettled(did), subject);
+// a cid is only the content, so reopening an issue repeats an old cid under a new change,
+// while an answer with no change is a replay of a version that is already claimed
+const isQueued = (entries: readonly Claim[], claim: Claim): boolean =>
+	entries.some(
+		(entry) =>
+			entry.subject.uri === claim.subject.uri &&
+			entry.subject.cid === claim.subject.cid &&
+			(claim.change === undefined || entry.change === claim.change)
+	);
+
+const isSettled = (did: Did, claim: Claim): boolean => isQueued(readSettled(did), claim);
 
 const announce = (): void =>
 	guarded(() => window.dispatchEvent(new CustomEvent(ATTESTATIONS_CHANGED)));
@@ -136,11 +144,13 @@ const settle = (did: Did, entry: PendingAttestation): void =>
 		announce();
 	});
 
+// only knots that don't send the change get here, and they list oldest first
 const changeIdOf = async (
 	knot: KnotOrigin,
 	subject: AttestationSubject
 ): Promise<GitOid | undefined> => {
 	const deadline = Date.now() + ENRICHMENT_DEADLINE_MS;
+	let found: string | undefined;
 	for (let offset = 0; Date.now() < deadline;) {
 		const url = new URL(`https://${knot}/xrpc/${LIST_COB_VERSIONS}`);
 		url.searchParams.set("uri", subject.uri);
@@ -155,10 +165,12 @@ const changeIdOf = async (
 			versions?: { cid?: string; changeId?: string }[];
 			cursor?: string;
 		};
-		const match = page.versions?.find((version) => version.cid === subject.cid);
-		if (match?.changeId !== undefined) return gitOidOf(match.changeId);
+		// a cid can come back under a newer change, so the last match wins and the walk has to finish
+		const match = page.versions?.filter((version) => version.cid === subject.cid).at(-1);
+		if (match?.changeId !== undefined) found = match.changeId;
 		const next = page.cursor === undefined ? undefined : Number(page.cursor);
-		if (next === undefined || Number.isNaN(next) || next <= offset) return undefined;
+		if (next === undefined) return found === undefined ? undefined : gitOidOf(found);
+		if (Number.isNaN(next) || next <= offset) return undefined;
 		offset = next;
 	}
 	return undefined;
@@ -180,7 +192,7 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 				attempted.add(entry.rkey);
 				try {
 					if (!read(did).some((live) => live.rkey === entry.rkey)) continue;
-					if (isSettled(did, entry.subject)) {
+					if (isSettled(did, entry)) {
 						guarded(() => {
 							localStorage.removeItem(`${under(STORAGE_PREFIX, did)}${entry.rkey}`);
 							announce();
@@ -214,16 +226,19 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 export const attest = (
 	agent: OAuthUserAgent,
 	subject: AttestationSubject,
-	knot?: KnotOrigin
+	knot?: KnotOrigin,
+	change?: GitOid
 ): void => {
 	const did = didOf(agent.sub);
 	if (!browser) return;
-	if (isSettled(did, subject)) return;
-	if (isQueued(read(did), subject)) return;
+	const claim: Claim = { subject, ...(change ? { change } : {}) };
+	if (isSettled(did, claim)) return;
+	if (isQueued(read(did), claim)) return;
 	storePending(did, {
 		rkey: tidOf(tidNow()),
 		subject,
 		...(knot ? { knot } : {}),
+		...(change ? { change } : {}),
 		createdAt: datetimeOf(new Date().toISOString())
 	});
 	void flushAttestations(agent).catch(() => undefined);

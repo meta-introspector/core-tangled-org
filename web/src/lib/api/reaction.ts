@@ -11,7 +11,6 @@ import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
-import { attest } from "$lib/api/attestation";
 import type { RecordView } from "$lib/api/records";
 import { cobRefOf, createCob, eraseCob, type CobRef } from "$lib/api/cob";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -41,9 +40,7 @@ export const react = async (
 	};
 	if (!knot) return putRecord(agent, REACTION_COLLECTION, recordKeyOf(tidNow()), record);
 	const { repo } = parseCanonicalResourceUri(subject.uri);
-	const written = await createCob(agent, knot, didOf(repo), REACTION_COLLECTION, record);
-	attest(agent, written, knot);
-	return written;
+	return createCob(agent, knot, didOf(repo), REACTION_COLLECTION, record);
 };
 
 export const unreact = async (

@@ -3,7 +3,6 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { createCob, knotProcedure, type CobRef } from "$lib/api/cob";
 import { createTicket, eraseTicket, type TicketProse } from "$lib/api/ticket";
-import { attest } from "$lib/api/attestation";
 import {
 	datetimeOf,
 	didOf,
@@ -39,9 +38,7 @@ export const createPatch = async (
 		head: { oid: head },
 		createdAt: datetimeOf(new Date().toISOString())
 	};
-	const written = await createCob(agent, knot, didOf(repo), PATCH_COLLECTION, record);
-	attest(agent, written, knot);
-	return written;
+	return createCob(agent, knot, didOf(repo), PATCH_COLLECTION, record);
 };
 
 // if the knot refuses the patch, erase the ticket again so there's no pull without a diff

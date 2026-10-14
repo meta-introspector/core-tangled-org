@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { cidOf, didOf, knotOf, recordKeyOf } from "$lib/api/syntax";
-import type { AttestationSubject } from "$lib/api/attestation";
 
 vi.mock("$app/environment", () => ({ browser: false }));
 
@@ -15,14 +14,14 @@ const load = async () => {
 	vi.resetModules();
 	const knotWrites: { record?: Record<string, unknown> }[] = [];
 	const legacy: { record: Record<string, unknown>; swap?: string }[] = [];
-	const attested: AttestationSubject[] = [];
+	const attested: unknown[] = [];
 	const awaited: string[] = [];
 	vi.doMock("$lib/api/repo", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
 	vi.doMock("$lib/auth/agent", () => ({ mintServiceAuth: vi.fn(async () => "jwt") }));
 	vi.doMock("$lib/api/cache", () => ({ clear: () => {} }));
 	vi.doMock("$lib/api/attestation", () => ({
-		attest: vi.fn((_a: unknown, written: AttestationSubject) => {
-			attested.push({ uri: written.uri, cid: written.cid });
+		attest: vi.fn((_a: unknown, subject: unknown) => {
+			attested.push(subject);
 		})
 	}));
 	vi.doMock("$lib/api/awaitRecord", () => ({
@@ -94,10 +93,10 @@ afterEach(() => {
 });
 
 describe("ticket write targets", () => {
-	it("writes lexicon ticket records on knots, attests creates only, and restates live labels and branch on edits", async () => {
+	it("writes lexicon ticket records on knots and restates live labels and branch on edits", async () => {
 		capabilities(["knot-social-writes"]);
-		const { issue, knotWrites, attested } = await load();
-		const created = await issue.openTicket(agent, "https://bobbin.test", repoDid, {
+		const { issue, knotWrites } = await load();
+		await issue.openTicket(agent, "https://bobbin.test", repoDid, {
 			title: "new",
 			body: "prose"
 		});
@@ -107,7 +106,6 @@ describe("ticket write targets", () => {
 			body: { $type: "org.tangled.markup.markdown", text: "prose" },
 			state: "open"
 		});
-		expect(attested).toEqual([{ uri: created.uri, cid: created.cid }]);
 
 		await issue.editTicket(agent, "https://bobbin.test", repoDid, {
 			rkey,
@@ -120,14 +118,14 @@ describe("ticket write targets", () => {
 			tangledLabels: [{ key: "reviewer" }],
 			targetBranch: "release"
 		});
-		expect(attested).toHaveLength(1);
 	});
 
 	it("writes legacy issue collections when knots don't advertise social writes", async () => {
 		capabilities(["knot-acl"]);
-		const { issue, knotWrites, legacy, awaited } = await load();
+		const { issue, knotWrites, legacy, attested, awaited } = await load();
 		await issue.openTicket(agent, "https://bobbin.test", repoDid, { title: "new" });
 		expect(knotWrites).toEqual([]);
+		expect(attested).toEqual([]);
 		expect(legacy[0]?.record).toEqual({
 			$type: "sh.tangled.repo.issue",
 			repo: repoDid,

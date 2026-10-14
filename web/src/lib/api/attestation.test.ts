@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { AttestationSubject } from "$lib/api/attestation";
-import { atUriOf, cidOf, didOf, knotOf } from "$lib/api/syntax";
+import { atUriOf, cidOf, didOf, gitOidOf, knotOf } from "$lib/api/syntax";
 
 vi.mock("$app/environment", () => ({ browser: true }));
 
@@ -103,6 +103,26 @@ describe("attest and flushAttestations", () => {
 		expect([...store.keys()].filter((key) => key.startsWith(settledPrefix))).toHaveLength(1);
 	});
 
+	it("attests a repeated cid under a new change, and still dedupes the same change and changeless replays", async () => {
+		const first = gitOidOf("1".repeat(40));
+		const reopened = gitOidOf("2".repeat(40));
+		const { attestation, writes, queued } = await loadWith(succeed);
+
+		attestation.attest(agent, subject, undefined, first);
+		await queued(0);
+		attestation.attest(agent, subject, undefined, reopened);
+		await queued(0);
+		attestation.attest(agent, subject, undefined, reopened);
+		await queued(0);
+		expect(writes.map((write) => write.record.change)).toEqual([first, reopened]);
+
+		attestation.attest(agent, other);
+		await queued(0);
+		attestation.attest(agent, other);
+		await queued(0);
+		expect(writes).toHaveLength(3);
+	});
+
 	it("reports each failure message, keeps failed entries queued, and survives corrupt rows and full quotas", async () => {
 		store.set("tangled:attestations:did:plc:writer:3lacorrupt", "{not json");
 		const { attestation, queued } = await loadWith(fail);
@@ -121,22 +141,32 @@ describe("attest and flushAttestations", () => {
 		expect(() => attestation.attest(agent, subject)).not.toThrow();
 	});
 
-	it("attaches change git object IDs by paging listCobVersions, and writes without them when knot version listings fail", async () => {
+	it("takes the newest change listCobVersions has for a cid, and writes without one when the listing fails", async () => {
 		const pages = [
-			{ versions: [{ cid: "bafyreirecent", changeId: "1c0ffee" }], cursor: "500" },
 			{
 				versions: [
+					{ cid: subject.cid, changeId: "1c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ff" }
+				],
+				cursor: "500"
+			},
+			{
+				versions: [
+					{ cid: subject.cid, changeId: "2".repeat(40) },
 					{ cid: subject.cid, changeId: "5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8" }
 				]
 			}
 		];
 		const asked: string[] = [];
+		const orders: (string | null)[] = [];
+		const limits: (string | null)[] = [];
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: URL) => {
 				if (String(input).includes("knot.other"))
 					return { ok: false } as unknown as Response;
 				asked.push(`${new URL(String(input)).searchParams.get("cursor")}`);
+				orders.push(new URL(String(input)).searchParams.get("order"));
+				limits.push(new URL(String(input)).searchParams.get("limit"));
 				return {
 					ok: true,
 					json: async () => pages[asked.length - 1]
@@ -151,6 +181,61 @@ describe("attest and flushAttestations", () => {
 		expect(writes[0]?.record.change).toBe("5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8");
 		expect(writes[1]?.record.change).toBeUndefined();
 		expect(asked).toEqual(["0", "500"]);
+		expect(orders).toEqual([null, null]);
+		expect(limits).toEqual(["500", "500"]);
+	});
+
+	it("writes no change when the walk ends before the newest match could be seen", async () => {
+		const answers = [
+			{
+				versions: [
+					{ cid: subject.cid, changeId: "1c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ff" }
+				],
+				cursor: "500"
+			},
+			undefined
+		];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				const answer = answers.shift();
+				return {
+					ok: answer !== undefined,
+					json: async () => answer
+				} as unknown as Response;
+			})
+		);
+		const { attestation, writes, queued } = await loadWith(succeed);
+
+		attestation.attest(agent, subject, knotOf("knot.test"));
+		await queued(0);
+
+		expect(writes[0]?.record.change).toBeUndefined();
+	});
+
+	it("doesn't write again for a replay that names no change", async () => {
+		const change = gitOidOf("1".repeat(40));
+		const { attestation, writes, queued } = await loadWith(succeed);
+
+		attestation.attest(agent, subject, knotOf("knot.test"), change);
+		await queued(0);
+		attestation.attest(agent, subject, knotOf("knot.test"));
+		await queued(0);
+
+		expect(writes).toHaveLength(1);
+	});
+
+	it("writes the change the knot handed over without asking listCobVersions", async () => {
+		const asked = vi.fn();
+		vi.stubGlobal("fetch", asked);
+		const change = gitOidOf("5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8");
+		const { attestation, writes, queued } = await loadWith(succeed);
+
+		attestation.attest(agent, subject, knotOf("knot.test"), change);
+		await queued(0);
+
+		expect(writes[0]?.record.change).toBe(change);
+		expect(asked).not.toHaveBeenCalled();
 	});
 
 	it("dismissal mid-flush drops queued entries and lets in-flight writes finish", async () => {

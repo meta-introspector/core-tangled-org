@@ -11,7 +11,6 @@ import {
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { deleteRecord, putRecord } from "$lib/api/write";
-import { attest } from "$lib/api/attestation";
 import { awaitReadable, awaitRemoved } from "$lib/api/awaitRecord";
 import { writeTargetFor } from "$lib/api/knot";
 import { eraseCob, withRkey, type Written } from "$lib/api/cob";
@@ -62,11 +61,8 @@ export const openTicket = async (
 	input: TicketInput
 ): Promise<Written> => {
 	const target = await writeTargetFor(bobbinUrl, repoDid);
-	if (target.kind === "knot") {
-		const written = withRkey(await createTicket(agent, target.knot, repoDid, proseOf(input)));
-		attest(agent, written, target.knot);
-		return written;
-	}
+	if (target.kind === "knot")
+		return withRkey(await createTicket(agent, target.knot, repoDid, proseOf(input)));
 	const saved = await putRecord(
 		agent,
 		ISSUE_COLLECTION,

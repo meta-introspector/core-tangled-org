@@ -112,13 +112,18 @@ to it; if it's missing, the repo DID is treated as the actor.
 
 ## Attestations
 
-`x-tngl-editor` is only as trustworthy as the knot. After you write to a
-knot, web adds an `org.tangled.graph.attestation` to your own PDS: a
-strong reference to the knot record, plus `change`, the git object ID of
-the change the knot made (read through
-`sh.tangled.repo.listCobVersions`). A record backed by an attestation is
-one you claimed in your own repository, not only one the knot attributes
-to you.
+`x-tngl-editor` is only as trustworthy as the knot. After you create or
+edit a record on a knot, web adds an `org.tangled.graph.attestation` to
+your own PDS: a strong reference to that version of the knot record, plus
+`change`, the git object ID of the change the knot made. The knot names it
+as `x-tngl-change` in the answer to the write; for an answer without one,
+web finds it in `sh.tangled.repo.listCobVersions`. Every create or edit
+web sends gets its own attestation, so a maintainer's edit to someone
+else's issue is attested by the maintainer, and closing and reopening an
+issue is attested each time. Changes the knot makes by itself, such as
+completing a pull's ticket when it merges, aren't attested. A record
+backed by an attestation is one you claimed in your own repository, not
+only one the knot attributes to you.
 
 Web queues attestations in the browser's local storage and retries until
 they're written, so a PDS outage delays them rather than losing them.

@@ -18,7 +18,6 @@ import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
-import { attest } from "$lib/api/attestation";
 import { awaitReadable, awaitRemoved } from "$lib/api/awaitRecord";
 import { writeTargetFor } from "$lib/api/knot";
 import {
@@ -121,11 +120,7 @@ export const openComment = async (
 	const target = await writeTargetFor(bobbinUrl, repoDid);
 	if (target.kind === "knot") {
 		const record = commentRecord(input, input.createdAt);
-		const written = withRkey(
-			await createCob(agent, target.knot, repoDid, COMMENT_COLLECTION, record)
-		);
-		attest(agent, written, target.knot);
-		return written;
+		return withRkey(await createCob(agent, target.knot, repoDid, COMMENT_COLLECTION, record));
 	}
 	const saved = await putRecord(
 		agent,

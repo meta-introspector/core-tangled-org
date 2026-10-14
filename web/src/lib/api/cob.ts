@@ -1,12 +1,14 @@
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth } from "$lib/auth/agent";
+import { attest } from "$lib/api/attestation";
 import { clear } from "$lib/api/cache";
 import { buildUrl, toResponseError } from "$lib/api/_request";
 import {
 	atUriOf,
 	cidOf,
 	didOf,
+	gitOidOf,
 	nsidOf,
 	recordKeyOf,
 	type AtUri,
@@ -41,6 +43,13 @@ const DELETE_NSID = nsidOf("com.atproto.repo.deleteRecord");
 const GET_NSID = nsidOf("com.atproto.repo.getRecord");
 const UPLOAD_BLOB_NSID = nsidOf("com.atproto.repo.uploadBlob");
 const EDITOR_FIELD = "x-tngl-editor";
+const CHANGE_FIELD = "x-tngl-change";
+
+interface KnotWrite {
+	uri: string;
+	cid: string;
+	[CHANGE_FIELD]?: string;
+}
 
 export const cobRefOf = (view: { uri: string; cid?: string | null }): CobRef => {
 	if (!view.cid) throw new Error(`${view.uri} is missing its cid, so it can't be changed`);
@@ -91,10 +100,21 @@ export const knotProcedure = async <T>(
 		init
 	);
 
-const refFrom = (saved: { uri: string; cid: string }): CobRef => ({
-	uri: atUriOf(saved.uri),
-	cid: cidOf(saved.cid)
-});
+// the write already landed, so a bad id falls back to the lookup instead of failing it
+const changeOf = (saved: KnotWrite) => {
+	try {
+		return saved[CHANGE_FIELD] ? gitOidOf(saved[CHANGE_FIELD]) : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+// every create and edit comes through here, so call sites never attest themselves
+const attested = (agent: OAuthUserAgent, knot: KnotOrigin, saved: KnotWrite): CobRef => {
+	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };
+	attest(agent, ref, knot, changeOf(saved));
+	return ref;
+};
 
 export const createCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
@@ -104,8 +124,10 @@ export const createCob = async <T extends { $type: string }>(
 	record: T,
 	rkey?: Rkey
 ): Promise<CobRef> =>
-	refFrom(
-		await knotProcedure<{ uri: string; cid: string }>(agent, knot, repo, CREATE_NSID, {
+	attested(
+		agent,
+		knot,
+		await knotProcedure<KnotWrite>(agent, knot, repo, CREATE_NSID, {
 			collection,
 			...(rkey ? { rkey } : {}),
 			record
@@ -125,8 +147,10 @@ export const editCob = async <T extends { $type: string }>(
 		swapRecord: from.cid,
 		record
 	};
-	return refFrom(
-		await knotProcedure<{ uri: string; cid: string }>(agent, knot, didOf(repo), PUT_NSID, input)
+	return attested(
+		agent,
+		knot,
+		await knotProcedure<KnotWrite>(agent, knot, didOf(repo), PUT_NSID, input)
 	);
 };
 
