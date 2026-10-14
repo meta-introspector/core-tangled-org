@@ -20,6 +20,14 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listCobVersions", {
       100,
     ),
     /**
+     * Which end the walk starts from. `desc` puts the newest version first, which is where the version you just wrote is.
+     * @default "asc"
+     */
+    order: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.string<"asc" | "desc" | (string & {})>(),
+      "asc",
+    ),
+    /**
      * AT-URI of a record in a repository this knot hosts, its repository authority a DID.
      */
     uri: /*#__PURE__*/ v.resourceUriString(),
@@ -28,9 +36,13 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listCobVersions", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * Left out when the page already reaches the newest version.
+       * Left out when the page already reaches the last version in the requested order.
        */
       cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+      /**
+       * How many versions the record has, whatever the page.
+       */
+      total: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
       uri: /*#__PURE__*/ v.resourceUriString(),
       get versions() {
         return /*#__PURE__*/ v.array(versionSchema);

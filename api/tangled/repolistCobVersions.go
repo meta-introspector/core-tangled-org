@@ -16,8 +16,10 @@ const (
 
 // RepoListCobVersions_Output is the output of a sh.tangled.repo.listCobVersions call.
 type RepoListCobVersions_Output struct {
-	// cursor: Left out when the page already reaches the newest version.
-	Cursor   *string                        `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
+	// cursor: Left out when the page already reaches the last version in the requested order.
+	Cursor *string `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
+	// total: How many versions the record has, whatever the page.
+	Total    *int64                         `json:"total,omitempty" cborgen:"total,omitempty"`
 	Uri      string                         `json:"uri" cborgen:"uri"`
 	Versions []*RepoListCobVersions_Version `json:"versions" cborgen:"versions"`
 }
@@ -37,8 +39,9 @@ type RepoListCobVersions_Version struct {
 // RepoListCobVersions calls the XRPC method "sh.tangled.repo.listCobVersions".
 //
 // cursor: Pass the cursor from one page into the next query to keep walking versions.
+// order: Which end the walk starts from. `desc` puts the newest version first, which is where the version you just wrote is.
 // uri: AT-URI of a record in a repository this knot hosts, its repository authority a DID.
-func RepoListCobVersions(ctx context.Context, c util.LexClient, cursor string, limit int64, uri string) (*RepoListCobVersions_Output, error) {
+func RepoListCobVersions(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, uri string) (*RepoListCobVersions_Output, error) {
 	var out RepoListCobVersions_Output
 
 	params := map[string]interface{}{}
@@ -47,6 +50,9 @@ func RepoListCobVersions(ctx context.Context, c util.LexClient, cursor string, l
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if order != "" {
+		params["order"] = order
 	}
 	params["uri"] = uri
 	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.repo.listCobVersions", params, nil, &out); err != nil {

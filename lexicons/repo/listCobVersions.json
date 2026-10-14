@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Every version of a COB record! Give a record's URI and get back every saved version of that record, oldest to newest. Fetch a version's CID through `com.atproto.sync.getBlocks` for as long as the knot still has it.",
+      "description": "Every version of a COB record! Give a record's URI and get back every saved version of that record, oldest to newest unless `order` says otherwise. Fetch a version's CID through `com.atproto.sync.getBlocks` for as long as the knot still has it.",
       "parameters": {
         "type": "params",
         "required": [
@@ -25,6 +25,12 @@
           "cursor": {
             "type": "string",
             "description": "Pass the cursor from one page into the next query to keep walking versions."
+          },
+          "order": {
+            "type": "string",
+            "knownValues": ["asc", "desc"],
+            "default": "asc",
+            "description": "Which end the walk starts from. `desc` puts the newest version first, which is where the version you just wrote is."
           }
         }
       },
@@ -43,7 +49,11 @@
             },
             "cursor": {
               "type": "string",
-              "description": "Left out when the page already reaches the newest version."
+              "description": "Left out when the page already reaches the last version in the requested order."
+            },
+            "total": {
+              "type": "integer",
+              "description": "How many versions the record has, whatever the page."
             },
             "versions": {
               "type": "array",

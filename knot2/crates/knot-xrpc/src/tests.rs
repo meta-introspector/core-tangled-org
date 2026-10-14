@@ -1527,6 +1527,17 @@ async fn versions_page(
     uri: &AtUri<String>,
     paging: Option<(usize, usize)>,
 ) -> serde_json::Value {
+    versions_ordered(world, uri, paging, Default::default()).await
+}
+
+const NEWEST_FIRST: crate::social::VersionOrder = crate::social::VersionOrder::NewestFirst;
+
+async fn versions_ordered(
+    world: &World,
+    uri: &AtUri<String>,
+    paging: Option<(usize, usize)>,
+    order: crate::social::VersionOrder,
+) -> serde_json::Value {
     let (limit, cursor) = paging.map_or_else(Default::default, |(limit, cursor)| {
         (
             crate::query::Limit::literal(limit),
@@ -1540,11 +1551,21 @@ async fn versions_page(
                 uri: uri.clone(),
                 limit,
                 cursor,
+                order,
             }),
         )
         .await,
     ))
     .await
+}
+
+async fn names_its_change(world: &World, written: &serde_json::Value) {
+    let newest = versions_ordered(world, &uri_of(written), Some((1, 0)), NEWEST_FIRST).await;
+    assert!(written["x-tngl-change"].is_string(), "{written}");
+    assert_eq!(
+        written["x-tngl-change"], newest["versions"][0]["changeId"],
+        "a write ought to name the change the chain lists for the version it made"
+    );
 }
 
 fn replayed_blocks(world: &World) -> BTreeSet<cid::Cid> {
@@ -1772,6 +1793,45 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
 }
 
 #[tokio::test]
+async fn a_record_with_one_version_lists_the_same_either_way() {
+    let (world, repo) = ticket_world().await;
+    let written = ok(Ticket::on(&world, &repo)
+        .open(&world.stranger, "kelp", "a forest")
+        .await);
+    let uri = uri_of(&written);
+
+    let oldest = versions_page(&world, &uri, None).await;
+    let newest = versions_ordered(&world, &uri, None, NEWEST_FIRST).await;
+
+    assert_eq!(oldest["versions"], newest["versions"]);
+    assert_eq!(oldest["versions"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (oldest["total"].clone(), newest["total"].clone()),
+        (1.into(), 1.into())
+    );
+    assert!(oldest.get("cursor").is_none() && newest.get("cursor").is_none());
+    assert_eq!(oldest["versions"][0]["changeId"], written["x-tngl-change"]);
+}
+
+#[test]
+fn versions_query_reads_oldest_first_unless_told_newest() {
+    use crate::social::VersionOrder::{NewestFirst, OldestFirst};
+    let order_of = |query: &str| {
+        let uri = format!(
+            "http://knot/xrpc/sh.tangled.repo.listCobVersions?uri=at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/{TICKET}/3labc{query}"
+        );
+        axum::extract::Query::<crate::social::VersionsQuery>::try_from_uri(&uri.parse().unwrap())
+            .map(|parsed| parsed.0.order)
+    };
+
+    assert_eq!(order_of("").unwrap(), OldestFirst);
+    assert_eq!(order_of("&order=asc").unwrap(), OldestFirst);
+    assert_eq!(order_of("&order=").unwrap(), OldestFirst);
+    assert_eq!(order_of("&order=desc").unwrap(), NewestFirst);
+    assert!(order_of("&order=sideways").is_err());
+}
+
+#[tokio::test]
 async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     let (world, repo) = ticket_world().await;
     let ticket = Ticket::on(&world, &repo);
@@ -1819,6 +1879,10 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
         "Without writing, an edit that doesn't change anything oughtta answer the standing version"
     );
     assert_eq!(same["commit"], second["commit"]);
+    assert!(
+        same.get("x-tngl-change").is_none(),
+        "An answer that replays a version, not writes one, has no change to name"
+    );
 
     let third = ok(ticket
         .edit(&world.member, &uri, &v2, "kelp, by the owner")
@@ -1898,6 +1962,42 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert_eq!(chain[2]["editor"], world.member.did.as_str());
     assert!(chain[3].get("cid").is_none());
     assert_eq!(chain[3]["editor"], world.member.did.as_str());
+    assert_eq!(versions["total"], 4);
+    for (written, listed) in [
+        (&first, &chain[0]),
+        (&second, &chain[1]),
+        (&third, &chain[2]),
+    ] {
+        assert_eq!(
+            written["x-tngl-change"], listed["changeId"],
+            "A write ought to name the change the chain lists for the version it made"
+        );
+    }
+
+    let newest = versions_ordered(&world, &uri, Some((2, 0)), NEWEST_FIRST).await;
+    let newest_chain = newest["versions"].as_array().unwrap();
+    assert_eq!(
+        (newest_chain[0].clone(), newest_chain[1].clone()),
+        (chain[3].clone(), chain[2].clone()),
+        "desc starts at the tombstone and walks back"
+    );
+    assert_eq!(
+        (newest["total"].clone(), newest["cursor"].clone()),
+        (4.into(), "2".into())
+    );
+    let oldest = versions_ordered(&world, &uri, Some((2, 2)), NEWEST_FIRST).await;
+    assert_eq!(oldest["versions"][1], chain[0]);
+    assert!(oldest.get("cursor").is_none());
+    let beyond = versions_ordered(&world, &uri, Some((2, 9)), NEWEST_FIRST).await;
+    assert_eq!(
+        (
+            beyond["versions"].as_array().unwrap().len(),
+            beyond["total"].clone()
+        ),
+        (0, 4.into()),
+        "a cursor past the end is an empty page that still says how many there are"
+    );
+    assert!(beyond.get("cursor").is_none());
 
     let first = versions_page(&world, &uri, Some((2, 0))).await;
     assert_eq!(first["versions"].as_array().unwrap().len(), 2);
@@ -6390,6 +6490,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
     let issue = contribution.opened(&world.stranger, "kelp").await;
 
     let written = ok(issue.comment(&world.stranger, "a drifter").await);
+    names_its_change(&world, &written).await;
     let comment_uri = uri_of(&written);
     let v1 = cid_of(&written);
     assert!(
@@ -6432,6 +6533,7 @@ async fn comment_opens_edits_and_deletes_along_its_version_chain() {
     let edited = ok(issue
         .edit(&world.stranger, &comment_uri, &v1, "the drifter")
         .await);
+    names_its_change(&world, &edited).await;
     let v2 = cid_of(&edited);
     assert_ne!(v1, v2);
 
@@ -6646,6 +6748,7 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
     let issue = contribution.opened(&world.stranger, "kelp").await;
 
     let liked = ok(issue.react(&world.stranger, "❤️").await);
+    names_its_change(&world, &liked).await;
     let like_uri = uri_of(&liked);
     let like_v1 = cid_of(&liked);
     assert!(
@@ -6663,6 +6766,10 @@ async fn reaction_answers_one_live_record_per_actor_subject_and_kind() {
     );
 
     let again = ok(issue.react(&world.stranger, "❤️").await);
+    assert!(
+        again.get("x-tngl-change").is_none(),
+        "a deduped reaction replays the first one, so no change was made"
+    );
     assert_eq!(again["uri"], like_uri.as_str());
     assert_eq!(again["cid"], like_v1.to_string());
     assert_eq!(
@@ -7105,6 +7212,7 @@ async fn define_label(
         def_body(name, color),
     )
     .await);
+    names_its_change(world, &written).await;
     (uri_of(&written), cid_of(&written))
 }
 

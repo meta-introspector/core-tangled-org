@@ -81,7 +81,7 @@ All **none**: `sh.tangled.repo.tree`, `log`, `branches`, `branch`,
 | --------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
 | `sh.tangled.repo.pull.merge`      | service auth (owner or collaborator) | Merge a pull's latest patch into its target branch and mark the ticket completed. |
 | `sh.tangled.repo.mergeCheck`      | service auth                         | Check whether a patch applies.                                                    |
-| `sh.tangled.repo.listCobVersions` | none                                 | COB change IDs behind a record, used for attestations.                            |
+| `sh.tangled.repo.listCobVersions` | none                                 | Versions of a COB record, `order=desc` for newest first, for attestations.        |
 
 ### PDS surface
 

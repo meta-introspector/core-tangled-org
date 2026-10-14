@@ -528,6 +528,18 @@ struct Written {
     commit: CommitHead,
     #[serde(rename = "validationStatus")]
     validation_status: ValidationStatus,
+    // missing when the answer replays a version instead of writing one
+    #[serde(rename = "x-tngl-change", skip_serializing_if = "Option::is_none")]
+    change: Option<ChangeId>,
+}
+
+impl Written {
+    fn by(self, change: ChangeId) -> Self {
+        Self {
+            change: Some(change),
+            ..self
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -541,6 +553,7 @@ fn wrote(repo: &RepoDid, address: &RecordAddress, cid: RecordCid, head: &CommitH
         cid: cid.into(),
         commit: head.clone(),
         validation_status: ValidationStatus::Valid,
+        change: None,
     }
 }
 
@@ -1182,8 +1195,8 @@ where
             },
             body,
         };
-        let (_, _, head) = ledger.write(cx, &address, change, Doing::Open { body: &record })?;
-        Ok(wrote(ledger.repo, &address, produces, &head))
+        let (_, tip, head) = ledger.write(cx, &address, change, Doing::Open { body: &record })?;
+        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
     })
     .await
 }
@@ -1679,7 +1692,7 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
             },
             body,
         };
-        let (_, _, head) = ledger.write(
+        let (_, tip, head) = ledger.write(
             cx,
             &address,
             change,
@@ -1689,7 +1702,7 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head))
+        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
     })
     .await
 }
@@ -1757,7 +1770,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
             },
             body: opened,
         };
-        let (_, _, head) = ledger.write(
+        let (_, tip, head) = ledger.write(
             cx,
             &address,
             change,
@@ -1767,7 +1780,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head))
+        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
     })
     .await
 }
@@ -1930,7 +1943,7 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
             },
             body: LabelDef,
         };
-        let (_, _, head) = ledger.write(
+        let (_, tip, head) = ledger.write(
             cx,
             &address,
             change,
@@ -1940,7 +1953,7 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head))
+        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
     })
     .await
 }
@@ -2124,6 +2137,24 @@ const COB_VERSIONS_DEFAULT: usize = 100;
 
 const COB_VERSIONS_MAX: usize = 500;
 
+// not `query::Order`, which defaults to desc while this list reads oldest first
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum VersionOrder {
+    #[default]
+    OldestFirst,
+    NewestFirst,
+}
+
+impl<'de> Deserialize<'de> for VersionOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "" | "asc" => Ok(Self::OldestFirst),
+            "desc" => Ok(Self::NewestFirst),
+            _ => Err(serde::de::Error::custom("order must be 'asc' or 'desc'")),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct VersionsQuery {
     pub(crate) uri: AtUri<String>,
@@ -2131,6 +2162,8 @@ pub(crate) struct VersionsQuery {
     pub(crate) limit: crate::query::Limit<COB_VERSIONS_DEFAULT, COB_VERSIONS_MAX>,
     #[serde(default)]
     pub(crate) cursor: crate::query::Offset,
+    #[serde(default)]
+    pub(crate) order: VersionOrder,
 }
 
 #[derive(Serialize)]
@@ -2149,6 +2182,7 @@ struct Versions {
     uri: AtUri<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cursor: Option<crate::query::Cursor>,
+    total: usize,
     versions: Vec<Version>,
 }
 
@@ -2171,6 +2205,7 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
     let listing = address.at_uri(&repo);
     let response_limit = state.byte_limits.response.get();
     let (limit, cursor) = (query.limit, query.cursor);
+    let newest_first = query.order == VersionOrder::NewestFirst;
     let type_name = knot_types::TypeName::new(collection.as_str())
         .map_err(|_| XrpcError::invalid_request("The URI's collection isn't a type name"))?;
     let (versions, total) = run_blocking(move || {
@@ -2178,12 +2213,18 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
         let store = CobStore::new(&git);
         let delta =
             store.changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?;
-        let total = crate::query::Total::new(delta.changes.len());
-        delta
-            .changes
-            .iter()
-            .skip(cursor.get())
-            .take(limit.get())
+        let changes = &delta.changes;
+        let total = crate::query::Total::new(changes.len());
+        let end = cursor.get().saturating_add(limit.get()).min(changes.len());
+        let nth = |at: usize| {
+            if newest_first {
+                changes.len() - 1 - at
+            } else {
+                at
+            }
+        };
+        (cursor.get()..end)
+            .map(|at| &changes[nth(at)])
             .map(|change| {
                 let payload = knot_cobs::decode_social(change.payload()).map_err(CobError::from)?;
                 let emission = knot_cobs::Social::emission(&payload);
@@ -2202,6 +2243,7 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
         Versions {
             uri: listing,
             cursor: crate::query::next_cursor(cursor, limit, total),
+            total: total.get(),
             versions,
         },
         response_limit,
