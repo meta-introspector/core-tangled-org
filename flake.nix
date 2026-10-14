@@ -275,6 +275,8 @@
         pkgs.e2fsprogs
         pkgs.util-linux
         pkgs.pnpm
+        # node dropped corepack in 25, and the web setup needs it
+        pkgs.corepack
         # e2e needs node 26, whose fetch accepts undici's dispatcher
         pkgs.nodejs_26
       ]
