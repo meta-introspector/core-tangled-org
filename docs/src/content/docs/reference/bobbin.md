@@ -1,15 +1,20 @@
 ---
-title: Bobbin API
+title: Tangled API
 description:
-  Bobbin's configuration, its XRPC endpoints with examples,
-  read-after-write with awaitRecord, and warm-up.
+  The public API every Tangled web app reads from, with its XRPC
+  endpoints, read-after-write with awaitRecord, configuration and
+  warm-up.
 ---
 
-Bobbin is Tangled's read API and index, a Rust service in `bobbin/`. The
-bobbin we run is at `https://api.tangled.org`. It builds every index in
-memory by replaying [hydrant](/components/bobbin/) on startup, so it has
-**no database**. It never accepts record writes: clients write to the
-PDS or knot, then ask bobbin to confirm the write is indexed.
+The Tangled API is the public API for everything on the network:
+repositories, issues, pull requests, profiles, stars, search.
+Ours is at `https://api.tangled.org`. It's served by
+[bobbin](/components/bobbin/), which you can self-host to run your own.
+
+Bobbin builds every index in memory by replaying
+[hydrant](/components/bobbin/) on startup, so it has **no database**. It
+never accepts record writes: clients write to the PDS or knot, then ask
+bobbin to confirm the write is indexed.
 
 ```sh
 $ curl "https://api.tangled.org/xrpc/sh.tangled.repo.getRepoByName?owner=did:plc:alice&name=proj"

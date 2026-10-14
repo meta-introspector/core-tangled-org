@@ -8,13 +8,15 @@ description:
 import Diagram from "../../../components/Diagram.astro";
 import overview from "../../../assets/diagrams/overview.svg?raw";
 
-Tangled is a set of small services connected by AT Protocol. Writes land
-in one of two places, your PDS or a knot, and every other service builds
-its view by following their event streams. You don't need to run any of
-these to use Tangled: we run all of them. Knots, spindles, indexes and
-clients talk through public interfaces, so you can also run any of them
-yourself, or a replacement you wrote.
-[Federation and hackability](/architecture/federation/) covers how.
+Tangled is a set of small services connected by AT Protocol. Writes land in one
+of two places, your PDS or a knot, and every other service builds its view by
+following their event streams. You don't need to run any of these to use
+Tangled. If you'd like, however, you may run a knot, a spindle or the entire
+stack. [Choosing what to run](/self-hosting) should give you an idea. 
+
+All services talk to each other over an open protocol, and you can very well
+write your own knot or spindle! [Federation and
+hackability](/architecture/federation/) covers how.
 
 <Diagram
   svg={overview}
@@ -50,12 +52,12 @@ firehoses of PDSes and knots, backfills by crawling them, keeps the
 the only durable store on the read side. See
 [Hydrant and Bobbin](/components/bobbin/).
 
-**Bobbin.** Bobbin is the index and public read API. Anyone can run one;
-ours answers at `api.tangled.org`. It replays hydrant into in-memory
-indexes on every start: repos, tickets, comments, stars, follows,
-full-text search. It has no database. It also proxies git reads to
-gitmirror and answers the read-your-writes check web uses after every
-write. See [Bobbin API](/reference/bobbin/).
+**Bobbin.** Bobbin is the index that serves the
+[Tangled API](/reference/bobbin/). Anyone can run one; ours answers at
+`api.tangled.org`. It replays hydrant into in-memory indexes on every
+start: repos, tickets, comments, stars, follows, full-text search. It
+has no database. It also proxies git reads to gitmirror and answers the
+read-your-writes check web uses after every write.
 
 **Gitmirror.** Gitmirror keeps a copy of every repo. When a knot's
 `org.tangled.git.refs` record changes, it fetches from that knot, then

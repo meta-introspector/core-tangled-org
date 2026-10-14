@@ -106,9 +106,8 @@ and SSH. Push auth uses a token bound to `sh.tangled.repo.push`.
 
 ## Bobbin
 
-The public read API, served by bobbin (ours is at `api.tangled.org`).
-All methods are **none** unless noted. [Bobbin API](/reference/bobbin/)
-has examples.
+The [Tangled API](/reference/bobbin/), served by bobbin (ours is at
+`api.tangled.org`). All methods are **none** unless noted.
 
 | Area                             | Methods                                                                                                                                                                                                                                                                                         |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

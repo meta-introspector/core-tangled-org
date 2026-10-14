@@ -118,6 +118,7 @@ export default defineConfig({
 				{
 					label: "Using Tangled",
 					items: [
+						"guides/profile",
 						"guides/repositories",
 						"guides/pull-requests",
 						"guides/access",
@@ -168,10 +169,7 @@ export default defineConfig({
 						"self-hosting",
 						{
 							label: "Knots",
-							items: [
-								{ label: "Running a knot", slug: "knots/self-hosting" },
-								{ label: "Migrating to knot 2", slug: "knots/migrating-to-knot-2" },
-							],
+							items: [{ label: "Running a knot", slug: "knots/self-hosting" }],
 						},
 						{
 							label: "Spindles",
@@ -183,7 +181,13 @@ export default defineConfig({
 						"self-hosting/index-and-frontend",
 						"self-hosting/backups",
 						"self-hosting/network",
-						"reference/migrations",
+						{
+							label: "Upgrading",
+							items: [
+								{ label: "Upgrade notes", slug: "reference/migrations" },
+								{ label: "Migrating to knot 2", slug: "knots/migrating-to-knot-2" },
+							],
+						},
 					],
 				},
 				{

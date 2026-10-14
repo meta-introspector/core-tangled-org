@@ -27,9 +27,9 @@ repository) the token is meant for. See
 
 ## Bobbin
 
-Tangled's read API. It replays hydrant into in-memory indexes and serves
-lists, counts, search and proxied git reads. See
-[Bobbin API](/reference/bobbin/).
+The service behind the [Tangled API](/reference/bobbin/). It replays
+hydrant into in-memory indexes and serves lists, counts, search and
+proxied git reads. Anyone can self-host it.
 
 ## Collaborative object (COB)
 
