@@ -1,8 +1,8 @@
 import { Row } from "./layout";
-import { Calendar, MessageSquare, SmilePlus } from "../../icons/lucide";
+import { Calendar, MessageSquare, FaceSlightlySmilingPlus } from "../../icons/lucide";
 import { StatItem } from "./stat-item";
 import { Avatar } from "./avatar";
-import { TYPOGRAPHY } from "./constants";
+import { COLORS, TYPOGRAPHY } from "./constants";
 
 interface FooterStatsProps {
     createdAt: string;
@@ -34,14 +34,14 @@ export function FooterStats({
     const showComments = handleLength <= 11;
 
     return (
-        <Row style={{ gap: 40 }}>
+        <Row style={{ gap: 36 }}>
             {authorHandle && authorAvatarUrl ? (
-                <Row style={{ gap: 16, alignItems: "center" }}>
+                <Row style={{ gap: 14, alignItems: "center" }}>
                     <Avatar src={authorAvatarUrl} size={40} />
                     <span
                         style={{
                             ...TYPOGRAPHY.body,
-                            color: "#404040",
+                            color: COLORS.text,
                             maxWidth: 400,
                             lineClamp: 1,
                             display: "block",
@@ -52,7 +52,7 @@ export function FooterStats({
             ) : null}
             {formattedDate ? <StatItem Icon={Calendar} value={formattedDate} /> : null}
             {showReactions && reactionCount ? (
-                <StatItem Icon={SmilePlus} value={reactionCount} />
+                <StatItem Icon={FaceSlightlySmilingPlus} value={reactionCount} />
             ) : null}
             {showComments && commentCount ? (
                 <StatItem Icon={MessageSquare} value={commentCount} />

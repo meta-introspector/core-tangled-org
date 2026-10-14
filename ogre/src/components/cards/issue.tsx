@@ -1,18 +1,16 @@
 import { Card, Row, Col } from "../shared/layout";
 import { TangledLogo } from "../shared/logo";
-import { IssueStatusBadge } from "../shared/status-badge";
+import { StatusBadge } from "../shared/status-badge";
 import { CardHeader } from "../shared/card-header";
 import { LabelList } from "../shared/label-pill";
 import { FooterStats } from "../shared/footer-stats";
-import { TYPOGRAPHY } from "../shared/constants";
+import { CardFooter } from "../shared/card-footer";
+import { COLORS, TYPOGRAPHY } from "../shared/constants";
 import type { IssueCardData } from "../../validation";
 
 export function IssueCard(data: IssueCardData) {
   return (
-    <Card style={{
-        justifyContent: "space-between",
-        paddingBottom: 36,
-    }}>
+    <Card>
       <Col style={{ gap: 48 }}>
         <Col style={{ gap: 32 }}>
           <Row style={{ justifyContent: "space-between" }}>
@@ -21,13 +19,13 @@ export function IssueCard(data: IssueCardData) {
               ownerHandle={data.ownerHandle}
               repoName={data.repoName}
             />
-            <IssueStatusBadge status={data.status} />
+            <StatusBadge status={data.status} />
           </Row>
 
           <div
             style={{
               ...TYPOGRAPHY.title,
-              color: "#000000",
+              color: COLORS.text,
               display: "block",
               lineClamp: `2 "... #${data.issueNumber}"`,
             }}>
@@ -38,11 +36,7 @@ export function IssueCard(data: IssueCardData) {
         <LabelList labels={data.labels} />
       </Col>
 
-      <Row
-        style={{
-            alignItems: "center",
-            justifyContent: "space-between",
-        }}>
+      <CardFooter>
         <FooterStats
           createdAt={data.createdAt}
           authorHandle={data.authorHandle}
@@ -51,7 +45,7 @@ export function IssueCard(data: IssueCardData) {
           commentCount={data.commentCount}
         />
         <TangledLogo />
-      </Row>
+      </CardFooter>
     </Card>
   );
 }

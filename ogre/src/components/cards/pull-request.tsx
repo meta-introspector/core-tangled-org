@@ -3,10 +3,14 @@ import { TangledLogo } from "../shared/logo";
 import { StatusBadge } from "../shared/status-badge";
 import { CardHeader } from "../shared/card-header";
 import { FooterStats } from "../shared/footer-stats";
+import { CardFooter } from "../shared/card-footer";
+import { Chip } from "../shared/chip";
 import { FileDiff, RefreshCw } from "../../icons/lucide";
-import { COLORS, TYPOGRAPHY } from "../shared/constants";
+import { CHIP, COLORS, TYPOGRAPHY } from "../shared/constants";
 import { pluralize } from "../../lib/pluralize";
 import type { PullRequestCardData } from "../../validation";
+
+const DIFF_HEIGHT = CHIP.height - 2 * (CHIP.border + CHIP.inset);
 
 interface FilesChangedPillProps {
   filesChanged: number;
@@ -20,27 +24,17 @@ function FilesChangedPill({
   deletions,
 }: FilesChangedPillProps) {
   return (
-    <Row
-      style={{
-        overflow: "hidden",
-        borderRadius: 18,
-        backgroundColor: "#fff",
-        border: `4px solid ${COLORS.label.border}`,
-      }}>
-      <Row
-        style={{
-          gap: 16,
-          padding: "16px 28px",
-        }}>
-        <FileDiff size={34} color="#202020" />
-        <span style={{ ...TYPOGRAPHY.body, color: "#202020" }}>
-          {filesChanged} {pluralize("file", filesChanged)}
-        </span>
-      </Row>
-      <Row style={{ gap: 0 }}>
+    <Chip paddingRight={CHIP.inset}>
+      <FileDiff size={32} color={COLORS.icon} />
+      <span style={{ ...TYPOGRAPHY.body, color: COLORS.text }}>
+        {filesChanged} {pluralize("file", filesChanged)}
+      </span>
+      <Row style={{ marginLeft: 6 }}>
         <Row
           style={{
-            padding: "16px 10px 16px 11px",
+            height: DIFF_HEIGHT,
+            padding: "0 10px",
+            borderRadius: "10px 0 0 10px",
             backgroundColor: COLORS.diff.additions.bg,
           }}>
           <span
@@ -50,7 +44,9 @@ function FilesChangedPill({
         </Row>
         <Row
           style={{
-            padding: "16px 16px 16px 11px",
+            height: DIFF_HEIGHT,
+            padding: "0 10px",
+            borderRadius: "0 10px 10px 0",
             backgroundColor: COLORS.diff.deletions.bg,
           }}>
           <span
@@ -59,7 +55,7 @@ function FilesChangedPill({
           </span>
         </Row>
       </Row>
-    </Row>
+    </Chip>
   );
 }
 
@@ -70,28 +66,18 @@ interface MetricPillProps {
 
 function RoundsPill({ value, label }: MetricPillProps) {
   return (
-    <Row
-      style={{
-        gap: 16,
-        padding: "16px 28px",
-        borderRadius: 18,
-        backgroundColor: "#fff",
-        border: `4px solid ${COLORS.label.border}`,
-      }}>
-      <RefreshCw size={36} color="#202020" />
-      <span style={{ ...TYPOGRAPHY.body, color: "#202020" }}>
+    <Chip>
+      <RefreshCw size={32} color={COLORS.icon} />
+      <span style={{ ...TYPOGRAPHY.body, color: COLORS.text }}>
         {value} {label}
       </span>
-    </Row>
+    </Chip>
   );
 }
 
 export function PullRequestCard(data: PullRequestCardData) {
   return (
-    <Card style={{
-        justifyContent: "space-between",
-        paddingBottom: 36,
-    }}>
+    <Card>
       <Col style={{ gap: 48 }}>
         <Col style={{ gap: 32 }}>
           <Row style={{ justifyContent: "space-between" }}>
@@ -106,7 +92,7 @@ export function PullRequestCard(data: PullRequestCardData) {
           <span
             style={{
               ...TYPOGRAPHY.title,
-              color: "#000000",
+              color: COLORS.text,
               display: "block",
               lineClamp: `2 "... #${data.pullRequestNumber}"`,
             }}>
@@ -124,11 +110,7 @@ export function PullRequestCard(data: PullRequestCardData) {
         </Row>
       </Col>
 
-      <Row
-        style={{
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}>
+      <CardFooter>
         <FooterStats
           createdAt={data.createdAt}
           authorHandle={data.authorHandle}
@@ -137,7 +119,7 @@ export function PullRequestCard(data: PullRequestCardData) {
           commentCount={data.commentCount}
         />
         <TangledLogo />
-      </Row>
+      </CardFooter>
     </Card>
   );
 }

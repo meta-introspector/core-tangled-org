@@ -1,3 +1,5 @@
+import { COLORS } from "./constants";
+
 export function formatAvatarUrl(src?: string): string | undefined {
   if (!src || src.startsWith("data:")) return src;
   try {
@@ -26,6 +28,8 @@ interface AvatarProps {
 
 export function Avatar({ src, size = 64 }: AvatarProps) {
   const avatarSrc = formatAvatarUrl(src);
+  const ring = Math.max(2, Math.round(size / 32));
+  const inner = size - ring * 2;
 
   return (
     <div
@@ -33,20 +37,29 @@ export function Avatar({ src, size = 64 }: AvatarProps) {
         width: size,
         height: size,
         borderRadius: size / 2,
-        overflow: "hidden",
+        padding: ring,
         display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: "#e5e7eb",
+        backgroundColor: COLORS.avatarRing,
+        boxShadow: `-${ring / 2}px ${ring}px 0 ${COLORS.avatarRingShadow}`,
       }}>
-      {avatarSrc ? (
-        <img
-          src={avatarSrc}
-          width={size}
-          height={size}
-          style={{ objectFit: "cover" }}
-        />
-      ) : null}
+      <div
+        style={{
+          width: inner,
+          height: inner,
+          borderRadius: inner / 2,
+          overflow: "hidden",
+          display: "flex",
+          backgroundColor: COLORS.surface,
+        }}>
+        {avatarSrc ? (
+          <img
+            src={avatarSrc}
+            width={inner}
+            height={inner}
+            style={{ objectFit: "cover" }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

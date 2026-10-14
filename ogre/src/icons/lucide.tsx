@@ -38,14 +38,12 @@ function createIcon(name: string) {
 
 export const Star = createIcon("star");
 export const GitPullRequest = createIcon("git-pull-request");
-export const GitPullRequestClosed = createIcon("git-pull-request-closed");
 export const GitMerge = createIcon("git-merge");
 export const CircleDot = createIcon("circle-dot");
 export const Calendar = createIcon("calendar");
 export const MessageSquare = createIcon("message-square");
-export const MessageSquareCode = createIcon("message-square-code");
 export const Ban = createIcon("ban");
-export const SmilePlus = createIcon("smile-plus");
+export const FaceSlightlySmilingPlus = createIcon("face-slightly-smiling-plus");
 export const FileDiff = createIcon("file-diff");
 export const RefreshCw = createIcon("refresh-cw");
 

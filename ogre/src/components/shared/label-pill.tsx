@@ -1,4 +1,5 @@
 import { Row } from "./layout";
+import { Chip } from "./chip";
 import { COLORS, TYPOGRAPHY } from "./constants";
 
 interface LabelPillProps {
@@ -8,26 +9,17 @@ interface LabelPillProps {
 
 function LabelPill({ name, color }: LabelPillProps) {
   return (
-    <Row
-      style={{
-        gap: 16,
-        padding: "16px 28px",
-        borderRadius: 18,
-        backgroundColor: "#fff",
-        border: `4px solid ${COLORS.label.border}`,
-      }}>
+    <Chip>
       <div
         style={{
-          width: 24,
-          height: 24,
+          width: 20,
+          height: 20,
           borderRadius: "50%",
           backgroundColor: color,
         }}
       />
-      <span style={{ ...TYPOGRAPHY.body, color: COLORS.label.text }}>
-        {name}
-      </span>
-    </Row>
+      <span style={{ ...TYPOGRAPHY.body, color: COLORS.text }}>{name}</span>
+    </Chip>
   );
 }
 
@@ -40,7 +32,7 @@ export function LabelList({ labels, max = 5 }: LabelListProps) {
   if (labels.length === 0) return null;
 
   return (
-    <Row style={{ gap: 12 }}>
+    <Row style={{ gap: 16 }}>
       {labels.slice(0, max).map((label, i) => (
         <LabelPill key={i} name={label.name} color={label.color} />
       ))}

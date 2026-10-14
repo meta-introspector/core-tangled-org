@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { CARD, COLORS } from "./constants";
 
 interface StyleProps {
   style?: Record<string, string | number>;
@@ -9,12 +10,14 @@ export function Card({ children, style }: StyleProps) {
   return (
     <div
       style={{
-        width: 1200,
-        height: 630,
-        background: "white",
+        width: CARD.width,
+        height: CARD.height,
+        backgroundColor: COLORS.background,
         display: "flex",
         flexDirection: "column",
-        padding: 48,
+        padding: CARD.padding,
+        paddingBottom: 0,
+        justifyContent: "space-between",
         ...style,
       }}>
       {children}

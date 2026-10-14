@@ -4,9 +4,9 @@
  */
 import type { FontData, SatoriFn, ResvgClass } from "./types";
 
-import inter400 from "@fontsource/inter/files/inter-latin-400-normal.woff";
 import inter500 from "@fontsource/inter/files/inter-latin-500-normal.woff";
-import inter600 from "@fontsource/inter/files/inter-latin-600-normal.woff";
+import timeless400 from "../../fonts/TimelessSans-GroteskRegular.otf";
+import timeless500 from "../../fonts/TimelessSans-GroteskMedium.otf";
 
 let satoriFn: SatoriFn | null = null;
 let resvgInitialized = false;
@@ -38,22 +38,17 @@ export async function initResvg(): Promise<ResvgClass> {
 
 export async function loadFonts(): Promise<FontData[]> {
   return [
+    { name: "Inter", data: inter500 as ArrayBuffer, weight: 500, style: "normal" },
     {
-      name: "Inter",
-      data: inter400 as ArrayBuffer,
+      name: "Timeless Grotesk",
+      data: timeless400 as ArrayBuffer,
       weight: 400,
       style: "normal",
     },
     {
-      name: "Inter",
-      data: inter500 as ArrayBuffer,
+      name: "Timeless Grotesk",
+      data: timeless500 as ArrayBuffer,
       weight: 500,
-      style: "normal",
-    },
-    {
-      name: "Inter",
-      data: inter600 as ArrayBuffer,
-      weight: 600,
       style: "normal",
     },
   ];

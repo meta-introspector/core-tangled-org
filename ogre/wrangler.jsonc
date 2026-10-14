@@ -21,7 +21,7 @@
   "rules": [
     {
       "type": "Data",
-      "globs": ["**/*.wasm", "**/*.woff"],
+      "globs": ["**/*.wasm", "**/*.woff", "**/*.otf"],
       "fallthrough": true,
     },
   ],

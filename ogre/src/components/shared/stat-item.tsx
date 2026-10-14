@@ -1,5 +1,5 @@
 import { Row } from "./layout";
-import { TYPOGRAPHY } from "./constants";
+import { COLORS, TYPOGRAPHY } from "./constants";
 import type { LucideIcon } from "../../icons/lucide";
 
 interface StatItemProps {
@@ -9,9 +9,11 @@ interface StatItemProps {
 
 export function StatItem({ Icon, value }: StatItemProps) {
   return (
-    <Row style={{ gap: 16 }}>
-      <Icon size={36} color="#404040" />
-      <span style={{ ...TYPOGRAPHY.body, color: "#404040" }}>{value}</span>
+    <Row style={{ gap: 14 }}>
+      <Icon size={32} color={COLORS.icon} />
+      <span style={{ ...TYPOGRAPHY.body, color: COLORS.textSecondary }}>
+        {value}
+      </span>
     </Row>
   );
 }

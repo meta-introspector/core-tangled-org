@@ -34,55 +34,23 @@ export async function initResvg(): Promise<ResvgClass> {
   return Resvg;
 }
 
+async function readFont(module: unknown): Promise<ArrayBuffer> {
+  const buf = await readFile((module as { default: string }).default);
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+}
+
 export async function loadFonts(): Promise<FontData[]> {
   // In Bun, .woff imports return a Module object with `default` being the file path
-  const inter400Module = await import(
-    "@fontsource/inter/files/inter-latin-400-normal.woff"
-  );
-  const inter500Module = await import(
-    "@fontsource/inter/files/inter-latin-500-normal.woff"
-  );
-  const inter600Module = await import(
-    "@fontsource/inter/files/inter-latin-600-normal.woff"
-  );
-
-  const inter400Path = (inter400Module as { default: string }).default;
-  const inter500Path = (inter500Module as { default: string }).default;
-  const inter600Path = (inter600Module as { default: string }).default;
-
-  const [buf400, buf500, buf600] = await Promise.all([
-    readFile(inter400Path),
-    readFile(inter500Path),
-    readFile(inter600Path),
-  ]);
+  const [inter500, timeless400, timeless500] =
+    await Promise.all([
+      import("@fontsource/inter/files/inter-latin-500-normal.woff").then(readFont),
+      import("../../fonts/TimelessSans-GroteskRegular.otf").then(readFont),
+      import("../../fonts/TimelessSans-GroteskMedium.otf").then(readFont),
+    ]);
 
   return [
-    {
-      name: "Inter",
-      data: buf400.buffer.slice(
-        buf400.byteOffset,
-        buf400.byteOffset + buf400.byteLength,
-      ),
-      weight: 400,
-      style: "normal",
-    },
-    {
-      name: "Inter",
-      data: buf500.buffer.slice(
-        buf500.byteOffset,
-        buf500.byteOffset + buf500.byteLength,
-      ),
-      weight: 500,
-      style: "normal",
-    },
-    {
-      name: "Inter",
-      data: buf600.buffer.slice(
-        buf600.byteOffset,
-        buf600.byteOffset + buf600.byteLength,
-      ),
-      weight: 600,
-      style: "normal",
-    },
+    { name: "Inter", data: inter500, weight: 500, style: "normal" },
+    { name: "Timeless Grotesk", data: timeless400, weight: 400, style: "normal" },
+    { name: "Timeless Grotesk", data: timeless500, weight: 500, style: "normal" },
   ];
 }

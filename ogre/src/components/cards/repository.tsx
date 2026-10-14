@@ -4,14 +4,16 @@ import { LanguageCircles } from "../shared/language-circles";
 import { Metrics } from "../shared/metrics";
 import { TangledLogo } from "../shared/logo";
 import { FooterStats } from "../shared/footer-stats";
-import { TYPOGRAPHY } from "../shared/constants";
+import { CardFooter } from "../shared/card-footer";
+import { COLORS, TYPOGRAPHY } from "../shared/constants";
 import type { RepositoryCardData } from "../../validation";
+
+const CHAR_WIDTH = 0.51;
 
 function repoNameFontSize(name: string): number {
   // Available width ~756px
-  // Inter 600 average char width is ~0.58× the font size.
   const maxSize = TYPOGRAPHY.repoName.fontSize;
-  const fitted = Math.floor(756 / (name.length * 0.58));
+  const fitted = Math.floor(756 / (name.length * CHAR_WIDTH));
   return Math.min(maxSize, Math.max(fitted, 48));
 }
 
@@ -29,15 +31,22 @@ export function RepositoryCard(data: RepositoryCardData) {
         <LanguageCircles width={760} languages={data.languages} />
       </div>
 
-      <Col style={{ gap: 64 }}>
-        <Col style={{ gap: 24, maxWidth: 756 }}>
-          <div style={{ ...TYPOGRAPHY.repoName, fontSize, color: "#000000" }}>
+      <Col style={{ gap: 56 }}>
+        <Col style={{ gap: 20, maxWidth: 756 }}>
+          <div
+            style={{
+              ...TYPOGRAPHY.repoName,
+              fontSize,
+              letterSpacing: -0.04 * fontSize,
+              color: COLORS.text,
+            }}>
             {data.repoName}
           </div>
 
           <Row style={{ gap: 16 }}>
-            <Avatar src={data.avatarUrl} size={64} />
-            <span style={{ ...TYPOGRAPHY.ownerHandle, color: "#000000" }}>
+            <Avatar src={data.avatarUrl} size={56} />
+            <span
+              style={{ ...TYPOGRAPHY.ownerHandle, color: COLORS.text }}>
               {data.ownerHandle}
             </span>
           </Row>
@@ -46,16 +55,11 @@ export function RepositoryCard(data: RepositoryCardData) {
         <Metrics stars={data.stars} pulls={data.pulls} issues={data.issues} />
       </Col>
 
-      <Row
-        style={{
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexGrow: 1,
-        }}>
+      <CardFooter>
         <FooterStats createdAt={data.createdAt} />
 
         <TangledLogo />
-      </Row>
+      </CardFooter>
     </Card>
   );
 }

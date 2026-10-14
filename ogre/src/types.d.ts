@@ -7,3 +7,8 @@ declare module "*.woff" {
   const value: ArrayBuffer;
   export default value;
 }
+
+declare module "*.otf" {
+  const value: ArrayBuffer;
+  export default value;
+}
