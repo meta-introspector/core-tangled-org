@@ -1,18 +1,24 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
+	import Trash2 from "$icon/trash-2";
 	import type { KnotOrigin } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
 	import { renderPreview } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
+	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 
 	interface Props {
@@ -22,10 +28,13 @@
 		knot?: KnotOrigin;
 		markup: MarkupContext;
 		onedit: (edited: CommentView) => Promise<void>;
+		ondelete: (comment: CommentView) => Promise<void>;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 	}
 
 	let editing = $state(false);
+	let deleting = $state(false);
+	let deleteOpen = $state(false);
 
 	let {
 		comment,
@@ -34,66 +43,115 @@
 		knot,
 		markup,
 		onedit,
+		ondelete,
 		onreactionschange
 	}: Props = $props();
 
 	const auth = getAuth();
+	const reporting = createReporting();
 
 	async function submit(body: string) {
 		const bodyHtml = await renderPreview(body, markup);
 		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}
+
+	const confirmDelete = async () => {
+		deleting = true;
+		try {
+			await ondelete(comment);
+			deleteOpen = false;
+		} finally {
+			deleting = false;
+		}
+	};
+	// markup colours its headings, links, quotes and code itself, so an outdated
+	// round has to flatten every descendant onto the one dimmed colour
+	const outdatedMarkup = "text-foreground-subtle [&_*]:!text-inherit";
 </script>
 
 <div
-	class="flex flex-col gap-xs p-xs defer-render-28 {active
+	class="group grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 p-xs defer-render-28 {active
 		? 'text-foreground-default'
-		: 'text-foreground-muted'}"
+		: 'text-foreground-subtle'}"
 >
-	<header class="flex h-8 items-center justify-between">
+	<div class="row-span-2 self-start">
+		<ProfilePopover identifier={comment.authorDid}>
+			<VouchAvatar did={comment.authorDid} handle={comment.authorHandle} size="large" />
+		</ProfilePopover>
+	</div>
+	<div class="flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
 		<ProfilePopover identifier={comment.authorDid}>
 			<User
 				did={comment.authorDid}
 				handle={comment.authorHandle}
 				link
-				vouchBadge
-				class={active ? undefined : "text-foreground-muted"}
+				showImage={false}
+				handleClass="font-semibold"
+				class={active ? undefined : "text-foreground-subtle"}
 			/>
 		</ProfilePopover>
-		<div class="flex items-center gap-xs">
-			<a
-				id="comment-{comment.rkey}"
-				href="#comment-{comment.rkey}"
-				class="no-underline hover:underline {active
-					? 'text-foreground-muted'
-					: 'text-foreground-subtle'}"
-			>
-				{#if comment.editedAt && !comment.deleted}
-					Edited <TimeAgo value={comment.editedAt} />
-				{:else}
-					<TimeAgo value={comment.createdAt} />
-				{/if}
-			</a>
-			{#if !comment.deleted && auth?.currentUser?.did === comment.authorDid}
-				<Button
-					variant="ghost"
-					size="small"
-					icon={Pencil}
-					aria-label="Edit comment"
-					class="text-foreground-subtle hover:text-foreground-default"
-					onclick={() => (editing = true)}
-				/>
-			{/if}
-		</div>
-	</header>
-	<div>
 		{#if comment.embed}
-			<Tag class="py-2xs typography-monospace-small font-normal"
-				>{comment.embed.commit.slice(0, 8)}</Tag
-			>
+			<span class="inline-flex shrink-0 items-center gap-2xs">
+				<span class="text-foreground-subtle" aria-hidden="true">@</span>
+				<Tag
+					class="py-2xs typography-monospace-small font-normal {active
+						? ''
+						: 'text-foreground-subtle'}"
+					>{comment.embed.change?.slice(0, 8) ?? comment.embed.commit.slice(0, 8)}</Tag
+				>
+			</span>
 		{/if}
+		<a
+			id="comment-{comment.rkey}"
+			href="#comment-{comment.rkey}"
+			class="shrink-0 no-underline hover:underline {active
+				? 'text-foreground-muted'
+				: 'text-foreground-subtle'}"
+		>
+			{#if comment.editedAt && !comment.deleted}
+				Edited <TimeAgo value={comment.editedAt} />
+			{:else}
+				<TimeAgo value={comment.createdAt} />
+			{/if}
+		</a>
+		{#if !comment.deleted && (auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid))}
+			<div
+				class="ml-auto flex shrink-0 items-center gap-3xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+			>
+				<MoreMenu
+					group="comment-actions"
+					size="small"
+					width="fit"
+					triggerClass="hit-area-x-0.5 overflow-visible"
+					label={`More actions for ${comment.authorHandle}'s comment`}
+				>
+					{#if auth?.hasAccount(comment.authorDid)}
+						<DropdownItem icon={Pencil} onclick={() => (editing = true)}
+							>Edit comment</DropdownItem
+						>
+						<DropdownItem
+							icon={Trash2}
+							danger={true}
+							disabled={deleting}
+							onclick={() => (deleteOpen = true)}
+						>
+							Delete comment
+						</DropdownItem>
+					{/if}
+					<ReportItems
+						subjectUri={comment.uri}
+						subjectCid={comment.cid}
+						subjectNoun="comment"
+						authorDid={comment.authorDid}
+						authorHandle={comment.authorHandle}
+					/>
+				</MoreMenu>
+			</div>
+		{/if}
+	</div>
+	<div class="col-start-2">
 		{#if editing}
 			<PullReviewCommentEditor
 				body={comment.body}
@@ -109,7 +167,7 @@
 				<article
 					data-testid="reviewCommentBody"
 					data-rkey={comment.rkey}
-					class="markup mt-2xs {active ? '' : 'text-foreground-muted'}"
+					class="markup mt-2xs {active ? '' : outdatedMarkup}"
 					use:codeblockToolbars={comment.bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
@@ -134,3 +192,12 @@
 		/>
 	</div>
 </div>
+
+<ConfirmModal
+	bind:open={deleteOpen}
+	title="Delete comment?"
+	description="This cannot be undone."
+	confirmLabel="Delete"
+	loading={deleting}
+	onconfirm={confirmDelete}
+/>

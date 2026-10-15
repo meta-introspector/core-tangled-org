@@ -31,6 +31,7 @@
 		pipelineStatuses?: Promise<CommitStatuses>;
 		filter?: (commit: CommitSummary) => boolean;
 		onUpdateComment: (edited: CommentView) => Promise<void>;
+		onDeleteComment: (comment: CommentView) => Promise<void>;
 	}
 
 	let {
@@ -42,7 +43,8 @@
 		commits,
 		pipelineStatuses,
 		filter,
-		onUpdateComment
+		onUpdateComment,
+		onDeleteComment
 	}: Props = $props();
 
 	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
@@ -91,6 +93,7 @@
 						{markup}
 						{knot}
 						onedit={onUpdateComment}
+						ondelete={onDeleteComment}
 						active={group.version === currentVersion}
 					/>
 				{/each}

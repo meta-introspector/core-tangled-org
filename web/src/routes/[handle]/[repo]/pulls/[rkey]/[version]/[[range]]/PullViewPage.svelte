@@ -20,7 +20,7 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { ensureEntitySubscription } from "$lib/api/graph";
-	import { createComment, editComment } from "$lib/api/comment";
+	import { createComment, editComment, eraseComment } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import { createPatch, deleteBranch, mergePull } from "$lib/api/pull";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
@@ -431,6 +431,18 @@
 		}
 	};
 
+	// comments live on the knot, so erasing goes through it whoever wrote the comment
+	const removeComment = async (comment: CommentView) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		await eraseComment(agent, knot, cobRefOf(comment));
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitDeletedRecord(ctx, comment.uri);
+		}
+		comments = comments.filter((existing) => existing.uri !== comment.uri);
+	};
+
 	const updatePull = async ({
 		title,
 		body,
@@ -838,6 +850,7 @@
 									filter={view.mode === "diff" ? inCommitRange : undefined}
 									knot={data.repo.knot ? knot : undefined}
 									onUpdateComment={updateComment}
+									onDeleteComment={removeComment}
 								/>
 								<div
 									aria-hidden="true"
