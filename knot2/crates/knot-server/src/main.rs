@@ -274,6 +274,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
+    let repos = knot_acl::Repos::new(layout.clone());
     let index = Arc::new(Index::with_key_budget(
         meta_path.clone(),
         layout.clone(),
@@ -510,7 +511,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
     let firehose_floor = knot_git::Repo::open(&meta_path)
-        .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
+        .map(|meta| knot_xrpc::firehose_floor(&meta, &repos, &index.hosted_repos()))
         .context("open the meta repo to seed the firehose seq floor")?;
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
@@ -594,7 +595,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             ),
         );
         let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
-            layout.clone(),
+            repos.clone(),
             Arc::clone(&blob_views),
         )));
         (Some(scheduler), handle)
@@ -606,7 +607,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
 
     let ssh_base = knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: repos.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         knot_actor,
@@ -627,7 +628,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     .with_proxy_protocol_from(ssh_proxy_protocol_from)
     .with_catalog(Arc::clone(&catalog));
     let xrpc_state = Arc::new(XrpcState {
-        layout: layout.clone(),
+        repos: repos.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         secrets,
@@ -702,17 +703,14 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
     }
     let seq_state = Arc::clone(&xrpc_state);
-    let seq_meta_path = seq_state.meta_path.clone();
+    let (seq_repos, seq_knot) = (seq_state.repos.clone(), seq_state.knot_did.clone());
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
+            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
+            knot_pack::RepoTarget::OwnerPath(owner, path) => {
+                knot_acl::read_grant_by_path(&index, owner, path).into()
             }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
         })
     };
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
@@ -727,7 +725,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         catalog: Arc::clone(&catalog),
         hostname: xrpc_state.knot_hostname.clone(),
         archive_limit: byte_limits.archive,
-        ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
+        ..knot_pack::EdgeConfig::serving(repos, resolver, Arc::new(SystemClock))
     });
     let legacy_admin_routes = legacy_admin.as_ref().map(|_| {
         tracing::warn!(
@@ -822,7 +820,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     {
         let firehose = Arc::clone(&seq_state.firehose);
-        let seq_meta = seq_meta_path.clone();
+        let (seq_repos, seq_knot) = (seq_repos.clone(), seq_knot.clone());
         let seq_shutdown = shutdown.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(SEQ_PERSIST_INTERVAL_SECS));
@@ -831,9 +829,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                     _ = tick.tick() => {}
                     () = seq_shutdown.cancelled() => break,
                 }
-                let (firehose, seq_meta) = (Arc::clone(&firehose), seq_meta.clone());
+                let (firehose, repos, knot) =
+                    (Arc::clone(&firehose), seq_repos.clone(), seq_knot.clone());
                 let _ = tokio::task::spawn_blocking(move || {
-                    knot_xrpc::persist_seq(&firehose, &seq_meta)
+                    knot_xrpc::persist_seq(&firehose, &repos, &knot)
                 })
                 .await;
             }
@@ -914,9 +913,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     }
     {
         let firehose = Arc::clone(&seq_state.firehose);
-        let seq_meta = seq_meta_path.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || knot_xrpc::persist_seq(&firehose, &seq_meta)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            knot_xrpc::persist_seq(&firehose, &seq_repos, &seq_knot)
+        })
+        .await;
     }
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);

@@ -44,9 +44,10 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
+use knot_acl::{ReadGrant, Repos};
 use knot_atproto::Atproto;
 use knot_cob::CobHome;
-use knot_git::{Layout, RefUpdate, Repo};
+use knot_git::{RefUpdate, Repo};
 use knot_index::{Index, Resolved};
 use knot_maintenance::{MaintenanceHandle, PushBytes};
 use knot_messages::{Catalog, PushAckKey, count_refs};
@@ -82,8 +83,8 @@ pub trait RefSurface: Send + Sync {
 }
 
 pub struct Push<'a, H: HttpTransport, C: Clock> {
-    pub layout: &'a Layout,
-    pub repo_did: &'a RepoDid,
+    pub repos: &'a Repos,
+    pub grant: &'a ReadGrant,
     pub received: ReceivedPack,
     pub limits: PackLimits,
     pub knot_actor: ActorId,
@@ -100,8 +101,8 @@ pub struct Push<'a, H: HttpTransport, C: Clock> {
 
 pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Vec<u8>, PackError> {
     let Push {
-        layout,
-        repo_did,
+        repos,
+        grant,
         received,
         limits,
         knot_actor,
@@ -116,17 +117,18 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
         ref_surface,
     } = push;
 
+    let repo_did = grant.repo();
     let preflight = receive_preflight(received.preamble());
     let body_len = received.len();
     let home = CobHome::from(repo_did);
 
     let receive = {
-        let layout = layout.clone();
-        let did = repo_did.clone();
+        let repos = repos.clone();
+        let opening = grant.clone();
         let catalog = Arc::clone(&catalog);
         tokio::task::spawn_blocking(
             move || -> Result<(Repo, ReceiveOutcome, Applied), PackError> {
-                let repo = layout.open(&did)?;
+                let repo = repos.open(&opening)?;
                 let guard = PushGuard {
                     cob_authority: knot_actor,
                     home,

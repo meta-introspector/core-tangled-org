@@ -90,14 +90,14 @@ where
     E::Change: KnotAuthored + Clone + GrantChange + Send + 'static,
 {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let home = CobHome::from(&state.knot_did);
     let surfaces = Arc::clone(state);
     run_blocking(move || {
         let _guard = cob_locks.meta();
-        let meta = Repo::open(&meta_path)?;
+        let meta = repos.open_meta(&knot)?;
         grant_list_apply::<E>(&CobStore::new(&meta), &home, change, &signer, now)?;
         refresh(&index)?;
         crate::grants::noted(sync(&surfaces, &meta), collection);

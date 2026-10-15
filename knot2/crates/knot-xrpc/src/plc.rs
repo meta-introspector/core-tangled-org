@@ -179,10 +179,10 @@ where
     Q: FnOnce(&Repo) -> Result<T, XrpcError> + Send + 'static,
 {
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     crate::run_blocking(move || {
         let _guard = cob_locks.meta();
-        query(&Repo::open(&meta_path)?)
+        query(&repos.open_meta(&knot)?)
     })
     .await
 }

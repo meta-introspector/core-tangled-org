@@ -642,7 +642,7 @@ async fn an_artifact_keeps_its_blob_listed_and_past_the_sweep() {
         .unwrap()
         .set_modified(aged)
         .unwrap();
-    let git = world.state.layout.open(&did).unwrap();
+    let git = world.layout.open(&did).unwrap();
     let roots = world.state.blobs.live_roots(&git, &did).unwrap();
     let swept = world
         .state

@@ -5512,6 +5512,7 @@ dependencies = [
  "h3-quinn",
  "http",
  "http-body-util",
+ "knot-acl",
  "knot-bench",
  "knot-cache",
  "knot-cob",
@@ -5578,6 +5579,7 @@ dependencies = [
 name = "knot-receive"
 version = "1.20.1"
 dependencies = [
+ "knot-acl",
  "knot-atproto",
  "knot-cob",
  "knot-git",
@@ -5679,6 +5681,7 @@ dependencies = [
  "clap",
  "confique",
  "http",
+ "knot-acl",
  "knot-atproto",
  "knot-cache",
  "knot-config",
@@ -5726,6 +5729,7 @@ dependencies = [
  "h3-quinn",
  "http",
  "jacquard-common",
+ "knot-acl",
  "knot-atproto",
  "knot-cob",
  "knot-cobs",

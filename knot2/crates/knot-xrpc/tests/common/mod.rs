@@ -91,19 +91,16 @@ pub fn pack_edge(world: &World) -> Router {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&world.state.index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
+            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
+            knot_pack::RepoTarget::OwnerPath(owner, path) => {
+                knot_acl::read_grant_by_path(&index, owner, path).into()
             }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
         })
     };
     let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
         ..knot_pack::EdgeConfig::serving(
-            world.layout.clone(),
+            knot_acl::Repos::new(world.layout.clone()),
             resolver,
             Arc::new(knot_runtime::SystemClock),
         )
@@ -713,7 +710,7 @@ impl World {
         let state = Arc::new(XrpcState {
             imports,
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-            layout: layout.clone(),
+            repos: knot_acl::Repos::new(layout.clone()),
             index,
             atproto,
             secrets,

@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
-use knot_acl::{KnotAcl, RepoAccess};
+use knot_acl::{KnotAcl, ReadGrant, RepoAccess};
 use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
@@ -1333,12 +1333,16 @@ enum Doing<'a> {
 #[derive(Clone)]
 pub(crate) struct Session {
     pub(crate) actor: AccountDid,
-    pub(crate) repo: RepoDid,
+    grant: ReadGrant,
     permission: ContributionPermission,
     pub(crate) now: UnixSeconds,
 }
 
 impl Session {
+    pub(crate) fn repo(&self) -> &RepoDid {
+        self.grant.repo()
+    }
+
     pub(crate) fn permission(&self) -> ContributionPermission {
         self.permission
     }
@@ -1383,7 +1387,7 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     let permission = permission(state, &actor, &repo).await?;
     Ok(Session {
         actor,
-        repo,
+        grant: crate::reads::require_hosted(state, repo)?,
         permission,
         now: state.now(),
     })
@@ -1406,22 +1410,23 @@ where
     let state = Arc::clone(state);
     let Session {
         actor,
-        repo,
+        grant,
         permission,
         now,
     } = session;
     run_blocking(move || {
-        let _guard = state.cob_locks.repo(&repo);
-        let _guard = state.index.guard_social(&repo)?;
-        let git = state.layout.open(&repo)?;
+        let repo = grant.repo();
+        let _guard = state.cob_locks.repo(repo);
+        let _guard = state.index.guard_social(repo)?;
+        let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
-            repo: &repo,
+            repo,
             signer: &signer,
             now,
         };
-        let cx = WriteContext::new(&actor, &repo, permission);
+        let cx = WriteContext::new(&actor, repo, permission);
         work(&ledger, &cx)
     })
     .await
@@ -1495,7 +1500,7 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     let permission = permission(state, &actor, &repo).await?;
     let session = Session {
         actor,
-        repo,
+        grant: crate::reads::require_hosted(state, repo)?,
         permission,
         now,
     };
@@ -1518,12 +1523,13 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let permission = permission(state, &actor, &repo).await?;
+    let grant = crate::reads::require_hosted(state, repo.clone())?;
     let signer = state.secrets.signer(&state.knot_did)?;
     let state = Arc::clone(state);
     run_blocking(move || {
         let _repo_guard = state.cob_locks.repo(&repo);
         let _social_guard = state.index.guard_social(&repo)?;
-        let git = state.layout.open(&repo)?;
+        let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
@@ -1854,7 +1860,7 @@ async fn comment_open<H: HttpTransport, C: Clock>(
     let subject = draft.subject.clone();
     let reply = draft.reply_to.clone();
     let record = CommentRecord::new(
-        session.repo.clone(),
+        session.repo().clone(),
         draft.subject,
         draft.markup,
         draft.reply_to,
@@ -1915,7 +1921,7 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
         typed::<ReactionDraft>(record, &reaction_collection())?.parse(&repo)?;
     let session = session(state, headers, method, repo).await?;
     let record = ReactionRecord::new(
-        session.repo.clone(),
+        session.repo().clone(),
         subject.clone(),
         reaction,
         session.now,
@@ -2855,18 +2861,19 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     let state = Arc::clone(state);
     let Session {
         actor,
-        repo,
+        grant,
         permission,
         now,
     } = session;
+    let repo = grant.repo().clone();
     let home = CobHome::from(&state.knot_did);
     let planned = address.clone();
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
         let _meta_guard = state.cob_locks.meta();
         let _social_guard = state.index.guard_social(&repo)?;
-        let git = state.layout.open(&repo)?;
-        let meta = Repo::open(&state.meta_path)?;
+        let git = state.repos.open(&grant)?;
+        let meta = state.repos.open_meta(&state.knot_did)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
@@ -3169,7 +3176,7 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     })
     .await?;
     if should_fetch {
-        crate::forks::fetch_commit(&state, &repo, &patch.source_repo, range.head).await?;
+        crate::forks::fetch_commit(&state, &session.grant, &patch.source_repo, range.head).await?;
     }
     open_patch(
         &state,
@@ -3250,7 +3257,7 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
             "{collection} isn't a collection this knot keeps version chains for"
         )));
     }
-    ready(state.index.ownership_of(&repo), "registry")?
+    let grant = ready(knot_acl::read_grant(&state.index, repo.clone()), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     warm_social(&state, &repo).await?;
     let object = object_at(&state, &repo, &address)?;
@@ -3262,7 +3269,7 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     let type_name = knot_types::TypeName::new(collection.as_str())
         .map_err(|_| XrpcError::invalid_request("The URI's collection isn't a type name"))?;
     let (versions, total) = run_blocking(move || {
-        let git = index_state.layout.open(&repo)?;
+        let git = index_state.repos.open(&grant)?;
         let store = CobStore::new(&git);
         let delta =
             store.changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?;

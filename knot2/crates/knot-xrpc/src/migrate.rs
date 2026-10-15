@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use knot_acl::ReadGrant;
 use knot_git::{RefClass, RefUpdate, Repo, RepoRefs};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
@@ -42,7 +43,7 @@ pub fn legacy_meta_refs(meta: &Repo) -> Result<usize, MigrateError> {
 pub fn legacy_state<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
 ) -> Result<usize, MigrateError> {
-    let meta = Repo::open(&state.meta_path)?;
+    let meta = state.repos.open_meta(&state.knot_did)?;
     let mut swept = knot_cob::migrate_legacy_refs(&meta)?;
     swept += sweep_legacy_records(state, &meta, &state.knot_repo)?;
     swept += state
@@ -72,7 +73,7 @@ fn swept_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) -> Result<usize, MigrateError> {
-    let refs = RepoRefs::shared(state.layout.open(repo)?);
+    let refs = RepoRefs::shared(state.repos.open(&ReadGrant::internal(repo.clone()))?);
     let mut swept = refs.with_repo(knot_cob::migrate_legacy_refs)?;
     swept += normalize_keep_refs(&refs)?;
     swept += refs.with_repo(drop_hidden_refs)?;

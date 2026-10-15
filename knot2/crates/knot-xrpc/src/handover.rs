@@ -10,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
-use knot_acl::{KnotAcl, can_admin_knot};
+use knot_acl::{KnotAcl, ReadGrant, can_admin_knot};
 use knot_capability::Capability;
 use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
@@ -90,8 +90,16 @@ impl Drop for HandoverLease {
     }
 }
 
+// admin and boot work, there's no requester to check
+fn repo_kv<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> Result<knot_git::SidecarKv, knot_git::GitError> {
+    state.repo_kv(&ReadGrant::internal(repo.clone()))
+}
+
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    state.repo_kv(repo).is_ok_and(|kv| {
+    repo_kv(state, repo).is_ok_and(|kv| {
         crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
     })
 }
@@ -179,10 +187,10 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         ));
     }
     let input: HandoverInput = decode(&body)?;
-    crate::reads::require_hosted(&state, input.repo_did.clone())?;
+    let grant = crate::reads::require_hosted(&state, input.repo_did.clone())?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
     let kv = state
-        .repo_kv(&input.repo_did)
+        .repo_kv(&grant)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
     if crate::has(&kv, RepoKvKey::HandoverDone) {
         return Ok((
@@ -248,9 +256,8 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     if let Some(running) = state.handover_sessions.stop(&input.repo_did) {
         running.cancel();
     }
-    let kv = state
-        .repo_kv(&input.repo_did)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    let kv =
+        repo_kv(&state, &input.repo_did).map_err(|error| XrpcError::internal(error.to_string()))?;
     if !crate::has(&kv, RepoKvKey::HandoverJob) {
         return Err(XrpcError::not_found(format!(
             "{} has no handover job to abandon",
@@ -299,9 +306,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
-    let kv = state
-        .repo_kv(repo)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    let kv = repo_kv(state, repo).map_err(|error| XrpcError::internal(error.to_string()))?;
     let job = match HandoverJob::read(&kv) {
         Some(Ok(job)) => job,
         Some(Err(error)) => {
@@ -353,15 +358,16 @@ pub async fn repair<H: HttpTransport, C: Clock>(
 ) -> Result<Option<crate::foster::RecordCount>, XrpcError> {
     let settled = Arc::clone(state);
     let target = repo.clone();
+    let grant = ReadGrant::internal(repo.clone());
     let converted = run_blocking(move || {
         let kv = settled
-            .repo_kv(&target)
+            .repo_kv(&grant)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
         if !crate::has(&kv, RepoKvKey::HandoverDone) || crate::has(&kv, RepoKvKey::HandoverJob) {
             return Ok(None);
         }
         let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
+        let git = settled.repos.open(&grant)?;
         if crate::foster::fostered_objects(&CobStore::new(&git))?.is_empty() {
             return Ok(None);
         }
@@ -423,12 +429,13 @@ async fn handover<H: HttpTransport, C: Clock>(
     }
     let key = foster_key(state, foster, identities).await?;
     let upstream = Upstream::Remote(url);
+    let grant = ReadGrant::internal(repo.clone());
 
-    let layout = state.layout.clone();
-    let target = repo.clone();
+    let repos = state.repos.clone();
+    let target = grant.clone();
     let wanted = advertised.clone();
     let (local_format, local, missing) = run_blocking(move || {
-        let git = layout.open(&target)?;
+        let git = repos.open(&target)?;
         let local: BTreeMap<String, Oid> = git
             .references()?
             .into_iter()
@@ -453,7 +460,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     let wants: Vec<Oid> = missing.into_iter().collect();
     let haves: Vec<Oid> = local.values().copied().collect();
     if !wants.is_empty() {
-        forks::pull_objects(state, &upstream, repo, wants, haves, object_format).await?;
+        forks::pull_objects(state, &upstream, &grant, wants, haves, object_format).await?;
     }
     raise_floor_to_foster_rev(state, foster, repo).await;
     let settled = Arc::clone(state);
@@ -462,7 +469,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     let placed = local;
     let (converted, seeded) = run_blocking(move || {
         let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
+        let git = settled.repos.open(&grant)?;
         let store = CobStore::new(&git);
         let home = CobHome::from(&target);
         for (type_name, object, tip) in &graphs {
@@ -507,12 +514,11 @@ async fn prune_seeded<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
-    let layout = state.layout.clone();
     let target = repo.clone();
     let settled = Arc::clone(state);
     run_blocking(move || {
         let _guard = settled.cob_locks.repo(&target);
-        let git = layout.open(&target)?;
+        let git = settled.repos.open(&ReadGrant::internal(target.clone()))?;
         let store = CobStore::new(&git);
         let seed_type = crate::foster::seed_type_name();
         let updates = crate::foster::fostered_objects(&store)?
@@ -1125,7 +1131,7 @@ pub(crate) async fn get_json(
 }
 
 pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid> {
-    crate::imports::child_dirs(state.layout.scratch_dir())
+    crate::imports::child_dirs(state.repos.scratch_dir())
         .into_iter()
         .flat_map(|method| crate::imports::child_dirs(&method))
         .flat_map(|shard| crate::imports::child_dirs(&shard))
@@ -1159,7 +1165,7 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
         .native_repos()
         .into_iter()
         .filter_map(|repo| {
-            let kv = state.repo_kv(&repo).ok()?;
+            let kv = repo_kv(state, &repo).ok()?;
             (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
                 .then_some((repo, kv))
         })

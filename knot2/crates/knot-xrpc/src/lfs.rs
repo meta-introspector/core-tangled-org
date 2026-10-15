@@ -9,6 +9,7 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use knot_acl::ReadGrant;
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
     BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsHandle, LfsOid,
@@ -154,7 +155,9 @@ fn resolve_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &crate::RepoDidSegment,
 ) -> Result<RepoDid, Box<Response>> {
-    crate::resolve_repo_did(state, segment).map_err(lfs_error)
+    crate::resolve_repo_did(state, segment)
+        .map(ReadGrant::into_repo)
+        .map_err(lfs_error)
 }
 
 async fn resolve_named<H: HttpTransport, C: Clock>(
@@ -164,6 +167,7 @@ async fn resolve_named<H: HttpTransport, C: Clock>(
 ) -> Result<RepoDid, Box<Response>> {
     crate::resolve_repo_named(state, owner, name)
         .await
+        .map(ReadGrant::into_repo)
         .map_err(lfs_error)
 }
 
@@ -692,7 +696,7 @@ fn not_modified(etag: &str) -> Response {
 pub(crate) fn mirror_fork_objects<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
-    fork: RepoDid,
+    fork: ReadGrant,
     wants: WantOids,
     haves: HaveOids,
 ) -> futures::future::BoxFuture<'static, Result<Vec<LfsOid>, crate::XrpcError>> {
@@ -704,19 +708,19 @@ pub(crate) fn mirror_fork_objects<H: HttpTransport, C: Clock>(
 async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
-    fork: RepoDid,
+    grant: ReadGrant,
     wants: WantOids,
     haves: HaveOids,
 ) -> Result<Vec<LfsOid>, crate::XrpcError> {
     let state = &state;
     let upstream = &upstream;
-    let fork = &fork;
+    let fork = grant.repo();
     let needed = {
-        let layout = state.layout.clone();
-        let fork = fork.clone();
+        let repos = state.repos.clone();
+        let opening = grant.clone();
         let store = Arc::clone(&state.lfs.handle.store);
         tokio::task::spawn_blocking(move || -> Result<Vec<(LfsOid, ClaimedSize)>, String> {
-            let repo = layout.open(&fork).map_err(|error| error.to_string())?;
+            let repo = repos.open(&opening).map_err(|error| error.to_string())?;
             knot_lfs::scan_pointers(
                 &repo,
                 knot_git::Wants::new(wants.as_slice()),
@@ -724,11 +728,13 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             )
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
-                Ok(None) => Ok(Some((oid, size))),
-                Ok(Some(_)) => Ok(None),
-                Err(fault) => Err(fault.to_string()),
-            })
+            .map(
+                |(oid, size)| match store.probe(Pool::Lfs, opening.repo(), &oid) {
+                    Ok(None) => Ok(Some((oid, size))),
+                    Ok(Some(_)) => Ok(None),
+                    Err(fault) => Err(fault.to_string()),
+                },
+            )
             .filter_map(Result::transpose)
             .collect()
         })
@@ -757,7 +763,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
 
     let missing = match upstream {
         Upstream::Local(hosted) => {
-            let source = hosted.clone().into_did();
+            let source = hosted.repo().clone();
             let fork = fork.clone();
             let store = Arc::clone(&store);
             let admission = Arc::clone(&admission);

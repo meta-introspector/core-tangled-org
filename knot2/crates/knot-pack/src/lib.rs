@@ -24,7 +24,8 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use axum::routing::post;
-use knot_git::{Layout, Repo};
+use knot_acl::{ReadGrant, Repos};
+use knot_git::Repo;
 use knot_messages::{Catalog, ErrorKey, FetchMessages};
 use knot_resource::{PackSlots, SlotPermit};
 use knot_runtime::Clock;
@@ -296,18 +297,15 @@ pub enum RepoTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoLookup {
-    Hosted(RepoDid),
+    Hosted(ReadGrant),
     Unhosted,
     Unavailable,
 }
 
-impl RepoLookup {
-    pub fn from_resolved<T>(
-        resolved: knot_index::Resolved<Option<T>>,
-        found: impl FnOnce(T) -> RepoDid,
-    ) -> RepoLookup {
+impl From<knot_index::Resolved<Option<ReadGrant>>> for RepoLookup {
+    fn from(resolved: knot_index::Resolved<Option<ReadGrant>>) -> Self {
         match resolved {
-            knot_index::Resolved::Ready(Some(value)) => RepoLookup::Hosted(found(value)),
+            knot_index::Resolved::Ready(Some(grant)) => RepoLookup::Hosted(grant),
             knot_index::Resolved::Ready(None) => RepoLookup::Unhosted,
             knot_index::Resolved::Warming => RepoLookup::Unavailable,
         }
@@ -347,7 +345,7 @@ where
 
 #[derive(Clone)]
 struct PackState {
-    layout: Layout,
+    repos: Repos,
     resolver: Arc<dyn RepoResolver>,
     receive: Option<Arc<dyn ReceiveAdvertiser>>,
     handle_resolver: Option<Arc<dyn HandleResolver>>,
@@ -359,7 +357,7 @@ struct PackState {
 }
 
 pub struct EdgeConfig {
-    pub layout: Layout,
+    pub repos: Repos,
     pub resolver: Arc<dyn RepoResolver>,
     pub receive: Option<Arc<dyn ReceiveAdvertiser>>,
     pub handle_resolver: Option<Arc<dyn HandleResolver>>,
@@ -372,9 +370,9 @@ pub struct EdgeConfig {
 }
 
 impl EdgeConfig {
-    pub fn serving(layout: Layout, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Self {
+    pub fn serving(repos: Repos, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Self {
         Self {
-            layout,
+            repos,
             resolver,
             receive: None,
             handle_resolver: None,
@@ -392,17 +390,17 @@ impl EdgeConfig {
     }
 }
 
-pub fn router(layout: Layout, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Router {
-    serving_router(EdgeConfig::serving(layout, resolver, clock))
+pub fn router(repos: Repos, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Router {
+    serving_router(EdgeConfig::serving(repos, resolver, clock))
 }
 
 pub fn router_with_pack_slots(
-    layout: Layout,
+    repos: Repos,
     resolver: Arc<dyn RepoResolver>,
     pack_slots: PackSlots,
     clock: Arc<dyn Clock>,
 ) -> Router {
-    serving_router(EdgeConfig::serving(layout, resolver, clock).with_pack_slots(pack_slots))
+    serving_router(EdgeConfig::serving(repos, resolver, clock).with_pack_slots(pack_slots))
 }
 
 fn serving_router(config: EdgeConfig) -> Router {
@@ -417,7 +415,7 @@ pub fn edge_routes(config: EdgeConfig) -> (Router, knot_edge::ZeroRttRoutes) {
 
 fn pack_state(config: EdgeConfig) -> PackState {
     let EdgeConfig {
-        layout,
+        repos,
         resolver,
         receive,
         handle_resolver,
@@ -429,7 +427,7 @@ fn pack_state(config: EdgeConfig) -> PackState {
         archive_limit,
     } = config;
     PackState {
-        layout,
+        repos,
         resolver,
         receive,
         handle_resolver,
@@ -469,10 +467,10 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
                     async move {
                         let owner = resolve_owner(&state, &did).await?;
                         let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-                        let repo_did = resolve_named_did(&state, &owner, &path)?;
+                        let grant = resolve_named(&state, &owner, &path)?;
                         read_advertisement(
                             &state,
-                            repo_did,
+                            grant,
                             query.get("service").map(String::as_str),
                             peer,
                             &headers,
@@ -492,10 +490,10 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
                     let state = did_state.clone();
                     async move {
                         let did = RepoDid::new(did.as_str()).map_err(bad_path)?;
-                        let repo_did = resolve_did_did(&state, &did)?;
+                        let grant = resolve_did(&state, &did)?;
                         read_advertisement(
                             &state,
-                            repo_did,
+                            grant,
                             query.get("service").map(String::as_str),
                             peer,
                             &headers,
@@ -507,9 +505,9 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
         )
 }
 
-fn lookup_did(lookup: RepoLookup) -> Result<RepoDid, PackError> {
+fn lookup_grant(lookup: RepoLookup) -> Result<ReadGrant, PackError> {
     match lookup {
-        RepoLookup::Hosted(did) => Ok(did),
+        RepoLookup::Hosted(grant) => Ok(grant),
         RepoLookup::Unhosted => Err(PackError::NotFound),
         RepoLookup::Unavailable => Err(PackError::Unavailable),
     }
@@ -530,45 +528,44 @@ async fn resolve_owner(state: &PackState, owner: &str) -> Result<OwnerDid, PackE
     }
 }
 
-fn resolve_named_did(
+fn resolve_named(
     state: &PackState,
     owner: &OwnerDid,
     path: &ClonePath,
-) -> Result<RepoDid, PackError> {
-    lookup_did(
+) -> Result<ReadGrant, PackError> {
+    lookup_grant(
         state
             .resolver
             .resolve(&RepoTarget::OwnerPath(owner.clone(), path.clone())),
     )
 }
 
-fn resolve_did_did(state: &PackState, did: &RepoDid) -> Result<RepoDid, PackError> {
-    lookup_did(state.resolver.resolve(&RepoTarget::Did(did.clone())))
+fn resolve_did(state: &PackState, did: &RepoDid) -> Result<ReadGrant, PackError> {
+    lookup_grant(state.resolver.resolve(&RepoTarget::Did(did.clone())))
+}
+
+fn open(state: &PackState, grant: &ReadGrant) -> Result<Repo, PackError> {
+    state.repos.open(grant).map_err(|_| PackError::NotFound)
 }
 
 fn open_named(state: &PackState, owner: &OwnerDid, path: &ClonePath) -> Result<Repo, PackError> {
-    let did = resolve_named_did(state, owner, path)?;
-    state.layout.open(&did).map_err(|_| PackError::NotFound)
+    open(state, &resolve_named(state, owner, path)?)
 }
 
 fn open_did(state: &PackState, did: &RepoDid) -> Result<Repo, PackError> {
-    let did = resolve_did_did(state, did)?;
-    state.layout.open(&did).map_err(|_| PackError::NotFound)
+    open(state, &resolve_did(state, did)?)
 }
 
 async fn read_advertisement(
     state: &PackState,
-    repo_did: RepoDid,
+    grant: ReadGrant,
     service: Option<&str>,
     peer: knot_edge::SocketPeer,
     headers: &HeaderMap,
 ) -> Result<Response, PackError> {
     match service {
         Some("git-upload-pack") => {
-            let repo = state
-                .layout
-                .open(&repo_did)
-                .map_err(|_| PackError::NotFound)?;
+            let repo = open(state, &grant)?;
             let body = if wants_v2(headers) {
                 advertise_upload(&repo)?
             } else {
@@ -580,7 +577,9 @@ async fn read_advertisement(
             ))
         }
         Some("git-receive-pack") => match &state.receive {
-            Some(advertiser) => Ok(advertiser.advertise(repo_did, peer, headers.clone()).await),
+            Some(advertiser) => Ok(advertiser
+                .advertise(grant.into_repo(), peer, headers.clone())
+                .await),
             None => Err(PackError::PushOverSsh),
         },
         _ => Err(PackError::UnsupportedService),

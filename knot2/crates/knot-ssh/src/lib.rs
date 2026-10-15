@@ -10,8 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use knot_acl::Repos;
 use knot_atproto::Atproto;
-use knot_git::{ArchiveLimit, Layout};
+use knot_git::ArchiveLimit;
 use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
@@ -57,7 +58,7 @@ pub enum SshError {
 }
 
 pub struct SshState<H, C> {
-    layout: Layout,
+    repos: Repos,
     index: Arc<Index>,
     atproto: Arc<Atproto<H, C>>,
     knot_actor: ActorId,
@@ -90,7 +91,7 @@ pub(crate) struct LfsRuntime {
 }
 
 pub struct SshConfig<H, C> {
-    pub layout: Layout,
+    pub repos: Repos,
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
     pub knot_actor: ActorId,
@@ -108,7 +109,7 @@ pub struct SshConfig<H, C> {
 impl<H: HttpTransport, C: Clock> SshState<H, C> {
     pub fn new(config: SshConfig<H, C>) -> Self {
         let SshConfig {
-            layout,
+            repos,
             index,
             atproto,
             knot_actor,
@@ -123,7 +124,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             max_inflight_per_peer,
         } = config;
         Self {
-            layout,
+            repos,
             index,
             atproto,
             knot_actor,

@@ -202,7 +202,7 @@ async fn spawn(published_line: String) -> Server {
         .unwrap()
     };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index,
         atproto,
         knot_actor: actor_for_seed(1),

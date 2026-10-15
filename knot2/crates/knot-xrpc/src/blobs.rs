@@ -8,7 +8,8 @@ use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use ipld_core::ipld::Ipld;
 use jacquard_common::types::tid::Tid;
-use knot_git::{Layout, Repo};
+use knot_acl::{ReadGrant, Repos};
+use knot_git::Repo;
 use knot_lfs::{ClaimedSize, LfsError, LfsOid, LfsStore, Pool, RootsDenied, UploadAdmission};
 use knot_record::attachment::{
     Attachment, AttachmentMime, AttachmentSize, AttachmentTooBig, OCTET_STREAM, SNIFF_BYTES,
@@ -102,7 +103,7 @@ pub(crate) async fn upload_blob<H: HttpTransport, C: Clock>(
     let repo = state.audience_repo(&headers).await?;
     let session = crate::social::session(&state, &headers, &method, repo).await?;
     let contributor = session.require_contribution("uploads")?;
-    store_upload(&state, contributor.session.repo.clone(), &headers, body).await
+    store_upload(&state, contributor.session.repo().clone(), &headers, body).await
 }
 
 pub(crate) async fn store_upload<H: HttpTransport, C: Clock>(
@@ -227,7 +228,7 @@ pub(crate) async fn list_blobs<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<ListBlobsParams>,
 ) -> Result<Response, XrpcError> {
     let found = crate::atproto::resolve(&state, &params.did)?;
-    let index = index_of(&state, &found.did).await?;
+    let index = index_of(&state, found).await?;
     match index.coverage {
         Coverage::Whole => (),
         Coverage::Short(shortness) => return Err(index_refused(shortness)),
@@ -538,31 +539,32 @@ impl BlobViews {
 }
 
 pub struct RepoAttachments {
-    layout: Layout,
+    repos: Repos,
     views: Arc<BlobViews>,
 }
 
 impl RepoAttachments {
-    pub fn new(layout: Layout, views: Arc<BlobViews>) -> Self {
-        Self { layout, views }
+    pub fn new(repos: Repos, views: Arc<BlobViews>) -> Self {
+        Self { repos, views }
     }
 }
 
 impl knot_maintenance::AttachmentRoots for RepoAttachments {
     fn referenced(&self, repo: &RepoDid) -> Result<HashSet<LfsOid>, RootsDenied> {
-        let git = self.layout.open(repo).map_err(RootsDenied::Unopened)?;
+        let git = self
+            .repos
+            .open(&ReadGrant::internal(repo.clone()))
+            .map_err(RootsDenied::Unopened)?;
         self.views.live_roots(&git, repo)
     }
 }
 
 async fn index_of<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    found: crate::atproto::AtprotoRepo,
 ) -> Result<Arc<AttachmentIndex>, XrpcError> {
-    let git = state.layout.open(repo)?;
-    let wanted = repo.clone();
     let state = Arc::clone(state);
-    run_blocking(move || state.blobs.get(&git, &wanted)).await
+    run_blocking(move || state.blobs.get(&found.repo, &found.did)).await
 }
 
 async fn admit_attachments<H: HttpTransport, C: Clock>(
@@ -576,7 +578,7 @@ async fn admit_attachments<H: HttpTransport, C: Clock>(
     let lfs = &state.lfs;
     let can_contribute = session.permission().contributes();
     let store = Arc::clone(&lfs.handle.store);
-    let repo = session.repo.clone();
+    let repo = session.repo().clone();
     let blobs = sent.to_vec();
     run_blocking(move || {
         blobs.iter().try_for_each(|blob| {
@@ -653,7 +655,7 @@ pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
     let lfs = &state.lfs;
     let can_contribute = session.permission().contributes();
     let store = Arc::clone(&lfs.handle.store);
-    let repo = session.repo.clone();
+    let repo = session.repo().clone();
     let blob = sent.clone();
     run_blocking(move || {
         let oid = LfsOid::from_digest(blob.cid().digest());

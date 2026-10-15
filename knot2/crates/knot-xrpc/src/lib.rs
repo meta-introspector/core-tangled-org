@@ -73,12 +73,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
+use knot_acl::{ReadGrant, Repos};
 use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
 
 use crate::legacy_admin::LegacyAdminSecret;
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
-use knot_git::Layout;
 use knot_index::{Index, Resolved};
 use knot_maintenance::MaintenanceHandle;
 use knot_resource::Slots;
@@ -186,7 +186,7 @@ impl Default for Budgets {
 }
 
 pub struct XrpcState<H, C> {
-    pub layout: Layout,
+    pub repos: Repos,
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
     pub secrets: Arc<SealedStore>,
@@ -238,9 +238,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
 
     pub(crate) fn repo_kv(
         &self,
-        repo: &RepoDid,
+        grant: &ReadGrant,
     ) -> Result<knot_git::SidecarKv, knot_git::GitError> {
-        self.layout.repo_path(repo).map(knot_git::SidecarKv::new)
+        self.repos.path(grant).map(knot_git::SidecarKv::new)
     }
 
     pub(crate) fn knot_authority(&self) -> &str {
@@ -720,15 +720,11 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     actor: &AccountDid,
     repo: &RepoDid,
     denied: &str,
-) -> Result<(), XrpcError> {
+) -> Result<ReadGrant, XrpcError> {
     project_collaborators(state, repo).await?;
     let consent = state.index.collaboration_consent(repo, actor);
     let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
-    if knot_acl::can_push(&acl, &consent).is_allowed() {
-        Ok(())
-    } else {
-        Err(XrpcError::forbidden(denied))
-    }
+    knot_acl::push_grant(&acl, &consent).ok_or_else(|| XrpcError::forbidden(denied))
 }
 
 pub(crate) async fn authorize_settings<H: HttpTransport, C: Clock>(
@@ -762,13 +758,13 @@ pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
     repo: &RepoDid,
     denied: &str,
-) -> Result<AccountDid, XrpcError> {
+) -> Result<(AccountDid, ReadGrant), XrpcError> {
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
     let actor = state.authenticate_push(headers).await?;
     guard.refund();
-    authorize_push(state, &actor, repo, denied).await?;
-    Ok(actor)
+    let grant = authorize_push(state, &actor, repo, denied).await?;
+    Ok((actor, grant))
 }
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, XrpcError>
@@ -821,12 +817,16 @@ pub(crate) struct RepoPathParams {
 pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &RepoDidSegment,
-) -> Result<RepoDid, XrpcError> {
+) -> Result<ReadGrant, XrpcError> {
     let raw = segment.as_str();
     let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
     let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
-    match state.index.owner_of(&did) {
-        Resolved::Ready(Some(_)) => Ok(did),
+    git_grant(knot_acl::read_grant(&state.index, did))
+}
+
+fn git_grant(resolved: Resolved<Option<ReadGrant>>) -> Result<ReadGrant, XrpcError> {
+    match resolved {
+        Resolved::Ready(Some(grant)) => Ok(grant),
         Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
         Resolved::Warming => Err(crate::reads::warming()),
     }
@@ -836,15 +836,11 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerSegment,
     name: &RepoNameSegment,
-) -> Result<RepoDid, XrpcError> {
+) -> Result<ReadGrant, XrpcError> {
     let owner = resolve_owner_segment(state, owner).await?;
     let path = ClonePath::parse(name.as_str())
         .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    match state.index.resolve_clone_path(&owner, &path) {
-        Resolved::Ready(Some(did)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
+    git_grant(knot_acl::read_grant_by_path(&state.index, &owner, &path))
 }
 
 async fn resolve_owner_segment<H: HttpTransport, C: Clock>(

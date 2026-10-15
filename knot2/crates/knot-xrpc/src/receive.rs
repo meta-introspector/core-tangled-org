@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use futures::TryStreamExt;
+use knot_acl::ReadGrant;
 use knot_messages::{ErrorKey, HttpMessages};
 use knot_pack::{PackError, PackReceiver, ReceivedPack, SocketPeer};
 use knot_receive::{Push, land};
@@ -61,18 +62,18 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
 ) -> Response {
     let denied = state.catalog.http.push_denied.text();
-    if let Err(response) = authorized_pusher(state, peer, headers, &repo, &denied)
+    let pushing = match authorized_pusher(state, peer, headers, &repo, &denied)
         .await
         .map_err(|error| Box::new(challenge(error)))
     {
-        return *response;
-    }
-    let layout = state.layout.clone();
-    let target = repo.clone();
+        Ok((_, pushing)) => pushing,
+        Err(response) => return *response,
+    };
+    let repos = state.repos.clone();
     let missing = state.catalog.http.repo_not_found.text();
     let advert = run_blocking(move || {
-        let repo = layout
-            .open(&target)
+        let repo = repos
+            .open(&pushing)
             .map_err(|_| XrpcError::not_found(missing))?;
         knot_pack::advertise_receive(&repo).map_err(map_pack)
     })
@@ -90,11 +91,11 @@ async fn receive_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let repo = match crate::resolve_repo_named(&state, &did, &name).await {
-        Ok(repo) => repo,
+    let grant = match crate::resolve_repo_named(&state, &did, &name).await {
+        Ok(grant) => grant,
         Err(error) => return error.into_response(),
     };
-    serve_receive(&state, repo, peer, &headers, body).await
+    serve_receive(&state, grant.into_repo(), peer, &headers, body).await
 }
 
 async fn receive_did<H: HttpTransport, C: Clock>(
@@ -104,11 +105,11 @@ async fn receive_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let repo = match crate::resolve_repo_did(&state, &did) {
-        Ok(repo) => repo,
+    let grant = match crate::resolve_repo_did(&state, &did) {
+        Ok(grant) => grant,
         Err(error) => return error.into_response(),
     };
-    serve_receive(&state, repo, peer, &headers, body).await
+    serve_receive(&state, grant.into_repo(), peer, &headers, body).await
 }
 
 async fn serve_receive<H: HttpTransport, C: Clock>(
@@ -119,11 +120,11 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     body: Body,
 ) -> Response {
     let denied = state.catalog.http.push_denied.text();
-    let pusher = match authorized_pusher(state, peer, headers, &repo_did, &denied)
+    let (pusher, pushing) = match authorized_pusher(state, peer, headers, &repo_did, &denied)
         .await
         .map_err(|error| Box::new(challenge(error)))
     {
-        Ok(pusher) => pusher,
+        Ok(authorized) => authorized,
         Err(response) => return *response,
     };
 
@@ -133,11 +134,11 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     };
 
     let format = {
-        let layout = state.layout.clone();
-        let target = repo_did.clone();
+        let repos = state.repos.clone();
+        let target = pushing.clone();
         let missing = state.catalog.http.repo_not_found.text();
         match run_blocking(move || {
-            layout
+            repos
                 .open(&target)
                 .map(|repo| repo.object_format())
                 .map_err(|_| XrpcError::not_found(missing))
@@ -152,7 +153,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     let _receive_permit = state.slots.receive.acquire().await;
 
     let received = {
-        let scratch = state.layout.scratch_dir().to_path_buf();
+        let scratch = state.repos.scratch_dir().to_path_buf();
         let limits = state.pack_limits;
         let limit = state.byte_limits.pack;
         let catalog = Arc::clone(&state.catalog);
@@ -178,8 +179,8 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     }
 
     let landed = land(Push {
-        layout: &state.layout,
-        repo_did: &repo_did,
+        repos: &state.repos,
+        grant: &pushing,
         received,
         limits: state.pack_limits,
         knot_actor,
@@ -241,7 +242,7 @@ pub(crate) async fn authorized_pusher<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
     repo: &RepoDid,
     denied: &str,
-) -> Result<AccountDid, XrpcError> {
+) -> Result<(AccountDid, ReadGrant), XrpcError> {
     authenticate_and_authorize_push(state, peer, headers, repo, denied).await
 }
 

@@ -369,7 +369,7 @@ fn state_from(
         blobs: Default::default(),
         imports: crate::imports::ImportQueue::channel().0,
         handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
-        layout,
+        repos: knot_acl::Repos::new(layout),
         index,
         atproto,
         secrets,
@@ -4856,14 +4856,18 @@ mod fork_endpoints {
     }
 
     fn read_job(world: &World, did: &RepoDid) -> crate::imports::ImportJob {
-        crate::imports::ImportJob::read(&world.state.repo_kv(did).unwrap())
-            .unwrap()
-            .unwrap()
+        crate::imports::ImportJob::read(
+            &world
+                .state
+                .repo_kv(&knot_acl::ReadGrant::internal(did.clone()))
+                .unwrap(),
+        )
+        .unwrap()
+        .unwrap()
     }
 
     fn rewrite_sidecar(world: &World, did: &RepoDid, edit: impl FnOnce(&mut serde_json::Value)) {
         let sidecar = world
-            .state
             .layout
             .repo_path(did)
             .unwrap()
@@ -5223,7 +5227,7 @@ mod fork_endpoints {
         let world = import_world();
         let _ = kelp_source(&world, &[]).await;
         let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
-        let repo_path = world.state.layout.repo_path(&did).unwrap();
+        let repo_path = world.layout.repo_path(&did).unwrap();
         let nested = repo_path.join("objects/aa");
         std::fs::create_dir_all(&nested).unwrap();
         let mut decoy = read_job(&world, &did);
@@ -5866,7 +5870,9 @@ mod grant_lists {
         async fn allowed(&self) -> bool {
             let state = &self.world.state;
             match self.repo() {
-                Some(repo) => crate::authorize_push(state, &self.subject, repo, DENIED).await,
+                Some(repo) => crate::authorize_push(state, &self.subject, repo, DENIED)
+                    .await
+                    .map(drop),
                 None => crate::authorize_create(state, &self.subject, DENIED).await,
             }
             .is_ok()

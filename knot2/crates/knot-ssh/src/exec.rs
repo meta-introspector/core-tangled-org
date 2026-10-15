@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
-use knot_acl::{KnotAcl, can_push};
+use knot_acl::{KnotAcl, ReadGrant, push_grant, read_grant, read_grant_by_path};
 use knot_index::Resolved;
 use knot_lfs::TransferOp;
 use knot_pack::{PackError, PackLimits, RepoLookup};
@@ -107,19 +107,13 @@ fn resolve_repo_ref<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     repo_ref: ResolvedRef,
 ) -> RepoLookup {
-    let candidate = match repo_ref {
-        ResolvedRef::Did(did) => RepoLookup::Hosted(did),
-        ResolvedRef::OwnerPath(owner, candidates) => RepoLookup::from_resolved(
-            state.index.resolve_clone_path(&owner, &candidates),
-            |found| found,
-        ),
-    };
-    match candidate {
-        RepoLookup::Hosted(did) => {
-            RepoLookup::from_resolved(state.index.owner_of(&did), |_| did.clone())
+    match repo_ref {
+        ResolvedRef::Did(did) => read_grant(&state.index, did),
+        ResolvedRef::OwnerPath(owner, candidates) => {
+            read_grant_by_path(&state.index, &owner, &candidates)
         }
-        undecided => undecided,
     }
+    .into()
 }
 
 pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
@@ -174,8 +168,8 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             }
         }
     };
-    let repo_did = match resolve_repo_ref(&state, resolved_ref) {
-        RepoLookup::Hosted(did) => did,
+    let grant = match resolve_repo_ref(&state, resolved_ref) {
+        RepoLookup::Hosted(grant) => grant,
         RepoLookup::Unhosted => {
             fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
             return;
@@ -185,9 +179,9 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             return;
         }
     };
-    let layout = state.layout.clone();
-    let did = repo_did.clone();
-    let opened = tokio::task::spawn_blocking(move || layout.open(&did).is_ok())
+    let repos = state.repos.clone();
+    let opening = grant.clone();
+    let opened = tokio::task::spawn_blocking(move || repos.open(&opening).is_ok())
         .await
         .unwrap_or(false);
     if !opened {
@@ -195,10 +189,10 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
         return;
     }
     match service {
-        Service::Upload => serve_upload(state, channel, repo_did, protocol_v2).await,
-        Service::UploadArchive => serve_upload_archive(state, channel, repo_did).await,
-        Service::Receive => serve_receive(state, credential, channel, repo_did, peer).await,
-        Service::Lfs(op) => serve_lfs(state, credential, channel, repo_did, op, peer).await,
+        Service::Upload => serve_upload(state, channel, grant, protocol_v2).await,
+        Service::UploadArchive => serve_upload_archive(state, channel, grant).await,
+        Service::Receive => serve_receive(state, credential, channel, grant, peer).await,
+        Service::Lfs(op) => serve_lfs(state, credential, channel, grant, op, peer).await,
     }
 }
 
@@ -206,14 +200,15 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     credential: Credential,
     mut channel: Channel<Msg>,
-    repo_did: RepoDid,
+    grant: ReadGrant,
     op: TransferOp,
     peer: Option<IpAddr>,
 ) {
+    let repo_did = grant.repo();
     let lfs = state.lfs.clone();
     if op == TransferOp::Upload
         && let PushAuth::Refused { reason, message } =
-            authorize_push(&state, &credential, &repo_did, peer).await
+            authorize_push(&state, &credential, &grant, peer).await
     {
         tracing::warn!(repo = repo_did.as_str(), reason, "ssh lfs upload denied");
         return fail(channel, &message).await;
@@ -402,8 +397,9 @@ impl<W: AsyncWrite + Unpin> std::io::Write for MeteredWrite<W> {
 async fn serve_upload_archive<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     mut channel: Channel<Msg>,
-    repo_did: RepoDid,
+    grant: ReadGrant,
 ) {
+    let repo_did = grant.repo();
     let request = {
         let mut reader = channel.make_reader();
         tokio::time::timeout(ARCHIVE_REQUEST_DEADLINE, read_archive_request(&mut reader)).await
@@ -416,12 +412,12 @@ async fn serve_upload_archive<H: HttpTransport, C: Clock>(
 
     let permit = state.slots.pack.acquire().await;
     let (tx, mut rx) = mpsc::channel::<Vec<u8>>(16);
-    let layout = state.layout.clone();
-    let did = repo_did.clone();
+    let repos = state.repos.clone();
+    let opening = grant.clone();
     let archive_limit = state.archive_limit;
     let handle = tokio::task::spawn_blocking(move || -> Result<(), PackError> {
         let _permit = permit;
-        let repo = layout.open(&did)?;
+        let repo = repos.open(&opening)?;
         let mut sink = |chunk: &[u8]| -> std::io::Result<()> {
             tx.blocking_send(chunk.to_vec())
                 .map_err(|_| std::io::Error::other("client disconnected"))
@@ -470,14 +466,14 @@ async fn read_archive_request<R: AsyncRead + Unpin>(reader: &mut R) -> Result<Ve
 async fn serve_upload<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     mut channel: Channel<Msg>,
-    repo_did: RepoDid,
+    grant: ReadGrant,
     protocol_v2: bool,
 ) {
     let advert = {
-        let layout = state.layout.clone();
-        let did = repo_did.clone();
+        let repos = state.repos.clone();
+        let opening = grant.clone();
         tokio::task::spawn_blocking(move || -> Result<Vec<u8>, PackError> {
-            let repo = layout.open(&did)?;
+            let repo = repos.open(&opening)?;
             if protocol_v2 {
                 knot_pack::advertise_upload_ssh(&repo)
             } else {
@@ -499,9 +495,9 @@ async fn serve_upload<H: HttpTransport, C: Clock>(
     let outcome = {
         let mut reader = channel.make_reader();
         if protocol_v2 {
-            upload_loop_v2(&state, &repo_did, &mut reader, &mut writer).await
+            upload_loop_v2(&state, &grant, &mut reader, &mut writer).await
         } else {
-            upload_loop_v0(&state, &repo_did, &mut reader, &mut writer).await
+            upload_loop_v0(&state, &grant, &mut reader, &mut writer).await
         }
     };
     let status = match outcome {
@@ -513,7 +509,7 @@ async fn serve_upload<H: HttpTransport, C: Clock>(
 
 async fn upload_loop_v2<H, C, R, W>(
     state: &Arc<SshState<H, C>>,
-    repo_did: &RepoDid,
+    grant: &ReadGrant,
     reader: &mut R,
     writer: &mut W,
 ) -> Result<(), ()>
@@ -528,7 +524,7 @@ where
     loop {
         if let Some(len) = framer.advance(&buf) {
             let request: Vec<u8> = buf.drain(..len).collect();
-            stream_upload(state, repo_did, request, writer).await?;
+            stream_upload(state, grant, request, writer).await?;
             framer = knot_pack::UploadFramer::new();
             continue;
         }
@@ -542,7 +538,7 @@ where
 
 async fn upload_loop_v0<H, C, R, W>(
     state: &Arc<SshState<H, C>>,
-    repo_did: &RepoDid,
+    grant: &ReadGrant,
     reader: &mut R,
     writer: &mut W,
 ) -> Result<(), ()>
@@ -558,7 +554,7 @@ where
     loop {
         if let Some(len) = framer.advance(&buf) {
             let request: Vec<u8> = buf.drain(..len).collect();
-            return stream_upload(state, repo_did, request, writer).await;
+            return stream_upload(state, grant, request, writer).await;
         }
         let needed = framer.unanswered_flushes();
         if naks_sent < needed {
@@ -579,7 +575,7 @@ where
 
 async fn stream_upload<H, C, W>(
     state: &Arc<SshState<H, C>>,
-    repo_did: &RepoDid,
+    grant: &ReadGrant,
     request: Vec<u8>,
     writer: &mut W,
 ) -> Result<(), ()>
@@ -590,13 +586,13 @@ where
 {
     let permit = state.slots.pack.acquire().await;
     let (tx, mut rx) = mpsc::channel::<Vec<u8>>(16);
-    let layout = state.layout.clone();
-    let did = repo_did.clone();
+    let repos = state.repos.clone();
+    let opening = grant.clone();
     let catalog = Arc::clone(&state.catalog);
     let knot = state.hostname.clone();
     let handle = tokio::task::spawn_blocking(move || -> Result<(), PackError> {
         let _permit = permit;
-        let repo = layout.open(&did)?;
+        let repo = repos.open(&opening)?;
         let mut sink = |chunk: &[u8]| -> std::io::Result<()> {
             tx.blocking_send(chunk.to_vec())
                 .map_err(|_| std::io::Error::other("client disconnected"))
@@ -622,14 +618,15 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     credential: Credential,
     mut channel: Channel<Msg>,
-    repo_did: RepoDid,
+    grant: ReadGrant,
     peer: Option<IpAddr>,
 ) {
+    let repo_did = grant.repo();
     let advert = {
-        let layout = state.layout.clone();
-        let did = repo_did.clone();
+        let repos = state.repos.clone();
+        let opening = grant.clone();
         tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, ObjectFormat), PackError> {
-            let repo = layout.open(&did)?;
+            let repo = repos.open(&opening)?;
             let bytes = knot_pack::advertise_receive_ssh(&repo)?;
             Ok((bytes, repo.object_format()))
         })
@@ -645,8 +642,8 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         return;
     }
 
-    let committer = match authorize_push(&state, &credential, &repo_did, peer).await {
-        PushAuth::Allowed(did) => did,
+    let (committer, pushing) = match authorize_push(&state, &credential, &grant, peer).await {
+        PushAuth::Allowed(did, pushing) => (did, pushing),
         PushAuth::Refused { reason, message } => {
             tracing::warn!(repo = repo_did.as_str(), reason, "ssh push denied");
             return fail(channel, &message).await;
@@ -658,7 +655,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     let limits = state.limits;
     let body = {
         let mut reader = channel.make_reader();
-        let dir = state.layout.scratch_dir().to_path_buf();
+        let dir = state.repos.scratch_dir().to_path_buf();
         match tokio::time::timeout(
             RECEIVE_BODY_DEADLINE,
             read_receive(
@@ -701,8 +698,8 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
 
     let _pack_permit = state.slots.pack.acquire().await;
     let landed = knot_receive::land(knot_receive::Push {
-        layout: &state.layout,
-        repo_did: &repo_did,
+        repos: &state.repos,
+        grant: &pushing,
         received: body,
         limits: state.limits,
         knot_actor: state.knot_actor.clone(),
@@ -783,7 +780,7 @@ enum PusherLookup {
 }
 
 enum PushAuth {
-    Allowed(AccountDid),
+    Allowed(AccountDid, ReadGrant),
     Refused {
         reason: &'static str,
         message: String,
@@ -798,16 +795,17 @@ enum Visitor {
 async fn authorize_push<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     credential: &Credential,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     peer: Option<IpAddr>,
 ) -> PushAuth {
+    let repo = grant.repo();
     match resolve_pusher(state, credential, repo, peer).await {
         PusherLookup::Matched(did) => {
             let consent = state.index.collaboration_consent(repo, &did);
             let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-            match can_push(&acl, &consent).is_allowed() {
-                true => PushAuth::Allowed(did),
-                false => PushAuth::Refused {
+            match push_grant(&acl, &consent) {
+                Some(pushing) => PushAuth::Allowed(did, pushing),
+                None => PushAuth::Refused {
                     reason: "unauthorized",
                     message: state.catalog.ssh.push_denied.text(),
                 },

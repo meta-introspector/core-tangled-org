@@ -1,0 +1,94 @@
+use std::path::{Path, PathBuf};
+
+use knot_git::{GitError, Layout, Repo};
+use knot_index::{CollaborationConsent, Index, Resolved};
+use knot_types::{ClonePath, KnotId, ObjectFormat, OwnerDid, RepoDid};
+
+use crate::{Acl, can_push};
+
+#[derive(Debug, Clone)]
+pub struct Repos {
+    layout: Layout,
+}
+
+impl Repos {
+    pub fn new(layout: Layout) -> Self {
+        Self { layout }
+    }
+
+    pub fn open(&self, grant: &ReadGrant) -> Result<Repo, GitError> {
+        self.layout.open(grant.repo())
+    }
+
+    pub fn path(&self, grant: &ReadGrant) -> Result<PathBuf, GitError> {
+        self.layout.guarded_path(grant.repo())
+    }
+
+    // there's no visibility check so this has to fail on an existing repo or it hands out a grant
+    pub fn create(
+        &self,
+        repo: RepoDid,
+        format: Option<ObjectFormat>,
+    ) -> Result<(ReadGrant, Repo), GitError> {
+        let created = match format {
+            Some(format) => self.layout.create_with_format(&repo, format),
+            None => self.layout.create(&repo),
+        }?;
+        Ok((ReadGrant(repo), created))
+    }
+
+    // no grant because the meta repo is public through the chain anyway
+    pub fn open_meta(&self, knot: &KnotId) -> Result<Repo, GitError> {
+        Repo::open(self.layout.meta_path(knot)?)
+    }
+
+    pub fn remove(&self, repo: &RepoDid) -> Result<(), GitError> {
+        self.layout.remove(repo)
+    }
+
+    pub fn scratch_dir(&self) -> &Path {
+        self.layout.scratch_dir()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadGrant(RepoDid);
+
+impl ReadGrant {
+    // only for the knot's own background work and never for a request
+    pub fn internal(repo: RepoDid) -> Self {
+        Self(repo)
+    }
+
+    pub fn repo(&self) -> &RepoDid {
+        &self.0
+    }
+
+    pub fn into_repo(self) -> RepoDid {
+        self.0
+    }
+}
+
+pub fn read_grant(index: &Index, repo: RepoDid) -> Resolved<Option<ReadGrant>> {
+    index
+        .owner_of(&repo)
+        .map(|owner| owner.map(|_| ReadGrant(repo)))
+}
+
+pub fn read_grant_by_path(
+    index: &Index,
+    owner: &OwnerDid,
+    path: &ClonePath,
+) -> Resolved<Option<ReadGrant>> {
+    match index.resolve_clone_path(owner, path) {
+        Resolved::Ready(Some(repo)) => read_grant(index, repo),
+        Resolved::Ready(None) => Resolved::Ready(None),
+        Resolved::Warming => Resolved::Warming,
+    }
+}
+
+pub fn push_grant(acl: &impl Acl, consent: &CollaborationConsent<'_>) -> Option<ReadGrant> {
+    can_push(acl, consent)
+        .is_allowed()
+        .then(|| ReadGrant(consent.repo().clone()))
+}

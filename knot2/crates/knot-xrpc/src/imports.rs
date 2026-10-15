@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
+use knot_acl::ReadGrant;
 use knot_git::RefRecord;
 use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
@@ -178,7 +179,7 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
         .as_ref()
         .is_some_and(|caller| caller.as_str() == owner.as_str() || state.admins.contains(caller));
     let job = state
-        .repo_kv(&did)
+        .repo_kv(&crate::reads::require_hosted(&state, did.clone())?)
         .ok()
         .and_then(|kv| ImportJob::read(&kv))
         .and_then(Result::ok);
@@ -221,16 +222,16 @@ impl ImportQueue {
 
 pub(crate) fn stage(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     source: &SourceUrl,
     kind: SourceKind,
     refs: &UpstreamRefs,
 ) -> Result<(), crate::XrpcError> {
     let kv = state
-        .repo_kv(repo)
+        .repo_kv(grant)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     let job = ImportJob {
-        repo: repo.clone(),
+        repo: grant.repo().clone(),
         source: source.clone(),
         kind,
         refs: Some(StoredRefs::capture(refs)),
@@ -250,12 +251,13 @@ fn retryable(state: ImportState) -> bool {
 
 pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     source: &SourceUrl,
     kind: SourceKind,
 ) -> Result<bool, crate::XrpcError> {
+    let repo = grant.repo();
     let kv = state
-        .repo_kv(repo)
+        .repo_kv(grant)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     {
         let _guard = state.cob_locks.repo(repo);
@@ -269,7 +271,7 @@ pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
         if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
             return Ok(false);
         }
-        stage(state, repo, source, kind, &upstream.refs)?;
+        stage(state, grant, source, kind, &upstream.refs)?;
     }
     state.imports.wake(repo.clone());
     Ok(true)
@@ -281,11 +283,11 @@ async fn populate_from<H: HttpTransport, C: Clock>(
     upstream: &ForkSource,
     kind: SourceKind,
 ) -> Result<Vec<knot_lfs::LfsOid>, crate::XrpcError> {
-    let layout = state.layout.clone();
-    let placed = repo.clone();
+    let repos = state.repos.clone();
+    let placed = ReadGrant::internal(repo.clone());
     let wanted = upstream.refs.object_format;
     let held = crate::run_blocking(move || {
-        layout
+        repos
             .open(&placed)
             .map(|repo| repo.object_format())
             .map_err(|error| crate::XrpcError::internal(error.to_string()))
@@ -326,7 +328,8 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) {
-    let Ok(kv) = state.repo_kv(repo) else {
+    let grant = ReadGrant::internal(repo.clone());
+    let Ok(kv) = state.repo_kv(&grant) else {
         return;
     };
     let mut job = {
@@ -401,10 +404,9 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     if landed {
         // the arrived refs go onto the record surface the way a push would
         let state = Arc::clone(state);
-        let placed = repo.clone();
         let _ = crate::run_blocking(move || {
-            let git = state.layout.open(&placed)?;
-            crate::refrecords::sync_refs(&state, &git, &placed, &[]);
+            let git = state.repos.open(&grant)?;
+            crate::refrecords::sync_refs(&state, &git, grant.repo(), &[]);
             Ok(())
         })
         .await;
@@ -424,7 +426,7 @@ pub(crate) fn child_dirs(path: &Path) -> Vec<PathBuf> {
 pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid> {
     let now = state.now();
     let mut queued = Vec::new();
-    for repo_path in child_dirs(state.layout.scratch_dir())
+    for repo_path in child_dirs(state.repos.scratch_dir())
         .into_iter()
         .flat_map(|method| child_dirs(&method))
         .flat_map(|shard| child_dirs(&shard))

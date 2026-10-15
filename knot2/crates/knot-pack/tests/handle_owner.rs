@@ -30,9 +30,11 @@ fn repo_resolver() -> Arc<dyn RepoResolver> {
         RepoTarget::OwnerPath(o, p)
             if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "squid") =>
         {
-            RepoLookup::Hosted(repo.clone())
+            RepoLookup::Hosted(knot_acl::ReadGrant::internal(repo.clone()))
         }
-        RepoTarget::Did(d) if *d == repo => RepoLookup::Hosted(d.clone()),
+        RepoTarget::Did(d) if *d == repo => {
+            RepoLookup::Hosted(knot_acl::ReadGrant::internal(d.clone()))
+        }
         _ => RepoLookup::Unhosted,
     })
 }
@@ -42,7 +44,7 @@ fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> a
         handle_resolver,
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             repo_resolver(),
             Arc::new(knot_runtime::SystemClock),
         )

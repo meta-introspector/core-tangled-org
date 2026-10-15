@@ -165,16 +165,16 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     if self_hosted {
         return Ok(AtprotoRepo {
             did: state.knot_repo.clone(),
-            repo: Repo::open(&state.meta_path)?,
+            repo: state.repos.open_meta(&state.knot_did)?,
         });
     }
     let RepoSubject::Did(did) = subject else {
         return Err(repo_not_found(subject.as_str()));
     };
-    match state.index.ownership_of(did) {
-        Resolved::Ready(Some(_)) => Ok(AtprotoRepo {
-            did: did.clone(),
-            repo: state.layout.open(did)?,
+    match knot_acl::read_grant(&state.index, did.clone()) {
+        Resolved::Ready(Some(grant)) => Ok(AtprotoRepo {
+            repo: state.repos.open(&grant)?,
+            did: grant.into_repo(),
         }),
         Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
         Resolved::Warming => Err(crate::reads::warming()),

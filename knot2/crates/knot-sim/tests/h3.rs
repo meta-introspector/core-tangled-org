@@ -127,7 +127,7 @@ fn extract_pack(response: &[u8]) -> Vec<u8> {
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
     Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
+        RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
         RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
     })
 }
@@ -195,7 +195,7 @@ async fn cloned_set(
         let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
             pack_slots: knot_resource::PackSlots::new(4),
             ..knot_pack::EdgeConfig::serving(
-                layout.clone(),
+                knot_acl::Repos::new(layout.clone()),
                 serve_dids(),
                 Arc::new(knot_runtime::SystemClock),
             )

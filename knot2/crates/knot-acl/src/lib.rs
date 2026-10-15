@@ -8,6 +8,10 @@ use knot_types::{
 
 pub use knot_types::Decision;
 
+mod repos;
+
+pub use repos::{ReadGrant, Repos, push_grant, read_grant, read_grant_by_path};
+
 pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;
     fn admission(&self) -> AdmissionPolicy;

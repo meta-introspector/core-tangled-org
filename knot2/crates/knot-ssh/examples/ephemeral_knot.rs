@@ -218,7 +218,7 @@ async fn main() {
         .unwrap()
     };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout,
+        repos: knot_acl::Repos::new(layout),
         index,
         atproto,
         knot_actor: actor,

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::response::Response;
 
-use knot_acl::{KnotAcl, can_manage_collaborators};
+use knot_acl::{KnotAcl, ReadGrant, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Removal};
 use knot_index::Resolved;
@@ -30,11 +30,11 @@ fn require_owner<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
     repo: &RepoDid,
-) -> Result<knot_types::OwnerDid, XrpcError> {
+) -> Result<(knot_types::OwnerDid, ReadGrant), XrpcError> {
     let owner = registered_owner(state, repo)?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if can_manage_collaborators(&acl, actor, repo).is_allowed() {
-        Ok(owner)
+        Ok((owner, crate::reads::require_hosted(state, repo.clone())?))
     } else {
         Err(XrpcError::forbidden(
             "only repository owner may manage collaborators",
@@ -48,11 +48,11 @@ pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let owner = require_owner(state, actor, repo)?;
+    let (owner, grant) = require_owner(state, actor, repo)?;
     let now = state.now();
     commit_collaborators(
         state,
-        repo.clone(),
+        grant,
         owner,
         Authorized::by_decree(CollaboratorsChange::Add(Grant {
             subject,
@@ -67,33 +67,34 @@ pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
 
 async fn commit_collaborators<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: RepoDid,
+    grant: ReadGrant,
     owner: knot_types::OwnerDid,
     change: Authorized<CollaboratorsChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let surfaces = Arc::clone(state);
     run_blocking(move || {
-        let _guard = cob_locks.repo(&repo);
-        owner_unmoved(&index, &repo, &owner)?;
+        let repo = grant.repo();
+        let _guard = cob_locks.repo(repo);
+        owner_unmoved(&index, repo, &owner)?;
         if owner.is(change.subject()) {
             return Ok(());
         }
-        let git = layout.open(&repo)?;
+        let git = repos.open(&grant)?;
         grant_list_apply::<CollaboratorsCob>(
             &CobStore::new(&git),
-            &CobHome::from(&repo),
+            &CobHome::from(repo),
             change,
             &signer,
             now,
         )?;
-        index.refresh_collaborators(&repo)?;
+        index.refresh_collaborators(repo)?;
         crate::grants::noted(
-            crate::grants::sync_collaborators(&surfaces, &git, &repo),
+            crate::grants::sync_collaborators(&surfaces, &git, repo),
             knot_record::grant::GrantCollection::Collaborator,
         );
         Ok(())
@@ -122,11 +123,11 @@ pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let owner = require_owner(state, actor, repo)?;
+    let (owner, grant) = require_owner(state, actor, repo)?;
 
     commit_collaborators(
         state,
-        repo.clone(),
+        grant,
         owner,
         Authorized::by_decree(CollaboratorsChange::Remove(Removal { subject })),
         state.now(),

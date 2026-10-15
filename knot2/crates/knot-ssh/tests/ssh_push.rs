@@ -434,7 +434,7 @@ async fn spawn_server_core(
         let state = Arc::new(knot_xrpc::XrpcState {
             imports: knot_xrpc::imports::ImportQueue::channel().0,
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-            layout: layout.clone(),
+            repos: knot_acl::Repos::new(layout.clone()),
             index: Arc::clone(&index),
             atproto: Arc::clone(&atproto),
             secrets,
@@ -501,7 +501,7 @@ async fn spawn_server_core(
         (None, None)
     };
     let base = knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto,
         knot_actor: actor_for_seed(1),
@@ -1373,7 +1373,7 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         .unwrap()
     };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout,
+        repos: knot_acl::Repos::new(layout),
         index,
         atproto,
         knot_actor: actor_for_seed(77),

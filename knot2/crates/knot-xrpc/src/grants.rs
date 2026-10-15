@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use knot_acl::ReadGrant;
 use knot_git::Repo;
 use knot_index::{Entry, Resolved};
 use knot_record::chain;
@@ -101,7 +102,7 @@ pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
 
 pub fn sweep_members<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
     let _guard = state.cob_locks.meta();
-    match Repo::open(&state.meta_path) {
+    match state.repos.open_meta(&state.knot_did) {
         Ok(meta) => noted(sync_members(state, &meta), GrantCollection::Member),
         Err(error) => tracing::warn!(%error, "the grant sweep couldn't open the members chain"),
     }
@@ -112,7 +113,7 @@ pub fn sweep_collaborators<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) {
     let _guard = state.cob_locks.repo(repo);
-    match state.layout.open(repo) {
+    match state.repos.open(&ReadGrant::internal(repo.clone())) {
         Ok(git) => noted(
             sync_collaborators(state, &git, repo),
             GrantCollection::Collaborator,

@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -17,6 +16,7 @@ use http::{HeaderMap, HeaderValue, StatusCode};
 use ipld_core::ipld::Ipld;
 use serde::{Deserialize, Serialize};
 
+use knot_acl::{ReadGrant, Repos};
 use knot_capability::Capability;
 use knot_cob::{
     ChangePayload, CobHome, CobStore, Emits, HistoryModel, KnotAuthored, Materialized, Record,
@@ -704,12 +704,12 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     superseded: &[RecordAddress],
 ) -> Result<(), XrpcError> {
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let repo = repo.clone();
     let versions = run_blocking({
-        let repo = repo.clone();
+        let grant = ReadGrant::internal(repo.clone());
         move || {
-            let git = layout.open(&repo)?;
+            let git = repos.open(&grant)?;
             let store = CobStore::new(&git);
             seeded_versions(&store)
         }
@@ -749,14 +749,14 @@ async fn retire<H: HttpTransport, C: Clock>(
     at: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let meta_path = state.meta_path.clone();
+    let repos = state.repos.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let knot_did = state.knot_did.clone();
     let repo = repo.clone();
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let home = CobHome::from(&knot_did);
-        with_registry(&meta_path, |store, object, registry| {
+        with_registry(&repos, &knot_did, |store, object, registry| {
             let record = registry
                 .record_of(&repo)
                 .ok_or_else(|| XrpcError::not_found("the repo isn't registered on this knot"))?;
@@ -779,10 +779,10 @@ async fn read_registry_record<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> Result<Option<knot_cobs::RepoRecord>, XrpcError> {
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let repo = repo.clone();
     run_blocking(move || {
-        with_registry(&meta_path, |_, _, registry| {
+        with_registry(&repos, &knot, |_, _, registry| {
             Ok(registry.record_of(&repo).cloned())
         })
         .map(Option::flatten)
@@ -791,10 +791,11 @@ async fn read_registry_record<H: HttpTransport, C: Clock>(
 }
 
 fn with_registry<T>(
-    meta_path: &Path,
+    repos: &Repos,
+    knot: &knot_types::KnotId,
     f: impl FnOnce(&CobStore, CobId, &Registry) -> Result<T, XrpcError>,
 ) -> Result<Option<T>, XrpcError> {
-    let meta = Repo::open(meta_path)?;
+    let meta = repos.open_meta(knot)?;
     let store = CobStore::new(&meta);
     let Some(object) = crate::repos::registry_object(&store)? else {
         return Ok(None);
@@ -914,7 +915,7 @@ async fn seed_checked<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = state.cob_locks.repo(&repo);
         let _guard = state.index.guard_social(&repo)?;
-        let git = state.layout.open(&repo)?;
+        let git = state.repos.open(&ReadGrant::internal(repo.clone()))?;
         let store = CobStore::new(&git);
         let home = CobHome::from(&repo);
         let mut standing = futures::executor::block_on(chain::leaves(&git))?;
@@ -1220,12 +1221,12 @@ async fn remint_shadow<H: HttpTransport, C: Clock>(
     }
     let repo = input.repo_did.clone();
     let snapshot = {
-        let layout = state.layout.clone();
+        let repos = state.repos.clone();
         let locks = Arc::clone(&state.cob_locks);
         let repo = repo.clone();
         run_blocking(move || {
             let _guard = locks.repo(&repo);
-            let git = layout.open(&repo)?;
+            let git = repos.open(&ReadGrant::internal(repo.clone()))?;
             let store = CobStore::new(&git);
             Ok((manifest_body(&store)?, seeded_snapshot(&store)?))
         })
@@ -1319,10 +1320,9 @@ async fn wipe_shadow<H: HttpTransport, C: Clock>(
     record: &knot_cobs::RepoRecord,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
     let repo = repo.clone();
     let target = RepoRef {
         owner: record.owner.clone(),
@@ -1333,8 +1333,8 @@ async fn wipe_shadow<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&repo);
         let _meta_guard = cob_locks.meta();
-        with_registry(&meta_path, |store, object, _| {
-            layout.remove(&repo).map_err(|error| {
+        with_registry(&repos, &knot, |store, object, _| {
+            repos.remove(&repo).map_err(|error| {
                 XrpcError::internal(format!(
                     "Shadow couldn't be removed from disk, so it'll be tried again next sweep: {error}"
                 ))
@@ -1374,9 +1374,9 @@ pub async fn gc_tick<H: HttpTransport, C: Clock>(
 ) {
     let now = state.now();
     const RETIRE_GRACE_SECS: u64 = 3_600;
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let candidates = run_blocking(move || {
-        with_registry(&meta_path, |_, _, registry| {
+        with_registry(&repos, &knot, |_, _, registry| {
             Ok(registry
                 .records()
                 .filter_map(|(repo, record)| {
@@ -1413,14 +1413,14 @@ async fn liar_released<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> bool {
     if state
-        .repo_kv(repo)
+        .repo_kv(&ReadGrant::internal(repo.clone()))
         .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverUnmarked))
     {
         return true;
     }
     match tokio::time::timeout(LIAR_UNMARK_TIMEOUT, release_liar(state, liar, repo)).await {
         Ok(Ok(())) => {
-            if let Ok(kv) = state.repo_kv(repo)
+            if let Ok(kv) = state.repo_kv(&ReadGrant::internal(repo.clone()))
                 && let Err(error) = kv.put(RepoKvKey::HandoverUnmarked, b"")
             {
                 tracing::warn!(
@@ -1490,10 +1490,9 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
     let lfs_store = Arc::clone(&state.lfs.handle.store);
     let deleted = repo.clone();
     let home = CobHome::from(&state.knot_did);
@@ -1501,7 +1500,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
-        with_registry(&meta_path, |store, object, registry| {
+        with_registry(&repos, &knot, |store, object, registry| {
             let record = registry
                 .record_of(&deleted)
                 .ok_or_else(|| XrpcError::not_found("the repo isn't registered on this knot"))?;
@@ -1509,7 +1508,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
                 owner: record.owner.clone(),
                 rkey: record.rkey.clone(),
             };
-            layout
+            repos
                 .remove(&deleted)
                 .map_err(|error| XrpcError::internal(format!("repo {deleted} couldn't be removed from disk, so it stays registered for the next sweep: {error}")))?;
             deregister_repo(store, &home, object, target, deleted.clone(), &signer, now)?;

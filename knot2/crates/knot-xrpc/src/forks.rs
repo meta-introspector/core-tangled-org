@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use knot_acl::ReadGrant;
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
@@ -11,12 +12,12 @@ use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoN
 use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::query::RepoArg;
-use crate::reads::{HostedRepo, repo_not_found, require_hosted, resolve_repo};
+use crate::reads::{repo_not_found, require_hosted, resolve_repo};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
 pub(crate) enum Upstream {
-    Local(HostedRepo),
+    Local(ReadGrant),
     Remote(Url),
 }
 
@@ -50,7 +51,7 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerDid,
     name: &RepoName,
-) -> Result<HostedRepo, XrpcError> {
+) -> Result<ReadGrant, XrpcError> {
     let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
     let owner = owner.clone();
     resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
@@ -59,7 +60,7 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
 fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
-) -> Result<HostedRepo, XrpcError> {
+) -> Result<ReadGrant, XrpcError> {
     match path {
         LocalPath::Did(did) => require_hosted(state, did.clone()),
         LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
@@ -144,11 +145,11 @@ pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
     prefixes: Vec<String>,
 ) -> Result<UpstreamRefs, XrpcError> {
     match upstream {
-        Upstream::Local(did) => {
-            let layout = state.layout.clone();
-            let did = did.clone();
+        Upstream::Local(grant) => {
+            let repos = state.repos.clone();
+            let grant = grant.clone();
             run_blocking(move || {
-                let repo = layout.open(&did)?;
+                let repo = repos.open(&grant)?;
                 let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
                 knot_pack::local_refs(&repo, &prefixes).map_err(XrpcError::from)
             })
@@ -174,12 +175,12 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
     pack_path: &Path,
 ) -> Result<(), XrpcError> {
     match upstream {
-        Upstream::Local(did) => {
-            let layout = state.layout.clone();
-            let did = did.clone();
+        Upstream::Local(grant) => {
+            let repos = state.repos.clone();
+            let grant = grant.clone();
             let pack_path = pack_path.to_path_buf();
             run_blocking(move || {
-                let repo = layout.open(&did)?;
+                let repo = repos.open(&grant)?;
                 let mut out = std::fs::File::create(&pack_path)
                     .map_err(|error| XrpcError::internal(error.to_string()))?;
                 knot_pack::local_pack_to(&repo, &wants, &haves, byte_limit, &mut out).map_err(
@@ -247,12 +248,12 @@ pub(crate) fn ingest_pack(
 pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     upstream: &Upstream,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     wants: Vec<Oid>,
     haves: Vec<Oid>,
     object_format: ObjectFormat,
 ) -> Result<(), XrpcError> {
-    let scratch = state.layout.scratch_dir().to_path_buf();
+    let scratch = state.repos.scratch_dir().to_path_buf();
     std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
     let pack = tempfile::Builder::new()
         .prefix("pull-pack.")
@@ -268,14 +269,14 @@ pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
         pack.path(),
     )
     .await?;
-    let layout = state.layout.clone();
-    let target = repo.clone();
-    run_blocking(move || ingest_pack(&layout.open(&target)?, pack.path(), &wants, &haves)).await
+    let repos = state.repos.clone();
+    let target = grant.clone();
+    run_blocking(move || ingest_pack(&repos.open(&target)?, pack.path(), &wants, &haves)).await
 }
 
 pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     source: &RepoDid,
     commit: Oid,
 ) -> Result<(), XrpcError> {
@@ -288,10 +289,10 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     .await?
     .url;
     let upstream = resolve_upstream(state, &origin)?;
-    let layout = state.layout.clone();
-    let target = repo.clone();
+    let repos = state.repos.clone();
+    let target = grant.clone();
     let (haves, object_format) = run_blocking(move || {
-        let repo = layout.open(&target)?;
+        let repo = repos.open(&target)?;
         let haves: Vec<Oid> = repo
             .branches()?
             .into_iter()
@@ -300,7 +301,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
         Ok((haves, repo.object_format()))
     })
     .await?;
-    pull_objects(state, &upstream, repo, vec![commit], haves, object_format).await
+    pull_objects(state, &upstream, grant, vec![commit], haves, object_format).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]

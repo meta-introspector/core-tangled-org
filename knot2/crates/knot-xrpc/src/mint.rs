@@ -46,11 +46,12 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
         lxm,
         exp,
     } = decode(&body)?;
-    let repo = require_hosted(&state, repo)?;
+    let hosted = require_hosted(&state, repo)?;
+    let repo = hosted.repo();
     let actor = state
-        .authenticate_write_for_repo(&headers, &method, &repo)
+        .authenticate_write_for_repo(&headers, &method, repo)
         .await?;
-    authorize_push(&state, &actor, &repo, MINT_DENIED).await?;
+    authorize_push(&state, &actor, repo, MINT_DENIED).await?;
 
     let now = state.now();
     let expires_at = RepoTokenExpiry::mint(exp, now)
@@ -64,7 +65,7 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
     let token = knot_atproto::mint_repo_token(
         &signer,
         knot_atproto::RepoTokenRequest {
-            repo: &repo,
+            repo,
             audience: &aud,
             method: &lxm,
             nonce: &nonce,

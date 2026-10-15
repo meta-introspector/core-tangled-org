@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use knot_acl::ReadGrant;
 use knot_cob::CobHome;
 use knot_git::Repo;
 use knot_index::Resolved;
@@ -43,7 +44,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     let mut policies = 0;
     {
         let _guard = state.cob_locks.meta();
-        match Repo::open(&state.meta_path) {
+        match state.repos.open_meta(&state.knot_did) {
             Ok(meta) => {
                 crate::grants::noted(
                     crate::grants::sync_members(state, &meta),
@@ -62,7 +63,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
         }
     }
     for did in state.index.hosted_repos() {
-        match state.layout.open(&did) {
+        match state.repos.open(&ReadGrant::internal(did.clone())) {
             Ok(git) => {
                 {
                     let _guard = state.cob_locks.repo(&did);
@@ -173,7 +174,7 @@ fn reconcile_policy<H: HttpTransport, C: Clock>(
     if current == declared {
         return Ok(false);
     }
-    let meta = match Repo::open(&state.meta_path) {
+    let meta = match state.repos.open_meta(&state.knot_did) {
         Ok(meta) => meta,
         Err(error) => {
             tracing::warn!(

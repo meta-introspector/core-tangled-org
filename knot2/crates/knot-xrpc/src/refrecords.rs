@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use jacquard_repo::storage::BlockStore;
+use knot_acl::ReadGrant;
 use knot_git::{RefClass, RefUpdate, Repo};
 use knot_record::blocks::GitBlocks;
 use knot_record::chain;
@@ -95,21 +96,27 @@ fn out_of_step(did: &RepoDid, error: &dyn std::fmt::Display) {
 
 pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    did: &RepoDid,
+    grant: &ReadGrant,
     update: RefUpdate,
 ) {
+    if let Err(error) = sync_refs_blocking(state, grant, vec![update]).await {
+        tracing::warn!(repo = grant.repo().as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
+    }
+}
+
+async fn sync_refs_blocking<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    grant: &ReadGrant,
+    updates: Vec<RefUpdate>,
+) -> Result<(), XrpcError> {
     let state = Arc::clone(state);
-    let layout = state.layout.clone();
-    let target = did.clone();
-    if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
-        let repo = layout.open(&target)?;
-        sync_refs(&state, &repo, &target, std::slice::from_ref(&update));
+    let grant = grant.clone();
+    run_blocking(move || {
+        let repo = state.repos.open(&grant)?;
+        sync_refs(&state, &repo, grant.repo(), &updates);
         Ok(())
     })
     .await
-    {
-        tracing::warn!(repo = did.as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
-    }
 }
 
 pub struct RefProjection<H: HttpTransport, C: Clock> {

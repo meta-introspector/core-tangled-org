@@ -189,7 +189,7 @@ async fn stand_up(
         Mode::Serve => {
             spawn(
                 knot_pack::router(
-                    layout,
+                    knot_acl::Repos::new(layout),
                     serve_dids(),
                     std::sync::Arc::new(knot_runtime::SystemClock),
                 ),
@@ -670,7 +670,7 @@ async fn an_empty_sha256_repo_clones_to_sha256_over_v2_and_v0() {
     layout.create(&did).unwrap();
     let knot = spawn(
         knot_pack::router(
-            layout,
+            knot_acl::Repos::new(layout),
             serve_dids(),
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),

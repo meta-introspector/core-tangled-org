@@ -820,7 +820,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let state = Arc::new(XrpcState {
         imports: knot_xrpc::imports::ImportQueue::channel().0,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto,
         secrets,
@@ -896,30 +896,26 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-            },
+            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
             knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    Resolved::Ready(Some(found)) => knot_pack::RepoLookup::Hosted(found),
-                    Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
+                knot_acl::read_grant_by_path(&index, owner, path).into()
             }
         })
     };
     (
-        knot_pack::router(layout, resolver, Arc::clone(&clock) as Arc<dyn Clock>)
-            .merge(knot_xrpc::router(Arc::clone(&state)))
-            .route(
-                "/.well-known/did.json",
-                get(move || {
-                    let document = did_document.clone();
-                    async move { Json(document) }
-                }),
-            ),
+        knot_pack::router(
+            knot_acl::Repos::new(layout),
+            resolver,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+        )
+        .merge(knot_xrpc::router(Arc::clone(&state)))
+        .route(
+            "/.well-known/did.json",
+            get(move || {
+                let document = did_document.clone();
+                async move { Json(document) }
+            }),
+        ),
         state,
     )
 }

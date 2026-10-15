@@ -7,13 +7,13 @@ use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use knot_acl::{KnotAcl, can_admin_knot, can_delete_repo};
+use knot_acl::{KnotAcl, Repos, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
     Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
 };
-use knot_git::{GitError, Layout, Repo};
+use knot_git::{GitError, Repo};
 use knot_index::Resolved;
 use knot_record::manifest::{
     ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
@@ -176,8 +176,13 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
             Resolved::Ready(Some(canonical)) if canonical == rkey => {
                 if let Some(source) = &source
-                    && crate::imports::retry_failed(&state, &existing, &source.url, source.kind)
-                        .await?
+                    && crate::imports::retry_failed(
+                        &state,
+                        &crate::reads::require_hosted(&state, existing.clone())?,
+                        &source.url,
+                        source.kind,
+                    )
+                    .await?
                 {
                     let public = state.secrets.public_key(&state.knot_did)?;
                     let key = ActorId::from_secp256k1(public.as_bytes());
@@ -295,39 +300,37 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         (Seeding::Fostered { object_format, .. }, None) => *object_format,
         _ => None,
     };
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let placed = repo_did.clone();
     let lfs = lfs_store.clone();
-    run_blocking(move || {
-        let repo = match object_format {
-            Some(format) => layout.create_with_format(&placed, format),
-            None => layout.create(&placed),
-        }
-        .map_err(|error| match error {
-            GitError::AlreadyExists(_) => XrpcError::conflict(
-                "that repo DID already has a directory on this knot: a hosted repo or crash leftovers",
-            ),
-            GitError::ReservedDid(_) => {
-                XrpcError::invalid_request("Repo DID mustn't be knot's own DID")
-            }
-            other => XrpcError::internal(other.to_string()),
-        })?;
+    let created = run_blocking(move || {
+        let (created, repo) = repos
+            .create(placed.clone(), object_format)
+            .map_err(|error| match error {
+                GitError::AlreadyExists(_) => XrpcError::conflict(
+                    "that repo DID already has a directory on this knot: a hosted repo or crash leftovers",
+                ),
+                GitError::ReservedDid(_) => {
+                    XrpcError::invalid_request("Repo DID mustn't be knot's own DID")
+                }
+                other => XrpcError::internal(other.to_string()),
+            })?;
         let outcome = stage_repo(&repo, head.as_ref());
         if outcome.is_err() {
-            rollback_local(&layout, lfs.as_ref(), &placed);
+            rollback_local(&repos, lfs.as_ref(), &placed);
         }
-        outcome
+        outcome.map(|()| created)
     })
     .await?;
 
     if let Some((fork, kind)) = &fork
-        && let Err(error) = crate::imports::stage(state, &repo_did, &fork.origin, *kind, &fork.refs)
+        && let Err(error) = crate::imports::stage(state, &created, &fork.origin, *kind, &fork.refs)
     {
-        let layout = state.layout.clone();
+        let repos = state.repos.clone();
         let placed = repo_did.clone();
         let lfs = lfs_store.clone();
         let _ = run_blocking(move || {
-            rollback_local(&layout, lfs.as_ref(), &placed);
+            rollback_local(&repos, lfs.as_ref(), &placed);
             Ok(())
         })
         .await;
@@ -343,16 +346,17 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         _ => None,
     };
     let queued_import = fork.is_some();
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
+    let knot = state.knot_did.clone();
     let placed = repo_did.clone();
     let lfs = lfs_store.clone();
     let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let was_queued = matches!(seeding, Seeding::Native { genesis: Some(_) });
-        let outcome = Repo::open(&meta_path)
+        let outcome = repos
+            .open_meta(&knot)
             .map_err(XrpcError::from)
             .and_then(|meta| {
                 let queued = match seeding {
@@ -383,7 +387,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                 registered
             });
         if outcome.is_err() {
-            rollback_local(&layout, lfs.as_ref(), &placed);
+            rollback_local(&repos, lfs.as_ref(), &placed);
         }
         if let Err(error) = &outcome
             && !reserved
@@ -426,16 +430,16 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         .await?;
 
         let knot_signer = state.secrets.signer(&state.knot_did)?;
-        let layout = state.layout.clone();
+        let repos = state.repos.clone();
         let cob_locks = Arc::clone(&state.cob_locks);
         let firehose = Arc::clone(&state.firehose);
         let did = repo_did.clone();
-        let initialized = repo_did.clone();
+        let initialized = created.clone();
         let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
             let identity = native.then(|| firehose.reserve());
             let account = native.then(|| firehose.reserve());
-            let _guard = cob_locks.repo(&initialized);
-            let git = layout.open(&initialized)?;
+            let _guard = cob_locks.repo(initialized.repo());
+            let git = repos.open(&initialized)?;
             let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
             let tail = futures::executor::block_on(knot_record::chain::initialize(
                 &git,
@@ -522,7 +526,7 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     let pack = match tips.is_empty() {
         true => None,
         false => {
-            let scratch = state.layout.scratch_dir().to_path_buf();
+            let scratch = state.repos.scratch_dir().to_path_buf();
             std::fs::create_dir_all(&scratch)
                 .map_err(|error| XrpcError::internal(error.to_string()))?;
             let pack = tempfile::Builder::new()
@@ -542,29 +546,30 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
             Some(pack)
         }
     };
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let placed = repo_did.clone();
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
     let staged_tips = tips.clone();
-    run_blocking(move || {
+    let grant = run_blocking(move || {
         let _guard = cob_locks.repo(&placed);
-        if !matches!(index.owner_of(&placed), Resolved::Ready(Some(_))) {
+        let Resolved::Ready(Some(grant)) = knot_acl::read_grant(&index, placed) else {
             return Err(XrpcError::conflict("repository was deleted during import"));
-        }
-        let repo = layout.open(&placed)?;
+        };
+        let repo = repos.open(&grant)?;
         if let Some(pack) = &pack {
             crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
         }
-        crate::forks::apply_source_refs(&repo, &refs, &origin, kind)
+        crate::forks::apply_source_refs(&repo, &refs, &origin, kind)?;
+        Ok(grant)
     })
     .await?;
     let missing = crate::lfs::mirror_fork_objects(
         Arc::clone(state),
         fork.upstream.clone(),
-        repo_did.clone(),
+        grant,
         knot_pack::WantOids::new(tips),
         knot_pack::HaveOids::default(),
     )
@@ -576,11 +581,11 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     Ok(missing)
 }
 
-fn rollback_local(layout: &Layout, lfs: &knot_lfs::DiskStore, repo_did: &RepoDid) {
+fn rollback_local(repos: &Repos, lfs: &knot_lfs::DiskStore, repo_did: &RepoDid) {
     if let Err(error) = lfs.remove_repo(repo_did) {
         tracing::error!(repo = %repo_did, %error, "couldn't roll back lfs prefix");
     }
-    if let Err(error) = layout.remove(repo_did) {
+    if let Err(error) = repos.remove(repo_did) {
         tracing::error!(repo = %repo_did, %error, "couldn't roll back on-disk repo :3");
     }
 }
@@ -739,10 +744,10 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let now = state.now();
     let now_micros = state.atproto.now();
     let knot_signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
+    let knot = state.knot_did.clone();
     let target = RepoRef { owner: did, rkey };
     let deleted = repo_did.clone();
     let home = CobHome::from(&state.knot_did);
@@ -750,12 +755,12 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
-        let meta = Repo::open(&meta_path)?;
+        let meta = repos.open_meta(&knot)?;
         let store = CobStore::new(&meta);
         crate::plc::record_deletion(&meta, &deleted, now_micros)?;
         crate::plc::drop_pending_genesis(&meta, &deleted)?;
         deregister(&store, &home, target, &deleted, &knot_signer, now)?;
-        let removal = layout.remove(&deleted);
+        let removal = repos.remove(&deleted);
         index.refresh_registry().map_err(|error| {
             XrpcError::internal(format!(
                 "repo {deleted} was deregistered but registry projection refresh failed: {error}"

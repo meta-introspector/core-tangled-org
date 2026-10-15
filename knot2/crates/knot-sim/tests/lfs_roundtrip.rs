@@ -275,13 +275,15 @@ async fn spawn_world(published_line: String) -> World {
 
 async fn spawn(published_line: String, with_h3: bool) -> World {
     let scan = tempfile::tempdir().unwrap();
-    let meta_path = scan.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let knot = KnotId::new(KNOT_DID).unwrap();
+    let layout = Layout::new(scan.path().join("repos"))
+        .reserving_meta(&knot)
+        .unwrap();
+    layout.bootstrap_meta(&knot).unwrap();
+    let meta_path = layout.meta_path(&knot).unwrap();
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
-    let knot = KnotId::new(KNOT_DID).unwrap();
     let secrets = Arc::new(
         SealedStore::open(
             scan.path().join("keys.sealed"),
@@ -341,7 +343,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
     let ssh_state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
@@ -366,7 +368,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto,
         secrets,
@@ -440,19 +442,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                knot_index::Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-            },
+            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
             knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    knot_index::Resolved::Ready(Some(found)) => {
-                        knot_pack::RepoLookup::Hosted(found)
-                    }
-                    knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
+                knot_acl::read_grant_by_path(&index, owner, path).into()
             }
         })
     };
@@ -461,7 +453,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         receive: Some(Arc::clone(&advertiser)),
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             Arc::clone(&resolver),
             Arc::new(knot_runtime::SystemClock),
         )
@@ -482,7 +474,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                     receive: Some(Arc::clone(&advertiser)),
                     pack_slots: knot_resource::PackSlots::new(4),
                     ..knot_pack::EdgeConfig::serving(
-                        layout.clone(),
+                        knot_acl::Repos::new(layout.clone()),
                         Arc::clone(&resolver),
                         Arc::new(knot_runtime::SystemClock),
                     )

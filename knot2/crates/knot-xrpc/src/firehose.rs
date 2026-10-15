@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,14 +11,16 @@ use cid::Cid;
 use futures::{SinkExt, StreamExt};
 use http::HeaderMap;
 use jacquard_common::types::tid::Tid;
+use knot_acl::{ReadGrant, Repos};
 use knot_events::{
     BatchEnd, EventCursor, EventLog, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
 };
-use knot_git::{Layout, RefUpdate, Repo};
+use knot_git::{GitError, RefUpdate, Repo};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, Datetime, Oid, PushOption, PushOptions, RefName, RepoDid, UnixMicros, UnixSeconds,
+    AccountDid, Datetime, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid, UnixMicros,
+    UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -566,9 +567,9 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             close_with(socket, rejection).await;
         });
     }
-    let (meta_path, layout, hosted, log) = (
-        state.meta_path.clone(),
-        state.layout.clone(),
+    let (knot, repos, hosted, log) = (
+        state.knot_did.clone(),
+        state.repos.clone(),
         state.index.hosted_repos(),
         Arc::clone(&state.firehose),
     );
@@ -578,9 +579,8 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             None => (current, ReplayFeed::empty(), Vec::new()),
             Some(asked_cursor) => {
                 let replay = tokio::task::spawn_blocking({
-                    let (meta_path, layout, hosted) =
-                        (meta_path.clone(), layout.clone(), hosted.clone());
-                    move || replay_index(&meta_path, &layout, &hosted, asked_cursor)
+                    let (knot, repos, hosted) = (knot.clone(), repos.clone(), hosted.clone());
+                    move || replay_index(knot, repos, &hosted, asked_cursor)
                 })
                 .await
                 .unwrap_or_else(|error| {
@@ -613,16 +613,12 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
     })
 }
 
-fn replay_index(
-    meta_path: &Path,
-    layout: &Layout,
-    hosted: &[RepoDid],
-    cursor: UnixMicros,
-) -> ReplayFeed {
+fn replay_index(knot: KnotId, repos: Repos, hosted: &[RepoDid], cursor: UnixMicros) -> ReplayFeed {
+    let opener = Opener { knot, repos };
     let mut feed = ReplayFeed::empty();
-    match Repo::open(meta_path) {
+    match opener.open(&ReplaySource::Meta) {
         Ok(meta) => {
-            feed.paths.push(meta_path.to_path_buf());
+            feed.sources.push(ReplaySource::Meta);
             index_repo(&mut feed, 0, &meta, cursor, META_REPLAY_SHARE);
             match crate::plc::deleted_accounts(&meta) {
                 Ok(accounts) => accounts.into_iter().for_each(|(did, micros)| {
@@ -643,25 +639,22 @@ fn replay_index(
         }
     }
     for did in hosted {
-        match layout.repo_path(did) {
-            Ok(path) => match Repo::open(&path) {
-                Ok(repo) => {
-                    let slot = feed.paths.len();
-                    feed.paths.push(path);
-                    index_repo(&mut feed, slot, &repo, cursor, MAX_REPLAY_INDEX_FRAMES);
-                }
-                Err(error) => {
-                    tracing::warn!(repo = did.as_str(), %error, "a repo wouldn't open, so its commits stay unreplayed")
-                }
-            },
+        let source = ReplaySource::Repo(ReadGrant::internal(did.clone()));
+        match opener.open(&source) {
+            Ok(repo) => {
+                let slot = feed.sources.len();
+                feed.sources.push(source);
+                index_repo(&mut feed, slot, &repo, cursor, MAX_REPLAY_INDEX_FRAMES);
+            }
             Err(error) => {
-                tracing::warn!(repo = did.as_str(), %error, "a repo path wouldn't resolve, so its commits stay unreplayed")
+                tracing::warn!(repo = did.as_str(), %error, "a repo wouldn't open, so its commits stay unreplayed")
             }
         }
     }
     let mut index: Vec<IndexEntry> = feed.index.into();
     index.sort_unstable_by_key(IndexEntry::micros);
     feed.index = index.into();
+    feed.opener = Some(opener);
     feed
 }
 
@@ -711,8 +704,30 @@ impl IndexEntry {
     }
 }
 
+#[derive(Clone)]
+enum ReplaySource {
+    Meta,
+    Repo(ReadGrant),
+}
+
+#[derive(Clone)]
+struct Opener {
+    knot: KnotId,
+    repos: Repos,
+}
+
+impl Opener {
+    fn open(&self, source: &ReplaySource) -> Result<Repo, GitError> {
+        match source {
+            ReplaySource::Meta => self.repos.open_meta(&self.knot),
+            ReplaySource::Repo(grant) => self.repos.open(grant),
+        }
+    }
+}
+
 struct ReplayFeed {
-    paths: Vec<PathBuf>,
+    opener: Option<Opener>,
+    sources: Vec<ReplaySource>,
     index: VecDeque<IndexEntry>,
     buffer: VecDeque<(UnixMicros, Bytes)>,
     capped: bool,
@@ -722,7 +737,8 @@ struct ReplayFeed {
 impl ReplayFeed {
     fn empty() -> Self {
         Self {
-            paths: Vec::new(),
+            opener: None,
+            sources: Vec::new(),
             index: VecDeque::new(),
             buffer: VecDeque::new(),
             capped: false,
@@ -758,10 +774,10 @@ impl ReplayFeed {
                 None => break,
             }
         }
-        if taken.is_empty() {
+        let Some(opener) = self.opener.clone().filter(|_| !taken.is_empty()) else {
             return;
-        }
-        let paths = self.paths.clone();
+        };
+        let sources = self.sources.clone();
         let fetched = tokio::task::spawn_blocking(move || {
             let mut slots = taken
                 .iter()
@@ -774,7 +790,7 @@ impl ReplayFeed {
             slots.dedup();
             let opened = slots
                 .into_iter()
-                .filter_map(|slot| match Repo::open(&paths[slot]) {
+                .filter_map(|slot| match opener.open(&sources[slot]) {
                     Ok(repo) => Some((slot, repo)),
                     Err(error) => {
                         tracing::warn!(%error, "a repo wouldn't reopen for replay");
@@ -1041,7 +1057,7 @@ fn seq_ref() -> RefName {
     RefName::new(SEQ_REF).expect("the seq ref name is a valid ref name")
 }
 
-pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMicros {
+pub fn replay_floor(meta: &Repo, repos: &Repos, hosted: &[RepoDid]) -> UnixMicros {
     let mut floor = read_seq(meta).unwrap_or_else(|error| {
         tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
         UnixMicros::new(0)
@@ -1050,11 +1066,7 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
         floor = floor.max(UnixMicros::new(tip.rev.timestamp()));
     }
     for did in hosted {
-        match layout
-            .repo_path(did)
-            .map_err(|error| error.to_string())
-            .and_then(|path| Repo::open(&path).map_err(|error| error.to_string()))
-        {
+        match repos.open(&ReadGrant::internal(did.clone())) {
             Ok(repo) => match chain::tip(&repo) {
                 Ok(Some(tip)) => floor = floor.max(UnixMicros::new(tip.rev.timestamp())),
                 Ok(None) => {}
@@ -1074,9 +1086,9 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
     floor
 }
 
-pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
+pub fn persist_seq<C: Clock>(log: &EventLog<C>, repos: &Repos, knot: &KnotId) {
     let issued = log.last_issued();
-    let meta = match Repo::open(meta_path) {
+    let meta = match repos.open_meta(knot) {
         Ok(meta) => meta,
         Err(error) => {
             tracing::error!(%error, "the seq floor couldn't persist, the meta repo won't open");
@@ -1358,6 +1370,9 @@ mod tests {
     #[tokio::test]
     async fn the_seq_climbs_back_above_the_chains_after_a_hard_kill() {
         let (_dir, layout, did, repo, signer) = rig();
+        let knot = knot_types::KnotId::new("did:web:knot.test").unwrap();
+        let meta = layout.bootstrap_meta(&knot).unwrap();
+        let repos = Repos::new(layout);
         let first = log();
         {
             let mut emit = FirehoseEmit::new(&first, &did, UnixSeconds::new(1));
@@ -1373,14 +1388,14 @@ mod tests {
             .unwrap();
             emit.finish().unwrap();
             publish_account(&first, &did, false, Some("deleted"), UnixSeconds::new(1));
-            persist_seq(&first, repo.path());
+            persist_seq(&first, &repos, &knot);
             assert!(
                 chunks[0].rev.timestamp() < first.last_issued().get(),
                 "a non-commit event sits above the commit seqs"
             );
         }
         drop(first);
-        let floor = replay_floor(&repo, &layout, std::slice::from_ref(&did));
+        let floor = replay_floor(&meta, &repos, std::slice::from_ref(&did));
         assert!(
             floor.get() >= chain::tip(&repo).unwrap().unwrap().rev.timestamp(),
             "the floor covers every rev the chains hold"
@@ -1449,8 +1464,8 @@ mod tests {
                 .unwrap()
         });
         let replay = replay_index(
-            Path::new("/nonexistent-meta"),
-            &layout,
+            knot_types::KnotId::new("did:web:knot.test").unwrap(),
+            Repos::new(layout),
             std::slice::from_ref(did),
             UnixMicros::new(0),
         );
@@ -1476,7 +1491,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lost_stored_frame_ends_the_replay_without_serving_its_seq() {
-        let (_dir, _layout, _did, repo, signer) = rig();
+        let (_dir, layout, rigged, repo, signer) = rig();
         let path = repo.path().to_path_buf();
         tokio::task::spawn_blocking(move || {
             futures::executor::block_on(chain::materialize(
@@ -1497,7 +1512,11 @@ mod tests {
             "the ticker write leaves an unframed tip"
         );
         let mut feed = ReplayFeed {
-            paths: vec![repo.path().to_path_buf()],
+            opener: Some(Opener {
+                knot: knot_types::KnotId::new("did:web:knot.test").unwrap(),
+                repos: Repos::new(layout),
+            }),
+            sources: vec![ReplaySource::Repo(ReadGrant::internal(rigged))],
             index: VecDeque::from([IndexEntry::Chain(FrameAt {
                 micros: UnixMicros::new(tip.rev.timestamp()),
                 repo: 0,

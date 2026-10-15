@@ -123,19 +123,19 @@ async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
             RepoTarget::OwnerPath(o, p)
                 if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "barnacle.git") =>
             {
-                RepoLookup::Hosted(literal_did.clone())
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(literal_did.clone()))
             }
             RepoTarget::OwnerPath(o, p)
                 if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "anemone") =>
             {
-                RepoLookup::Hosted(plain_did.clone())
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(plain_did.clone()))
             }
             _ => RepoLookup::Unhosted,
         })
     };
     let addr = spawn(
         knot_pack::router(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             resolver,
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),
@@ -209,7 +209,7 @@ async fn http_clone_while_the_index_is_warming_is_unavailable_not_404() {
         .body(Body::empty())
         .unwrap();
     let response = knot_pack::router(
-        layout.clone(),
+        knot_acl::Repos::new(layout.clone()),
         Arc::clone(&resolver),
         std::sync::Arc::new(knot_runtime::SystemClock),
     )
@@ -227,7 +227,7 @@ async fn http_clone_while_the_index_is_warming_is_unavailable_not_404() {
         .body(Body::empty())
         .unwrap();
     let response = knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         resolver,
         std::sync::Arc::new(knot_runtime::SystemClock),
     )
@@ -251,7 +251,7 @@ async fn shallow_clone_over_protocol_v0() {
     let bare = layout.repo_path(&did).unwrap();
     let addr = spawn(
         knot_pack::router(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             serve_dids(),
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),
@@ -319,7 +319,7 @@ async fn shallow_fetch_of_an_annotated_tag() {
     let bare = layout.repo_path(&did).unwrap();
     let addr = spawn(
         knot_pack::router(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             serve_dids(),
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),
@@ -384,7 +384,7 @@ async fn pack_slot_limit_serializes_concurrent_clones_without_breaking_them() {
 
     let addr = spawn(
         knot_pack::router_with_pack_slots(
-            layout,
+            knot_acl::Repos::new(layout),
             serve_dids(),
             knot_resource::PackSlots::new(1),
             std::sync::Arc::new(knot_runtime::SystemClock),
@@ -437,7 +437,7 @@ async fn http_upload_archive_serves_a_framed_tar_and_guards_refuse_cob_raw_oids_
     framed.extend(pkt(b"argument HEAD\n"));
     framed.extend_from_slice(b"0000");
     let response = knot_pack::router(
-        layout.clone(),
+        knot_acl::Repos::new(layout.clone()),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     )
@@ -548,7 +548,7 @@ async fn http_upload_archive_honors_the_configured_archive_limit() {
         pack_slots: knot_resource::PackSlots::new(1),
         archive_limit: knot_git::ArchiveLimit::new(512),
         ..knot_pack::EdgeConfig::serving(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             serve_dids(),
             Arc::new(knot_runtime::SystemClock),
         )
@@ -596,7 +596,7 @@ async fn push_over_http_is_refused() {
     layout.create(&did).unwrap();
     let addr = spawn(
         knot_pack::router(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             serve_dids(),
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),
@@ -803,7 +803,7 @@ async fn http_boundary_encoding_and_streaming() {
     let tip = must(&work, &["rev-parse", "HEAD"]).trim().to_string();
 
     let router = knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     );
@@ -914,7 +914,7 @@ async fn the_knot_meta_repo_is_never_served_over_http() {
     layout.create(&visible).unwrap();
 
     let router = knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     );

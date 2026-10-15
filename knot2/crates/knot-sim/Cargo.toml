@@ -11,6 +11,7 @@ name = "knot-sim"
 path = "src/main.rs"
 
 [dependencies]
+knot-acl = { workspace = true }
 knot-types = { workspace = true }
 knot-config = { workspace = true }
 knot-runtime = { workspace = true }
