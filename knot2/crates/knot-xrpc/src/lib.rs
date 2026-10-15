@@ -10,6 +10,7 @@ mod firehose;
 mod forks;
 pub mod foster;
 mod git;
+mod gitauth;
 pub mod grants;
 pub mod handover;
 pub mod imports;
@@ -40,6 +41,7 @@ mod tests;
 pub use blobs::{BlobViews, RepoAttachments};
 pub use error::XrpcError;
 pub use firehose::{Feed, feed_of, persist_seq, replay_floor as firehose_floor};
+pub use gitauth::read_authenticator;
 pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
@@ -68,7 +70,7 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use http::request::Parts;
-use http::{HeaderMap, HeaderValue, StatusCode, header::AUTHORIZATION};
+use http::{HeaderMap, StatusCode, header::AUTHORIZATION};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -90,12 +92,13 @@ use knot_types::{
 };
 
 use base64::Engine;
-use knot_pack::SocketPeer;
+use knot_pack::{PackError, SocketPeer};
 use knot_resource::{
     AdmitGuard, Rejection, SocialBudgetBytes, SocialCharge, SubjectKey, SubjectLimiter,
 };
 
 pub(crate) const PUSH_NSID: &str = "org.tangled.git.receivePack";
+pub(crate) const FETCH_NSID: &str = "org.tangled.git.uploadPack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadBudget {
@@ -299,21 +302,12 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             return Ok(Viewer::anonymous());
         }
         let token = bearer(headers)?;
-        let replay = knot_atproto::ReplayGuard::ReusableUntilExpiry;
-        let addressed_to_repo = knot_atproto::token_audience(&token).is_ok_and(|aud| aud == *repo);
-        let proof = match addressed_to_repo {
-            true => {
-                self.atproto
-                    .verify_service_jwt_for_repo_guarded(&token, method.nsid(), repo, replay)
-                    .await
-            }
-            false => {
-                self.atproto
-                    .verify_service_jwt_guarded(&token, method.nsid(), replay)
-                    .await
-            }
-        };
-        proof.map(Viewer::from).map_err(map_verify_error)
+        let audience = knot_atproto::token_audience(&token)
+            .ok()
+            .filter(|aud| aud == repo);
+        self.verify_reusable(&token, method.nsid(), audience.as_ref())
+            .await
+            .map(Viewer::from)
     }
 
     pub(crate) async fn authenticate_write(
@@ -371,8 +365,8 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     pub(crate) async fn authenticate_push(
         &self,
         headers: &HeaderMap,
-    ) -> Result<AccountDid, XrpcError> {
-        let token = push_credential(headers)?;
+    ) -> Result<Authenticated, XrpcError> {
+        let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
         self.atproto
             .verify_service_jwt_guarded(
@@ -381,8 +375,61 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
                 knot_atproto::ReplayGuard::ReusableUntilExpiry,
             )
             .await
-            .map(Authenticated::into_did)
             .map_err(map_verify_error)
+    }
+
+    // owner/path urls take any audience, pinning one would let a prober map paths to dids
+    pub(crate) async fn git_reader(
+        &self,
+        socket: SocketPeer,
+        headers: &HeaderMap,
+        repo: Option<&RepoDid>,
+    ) -> Result<Viewer, XrpcError> {
+        if !headers.contains_key(AUTHORIZATION) {
+            return Ok(Viewer::anonymous());
+        }
+        let peer = self.proxy_trust.client_peer(headers, socket.ip());
+        let guard = admit_pre_auth(self, peer)?;
+        let token = git_credential(headers)?;
+        // git sends the same token for fetch and push so a push token has to read too
+        let method = knot_atproto::token_method(&token)
+            .ok()
+            .flatten()
+            .filter(|lxm| [FETCH_NSID, PUSH_NSID].contains(&lxm.as_str()))
+            .and_then(|lxm| Nsid::new_owned(lxm).ok())
+            .ok_or_else(|| XrpcError::auth_required("a git credential is a fetch or push token"))?;
+        let audience = knot_atproto::token_audience(&token)
+            .ok()
+            .filter(|aud| repo.is_none_or(|repo| aud == repo));
+        let proof = self
+            .verify_reusable(&token, &method, audience.as_ref())
+            .await;
+        if proof.is_ok() {
+            guard.refund();
+        }
+        proof.map(Viewer::from)
+    }
+
+    async fn verify_reusable(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        audience: Option<&RepoDid>,
+    ) -> Result<Authenticated, XrpcError> {
+        let replay = knot_atproto::ReplayGuard::ReusableUntilExpiry;
+        match audience {
+            Some(repo) => {
+                self.atproto
+                    .verify_service_jwt_for_repo_guarded(token, method, repo, replay)
+                    .await
+            }
+            None => {
+                self.atproto
+                    .verify_service_jwt_guarded(token, method, replay)
+                    .await
+            }
+        }
+        .map_err(map_verify_error)
     }
 }
 pub(crate) fn read_json_sidecar<T: DeserializeOwned>(
@@ -480,6 +527,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(
             service::RECEIVE_PACK_ROUTE,
             post(service::receive_pack::<H, C>),
+        )
+        .route(
+            service::UPLOAD_PACK_ROUTE,
+            post(service::upload_pack::<H, C>),
         )
         .route(
             branches::DELETE_ROUTE,
@@ -641,7 +692,7 @@ pub fn admit_social(budget: SocialBudgetBytes, charge: SocialCharge) -> Result<(
     ))
 }
 
-pub(crate) const BASIC_CHALLENGE: HeaderValue = HeaderValue::from_static("Basic realm=\"knot\"");
+pub(crate) use knot_pack::BASIC_CHALLENGE;
 
 fn strip_bearer(value: &str) -> Option<&str> {
     let (scheme, rest) = value.split_once(' ')?;
@@ -702,11 +753,11 @@ fn strip_basic(value: &str) -> Option<String> {
         .filter(|password| !password.is_empty())
 }
 
-fn push_credential(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
+fn git_credential(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
     let value = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| XrpcError::auth_required("Missing authorization header"))?;
+        .ok_or_else(|| XrpcError::auth_required(PackError::Unauthorized.to_string()))?;
     strip_bearer(value)
         .map(str::trim)
         .map(str::to_string)
@@ -781,18 +832,17 @@ pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
     }
 }
 
-pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
+// auth goes before the repo lookup so private and missing repos look the same
+pub(crate) async fn authenticate_pusher<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     socket: SocketPeer,
     headers: &HeaderMap,
-    read: &ReadGrant,
-    denied: &str,
-) -> Result<PushGrant, XrpcError> {
+) -> Result<(AccountDid, Viewer), XrpcError> {
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
-    let actor = state.authenticate_push(headers).await?;
+    let proof = state.authenticate_push(headers).await?;
     guard.refund();
-    authorize_push(state, &actor, read, denied).await
+    Ok(actor_and_viewer(proof))
 }
 
 pub(crate) fn actor_and_viewer(proof: Authenticated) -> (AccountDid, Viewer) {
@@ -838,6 +888,11 @@ impl RepoDidSegment {
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn repo_did(&self) -> Option<RepoDid> {
+        let trimmed = self.0.strip_suffix(".git").unwrap_or(&self.0);
+        RepoDid::new(trimmed).ok()
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -851,9 +906,9 @@ pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     segment: &RepoDidSegment,
     viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
-    let raw = segment.as_str();
-    let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
-    let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
+    let did = segment
+        .repo_did()
+        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
     git_grant(knot_acl::read_grant(&state.index, did, viewer))
 }
 
@@ -900,7 +955,7 @@ async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
 
 #[cfg(test)]
 mod credential_tests {
-    use super::push_credential;
+    use super::git_credential;
     use base64::Engine;
     use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 
@@ -920,13 +975,13 @@ mod credential_tests {
     #[test]
     fn a_bearer_token_is_taken_verbatim() {
         assert_eq!(
-            push_credential(&with("Bearer jwt.abc.def"))
+            git_credential(&with("Bearer jwt.abc.def"))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def"
         );
         assert_eq!(
-            push_credential(&with("bearer   jwt.abc.def"))
+            git_credential(&with("bearer   jwt.abc.def"))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def"
@@ -936,7 +991,7 @@ mod credential_tests {
     #[test]
     fn a_basic_credential_yields_the_password_after_the_first_colon() {
         assert_eq!(
-            push_credential(&with(&basic("x-tangled-token:jwt.abc.def")))
+            git_credential(&with(&basic("x-tangled-token:jwt.abc.def")))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def",
@@ -946,11 +1001,11 @@ mod credential_tests {
 
     #[test]
     fn malformed_or_empty_credentials_are_rejected() {
-        assert!(push_credential(&HeaderMap::new()).is_err());
-        assert!(push_credential(&with("Bearer    ")).is_err());
-        assert!(push_credential(&with(&basic("x-tangled-token:"))).is_err());
-        assert!(push_credential(&with(&basic("no-colon"))).is_err());
-        assert!(push_credential(&with("Basic !!!not-base64")).is_err());
-        assert!(push_credential(&with("Digest whatever")).is_err());
+        assert!(git_credential(&HeaderMap::new()).is_err());
+        assert!(git_credential(&with("Bearer    ")).is_err());
+        assert!(git_credential(&with(&basic("x-tangled-token:"))).is_err());
+        assert!(git_credential(&with(&basic("no-colon"))).is_err());
+        assert!(git_credential(&with("Basic !!!not-base64")).is_err());
+        assert!(git_credential(&with("Digest whatever")).is_err());
     }
 }

@@ -446,6 +446,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(Arc::clone(&advertiser)),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
             knot_acl::Repos::new(layout.clone()),
@@ -456,7 +457,12 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let router = write_routes
         .merge(advertisement.into_router())
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)));
-    let served = router.clone();
+    let served = router.clone().layer(axum::middleware::from_fn(
+        |mut request: axum::extract::Request, next: axum::middleware::Next| async move {
+            request.extensions_mut().insert(knot_pack::EarlyData::No);
+            next.run(request).await
+        },
+    ));
     tokio::spawn(async move {
         let _ = axum::serve(http_listener, served).await;
     });
@@ -467,6 +473,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             let edge = common::serve_edge(certdir.path(), || {
                 let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
                     receive: Some(Arc::clone(&advertiser)),
+                    authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
                     pack_slots: knot_resource::PackSlots::new(4),
                     ..knot_pack::EdgeConfig::serving(
                         knot_acl::Repos::new(layout.clone()),

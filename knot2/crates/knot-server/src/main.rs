@@ -713,6 +713,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
         handle_resolver: Some(handle_resolver),
         pack_slots: slots.pack.clone(),
         cache: pack_cache_config,

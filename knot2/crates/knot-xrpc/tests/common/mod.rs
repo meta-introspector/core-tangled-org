@@ -87,36 +87,41 @@ pub async fn serve_bob_pds(
     .await
 }
 
-pub fn pack_edge(world: &World) -> Router {
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&world.state.index);
-        Arc::new(
-            move |target: &knot_pack::RepoTarget, viewer: &knot_acl::Viewer| match target {
-                knot_pack::RepoTarget::Did(did) => {
-                    knot_acl::read_grant(&index, did.clone(), viewer).into()
-                }
-                knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                    knot_acl::read_grant_by_path(&index, owner, path, viewer).into()
-                }
-            },
-        )
-    };
+pub fn git_router(world: &World) -> Router {
+    let resolver = knot_pack::index_resolver(Arc::clone(&world.state.index));
     let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&world.state))),
         ..knot_pack::EdgeConfig::serving(
             knot_acl::Repos::new(world.layout.clone()),
             resolver,
             Arc::new(knot_runtime::SystemClock),
         )
     });
-    advertisement
-        .into_router()
-        .merge(write)
+    write
+        .merge(advertisement.into_router())
         .merge(world.router.clone())
+        .layer(axum::middleware::from_fn(tag_full_handshake))
 }
 
 pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
-    serve_router(pack_edge(world)).await
+    serve_router(git_router(world)).await
+}
+
+pub fn tag_early<B>(mut request: http::Request<B>) -> http::Request<B> {
+    request.extensions_mut().insert(knot_pack::EarlyData::Yes);
+    request
+}
+
+// tests have no tls edge so untagged requests count as full handshakes
+async fn tag_full_handshake(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if request.extensions().get::<knot_pack::EarlyData>().is_none() {
+        request.extensions_mut().insert(knot_pack::EarlyData::No);
+    }
+    next.run(request).await
 }
 
 pub async fn http_push(
@@ -816,6 +821,16 @@ impl World {
     }
 
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
+        self.register_as(did, name, rkey, knot_types::Visibility::default());
+    }
+
+    pub fn register_as(
+        &self,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
@@ -829,7 +844,7 @@ impl World {
             policy: self.state.contribution_policy,
             fostered: false,
             retired_at: None,
-            visibility: knot_types::Visibility::default(),
+            visibility,
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {

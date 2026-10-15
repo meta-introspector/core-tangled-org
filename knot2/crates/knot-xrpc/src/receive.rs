@@ -12,13 +12,13 @@ use axum::routing::post;
 use futures::TryStreamExt;
 use knot_acl::{PushGrant, ReadGrant, Viewer};
 use knot_messages::{ErrorKey, HttpMessages};
-use knot_pack::{PackError, PackReceiver, ReceivedPack, SocketPeer};
+use knot_pack::{PackError, PackReceiver, ReceivedPack, RepoTarget, SocketPeer};
 use knot_receive::{Push, land};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{ActorId, ObjectFormat};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
-use crate::{XrpcError, XrpcState, authenticate_and_authorize_push, run_blocking};
+use crate::{XrpcError, XrpcState, authenticate_pusher, authorize_push, run_blocking};
 
 const READ_CHUNK: usize = 64 * 1024;
 const ADVERTISEMENT: &str = "application/x-git-receive-pack-advertisement";
@@ -47,25 +47,22 @@ struct ReceiveGate<H, C> {
 impl<H: HttpTransport, C: Clock> knot_pack::ReceiveAdvertiser for ReceiveGate<H, C> {
     fn advertise(
         &self,
-        grant: ReadGrant,
+        target: RepoTarget,
         peer: SocketPeer,
         headers: HeaderMap,
     ) -> Pin<Box<dyn Future<Output = Response> + Send + '_>> {
-        Box::pin(async move { serve_advertisement(&self.state, grant, peer, &headers).await })
+        Box::pin(async move { serve_advertisement(&self.state, target, peer, &headers).await })
     }
 }
 
 async fn serve_advertisement<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    grant: ReadGrant,
+    target: RepoTarget,
     peer: SocketPeer,
     headers: &HeaderMap,
 ) -> Response {
-    let denied = state.catalog.http.push_denied.text();
-    let pushing = match authorized_pusher(state, peer, headers, &grant, &denied)
-        .await
-        .map_err(|error| Box::new(challenge(error)))
-    {
+    let resolve = |viewer: Viewer| async move { resolve_target(state, &target, &viewer) };
+    let pushing = match authorized_pusher(state, peer, headers, resolve).await {
         Ok(pushing) => pushing,
         Err(response) => return *response,
     };
@@ -84,6 +81,19 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     }
 }
 
+fn resolve_target<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: &RepoTarget,
+    viewer: &Viewer,
+) -> Result<ReadGrant, XrpcError> {
+    crate::git_grant(match target {
+        RepoTarget::Did(did) => knot_acl::read_grant(&state.index, did.clone(), viewer),
+        RepoTarget::OwnerPath(owner, path) => {
+            knot_acl::read_grant_by_path(&state.index, owner, path, viewer)
+        }
+    })
+}
+
 async fn receive_named<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(crate::RepoPathParams { did, name }): Path<crate::RepoPathParams>,
@@ -91,11 +101,16 @@ async fn receive_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let grant = match crate::resolve_repo_named(&state, &did, &name, &Viewer::anonymous()).await {
-        Ok(grant) => grant,
-        Err(error) => return error.into_response(),
+    let resolve = |viewer: Viewer| {
+        let state = &state;
+        let (did, name) = (&did, &name);
+        async move { crate::resolve_repo_named(state, did, name, &viewer).await }
     };
-    serve_receive(&state, grant, peer, &headers, body).await
+    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
+        Ok(authorized) => authorized,
+        Err(response) => return *response,
+    };
+    serve_receive(&state, authorized, body).await
 }
 
 async fn receive_did<H: HttpTransport, C: Clock>(
@@ -105,29 +120,22 @@ async fn receive_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let grant = match crate::resolve_repo_did(&state, &did, &Viewer::anonymous()) {
-        Ok(grant) => grant,
-        Err(error) => return error.into_response(),
+    let resolve = |viewer: Viewer| {
+        let (state, did) = (&state, &did);
+        async move { crate::resolve_repo_did(state, did, &viewer) }
     };
-    serve_receive(&state, grant, peer, &headers, body).await
+    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
+        Ok(authorized) => authorized,
+        Err(response) => return *response,
+    };
+    serve_receive(&state, authorized, body).await
 }
 
 async fn serve_receive<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    grant: ReadGrant,
-    peer: SocketPeer,
-    headers: &HeaderMap,
+    pushing: PushGrant,
     body: Body,
 ) -> Response {
-    let denied = state.catalog.http.push_denied.text();
-    let pushing = match authorized_pusher(state, peer, headers, &grant, &denied)
-        .await
-        .map_err(|error| Box::new(challenge(error)))
-    {
-        Ok(pushing) => pushing,
-        Err(response) => return *response,
-    };
-
     let knot_actor = match state.secrets.public_key(&state.knot_did) {
         Ok(public) => ActorId::from_secp256k1(public.as_bytes()),
         Err(error) => return XrpcError::from(error).into_response(),
@@ -199,7 +207,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     match landed {
         Ok(framed) => git_response(RESULT, framed),
         Err(error) => {
-            tracing::warn!(repo = grant.repo().as_str(), %error, "HTTP receive-pack failed");
+            tracing::warn!(repo = pushing.repo().as_str(), %error, "HTTP receive-pack failed");
             error.into_response()
         }
     }
@@ -235,14 +243,27 @@ fn drain_pack<R: Read>(
         .map_err(|error| map_receive_read(error, messages))
 }
 
-pub(crate) async fn authorized_pusher<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
+async fn authorized_pusher<H, C, F>(
+    state: &Arc<XrpcState<H, C>>,
     peer: SocketPeer,
     headers: &HeaderMap,
-    read: &ReadGrant,
-    denied: &str,
-) -> Result<PushGrant, XrpcError> {
-    authenticate_and_authorize_push(state, peer, headers, read, denied).await
+    resolve: impl FnOnce(Viewer) -> F,
+) -> Result<PushGrant, Box<Response>>
+where
+    H: HttpTransport,
+    C: Clock,
+    F: Future<Output = Result<ReadGrant, XrpcError>>,
+{
+    let (actor, viewer) = authenticate_pusher(state, peer, headers)
+        .await
+        .map_err(|error| Box::new(challenge(error)))?;
+    let read = resolve(viewer)
+        .await
+        .map_err(|error| Box::new(error.into_response()))?;
+    let denied = state.catalog.http.push_denied.text();
+    authorize_push(state, &actor, &read, &denied)
+        .await
+        .map_err(|error| Box::new(error.into_response()))
 }
 
 fn challenge(error: XrpcError) -> Response {

@@ -930,6 +930,7 @@ async fn the_knot_meta_repo_is_never_served_over_http() {
                     axum::http::Request::builder()
                         .method(method)
                         .uri(uri)
+                        .extension(knot_pack::EarlyData::No)
                         .body(Body::empty())
                         .unwrap(),
                 )
@@ -939,7 +940,8 @@ async fn the_knot_meta_repo_is_never_served_over_http() {
         }
     };
 
-    let not_found = axum::http::StatusCode::NOT_FOUND;
+    // anonymous gets the same answer from the knot's own repo as from a hidden one
+    let not_found = axum::http::StatusCode::UNAUTHORIZED;
     assert_eq!(
         status(
             "GET",

@@ -56,7 +56,12 @@ fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> a
 
 async fn get(router: axum::Router, uri: &str) -> (StatusCode, Vec<u8>) {
     let response = router
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::get(uri)
+                .extension(knot_pack::EarlyData::No)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = response.status();
@@ -110,8 +115,8 @@ async fn a_handle_owner_is_not_found_when_unknown_or_unresolvable() {
     .await;
     assert_eq!(
         unknown,
-        StatusCode::NOT_FOUND,
-        "a handle the resolver rejects isn't found"
+        StatusCode::UNAUTHORIZED,
+        "a handle the resolver rejects answers like any repo an anonymous caller can't see"
     );
     let (no_resolver, _) = get(
         build(&layout, None),
@@ -120,7 +125,7 @@ async fn a_handle_owner_is_not_found_when_unknown_or_unresolvable() {
     .await;
     assert_eq!(
         no_resolver,
-        StatusCode::NOT_FOUND,
-        "a handle owner with no resolver configured isn't found"
+        StatusCode::UNAUTHORIZED,
+        "a handle owner with no resolver configured answers the same"
     );
 }

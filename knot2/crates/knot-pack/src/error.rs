@@ -1,12 +1,19 @@
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 pub use knot_storage::PackLimit;
+
+// one realm for every git and lfs challenge so hidden and missing repos look the same
+pub const BASIC_CHALLENGE: HeaderValue = HeaderValue::from_static("Basic realm=\"knot\"");
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
     #[error("repository not found")]
     NotFound,
+    #[error("authentication required")]
+    Unauthorized,
+    #[error("this request needs a completed handshake")]
+    TooEarly,
     #[error("repository index is warming, retry shortly")]
     Unavailable,
     #[error("invalid request path: {0}")]
@@ -50,6 +57,8 @@ impl PackError {
     pub fn http_status(&self) -> StatusCode {
         match self {
             PackError::NotFound => StatusCode::NOT_FOUND,
+            PackError::Unauthorized => StatusCode::UNAUTHORIZED,
+            PackError::TooEarly => StatusCode::TOO_EARLY,
             PackError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             PackError::PushOverSsh => StatusCode::FORBIDDEN,
             PackError::BadPath(_) | PackError::UnsupportedService => StatusCode::BAD_REQUEST,
@@ -66,6 +75,14 @@ impl PackError {
 
 impl IntoResponse for PackError {
     fn into_response(self) -> Response {
-        (self.http_status(), self.to_string()).into_response()
+        match self {
+            PackError::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, BASIC_CHALLENGE)],
+                self.to_string(),
+            )
+                .into_response(),
+            _ => (self.http_status(), self.to_string()).into_response(),
+        }
     }
 }

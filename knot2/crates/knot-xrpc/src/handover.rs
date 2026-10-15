@@ -553,7 +553,8 @@ async fn advertised_cobs(
 ) -> Result<Shadow, XrpcError> {
     let refs = match knot_pack::remote_refs(state.git_http.as_ref(), url, &[COBS_PREFIX]).await {
         Ok(refs) => refs,
-        Err(knot_pack::FetchError::Status(status)) if status.get() == 404 => {
+        // fostered repos are public and an anonymous miss answers 401, so both mean no shadow there
+        Err(knot_pack::FetchError::Status(status)) if matches!(status.get(), 401 | 404) => {
             return Ok(Shadow::Absent);
         }
         Err(other) => return Err(forks::map_fetch(other)),

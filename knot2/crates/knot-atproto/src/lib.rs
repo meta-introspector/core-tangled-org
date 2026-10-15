@@ -14,7 +14,7 @@ pub use identity::{
 };
 pub use jwt::{
     JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_repo_token, mint_service_jwt, token_audience,
+    mint_repo_token, mint_service_jwt, token_audience, token_method,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;

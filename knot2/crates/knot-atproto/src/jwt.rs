@@ -274,6 +274,14 @@ pub fn token_audience(token: &ServiceJwt) -> Result<RepoDid, JwtError> {
     repo_audience(&parse(token)?)
 }
 
+pub fn token_method(token: &ServiceJwt) -> Result<Option<String>, JwtError> {
+    Ok(parse(token)?
+        .claims()
+        .lxm
+        .as_ref()
+        .map(|lxm| lxm.as_str().to_owned()))
+}
+
 fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
     match key.codec {
         KeyCodec::Secp256k1 => VerifyKey::from_k256_bytes(&key.bytes)

@@ -13,6 +13,7 @@ use crate::XrpcState;
 use crate::error::XrpcError;
 pub(crate) const VERSION_ROUTE: &str = "/xrpc/org.tangled.knot.describeKnot";
 pub(crate) const RECEIVE_PACK_ROUTE: &str = "/xrpc/org.tangled.git.receivePack";
+pub(crate) const UPLOAD_PACK_ROUTE: &str = "/xrpc/org.tangled.git.uploadPack";
 pub(crate) const HEALTH_ROUTE: &str = "/xrpc/_health";
 
 const WIRE_VERSION: &str = "v1.20.0";
@@ -89,5 +90,14 @@ pub(crate) async fn receive_pack<H: HttpTransport, C: Clock>(
     method: crate::Method,
 ) -> Result<Response, XrpcError> {
     state.authenticate_write(&headers, &method).await?;
+    Ok(axum::http::StatusCode::OK.into_response())
+}
+
+pub(crate) async fn upload_pack<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: http::HeaderMap,
+    method: crate::Method,
+) -> Result<Response, XrpcError> {
+    state.authenticate(&headers, &method).await?;
     Ok(axum::http::StatusCode::OK.into_response())
 }

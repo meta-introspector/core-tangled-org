@@ -1,0 +1,43 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use axum::http::{HeaderMap, StatusCode};
+use knot_acl::Viewer;
+use knot_pack::{PackError, ReadAuthenticator, RepoTarget, SocketPeer};
+use knot_runtime::{Clock, HttpTransport};
+
+use crate::XrpcState;
+
+pub fn read_authenticator<H: HttpTransport, C: Clock>(
+    state: Arc<XrpcState<H, C>>,
+) -> Arc<dyn ReadAuthenticator> {
+    Arc::new(GitReaders { state })
+}
+
+struct GitReaders<H, C> {
+    state: Arc<XrpcState<H, C>>,
+}
+
+impl<H: HttpTransport, C: Clock> ReadAuthenticator for GitReaders<H, C> {
+    fn authenticate<'a>(
+        &'a self,
+        target: &'a RepoTarget,
+        peer: SocketPeer,
+        headers: &'a HeaderMap,
+    ) -> Pin<Box<dyn Future<Output = Result<Viewer, PackError>> + Send + 'a>> {
+        Box::pin(async move {
+            let repo = match target {
+                RepoTarget::Did(did) => Some(did),
+                RepoTarget::OwnerPath(..) => None,
+            };
+            self.state
+                .git_reader(peer, headers, repo)
+                .await
+                .map_err(|error| match error.status() {
+                    StatusCode::UNAUTHORIZED => PackError::Unauthorized,
+                    _ => PackError::Unavailable,
+                })
+        })
+    }
+}

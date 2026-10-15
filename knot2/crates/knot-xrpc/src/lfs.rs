@@ -155,25 +155,76 @@ fn fail(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-fn lfs_error(error: crate::XrpcError) -> Box<Response> {
-    Box::new(fail(error.status(), &error.to_string()))
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Named(&'a crate::OwnerSegment, &'a crate::RepoNameSegment),
+    Did(&'a crate::RepoDidSegment),
 }
 
-fn resolve_did<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    segment: &crate::RepoDidSegment,
-) -> Result<ReadGrant, Box<Response>> {
-    crate::resolve_repo_did(state, segment, &Viewer::anonymous()).map_err(lfs_error)
+impl Target<'_> {
+    fn path_prefix(self) -> String {
+        match self {
+            Target::Named(owner, name) => format!("{}/{}", owner.as_str(), name.as_str()),
+            Target::Did(did) => did.as_str().to_string(),
+        }
+    }
+
+    fn repo_did(self) -> Option<RepoDid> {
+        match self {
+            Target::Named(..) => None,
+            Target::Did(did) => did.repo_did(),
+        }
+    }
+
+    async fn resolve<H: HttpTransport, C: Clock>(
+        self,
+        state: &XrpcState<H, C>,
+        viewer: &Viewer,
+    ) -> Result<ReadGrant, crate::XrpcError> {
+        match self {
+            Target::Named(owner, name) => {
+                crate::resolve_repo_named(state, owner, name, viewer).await
+            }
+            Target::Did(did) => crate::resolve_repo_did(state, did, viewer),
+        }
+    }
 }
 
-async fn resolve_named<H: HttpTransport, C: Clock>(
+// anon gets the 401 challenge for a missing repo too so private ones can't be probed
+async fn readable_grant<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    owner: &crate::OwnerSegment,
-    name: &crate::RepoNameSegment,
+    target: Target<'_>,
+    peer: SocketPeer,
+    headers: &HeaderMap,
 ) -> Result<ReadGrant, Box<Response>> {
-    crate::resolve_repo_named(state, owner, name, &Viewer::anonymous())
+    let viewer = state
+        .git_reader(peer, headers, target.repo_did().as_ref())
         .await
-        .map_err(lfs_error)
+        .map_err(challenge)?;
+    let anonymous = !headers.contains_key(header::AUTHORIZATION);
+    target.resolve(state, &viewer).await.map_err(|error| {
+        match anonymous && error.status() == StatusCode::NOT_FOUND {
+            true => challenge(crate::XrpcError::auth_required(
+                knot_pack::PackError::Unauthorized.to_string(),
+            )),
+            false => challenge(error),
+        }
+    })
+}
+
+async fn pushable_grant<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: Target<'_>,
+    peer: SocketPeer,
+    headers: &HeaderMap,
+) -> Result<PushGrant, Box<Response>> {
+    let (actor, viewer) = crate::authenticate_pusher(state, peer, headers)
+        .await
+        .map_err(challenge)?;
+    let read = target.resolve(state, &viewer).await.map_err(challenge)?;
+    crate::authorize_push(state, &actor, &read, PUSH_DENIED)
+        .await
+        .map_err(challenge)
 }
 
 #[derive(serde::Deserialize)]
@@ -206,19 +257,7 @@ async fn batch_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let grant = match resolve_named(&state, &did, &name).await {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_batch(
-        &state,
-        grant,
-        &format!("{}/{}", did.as_str(), name.as_str()),
-        peer,
-        &headers,
-        body,
-    )
-    .await
+    serve_batch(&state, Target::Named(&did, &name), peer, &headers, body).await
 }
 
 async fn batch_did<H: HttpTransport, C: Clock>(
@@ -228,17 +267,12 @@ async fn batch_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let grant = match resolve_did(&state, &did) {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_batch(&state, grant, did.as_str(), peer, &headers, body).await
+    serve_batch(&state, Target::Did(&did), peer, &headers, body).await
 }
 
 async fn serve_batch<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    grant: ReadGrant,
-    path_prefix: &str,
+    target: Target<'_>,
     peer: SocketPeer,
     headers: &HeaderMap,
     body: Result<Bytes, BytesRejection>,
@@ -283,34 +317,30 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
         );
     }
     let base = &state.knot_service_url;
-    let objects: Result<Vec<BatchResponseObject>, Box<Response>> = match request.operation {
-        BatchOperation::Upload => {
-            match crate::receive::authorized_pusher(state, peer, headers, &grant, PUSH_DENIED)
-                .await
-                .map_err(|error| Box::new(challenge(error)))
-            {
-                Ok(_pushing) => match probe_all(lfs.open(&grant), &request.objects).await {
-                    Ok(stored) => request
-                        .objects
-                        .iter()
-                        .zip(stored)
-                        .map(|(object, present)| upload_action(base, path_prefix, object, present))
-                        .collect(),
-                    Err(response) => Err(response),
-                },
-                Err(response) => return *response,
-            }
-        }
-        BatchOperation::Download => match probe_all(lfs.open(&grant), &request.objects).await {
-            Ok(stored) => request
-                .objects
-                .iter()
-                .zip(stored)
-                .map(|(object, stored)| downloadable(base, path_prefix, object, stored))
-                .collect(),
-            Err(response) => Err(response),
-        },
+    let path_prefix = target.path_prefix();
+    let grant = match request.operation {
+        BatchOperation::Upload => pushable_grant(state, target, peer, headers)
+            .await
+            .map(|pushing| pushing.read().clone()),
+        BatchOperation::Download => readable_grant(state, target, peer, headers).await,
     };
+    let grant = match grant {
+        Ok(grant) => grant,
+        Err(response) => return *response,
+    };
+    let stored = match probe_all(lfs.open(&grant), &request.objects).await {
+        Ok(stored) => stored,
+        Err(response) => return *response,
+    };
+    let objects: Result<Vec<BatchResponseObject>, Box<Response>> = request
+        .objects
+        .iter()
+        .zip(stored)
+        .map(|(object, stored)| match request.operation {
+            BatchOperation::Upload => upload_action(base, &path_prefix, object, stored),
+            BatchOperation::Download => downloadable(base, &path_prefix, object, stored),
+        })
+        .collect();
     let objects = match objects {
         Ok(objects) => objects,
         Err(response) => return *response,
@@ -331,12 +361,11 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
         .into_response()
 }
 
-fn challenge(error: crate::XrpcError) -> Response {
-    if error.status() == StatusCode::UNAUTHORIZED {
-        unauthorized(&error.to_string())
-    } else {
-        error.into_response()
-    }
+fn challenge(error: crate::XrpcError) -> Box<Response> {
+    Box::new(match error.status() {
+        StatusCode::UNAUTHORIZED => unauthorized(&error.to_string()),
+        _ => fail(error.status(), &error.to_string()),
+    })
 }
 
 fn unauthorized(message: &str) -> Response {
@@ -471,38 +500,37 @@ fn object_href(
 async fn object_named<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(RepoObjectParams { did, name, oid }): Path<RepoObjectParams>,
+    peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let grant = match resolve_named(&state, &did, &name).await {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_object(&state, grant, &oid, request).await
+    serve_object(&state, Target::Named(&did, &name), &oid, peer, request).await
 }
 
 async fn object_did<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(DidObjectParams { did, oid }): Path<DidObjectParams>,
+    peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let grant = match resolve_did(&state, &did) {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_object(&state, grant, &oid, request).await
+    serve_object(&state, Target::Did(&did), &oid, peer, request).await
 }
 
 async fn serve_object<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    grant: ReadGrant,
+    target: Target<'_>,
     oid_raw: &OidSegment,
+    peer: SocketPeer,
     mut request: Request,
 ) -> Response {
-    let repo = grant.repo();
     let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
+    let grant = match readable_grant(state, target, peer, request.headers()).await {
+        Ok(grant) => grant,
+        Err(response) => return *response,
+    };
+    let repo = grant.repo();
     let located = {
         let store = lfs.open(&grant);
         let oid = oid.clone();
@@ -574,11 +602,7 @@ async fn object_upload_named<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let grant = match resolve_named(&state, &did, &name).await {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_object_upload(&state, grant, &oid, peer, request).await
+    serve_object_upload(&state, Target::Named(&did, &name), &oid, peer, request).await
 }
 
 async fn object_upload_did<H: HttpTransport, C: Clock>(
@@ -587,38 +611,25 @@ async fn object_upload_did<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let grant = match resolve_did(&state, &did) {
-        Ok(grant) => grant,
-        Err(response) => return *response,
-    };
-    serve_object_upload(&state, grant, &oid, peer, request).await
+    serve_object_upload(&state, Target::Did(&did), &oid, peer, request).await
 }
 
 async fn serve_object_upload<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    grant: ReadGrant,
+    target: Target<'_>,
     oid_raw: &OidSegment,
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = grant.repo();
     let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
-    let pushing = match crate::receive::authorized_pusher(
-        state,
-        peer,
-        request.headers(),
-        &grant,
-        PUSH_DENIED,
-    )
-    .await
-    .map_err(|error| Box::new(challenge(error)))
-    {
+    let pushing = match pushable_grant(state, target, peer, request.headers()).await {
         Ok(pushing) => pushing,
         Err(response) => return *response,
     };
+    let repo = pushing.repo();
     let Some(size) = content_length(request.headers()) else {
         return fail(
             StatusCode::LENGTH_REQUIRED,

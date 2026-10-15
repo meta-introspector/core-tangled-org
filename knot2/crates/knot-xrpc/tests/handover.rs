@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use common::{World, nsid, owner, pack_edge, post_authed, serve_router};
+use common::{World, git_router, nsid, owner, post_authed, serve_router};
 use http::StatusCode;
 use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored};
 use knot_git::RefUpdate;
@@ -70,7 +70,7 @@ fn did_edge(document: serde_json::Value) -> axum::Router {
 }
 
 async fn serve_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
-    serve_router(ack_edge(sink).fallback_service(pack_edge(world))).await
+    serve_router(ack_edge(sink).fallback_service(git_router(world))).await
 }
 
 fn latest_commit_edge(rev: Tid) -> axum::Router {
@@ -89,14 +89,14 @@ async fn serve_foster_with_rev(world: &World, sink: AckSink, rev: Tid) -> std::n
     serve_router(
         ack_edge(sink)
             .merge(latest_commit_edge(rev))
-            .fallback_service(pack_edge(world)),
+            .fallback_service(git_router(world)),
     )
     .await
 }
 
 async fn serve_stuck_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
     serve_router(ack_edge(sink).fallback_service(
-        pack_edge(world).layer(axum::middleware::from_fn(
+        git_router(world).layer(axum::middleware::from_fn(
             |request: axum::http::Request<axum::body::Body>,
              next: axum::middleware::Next| async move {
                 let listing = request.uri().path().ends_with("com.atproto.repo.listRecords");
@@ -432,7 +432,7 @@ async fn a_foster_key_that_didnt_sign_the_graphs_stops_the_handover() {
     let service = foster.state.knot_service_url.clone();
     let stranger = knot_runtime::K256Signer::generate(&knot_runtime::OsEntropy);
     let lying = knot_atproto::knot_did_document(&knot, &stranger.public_key(), &service);
-    let addr = serve_router(did_edge(lying).fallback_service(pack_edge(&foster))).await;
+    let addr = serve_router(did_edge(lying).fallback_service(git_router(&foster))).await;
 
     let upgrade = local_knot();
     let outcome = trigger(&upgrade, addr).await;
@@ -667,7 +667,7 @@ async fn a_decoy_verification_method_cant_misdirect_the_foster_key() {
     *document.get_mut("verificationMethod").unwrap() = serde_json::Value::Array(methods);
     let addr = serve_router(
         ack_edge(sink.clone())
-            .fallback_service(did_edge(document).fallback_service(pack_edge(&foster))),
+            .fallback_service(did_edge(document).fallback_service(git_router(&foster))),
     )
     .await;
 
@@ -1069,7 +1069,7 @@ fn hanging_ack_edge() -> axum::Router {
 async fn a_canceled_live_pull_stops_and_releases_the_repo() {
     let foster = fostering();
     seed_foster_record(&foster).await;
-    let addr = serve_router(hanging_ack_edge().fallback_service(pack_edge(&foster))).await;
+    let addr = serve_router(hanging_ack_edge().fallback_service(git_router(&foster))).await;
     let upgrade = local_knot();
     let (status, _) = post_trigger(&upgrade, &owner(), addr).await;
     assert_eq!(status, StatusCode::OK);
