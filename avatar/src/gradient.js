@@ -1,9 +1,9 @@
-// Deterministic, atmospheric multicolor gradients for placeholder avatars.
+// Deterministic, vibrant gradients for placeholder avatars.
 //
 // Everything is derived from the actor string alone, so the same actor always
 // gets the same gradient and nothing needs to be stored anywhere. The colors
-// are intentionally light and hue-harmonious (analogous stops plus a soft light
-// source) so the result reads as a calm atmosphere rather than random noise.
+// are the seven chromatic entries of the base16 material darker palette, so
+// every stop is a saturated, high-contrast color instead of a washed-out tint.
 
 // 32-bit FNV-1a. The old placeholder used a rolling hash to pick a flat color;
 // this keeps the same "same actor, same result" property while giving the PRNG
@@ -28,18 +28,20 @@ const mulberry32 = (seed) => {
   };
 };
 
-const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const round = (n, places = 1) => Number(n.toFixed(places));
 
-const hsl = (h, s, l) => {
-  const hue = ((h % 360) + 360) % 360;
-  return `hsl(${round(hue)}, ${round(s)}%, ${round(l)}%)`;
-};
-
-const pick = (rand, values) => values[Math.floor(rand() * values.length)];
-
-// Hue travels that stay multicolor without turning muddy.
-const HUE_SPREADS = [32, 48, 64, 82, 104, 128, 156];
+// The seven chromatic colors of base16 material darker, ordered around the
+// wheel so a run of them stays harmonious: red, orange, yellow, green, cyan,
+// blue, purple.
+const PALETTE = [
+  "#f07178", // red
+  "#f78c6c", // orange
+  "#ffcb6b", // yellow
+  "#c3e88d", // green
+  "#89ddff", // cyan
+  "#82aaff", // blue
+  "#c792ea" // purple
+];
 
 /**
  * Pick all the parameters for an actor's gradient.
@@ -49,36 +51,31 @@ const HUE_SPREADS = [32, 48, 64, 82, 104, 128, 156];
 export const gradientFor = (actor) => {
   const rand = mulberry32(hashString(actor));
 
-  const baseHue = rand() * 360;
-  const direction = rand() < 0.5 ? -1 : 1;
-  const spread = pick(rand, HUE_SPREADS) * direction;
-  const stopCount = 3 + Math.floor(rand() * 3); // 3..5 stops
   const angle = Math.round(rand() * 360);
-  const saturation = 58 + rand() * 24; // 58..82%
-  const lightness = 76 + rand() * 10; // 76..86%, deliberately light
+  const stopCount = 3 + Math.floor(rand() * 3); // 3..5 stops
+  const direction = rand() < 0.5 ? -1 : 1;
+  const start = Math.floor(rand() * PALETTE.length);
 
+  // walk the palette from a random entry, wrapping, so the stops are a run of
+  // neighbouring hues rather than a random collage
   const stops = [];
   for (let i = 0; i < stopCount; i++) {
-    const t = stopCount === 1 ? 0 : i / (stopCount - 1);
-    // ease the hue so the ends stay calm while the middle carries the color
-    const hue = baseHue + spread * (0.35 + 0.65 * t);
-    // lift and desaturate the middle a touch so the gradient has a soft glow
-    const lift = Math.sin(t * Math.PI) * 6;
-    const sat = saturation - Math.sin(t * Math.PI) * 6;
+    const index =
+      (((start + direction * i) % PALETTE.length) + PALETTE.length) %
+      PALETTE.length;
     stops.push({
-      offset: t,
-      color: hsl(hue, clamp(sat, 40, 90), clamp(lightness + lift, 70, 92)),
+      offset: stopCount === 1 ? 0 : i / (stopCount - 1),
+      color: PALETTE[index]
     });
   }
 
-  // A soft light source for atmosphere.
-  const glowHue = baseHue + spread * 0.5;
+  // A soft light source for atmosphere, drawn from another palette color.
   const glow = {
     x: round(0.2 + rand() * 0.6, 2),
     y: round(0.15 + rand() * 0.5, 2),
     r: round(0.55 + rand() * 0.35, 2),
-    opacity: round(0.28 + rand() * 0.22, 2),
-    color: hsl(glowHue, 90, 93),
+    opacity: round(0.25 + rand() * 0.2, 2),
+    color: PALETTE[Math.floor(rand() * PALETTE.length)]
   };
 
   return { angle, stops, glow };
