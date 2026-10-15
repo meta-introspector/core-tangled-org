@@ -4,6 +4,7 @@ use knot_git::{GitError, Layout, Repo};
 use knot_index::{Index, Resolved, SocialIndex, SocialView};
 use knot_types::{
     AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
+    Visibility,
 };
 
 use crate::{Acl, Viewer, can_push};
@@ -120,10 +121,26 @@ impl Social {
     }
 }
 
-pub fn read_grant(index: &Index, repo: RepoDid, _viewer: &Viewer) -> Resolved<Option<ReadGrant>> {
+pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Option<ReadGrant>> {
     index
-        .owner_of(&repo)
-        .map(|owner| owner.map(|_| ReadGrant(repo)))
+        .visibility_of(&repo)
+        .map(|visibility| match visibility? {
+            Visibility::Public => Some(ReadGrant(repo)),
+            Visibility::Private => reads_private(index, &repo, viewer).then_some(ReadGrant(repo)),
+        })
+}
+
+// a warming index reads as a stranger because answering "warming" would leak that the repo exists
+fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
+    let Some(who) = viewer.account() else {
+        return false;
+    };
+    let owns = matches!(index.owner_of(repo), Resolved::Ready(Some(owner)) if owner.is(who));
+    let collaborates = matches!(
+        index.effective_collaborator(repo, who),
+        Resolved::Ready(true)
+    );
+    (owns || collaborates) && matches!(index.is_blocked(who), Resolved::Ready(false))
 }
 
 pub fn read_grant_by_path(

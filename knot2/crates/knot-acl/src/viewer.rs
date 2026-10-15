@@ -20,6 +20,13 @@ impl Viewer {
     }
 }
 
+#[cfg(test)]
+impl Viewer {
+    pub(crate) fn of(account: AccountDid) -> Self {
+        Self(Some(account))
+    }
+}
+
 impl From<Authenticated> for Viewer {
     fn from(proof: Authenticated) -> Self {
         Self(Some(proof.into_did()))
