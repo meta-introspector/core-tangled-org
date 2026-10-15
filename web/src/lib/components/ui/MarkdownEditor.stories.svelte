@@ -30,6 +30,7 @@
 <Story name="With content" args={{ value: content }} />
 <Story name="Preview" args={{ value: content, preview: true }} />
 <Story name="Disabled" args={{ value: content, disabled: true }} />
+<Story name="Without toolbar" args={{ value: content, toolbar: false }} />
 <Story
 	name="Formatting"
 	play={async ({ canvasElement }) => {

@@ -32,8 +32,7 @@
 					root: layerCard(),
 					toolbar: "border-b-0 bg-transparent p-px",
 					body: layerCardPrimary({
-						padding: "none",
-						class: "focus-within:ring-2 focus-within:ring-border-strong"
+						padding: "none"
 					})
 				},
 				false: ""
@@ -49,14 +48,6 @@
 				compact: false,
 				disabled: true,
 				class: { root: "cursor-not-allowed ring-border-disabled" }
-			},
-			{
-				compact: false,
-				layered: false,
-				disabled: false,
-				class: {
-					root: "focus-within:ring-2 focus-within:ring-border-strong"
-				}
 			}
 		],
 		defaultVariants: {
@@ -179,6 +170,7 @@
 		value?: string;
 		markup: MarkupContext;
 		preview?: boolean;
+		toolbar?: boolean;
 		id?: string;
 		name?: string;
 		rows?: number;
@@ -196,9 +188,10 @@
 		value = $bindable(""),
 		markup,
 		preview = $bindable(false),
+		toolbar = true,
 		id,
 		name,
-		rows = 12,
+		rows = 3,
 		placeholder,
 		disabled = false,
 		autofocus = false,
@@ -416,7 +409,7 @@
 {/snippet}
 
 <div class={classes.root()}>
-	{#if !compact}
+	{#if !compact && toolbar}
 		<div class={classes.toolbar()}>
 			<div
 				bind:this={toolRow}

@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the field's resting height, exported so anything that swaps itself in for the field —
-	// MarkdownEditor's preview pane — can match it and avoid resizing the box as you toggle
-	// between them.
-	export const textareaMinHeight = "min-h-64";
+	// the field's resting height (3 text lines), exported so anything that swaps itself in for
+	// the field — MarkdownEditor's preview pane — can match it and avoid resizing the box as you
+	// toggle between them.
+	export const textareaMinHeight = "min-h-19";
 
 	export const textareaField = tv({
 		slots: {
@@ -17,15 +17,13 @@
 			// root's border sits outside it.
 			size: {
 				regular: { textarea: textareaMinHeight },
-				small: { textarea: "min-h-20" },
+				small: { textarea: "min-h-14" },
 				unsized: { textarea: "" }
 			},
 			error: {
-				false: {
-					root: "focus-within:ring-1 focus-within:ring-border-strong focus-within:inset-ring-border-strong"
-				},
+				false: {},
 				true: {
-					root: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger focus-within:ring-1 focus-within:ring-border-focus-danger focus-within:inset-ring-border-focus-danger",
+					root: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger",
 					textarea: "placeholder:text-foreground-danger"
 				}
 			},
