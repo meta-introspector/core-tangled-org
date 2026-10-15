@@ -87,13 +87,6 @@
 	{/snippet}
 </Story>
 
-<!-- a versionRange spanning more than one version renders the Interdiff tag -->
-<Story name="Interdiff selected" args={{ versionRange: { start: 0, end: 1 } }}>
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
-
 <!-- the appview slots resubmit/approve buttons in here, next to the version list -->
 <Story name="With actions slot">
 	{#snippet template(args)}

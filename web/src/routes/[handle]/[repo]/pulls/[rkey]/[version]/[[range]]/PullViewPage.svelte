@@ -10,7 +10,6 @@
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
 	import ChevronDown from "$icon/chevron-down";
-	import ChevronsLeftRightEllipsis from "$icon/chevrons-left-right-ellipsis";
 	import FileDiff from "$icon/file-diff";
 	import Layers from "$icon/layers";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -53,7 +52,6 @@
 	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
@@ -879,15 +877,6 @@
 			>
 				Jump to bottom
 			</Button>
-		{/if}
-		{#if isInterdiff}
-			<Tag
-				icon={ChevronsLeftRightEllipsis}
-				color="highlight"
-				class="w-full justify-center rounded-sm p-2xs sm:hidden"
-			>
-				Interdiff #{versionRange.start} → #{versionRange.end}
-			</Tag>
 		{/if}
 		{#if conflicts.length}
 			<details

@@ -414,7 +414,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByText("Interdiff")).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Show all changes" })).toBeVisible();
 	}}
 />
