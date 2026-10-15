@@ -49,6 +49,20 @@ pub enum RecordPresence {
     Absent,
 }
 
+// the fields are private so only a verified service jwt can make one
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authenticated(AccountDid);
+
+impl Authenticated {
+    pub fn did(&self) -> &AccountDid {
+        &self.0
+    }
+
+    pub fn into_did(self) -> AccountDid {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayGuard {
     SingleUse,
@@ -658,7 +672,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         &self,
         token: &ServiceJwt,
         method: &Nsid,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         self.verify_service_jwt_guarded(token, method, ReplayGuard::SingleUse)
             .await
     }
@@ -668,7 +682,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         replay: ReplayGuard,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         self.verify_addressed(token, method, &self.knot_did, replay)
             .await
     }
@@ -678,7 +692,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         repo: &RepoDid,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         self.verify_addressed(token, method, repo, ReplayGuard::SingleUse)
             .await
     }
@@ -689,7 +703,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         audience: &impl jwt::TokenAudience,
         replay: ReplayGuard,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         let parsed = jwt::parse(token)?;
         let issuer = jwt::issuer(&parsed)?;
         let now_micros = self.clock.now_unix_micros();
@@ -708,7 +722,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             }
             ReplayGuard::ReusableUntilExpiry => drop(jti),
         }
-        Ok(issuer)
+        Ok(Authenticated(issuer))
     }
 
     pub async fn submit_plc_operation(
@@ -1958,7 +1972,7 @@ mod tests {
         });
         let token = mint(&signing, &claims);
         let authed = atproto.verify_service_jwt(&token, &method).await.unwrap();
-        assert_eq!(authed, did(SQUID));
+        assert_eq!(authed.into_did(), did(SQUID));
     }
 
     #[tokio::test]
@@ -1995,7 +2009,11 @@ mod tests {
         });
         let token = mint(&signer(9), &claims);
         assert_eq!(
-            atproto.verify_service_jwt(&token, &method).await.unwrap(),
+            atproto
+                .verify_service_jwt(&token, &method)
+                .await
+                .unwrap()
+                .into_did(),
             did(SQUID)
         );
         let replay = atproto
@@ -2041,14 +2059,16 @@ mod tests {
             atproto
                 .verify_service_jwt(&mint(&squid_key, &squid), &method)
                 .await
-                .unwrap(),
+                .unwrap()
+                .into_did(),
             did(SQUID)
         );
         assert_eq!(
             atproto
                 .verify_service_jwt(&mint(&limpet_key, &limpet), &method)
                 .await
-                .unwrap(),
+                .unwrap()
+                .into_did(),
             did(LIMPET)
         );
     }
@@ -2089,7 +2109,7 @@ mod tests {
         name: &'static str,
         header: &'static [u8],
         mutate: fn(&mut serde_json::Value),
-        expect: fn(&Result<AccountDid, AtprotoError>) -> bool,
+        expect: fn(&Result<Authenticated, AtprotoError>) -> bool,
         zero_network: bool,
     }
 
@@ -2129,7 +2149,7 @@ mod tests {
             name: "legacy-typed issuer key verifies",
             header: JWT_HEADER,
             mutate: |c| c["iss"] = serde_json::json!(LIMPET),
-            expect: |r| matches!(r, Ok(did) if did.as_str() == LIMPET),
+            expect: |r| matches!(r, Ok(authed) if authed.did().as_str() == LIMPET),
             zero_network: false,
         },
         JwtCase {

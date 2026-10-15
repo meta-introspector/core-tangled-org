@@ -257,6 +257,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.atproto
             .verify_service_jwt(&token, method.nsid())
             .await
+            .map(knot_atproto::Authenticated::into_did)
             .map_err(map_verify_error)
     }
 
@@ -270,6 +271,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.atproto
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
+            .map(knot_atproto::Authenticated::into_did)
             .map_err(map_verify_error)
     }
 
@@ -354,6 +356,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
                 knot_atproto::ReplayGuard::ReusableUntilExpiry,
             )
             .await
+            .map(knot_atproto::Authenticated::into_did)
             .map_err(map_verify_error)
     }
 }
