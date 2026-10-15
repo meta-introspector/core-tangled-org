@@ -275,11 +275,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
     let repos = knot_acl::Repos::new(layout.clone());
-    let index = Arc::new(Index::with_key_budget(
-        meta_path.clone(),
-        layout.clone(),
-        budget,
-    ));
+    let (index, social) =
+        Index::with_key_budget(meta_path.clone(), layout.clone(), budget).split_social();
+    let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
 
@@ -630,6 +628,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let xrpc_state = Arc::new(XrpcState {
         repos: repos.clone(),
         index: Arc::clone(&index),
+        social,
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),

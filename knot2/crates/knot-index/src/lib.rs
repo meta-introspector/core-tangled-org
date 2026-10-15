@@ -4,23 +4,24 @@ mod generation;
 mod intern;
 mod projections;
 mod social;
+mod social_index;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
+pub use social_index::{SocialIndex, SocialView};
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
 pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
-use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RecordAddress, RecordCollection, RepoDid,
-    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
 };
 use tokio::sync::watch;
 
@@ -372,10 +373,10 @@ pub struct Index {
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
-    social: social::SocialProjection,
+    social: Arc<social::SocialProjection>,
     keys: KeyProjection,
     unreadable: scc::HashSet<RepoKey>,
-    generations: Generations,
+    generations: Arc<Generations>,
 }
 
 impl Index {
@@ -396,16 +397,27 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
-            social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
+            social: Arc::new(social::SocialProjection::new(SocialResidencyBytes::DEFAULT)),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
-            generations: Generations::new(),
+            generations: Arc::new(Generations::new()),
         }
     }
 
     pub fn with_social_residency(mut self, residency: SocialResidencyBytes) -> Self {
-        self.social = social::SocialProjection::new(residency);
+        self.social = Arc::new(social::SocialProjection::new(residency));
         self
+    }
+
+    // takes self so nothing holding an `Arc<Index>` can split off the social half
+    pub fn split_social(self) -> (Self, SocialIndex) {
+        let social = SocialIndex::new(
+            self.interner.clone(),
+            self.layout.clone(),
+            Arc::clone(&self.social),
+            Arc::clone(&self.generations),
+        );
+        (self, social)
     }
 
     pub fn generation(&self) -> IndexGeneration {
@@ -454,7 +466,7 @@ impl Index {
             .is_some_and(|repo| self.unreadable.contains_sync(&repo))
     }
 
-    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<CobId>, IndexError> {
+    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<knot_types::CobId>, IndexError> {
         match store.list::<E>()?.as_slice() {
             [] => Ok(None),
             [object] => Ok(Some(*object)),
@@ -544,138 +556,6 @@ impl Index {
         }
         changed(&self.generations, Changed::Collaborators);
         Ok(())
-    }
-
-    pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.social.is_materialized(&self.interner, repo) {
-            return Ok(());
-        }
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        if self.social.ensure_repo(&self.interner, &store, repo_key)? {
-            changed(&self.generations, Changed::Social);
-        }
-        Ok(())
-    }
-
-    pub fn guard_social(&self, repo: &RepoDid) -> Result<SocialGuard<'_>, IndexError> {
-        let guard = self.social.guard(self.interner.intern_repo(repo));
-        self.ensure_social(repo).map(|()| guard)
-    }
-
-    pub fn refresh_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_repo(&self.interner, &store, repo_key)
-            .inspect(|()| changed(&self.generations, Changed::Social))
-    }
-
-    pub fn refresh_social_object(
-        &self,
-        repo: &RepoDid,
-        type_name: &TypeName,
-        object: CobId,
-    ) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_object(&self.interner, &store, repo_key, type_name, object)
-            .inspect(|()| changed(&self.generations, Changed::Social))
-    }
-
-    pub fn social_object_at(
-        &self,
-        repo: &RepoDid,
-        address: &RecordAddress,
-    ) -> Resolved<Option<CobId>> {
-        self.social.object_at(&self.interner, repo, address)
-    }
-
-    pub fn social_address_of(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social.address_of(&self.interner, repo, object)
-    }
-
-    pub fn social_of_kind(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.of_kind(&self.interner, repo, collection)
-    }
-
-    pub fn social_children_of(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.children_of(&self.interner, repo, parent)
-    }
-
-    pub fn social_latest_child(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social
-            .latest_child(&self.interner, repo, parent, collection)
-    }
-
-    pub fn social_live_reaction(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-        actor: &AccountDid,
-        kind: knot_cobs::ReactionKind,
-    ) -> Resolved<Option<CobId>> {
-        self.social
-            .reaction_of(&self.interner, repo, subject, actor, kind)
-    }
-
-    pub fn social_labels_of(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-    ) -> Resolved<Vec<knot_types::LabelKey>> {
-        self.social.labels_of(&self.interner, repo, subject)
-    }
-
-    pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {
-        self.social.entries(&self.interner, repo)
-    }
-
-    pub fn next_subject_number(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<SubjectNumber>> {
-        self.social
-            .highest_number(&self.interner, repo, collection)
-            .map(social::next_number)
-    }
-
-    pub fn social_structure(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.structure(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.serving_bytes(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes_of(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<StructureBytes>> {
-        self.social.serving_bytes_of(&self.interner, repo, object)
     }
 
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {

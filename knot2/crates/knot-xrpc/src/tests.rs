@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use knot_atproto::Atproto;
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob};
 use knot_git::{Layout, Repo};
-use knot_index::{Index, Resolved};
+use knot_index::{Index, Resolved, SocialIndex};
 use knot_record::ticket::TicketState;
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, HttpTransport, K256Signer, ManualClock, NetworkError,
@@ -290,7 +290,7 @@ fn bootstrap(
     dir: &TempDir,
     rebuild: bool,
     object_format: knot_types::ObjectFormat,
-) -> (Layout, Arc<Index>, PathBuf) {
+) -> (Layout, Arc<Index>, SocialIndex, PathBuf) {
     let scan_path = dir.path().join("repos");
     std::fs::create_dir_all(&scan_path).unwrap();
     let knot = knot_did();
@@ -300,11 +300,12 @@ fn bootstrap(
         .unwrap();
     layout.bootstrap_meta(&knot).unwrap();
     let meta_path = layout.meta_path(&knot).unwrap();
-    let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+    let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+    let index = Arc::new(index);
     if rebuild {
         index.rebuild().unwrap();
     }
-    (layout, index, meta_path)
+    (layout, index, social, meta_path)
 }
 
 fn generous_writes() -> knot_resource::RateLimit {
@@ -321,7 +322,7 @@ struct WriteSide {
 
 fn state_from(
     dir: &TempDir,
-    boot: (Layout, Arc<Index>, PathBuf),
+    boot: (Layout, Arc<Index>, SocialIndex, PathBuf),
     responder: Responder,
     admission: AdmissionPolicy,
     reservations: Arc<crate::Reservations>,
@@ -331,7 +332,7 @@ fn state_from(
         social_budget,
     }: WriteSide,
 ) -> (SharedState, Arc<ManualClock>) {
-    let (layout, index, meta_path) = boot;
+    let (layout, index, social, meta_path) = boot;
     let knot = knot_did();
     let knot_url = knot_types::KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap();
     let clock = Arc::new(ManualClock::new(UnixMicros::new(1_000_000_000)));
@@ -373,6 +374,7 @@ fn state_from(
         handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout),
         index,
+        social,
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -629,7 +631,7 @@ impl World {
         social_budget: knot_resource::SocialBudgetBytes,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let (layout, index, meta_path) = bootstrap(&dir, true, object_format);
+        let (layout, index, social, meta_path) = bootstrap(&dir, true, object_format);
         let admin = actor(1, ADMIN_HOST);
         let member = actor(2, MEMBER_HOST);
         let stranger = actor(3, STRANGER_HOST);
@@ -662,7 +664,7 @@ impl World {
         );
         let (state, clock) = state_from(
             &dir,
-            (layout.clone(), index, meta_path),
+            (layout.clone(), index, social, meta_path),
             responder,
             admission,
             Arc::new(crate::Reservations::new(
@@ -2338,7 +2340,7 @@ fn cob_version_bytes(
         .unwrap(),
         rkey_of(uri),
     );
-    let object = match world.state.index.social_object_at(repo, &address) {
+    let object = match world.state.social.for_repo(repo).object_at(&address) {
         knot_index::Resolved::Ready(Some(object)) => object,
         other => panic!("the written issue ought to project to an object, got {other:?}"),
     };
@@ -2749,8 +2751,9 @@ async fn racing_creates_take_two_numbers_and_racing_closes_settle_one_state() {
     assert_eq!(
         world
             .state
-            .index
-            .next_subject_number(&repo, &knot_record::ticket::ticket_collection()),
+            .social
+            .for_repo(&repo)
+            .next_subject_number(&knot_record::ticket::ticket_collection()),
         Resolved::Ready(knot_types::SubjectNumber::new(4)),
         "#2 and #3 both go because each create must read the number under the lock the other one \
             bumped"
@@ -2800,7 +2803,7 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
     let probe = World::new();
     probe.grandfather(MEMBER_HOST);
     let probed = create_registered_repo(&probe, "anemone").await;
-    let manifest_bytes = match probe.state.index.social_serving_bytes(&probed) {
+    let manifest_bytes = match probe.state.social.for_repo(&probed).serving_bytes() {
         Resolved::Ready(bytes) => bytes.get(),
         Resolved::Warming => panic!("social projection is warm after create"),
     };
@@ -7054,7 +7057,11 @@ async fn comment_outlives_its_subject_on_record_reads() {
         1
     );
     assert_eq!(
-        world.state.index.social_children_of(&repo, &ticket_address),
+        world
+            .state
+            .social
+            .for_repo(&repo)
+            .children_of(&ticket_address),
         knot_index::Resolved::Ready(Vec::new()),
         "the index shouldn't list children of a deleted issue"
     );

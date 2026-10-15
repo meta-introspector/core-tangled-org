@@ -61,13 +61,14 @@ fn social_boot(bencher: Bencher, issues: u32) {
         ],
         "the checkpoint path oughtta apply per object: the one edited past the stride, and no other"
     );
-    let index = built.index();
+    let (index, social) = built.index().split_social();
     index.rebuild().expect("rebuild");
     bencher
         .counter(ItemsCount::new(2 * issues as usize))
         .bench_local(|| {
-            index
-                .refresh_social(built.repo())
+            social
+                .for_repo(built.repo())
+                .refresh()
                 .expect("cold social rebuild")
         });
 }

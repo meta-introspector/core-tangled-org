@@ -400,7 +400,8 @@ async fn spawn_server_core(
         )
         .unwrap();
 
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let (index, social) = Index::new(meta_path, layout.clone()).split_social();
+    let index = Arc::new(index);
     if warm {
         index.rebuild().unwrap();
     }
@@ -436,6 +437,7 @@ async fn spawn_server_core(
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             repos: knot_acl::Repos::new(layout.clone()),
             index: Arc::clone(&index),
+            social,
             atproto: Arc::clone(&atproto),
             secrets,
             entropy: Arc::new(knot_runtime::OsEntropy),

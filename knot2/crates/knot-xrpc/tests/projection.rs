@@ -16,8 +16,8 @@ async fn assert_projection(world: &World, did: &RepoDid) {
     let git = world.layout.open(did).unwrap();
     let leaves = chain::leaves(&git).await.unwrap();
 
-    world.state.index.refresh_social(did).unwrap();
-    let entries = match world.state.index.social_entries(did) {
+    world.state.social.for_repo(did).refresh().unwrap();
+    let entries = match world.state.social.for_repo(did).entries() {
         Resolved::Ready(entries) => entries,
         Resolved::Warming => panic!("social projection must be ready"),
     };

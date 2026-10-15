@@ -314,7 +314,8 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         )
         .unwrap();
 
-    let index = Arc::new(knot_index::Index::new(meta_path.clone(), layout.clone()));
+    let (index, social) = knot_index::Index::new(meta_path.clone(), layout.clone()).split_social();
+    let index = Arc::new(index);
     index.rebuild().unwrap();
 
     let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -370,6 +371,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
+        social,
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),

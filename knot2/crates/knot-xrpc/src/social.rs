@@ -673,9 +673,9 @@ async fn warm_social<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
-    let index = Arc::clone(&state.index);
+    let social = state.social.clone();
     let target = repo.clone();
-    run_blocking(move || index.ensure_social(&target).map_err(XrpcError::from)).await
+    run_blocking(move || social.for_repo(&target).ensure().map_err(XrpcError::from)).await
 }
 
 fn next_number<H: HttpTransport, C: Clock>(
@@ -683,8 +683,11 @@ fn next_number<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     collection: &RecordCollection,
 ) -> Result<SubjectNumber, XrpcError> {
-    ready(state.index.next_subject_number(repo, collection), "social")?
-        .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
+    ready(
+        state.social.for_repo(repo).next_subject_number(collection),
+        "social",
+    )?
+    .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
 }
 
 fn object_at<H: HttpTransport, C: Clock>(
@@ -692,7 +695,7 @@ fn object_at<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     address: &RecordAddress,
 ) -> Result<CobId, XrpcError> {
-    ready(state.index.social_object_at(repo, address), "social")?
+    ready(state.social.for_repo(repo).object_at(address), "social")?
         .ok_or_else(|| XrpcError::not_found(format!("no record at {}", address.at_uri(repo))))
 }
 
@@ -731,11 +734,17 @@ struct Ledger<'a, H, C> {
 
 impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     fn charge_for(&self, adding: StructureBytes, replaced: Option<CobId>) -> Result<(), XrpcError> {
-        let current = ready(self.state.index.social_serving_bytes(self.repo), "social")?;
+        let current = ready(
+            self.state.social.for_repo(self.repo).serving_bytes(),
+            "social",
+        )?;
         let freed = replaced
             .map(|object| {
                 ready(
-                    self.state.index.social_serving_bytes_of(self.repo, object),
+                    self.state
+                        .social
+                        .for_repo(self.repo)
+                        .serving_bytes_of(object),
                     "social",
                 )
             })
@@ -818,8 +827,9 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
         work()
             .and_then(|done| {
                 self.state
-                    .index
-                    .refresh_social_object(self.repo, type_name, object)
+                    .social
+                    .for_repo(self.repo)
+                    .refresh_object(type_name, object)
                     .map_err(XrpcError::from)?;
                 Ok(done)
             })
@@ -1174,8 +1184,8 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> Result<Reconciled, XrpcError> {
-    state.index.refresh_social(repo)?;
-    let entries = ready(state.index.social_entries(repo), "social")?;
+    state.social.for_repo(repo).refresh()?;
+    let entries = ready(state.social.for_repo(repo).entries(), "social")?;
     let serving: Vec<(&SocialEntry, RecordCid)> = entries
         .iter()
         .filter_map(|entry| entry.state.serving().map(|version| (entry, version)))
@@ -1421,7 +1431,7 @@ where
     run_blocking(move || {
         let repo = grant.repo();
         let _guard = state.cob_locks.repo(repo);
-        let _guard = state.index.guard_social(repo)?;
+        let _guard = state.social.for_repo(repo).guard()?;
         let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
@@ -1532,7 +1542,7 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     let state = Arc::clone(state);
     run_blocking(move || {
         let _repo_guard = state.cob_locks.repo(&repo);
-        let _social_guard = state.index.guard_social(&repo)?;
+        let _social_guard = state.social.for_repo(&repo).guard()?;
         let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
@@ -1712,7 +1722,11 @@ fn require_label_defs<H: HttpTransport, C: Clock>(
         let key = token.key();
         let address = RecordAddress::new(label_def_collection(), RecordRkey::composed(key.clone()));
         let object = ready(
-            ledger.state.index.social_object_at(ledger.repo, &address),
+            ledger
+                .state
+                .social
+                .for_repo(ledger.repo)
+                .object_at(&address),
             "social",
         )?
         .ok_or_else(|| {
@@ -1948,8 +1962,7 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
                 return Ok(None);
             }
             if let Some(object) = ready(
-                ledger.state.index.social_live_reaction(
-                    ledger.repo,
+                ledger.state.social.for_repo(ledger.repo).live_reaction(
                     subject.address(),
                     cx.actor(),
                     reaction,
@@ -1957,7 +1970,7 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
                 "social",
             )? {
                 let address = ready(
-                    ledger.state.index.social_address_of(ledger.repo, object),
+                    ledger.state.social.for_repo(ledger.repo).address_of(object),
                     "social",
                 )?
                 .ok_or_else(|| {
@@ -2034,7 +2047,7 @@ fn live_record_at<H: HttpTransport, C: Clock>(
     address: &RecordAddress,
 ) -> Result<SocialObject, XrpcError> {
     let object = ready(
-        ledger.state.index.social_object_at(ledger.repo, address),
+        ledger.state.social.for_repo(ledger.repo).object_at(address),
         "social",
     )?
     .ok_or_else(|| {
@@ -2875,7 +2888,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
         let _meta_guard = state.cob_locks.meta();
-        let _social_guard = state.index.guard_social(&repo)?;
+        let _social_guard = state.social.for_repo(&repo).guard()?;
         let git = state.repos.open(&grant)?;
         let meta = state.repos.open_meta(&state.knot_did)?;
         let ledger = Ledger {

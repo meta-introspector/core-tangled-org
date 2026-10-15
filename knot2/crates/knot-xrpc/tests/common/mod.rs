@@ -625,7 +625,8 @@ impl World {
             .unwrap();
         layout.bootstrap_meta(&knot).unwrap();
         let meta_path = layout.meta_path(&knot).unwrap();
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let index = Arc::new(index);
         if rebuilt {
             index.rebuild().unwrap();
         }
@@ -713,6 +714,7 @@ impl World {
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             repos: knot_acl::Repos::new(layout.clone()),
             index,
+            social,
             atproto,
             secrets,
             entropy: Arc::new(OsEntropy),
