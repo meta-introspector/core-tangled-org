@@ -6,7 +6,7 @@
 	import { getDomainClaim, claimDomain, releaseDomain } from "$lib/api/sites";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pill from "$lib/components/ui/Pill.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -114,7 +114,7 @@
 		<SettingsList>
 			<SettingsRow icon={Globe} title={loaded.data} stack>
 				{#snippet tags()}
-					<Tag color="success" size="small" icon={Check}>Active</Tag>
+					<Pill tone="success" icon={Check}>Active</Pill>
 				{/snippet}
 				<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
 			</SettingsRow>

@@ -8,7 +8,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pill from "$lib/components/ui/Pill.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -83,7 +83,7 @@
 								{person.handle}
 							</span>
 							{#if person.standing === "invited"}
-								<Tag color="warning" size="small">{ROLE[person.standing]}</Tag>
+								<Pill tone="warning">{ROLE[person.standing]}</Pill>
 							{:else}
 								<span class="typography-paragraph-regular text-foreground-muted">
 									{ROLE[person.standing]}

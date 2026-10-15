@@ -17,7 +17,7 @@
 	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pill from "$lib/components/ui/Pill.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -239,12 +239,12 @@
 				<SettingsRow icon={Mail} title={email.address} stack>
 					{#snippet tags()}
 						{#if email.verified}
-							<Tag color="success" size="small" icon={Check}>Verified</Tag>
+							<Pill tone="success" icon={Check}>Verified</Pill>
 						{:else}
-							<Tag color="warning" size="small" icon={Hourglass}>Unverified</Tag>
+							<Pill tone="warning" icon={Hourglass}>Unverified</Pill>
 						{/if}
 						{#if email.primary}
-							<Tag color="info" size="small" icon={Star}>Primary</Tag>
+							<Pill tone="info" icon={Star}>Primary</Pill>
 						{/if}
 					{/snippet}
 					{#snippet meta()}

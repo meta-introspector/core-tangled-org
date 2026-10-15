@@ -5,7 +5,7 @@
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pill from "$lib/components/ui/Pill.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -69,8 +69,8 @@
 
 	{#if deployed}
 		<div class="flex gap-xs">
-			<Tag data-testid="siteLiveTag" data-domain={domain} color="success" icon={Check}
-				>Live at {domain}</Tag
+			<Pill data-testid="siteLiveTag" data-domain={domain} tone="success" icon={Check}
+				>Live at {domain}</Pill
 			>
 			<Button icon={ExternalLink}>Open</Button>
 		</div>
@@ -147,8 +147,8 @@
 						>
 							{deploy.branch}
 						</span>
-						<Tag color="success" size="small" icon={Check}>{deploy.status}</Tag>
-						<Tag color="gray" size="small" icon={Settings2}>{deploy.reason}</Tag>
+						<Pill tone="success" icon={Check}>{deploy.status}</Pill>
+						<Pill tone="neutral" icon={Settings2}>{deploy.reason}</Pill>
 					</span>
 				{/snippet}
 				<span class="typography-paragraph-regular whitespace-nowrap text-foreground-subtle"

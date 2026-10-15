@@ -6,7 +6,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pill from "$lib/components/ui/Pill.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -83,9 +83,9 @@
 					<summary
 						class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
 					>
-						<Tag color={delivery.success ? "success" : "danger"}>
+						<Pill tone={delivery.success ? "success" : "danger"}>
 							{delivery.responseCode ?? (delivery.success ? "Success" : "Failed")}
-						</Tag>
+						</Pill>
 						<span class="typography-monospace-regular">{delivery.event}</span>
 						<span
 							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
