@@ -363,6 +363,158 @@ put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/org.tangled.snippet.string/3lzg
 # put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreig4rj2sbb3jjo6l2djoqzlim6a32vc7jfpa7pxub5ctv2c7eveavm bafyreig4rj2sbb3jjo6l2djoqzlim6a32vc7jfpa7pxub5ctv2c7eveavm
 # put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.review.patch/bafyreiglruqe4czsrzewu6yy2evebgr6yv5ajgdztxoodaihsoddfn3g4u bafyreiglruqe4czsrzewu6yy2evebgr6yv5ajgdztxoodaihsoddfn3g4u
 
+CORE_DID=did:plc:2pt74ankjflp6tryyp7aloqe
+
+knot_call() {
+  kw_token=$(service_token "$(login "$1")" "$3" "$2")
+  kw_resp=$(curl -sS -w '\n%{http_code}' \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $kw_token" \
+    -d "$(printf '%s' "$4" | jq -c --arg repo "$2" '. + {repo:$repo}')" \
+    "${KNOT_URL}/xrpc/$3")
+  kw_status=$(printf '%s\n' "$kw_resp" | tail -n1)
+  kw_body=$(printf '%s\n' "$kw_resp" | sed '$d')
+  [ "$kw_status" = 200 ] || fail "$3 in $2: HTTP $kw_status: $kw_body"
+  printf '[knot] %s\n' "$(printf '%s' "$kw_body" | jq -r '.uri')" >&2
+  printf '%s' "$kw_body" | jq -r '"\(.uri) \(.cid)"'
+}
+
+knot_write() {
+  knot_call "$1" "$2" com.atproto.repo.createRecord \
+    "$(jq -nc --arg collection "$3" --argjson record "$4" '{collection:$collection, record:$record}')"
+}
+
+set_state() {
+  ss_uri=${2%% *}
+  ss_record=$(curl -fsS "${KNOT_URL}/xrpc/com.atproto.repo.getRecord?repo=${CORE_DID}&collection=org.tangled.track.ticket&rkey=${ss_uri##*/}" \
+    | jq -c --arg state "$3" '.value + {state:$state}')
+  knot_call "$1" "$CORE_DID" com.atproto.repo.putRecord "$(jq -nc \
+    --arg rkey "${ss_uri##*/}" --arg swap "${2#* }" --argjson record "$ss_record" \
+    '{collection:"org.tangled.track.ticket", rkey:$rkey, swapRecord:$swap, record:$record}')"
+}
+
+ticket() {
+  knot_write "$1" "$CORE_DID" org.tangled.track.ticket "$(jq -nc \
+    --arg state "$2" --arg at "$3" --arg title "$4" --arg body "$5" \
+    --arg target "${6:-}" --arg label "${7:-}" \
+    '{"$type":"org.tangled.track.ticket",
+      title:{"$type":"org.tangled.markup.markdown#inline", text:$title},
+      body:{"$type":"org.tangled.markup.markdown", text:$body},
+      state:$state, createdAt:$at}
+     + (if $target == "" then {} else {targetBranch:$target} end)
+     + (if $label == "" then {} else {tangledLabels:[{"$type":"org.tangled.label.defs#labelToken", key:$label}]} end)')"
+}
+
+pull_patch() {
+  knot_write "$1" "$CORE_DID" org.tangled.review.patch "$(jq -nc \
+    --arg ticket "$(t_uri=${2%% *}; printf '%s' "${t_uri##*/}")" --arg base "$3" --arg head "$4" --arg at "$5" \
+    '{"$type":"org.tangled.review.patch", ticket:$ticket,
+      base:{oid:$base}, head:{oid:$head}, createdAt:$at}')" >/dev/null
+}
+
+comment() {
+  knot_write "$1" "$CORE_DID" org.tangled.feed.comment "$(jq -nc \
+    --arg subject "$2" --arg at "$3" --arg text "$4" --arg reply "${5:-}" \
+    '($subject | split(" ")) as [$su, $sc]
+     | {"$type":"org.tangled.feed.comment",
+        subject:{"$type":"com.atproto.repo.strongRef", uri:$su, cid:$sc},
+        body:{"$type":"org.tangled.markup.markdown", text:$text},
+        createdAt:$at}
+     + (if $reply == "" then {} else ($reply | split(" ")) as [$ru, $rc] | {replyTo:{uri:$ru, cid:$rc}} end)')"
+}
+
+wc_attempt=0
+until curl -fsS -o /dev/null \
+  "${KNOT_URL}/xrpc/org.tangled.git.getDiff?repo=${CORE_DID}&base=244eca1ec71c6c236118634ca3a6194a39f42246&head=5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e" 2>/dev/null; do
+  wc_attempt=$((wc_attempt + 1))
+  [ "$wc_attempt" -lt 90 ] || fail "core never finished importing"
+  sleep 2
+done
+
+if [ "$(curl -fsS "${KNOT_URL}/xrpc/com.atproto.repo.listRecords?repo=${CORE_DID}&collection=org.tangled.track.ticket&limit=1" \
+  | jq '.records | length')" != 0 ]; then
+  printf '[skip] core already has tickets\n' >&2
+else
+
+for label in duplicate:#ef4444 good-first-issue:#8B5CF6 wontfix:#64748b docs:#0ea5e9; do
+  curl -fsS -o /dev/null "${KNOT_URL}/xrpc/com.atproto.repo.getRecord?repo=${CORE_DID}&collection=org.tangled.label.definition&rkey=${label%%:*}" 2>/dev/null \
+    && continue
+  knot_call "$ALICE_DID" "$CORE_DID" com.atproto.repo.createRecord "$(jq -nc \
+    --arg name "${label%%:*}" --arg color "${label#*:}" \
+    '{collection:"org.tangled.label.definition", rkey:$name,
+      record:{"$type":"org.tangled.label.definition", name:$name, color:$color, createdAt:"2026-08-01T00:00:00Z"}}')" >/dev/null
+done
+
+t=$(ticket "$BOB_DID" open 2026-09-01T09:00:00Z "Repo tree does not render symlinks" \
+  "Symlinked entries in the file tree show up with a blank size and clicking them 404s.
+
+Steps:
+1. push a repo with \`ln -s README.md readme\`
+2. open the tree view" "" duplicate)
+c=$(comment "$ALICE_DID" "$t" 2026-09-01T10:30:00Z "Same root cause as the submodule rendering bug, closing as a duplicate.")
+comment "$BOB_DID" "$t" 2026-09-01T11:05:00Z "Ah, missed that one. Thanks!" "$c" >/dev/null
+comment "$CHARLIE_DID" "$t" 2026-09-02T08:12:00Z "For anyone landing here: the fix for the other issue covers symlinks too." >/dev/null
+set_state "$ALICE_DID" "$t" closed >/dev/null
+
+t=$(ticket "$CHARLIE_DID" open 2026-09-03T14:00:00Z "Clone over ssh fails on first push" \
+  "Fresh clone, first push to a branch nobody has pushed before fails with \`remote: fatal: bad object\`.
+
+Retrying the same push works." "" good-first-issue)
+c=$(comment "$ALICE_DID" "$t" 2026-09-03T15:20:00Z "Can you share the output of \`GIT_TRACE=1 git push\`?")
+comment "$CHARLIE_DID" "$t" 2026-09-03T16:02:00Z "\`\`\`
+trace: run_command: ssh git@knot2.tngl.boltless.dev 'git-receive-pack ...'
+remote: fatal: bad object 0000000000000000000000000000000000000000
+\`\`\`" "$c" >/dev/null
+comment "$DAVID_DID" "$t" 2026-09-04T09:45:00Z "Looks like the hook treats the zero oid as a real ref. Happy to pick this up." >/dev/null
+
+t=$(ticket "$ALICE_DID" open 2026-09-05T12:00:00Z "Document the knot bootstrap flow" \
+  "## What's missing
+
+The docs skip how a knot learns its owner and first members.
+
+> a short walkthrough with the exact xrpc calls would do")
+comment "$BOB_DID" "$t" 2026-09-05T13:10:00Z "I can write this up once member CRUD settles." >/dev/null
+
+t=$(ticket "$BOB_DID" open 2026-08-14T07:00:00Z "lexicons: Tangled 1.0" \
+  "I made a few opinionated choices here, see the commit messages for the reasoning.
+
+- \`org.tangled.*\` replaces \`sh.tangled.*\`
+- tickets cover both issues and pulls" sv-fe)
+pull_patch "$BOB_DID" "$t" 912ecc1546e8a3698d7d68a9120ddc78fbf934d9 0e96abbc399191e105951f0fc3338b7936451ca5 2026-08-14T07:04:02Z
+c=$(comment "$ALICE_DID" "$t" 2026-08-15T10:00:00Z "Big one. Can the webhook lexicons land separately?")
+comment "$BOB_DID" "$t" 2026-08-15T11:30:00Z "They depend on the new markup types, so I'd rather keep them together." "$c" >/dev/null
+pull_patch "$BOB_DID" "$t" 8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef 778fe6786af294b13c74ee45973cf6a8791dd0bb 2026-08-19T13:00:41Z
+comment "$CHARLIE_DID" "$t" 2026-08-20T09:15:00Z "Rebased version reads much better. \`feed.reaction\` still needs an open enum though." >/dev/null
+pull_patch "$BOB_DID" "$t" 928e8aca42bbbb8514cd666a780ac12f340fff96 a30623cbe5ea1e0e945cc94d8e9529320fe25577 2026-09-04T19:06:18Z
+comment "$ALICE_DID" "$t" 2026-09-05T08:40:00Z "Merge patches look good now." >/dev/null
+pull_patch "$BOB_DID" "$t" 244eca1ec71c6c236118634ca3a6194a39f42246 5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e 2026-09-14T07:09:10Z
+c=$(comment "$ALICE_DID" "$t" 2026-09-14T10:00:00Z "LGTM once CI is green.")
+comment "$DAVID_DID" "$t" 2026-09-14T10:20:00Z "+1, the closed enum is fine as a stopgap." "$c" >/dev/null
+
+t=$(ticket "$DAVID_DID" open 2026-09-22T10:40:00Z "appview: ref based PR" \
+  "Pulls point at refs instead of carrying a patch blob, so the knot computes the diff." master wontfix)
+pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d f3c356fc8da46818a8ab0c24f22ee61854fe4b5f 2026-09-22T10:42:35Z
+c=$(comment "$ALICE_DID" "$t" 2026-09-23T09:00:00Z "Should this go through gitmirror instead of hitting the knot directly?")
+comment "$DAVID_DID" "$t" 2026-09-23T09:45:00Z "Good call, reworked it on top of gitmirror." "$c" >/dev/null
+pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 2026-09-24T08:30:00Z
+comment "$BOB_DID" "$t" 2026-09-24T12:00:00Z "Interdiff is just the gitmirror switch, nice." >/dev/null
+
+t=$(ticket "$CHARLIE_DID" open 2026-07-01T09:00:00Z "appview/repo/search: improve ui/ux" \
+  "Tightens up the repo search page: denser results, clearer empty state." master)
+pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 7116cc7d955fc6af8f15fe1f1e424c7ddf48730f 2026-07-01T09:05:00Z
+c=$(comment "$BOB_DID" "$t" 2026-07-01T14:00:00Z "The symbol column is noisy on narrow screens, can we drop it?")
+comment "$CHARLIE_DID" "$t" 2026-07-02T08:30:00Z "Sure, pushed a commit that removes it." "$c" >/dev/null
+pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 e4c43a831b72aa65a58db870bee81ce5cabc4159 2026-07-02T08:25:00Z
+comment "$ALICE_DID" "$t" 2026-07-02T11:00:00Z "Looks good to me." >/dev/null
+
+t=$(ticket "$BOB_DID" open 2026-07-10T16:00:00Z "appview/tabSelector: show the selected value on mobile" \
+  "The pull state selector collapses to an icon on small screens, this shows the value next to it." master)
+pull_patch "$BOB_DID" "$t" 2015eb6c9a59b66f18957ff92e0c4f90cbf8a281 ba4f5a246efb591ac1c44919fd4cd152776adc32 2026-07-10T16:02:00Z
+comment "$DAVID_DID" "$t" 2026-07-11T09:00:00Z "Tested on an iPhone SE, fits fine." >/dev/null
+comment "$ALICE_DID" "$t" 2026-07-11T10:15:00Z "Can you add a screenshot to the description?" >/dev/null
+
+fi
+
 # --- org.tangled comment & reaction fixtures ---
 
 # put_record at://did:plc:i3cuazypmjja73m3ahwrsh2z/org.tangled.feed.comment/3lzg6rlrui222 bafyreietwvvhovqaxq2llr35tg7fslxikhjfffulmovin3q6ngfbsyqkle
