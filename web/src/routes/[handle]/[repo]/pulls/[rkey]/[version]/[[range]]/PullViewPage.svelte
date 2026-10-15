@@ -72,7 +72,6 @@
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
 		RAIL_DURATION,
-		RAIL_EASING,
 		railEasing
 	} from "$lib/motion/spring";
 	import { revealWidth } from "$lib/motion/reveal";
@@ -341,6 +340,8 @@
 	const DISCUSSION_MIN_WIDTH = 336;
 	const DISCUSSION_MAX_WIDTH = 800;
 	let discussionWidth = $state(DISCUSSION_WIDTH);
+	let discussionSized = $state(false);
+	let discussionColumn = $state<HTMLElement>();
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
@@ -365,6 +366,12 @@
 		const root = document.documentElement;
 		root.style.setProperty("--pull-dock", `${formHeight}px`);
 		return () => root.style.removeProperty("--pull-dock");
+	});
+
+	$effect(() => {
+		if (discussionSized || narrow.current || !discussionColumn) return;
+		discussionWidth = Math.round(discussionColumn.getBoundingClientRect().width);
+		discussionSized = true;
 	});
 
 	const JUMP_MIN_COMMENTS = 10;
@@ -630,10 +637,128 @@
 	{/if}
 {/snippet}
 
+{#snippet actionForm()}
+	{#if tab === "comments" && comments.length > JUMP_MIN_COMMENTS && !atDiscussionEnd}
+		<Button
+			icon={ArrowDown}
+			class="absolute bottom-full left-1/2 mb-xs -translate-x-1/2 shadow-regular sm:hidden"
+			onclick={jumpToBottom}
+		>
+			Jump to bottom
+		</Button>
+	{/if}
+	{#if conflicts.length}
+		<details
+			class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
+			style:--rail-duration="{CROSSFADE_DURATION}ms"
+			style:--rail-easing={CROSSFADE_EASING}
+		>
+			<summary
+				class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
+			>
+				<span class="flex flex-row items-center gap-xs px-3xs">
+					<ChevronUp
+						class="size-3.5 transition-transform duration-150 group-open:rotate-180"
+					/>
+					<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
+					<span class="sm:hidden">Merge conflicts detected</span>
+					<span data-testid="conflictsSummary" class="max-sm:hidden">Conflicts</span>
+				</span>
+				<span class="typography-paragraph-regular font-normal"
+					>{conflicts.length}
+					{plural(conflicts.length, "file", "files")}</span
+				>
+			</summary>
+			<div class="min-h-0 overflow-hidden">
+				<div
+					bind:clientHeight={conflictsPreviewHeight}
+					class={["h-fit", allConflictsShown && "overflow-auto"]}
+					style={allConflictsShown && conflictsPreviewHeight
+						? `max-height: ${conflictsPreviewHeight}px`
+						: ""}
+				>
+					<div class="flex flex-col gap-xs py-xs">
+						{#each shownConflicts as conflict (conflict.filename)}
+							{@const anchor = conflictAnchor(conflict.filename)}
+							{#if anchor}
+								<!-- eslint-disable svelte/no-navigation-without-resolve -->
+								<a
+									data-testid="conflictedFile"
+									data-filename={conflict.filename}
+									href={anchor}
+									onclick={(event) =>
+										jumpToConflict(event, conflict.filename, anchor)}
+									class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
+									title={conflict.filename}
+								>
+									{conflict.filename}
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							{:else}
+								<span
+									data-testid="conflictedFile"
+									data-filename={conflict.filename}
+									class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
+									title={conflict.filename}
+								>
+									{conflict.filename}
+								</span>
+							{/if}
+						{/each}
+						{#if hiddenConflictCount > 0}
+							<div class="w-full flex-1 px-xs">
+								<Button
+									variant="ghost"
+									size="small"
+									onclick={() => (allConflictsShown = true)}
+									class="w-full"
+									icon={ArrowDown}
+								>
+									Load {hiddenConflictCount} more {plural(
+										hiddenConflictCount,
+										"conflict",
+										"conflicts"
+									)}
+								</Button>
+							</div>
+						{/if}
+					</div>
+				</div>
+				<div class="border-t border-border-default"></div>
+			</div>
+		</details>
+	{/if}
+	{#if isInterdiff || conflicts.length}
+		<Separator class="sm:hidden" />
+	{/if}
+
+	<!-- off because the knot refuses commit embeds -->
+	<PullReviewCommentForm
+		{currentCommit}
+		allowPinToCommit={false}
+		onsubmit={insertComment}
+		disabled={!auth.currentUser}
+	/>
+
+	<PullActions
+		pullState={pull.state}
+		conflicted={check.data?.isConflicted ?? false}
+		canChangeState={isAuthor || canPush}
+		canMerge={canPush && !!head}
+		{canDeleteBranch}
+		branch={sourceBranch}
+		onChangeState={setStatus.run}
+		onMerge={() => doMerge.run()}
+		onDeleteBranch={deleteSourceBranch.run}
+		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
+	/>
+{/snippet}
+
 <div
 	class="flex items-stretch gap-none max-sm:flex-col max-sm:px-2xs max-sm:[--dock-bottom:calc(var(--pull-dock)+var(--spacing-xs))]"
 >
-	<div class="min-w-0 flex-1 space-y-xs py-md max-sm:pb-xs">
+	<div class="min-w-0 flex-1 space-y-xs pt-md max-sm:pb-xs">
 		<div>
 			<RepoTabs
 				repo={data.repo}
@@ -783,6 +908,7 @@
 					loading={diff.loading}
 					{patchUrl}
 					{patch}
+					treeCollapsed
 					bind:this={diffView}
 				/>
 			</div>
@@ -809,14 +935,16 @@
 			<!-- discussion sidebar -->
 			{#if !narrow.current || tab === "comments"}
 				<div
+					bind:this={discussionColumn}
 					class={[
 						"relative shrink-0 pt-11.25 max-sm:w-full! max-sm:pt-0",
-						tab !== "comments" && "max-sm:hidden"
+						tab !== "comments" && "max-sm:hidden",
+						!discussionSized && "sm:w-[33vw] sm:max-w-200 sm:min-w-84"
 					]}
-					style:width="{discussionWidth}px"
+					style:width={discussionSized ? `${discussionWidth}px` : undefined}
 				>
 					<aside
-						class="flex h-full min-h-screen flex-col items-stretch rounded-tl-md border-t border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+						class="flex h-full min-h-screen flex-col items-stretch rounded-l-md border-y border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
 					>
 						<div
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
@@ -840,7 +968,10 @@
 								</div>
 							</header>
 
-							<div class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible">
+							<div
+								class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible sm:flex sm:flex-col-reverse"
+							>
+								<div aria-hidden="true" class="hidden sm:block sm:flex-1"></div>
 								<PullDiscussion
 									markup={data.markup}
 									currentVersion={view.version}
@@ -854,14 +985,12 @@
 								/>
 								<div
 									aria-hidden="true"
-									class="max-sm:hidden"
-									style:height="{formHeight}px"
-								></div>
-								<div
-									aria-hidden="true"
 									class="sm:hidden"
 									{@attach watchDiscussionEnd}
 								></div>
+							</div>
+							<div class="space-y-xs px-xs pb-xs max-sm:hidden">
+								{@render actionForm()}
 							</div>
 						</div>
 					</aside>
@@ -872,131 +1001,12 @@
 	<!-- action form -->
 	<div
 		bind:clientHeight={formHeight}
-		style:width="{discussionWidth}px"
-		style:transition-duration="{panelDuration}ms"
-		style:transition-timing-function={RAIL_EASING}
-		inert={!discussionOpen && !narrow.current}
 		class={[
-			"fixed right-0 bottom-0 z-30 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs sm:transition-[translate,visibility]",
-			"max-sm:left-0 max-sm:w-full! max-sm:rounded-t-xl max-sm:border-x max-sm:border-t max-sm:pt-xs max-sm:pb-[calc(env(safe-area-inset-bottom)+var(--spacing-xs))]",
-			!discussionOpen && "sm:invisible sm:translate-x-full"
+			"fixed right-0 bottom-0 z-30 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs sm:hidden",
+			"max-sm:left-0 max-sm:w-full! max-sm:rounded-t-xl max-sm:border-x max-sm:border-t max-sm:pt-xs max-sm:pb-[calc(env(safe-area-inset-bottom)+var(--spacing-xs))]"
 		]}
 	>
-		{#if tab === "comments" && comments.length > JUMP_MIN_COMMENTS && !atDiscussionEnd}
-			<Button
-				icon={ArrowDown}
-				class="absolute bottom-full left-1/2 mb-xs -translate-x-1/2 shadow-regular sm:hidden"
-				onclick={jumpToBottom}
-			>
-				Jump to bottom
-			</Button>
-		{/if}
-		{#if conflicts.length}
-			<details
-				class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
-				style:--rail-duration="{CROSSFADE_DURATION}ms"
-				style:--rail-easing={CROSSFADE_EASING}
-			>
-				<summary
-					class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
-				>
-					<span class="flex flex-row items-center gap-xs px-3xs">
-						<ChevronUp
-							class="size-3.5 transition-transform duration-150 group-open:rotate-180"
-						/>
-						<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
-						<span class="sm:hidden">Merge conflicts detected</span>
-						<span data-testid="conflictsSummary" class="max-sm:hidden">Conflicts</span>
-					</span>
-					<span class="typography-paragraph-regular font-normal"
-						>{conflicts.length}
-						{plural(conflicts.length, "file", "files")}</span
-					>
-				</summary>
-				<div class="min-h-0 overflow-hidden">
-					<div
-						bind:clientHeight={conflictsPreviewHeight}
-						class={["h-fit", allConflictsShown && "overflow-auto"]}
-						style={allConflictsShown && conflictsPreviewHeight
-							? `max-height: ${conflictsPreviewHeight}px`
-							: ""}
-					>
-						<div class="flex flex-col gap-xs py-xs">
-							{#each shownConflicts as conflict (conflict.filename)}
-								{@const anchor = conflictAnchor(conflict.filename)}
-								{#if anchor}
-									<!-- eslint-disable svelte/no-navigation-without-resolve -->
-									<a
-										data-testid="conflictedFile"
-										data-filename={conflict.filename}
-										href={anchor}
-										onclick={(event) =>
-											jumpToConflict(event, conflict.filename, anchor)}
-										class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
-										title={conflict.filename}
-									>
-										{conflict.filename}
-									</a>
-									<!-- eslint-enable svelte/no-navigation-without-resolve -->
-								{:else}
-									<span
-										data-testid="conflictedFile"
-										data-filename={conflict.filename}
-										class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
-										title={conflict.filename}
-									>
-										{conflict.filename}
-									</span>
-								{/if}
-							{/each}
-							{#if hiddenConflictCount > 0}
-								<div class="w-full flex-1 px-xs">
-									<Button
-										variant="ghost"
-										size="small"
-										onclick={() => (allConflictsShown = true)}
-										class="w-full"
-										icon={ArrowDown}
-									>
-										Load {hiddenConflictCount} more {plural(
-											hiddenConflictCount,
-											"conflict",
-											"conflicts"
-										)}
-									</Button>
-								</div>
-							{/if}
-						</div>
-					</div>
-					<div class="border-t border-border-default"></div>
-				</div>
-			</details>
-		{/if}
-		{#if isInterdiff || conflicts.length}
-			<Separator class="sm:hidden" />
-		{/if}
-
-		<!-- off because the knot refuses commit embeds -->
-		<PullReviewCommentForm
-			{currentCommit}
-			allowPinToCommit={false}
-			onsubmit={insertComment}
-			disabled={!auth.currentUser}
-		/>
-
-		<PullActions
-			pullState={pull.state}
-			conflicted={check.data?.isConflicted ?? false}
-			canChangeState={isAuthor || canPush}
-			canMerge={canPush && !!head}
-			{canDeleteBranch}
-			branch={sourceBranch}
-			onChangeState={setStatus.run}
-			onMerge={() => doMerge.run()}
-			onDeleteBranch={deleteSourceBranch.run}
-			loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
-			error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
-		/>
+		{@render actionForm()}
 	</div>
 </div>
 
