@@ -228,9 +228,7 @@
 			{knot}
 			onreactionschange={(next) => setReactions(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
-			actions={currentUser && editingUri !== thread.self.uri && !thread.self.deleted
-				? selfActions
-				: undefined}
+			actions={currentUser && !thread.self.deleted ? selfActions : undefined}
 		/>
 	</div>
 
@@ -262,7 +260,7 @@
 						{knot}
 						onreactionschange={(next) => setReactions(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
-						actions={currentUser && editingUri !== reply.uri ? replyActions : undefined}
+						actions={currentUser ? replyActions : undefined}
 					/>
 				</div>
 			{/each}

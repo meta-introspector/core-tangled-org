@@ -4,7 +4,7 @@
 	export const comment = tv({
 		slots: {
 			root: "grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5",
-			avatar: "self-center",
+			avatar: "row-span-2 self-start",
 			meta: "flex flex-wrap items-center gap-xs text-foreground-muted",
 			actions: "ml-auto shrink-0",
 			content: "col-start-2",
@@ -44,7 +44,6 @@
 	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 	import { avatar } from "$lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
@@ -116,12 +115,18 @@
 		</div>
 		<div class={classes.meta()}>
 			<ProfilePopover identifier={authorDid}>
-				<User handle={authorHandle} did={authorDid} showImage={false} link />
+				<User
+					handle={authorHandle}
+					did={authorDid}
+					showImage={false}
+					link
+					handleClass="font-semibold"
+				/>
 			</ProfilePopover>
-			<Separator variant="dot" />
 			<TimeAgo value={createdAt} />
 			{#if actions}
-				<div class={classes.actions()}>{@render actions()}</div>
+				<!-- kept mounted while editing so the row keeps its height (no header shift) -->
+				<div class={classes.actions()} class:invisible={!!editor}>{@render actions()}</div>
 			{/if}
 		</div>
 		<div class={classes.content()}>
