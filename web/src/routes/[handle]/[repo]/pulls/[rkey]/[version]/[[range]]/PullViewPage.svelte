@@ -216,8 +216,8 @@
 			: undefined
 	);
 
-	// the commit rows are `[...commits, "base"]`, newest first, so row 0 is the newest commit
-	// and row `commits.length` is the base marker -- the exclusive bottom of a range
+	// the commit rows are newest first, so row 0 is the newest commit, and a range covers its
+	// rows inclusively -- the diff runs from the parent of the bottom row to the top row
 	const rowOf = (hash: string) => {
 		const row = commits.findIndex((commit) => commit.hash === hash);
 		return row !== -1 ? row : undefined;
@@ -236,16 +236,15 @@
 	const commitRange = $derived<Range>(
 		stagedRange ??
 			(view.mode === "diff"
-				? { start: rowOf(view.head) ?? 0, end: rowOf(view.base) ?? commits.length }
-				: { start: 0, end: commits.length }) // interdiff doesn't use commitRange
+				? { start: rowOf(view.head) ?? 0, end: (rowOf(view.base) ?? commits.length) - 1 }
+				: { start: 0, end: commits.length - 1 }) // interdiff doesn't use commitRange
 	);
 
 	const commitWhole = $derived(stagedWhole ?? page.params.range === undefined);
 
-	// rows are newest-first and `end` names the base marker, so in range is [start, end)
 	const inCommitRange = (commit: CommitSummary) => {
 		const row = rowOf(commit.hash);
-		return row !== undefined && row >= commitRange.start && row < commitRange.end;
+		return row !== undefined && row >= commitRange.start && row <= commitRange.end;
 	};
 
 	// resolving a range against the commit list is arithmetic, so this never leaves the page
@@ -258,9 +257,11 @@
 	const confirmCommits = ({ start, end }: Range, whole: boolean) => {
 		stagedRange = { start, end };
 		stagedWhole = whole;
-		const head = commits[start]?.hash ?? commits[0]?.hash ?? "";
-		const base = commits[end]?.hash ?? "";
-		void goto(href(view.version, whole ? undefined : `${short(base)}..${short(head)}`), inPage);
+		const head = short(commits[start]?.hash ?? commits[0]?.hash ?? "");
+		// the oldest commit's parent is the version's base, which the route names as `base`
+		const parent = commits[end + 1]?.hash;
+		const base = parent ? short(parent) : "base";
+		void goto(href(view.version, whole ? undefined : `${base}..${head}`), inPage);
 	};
 
 	const confirmChangeId = (changeId: string) => {
@@ -851,6 +852,7 @@
 					<ErrorAlert label={resubmit.error} />
 					<PullCommitList
 						{commits}
+						commentCount={comments.filter((comment) => !comment.deleted).length}
 						bind:showChangeIds
 						selection={isInterdiff
 							? {

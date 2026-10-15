@@ -209,7 +209,7 @@
 	// row pointed at is part of the span rather than the edge past it
 	function rowSpanTo(at: number): Range | null {
 		const rows = rowsOf(selectedRange, whole);
-		if (at === items.length - 1) return null;
+		if (minLength > 1 && at === items.length - 1) return null;
 		const anchor = at < rows.start ? rows.end : rows.start;
 		return { start: Math.min(anchor, at), end: Math.max(anchor, at) };
 	}

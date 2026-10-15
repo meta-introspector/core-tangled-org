@@ -186,13 +186,14 @@
 		stagedRange = null;
 		stagedWhole = true;
 	});
-	const commitRange = $derived<Range>(stagedRange ?? { start: 0, end: commits.length });
+	const commitRange = $derived<Range>(stagedRange ?? { start: 0, end: commits.length - 1 });
 
 	const diffSpec = $derived<RepoDiffSpec>({
 		kind: "diff",
 		repo: view.sourceRepoDid as Did,
 		version: {
-			base: commits[commitRange.end]?.hash ?? view.mergeBase,
+			// the range is inclusive, so the diff starts at the parent of its bottom commit
+			base: commits[commitRange.end + 1]?.hash ?? view.mergeBase,
 			head: commits[commitRange.start]?.hash ?? commits[0]?.hash ?? ""
 		}
 	});
