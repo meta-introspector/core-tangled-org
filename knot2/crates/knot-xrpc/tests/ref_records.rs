@@ -291,9 +291,10 @@ async fn the_legacy_sweep_deletes_old_ref_records_and_survives_its_chunking() {
             let git = layout.open(&did).unwrap();
             let signer = state.secrets.signer(&state.knot_did).unwrap();
             let now = UnixSeconds::new(2_000);
-            let mut emit = knot_xrpc::FirehoseEmit::new(&state.firehose, &did, now);
+            let feed = knot_xrpc::feed_of(&state, &did);
+            let mut emit = feed.emit(&did, now);
             let chunks = futures::executor::block_on(chain::apply(
-                &git, &did, &ops, &signer, &mut emit, now,
+                &git, &did, &ops, &signer, &mut *emit, now,
             ))
             .unwrap();
             emit.finish().unwrap();

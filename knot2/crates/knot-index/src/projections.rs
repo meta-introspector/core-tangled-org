@@ -21,6 +21,21 @@ use crate::{
     GrantGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicRepo(RepoDid);
+
+impl PublicRepo {
+    pub fn repo(&self) -> &RepoDid {
+        &self.0
+    }
+
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn assumed(repo: RepoDid) -> Self {
+        Self(repo)
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Provenance {
     added_by: AccountKey,
@@ -633,8 +648,16 @@ impl RegistryProjection {
         self.repos_where(interner, |_| true)
     }
 
-    pub(crate) fn public_repos(&self, interner: &Interner) -> Vec<RepoDid> {
-        self.repos_where(interner, |slot| slot.visibility == Visibility::Public)
+    pub(crate) fn public_repos(&self, interner: &Interner) -> Resolved<Vec<PublicRepo>> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        Resolved::Ready(
+            self.repos_where(interner, |slot| slot.visibility == Visibility::Public)
+                .into_iter()
+                .map(PublicRepo)
+                .collect(),
+        )
     }
 
     fn repos_where(&self, interner: &Interner, keep: impl Fn(&RecordSlot) -> bool) -> Vec<RepoDid> {

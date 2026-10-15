@@ -827,6 +827,10 @@ impl UnixSeconds {
     pub const fn saturating_sub_secs(self, secs: i64) -> Self {
         Self(self.0.saturating_sub(secs))
     }
+
+    pub fn micros(self) -> UnixMicros {
+        UnixMicros((self.0.max(0) as u64).saturating_mul(1_000_000))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -651,7 +651,7 @@ fn announce_rebuilt<H: HttpTransport, C: Clock>(
     });
     match rebuilt {
         Ok(Some((tip, commit))) => {
-            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &commit, now)
+            crate::firehose::feed_of(state, did).publish_sync(did, &tip.rev, &commit, now)
         }
         Ok(None) => {}
         Err(error) => tracing::warn!(

@@ -96,14 +96,15 @@ fn sweep_legacy_records<H: HttpTransport, C: Clock>(
         .map(|nsid| knot_types::RecordCollection::new(*nsid).expect("literal NSID parses"))
         .collect();
     let signer = state.secrets.signer(&state.knot_did)?;
-    let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let feed = crate::firehose::feed_of(state, did);
+    let mut emit = feed.emit(did, now);
     let chunks = futures::executor::block_on(chain::settle(
         git,
         did,
         &collections,
         &records,
         &signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))?;
     emit.finish()?;

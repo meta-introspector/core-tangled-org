@@ -46,14 +46,15 @@ fn sync_grants_for<H: HttpTransport, C: Clock>(
             .map(|(subject, entry)| (subject, entry.created_at)),
         collection,
     ));
-    let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let feed = crate::firehose::feed_of(state, did);
+    let mut emit = feed.emit(did, now);
     let chunks = futures::executor::block_on(chain::settle(
         git,
         did,
         std::slice::from_ref(&collection.records()),
         &records,
         &signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))?;
     emit.finish()?;

@@ -1267,7 +1267,13 @@ fn a_private_repo_is_hosted_but_not_public() {
     );
     assert_eq!(index.visibility_of(&missing), Resolved::Ready(None));
     assert_eq!(index.hosted_repos(), vec![open.clone(), hidden.clone()]);
-    assert_eq!(index.public_repos(), vec![open]);
+    assert_eq!(
+        index.public_repos().map(|repos| repos
+            .iter()
+            .map(|public| public.repo().clone())
+            .collect::<Vec<_>>()),
+        Resolved::Ready(vec![open])
+    );
 }
 
 #[test]

@@ -520,6 +520,22 @@ impl BlobViews {
             }
         }
     }
+
+    pub(crate) fn evict(&self, repo: &RepoDid) {
+        self.cached
+            .lock()
+            .expect("blob view cache lock poisoned")
+            .remove(repo);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds(&self, repo: &RepoDid) -> bool {
+        self.cached
+            .lock()
+            .expect("blob view cache lock poisoned")
+            .contains_key(repo)
+    }
+
     pub fn live_roots(&self, git: &Repo, repo: &RepoDid) -> Result<HashSet<LfsOid>, RootsDenied> {
         let index = self
             .get(git, repo)

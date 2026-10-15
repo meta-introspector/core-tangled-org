@@ -550,14 +550,15 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     axum::extract::Query(params): axum::extract::Query<ListReposParams>,
 ) -> Result<Response, XrpcError> {
-    if matches!(
-        state.index.coverage().registry,
-        knot_index::Coverage::Warming
-    ) {
+    let knot_index::Resolved::Ready(public) = state.index.public_repos() else {
         return Err(crate::reads::warming());
-    }
+    };
     let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(state.knot_repo.clone()))
-        .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
+        .chain(
+            public
+                .iter()
+                .map(|public| RepoSubject::Did(public.repo().clone())),
+        )
         .collect();
     let cursor = crate::query::next_cursor(
         params.cursor,

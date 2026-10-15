@@ -9,6 +9,7 @@ mod social_index;
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
+pub use projections::PublicRepo;
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 pub use social_index::{SocialIndex, SocialView};
 
@@ -663,7 +664,7 @@ impl Index {
         self.registry.visibility_of(&self.interner, repo)
     }
 
-    pub fn public_repos(&self) -> Vec<RepoDid> {
+    pub fn public_repos(&self) -> Resolved<Vec<PublicRepo>> {
         self.registry.public_repos(&self.interner)
     }
 

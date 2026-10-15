@@ -151,9 +151,8 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let authed = state.authenticate_write(&headers, &method).await?;
-    let viewer = Viewer::from(authed.clone());
-    let actor = authed.into_did();
+    let (actor, viewer) =
+        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     crate::authorize_create(
         &state,
         &actor,
@@ -448,20 +447,20 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         let knot_signer = state.secrets.signer(&state.knot_did)?;
         let repos = state.repos.clone();
         let cob_locks = Arc::clone(&state.cob_locks);
-        let firehose = Arc::clone(&state.firehose);
+        let feed = crate::firehose::feed_for(&state.firehose, visibility);
+        let born = Arc::clone(&feed);
         let did = repo_did.clone();
         let initialized = created.clone();
         let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
-            let identity = native.then(|| firehose.reserve());
-            let account = native.then(|| firehose.reserve());
+            let birth = native.then(|| born.reserve_birth());
             let _guard = cob_locks.repo(initialized.repo());
             let git = repos.open(&initialized)?;
-            let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
+            let mut emit = born.emit(&did, now);
             let tail = futures::executor::block_on(knot_record::chain::initialize(
                 &git,
                 &did,
                 &knot_signer,
-                &mut emit,
+                &mut *emit,
                 now,
             ))?;
             let tail = match knot_record::git_refs::desired_record(&git) {
@@ -471,7 +470,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                     std::slice::from_ref(&knot_record::git_refs::git_refs_collection()),
                     &knot_record::chain::in_tree(record),
                     &knot_signer,
-                    &mut emit,
+                    &mut *emit,
                     now,
                 )) {
                     Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
@@ -486,16 +485,13 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                 }
             };
             emit.finish()?;
-            if let Some(identity) = identity {
-                crate::firehose::fulfill_identity(identity, &did, now);
-            }
-            if let Some(account) = account {
-                crate::firehose::fulfill_account(account, &did, true, None, now);
+            if let Some(birth) = birth {
+                birth.announce(&did, now);
             }
             Ok(tail)
         })
         .await?;
-        crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
+        feed.publish_sync(&repo_did, &chunk.rev, &chunk.commit, now);
         crate::social::open_manifest(state, actor, viewer, repo_did.clone(), manifest, now).await
     }
     .await;
@@ -713,14 +709,20 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state
-        .authenticate_write(&headers, &method)
-        .await?
-        .into_did();
+    let (actor, viewer) =
+        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     let DeleteInput {
-        repo: repo_did,
+        repo: requested,
         force,
     } = decode(&body)?;
+
+    let grant = match knot_acl::read_grant(&state.index, requested, &viewer) {
+        Resolved::Ready(Some(grant)) => grant,
+        Resolved::Ready(None) => return Ok(ok_empty()),
+        Resolved::Warming => return Err(crate::reads::warming()),
+    };
+    let repo_did = grant.into_repo();
+    let feed = crate::firehose::feed_of(&state, &repo_did);
 
     let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
         Resolved::Ready(Some(found)) => found,
@@ -774,13 +776,15 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let target = RepoRef { owner: did, rkey };
     let deleted = repo_did.clone();
     let home = CobHome::from(&state.knot_did);
+    let blobs = Arc::clone(&state.blobs);
     let lfs_store = state.lfs.store().clone();
+    let tombstone = Arc::clone(&feed);
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
         let meta = repos.open_meta(&knot)?;
         let store = CobStore::new(&meta);
-        crate::plc::record_deletion(&meta, &deleted, now_micros)?;
+        tombstone.record_deletion(&meta, &deleted, now_micros)?;
         crate::plc::drop_pending_genesis(&meta, &deleted)?;
         deregister(&store, &home, target, &deleted, &knot_signer, now)?;
         let removal = repos.remove(&deleted);
@@ -796,6 +800,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
                 "lfs prefix removal on delete failed, orphan sweep will reclaim"
             );
         }
+        blobs.evict(&deleted);
         removal.map_err(|error| {
             XrpcError::internal(format!(
                 "repo {deleted} was deregistered but its on-disk directory couldn't be removed: {error}"
@@ -804,13 +809,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    crate::firehose::publish_account(
-        &state.firehose,
-        &repo_did,
-        false,
-        Some("deleted"),
-        state.now(),
-    );
+    feed.publish_account(&repo_did, false, Some("deleted"), state.now());
     Ok(ok_empty())
 }
 

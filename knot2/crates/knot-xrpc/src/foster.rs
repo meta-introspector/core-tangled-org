@@ -1118,13 +1118,14 @@ fn seed_one(
             slot.insert(created.object);
         }
     }
-    let mut emit = crate::FirehoseEmit::new(&state.firehose, repo, checked.created_at);
+    let feed = crate::firehose::feed_of(state, repo);
+    let mut emit = feed.emit(repo, checked.created_at);
     futures::executor::block_on(chain::apply(
         git,
         repo,
         &[(address, op)],
         signer,
-        &mut emit,
+        &mut *emit,
         checked.created_at,
     ))
     .map_err(|error| {
@@ -1176,13 +1177,14 @@ fn erase_one(
         signer,
         now,
     )?;
-    let mut emit = crate::FirehoseEmit::new(&state.firehose, repo, now);
+    let feed = crate::firehose::feed_of(state, repo);
+    let mut emit = feed.emit(repo, now);
     futures::executor::block_on(chain::apply(
         git,
         repo,
         &[(address.clone(), chain::RecordOp::Delete { from })],
         signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))
     .map_err(|error| {

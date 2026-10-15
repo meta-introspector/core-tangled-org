@@ -44,8 +44,8 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
     ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
-    TypeName, UnixSeconds,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoPolicy, RepoRkey, ServiceDid,
+    SubjectNumber, Tid, TypeName, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -662,6 +662,11 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
 ) -> Result<ContributionPermission, XrpcError> {
     let policy = ready(state.index.contribution_policy(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
+    let private = ready(state.index.visibility_of(repo), "registry")? == Some(Visibility::Private);
+    let policy = match private {
+        true => RepoPolicy::new(repo.clone(), ContributionPolicy::Collaborators),
+        false => policy,
+    };
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
     let membership = state.index.member_status(actor);
@@ -756,14 +761,14 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     }
 
     fn publish(&self, address: &RecordAddress, op: RecordOp) -> Result<CommitHead, XrpcError> {
-        let mut emit =
-            crate::firehose::FirehoseEmit::new(&self.state.firehose, self.repo(), self.now);
+        let feed = crate::firehose::feed_of(self.state, self.repo());
+        let mut emit = feed.emit(self.repo(), self.now);
         let applied = futures::executor::block_on(chain::apply(
             self.git,
             self.repo(),
             &[(address.clone(), op)],
             self.signer,
-            &mut emit,
+            &mut *emit,
             self.now,
         ));
         match applied {
@@ -1228,14 +1233,15 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
         return Ok(Reconciled { commits: 0 });
     }
-    let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, repo, now);
+    let feed = crate::firehose::feed_of(state, repo);
+    let mut emit = feed.emit(repo, now);
     let chunks = futures::executor::block_on(chain::settle(
         git,
         repo,
         &collections,
         &records,
         signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))?;
     emit.finish()?;
@@ -1390,12 +1396,12 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
         .authenticate_write_for_repo(headers, method, &repo)
         .await?;
     require_native(state, &repo)?;
-    let viewer = Viewer::from(authed.clone());
-    let actor = authed.into_did();
+    let (actor, viewer) = crate::actor_and_viewer(authed);
+    let grant = crate::reads::require_hosted(state, repo.clone(), &viewer)?;
     let permission = permission(state, &actor, &repo).await?;
     Ok(Session {
         actor,
-        grant: crate::reads::require_hosted(state, repo, &viewer)?,
+        grant,
         permission,
         now: state.now(),
     })
@@ -1506,10 +1512,11 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     record: RecordBody,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
+    let grant = crate::reads::require_hosted(state, repo.clone(), viewer)?;
     let permission = permission(state, &actor, &repo).await?;
     let session = Session {
         actor,
-        grant: crate::reads::require_hosted(state, repo, viewer)?,
+        grant,
         permission,
         now,
     };
@@ -2484,9 +2491,8 @@ async fn grant_open<H: HttpTransport, C: Clock>(
                 .authenticate_write_for_repo(headers, method, &repo)
                 .await?;
             require_native(state, &repo)?;
-            let viewer = Viewer::from(authed.clone());
-            crate::collaborators::collaborator_add(state, authed.did(), &viewer, &repo, subject)
-                .await
+            let (actor, viewer) = crate::actor_and_viewer(authed);
+            crate::collaborators::collaborator_add(state, &actor, &viewer, &repo, subject).await
         }
     }?;
     Ok(crate::ok_empty())
@@ -2523,9 +2529,8 @@ async fn grant_erase<H: HttpTransport, C: Clock>(
                 .authenticate_write_for_repo(headers, method, &repo)
                 .await?;
             require_native(state, &repo)?;
-            let viewer = Viewer::from(authed.clone());
-            crate::collaborators::collaborator_remove(state, authed.did(), &viewer, &repo, subject)
-                .await
+            let (actor, viewer) = crate::actor_and_viewer(authed);
+            crate::collaborators::collaborator_remove(state, &actor, &viewer, &repo, subject).await
         }
     }?;
     Ok(crate::ok_empty())

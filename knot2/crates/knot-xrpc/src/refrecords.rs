@@ -40,13 +40,14 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
             return 0;
         }
     };
-    let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let feed = firehose::feed_of(state, did);
+    let mut emit = feed.emit(did, now);
     let chunks = match futures::executor::block_on(async {
         match (chain::tip(git), refs_self.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
                 let seeded = chain::in_tree(refs_self);
-                chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
+                chain::materialize(git, did, &seeded, &signer, &mut *emit, now).await
             }
             (Ok(Some(_)), _) => {
                 chain::sync(
@@ -55,7 +56,7 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
                     std::slice::from_ref(&git_refs::git_refs_collection()),
                     &chain::in_tree(refs_self),
                     &signer,
-                    &mut emit,
+                    &mut *emit,
                     now,
                 )
                 .await
@@ -81,7 +82,7 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
         let last = chunks
             .last()
             .expect("a non-empty chunk list has a last chunk");
-        firehose::publish_sync(&state.firehose, did, &last.rev, &last.commit, now);
+        feed.publish_sync(did, &last.rev, &last.commit, now);
     }
     chunks.len()
 }
@@ -136,8 +137,7 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         // queued, so it doesn't need the signer, the outbox signs per attempt
         let replies = notify_spindle(&self.state, repo, repo_did, applied, pusher, options);
         match self.state.secrets.signer(&self.state.knot_did) {
-            Ok(signer) => firehose::publish_push(
-                &self.state.firehose,
+            Ok(signer) => firehose::feed_of(&self.state, repo_did).publish_push(
                 repo_did,
                 pusher,
                 applied,

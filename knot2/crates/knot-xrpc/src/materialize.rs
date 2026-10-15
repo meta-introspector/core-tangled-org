@@ -18,7 +18,7 @@ fn announce_unframed<H: HttpTransport, C: Clock>(
 ) {
     match chain::unframed_tip(git) {
         Ok(Some(tip)) => {
-            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &tip.commit, now)
+            crate::firehose::feed_of(state, did).publish_sync(did, &tip.rev, &tip.commit, now)
         }
         Ok(None) => {}
         Err(error) => tracing::warn!(

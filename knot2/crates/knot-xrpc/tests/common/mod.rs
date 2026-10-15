@@ -966,7 +966,8 @@ impl World {
                 .spawn(move || {
                     let git = Repo::open(&path).unwrap();
                     let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-                    let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, now);
+                    let feed = knot_xrpc::feed_of(&self.state, did);
+                    let mut emit = feed.emit(did, now);
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -978,7 +979,7 @@ impl World {
                             std::slice::from_ref(&fixture_collection()),
                             &knot_record::chain::in_tree(records),
                             &signer,
-                            &mut emit,
+                            &mut *emit,
                             now,
                         ))
                         .unwrap();
@@ -1131,8 +1132,9 @@ pub fn enable_chain(world: &World, did: &RepoDid) {
     let now = UnixSeconds::new(1_000);
     let git = Repo::open(world.layout.repo_path(did).unwrap()).unwrap();
     let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let mut emit = knot_xrpc::FirehoseEmit::new(&world.state.firehose, did, now);
-    let chain = knot_record::chain::initialize(&git, did, &signer, &mut emit, now);
+    let feed = knot_xrpc::feed_of(&world.state, did);
+    let mut emit = feed.emit(did, now);
+    let chain = knot_record::chain::initialize(&git, did, &signer, &mut *emit, now);
     futures::executor::block_on(chain).unwrap();
     emit.finish().unwrap();
 }

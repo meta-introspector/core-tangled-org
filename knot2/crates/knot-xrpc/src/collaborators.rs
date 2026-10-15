@@ -32,13 +32,11 @@ fn require_owner<H: HttpTransport, C: Clock>(
     viewer: &Viewer,
     repo: &RepoDid,
 ) -> Result<(knot_types::OwnerDid, ReadGrant), XrpcError> {
+    let grant = crate::reads::require_hosted(state, repo.clone(), viewer)?;
     let owner = registered_owner(state, repo)?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if can_manage_collaborators(&acl, actor, repo).is_allowed() {
-        Ok((
-            owner,
-            crate::reads::require_hosted(state, repo.clone(), viewer)?,
-        ))
+        Ok((owner, grant))
     } else {
         Err(XrpcError::forbidden(
             "only repository owner may manage collaborators",

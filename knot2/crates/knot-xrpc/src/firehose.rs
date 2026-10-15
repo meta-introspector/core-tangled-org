@@ -16,11 +16,12 @@ use knot_events::{
     BatchEnd, EventCursor, EventLog, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
 };
 use knot_git::{GitError, RefUpdate, Repo};
+use knot_index::{PublicRepo, Resolved};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, Datetime, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid, UnixMicros,
-    UnixSeconds,
+    UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +40,213 @@ const TRY_AGAIN_LATER: u16 = 1013;
 const MAX_PUSH_EDITS: usize = 200;
 const MAX_PUSH_OPTIONS: usize = 10;
 
+// the only place that picks a feed by visibility so private writes can't end up in the public log
+pub fn feed_of<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    did: &RepoDid,
+) -> Arc<dyn Feed> {
+    // we can't unsend a frame so a repo we don't know yet stays off the public feed
+    let visibility = match state.index.visibility_of(did) {
+        _ if *did == state.knot_repo => Visibility::Public,
+        Resolved::Ready(Some(visibility)) => visibility,
+        _ => Visibility::Private,
+    };
+    feed_for(&state.firehose, visibility)
+}
+
+pub(crate) fn feed_for<C: Clock>(log: &Arc<EventLog<C>>, visibility: Visibility) -> Arc<dyn Feed> {
+    match visibility {
+        Visibility::Public => Arc::new(PublicFeed(Arc::clone(log))),
+        Visibility::Private => Arc::new(PrivateFeed),
+    }
+}
+
+pub trait Feed: Send + Sync {
+    fn emit<'a>(&'a self, did: &'a RepoDid, now: UnixSeconds) -> Box<dyn ChainEmit + 'a>;
+
+    // identity and account frames have to go out before the first commit
+    fn reserve_birth(&self) -> Birth;
+
+    fn publish_sync(&self, did: &RepoDid, rev: &Tid, commit_bytes: &[u8], now: UnixSeconds);
+
+    fn publish_push(
+        &self,
+        did: &RepoDid,
+        pusher: &AccountDid,
+        applied: &[RefUpdate],
+        options: &PushOptions,
+        signer: &dyn Signer,
+        now: UnixSeconds,
+    );
+
+    fn publish_account(
+        &self,
+        did: &RepoDid,
+        active: bool,
+        status: Option<&'static str>,
+        now: UnixSeconds,
+    );
+
+    // counts as a publish because the tombstone goes on the firehose and answers getRepoStatus
+    fn record_deletion(
+        &self,
+        meta: &Repo,
+        did: &RepoDid,
+        deleted_at: UnixMicros,
+    ) -> Result<(), XrpcError>;
+}
+
+pub trait ChainEmit: Emit {
+    fn finish(self: Box<Self>) -> Result<(), UnstampedFrames>;
+}
+
+pub struct PublicFeed<C>(Arc<EventLog<C>>);
+
+impl<C: Clock> Feed for PublicFeed<C> {
+    fn emit<'a>(&'a self, did: &'a RepoDid, now: UnixSeconds) -> Box<dyn ChainEmit + 'a> {
+        Box::new(FirehoseEmit::new(&self.0, did, now))
+    }
+
+    fn reserve_birth(&self) -> Birth {
+        Birth(Some((self.0.reserve(), self.0.reserve())))
+    }
+
+    fn publish_sync(&self, did: &RepoDid, rev: &Tid, commit_bytes: &[u8], now: UnixSeconds) {
+        publish_sync(&self.0, did, rev, commit_bytes, now);
+    }
+
+    fn publish_push(
+        &self,
+        did: &RepoDid,
+        pusher: &AccountDid,
+        applied: &[RefUpdate],
+        options: &PushOptions,
+        signer: &dyn Signer,
+        now: UnixSeconds,
+    ) {
+        publish_push(&self.0, did, pusher, applied, options, signer, now);
+    }
+
+    fn publish_account(
+        &self,
+        did: &RepoDid,
+        active: bool,
+        status: Option<&'static str>,
+        now: UnixSeconds,
+    ) {
+        publish_account(&self.0, did, active, status, now);
+    }
+
+    fn record_deletion(
+        &self,
+        meta: &Repo,
+        did: &RepoDid,
+        deleted_at: UnixMicros,
+    ) -> Result<(), XrpcError> {
+        crate::plc::record_deletion(meta, did, deleted_at)
+    }
+}
+
+pub struct PrivateFeed;
+
+impl Feed for PrivateFeed {
+    fn emit<'a>(&'a self, did: &'a RepoDid, now: UnixSeconds) -> Box<dyn ChainEmit + 'a> {
+        Box::new(PrivateEmit::new(did, now))
+    }
+
+    fn reserve_birth(&self) -> Birth {
+        Birth(None)
+    }
+
+    fn publish_sync(&self, _did: &RepoDid, _rev: &Tid, _commit_bytes: &[u8], _now: UnixSeconds) {}
+
+    fn publish_push(
+        &self,
+        _did: &RepoDid,
+        _pusher: &AccountDid,
+        _applied: &[RefUpdate],
+        _options: &PushOptions,
+        _signer: &dyn Signer,
+        _now: UnixSeconds,
+    ) {
+    }
+
+    fn publish_account(
+        &self,
+        _did: &RepoDid,
+        _active: bool,
+        _status: Option<&'static str>,
+        _now: UnixSeconds,
+    ) {
+    }
+
+    fn record_deletion(
+        &self,
+        _meta: &Repo,
+        _did: &RepoDid,
+        _deleted_at: UnixMicros,
+    ) -> Result<(), XrpcError> {
+        Ok(())
+    }
+}
+
+pub struct Birth(Option<(knot_events::Reservation, knot_events::Reservation)>);
+
+impl Birth {
+    pub fn announce(self, did: &RepoDid, now: UnixSeconds) {
+        if let Some((identity, account)) = self.0 {
+            fulfill_identity(identity, did, now);
+            fulfill_account(account, did, true, None, now);
+        }
+    }
+}
+
+// still frames every commit so the chain on disk looks public, nothing gets sent
+pub struct PrivateEmit<'a> {
+    did: &'a RepoDid,
+    now: UnixSeconds,
+    last: Option<UnixMicros>,
+}
+
+impl<'a> PrivateEmit<'a> {
+    pub(crate) fn new(did: &'a RepoDid, now: UnixSeconds) -> Self {
+        Self {
+            did,
+            now,
+            last: None,
+        }
+    }
+}
+
+impl Emit for PrivateEmit<'_> {
+    fn rev(&mut self, prev: Option<&Tid>) -> Tid {
+        let floor = prev
+            .map(|prev| UnixMicros::new(prev.timestamp()))
+            .max(self.last);
+        let wall = self.now.micros();
+        let micros = floor.map_or(wall, |floor| wall.max(floor.next()));
+        self.last = Some(micros);
+        Tid::from_time(micros.get(), 0)
+    }
+
+    fn frame(&self, chunk: &CommitChunk) -> Option<Bytes> {
+        commit_frame(
+            self.did,
+            chunk,
+            UnixMicros::new(chunk.rev.timestamp()),
+            self.now,
+        )
+    }
+
+    fn committed(&mut self, _frame: Option<Bytes>) {}
+}
+
+impl ChainEmit for PrivateEmit<'_> {
+    fn finish(self: Box<Self>) -> Result<(), UnstampedFrames> {
+        Ok(())
+    }
+}
+
 pub struct FirehoseEmit<'a, C: Clock> {
     log: &'a EventLog<C>,
     did: &'a RepoDid,
@@ -48,7 +256,7 @@ pub struct FirehoseEmit<'a, C: Clock> {
 }
 
 impl<'a, C: Clock> FirehoseEmit<'a, C> {
-    pub fn new(log: &'a EventLog<C>, did: &'a RepoDid, now: UnixSeconds) -> Self {
+    pub(crate) fn new(log: &'a EventLog<C>, did: &'a RepoDid, now: UnixSeconds) -> Self {
         Self {
             log,
             did,
@@ -96,6 +304,12 @@ impl From<UnstampedFrames> for XrpcError {
     }
 }
 
+impl<C: Clock> ChainEmit for FirehoseEmit<'_, C> {
+    fn finish(self: Box<Self>) -> Result<(), UnstampedFrames> {
+        (*self).finish()
+    }
+}
+
 impl<C: Clock> Emit for FirehoseEmit<'_, C> {
     fn rev(&mut self, prev: Option<&Tid>) -> Tid {
         if let Some(prev) = prev {
@@ -120,7 +334,7 @@ impl<C: Clock> Emit for FirehoseEmit<'_, C> {
         self.frames.push(frame);
     }
 }
-pub fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, now: UnixSeconds) {
+fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, now: UnixSeconds) {
     let seq = reservation.micros();
     fulfill(
         reservation,
@@ -133,7 +347,7 @@ pub fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, no
     );
 }
 
-pub fn fulfill_account(
+fn fulfill_account(
     reservation: knot_events::Reservation,
     did: &RepoDid,
     active: bool,
@@ -154,7 +368,7 @@ pub fn fulfill_account(
     );
 }
 
-pub fn publish_account<C: Clock>(
+fn publish_account<C: Clock>(
     log: &EventLog<C>,
     did: &RepoDid,
     active: bool,
@@ -177,7 +391,7 @@ pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> By
     )
 }
 
-pub fn publish_sync<C: Clock>(
+fn publish_sync<C: Clock>(
     log: &EventLog<C>,
     did: &RepoDid,
     rev: &Tid,
@@ -207,7 +421,7 @@ pub fn publish_sync<C: Clock>(
     );
 }
 
-pub fn publish_push<C: Clock>(
+fn publish_push<C: Clock>(
     log: &EventLog<C>,
     did: &RepoDid,
     pusher: &AccountDid,
@@ -567,10 +781,14 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             close_with(socket, rejection).await;
         });
     }
-    let (knot, repos, hosted, log) = (
+    let hosted = match (asked_seq, state.index.public_repos()) {
+        (None, _) => Vec::new(),
+        (Some(_), Resolved::Ready(public)) => public,
+        (Some(_), Resolved::Warming) => return crate::reads::warming().into_response(),
+    };
+    let (knot, repos, log) = (
         state.knot_did.clone(),
         state.repos.clone(),
-        state.index.hosted_repos(),
         Arc::clone(&state.firehose),
     );
     upgrade.on_upgrade(move |socket| async move {
@@ -613,7 +831,12 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
     })
 }
 
-fn replay_index(knot: KnotId, repos: Repos, hosted: &[RepoDid], cursor: UnixMicros) -> ReplayFeed {
+fn replay_index(
+    knot: KnotId,
+    repos: Repos,
+    hosted: &[PublicRepo],
+    cursor: UnixMicros,
+) -> ReplayFeed {
     let opener = Opener { knot, repos };
     let mut feed = ReplayFeed::empty();
     match opener.open(&ReplaySource::Meta) {
@@ -638,8 +861,8 @@ fn replay_index(knot: KnotId, repos: Repos, hosted: &[RepoDid], cursor: UnixMicr
             tracing::warn!(%error, "the meta repo wouldn't open, so its commits stay unreplayed")
         }
     }
-    for did in hosted {
-        let source = ReplaySource::Repo(ReadGrant::internal(did.clone()));
+    for public in hosted {
+        let source = ReplaySource::Repo(public.clone());
         match opener.open(&source) {
             Ok(repo) => {
                 let slot = feed.sources.len();
@@ -647,7 +870,7 @@ fn replay_index(knot: KnotId, repos: Repos, hosted: &[RepoDid], cursor: UnixMicr
                 index_repo(&mut feed, slot, &repo, cursor, MAX_REPLAY_INDEX_FRAMES);
             }
             Err(error) => {
-                tracing::warn!(repo = did.as_str(), %error, "a repo wouldn't open, so its commits stay unreplayed")
+                tracing::warn!(repo = public.repo().as_str(), %error, "a repo wouldn't open, so its commits stay unreplayed")
             }
         }
     }
@@ -707,7 +930,7 @@ impl IndexEntry {
 #[derive(Clone)]
 enum ReplaySource {
     Meta,
-    Repo(ReadGrant),
+    Repo(PublicRepo),
 }
 
 #[derive(Clone)]
@@ -720,7 +943,7 @@ impl Opener {
     fn open(&self, source: &ReplaySource) -> Result<Repo, GitError> {
         match source {
             ReplaySource::Meta => self.repos.open_meta(&self.knot),
-            ReplaySource::Repo(grant) => self.repos.open(grant),
+            ReplaySource::Repo(public) => self.repos.open_public(public),
         }
     }
 }
@@ -1466,7 +1689,7 @@ mod tests {
         let replay = replay_index(
             knot_types::KnotId::new("did:web:knot.test").unwrap(),
             Repos::new(layout),
-            std::slice::from_ref(did),
+            std::slice::from_ref(&PublicRepo::assumed(did.clone())),
             UnixMicros::new(0),
         );
         let mut pumped = Box::pin(pump(
@@ -1516,7 +1739,7 @@ mod tests {
                 knot: knot_types::KnotId::new("did:web:knot.test").unwrap(),
                 repos: Repos::new(layout),
             }),
-            sources: vec![ReplaySource::Repo(ReadGrant::internal(rigged))],
+            sources: vec![ReplaySource::Repo(PublicRepo::assumed(rigged))],
             index: VecDeque::from([IndexEntry::Chain(FrameAt {
                 micros: UnixMicros::new(tip.rev.timestamp()),
                 repo: 0,
@@ -1646,6 +1869,105 @@ mod tests {
                 &knot_runtime::Signature::from_bytes(sig),
             ),
             "a re-sequenced frame must still verify, or the event cannot cross a relay"
+        );
+    }
+
+    #[test]
+    fn a_private_repo_writes_its_chain_but_publishes_no_frame() {
+        let (_dir, _layout, _did, repo, signer) = rig();
+        let untouched = log().last_issued();
+        let log = Arc::new(log());
+        let did = did();
+        let feed = PrivateFeed;
+        let mut emit = feed.emit(&did, UnixSeconds::new(1_000));
+        let chunks = futures::executor::block_on(chain::materialize(
+            &repo,
+            &did,
+            &chain::in_tree(records(2)),
+            &signer,
+            &mut *emit,
+            UnixSeconds::new(1),
+        ))
+        .unwrap();
+        emit.finish().unwrap();
+        assert!(!chunks.is_empty());
+        let tip = chain::tip(&repo)
+            .unwrap()
+            .expect("the chain a later sync reads is still written");
+        assert!(
+            chain::frame_blob(&repo, tip.git).unwrap().is_some(),
+            "the chain keeps its frames, they just never go out"
+        );
+        assert!(
+            log.replay(EventCursor::START, drain_bounds())
+                .events
+                .is_empty(),
+            "no frame of a private repo reaches the ring"
+        );
+        assert_eq!(
+            log.last_issued(),
+            untouched,
+            "a private write doesn't take a sequence number"
+        );
+    }
+
+    #[test]
+    fn a_private_repo_keeps_its_revs_rising() {
+        let (_dir, _layout, _did, repo, signer) = rig();
+        let did = did();
+        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1_000));
+        let first = futures::executor::block_on(chain::materialize(
+            &repo,
+            &did,
+            &chain::in_tree(records(1)),
+            &signer,
+            &mut emit,
+            UnixSeconds::new(1),
+        ))
+        .unwrap();
+        // the clock goes backwards here but the rev still has to move forward
+        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1));
+        let second = futures::executor::block_on(chain::sync(
+            &repo,
+            &did,
+            &[knot_types::RecordCollection::new(COLLECTION).unwrap()],
+            &chain::in_tree(records(3)),
+            &signer,
+            &mut emit,
+            UnixSeconds::new(2),
+        ))
+        .unwrap();
+        let revs: Vec<u64> = first
+            .iter()
+            .chain(&second)
+            .map(|chunk| chunk.rev.timestamp())
+            .collect();
+        assert!(revs.len() > 1);
+        assert!(revs.windows(2).all(|pair| pair[0] < pair[1]), "{revs:?}");
+    }
+
+    #[test]
+    fn standalone_frames_of_a_private_repo_are_never_published() {
+        let log = Arc::new(log());
+        let did = did();
+        let feed = PrivateFeed;
+        let signer = knot_runtime::K256Signer::from_slice(&[7u8; 32]).unwrap();
+        let now = UnixSeconds::new(1);
+        feed.reserve_birth().announce(&did, now);
+        feed.publish_account(&did, false, Some("deleted"), now);
+        feed.publish_sync(&did, &Tid::from_time(1, 0), &[], now);
+        feed.publish_push(
+            &did,
+            &AccountDid::new("did:plc:octopus").unwrap(),
+            &[],
+            &PushOptions::new([]),
+            &signer,
+            now,
+        );
+        assert!(
+            log.replay(EventCursor::START, drain_bounds())
+                .events
+                .is_empty()
         );
     }
 }

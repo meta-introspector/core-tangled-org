@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use knot_git::{GitError, Layout, Repo};
-use knot_index::{Index, Resolved, SocialIndex, SocialView};
+use knot_index::{Index, PublicRepo, Resolved, SocialIndex, SocialView};
 use knot_types::{
     AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
     Visibility,
@@ -22,6 +22,10 @@ impl Repos {
 
     pub fn open(&self, grant: &ReadGrant) -> Result<Repo, GitError> {
         self.layout.open(grant.repo())
+    }
+
+    pub fn open_public(&self, repo: &PublicRepo) -> Result<Repo, GitError> {
+        self.layout.open(repo.repo())
     }
 
     pub fn path(&self, grant: &ReadGrant) -> Result<PathBuf, GitError> {

@@ -39,7 +39,7 @@ mod tests;
 
 pub use blobs::{BlobViews, RepoAttachments};
 pub use error::XrpcError;
-pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
+pub use firehose::{Feed, feed_of, persist_seq, replay_floor as firehose_floor};
 pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
