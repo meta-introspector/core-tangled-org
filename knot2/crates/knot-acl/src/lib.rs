@@ -13,7 +13,8 @@ mod repos;
 
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
 pub use repos::{
-    ContributeGrant, PushGrant, ReadGrant, Repos, push_grant, read_grant, read_grant_by_path,
+    ContributeGrant, PushGrant, ReadGrant, Repos, Social, push_grant, read_grant,
+    read_grant_by_path,
 };
 
 pub trait Acl {

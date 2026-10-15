@@ -17,7 +17,7 @@ use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, Subsc
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
-use knot_index::{Index, Resolved, SocialIndex};
+use knot_index::{Index, Resolved};
 use knot_runtime::{
     Clock, Entropy, FakeHttp, HttpRequest, HttpResponse, K256Signer, ManualClock, NetworkError,
     PublicKeyBytes, SeededEntropy, Signer, UnixMicros,
@@ -228,7 +228,7 @@ impl Harness {
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
-            social,
+            social: knot_acl::Social::new(social),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
@@ -375,7 +375,7 @@ impl Harness {
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
-            social,
+            social: knot_acl::Social::new(social),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
@@ -779,7 +779,7 @@ fn maintenance_options() -> knot_maintenance::Options {
 struct StateParts {
     layout: Layout,
     index: Arc<Index>,
-    social: SocialIndex,
+    social: knot_acl::Social,
     responder: Responder,
     secrets: Arc<SealedStore>,
     entropy: Arc<dyn Entropy>,

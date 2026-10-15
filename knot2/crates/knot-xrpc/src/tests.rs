@@ -374,7 +374,7 @@ fn state_from(
         handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout),
         index,
-        social,
+        social: knot_acl::Social::new(social),
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -2340,7 +2340,12 @@ fn cob_version_bytes(
         .unwrap(),
         rkey_of(uri),
     );
-    let object = match world.state.social.for_repo(repo).object_at(&address) {
+    let object = match world
+        .state
+        .social
+        .of(&knot_acl::ReadGrant::internal(repo.clone()))
+        .object_at(&address)
+    {
         knot_index::Resolved::Ready(Some(object)) => object,
         other => panic!("the written issue ought to project to an object, got {other:?}"),
     };
@@ -2752,7 +2757,7 @@ async fn racing_creates_take_two_numbers_and_racing_closes_settle_one_state() {
         world
             .state
             .social
-            .for_repo(&repo)
+            .of(&knot_acl::ReadGrant::internal(repo.clone()))
             .next_subject_number(&knot_record::ticket::ticket_collection()),
         Resolved::Ready(knot_types::SubjectNumber::new(4)),
         "#2 and #3 both go because each create must read the number under the lock the other one \
@@ -2803,7 +2808,12 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
     let probe = World::new();
     probe.grandfather(MEMBER_HOST);
     let probed = create_registered_repo(&probe, "anemone").await;
-    let manifest_bytes = match probe.state.social.for_repo(&probed).serving_bytes() {
+    let manifest_bytes = match probe
+        .state
+        .social
+        .of(&knot_acl::ReadGrant::internal(probed.clone()))
+        .serving_bytes()
+    {
         Resolved::Ready(bytes) => bytes.get(),
         Resolved::Warming => panic!("social projection is warm after create"),
     };
@@ -7060,7 +7070,7 @@ async fn comment_outlives_its_subject_on_record_reads() {
         world
             .state
             .social
-            .for_repo(&repo)
+            .of(&knot_acl::ReadGrant::internal(repo.clone()))
             .children_of(&ticket_address),
         knot_index::Resolved::Ready(Vec::new()),
         "the index shouldn't list children of a deleted issue"

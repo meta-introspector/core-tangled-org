@@ -112,14 +112,14 @@ check-no-raw-repo-open:
         FNR == 1 { test = 0 }
         test && /^mod [a-z_]+ \{/ { nextfile }
         { test = /^#\[cfg\(test\)\]/ }
-        /Layout::new|repo_shard\(|Repo::(open|create)\(|(LfsHandle|DiskStore)::open\(/ { print FILENAME ":" FNR ": " $0 }
+        /Layout::new|repo_shard\(|Repo::(open|create)\(|(LfsHandle|DiskStore)::open\(|split_social\(/ { print FILENAME ":" FNR ": " $0 }
     ' {} + | grep -v '^crates/knot-pack/src/upload.rs:[0-9]*: .*work(&Repo::open(path)?' || [ $? = 1 ])
     if [ -n "$hits" ]; then
-        echo "no-raw-repo-open check failed: serving code opens a repo or lfs store by path, go through knot_acl::Repos and knot_acl::Lfs" >&2
+        echo "no-raw-repo-open check failed: serving code opens a repo, lfs store or social index on its own, go through knot_acl::Repos, Lfs and Social" >&2
         echo "$hits" >&2
         exit 1
     fi
-    echo "ok: serving code opens repos and lfs stores only through knot_acl"
+    echo "ok: serving code opens repos, lfs stores and social reads only through knot_acl"
 
 check-fuzz-targets-enumerated:
     #!/usr/bin/env bash

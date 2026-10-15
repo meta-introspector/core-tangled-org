@@ -55,6 +55,10 @@ pub struct SocialView<'a> {
 }
 
 impl<'a> SocialView<'a> {
+    pub fn repo(&self) -> &'a RepoDid {
+        self.repo
+    }
+
     fn open(&self) -> Result<(Repo, RepoKey), IndexError> {
         let git = self.layout.open(self.repo)?;
         Ok((git, self.interner.intern_repo(self.repo)))

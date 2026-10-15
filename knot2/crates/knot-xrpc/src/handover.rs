@@ -373,7 +373,7 @@ pub async fn repair<H: HttpTransport, C: Clock>(
         }
         let signer = settled.secrets.signer(&settled.knot_did)?;
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
+        crate::social::reconcile(&settled, &git, &grant, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
         announce_rebuilt(&settled, &git, &target, settled.now());
         Ok(Some(crate::foster::RecordCount::new(converted.len())))
@@ -491,7 +491,7 @@ async fn handover<H: HttpTransport, C: Clock>(
         apply_cob_refs(&git, &graphs, &placed)?;
         let signer = settled.secrets.signer(&settled.knot_did)?;
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
+        crate::social::reconcile(&settled, &git, &grant, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
         announce_rebuilt(&settled, &git, &target, settled.now());
         Ok((converted, crate::foster::seeded_versions(&store)?))

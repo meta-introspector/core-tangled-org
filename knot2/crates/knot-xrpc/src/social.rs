@@ -18,7 +18,7 @@ use knot_cobs::{
     Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
-use knot_index::{Resolved, SocialEntry};
+use knot_index::{Resolved, SocialEntry, SocialView};
 use knot_record::Prose;
 use knot_record::artifact::{ArtifactBlob, ArtifactRecord, artifact_collection};
 use knot_record::chain::{self, RecordOp};
@@ -671,32 +671,25 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
 
 async fn warm_social<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) -> Result<(), XrpcError> {
     let social = state.social.clone();
-    let target = repo.clone();
-    run_blocking(move || social.for_repo(&target).ensure().map_err(XrpcError::from)).await
+    let grant = grant.clone();
+    run_blocking(move || social.of(&grant).ensure().map_err(XrpcError::from)).await
 }
 
-fn next_number<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
+fn next_number(
+    social: &SocialView<'_>,
     collection: &RecordCollection,
 ) -> Result<SubjectNumber, XrpcError> {
-    ready(
-        state.social.for_repo(repo).next_subject_number(collection),
-        "social",
-    )?
-    .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
+    ready(social.next_subject_number(collection), "social")?
+        .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
 }
 
-fn object_at<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-    address: &RecordAddress,
-) -> Result<CobId, XrpcError> {
-    ready(state.social.for_repo(repo).object_at(address), "social")?
-        .ok_or_else(|| XrpcError::not_found(format!("no record at {}", address.at_uri(repo))))
+fn object_at(social: &SocialView<'_>, address: &RecordAddress) -> Result<CobId, XrpcError> {
+    ready(social.object_at(address), "social")?.ok_or_else(|| {
+        XrpcError::not_found(format!("no record at {}", address.at_uri(social.repo())))
+    })
 }
 
 fn rejected(error: CobError) -> XrpcError {
@@ -727,27 +720,24 @@ fn drifted(error: &chain::ChainError) -> bool {
 struct Ledger<'a, H, C> {
     state: &'a Arc<XrpcState<H, C>>,
     git: &'a Repo,
-    repo: &'a RepoDid,
+    grant: &'a ReadGrant,
     signer: &'a dyn Signer,
     now: UnixSeconds,
 }
 
 impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
+    fn repo(&self) -> &RepoDid {
+        self.grant.repo()
+    }
+
+    fn social(&self) -> SocialView<'_> {
+        self.state.social.of(self.grant)
+    }
+
     fn charge_for(&self, adding: StructureBytes, replaced: Option<CobId>) -> Result<(), XrpcError> {
-        let current = ready(
-            self.state.social.for_repo(self.repo).serving_bytes(),
-            "social",
-        )?;
+        let current = ready(self.social().serving_bytes(), "social")?;
         let freed = replaced
-            .map(|object| {
-                ready(
-                    self.state
-                        .social
-                        .for_repo(self.repo)
-                        .serving_bytes_of(object),
-                    "social",
-                )
-            })
+            .map(|object| ready(self.social().serving_bytes_of(object), "social"))
             .transpose()?
             .flatten();
         admit_social(
@@ -765,10 +755,10 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
 
     fn publish(&self, address: &RecordAddress, op: RecordOp) -> Result<CommitHead, XrpcError> {
         let mut emit =
-            crate::firehose::FirehoseEmit::new(&self.state.firehose, self.repo, self.now);
+            crate::firehose::FirehoseEmit::new(&self.state.firehose, self.repo(), self.now);
         let applied = futures::executor::block_on(chain::apply(
             self.git,
-            self.repo,
+            self.repo(),
             &[(address.clone(), op)],
             self.signer,
             &mut emit,
@@ -782,12 +772,12 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
             Err(drift) if drifted(&drift) => {
                 drop(emit);
                 tracing::warn!(
-                    repo = %self.repo,
-                    uri = %address.at_uri(self.repo),
+                    repo = %self.repo(),
+                    uri = %address.at_uri(self.repo()),
                     %drift,
                     "Chain stood where the projection didn't expect it, so the write reconciled the chain to the projection before answering"
                 );
-                reconcile(self.state, self.git, self.repo, self.signer, self.now)
+                reconcile(self.state, self.git, self.grant, self.signer, self.now)
                     .and_then(|_| self.head())
             }
             Err(other) => Err(other.into()),
@@ -826,9 +816,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     ) -> Result<T, XrpcError> {
         work()
             .and_then(|done| {
-                self.state
-                    .social
-                    .for_repo(self.repo)
+                self.social()
                     .refresh_object(type_name, object)
                     .map_err(XrpcError::from)?;
                 Ok(done)
@@ -837,16 +825,16 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     }
 
     fn repair(&self, cause: &XrpcError) {
-        match reconcile(self.state, self.git, self.repo, self.signer, self.now) {
+        match reconcile(self.state, self.git, self.grant, self.signer, self.now) {
             Ok(reconciled) => tracing::warn!(
-                repo = %self.repo,
+                repo = %self.repo(),
                 %cause,
                 commits = reconciled.commits,
                 "A social write failed after its change was committed, so the chain was \
                     reconciled to the projection"
             ),
             Err(error) => tracing::error!(
-                repo = %self.repo,
+                repo = %self.repo(),
                 %cause,
                 %error,
                 "A social write failed after its change was committed and the reconciler failed too; the next restart reconciles"
@@ -907,7 +895,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
         let (object, tip) = match amending {
             None => store
                 .create_approved::<SocialCob<B>>(
-                    &CobHome::from(self.repo),
+                    &CobHome::from(self.repo()),
                     &approved,
                     self.signer,
                     self.now,
@@ -918,7 +906,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 object,
                 store
                     .append_approved::<SocialCob<B>>(
-                        &CobHome::from(self.repo),
+                        &CobHome::from(self.repo()),
                         object,
                         &approved,
                         self.signer,
@@ -1180,12 +1168,14 @@ fn seeded_parent(
 pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> Result<Reconciled, XrpcError> {
-    state.social.for_repo(repo).refresh()?;
-    let entries = ready(state.social.for_repo(repo).entries(), "social")?;
+    let repo = grant.repo();
+    let social = state.social.of(grant);
+    social.refresh()?;
+    let entries = ready(social.entries(), "social")?;
     let serving: Vec<(&SocialEntry, RecordCid)> = entries
         .iter()
         .filter_map(|entry| entry.state.serving().map(|version| (entry, version)))
@@ -1431,12 +1421,12 @@ where
     run_blocking(move || {
         let repo = grant.repo();
         let _guard = state.cob_locks.repo(repo);
-        let _guard = state.social.for_repo(repo).guard()?;
+        let _guard = state.social.of(&grant).guard()?;
         let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
-            repo,
+            grant: &grant,
             signer: &signer,
             now,
         };
@@ -1542,12 +1532,12 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     let state = Arc::clone(state);
     run_blocking(move || {
         let _repo_guard = state.cob_locks.repo(&repo);
-        let _social_guard = state.social.for_repo(&repo).guard()?;
+        let _social_guard = state.social.of(&grant).guard()?;
         let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
-            repo: &repo,
+            grant: &grant,
             signer: &signer,
             now,
         };
@@ -1591,13 +1581,13 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
 pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     signer: &dyn Signer,
 ) -> Result<Option<ContributionPolicy>, XrpcError> {
     let ledger = Ledger {
         state,
         git,
-        repo,
+        grant,
         signer,
         now: state.now(),
     };
@@ -1695,7 +1685,7 @@ where
             return Ok(answered);
         }
 
-        let number = next_number(ledger.state, ledger.repo, &collection)?;
+        let number = next_number(&ledger.social(), &collection)?;
         let address = key(number)?;
         let change = SocialChange::Open {
             creation: Creation {
@@ -1709,7 +1699,7 @@ where
             body,
         };
         let (_, tip, head) = ledger.write(cx, &address, change, Doing::Open { body: &record })?;
-        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
 }
@@ -1721,15 +1711,7 @@ fn require_label_defs<H: HttpTransport, C: Clock>(
     tokens.iter().try_for_each(|token| {
         let key = token.key();
         let address = RecordAddress::new(label_def_collection(), RecordRkey::composed(key.clone()));
-        let object = ready(
-            ledger
-                .state
-                .social
-                .for_repo(ledger.repo)
-                .object_at(&address),
-            "social",
-        )?
-        .ok_or_else(|| {
+        let object = ready(ledger.social().object_at(&address), "social")?.ok_or_else(|| {
             XrpcError::invalid_request(format!(
                 "tangledLabels cites {key}, which isn't a label def on this repository"
             ))
@@ -1850,7 +1832,7 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
         ticket,
         move |ledger, cx| {
             // a ticket opened before the foster's tickets come home would take a number one of them holds
-            if crate::handover::pending(ledger.state, ledger.repo) {
+            if crate::handover::pending(ledger.state, ledger.repo()) {
                 return Err(XrpcError::conflict(STILL_MOVING));
             }
             if assigning && !cx.permission().moderates().is_allowed() {
@@ -1922,7 +1904,7 @@ fn standing_version<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request(format!(
             "The {what}'s strongRef CID is {}, but the record at {} now has version {serving}",
             reference.cid(),
-            reference.address().at_uri(ledger.repo),
+            reference.address().at_uri(ledger.repo()),
         )));
     }
     Ok(())
@@ -1962,24 +1944,24 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
                 return Ok(None);
             }
             if let Some(object) = ready(
-                ledger.state.social.for_repo(ledger.repo).live_reaction(
-                    subject.address(),
-                    cx.actor(),
-                    reaction,
-                ),
+                ledger
+                    .social()
+                    .live_reaction(subject.address(), cx.actor(), reaction),
                 "social",
             )? {
-                let address = ready(
-                    ledger.state.social.for_repo(ledger.repo).address_of(object),
-                    "social",
-                )?
-                .ok_or_else(|| {
-                    XrpcError::internal("The matching reaction is missing its address")
-                })?;
+                let address =
+                    ready(ledger.social().address_of(object), "social")?.ok_or_else(|| {
+                        XrpcError::internal("The matching reaction is missing its address")
+                    })?;
                 let version = live_record_at(ledger, &address)?.version().ok_or_else(|| {
                     XrpcError::internal("The matching reaction should have a version and doesn't")
                 })?;
-                return Ok(Some(wrote(ledger.repo, &address, version, &ledger.head()?)));
+                return Ok(Some(wrote(
+                    ledger.repo(),
+                    &address,
+                    version,
+                    &ledger.head()?,
+                )));
             }
             Ok(None)
         },
@@ -2029,7 +2011,7 @@ fn standing<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
 ) -> Result<(CobId, SocialObject), XrpcError> {
-    let object = object_at(ledger.state, ledger.repo, address)?;
+    let object = object_at(&ledger.social(), address)?;
     let live = serving_object(ledger.git, address, object)?
         .ok_or_else(|| deleted(ledger, address, XrpcError::not_found))?;
     Ok((object, live))
@@ -2046,14 +2028,10 @@ fn live_record_at<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
 ) -> Result<SocialObject, XrpcError> {
-    let object = ready(
-        ledger.state.social.for_repo(ledger.repo).object_at(address),
-        "social",
-    )?
-    .ok_or_else(|| {
+    let object = ready(ledger.social().object_at(address), "social")?.ok_or_else(|| {
         XrpcError::invalid_request(format!(
             "{} isn't a record on this knot",
-            address.at_uri(ledger.repo)
+            address.at_uri(ledger.repo())
         ))
     })?;
     serving_object(ledger.git, address, object)?
@@ -2068,7 +2046,7 @@ fn deleted<H: HttpTransport, C: Clock>(
     fail(format!(
         "{} at {} was deleted",
         noun_of(address.collection()),
-        address.at_uri(ledger.repo)
+        address.at_uri(ledger.repo())
     ))
 }
 
@@ -2261,11 +2239,11 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
             if parsed.state.is_some_and(|sent| sent == opened.state) {
                 return Err(XrpcError::conflict(format!(
                     "ticket at {} is already {wanted}",
-                    address.at_uri(ledger.repo)
+                    address.at_uri(ledger.repo())
                 )));
             }
             if from == produces {
-                return Ok(wrote(ledger.repo, &address, produces, &ledger.head()?));
+                return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
             }
         }
         let change: TicketChange = SocialChange::Edit {
@@ -2287,7 +2265,7 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
 }
@@ -2311,13 +2289,13 @@ async fn comment_put<H: HttpTransport, C: Clock>(
         if live.parent() != Some(draft.subject.address()) {
             let opened_on = live.parent().map_or_else(
                 || "wasn't created on a subject".to_string(),
-                |parent| format!("was created on {}", parent.at_uri(ledger.repo)),
+                |parent| format!("was created on {}", parent.at_uri(ledger.repo())),
             );
             return Err(XrpcError::invalid_request(format!(
                 "a comment's subject is set at creation: {} {}, and the edit's subject is {}",
-                address.at_uri(ledger.repo),
+                address.at_uri(ledger.repo()),
                 opened_on,
-                draft.subject.address().at_uri(ledger.repo),
+                draft.subject.address().at_uri(ledger.repo()),
             )));
         }
         let opened = opened_comment(ledger, object)?;
@@ -2332,12 +2310,12 @@ async fn comment_put<H: HttpTransport, C: Clock>(
         if opened.reply != draft.reply_to {
             return Err(XrpcError::invalid_request(format!(
                 "reply is set at creation: the comment was created {}, the edit's reply is {}",
-                describe(opened.reply.as_ref(), ledger.repo),
-                describe(draft.reply_to.as_ref(), ledger.repo),
+                describe(opened.reply.as_ref(), ledger.repo()),
+                describe(draft.reply_to.as_ref(), ledger.repo()),
             )));
         }
         let record = CommentRecord::new(
-            ledger.repo.clone(),
+            ledger.repo().clone(),
             draft.subject,
             draft.markup,
             draft.reply_to,
@@ -2366,7 +2344,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
 }
@@ -2614,16 +2592,16 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
         None,
         record,
         LabelDef,
-        move |ledger, _| match object_at(ledger.state, ledger.repo, &address) {
+        move |ledger, _| match object_at(&ledger.social(), &address) {
             Ok(object) => match serving_object(ledger.git, &address, object) {
                 Ok(Some(_)) => Err(XrpcError::conflict(format!(
                     "a label def already stands at {}",
-                    address.at_uri(ledger.repo)
+                    address.at_uri(ledger.repo())
                 ))),
                 Ok(None) => Err(XrpcError::conflict(format!(
                     "a label def was erased at {}, and an erased def's slug stays \
                      retired while the versions stay in the change graph",
-                    address.at_uri(ledger.repo)
+                    address.at_uri(ledger.repo())
                 ))),
                 Err(interrupted) => Err(interrupted),
             },
@@ -2651,7 +2629,7 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
         let record = LabelDefRecord::new(def, live.created_at(), cx.actor().clone())?.body()?;
         let produces = record.cid();
         if live.version() == Some(produces) && from == produces {
-            return Ok(wrote(ledger.repo, &address, produces, &ledger.head()?));
+            return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
         let change: LabelDefChange = SocialChange::Edit {
             editing: Editing {
@@ -2672,7 +2650,7 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        Ok(wrote(ledger.repo, &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
 }
@@ -2804,7 +2782,7 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
                 .resolve_repo(&stored.declaration.owner, &rkey),
             "registry",
         )? {
-            Some(existing) if existing != *ledger.repo => {
+            Some(existing) if existing != *ledger.repo() => {
                 return Err(XrpcError::conflict(format!(
                     "the record key {rkey} already belongs to another repository"
                 )));
@@ -2839,7 +2817,7 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
     let produces = record.cid();
     if live.version() == Some(produces) && from == produces {
         return Ok(ManifestPlan {
-            reply: Some(wrote(ledger.repo, address, produces, &ledger.head()?)),
+            reply: Some(wrote(ledger.repo(), address, produces, &ledger.head()?)),
             effects: ManifestEffects::default(),
             object,
             from,
@@ -2888,13 +2866,13 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
         let _meta_guard = state.cob_locks.meta();
-        let _social_guard = state.social.for_repo(&repo).guard()?;
+        let _social_guard = state.social.of(&grant).guard()?;
         let git = state.repos.open(&grant)?;
         let meta = state.repos.open_meta(&state.knot_did)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
-            repo: &repo,
+            grant: &grant,
             signer: &signer,
             now,
         };
@@ -3027,7 +3005,7 @@ fn pinned<H: HttpTransport, C: Clock>(
     [range.base, range.head]
         .into_iter()
         .try_for_each(|commit| {
-            let name = crate::git::keep_ref(ledger.repo, address, commit)?;
+            let name = crate::git::keep_ref(ledger.repo(), address, commit)?;
             if ledger
                 .git
                 .find_ref(&name)?
@@ -3042,7 +3020,7 @@ fn pinned<H: HttpTransport, C: Clock>(
         })
         .inspect_err(|error| {
             tracing::warn!(
-                repo = %ledger.repo,
+                repo = %ledger.repo(),
                 %error,
                 "A patch's keep refs wouldn't write after the open"
             )
@@ -3058,7 +3036,7 @@ fn require_ticket<H: HttpTransport, C: Clock>(
     if ticket.parent().is_some() {
         return Err(XrpcError::invalid_request(format!(
             "a patch's ticket must be a top-level ticket, and {} isn't",
-            ticket_address.at_uri(ledger.repo)
+            ticket_address.at_uri(ledger.repo())
         )));
     }
     Ok(ticket)
@@ -3094,7 +3072,7 @@ async fn open_patch<H: HttpTransport, C: Clock>(
         Some(ticket_address.clone()),
         record,
         Patch,
-        move |ledger, _cx| match object_at(ledger.state, ledger.repo, &address) {
+        move |ledger, _cx| match object_at(&ledger.social(), &address) {
             Ok(object) => match serving_object(ledger.git, &address, object) {
                 Ok(Some(live)) => {
                     let serving = live.version().ok_or_else(|| {
@@ -3104,11 +3082,11 @@ async fn open_patch<H: HttpTransport, C: Clock>(
                         return Err(XrpcError::internal(format!(
                             "the patch at {} serves version {serving} under the key of \
                              {produces}, and a patch's key is its own record's CID",
-                            address.at_uri(ledger.repo)
+                            address.at_uri(ledger.repo())
                         )));
                     }
                     Ok(Some(wrote(
-                        ledger.repo,
+                        ledger.repo(),
                         &address,
                         produces,
                         &ledger.head()?,
@@ -3116,7 +3094,7 @@ async fn open_patch<H: HttpTransport, C: Clock>(
                 }
                 Ok(None) => Err(XrpcError::conflict(format!(
                     "a patch was erased at {}, and an erased patch's key stays retired",
-                    address.at_uri(ledger.repo)
+                    address.at_uri(ledger.repo())
                 ))),
                 Err(interrupted) => Err(interrupted),
             },
@@ -3276,8 +3254,8 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     }
     let grant = ready(knot_acl::read_grant(&state.index, repo.clone()), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
-    warm_social(&state, &repo).await?;
-    let object = object_at(&state, &repo, &address)?;
+    warm_social(&state, &grant).await?;
+    let object = object_at(&state.social.of(&grant), &address)?;
     let index_state = Arc::clone(&state);
     let listing = address.at_uri(&repo);
     let response_limit = state.byte_limits.response;

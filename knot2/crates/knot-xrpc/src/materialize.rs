@@ -63,14 +63,15 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
         }
     }
     for did in state.index.hosted_repos() {
-        match state.repos.open(&ReadGrant::internal(did.clone())) {
+        let grant = ReadGrant::internal(did.clone());
+        match state.repos.open(&grant) {
             Ok(git) => {
                 {
                     let _guard = state.cob_locks.repo(&did);
-                    let (round, failure) = reconcile_social(state, &git, &did, &signer, now);
+                    let (round, failure) = reconcile_social(state, &git, &grant, &signer, now);
                     commits += round;
                     failed += failure;
-                    match reconcile_policy(state, &git, &did, &signer) {
+                    match reconcile_policy(state, &git, &grant, &signer) {
                         Ok(appended) => policies += usize::from(appended),
                         Err(()) => failed += 1,
                     }
@@ -107,11 +108,12 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
 fn reconcile_social<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
-    did: &RepoDid,
+    grant: &ReadGrant,
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> (usize, usize) {
-    match crate::social::reconcile(state, git, did, signer, now) {
+    let did = grant.repo();
+    match crate::social::reconcile(state, git, grant, signer, now) {
         Ok(reconciled) => {
             if reconciled.commits > 0 {
                 tracing::warn!(
@@ -136,10 +138,11 @@ fn reconcile_social<H: HttpTransport, C: Clock>(
 fn reconcile_policy<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
-    did: &RepoDid,
+    grant: &ReadGrant,
     signer: &dyn Signer,
 ) -> Result<bool, ()> {
-    let declared = match crate::social::declared_policy(state, git, did, signer) {
+    let did = grant.repo();
+    let declared = match crate::social::declared_policy(state, git, grant, signer) {
         Ok(declared) => declared.unwrap_or(state.contribution_policy),
         Err(error) => {
             tracing::warn!(

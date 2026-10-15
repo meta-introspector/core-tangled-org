@@ -714,7 +714,7 @@ impl World {
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             repos: knot_acl::Repos::new(layout.clone()),
             index,
-            social,
+            social: knot_acl::Social::new(social),
             atproto,
             secrets,
             entropy: Arc::new(OsEntropy),

@@ -371,7 +371,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
-        social,
+        social: knot_acl::Social::new(social),
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),

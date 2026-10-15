@@ -628,7 +628,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let xrpc_state = Arc::new(XrpcState {
         repos: repos.clone(),
         index: Arc::clone(&index),
-        social,
+        social: knot_acl::Social::new(social),
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),

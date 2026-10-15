@@ -79,7 +79,7 @@ use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
 use crate::legacy_admin::LegacyAdminSecret;
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
-use knot_index::{Index, Resolved, SocialIndex};
+use knot_index::{Index, Resolved};
 use knot_maintenance::MaintenanceHandle;
 use knot_resource::Slots;
 use knot_runtime::{Clock, Entropy, HttpTransport};
@@ -188,7 +188,7 @@ impl Default for Budgets {
 pub struct XrpcState<H, C> {
     pub repos: Repos,
     pub index: Arc<Index>,
-    pub social: SocialIndex,
+    pub social: knot_acl::Social,
     pub atproto: Arc<Atproto<H, C>>,
     pub secrets: Arc<SealedStore>,
     pub entropy: Arc<dyn Entropy>,

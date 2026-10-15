@@ -918,8 +918,9 @@ async fn seed_checked<H: HttpTransport, C: Clock>(
     let repo = repo_did.clone();
     run_blocking(move || {
         let _guard = state.cob_locks.repo(&repo);
-        let _guard = state.social.for_repo(&repo).guard()?;
-        let git = state.repos.open(&ReadGrant::internal(repo.clone()))?;
+        let grant = ReadGrant::internal(repo.clone());
+        let _guard = state.social.of(&grant).guard()?;
+        let git = state.repos.open(&grant)?;
         let store = CobStore::new(&git);
         let home = CobHome::from(&repo);
         let mut standing = futures::executor::block_on(chain::leaves(&git))?;

@@ -16,8 +16,18 @@ async fn assert_projection(world: &World, did: &RepoDid) {
     let git = world.layout.open(did).unwrap();
     let leaves = chain::leaves(&git).await.unwrap();
 
-    world.state.social.for_repo(did).refresh().unwrap();
-    let entries = match world.state.social.for_repo(did).entries() {
+    world
+        .state
+        .social
+        .of(&knot_acl::ReadGrant::internal(did.clone()))
+        .refresh()
+        .unwrap();
+    let entries = match world
+        .state
+        .social
+        .of(&knot_acl::ReadGrant::internal(did.clone()))
+        .entries()
+    {
         Resolved::Ready(entries) => entries,
         Resolved::Warming => panic!("social projection must be ready"),
     };
