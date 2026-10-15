@@ -448,6 +448,9 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
+		comments = comments.map((existing: CommentView) =>
+			existing.uri === edited.uri ? { ...edited, cid: saved.cid } : existing
+		);
 	};
 
 	// comments live on the knot, so erasing goes through it whoever wrote the comment
