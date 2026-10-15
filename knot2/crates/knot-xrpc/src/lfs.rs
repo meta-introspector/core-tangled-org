@@ -154,20 +154,17 @@ fn lfs_error(error: crate::XrpcError) -> Box<Response> {
 fn resolve_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &crate::RepoDidSegment,
-) -> Result<RepoDid, Box<Response>> {
-    crate::resolve_repo_did(state, segment)
-        .map(ReadGrant::into_repo)
-        .map_err(lfs_error)
+) -> Result<ReadGrant, Box<Response>> {
+    crate::resolve_repo_did(state, segment).map_err(lfs_error)
 }
 
 async fn resolve_named<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &crate::OwnerSegment,
     name: &crate::RepoNameSegment,
-) -> Result<RepoDid, Box<Response>> {
+) -> Result<ReadGrant, Box<Response>> {
     crate::resolve_repo_named(state, owner, name)
         .await
-        .map(ReadGrant::into_repo)
         .map_err(lfs_error)
 }
 
@@ -201,13 +198,13 @@ async fn batch_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
+    let grant = match resolve_named(&state, &did, &name).await {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
     serve_batch(
         &state,
-        repo,
+        grant,
         &format!("{}/{}", did.as_str(), name.as_str()),
         peer,
         &headers,
@@ -223,21 +220,22 @@ async fn batch_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
+    let grant = match resolve_did(&state, &did) {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
-    serve_batch(&state, repo, did.as_str(), peer, &headers, body).await
+    serve_batch(&state, grant, did.as_str(), peer, &headers, body).await
 }
 
 async fn serve_batch<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: RepoDid,
+    grant: ReadGrant,
     path_prefix: &str,
     peer: SocketPeer,
     headers: &HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
+    let repo = grant.repo();
     let lfs = &state.lfs;
     let body = match body {
         Ok(body) => body,
@@ -280,11 +278,11 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
     let base = &state.knot_service_url;
     let objects: Result<Vec<BatchResponseObject>, Box<Response>> = match request.operation {
         BatchOperation::Upload => {
-            match crate::receive::authorized_pusher(state, peer, headers, &repo, PUSH_DENIED)
+            match crate::receive::authorized_pusher(state, peer, headers, &grant, PUSH_DENIED)
                 .await
                 .map_err(|error| Box::new(challenge(error)))
             {
-                Ok(_actor) => match probe_all(lfs, &repo, &request.objects).await {
+                Ok(_pushing) => match probe_all(lfs, repo, &request.objects).await {
                     Ok(stored) => request
                         .objects
                         .iter()
@@ -296,7 +294,7 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
                 Err(response) => return *response,
             }
         }
-        BatchOperation::Download => match probe_all(lfs, &repo, &request.objects).await {
+        BatchOperation::Download => match probe_all(lfs, repo, &request.objects).await {
             Ok(stored) => request
                 .objects
                 .iter()
@@ -470,11 +468,11 @@ async fn object_named<H: HttpTransport, C: Clock>(
     Path(RepoObjectParams { did, name, oid }): Path<RepoObjectParams>,
     request: Request,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
+    let grant = match resolve_named(&state, &did, &name).await {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
-    serve_object(&state, repo, &oid, request).await
+    serve_object(&state, grant, &oid, request).await
 }
 
 async fn object_did<H: HttpTransport, C: Clock>(
@@ -482,19 +480,20 @@ async fn object_did<H: HttpTransport, C: Clock>(
     Path(DidObjectParams { did, oid }): Path<DidObjectParams>,
     request: Request,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
+    let grant = match resolve_did(&state, &did) {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
-    serve_object(&state, repo, &oid, request).await
+    serve_object(&state, grant, &oid, request).await
 }
 
 async fn serve_object<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: RepoDid,
+    grant: ReadGrant,
     oid_raw: &OidSegment,
     mut request: Request,
 ) -> Response {
+    let repo = grant.repo();
     let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
@@ -571,11 +570,11 @@ async fn object_upload_named<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
+    let grant = match resolve_named(&state, &did, &name).await {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
-    serve_object_upload(&state, repo, &oid, peer, request).await
+    serve_object_upload(&state, grant, &oid, peer, request).await
 }
 
 async fn object_upload_did<H: HttpTransport, C: Clock>(
@@ -584,26 +583,27 @@ async fn object_upload_did<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
+    let grant = match resolve_did(&state, &did) {
+        Ok(grant) => grant,
         Err(response) => return *response,
     };
-    serve_object_upload(&state, repo, &oid, peer, request).await
+    serve_object_upload(&state, grant, &oid, peer, request).await
 }
 
 async fn serve_object_upload<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: RepoDid,
+    grant: ReadGrant,
     oid_raw: &OidSegment,
     peer: SocketPeer,
     request: Request,
 ) -> Response {
+    let repo = grant.repo();
     let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
     let denied =
-        crate::receive::authorized_pusher(state, peer, request.headers(), &repo, PUSH_DENIED)
+        crate::receive::authorized_pusher(state, peer, request.headers(), &grant, PUSH_DENIED)
             .await
             .map_err(|error| Box::new(challenge(error)));
     if let Err(response) = denied {
@@ -617,7 +617,7 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     };
     let permit = match lfs.handle.admission.admit(size) {
         Ok(permit) => permit,
-        Err(error) => return store_fault(&repo, &oid, error),
+        Err(error) => return store_fault(repo, &oid, error),
     };
     let store = Arc::clone(&lfs.handle.store);
     let target = repo.clone();
@@ -648,7 +648,7 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
             );
             StatusCode::OK.into_response()
         }
-        Ok(Err(error)) => store_fault(&repo, &oid, error),
+        Ok(Err(error)) => store_fault(repo, &oid, error),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, "upload task died"),
     }
 }

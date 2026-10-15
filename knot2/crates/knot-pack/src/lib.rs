@@ -328,7 +328,7 @@ pub use knot_edge::SocketPeer;
 pub trait ReceiveAdvertiser: Send + Sync + 'static {
     fn advertise(
         &self,
-        repo: RepoDid,
+        grant: ReadGrant,
         peer: knot_edge::SocketPeer,
         headers: HeaderMap,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send + '_>>;
@@ -577,9 +577,7 @@ async fn read_advertisement(
             ))
         }
         Some("git-receive-pack") => match &state.receive {
-            Some(advertiser) => Ok(advertiser
-                .advertise(grant.into_repo(), peer, headers.clone())
-                .await),
+            Some(advertiser) => Ok(advertiser.advertise(grant, peer, headers.clone()).await),
             None => Err(PackError::PushOverSsh),
         },
         _ => Err(PackError::UnsupportedService),

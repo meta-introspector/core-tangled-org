@@ -51,7 +51,7 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
     let actor = state
         .authenticate_write_for_repo(&headers, &method, repo)
         .await?;
-    authorize_push(&state, &actor, repo, MINT_DENIED).await?;
+    authorize_push(&state, &actor, &hosted, MINT_DENIED).await?;
 
     let now = state.now();
     let expires_at = RepoTokenExpiry::mint(exp, now)

@@ -73,7 +73,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use knot_acl::{ReadGrant, Repos};
+use knot_acl::{PushGrant, ReadGrant, Repos};
 use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
 
 use crate::legacy_admin::LegacyAdminSecret;
@@ -718,13 +718,13 @@ pub(crate) async fn current_member<H: HttpTransport, C: Clock>(
 pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-    repo: &RepoDid,
+    read: &ReadGrant,
     denied: &str,
-) -> Result<ReadGrant, XrpcError> {
-    project_collaborators(state, repo).await?;
-    let consent = state.index.collaboration_consent(repo, actor);
+) -> Result<PushGrant, XrpcError> {
+    project_collaborators(state, read.repo()).await?;
     let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
-    knot_acl::push_grant(&acl, &consent).ok_or_else(|| XrpcError::forbidden(denied))
+    knot_acl::push_grant(&acl, &state.index, read, actor)
+        .ok_or_else(|| XrpcError::forbidden(denied))
 }
 
 pub(crate) async fn authorize_settings<H: HttpTransport, C: Clock>(
@@ -756,15 +756,14 @@ pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     socket: SocketPeer,
     headers: &HeaderMap,
-    repo: &RepoDid,
+    read: &ReadGrant,
     denied: &str,
-) -> Result<(AccountDid, ReadGrant), XrpcError> {
+) -> Result<PushGrant, XrpcError> {
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
     let actor = state.authenticate_push(headers).await?;
     guard.refund();
-    let grant = authorize_push(state, &actor, repo, denied).await?;
-    Ok((actor, grant))
+    authorize_push(state, &actor, read, denied).await
 }
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, XrpcError>

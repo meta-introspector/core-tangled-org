@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use knot_git::{GitError, Layout, Repo};
-use knot_index::{CollaborationConsent, Index, Resolved};
-use knot_types::{ClonePath, KnotId, ObjectFormat, OwnerDid, RepoDid};
+use knot_index::{Index, Resolved};
+use knot_types::{AccountDid, ClonePath, KnotId, ObjectFormat, OwnerDid, RepoDid};
 
 use crate::{Acl, can_push};
 
@@ -54,6 +54,12 @@ impl Repos {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadGrant(RepoDid);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushGrant {
+    read: ReadGrant,
+    pusher: AccountDid,
+}
+
 impl ReadGrant {
     // only for the knot's own background work and never for a request
     pub fn internal(repo: RepoDid) -> Self {
@@ -66,6 +72,20 @@ impl ReadGrant {
 
     pub fn into_repo(self) -> RepoDid {
         self.0
+    }
+}
+
+impl PushGrant {
+    pub fn read(&self) -> &ReadGrant {
+        &self.read
+    }
+
+    pub fn repo(&self) -> &RepoDid {
+        self.read.repo()
+    }
+
+    pub fn pusher(&self) -> &AccountDid {
+        &self.pusher
     }
 }
 
@@ -87,8 +107,15 @@ pub fn read_grant_by_path(
     }
 }
 
-pub fn push_grant(acl: &impl Acl, consent: &CollaborationConsent<'_>) -> Option<ReadGrant> {
-    can_push(acl, consent)
-        .is_allowed()
-        .then(|| ReadGrant(consent.repo().clone()))
+pub fn push_grant(
+    acl: &impl Acl,
+    index: &Index,
+    read: &ReadGrant,
+    pusher: &AccountDid,
+) -> Option<PushGrant> {
+    let consent = index.collaboration_consent(read.repo(), pusher);
+    can_push(acl, &consent).is_allowed().then(|| PushGrant {
+        read: read.clone(),
+        pusher: pusher.clone(),
+    })
 }

@@ -100,11 +100,11 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     let actor = state.authenticate_write(&headers, &method).await?;
     let input: DeleteBranchInput = decode(&body)?;
     let hosted = require_hosted(&state, input.repo)?;
-    let pushing = crate::authorize_push(&state, &actor, hosted.repo(), BRANCH_DENIED).await?;
+    let pushing = crate::authorize_push(&state, &actor, &hosted, BRANCH_DENIED).await?;
     let refname = input.branch.head_ref();
 
     let repos = state.repos.clone();
-    let target = pushing.clone();
+    let target = pushing.read().clone();
     let update = run_blocking(move || {
         let refs = RepoRefs::shared(repos.open(&target)?);
         let store: &dyn RefStore = &refs;
@@ -129,7 +129,7 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    crate::refrecords::sync_after(&state, &pushing, update).await;
+    crate::refrecords::sync_after(&state, pushing.read(), update).await;
 
     Ok(ok_empty())
 }

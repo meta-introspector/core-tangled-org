@@ -5870,9 +5870,12 @@ mod grant_lists {
         async fn allowed(&self) -> bool {
             let state = &self.world.state;
             match self.repo() {
-                Some(repo) => crate::authorize_push(state, &self.subject, repo, DENIED)
-                    .await
-                    .map(drop),
+                Some(repo) => {
+                    let read = knot_acl::ReadGrant::internal(repo.clone());
+                    crate::authorize_push(state, &self.subject, &read, DENIED)
+                        .await
+                        .map(drop)
+                }
                 None => crate::authorize_create(state, &self.subject, DENIED).await,
             }
             .is_ok()

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
-use knot_acl::{KnotAcl, ReadGrant, push_grant, read_grant, read_grant_by_path};
+use knot_acl::{KnotAcl, PushGrant, ReadGrant, push_grant, read_grant, read_grant_by_path};
 use knot_index::Resolved;
 use knot_lfs::TransferOp;
 use knot_pack::{PackError, PackLimits, RepoLookup};
@@ -642,8 +642,8 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         return;
     }
 
-    let (committer, pushing) = match authorize_push(&state, &credential, &grant, peer).await {
-        PushAuth::Allowed(did, pushing) => (did, pushing),
+    let pushing = match authorize_push(&state, &credential, &grant, peer).await {
+        PushAuth::Allowed(pushing) => pushing,
         PushAuth::Refused { reason, message } => {
             tracing::warn!(repo = repo_did.as_str(), reason, "ssh push denied");
             return fail(channel, &message).await;
@@ -703,7 +703,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         received: body,
         limits: state.limits,
         knot_actor: state.knot_actor.clone(),
-        committer,
         index: &state.index,
         atproto: &state.atproto,
         resolve_slots: &state.slots.resolve,
@@ -780,7 +779,7 @@ enum PusherLookup {
 }
 
 enum PushAuth {
-    Allowed(AccountDid, ReadGrant),
+    Allowed(PushGrant),
     Refused {
         reason: &'static str,
         message: String,
@@ -801,10 +800,9 @@ async fn authorize_push<H: HttpTransport, C: Clock>(
     let repo = grant.repo();
     match resolve_pusher(state, credential, repo, peer).await {
         PusherLookup::Matched(did) => {
-            let consent = state.index.collaboration_consent(repo, &did);
             let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-            match push_grant(&acl, &consent) {
-                Some(pushing) => PushAuth::Allowed(did, pushing),
+            match push_grant(&acl, &state.index, grant, &did) {
+                Some(pushing) => PushAuth::Allowed(pushing),
                 None => PushAuth::Refused {
                     reason: "unauthorized",
                     message: state.catalog.ssh.push_denied.text(),

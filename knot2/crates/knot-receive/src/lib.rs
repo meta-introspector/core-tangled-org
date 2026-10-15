@@ -44,7 +44,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
-use knot_acl::{ReadGrant, Repos};
+use knot_acl::{PushGrant, Repos};
 use knot_atproto::Atproto;
 use knot_cob::CobHome;
 use knot_git::{RefUpdate, Repo};
@@ -84,11 +84,10 @@ pub trait RefSurface: Send + Sync {
 
 pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub repos: &'a Repos,
-    pub grant: &'a ReadGrant,
+    pub grant: &'a PushGrant,
     pub received: ReceivedPack,
     pub limits: PackLimits,
     pub knot_actor: ActorId,
-    pub committer: AccountDid,
     pub index: &'a Index,
     pub atproto: &'a Atproto<H, C>,
     pub resolve_slots: &'a ResolveSlots,
@@ -106,7 +105,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
         received,
         limits,
         knot_actor,
-        committer,
         index,
         atproto,
         resolve_slots,
@@ -118,13 +116,14 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
     } = push;
 
     let repo_did = grant.repo();
+    let pusher = grant.pusher().clone();
     let preflight = receive_preflight(received.preamble());
     let body_len = received.len();
     let home = CobHome::from(repo_did);
 
     let receive = {
         let repos = repos.clone();
-        let opening = grant.clone();
+        let opening = grant.read().clone();
         let catalog = Arc::clone(&catalog);
         tokio::task::spawn_blocking(
             move || -> Result<(Repo, ReceiveOutcome, Applied), PackError> {
@@ -181,7 +180,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
                     );
                 }
                 let actor = Actor {
-                    committer: committer.clone(),
+                    committer: pusher.clone(),
                     repo: did.clone(),
                 };
                 let ack = catalog.push.ack.lines(|key| match key {
@@ -196,9 +195,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
                     &catalog.push,
                 ));
                 let replies = match ref_surface.as_deref() {
-                    Some(project) => {
-                        project.project(&repo, &did, &applied, &committer, &push_options)
-                    }
+                    Some(project) => project.project(&repo, &did, &applied, &pusher, &push_options),
                     None => Vec::new(),
                 };
                 (messages.collect::<Vec<_>>(), replies)
