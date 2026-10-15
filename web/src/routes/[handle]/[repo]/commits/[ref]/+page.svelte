@@ -29,6 +29,7 @@
 		{commits}
 		tagsByCommit={data.tagsByCommit}
 		{pipelineStatuses}
+		hasCi={Boolean(repo.spindle)}
 		page={data.page}
 		pageCount={await data.pageCount}
 		onPageChange={gotoPage}
