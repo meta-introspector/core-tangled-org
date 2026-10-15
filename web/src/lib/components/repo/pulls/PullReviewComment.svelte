@@ -156,9 +156,7 @@
 			<PullReviewCommentEditor
 				body={comment.body}
 				{markup}
-				rows={4}
 				submitLabel="Save"
-				submitIcon={Pencil}
 				onsubmit={submit}
 				oncancel={() => (editing = false)}
 			/>

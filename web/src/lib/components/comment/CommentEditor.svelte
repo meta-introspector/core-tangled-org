@@ -72,6 +72,7 @@
 
 	const rkey = $derived(uri && rkeyFromUri(uri));
 	const mode = $derived(uri ? "edit" : replyToUri ? "reply" : "new");
+	const editing = $derived(mode === "edit");
 
 	const auth = getAuth();
 	const accounts = $derived(auth?.accounts ?? []);
@@ -149,9 +150,9 @@
 {#snippet submit()}
 	<Button
 		type="submit"
-		variant="primary"
-		size={compact ? "small" : "regular"}
-		icon={publish.loading ? Spinner : submitIcon}
+		variant={editing ? "default" : "primary"}
+		size={compact || editing ? "small" : "regular"}
+		icon={publish.loading ? Spinner : editing ? undefined : submitIcon}
 		disabled={!canSubmit}
 	>
 		{submitLabel}
@@ -172,6 +173,8 @@
 		{autofocus}
 		transparent
 		{layered}
+		fit={editing}
+		toolbar={!editing}
 		bind:value={body}
 		bind:preview
 		disabled={publish.loading}
@@ -193,12 +196,13 @@
 						group="comment-editor"
 					/>
 				{/if}
-				<div class="ml-auto flex flex-row gap-xs">
+				<div class={["ml-auto flex flex-row", editing ? "gap-1" : "gap-xs"]}>
 					{#if oncancel}
 						<Button
 							type="button"
-							variant="default"
-							icon={X}
+							variant={editing ? "ghost" : "default"}
+							size={editing ? "small" : "regular"}
+							icon={editing ? undefined : X}
 							disabled={publish.loading}
 							onclick={oncancel}
 						>

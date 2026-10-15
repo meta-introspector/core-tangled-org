@@ -179,6 +179,7 @@
 		autofocus?: boolean;
 		transparent?: boolean;
 		compact?: boolean;
+		fit?: boolean;
 		layered?: boolean;
 		trailing?: Snippet;
 		testid?: string;
@@ -197,6 +198,7 @@
 		autofocus = false,
 		transparent = false,
 		compact = false,
+		fit = false,
 		layered = false,
 		trailing,
 		testid
@@ -271,7 +273,7 @@
 
 	$effect(() => {
 		const el = textareaEl;
-		if (!compact || !el) return;
+		if (!(compact || fit) || !el) return;
 		void value;
 		el.style.height = "auto";
 		el.style.height = `${el.scrollHeight}px`;
@@ -492,9 +494,9 @@
 			id={textareaId}
 			data-testid={testid}
 			{name}
-			rows={compact ? 1 : rows}
-			size={compact ? "unsized" : "regular"}
-			resizeable={!compact}
+			rows={compact || fit ? 1 : rows}
+			size={compact || fit ? "unsized" : "regular"}
+			resizeable={!compact && !fit}
 			{placeholder}
 			bind:value
 			bind:element={textareaEl}

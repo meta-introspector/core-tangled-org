@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { untrack, type Component } from "svelte";
-	import type { SvelteHTMLElements } from "svelte/elements";
-	import X from "$icon/x";
+	import { untrack } from "svelte";
 	import { createAction } from "$lib/action.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -12,10 +10,8 @@
 	interface Props {
 		body?: string;
 		markup: MarkupContext;
-		rows?: number;
 		placeholder?: string;
 		submitLabel: string;
-		submitIcon: Component<SvelteHTMLElements["svg"]>;
 		onsubmit: (body: string) => Promise<void>;
 		oncancel?: () => void;
 	}
@@ -23,16 +19,13 @@
 	let {
 		body: initialBody = "",
 		markup,
-		rows = 6,
 		placeholder,
 		submitLabel,
-		submitIcon,
 		onsubmit,
 		oncancel
 	}: Props = $props();
 
 	let body = $state(untrack(() => initialBody));
-	let preview = $state(false);
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
@@ -46,35 +39,36 @@
 <form onsubmit={publish.run} class="flex flex-col gap-xs">
 	<MarkdownEditor
 		name="body"
-		{rows}
 		{placeholder}
 		{markup}
 		transparent
+		fit
+		toolbar={false}
 		bind:value={body}
-		bind:preview
 		disabled={publish.loading}
 	/>
 
 	<ErrorAlert label={publish.error} />
-	<div class="flex items-center gap-xs">
-		<Button
-			type="submit"
-			variant="primary"
-			icon={publish.loading ? Spinner : submitIcon}
-			disabled={!canSubmit}
-		>
-			{submitLabel}
-		</Button>
+	<div class="flex items-center justify-end gap-1">
 		{#if oncancel}
 			<Button
 				type="button"
-				variant="default"
-				icon={X}
+				variant="ghost"
+				size="small"
 				disabled={publish.loading}
 				onclick={oncancel}
 			>
 				Cancel
 			</Button>
 		{/if}
+		<Button
+			type="submit"
+			variant="default"
+			size="small"
+			icon={publish.loading ? Spinner : undefined}
+			disabled={!canSubmit}
+		>
+			{submitLabel}
+		</Button>
 	</div>
 </form>
