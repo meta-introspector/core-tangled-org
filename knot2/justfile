@@ -124,13 +124,13 @@ check-no-raw-repo-open:
 check-no-forged-viewer:
     #!/usr/bin/env bash
     set -euo pipefail
-    hits=$(grep -rn --include="*.rs" "Viewer::ssh_identified" crates/*/src | grep -v '^crates/knot-ssh/src/exec.rs:' | grep -v '^crates/knot-acl/src/viewer.rs:' || [ $? = 1 ])
+    hits=$(grep -rn --include="*.rs" -E "Viewer::ssh_(identified|offered)" crates/*/src | grep -v '^crates/knot-ssh/src/exec.rs:' | grep -v '^crates/knot-acl/src/viewer.rs:' || [ $? = 1 ])
     if [ -n "$hits" ]; then
-        echo "no-forged-viewer check failed: only knot-ssh's exec names a viewer from a bare account, everything else needs an auth proof" >&2
+        echo "no-forged-viewer check failed: only knot-ssh's exec names a viewer from a bare account or key, everything else needs an auth proof" >&2
         echo "$hits" >&2
         exit 1
     fi
-    echo "ok: no viewer is built from a bare account outside knot-ssh"
+    echo "ok: no viewer is built from a bare account or key outside knot-ssh"
 
 check-fuzz-targets-enumerated:
     #!/usr/bin/env bash

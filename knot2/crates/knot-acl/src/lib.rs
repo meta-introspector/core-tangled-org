@@ -191,6 +191,8 @@ impl Acl for KnotAcl<'_> {
 
 #[cfg(test)]
 mod tests {
+    use knot_types::OfferedKey;
+
     use super::*;
 
     fn acc(suffix: &str) -> AccountDid {
@@ -947,6 +949,41 @@ mod tests {
                 reads(&limpet, Viewer::anonymous()),
                 Resolved::Ready(true),
                 "public repos stay open to anyone"
+            );
+
+            let offered = |seed: u8| OfferedKey::from_bytes(vec![seed]);
+            let lease = knot_index::KeyTtl::DEFAULT.lease_from(at(0));
+            for (who, seed) in [("nel", 1), ("lyna", 2), ("teq", 3), ("olaren", 4)] {
+                index.keys().record(&acc(who), vec![offered(seed)], lease);
+            }
+            // a stranger can publish anyone's public key
+            index
+                .keys()
+                .record(&acc("olaren"), vec![offered(1), offered(4)], lease);
+            let reads_by_key =
+                |repo: &RepoDid, key: OfferedKey| reads(repo, Viewer::keyed(key, at(0)));
+            assert_eq!(reads_by_key(&squid, offered(2)), Resolved::Ready(true));
+            assert_eq!(
+                reads_by_key(&squid, offered(1)),
+                Resolved::Ready(true),
+                "the owner's key reads even when a stranger publishes it too"
+            );
+            for stranger in [offered(4), offered(3), offered(9)] {
+                assert_eq!(
+                    reads_by_key(&squid, stranger),
+                    reads(&repo("nobody"), Viewer::anonymous()),
+                    "a key nobody on the repo publishes can't tell a private repo from a missing one"
+                );
+            }
+            assert_eq!(
+                reads_by_key(&limpet, offered(9)),
+                Resolved::Ready(true),
+                "public repos stay open to any key"
+            );
+            assert_eq!(
+                reads(&squid, Viewer::keyed(offered(2), at(7_200))),
+                Resolved::Ready(false),
+                "a lapsed key lease reads as a stranger"
             );
 
             let cold = Index::new(&meta_path, layout);

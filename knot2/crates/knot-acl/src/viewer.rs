@@ -1,34 +1,57 @@
 use knot_atproto::Authenticated;
-use knot_types::AccountDid;
+use knot_types::{AccountDid, OfferedKey, UnixSeconds};
 
-// who is asking. the only ways in are a verified service jwt or ssh naming a key's account, never a bare did
+// only a verified jwt or an ssh login makes one and never a bare did
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Viewer(Option<AccountDid>);
+pub struct Viewer(Who);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Who {
+    Anonymous,
+    Account(AccountDid),
+    // a key only proves possession and anyone can publish it so each repo decides who it means
+    Key(OfferedKey, UnixSeconds),
+}
 
 impl Viewer {
     pub fn anonymous() -> Self {
-        Self(None)
+        Self(Who::Anonymous)
+    }
+
+    // `check-no-forged-viewer` fails if anything but knot-ssh's exec calls this
+    pub fn ssh_identified(account: AccountDid) -> Self {
+        Self(Who::Account(account))
+    }
+
+    pub fn ssh_offered(key: OfferedKey, now: UnixSeconds) -> Self {
+        Self(Who::Key(key, now))
     }
 
     pub fn account(&self) -> Option<&AccountDid> {
-        self.0.as_ref()
+        match &self.0 {
+            Who::Account(account) => Some(account),
+            Who::Anonymous | Who::Key(..) => None,
+        }
     }
 
-    // `check-no-forged-viewer` keeps this out of everything but knot-ssh's exec
-    pub fn ssh_identified(account: AccountDid) -> Self {
-        Self(Some(account))
+    pub(crate) fn who(&self) -> &Who {
+        &self.0
     }
 }
 
 #[cfg(test)]
 impl Viewer {
     pub(crate) fn of(account: AccountDid) -> Self {
-        Self(Some(account))
+        Self(Who::Account(account))
+    }
+
+    pub(crate) fn keyed(key: OfferedKey, now: UnixSeconds) -> Self {
+        Self::ssh_offered(key, now)
     }
 }
 
 impl From<Authenticated> for Viewer {
     fn from(proof: Authenticated) -> Self {
-        Self(Some(proof.into_did()))
+        Self(Who::Account(proof.into_did()))
     }
 }

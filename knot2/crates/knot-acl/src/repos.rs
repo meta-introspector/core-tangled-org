@@ -7,6 +7,7 @@ use knot_types::{
     Visibility,
 };
 
+use crate::viewer::Who;
 use crate::{Acl, Viewer, can_push};
 
 #[derive(Debug, Clone)]
@@ -132,15 +133,28 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 
 // a warming index reads as a stranger because answering "warming" would leak that the repo exists
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
-    let Some(who) = viewer.account() else {
-        return false;
+    let owner = index.owner_of(repo).ready_or_default();
+    let member = match viewer.who() {
+        Who::Anonymous => return false,
+        Who::Account(who) => {
+            let owns = owner.is_some_and(|owner| owner.is(who));
+            let collaborates = matches!(
+                index.effective_collaborator(repo, who),
+                Resolved::Ready(true)
+            );
+            (owns || collaborates).then(|| who.clone())
+        }
+        Who::Key(key, now) => {
+            let collaborators = index.effective_collaborators(repo).ready_or_default();
+            let candidates: Vec<AccountDid> = owner
+                .map(AccountDid::from)
+                .into_iter()
+                .chain(collaborators)
+                .collect();
+            index.keys().publisher_among(&candidates, key, *now)
+        }
     };
-    let owns = matches!(index.owner_of(repo), Resolved::Ready(Some(owner)) if owner.is(who));
-    let collaborates = matches!(
-        index.effective_collaborator(repo, who),
-        Resolved::Ready(true)
-    );
-    (owns || collaborates) && matches!(index.is_blocked(who), Resolved::Ready(false))
+    member.is_some_and(|who| matches!(index.is_blocked(&who), Resolved::Ready(false)))
 }
 
 pub fn read_grant_by_path(
