@@ -5520,6 +5520,66 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
+    async fn forking_a_private_source_is_not_found_like_a_missing_one() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        assert_eq!(
+            as_member(
+                &world,
+                crate::repos::create_repo,
+                &nsid(CREATE),
+                json!({ "name": "kelp", "private": true })
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let Resolved::Ready(Some(source)) = resolve(&world, &RepoName::new("kelp").unwrap()) else {
+            panic!("Private repo wasn't registered")
+        };
+        let source = Did::new_owned(source.as_str()).unwrap();
+        world.publish_plc_doc(
+            &source,
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
+        );
+        assert_eq!(
+            as_member(
+                &world,
+                crate::repos::create_repo,
+                &nsid(CREATE),
+                json!({ "name": "uni", "source": tangled(&source) })
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(matches!(
+            world
+                .state
+                .index
+                .resolve_repo(&member_did(), &RepoRkey::new("uni").unwrap()),
+            Resolved::Ready(None)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_private_repo_can_fork_a_public_source() {
+        let setup = forked_world().await;
+        let source = Did::new_owned(setup.source_did.as_str()).unwrap();
+        assert_eq!(
+            as_member(
+                &setup.world,
+                crate::repos::create_repo,
+                &nsid(CREATE),
+                json!({ "name": "tidepool", "private": true, "source": tangled(&source) })
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
     async fn a_fork_over_http_takes_the_upstream_object_format() {
         let upstream_dir = tempfile::tempdir().unwrap();
         let upstream_path = upstream_dir.path().join("uni.git");

@@ -5,14 +5,17 @@ use url::Url;
 
 use knot_acl::ReadGrant;
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
+use knot_index::Resolved;
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey};
+use knot_types::{
+    ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, Visibility,
+};
 
 use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::query::RepoArg;
-use crate::reads::{repo_not_found, require_hosted, resolve_repo};
+use crate::reads::{repo_not_found, require_hosted, resolve_repo, warming};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
@@ -61,9 +64,14 @@ fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
 ) -> Result<ReadGrant, XrpcError> {
-    match path {
+    let grant = match path {
         LocalPath::Did(did) => require_hosted(state, did.clone()),
         LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
+    }?;
+    match state.index.visibility_of(grant.repo()) {
+        Resolved::Ready(Some(Visibility::Public)) => Ok(grant),
+        Resolved::Ready(_) => Err(repo_not_found()),
+        Resolved::Warming => Err(warming()),
     }
 }
 
