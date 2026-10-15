@@ -118,7 +118,7 @@ describe("filterCommentsByCommit", () => {
 	const commits = [commit("cafe1234"), commit("beef5678")];
 	const rkeys = (comments: CommentView[]) => comments.map((c) => c.rkey);
 
-	it("keeps an unpinned comment and drops a pin the filter rejects", () => {
+	it("drops an unpinned comment and a pin the filter rejects", () => {
 		expect(
 			rkeys(
 				filterCommentsByCommit(
@@ -131,7 +131,7 @@ describe("filterCommentsByCommit", () => {
 					(c) => c.hash === "cafe1234"
 				)
 			)
-		).toEqual(["loose", "in"]);
+		).toEqual(["in"]);
 	});
 
 	it("drops a pin that names no known commit", () => {

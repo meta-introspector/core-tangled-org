@@ -53,7 +53,11 @@
 
 <div class="space-y-md px-xs pt-xs pb-48 max-sm:pb-xs">
 	{#if !visible.length}
-		<EmptyState size="inline" message="No comments yet." class="p-xs" />
+		<EmptyState
+			size="inline"
+			message={filter ? "No comments on these commits." : "No comments yet."}
+			class="p-xs"
+		/>
 	{:else}
 		{#each groups as group (group.version ?? "pre")}
 			{#if group.version && group.version > 0}

@@ -137,8 +137,9 @@ export function filterCommentsByCommit(
 ): CommentView[] {
 	if (!filter) return comments;
 	return comments.filter((comment) => {
+		// a filter narrows to commits, so a comment pinned to none has nothing to match
 		const embed = comment.embed;
-		if (!embed) return true;
+		if (!embed) return false;
 		const commit = commits.find(
 			(c) => c.hash === embed.commit || (!!embed.change && c.changeId === embed.change)
 		);

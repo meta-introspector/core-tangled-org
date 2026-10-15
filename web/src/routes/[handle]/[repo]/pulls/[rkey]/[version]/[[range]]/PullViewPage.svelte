@@ -247,6 +247,17 @@
 		return row !== undefined && row >= commitRange.start && row <= commitRange.end;
 	};
 
+	// only a narrowed view filters the discussion: a commit range, or one change across versions
+	const commentFilter = $derived(
+		view.mode === "diff"
+			? commitWhole
+				? undefined
+				: inCommitRange
+			: view.changeId
+				? (commit: CommitSummary) => commit.changeId === view.changeId
+				: undefined
+	);
+
 	// resolving a range against the commit list is arithmetic, so this never leaves the page
 	const inPage = { noScroll: true, keepFocus: true };
 
@@ -980,7 +991,7 @@
 									versions={pull.versions}
 									{comments}
 									{commits}
-									filter={view.mode === "diff" ? inCommitRange : undefined}
+									filter={commentFilter}
 									knot={data.repo.knot ? knot : undefined}
 									onUpdateComment={updateComment}
 									onDeleteComment={removeComment}
