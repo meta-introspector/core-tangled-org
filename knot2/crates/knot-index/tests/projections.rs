@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored, Record};
-use knot_cobs::{CollaboratorsChange, MembersChange, RegistryChange, Removal, Rename, RepoRef};
+use knot_cobs::{
+    CollaboratorsChange, MembersChange, Registration, RegistryChange, Removal, Rename, RepoRef,
+};
 use knot_git::{RefUpdate, Repo};
 use knot_index::{
     Coverage, HostedCoverage, IndexError, KeptAccounts, KeyBudget, KeyRecord, KeyReprieve,
@@ -10,7 +12,7 @@ use knot_index::{
 };
 use knot_types::{
     ClonePath, CobId, OfferedKey, RecordAddress, RecordCid, RefName, RepoDid, RepoName,
-    SubjectNumber,
+    SubjectNumber, Visibility,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1218,6 +1220,54 @@ fn a_clone_path_resolves_by_name_when_the_record_key_is_a_tid() {
         index.resolve_clone_path(&own("nel"), &path("periwinkle")),
         Resolved::Ready(None)
     );
+}
+
+#[test]
+fn a_private_repo_is_hosted_but_not_public() {
+    let world = World::new();
+    let open = repo_did("limpet");
+    let hidden = repo_did("mussel");
+    let missing = repo_did("whelk");
+
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let object = store
+        .create(
+            &meta_home(),
+            &RegistryChange::Register(registration("nel", "limpet", &open, 1)),
+            &world.signer,
+            at(1),
+        )
+        .unwrap()
+        .object;
+    store
+        .update(
+            &meta_home(),
+            object,
+            &RegistryChange::Register(Registration {
+                visibility: Visibility::Private,
+                ..registration("nel", "mussel", &hidden, 2)
+            }),
+            &world.signer,
+            at(2),
+        )
+        .unwrap();
+
+    let index = world.index();
+    assert_eq!(index.visibility_of(&open), Resolved::Warming);
+    index.rebuild().unwrap();
+
+    assert_eq!(
+        index.visibility_of(&open),
+        Resolved::Ready(Some(Visibility::Public))
+    );
+    assert_eq!(
+        index.visibility_of(&hidden),
+        Resolved::Ready(Some(Visibility::Private))
+    );
+    assert_eq!(index.visibility_of(&missing), Resolved::Ready(None));
+    assert_eq!(index.hosted_repos(), vec![open.clone(), hidden.clone()]);
+    assert_eq!(index.public_repos(), vec![open]);
 }
 
 #[test]

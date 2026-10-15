@@ -180,8 +180,8 @@ async fn main() {
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
-
                 retired_at: None,
+                visibility: knot_types::Visibility::default(),
             }),
             &signer,
             UnixSeconds::new(1),

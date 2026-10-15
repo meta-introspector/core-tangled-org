@@ -21,7 +21,7 @@ use knot_record::manifest::{
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::error::XrpcError;
@@ -43,6 +43,8 @@ struct CreateInput {
     website: Option<url::Url>,
     topics: Option<RepoTopics>,
     source: Option<ManifestSource>,
+    #[serde(default)]
+    private: bool,
 }
 
 #[derive(Serialize)]
@@ -237,6 +239,11 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         rkey,
         repo_did,
         Seeding::Native { genesis },
+        if input.private {
+            Visibility::Private
+        } else {
+            Visibility::Public
+        },
         fork,
         head,
         now,
@@ -269,6 +276,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     rkey: RepoRkey,
     repo_did: RepoDid,
     seeding: Seeding,
+    visibility: Visibility,
     fork: Option<(crate::forks::ForkSource, crate::forks::SourceKind)>,
     head: Option<BranchName>,
     now: UnixSeconds,
@@ -292,6 +300,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         policy,
         fostered: matches!(seeding, Seeding::Fostered { .. }),
         retired_at: None,
+        visibility,
     };
 
     let lfs_store = state.lfs.store().clone();
@@ -728,7 +737,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
                 "only knot admin may force a delete past the PDS record check",
             ));
         }
-    } else {
+    } else if state.index.visibility_of(&repo_did) == Resolved::Ready(Some(Visibility::Public)) {
         let owner = AccountDid::from(did.clone());
         match state.atproto.repo_record_present(&owner, &rkey).await {
             Ok(RecordPresence::Present) => {

@@ -877,6 +877,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
             manifest,
             object_format,
         },
+        knot_types::Visibility::Public,
         None,
         None,
         state.now(),

@@ -22,6 +22,7 @@ use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistr
 use knot_git::{Layout, Repo};
 use knot_types::{
     AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
+    Visibility,
 };
 use tokio::sync::watch;
 
@@ -656,6 +657,14 @@ impl Index {
 
     pub fn native_repos(&self) -> Vec<RepoDid> {
         self.registry.native_repos(&self.interner)
+    }
+
+    pub fn visibility_of(&self, repo: &RepoDid) -> Resolved<Option<Visibility>> {
+        self.registry.visibility_of(&self.interner, repo)
+    }
+
+    pub fn public_repos(&self) -> Vec<RepoDid> {
+        self.registry.public_repos(&self.interner)
     }
 
     pub fn owner_of_key(&self, key: &OfferedKey, now: UnixSeconds) -> Resolved<Option<AccountDid>> {

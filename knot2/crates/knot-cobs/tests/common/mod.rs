@@ -67,6 +67,7 @@ pub fn registration(owner: &str, key: &str, repo_id: &str, ts: i64) -> Registrat
         policy: knot_types::ContributionPolicy::default(),
         fostered: false,
         retired_at: None,
+        visibility: knot_types::Visibility::default(),
     }
 }
 

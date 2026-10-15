@@ -85,6 +85,7 @@ fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> 
             policy: knot_types::ContributionPolicy::default(),
             fostered: false,
             retired_at: None,
+            visibility: knot_types::Visibility::default(),
         })
     };
     let (first, rest) = repos.split_first().expect("a knot under test hosts a repo");

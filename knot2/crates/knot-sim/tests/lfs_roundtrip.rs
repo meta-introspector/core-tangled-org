@@ -308,6 +308,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
                 retired_at: None,
+                visibility: knot_types::Visibility::default(),
             }),
             &knot_signer,
             UnixSeconds::new(1),

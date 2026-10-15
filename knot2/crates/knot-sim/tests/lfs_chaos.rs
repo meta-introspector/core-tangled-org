@@ -75,6 +75,7 @@ fn build_fixture(root: &Path) -> Paths {
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
                 retired_at: None,
+                visibility: knot_types::Visibility::default(),
             }),
             &signer,
             UnixSeconds::new(1),

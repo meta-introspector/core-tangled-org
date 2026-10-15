@@ -20,7 +20,7 @@ use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
     AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
     OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid,
-    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
+    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, Visibility, dag_cbor_cid,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -82,6 +82,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
         policy: ContributionPolicy::default(),
         fostered: false,
         retired_at: None,
+        visibility: Visibility::default(),
     }
 }
 
@@ -101,6 +102,7 @@ pub fn registration_with_name(
         policy: ContributionPolicy::default(),
         fostered: false,
         retired_at: None,
+        visibility: Visibility::default(),
     }
 }
 

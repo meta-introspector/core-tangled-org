@@ -28,7 +28,7 @@ use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, ActorId, AdmissionPolicy, AtUri, AuthorName, BranchName, ContributionPolicy, Did,
     Email, KnotHostname, KnotId, KnotServiceUrl, Nsid, OriginUrl, OwnerDid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::{RepoMethod, XrpcState};
@@ -3305,6 +3305,37 @@ async fn create_mints_a_did_plc_repo_and_refuses_a_duplicate_name() {
         world.layout.open(&repo_did).is_ok(),
         "the original repo is untouched on disk"
     );
+}
+
+#[tokio::test]
+async fn create_marks_a_repo_private_only_when_asked() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let public = create_repo_helper(&world, "anemone").await;
+    assert_eq!(
+        as_member(
+            &world,
+            crate::repos::create_repo,
+            &nsid(CREATE),
+            json!({ "name": "barnacle", "private": true })
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let Resolved::Ready(Some(private)) = resolve(&world, &RepoName::new("barnacle").unwrap())
+    else {
+        panic!("Private repo wasn't registered")
+    };
+    assert_eq!(
+        world.state.index.visibility_of(&public),
+        Resolved::Ready(Some(Visibility::Public))
+    );
+    assert_eq!(
+        world.state.index.visibility_of(&private),
+        Resolved::Ready(Some(Visibility::Private))
+    );
+    assert_eq!(world.state.index.public_repos(), vec![public]);
 }
 
 #[tokio::test]

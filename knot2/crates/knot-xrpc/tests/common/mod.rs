@@ -824,8 +824,8 @@ impl World {
             created_at: UnixSeconds::new(1_000),
             policy: self.state.contribution_policy,
             fostered: false,
-
             retired_at: None,
+            visibility: knot_types::Visibility::default(),
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {

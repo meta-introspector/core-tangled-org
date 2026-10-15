@@ -49,6 +49,14 @@ impl fmt::Display for ContributionPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    #[default]
+    Public,
+    Private,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blocked {
     No,

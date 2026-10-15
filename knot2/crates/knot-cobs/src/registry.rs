@@ -8,7 +8,7 @@ use knot_cob::{
 use knot_runtime::Signer;
 use knot_types::{
     ActorId, ChangeId, CobId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey,
-    UnixSeconds,
+    UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,8 @@ pub struct Registration {
     pub fostered: bool,
     #[serde(default)]
     pub retired_at: Option<UnixSeconds>,
+    #[serde(default)]
+    pub visibility: Visibility,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +37,7 @@ pub enum RegistrationField {
     CreatedAt,
     Policy,
     Fostered,
+    Visibility,
 }
 
 impl fmt::Display for RegistrationField {
@@ -46,6 +49,7 @@ impl fmt::Display for RegistrationField {
             Self::CreatedAt => "createdAt",
             Self::Policy => "contributionPolicy",
             Self::Fostered => "fostered",
+            Self::Visibility => "visibility",
         })
     }
 }
@@ -64,6 +68,10 @@ impl Registration {
             (
                 record.fostered != self.fostered,
                 RegistrationField::Fostered,
+            ),
+            (
+                record.visibility != self.visibility,
+                RegistrationField::Visibility,
             ),
         ]
         .into_iter()
@@ -128,6 +136,8 @@ pub struct RepoRecord {
     pub fostered: bool,
     #[serde(default)]
     pub retired_at: Option<UnixSeconds>,
+    #[serde(default)]
+    pub visibility: Visibility,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -192,6 +202,7 @@ impl Registry {
                 policy: registration.policy,
                 fostered: registration.fostered,
                 retired_at: registration.retired_at,
+                visibility: registration.visibility,
             },
         );
         self
@@ -539,6 +550,7 @@ mod tests {
             policy: ContributionPolicy::default(),
             fostered: false,
             retired_at: None,
+            visibility: Visibility::default(),
         })
     }
 
@@ -764,6 +776,35 @@ mod tests {
             ContributionPolicy::Anyone,
             "repositories registered before this field existed take Anyone, like every policy nobody chose"
         );
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().visibility,
+            Visibility::Public,
+            "Repository registered before visibility existed stays public"
+        );
+    }
+
+    #[test]
+    fn a_private_registration_sticks_and_a_public_repeat_conflicts() {
+        let private = Registration {
+            visibility: Visibility::Private,
+            ..match register("nel", "anemone", "squid", 5) {
+                RegistryChange::Register(registration) => registration,
+                _ => unreachable!(),
+            }
+        };
+        let state = fold(vec![RegistryChange::Register(private.clone())]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().visibility,
+            Visibility::Private
+        );
+        let public = Registration {
+            visibility: Visibility::Public,
+            ..private
+        };
+        assert_eq!(
+            public.diverges_from(state.record_of(&repo("squid")).unwrap()),
+            Some(RegistrationField::Visibility)
+        );
     }
 
     #[test]
@@ -778,6 +819,7 @@ mod tests {
                 policy: ContributionPolicy::Members,
                 fostered: false,
                 retired_at: None,
+                visibility: Visibility::default(),
             })
         };
         let opened = fold(vec![

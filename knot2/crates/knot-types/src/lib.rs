@@ -23,7 +23,7 @@ pub use record::{
 mod policy;
 pub use policy::{
     AdmissionPolicy, Blocked, ContributionPermission, ContributionPolicy, Decision, Membership,
-    RepoPolicy, RepoRole,
+    RepoPolicy, RepoRole, Visibility,
 };
 
 mod hex;

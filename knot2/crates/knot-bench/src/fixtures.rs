@@ -252,8 +252,8 @@ fn registration(index: RepoIndex) -> Registration {
         created_at: UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
         policy: knot_types::ContributionPolicy::default(),
         fostered: false,
-
         retired_at: None,
+        visibility: knot_types::Visibility::default(),
     }
 }
 
