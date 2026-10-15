@@ -16,10 +16,17 @@
 			align: {
 				left: {},
 				right: {}
+			},
+			width: {
+				fixed: {},
+				fit: {
+					menu: "hidden w-fit flex-col open:flex [&>a]:w-auto [&>button]:w-auto"
+				}
 			}
 		},
 		defaultVariants: {
-			align: "left"
+			align: "left",
+			width: "fixed"
 		}
 	});
 
@@ -33,6 +40,7 @@
 		size?: ButtonVariants["size"];
 		square?: boolean;
 		align?: DropdownVariants["align"];
+		width?: DropdownVariants["width"];
 		label?: string;
 		disabled?: boolean;
 		menuClass?: string;
@@ -86,6 +94,7 @@
 		square,
 		size,
 		align = "left",
+		width = "fixed",
 		label,
 		disabled = false,
 		menuClass,
@@ -104,7 +113,7 @@
 	let open = $state(false);
 	let closing = $state(false);
 	let fixedTrigger = $state(false);
-	const classes = $derived(dropdown({ align }));
+	const classes = $derived(dropdown({ align, width }));
 	let triggerElement = $state<HTMLAnchorElement | HTMLButtonElement>();
 	let menuElement = $state<HTMLElement>();
 	const fallbackId = $props.id();

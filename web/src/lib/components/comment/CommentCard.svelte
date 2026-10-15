@@ -137,6 +137,7 @@
 			<MoreMenu
 				group="comment-actions"
 				size="small"
+				width="fit"
 				triggerClass="hit-area-x-0.5 overflow-visible"
 				label={`More actions for ${comment.authorHandle}'s ${noun}`}
 			>

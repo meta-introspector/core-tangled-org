@@ -9,7 +9,7 @@
 		label,
 		align = "right",
 		buttonVariant = "ghost",
-		menuClass = "min-w-48",
+		menuClass,
 		size,
 		children,
 		...rest
