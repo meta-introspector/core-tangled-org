@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex items-center gap-2xs rounded-full leading-none select-none",
+		base: "inline-flex w-fit shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
 		variants: {
 			color: {
 				default: "bg-background-default text-foreground-default edge-ring-inset",
@@ -14,10 +14,10 @@
 				info: "bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
-				mini: "px-2xs py-xs typography-paragraph-mini",
-				small: "px-2xs py-xs typography-paragraph-small",
-				regular: "px-xs py-sm typography-paragraph-regular",
-				large: "gap-xs px-xs py-sm typography-paragraph-large"
+				mini: "px-xs typography-paragraph-mini",
+				small: "px-xs py-3xs typography-paragraph-small",
+				regular: "px-sm py-3xs typography-paragraph-regular",
+				large: "gap-xs px-sm py-2xs typography-paragraph-large"
 			}
 		},
 		defaultVariants: {
@@ -53,14 +53,19 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(tag({ color, size, class: className }));
 	const Icon = $derived(icon);
-	const iconSize = $derived(size === "small" ? "size-3" : "size-3.5");
+	const compact = $derived(size === "mini" || size === "small");
+	const classes = $derived(
+		tag({ color, size, class: [Icon && (compact ? "pl-1.5" : "pl-xs"), className] })
+	);
+	const iconSize = $derived(compact ? "size-3" : "size-3.5");
 </script>
 
 <span class={classes} {...rest}>
 	{#if Icon}
-		<Icon class="mt-px {iconSize} {iconClass}" aria-hidden="true" />
+		<span class="flex h-lh shrink-0 items-center justify-center">
+			<Icon class="{iconSize} {iconClass}" aria-hidden="true" />
+		</span>
 	{/if}
 	{#if children}
 		{@render children()}
