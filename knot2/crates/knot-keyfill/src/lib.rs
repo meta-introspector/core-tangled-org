@@ -7,7 +7,7 @@ use futures::future::OptionFuture;
 use futures::{FutureExt, StreamExt};
 use knot_atproto::{Atproto, AtprotoError};
 use knot_index::{
-    Coverage, HostedCoverage, Index, IndexGeneration, KeyLease, KeyRecord, KeyReprieve,
+    Coverage, GrantGeneration, HostedCoverage, Index, KeyLease, KeyRecord, KeyReprieve,
     KeyReprieved, KeyTtl, MemberWork, Pushers, Resolved, StalePushers, SuspectPushers,
     SweepInterval,
 };
@@ -145,7 +145,7 @@ pub fn spawn<H: HttpTransport, C: Clock>(
 ) -> tokio::task::JoinHandle<()> {
     let stop = shutdown.clone();
     let driver = Driver {
-        generations: index.generations(),
+        generations: index.grant_generations(),
         pacer: HostPacer::new(pace.host),
         cursors: Cursors::default(),
         index,
@@ -174,7 +174,7 @@ struct Driver<H, C> {
     cursors: Cursors,
     pace: Pace,
     shutdown: CancellationToken,
-    generations: watch::Receiver<IndexGeneration>,
+    generations: watch::Receiver<GrantGeneration>,
 }
 
 impl<H: HttpTransport, C: Clock> Driver<H, C> {
@@ -210,7 +210,7 @@ async fn guarded(pass: impl Future<Output = Duration>, pace: Pace) -> Duration {
 }
 
 async fn settle(
-    generations: &mut watch::Receiver<IndexGeneration>,
+    generations: &mut watch::Receiver<GrantGeneration>,
     pause: Duration,
     floor: SettleFloor,
 ) {
@@ -294,7 +294,7 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
 }
 
 struct PushWork {
-    generation: IndexGeneration,
+    generation: GrantGeneration,
     hosted: HostedCoverage,
     pushers: Pushers,
     due: StalePushers,
@@ -367,7 +367,7 @@ async fn recheck_suspected<H: HttpTransport, C: Clock>(
 
 fn claim_ready<H: HttpTransport, C: Clock>(
     pass: &Pass<'_, H, C>,
-    generation: IndexGeneration,
+    generation: GrantGeneration,
     hosted: HostedCoverage,
     pushers: &Pushers,
 ) -> Duration {

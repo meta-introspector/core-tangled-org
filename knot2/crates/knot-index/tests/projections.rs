@@ -857,6 +857,27 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
 }
 
 #[test]
+fn a_social_refresh_leaves_the_key_set_covered() {
+    let (world, repo, _) = kelp_ticket();
+    let index = world.index();
+    index.keys().mark_ready(index.grant_generation());
+    let before = index.generation();
+    index.refresh_social(&repo).unwrap();
+    index.ensure_social(&repo).unwrap();
+    assert_ne!(
+        index.generation(),
+        before,
+        "a social refresh still counts as the index changing"
+    );
+    assert_eq!(
+        index.keys().coverage(),
+        Coverage::Ready,
+        "tickets and comments don't change who may push, so they mustn't send the key set back \
+            to warming and wake keyfill"
+    );
+}
+
+#[test]
 fn an_account_the_budget_cant_fit_is_checked_against_its_pds_without_delaying_coverage() {
     let world = World::new();
     let hosted = repo_did("squid");

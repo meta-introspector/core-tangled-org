@@ -1,15 +1,16 @@
 mod coverage;
 mod error;
+mod generation;
 mod intern;
 mod projections;
 mod social;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
+pub use generation::{GrantGeneration, IndexGeneration};
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
@@ -23,6 +24,7 @@ use knot_types::{
 };
 use tokio::sync::watch;
 
+use generation::Generations;
 use intern::{Interner, RepoKey};
 use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection};
 
@@ -71,8 +73,23 @@ impl<'a> CollaborationConsent<'a> {
     }
 }
 
-knot_types::scalar_newtype! {
-    pub struct IndexGeneration(u64);
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Changed {
+    Members,
+    Blocklist,
+    Registry,
+    Collaborators,
+    Social,
+}
+
+pub(crate) fn changed(generations: &Generations, what: Changed) {
+    // no catch-all because every new change should decide which generation it bumps
+    match what {
+        Changed::Members | Changed::Blocklist | Changed::Registry | Changed::Collaborators => {
+            generations.bump_grant()
+        }
+        Changed::Social => generations.bump_index(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,7 +342,7 @@ pub struct MemberWork {
 }
 
 pub struct KeyWork {
-    pub generation: IndexGeneration,
+    pub generation: GrantGeneration,
     pub tracked: usize,
     pub hosted: HostedCoverage,
     pub pushers: Pushers,
@@ -358,8 +375,7 @@ pub struct Index {
     social: social::SocialProjection,
     keys: KeyProjection,
     unreadable: scc::HashSet<RepoKey>,
-    generation: AtomicU64,
-    generations: watch::Sender<IndexGeneration>,
+    generations: Generations,
 }
 
 impl Index {
@@ -383,8 +399,7 @@ impl Index {
             social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
-            generation: AtomicU64::new(0),
-            generations: watch::Sender::new(IndexGeneration::new(0)),
+            generations: Generations::new(),
         }
     }
 
@@ -394,16 +409,19 @@ impl Index {
     }
 
     pub fn generation(&self) -> IndexGeneration {
-        IndexGeneration(self.generation.load(Ordering::Acquire))
+        self.generations.index.get()
     }
 
     pub fn generations(&self) -> watch::Receiver<IndexGeneration> {
-        self.generations.subscribe()
+        self.generations.index.changes()
     }
 
-    fn bump_generation(&self) {
-        self.generation.fetch_add(1, Ordering::Release);
-        self.generations.send_replace(self.generation());
+    pub fn grant_generation(&self) -> GrantGeneration {
+        self.generations.grant.get()
+    }
+
+    pub fn grant_generations(&self) -> watch::Receiver<GrantGeneration> {
+        self.generations.grant.changes()
     }
 
     pub fn rebuild(&self) -> Result<(), IndexError> {
@@ -454,7 +472,7 @@ impl Index {
             None => self.members.reset(),
             Some(object) => self.members.refresh(&self.interner, &store, object)?,
         }
-        self.bump_generation();
+        changed(&self.generations, Changed::Members);
         Ok(())
     }
 
@@ -465,7 +483,7 @@ impl Index {
             None => self.blocklist.reset(),
             Some(object) => self.blocklist.refresh(&self.interner, &store, object)?,
         }
-        self.bump_generation();
+        changed(&self.generations, Changed::Blocklist);
         Ok(())
     }
 
@@ -488,7 +506,7 @@ impl Index {
                 self.unreadable.remove_sync(&key);
             }
         });
-        self.bump_generation();
+        changed(&self.generations, Changed::Registry);
         Ok(())
     }
 
@@ -524,7 +542,7 @@ impl Index {
                     .refresh_repo(&self.interner, &store, repo_key, object)?
             }
         }
-        self.bump_generation();
+        changed(&self.generations, Changed::Collaborators);
         Ok(())
     }
 
@@ -536,7 +554,7 @@ impl Index {
         let store = CobStore::new(&git);
         let repo_key = self.interner.intern_repo(repo);
         if self.social.ensure_repo(&self.interner, &store, repo_key)? {
-            self.bump_generation();
+            changed(&self.generations, Changed::Social);
         }
         Ok(())
     }
@@ -552,7 +570,7 @@ impl Index {
         let repo_key = self.interner.intern_repo(repo);
         self.social
             .refresh_repo(&self.interner, &store, repo_key)
-            .inspect(|()| self.bump_generation())
+            .inspect(|()| changed(&self.generations, Changed::Social))
     }
 
     pub fn refresh_social_object(
@@ -566,7 +584,7 @@ impl Index {
         let repo_key = self.interner.intern_repo(repo);
         self.social
             .refresh_object(&self.interner, &store, repo_key, type_name, object)
-            .inspect(|()| self.bump_generation())
+            .inspect(|()| changed(&self.generations, Changed::Social))
     }
 
     pub fn social_object_at(
@@ -834,7 +852,7 @@ impl Index {
             blocklist: self.blocklist.coverage(),
             collaborators: self.collaborators.coverage(),
             registry: self.registry.coverage(),
-            keys: self.keys.coverage(self.generation()),
+            keys: self.keys.coverage(self.grant_generation()),
         }
     }
 }
@@ -843,10 +861,10 @@ pub struct KeySet<'a>(&'a Index);
 
 impl KeySet<'_> {
     pub fn coverage(&self) -> Coverage {
-        self.0.keys.coverage(self.0.generation())
+        self.0.keys.coverage(self.0.grant_generation())
     }
 
-    pub fn mark_ready(&self, generation: IndexGeneration) {
+    pub fn mark_ready(&self, generation: GrantGeneration) {
         self.0.keys.mark_ready(generation);
     }
 
@@ -899,7 +917,7 @@ impl KeySet<'_> {
 
     pub fn work(&self, now: UnixSeconds, interval: SweepInterval) -> Resolved<KeyWork> {
         let index = self.0;
-        let generation = index.generation();
+        let generation = index.grant_generation();
         let Resolved::Ready(granted) = index.push_grants() else {
             return Resolved::Warming;
         };

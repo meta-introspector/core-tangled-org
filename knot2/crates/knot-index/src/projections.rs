@@ -18,7 +18,7 @@ use crate::coverage::{Coverage, CoverageCell, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, NameKey, OwnerKey, RepoKey, RkeyKey};
 use crate::{
-    IndexGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
+    GrantGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -1093,7 +1093,7 @@ impl KeyProjection {
         }
     }
 
-    pub(crate) fn coverage(&self, generation: IndexGeneration) -> Coverage {
+    pub(crate) fn coverage(&self, generation: GrantGeneration) -> Coverage {
         match self.ready_at.load(Ordering::Acquire) == generation.get() {
             true => Coverage::Ready,
             false => Coverage::Warming,
@@ -1119,7 +1119,7 @@ impl KeyProjection {
         }
     }
 
-    pub(crate) fn mark_ready(&self, generation: IndexGeneration) {
+    pub(crate) fn mark_ready(&self, generation: GrantGeneration) {
         self.ready_at.store(generation.get(), Ordering::Release);
     }
 

@@ -1198,7 +1198,7 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
     let head = seed_work(&fx.work);
     let head_oid = Oid::from_hex(&head).unwrap();
 
-    fx.index.keys().mark_ready(fx.index.generation());
+    fx.index.keys().mark_ready(fx.index.grant_generation());
     fx.index.refresh_members().unwrap();
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
     assert!(
@@ -1216,7 +1216,7 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
         vec![knot_types::OfferedKey::from_bytes(registered_blob(&fx))],
         forever(),
     );
-    fx.index.keys().mark_ready(fx.index.generation());
+    fx.index.keys().mark_ready(fx.index.grant_generation());
 
     let (unregistered_path, _unregistered_line) = keygen(fx.scratch.path(), "unregistered");
     let two_ids = format!(
@@ -1496,7 +1496,7 @@ async fn drained_peer() -> Drained {
         vec![knot_types::OfferedKey::from_bytes(other_blob)],
         forever(),
     );
-    index.keys().mark_ready(index.generation());
+    index.keys().mark_ready(index.grant_generation());
 
     let accounts = Accounts::publishing(HashMap::from([
         (owner(), vec![owner_line]),
@@ -1695,7 +1695,7 @@ async fn an_account_the_budget_couldnt_fit_still_clears_the_handshake_and_pushes
         knot_index::KeyRecord::Unheld,
         "a 200-byte budget records the read without keeping the key"
     );
-    index.keys().mark_ready(index.generation());
+    index.keys().mark_ready(index.grant_generation());
 
     let port = launch(
         &scratch.path().join("hostkey"),
