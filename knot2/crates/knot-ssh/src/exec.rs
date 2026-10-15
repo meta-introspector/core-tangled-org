@@ -6,17 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
-use knot_acl::{
-    KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer, push_grant, read_grant,
-    read_grant_by_path,
-};
+use knot_acl::{KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer, push_grant};
 use knot_index::Resolved;
 use knot_lfs::{LfsError, TransferOp};
 use knot_messages::LfsMessages;
-use knot_pack::{PackError, PackLimits, RepoLookup};
+use knot_pack::{PackError, PackLimits, RepoLookup, RepoTarget};
 use knot_resource::SubjectKey;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ClonePath, ObjectFormat, OwnerDid, RepoDid};
+use knot_types::{AccountDid, ClonePath, ObjectFormat, OwnerDid, RepoDid, Visibility};
 use russh::Channel;
 use russh::server::Msg;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -63,11 +60,6 @@ enum RepoRef {
     HandlePath(knot_types::Handle, ClonePath),
 }
 
-enum ResolvedRef {
-    Did(RepoDid),
-    OwnerPath(OwnerDid, ClonePath),
-}
-
 fn parse_exec(command: &[u8]) -> Option<(Service, RepoRef)> {
     let text = std::str::from_utf8(command).ok()?.trim();
     if let Some(rest) = text.strip_prefix("git-lfs-transfer ") {
@@ -108,20 +100,6 @@ fn parse_repo_path(raw: &str) -> Option<RepoRef> {
     }
 }
 
-fn resolve_repo_ref<H: HttpTransport, C: Clock>(
-    state: &Arc<SshState<H, C>>,
-    repo_ref: ResolvedRef,
-    viewer: &Viewer,
-) -> RepoLookup {
-    match repo_ref {
-        ResolvedRef::Did(did) => read_grant(&state.index, did, viewer),
-        ResolvedRef::OwnerPath(owner, candidates) => {
-            read_grant_by_path(&state.index, &owner, &candidates, viewer)
-        }
-    }
-    .into()
-}
-
 pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     credential: Credential,
@@ -149,9 +127,9 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
         }
     };
-    let resolved_ref = match repo_ref {
-        RepoRef::Did(did) => ResolvedRef::Did(did),
-        RepoRef::OwnerPath(owner, candidates) => ResolvedRef::OwnerPath(owner, candidates),
+    let target = match repo_ref {
+        RepoRef::Did(did) => RepoTarget::Did(did),
+        RepoRef::OwnerPath(owner, candidates) => RepoTarget::OwnerPath(owner, candidates),
         RepoRef::HandlePath(owner_handle, candidates) => {
             let Some(_lookup_permit) = state.lookup_slots.try_acquire() else {
                 tracing::warn!(
@@ -166,7 +144,7 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
                 .await
                 .ok()
             {
-                Some(did) => ResolvedRef::OwnerPath(did.into(), candidates),
+                Some(did) => RepoTarget::OwnerPath(did.into(), candidates),
                 None => {
                     fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
                     return;
@@ -174,9 +152,8 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             }
         }
     };
-    let viewer =
-        account_of(&state, &credential).map_or_else(Viewer::anonymous, Viewer::ssh_identified);
-    let grant = match resolve_repo_ref(&state, resolved_ref, &viewer) {
+    let viewer = viewer_of(&state, &credential);
+    let grant = match RepoLookup::in_index(&state.index, &target, &viewer) {
         RepoLookup::Hosted(grant) => grant,
         RepoLookup::Unhosted => {
             fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
@@ -642,6 +619,13 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     peer: Option<IpAddr>,
 ) {
     let repo_did = grant.repo();
+    let pushing = match authorize_push(&state, &credential, &grant, peer).await {
+        PushAuth::Allowed(pushing) => pushing,
+        PushAuth::Refused { reason, message } => {
+            tracing::warn!(repo = repo_did.as_str(), reason, "ssh push denied");
+            return fail(channel, &message).await;
+        }
+    };
     let advert = {
         let repos = state.repos.clone();
         let opening = grant.clone();
@@ -661,14 +645,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     if writer.write_all(&advert).await.is_err() || writer.flush().await.is_err() {
         return;
     }
-
-    let pushing = match authorize_push(&state, &credential, &grant, peer).await {
-        PushAuth::Allowed(pushing) => pushing,
-        PushAuth::Refused { reason, message } => {
-            tracing::warn!(repo = repo_did.as_str(), reason, "ssh push denied");
-            return fail(channel, &message).await;
-        }
-    };
 
     let _receive_permit = state.slots.receive.acquire().await;
 
@@ -773,6 +749,17 @@ pub(crate) async fn run_greeting<H: HttpTransport, C: Clock>(
     finish(channel, 0).await;
 }
 
+// a key doesn't name an account so each repo asks its readers which of them published it
+fn viewer_of<H: HttpTransport, C: Clock>(
+    state: &Arc<SshState<H, C>>,
+    credential: &Credential,
+) -> Viewer {
+    match credential {
+        Credential::Identified(did) => Viewer::ssh_identified(did.clone()),
+        Credential::Offered(key) => Viewer::ssh_offered(key.clone(), state.atproto.now().seconds()),
+    }
+}
+
 fn account_of<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     credential: &Credential,
@@ -842,6 +829,17 @@ async fn authorize_push<H: HttpTransport, C: Clock>(
             reason: "identity_unavailable",
             message: state.catalog.ssh.identity_unavailable.text(),
         },
+        PusherLookup::Unmatched(_)
+            if !matches!(
+                state.index.visibility_of(repo),
+                Resolved::Ready(Some(Visibility::Public))
+            ) =>
+        {
+            PushAuth::Refused {
+                reason: "unregistered_key",
+                message: state.catalog.ssh.repo_not_found.text(),
+            }
+        }
         PusherLookup::Unmatched(candidates) => {
             let authorized = describe_authorized(state, &candidates).await;
             PushAuth::Refused {

@@ -2461,3 +2461,276 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
         "the ssh push projected its ref into an atproto record, exactly as the http push does"
     );
 }
+
+const PRIVATE_DID: &str = "did:plc:clam";
+
+struct Reefs {
+    scratch: TempDir,
+    layout: Layout,
+    port: u16,
+    owner_key: String,
+    collab_key: String,
+    stranger_key: String,
+    ghost_key: String,
+}
+
+async fn reefs() -> Reefs {
+    let scratch = tempfile::tempdir().unwrap();
+    let (owner_key, owner_line) = keygen(scratch.path(), "owner");
+    let (collab_key, collab_line) = keygen(scratch.path(), "collab");
+    let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
+    let (ghost_key, _) = keygen(scratch.path(), "ghost");
+
+    let meta_path = scratch.path().join("meta");
+    Repo::create(&meta_path).unwrap();
+    let layout = Layout::new(scratch.path().join("repos"));
+    let public = repo_did();
+    let private = RepoDid::new(PRIVATE_DID).unwrap();
+    layout.create(&public).unwrap();
+    let git_private = layout.create(&private).unwrap();
+
+    let signer = K256Signer::generate(&SeededEntropy::new(2));
+    let meta = Repo::open(&meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
+    let registration = |rkey: &str, repo: &RepoDid, visibility| Registration {
+        owner: owner_did(),
+        rkey: RepoRkey::new(rkey).unwrap(),
+        name: RepoName::new(rkey).unwrap(),
+        repo: repo.clone(),
+        created_at: UnixSeconds::new(1),
+        policy: knot_types::ContributionPolicy::default(),
+        fostered: false,
+        retired_at: None,
+        visibility,
+    };
+    let registry = store
+        .create(
+            &knot_home,
+            &RegistryChange::Register(registration(
+                REPO_NAME,
+                &public,
+                knot_types::Visibility::Public,
+            )),
+            &signer,
+            UnixSeconds::new(1),
+        )
+        .unwrap();
+    store
+        .update(
+            &knot_home,
+            registry.object,
+            &RegistryChange::Register(registration(
+                "barnacle",
+                &private,
+                knot_types::Visibility::Private,
+            )),
+            &signer,
+            UnixSeconds::new(2),
+        )
+        .unwrap();
+    let grant = |subject: AccountDid| Grant {
+        subject,
+        added_by: owner(),
+        created_at: UnixSeconds::new(1),
+    };
+    store
+        .create(
+            &knot_home,
+            &MembersChange::Add(grant(new_collab())),
+            &signer,
+            UnixSeconds::new(1),
+        )
+        .unwrap();
+    CobStore::new(&git_private)
+        .create(
+            &CobHome::from(&private),
+            &CollaboratorsChange::Add(grant(new_collab())),
+            &signer,
+            UnixSeconds::new(1),
+        )
+        .unwrap();
+
+    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    index.rebuild().unwrap();
+    index.warm_collaborators();
+    // reads never fetch keys themselves so the test records them first
+    let offered = |line: &str| {
+        knot_types::OfferedKey::from_bytes(
+            russh::keys::ssh_key::PublicKey::from_openssh(line)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
+        )
+    };
+    index
+        .keys()
+        .record(&owner(), vec![offered(&owner_line)], forever());
+    index
+        .keys()
+        .record(&new_collab(), vec![offered(&collab_line)], forever());
+    index.keys().record(
+        &collab_bystander(),
+        vec![offered(&stranger_line), offered(&owner_line)],
+        forever(),
+    );
+    index.keys().mark_ready(index.grant_generation());
+
+    let accounts = Accounts::publishing(HashMap::from([
+        (owner(), vec![owner_line.clone()]),
+        (new_collab(), vec![collab_line]),
+        (collab_bystander(), vec![stranger_line, owner_line]),
+    ]));
+    let port = launch(
+        &scratch.path().join("hostkey"),
+        layout.clone(),
+        index,
+        accounts,
+    )
+    .await;
+    Reefs {
+        scratch,
+        layout,
+        port,
+        owner_key,
+        collab_key,
+        stranger_key,
+        ghost_key,
+    }
+}
+
+impl Reefs {
+    fn url(&self, repo: &str) -> String {
+        format!("ssh://git@127.0.0.1:{}/{repo}", self.port)
+    }
+
+    async fn seed(&self, repo: &str) -> String {
+        let work = self
+            .scratch
+            .path()
+            .join(format!("work_{}", repo.replace(':', "_")));
+        let head = seed_work(&work);
+        let (ok, out) = push(&work, &self.url(repo), &self.owner_key, &["main"]).await;
+        assert!(ok, "the owner seeds {repo}:\n{out}");
+        head
+    }
+}
+
+async fn ssh_exec(key: &str, port: u16, command: String) -> (Option<i32>, String, String) {
+    let key = key.to_string();
+    tokio::task::spawn_blocking(move || {
+        let out = Command::new("ssh")
+            .args(["-i", &key])
+            .args(UNSHARED_SSH.split_whitespace())
+            .args(["-p", &port.to_string(), "git@127.0.0.1", &command])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("ssh runs");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn members_clone_a_private_repo_over_ssh_and_nobody_else_can_tell_it_exists() {
+    let reefs = reefs().await;
+    let head = reefs.seed(PRIVATE_DID).await;
+
+    for (who, key) in [
+        ("owner", &reefs.owner_key),
+        ("collaborator", &reefs.collab_key),
+    ] {
+        let dest = reefs.scratch.path().join(format!("clone_{who}"));
+        let (ok, out) = clone(&reefs.url(PRIVATE_DID), key, &dest).await;
+        assert!(
+            ok,
+            "the {who} clones the private repo, even though a stranger publishes the owner's key too:\n{out}"
+        );
+        let (_, cloned) = git(&dest, &[], &["rev-parse", "HEAD"]);
+        assert_eq!(cloned.trim(), head);
+    }
+
+    let missing_url = reefs.url("did:plc:nope");
+    let gone = reefs.scratch.path().join("gone");
+    for key in [&reefs.stranger_key, &reefs.ghost_key] {
+        let (ok, missing) = clone(&missing_url, key, &gone).await;
+        assert!(!ok);
+        let (ok, out) = clone(&reefs.url(PRIVATE_DID), key, &gone).await;
+        assert!(!ok);
+        assert_eq!(
+            out, missing,
+            "a clone a key can't read looks like a missing repo"
+        );
+    }
+
+    for service in [
+        "git-upload-pack",
+        "git-upload-archive",
+        "git-receive-pack",
+        "git-lfs-transfer",
+    ] {
+        let suffix = if service == "git-lfs-transfer" {
+            " download"
+        } else {
+            ""
+        };
+        let ask = |repo: &str| format!("{service} '/{repo}'{suffix}");
+        for key in [&reefs.stranger_key, &reefs.ghost_key] {
+            let missing = ssh_exec(key, reefs.port, ask("did:plc:nope")).await;
+            assert_ne!(missing.0, Some(0), "{service} on a missing repo fails");
+            let denied = ssh_exec(key, reefs.port, ask(PRIVATE_DID)).await;
+            assert_eq!(
+                denied, missing,
+                "{service} output and exit are the missing repo's"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_push_nobody_may_read_names_no_one_while_a_public_repo_still_says_who_can_push() {
+    let reefs = reefs().await;
+    let head = reefs.seed(REPO_DID).await;
+    reefs.seed(PRIVATE_DID).await;
+
+    let work = reefs.scratch.path().join("stranger_work");
+    seed_work(&work);
+    for key in [&reefs.stranger_key, &reefs.ghost_key] {
+        let (ok, missing) = push(&work, &reefs.url("did:plc:nope"), key, &["main"]).await;
+        assert!(!ok);
+        let (ok, out) = push(&work, &reefs.url(PRIVATE_DID), key, &["main"]).await;
+        assert!(!ok);
+        assert_eq!(
+            out, missing,
+            "a push to a private repo looks like a push to a missing one"
+        );
+        assert!(
+            !out.contains("Authorized") && !out.contains("@nel.pet") && !out.contains("did:plc:"),
+            "{out}"
+        );
+    }
+
+    let (ok, out) = push(&work, &reefs.url(REPO_DID), &reefs.stranger_key, &["main"]).await;
+    assert!(!ok);
+    assert!(
+        out.contains("Authorized: @nel.pet"),
+        "a public repo still tells a refused pusher who may push:\n{out}"
+    );
+
+    for (repo, key) in [
+        (REPO_DID, &reefs.stranger_key),
+        (PRIVATE_DID, &reefs.stranger_key),
+    ] {
+        let (_, stdout, _) = ssh_exec(key, reefs.port, format!("git-receive-pack '/{repo}'")).await;
+        assert!(
+            !stdout.contains("refs/heads/main") && !stdout.contains(&head),
+            "a refused pusher never sees the ref advertisement of {repo}:\n{stdout}"
+        );
+    }
+    assert!(main_tip(&reefs.layout, &RepoDid::new(PRIVATE_DID).unwrap()).is_some());
+}
