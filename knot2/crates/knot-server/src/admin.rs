@@ -1,6 +1,9 @@
 use anyhow::Context;
 use clap::Subcommand;
+use knot_record::grant::GrantCollection;
+use knot_types::AccountDid;
 use knot_xrpc::legacy_admin;
+use knot_xrpc::RepoMethod;
 use serde_json::json;
 
 #[derive(Subcommand)]
@@ -22,40 +25,64 @@ pub enum AdminCommand {
 #[derive(Subcommand)]
 pub enum MemberCommand {
     /// Add an account as a member.
-    Add { subject: String },
+    Add { subject: AccountDid },
     /// Remove a member.
-    Remove { subject: String },
+    Remove { subject: AccountDid },
 }
 
 #[derive(Subcommand)]
 pub enum UserCommand {
     /// Ban an account.
-    Ban { subject: String },
+    Ban { subject: AccountDid },
     /// Unban an account.
-    Unban { subject: String },
+    Unban { subject: AccountDid },
 }
 
 pub async fn run(config: &knot_config::Validated, command: AdminCommand) -> anyhow::Result<()> {
-    let (route, body) = match command {
-        AdminCommand::CreateInviteCode => (legacy_admin::CREATE_INVITE_CODE_ROUTE, None),
+    let response = match command {
+        AdminCommand::CreateInviteCode => {
+            post(config, legacy_admin::CREATE_INVITE_CODE_ROUTE, None).await?
+        }
         AdminCommand::Member { command } => {
-            let (route, subject) = match command {
-                MemberCommand::Add { subject } => (legacy_admin::TEMP_ADD_MEMBER_ROUTE, subject),
-                MemberCommand::Remove { subject } => (legacy_admin::REMOVE_MEMBER_ROUTE, subject),
+            let (method, subject) = match command {
+                MemberCommand::Add { subject } => (RepoMethod::Create, subject),
+                MemberCommand::Remove { subject } => (RepoMethod::Delete, subject),
             };
-            (route, Some(json!({ "subject": subject })))
+            grant(config, method, GrantCollection::Member, &subject).await?
         }
         AdminCommand::User { command } => {
-            let (route, subject) = match command {
-                UserCommand::Ban { subject } => (legacy_admin::BAN_USER_ROUTE, subject),
-                UserCommand::Unban { subject } => (legacy_admin::UNBAN_USER_ROUTE, subject),
+            let (method, subject) = match command {
+                UserCommand::Ban { subject } => (RepoMethod::Create, subject),
+                UserCommand::Unban { subject } => (RepoMethod::Delete, subject),
             };
-            (route, Some(json!({ "subject": subject })))
+            grant(config, method, GrantCollection::Block, &subject).await?
         }
     };
-    let response = post(config, route, body).await?;
     println!("{}", serde_json::to_string_pretty(&response)?);
     Ok(())
+}
+
+async fn grant(
+    config: &knot_config::Validated,
+    method: RepoMethod,
+    collection: GrantCollection,
+    subject: &AccountDid,
+) -> anyhow::Result<serde_json::Value> {
+    let repo = config.knot_hostname().knot_did();
+    let body = match method {
+        RepoMethod::Create => json!({
+            "repo": repo.as_str(),
+            "collection": collection.nsid(),
+            "rkey": subject.as_str(),
+            "record": { "$type": collection.nsid() },
+        }),
+        RepoMethod::Delete => json!({
+            "repo": repo.as_str(),
+            "collection": collection.nsid(),
+            "rkey": subject.as_str(),
+        }),
+    };
+    post(config, method.route(), Some(body)).await
 }
 
 async fn post(

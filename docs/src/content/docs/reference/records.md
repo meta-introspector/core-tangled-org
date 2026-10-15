@@ -35,12 +35,12 @@ Location key:
 | -------------------------------- | ---------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `org.tangled.repo.manifest`      | Repo account     | `self`          | Repository metadata (description, website, topics, spindle DID, fork or import source) and the `declaration {owner, name}` half of the ownership claim. Written by the knot. |
 | `org.tangled.repo.declaration`   | User PDS (owner) | Repository slug | The owner's half of the claim: `{repo: repoDid}`. A repository is listed under `owner/slug` only while manifest and declaration agree.                                       |
-| `org.tangled.graph.collaborator` | Repo account     | Invitee DID     | Collaboration offer. Indexed by bobbin. Collaborator access itself is granted on the knot with `sh.tangled.repo.addCollaborator`.                                            |
+| `org.tangled.graph.collaborator` | Repo account     | Invitee DID     | Collaboration offer. Indexed by bobbin. The repo owner will create it by sending a request to `com.atproto.repo.createRecord` with this NSID, conversely removing it with `deleteRecord`; the knot grants collaborator access from the record's presence. |
 | `org.tangled.label.definition`   | Repo account     | any             | A label in the repository's catalogue: `{name, color}`.                                                                                                                      |
 
 ## Knots
 
-- **`org.tangled.knot.member`**: a membership offer record, under the holistic Knot-level "account", where the rkey is the member's DID. Member access itself is granted on the knot with `sh.tangled.knot.addMember`, subject to change when we figure out the best way to use the more atproto-native way of`createRecord` of a member record, with a knot-level session.
+- **`org.tangled.knot.member`**: a membership offer record, under the holistic Knot-level "account", where the rkey is the member's DID. An admin will create it using our generic `com.atproto.repo.createRecord` XRPC API and conversely removing it with `deleteRecord`; the knot grants member access from the record's presence.
 
 ## Issues and pull requests
 

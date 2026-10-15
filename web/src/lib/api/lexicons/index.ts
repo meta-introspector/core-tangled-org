@@ -91,12 +91,8 @@ export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";
 export * as OrgTangledTempReviewListPatches from "./types/org/tangled/temp/review/listPatches.js";
 export * as OrgTangledTempSearchSearchCode from "./types/org/tangled/temp/search/searchCode.js";
-export * as OrgTangledTempServerAddMember from "./types/org/tangled/temp/server/addMember.js";
-export * as OrgTangledTempServerBanUser from "./types/org/tangled/temp/server/banUser.js";
 export * as OrgTangledTempServerCreateInviteCode from "./types/org/tangled/temp/server/createInviteCode.js";
 export * as OrgTangledTempServerRedeemInviteCode from "./types/org/tangled/temp/server/redeemInviteCode.js";
-export * as OrgTangledTempServerRemoveMember from "./types/org/tangled/temp/server/removeMember.js";
-export * as OrgTangledTempServerUnbanUser from "./types/org/tangled/temp/server/unbanUser.js";
 export * as OrgTangledTempSiteClaimDomain from "./types/org/tangled/temp/site/claimDomain.js";
 export * as OrgTangledTempSiteGetDomainClaim from "./types/org/tangled/temp/site/getDomainClaim.js";
 export * as OrgTangledTempSiteReleaseDomain from "./types/org/tangled/temp/site/releaseDomain.js";

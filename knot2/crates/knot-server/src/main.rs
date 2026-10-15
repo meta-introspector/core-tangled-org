@@ -28,7 +28,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, AuthorName, BranchName, CiLogsAddr, Email, KnotHostname, ObjectCount};
+use knot_types::{ActorId, AuthorName, BranchName, CiLogsAddr, Email, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -223,8 +223,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     // so that confique can layer env-over-file.
     // Here's where it becomes a real type,
     // and the DID + the service url stack on this.
-    let hostname = KnotHostname::new(config.server.hostname.clone())
-        .context("server.hostname isn't a valid knot hostname")?;
+    let hostname = config.knot_hostname().clone();
     let knot_did = hostname.knot_did();
     let object_format = config.object_format().context("parse git.object_format")?;
     let default_branch =
@@ -648,6 +647,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         git_http,
         pack_limits,
         service_owner,
+        legacy_admin_secret: legacy_admin.clone(),
         subscriber_gate,
         maintenance: maintenance_handle,
         appview: appview_endpoint,
@@ -737,12 +737,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         archive_limit: byte_limits.archive,
         ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
     });
-    let legacy_admin_routes = legacy_admin.map(|secret| {
+    let legacy_admin_routes = legacy_admin.map(|_| {
         tracing::warn!(
-            route = knot_xrpc::legacy_admin::ADD_MEMBER_ROUTE,
+            route = knot_xrpc::legacy_admin::CREATE_INVITE_CODE_ROUTE,
             "serving the legacy basic-auth admin route"
         );
-        knot_xrpc::legacy_admin::router(Arc::clone(&xrpc_state), secret)
+        knot_xrpc::legacy_admin::router(Arc::clone(&xrpc_state))
     });
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))

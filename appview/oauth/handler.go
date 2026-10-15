@@ -286,6 +286,19 @@ func ensureAcceptanceRecord(ctx context.Context, client lexutil.LexClient, did s
 	return written.Uri, nil
 }
 
+const knotMemberCollection = "org.tangled.knot.member"
+
+type knotMemberRecord struct {
+	LexiconTypeID string `json:"$type" cborgen:"$type"`
+}
+
+type repoCreateRecordInput struct {
+	Repo       string           `json:"repo" cborgen:"repo"`
+	Collection string           `json:"collection" cborgen:"collection"`
+	Rkey       string           `json:"rkey" cborgen:"rkey"`
+	Record     knotMemberRecord `json:"record" cborgen:"record"`
+}
+
 func (o *OAuth) addMemberViaKnotAdmin(ctx context.Context, knotHost string, subject syntax.DID) error {
 	ctx, cancel := context.WithTimeout(ctx, knotAdminTimeout)
 	defer cancel()
@@ -294,9 +307,14 @@ func (o *OAuth) addMemberViaKnotAdmin(ctx context.Context, knotHost string, subj
 	if o.Config.Core.Dev {
 		scheme = "http://"
 	}
-	endpoint := fmt.Sprintf("%s%s/admin/addMember", scheme, knotHost)
+	endpoint := fmt.Sprintf("%s%s/xrpc/com.atproto.repo.createRecord", scheme, knotHost)
 
-	body, err := json.Marshal(tangled.KnotAddMember_Input{Subject: subject.String()})
+	body, err := json.Marshal(repoCreateRecordInput{
+		Repo:       serviceauth.DidWeb(knotHost).String(),
+		Collection: knotMemberCollection,
+		Rkey:       subject.String(),
+		Record:     knotMemberRecord{LexiconTypeID: knotMemberCollection},
+	})
 	if err != nil {
 		return err
 	}

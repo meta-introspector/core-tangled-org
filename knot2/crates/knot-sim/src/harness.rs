@@ -853,6 +853,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         })),
         pack_limits: knot_pack::PackLimits::default(),
         service_owner,
+        legacy_admin_secret: None,
         firehose: Arc::new(EventLog::new(
             Arc::clone(&clock),
             knot_events::ReplayBounds::new(

@@ -409,6 +409,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         })),
         pack_limits: knot_pack::PackLimits::default(),
         service_owner: owner(),
+        legacy_admin_secret: None,
         firehose: Arc::new(knot_events::EventLog::new(
             ManualClock::new(UnixMicros::new(1_000_000_000)),
             knot_events::ReplayBounds::new(

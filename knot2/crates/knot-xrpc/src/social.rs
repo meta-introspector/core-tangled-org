@@ -51,9 +51,25 @@ use crate::error::XrpcError;
 use crate::query::ValidatedQuery;
 use crate::{XrpcState, admit_social, decode, project_collaborators, run_blocking};
 
-pub(crate) const CREATE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.createRecord";
+pub const CREATE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.createRecord";
 pub(crate) const PUT_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.putRecord";
-pub(crate) const DELETE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.deleteRecord";
+pub const DELETE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.deleteRecord";
+
+#[derive(Debug, Clone, Copy)]
+pub enum RepoMethod {
+    Create,
+    Delete,
+}
+
+impl RepoMethod {
+    pub fn route(self) -> &'static str {
+        match self {
+            Self::Create => CREATE_RECORD_ROUTE,
+            Self::Delete => DELETE_RECORD_ROUTE,
+        }
+    }
+}
+
 pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.listRecordVersions";
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
@@ -2004,6 +2020,14 @@ async fn grant_actor<H: HttpTransport, C: Clock>(
             .await
     } else {
         on_this_knot(repo, &state.knot_repo, "record")?;
+        if let Some(actor) = state.legacy_admin_actor(headers)? {
+            tracing::warn!(
+                collection = collection.as_str(),
+                actor = actor.as_str(),
+                "legacy shared-secret admin path is still in use"
+            );
+            return Ok(actor);
+        }
         state.authenticate_write(headers, method).await
     }
 }

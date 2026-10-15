@@ -31,7 +31,7 @@ use knot_types::{
     RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
-use crate::XrpcState;
+use crate::{RepoMethod, XrpcState};
 
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
@@ -377,6 +377,7 @@ fn state_from(
         git_http,
         pack_limits: knot_pack::PackLimits::default(),
         service_owner: account(ADMIN_HOST),
+        legacy_admin_secret: None,
         subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
             knot_events::GlobalSubscriberLimit::new(16),
             knot_events::PerPeerSubscriberLimit::new(8),
@@ -672,6 +673,14 @@ impl World {
 
     fn state(&self) -> State<SharedState> {
         State(Arc::clone(&self.state))
+    }
+
+    fn with_legacy_admin_secret(mut self, secret: &str) -> Self {
+        Arc::get_mut(&mut self.state)
+            .expect("za warudo does the only state handling at constructoin")
+            .legacy_admin_secret =
+            Some(crate::legacy_admin::LegacyAdminSecret::new(secret).unwrap());
+        self
     }
 
     fn publish_pds_record(&self, rkey: &RecordRkey) {
@@ -5349,107 +5358,115 @@ mod fork_endpoints {
 
 mod legacy_admin_route {
     use super::*;
-    use crate::legacy_admin::{ADD_MEMBER_ROUTE, LegacyAdminSecret};
+    use crate::legacy_admin::CREATE_INVITE_CODE_ROUTE;
     use tower::ServiceExt;
 
     const SECRET: &str = "nekomilk2";
 
-    async fn call(
-        router: &axum::Router,
-        user: &str,
-        password: &str,
-        subject: &AccountDid,
-    ) -> StatusCode {
-        call_at(router, ADD_MEMBER_ROUTE, user, password, subject).await
+    fn basic(user: &str, password: &str) -> String {
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD
+                .encode(format!("{user}:{password}").as_bytes())
+        )
     }
 
-    async fn call_at(
-        router: &axum::Router,
-        route: &str,
-        user: &str,
-        password: &str,
-        subject: &AccountDid,
-    ) -> StatusCode {
-        let encoded = base64::engine::general_purpose::STANDARD
-            .encode(format!("{user}:{password}").as_bytes());
+    fn router(world: &World) -> axum::Router {
+        crate::router(Arc::clone(&world.state))
+            .merge(crate::legacy_admin::router(Arc::clone(&world.state)))
+    }
+
+    async fn invite(router: &axum::Router, user: &str, password: &str) -> StatusCode {
         let request = http::Request::builder()
             .method("POST")
-            .uri(route)
-            .header(AUTHORIZATION, format!("Basic {encoded}"))
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .body(axum::body::Body::from(
-                json!({ "subject": subject }).to_string(),
-            ))
+            .uri(CREATE_INVITE_CODE_ROUTE)
+            .header(AUTHORIZATION, basic(user, password))
+            .body(axum::body::Body::empty())
             .unwrap();
         router.clone().oneshot(request).await.unwrap().status()
     }
 
+    async fn grant(
+        world: &World,
+        method: RepoMethod,
+        collection: &RecordCollection,
+        user: &str,
+        password: &str,
+        subject: &AccountDid,
+    ) -> StatusCode {
+        let body = match method {
+            RepoMethod::Create => grant_body(&world.state.knot_repo, collection, subject),
+            RepoMethod::Delete => json!({
+                "repo": world.state.knot_repo,
+                "collection": collection,
+                "rkey": subject,
+            }),
+        };
+        let request = http::Request::builder()
+            .method("POST")
+            .uri(method.route())
+            .header(AUTHORIZATION, basic(user, password))
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        router(world).oneshot(request).await.unwrap().status()
+    }
+
     #[tokio::test]
-    async fn the_legacy_route_admits_a_member_only_with_the_configured_credentials() {
-        let world = World::new();
-        let router = crate::router(Arc::clone(&world.state)).merge(crate::legacy_admin::router(
-            Arc::clone(&world.state),
-            LegacyAdminSecret::new(SECRET).unwrap(),
-        ));
+    async fn the_invite_code_route_admits_only_the_configured_credentials() {
+        let world = World::new().with_legacy_admin_secret(SECRET);
+        let router = router(&world);
+
+        assert_eq!(invite(&router, "admin", SECRET).await, StatusCode::OK);
+        assert_eq!(
+            invite(&router, "admin", "nope").await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            invite(&router, "root", SECRET).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn create_record_admits_the_shared_secret_for_members() {
+        let world = World::new().with_legacy_admin_secret(SECRET);
         let subject = account(MEMBER_HOST);
 
-        let version = http::Request::builder()
-            .method("GET")
-            .uri(crate::service::VERSION_ROUTE)
-            .body(axum::body::Body::empty())
-            .unwrap();
         assert_eq!(
-            router.clone().oneshot(version).await.unwrap().status(),
-            StatusCode::OK,
-            "merging the legacy route leaves the xrpc routes reachable"
-        );
-
-        let refused = futures::future::join_all(
-            [("admin", "nope"), ("root", SECRET), ("admin", "")]
-                .map(|(user, password)| call(&router, user, password, &subject)),
-        )
-        .await;
-        assert!(
-            refused
-                .iter()
-                .all(|status| *status == StatusCode::UNAUTHORIZED),
-            "the knot refuses a wrong user or secret, got {refused:?}"
-        );
-        let oversized = http::Request::builder()
-            .method("POST")
-            .uri(ADD_MEMBER_ROUTE)
-            .header(
-                AUTHORIZATION,
-                format!(
-                    "Basic {}",
-                    base64::engine::general_purpose::STANDARD
-                        .encode(format!("admin:{SECRET}").as_bytes())
-                ),
+            grant(
+                &world,
+                RepoMethod::Create,
+                &member_collection(),
+                "admin",
+                "nope",
+                &subject
             )
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .body(axum::body::Body::from(
-                json!({ "subject": "n".repeat(world.state.byte_limits.body.get() + 1) })
-                    .to_string(),
-            ))
-            .unwrap();
-        assert_eq!(
-            router.clone().oneshot(oversized).await.unwrap().status(),
-            StatusCode::PAYLOAD_TOO_LARGE
+            .await,
+            StatusCode::UNAUTHORIZED,
+            "the knot 401s a wrong secret before the grant runs"
         );
         assert_eq!(
-            world.state.index.effective_member(&account(MEMBER_HOST)),
+            world.state.index.effective_member(&subject),
             Resolved::Ready(false),
             "a refused call grants nothing"
         );
 
         assert_eq!(
-            call(&router, "admin", SECRET, &subject).await,
+            grant(
+                &world,
+                RepoMethod::Create,
+                &member_collection(),
+                "admin",
+                SECRET,
+                &subject
+            )
+            .await,
             StatusCode::OK
         );
         assert_eq!(
-            world.state.index.effective_member(&account(MEMBER_HOST)),
-            Resolved::Ready(true),
-            "the legacy route adds a member outright, just like the xrpc route"
+            world.state.index.effective_member(&subject),
+            Resolved::Ready(true)
         );
         let Resolved::Ready(members) = world.state.index.member_entries() else {
             panic!("The member grant list is warm in this test");
@@ -5457,58 +5474,74 @@ mod legacy_admin_route {
         assert_eq!(
             members
                 .iter()
-                .find(|(subject, _)| *subject == account(MEMBER_HOST))
+                .find(|(who, _)| *who == subject)
                 .expect("Member is on the grant list")
                 .1
                 .added_by,
             world.state.service_owner,
-            "the legacy route doesn't take an actor, so `added_by` is the service owner"
+            "the shared secret doesn't take an actor, so `added_by` is the service owner"
         );
 
         assert_eq!(
-            call(&router, "admin", SECRET, &subject).await,
-            StatusCode::OK,
-            "the legacy route is idempotent, matching the Go knot"
+            grant(
+                &world,
+                RepoMethod::Delete,
+                &member_collection(),
+                "admin",
+                SECRET,
+                &subject
+            )
+            .await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            world.state.index.effective_member(&subject),
+            Resolved::Ready(false)
         );
     }
 
     #[tokio::test]
-    async fn the_temp_server_routes_ban_unban_and_remove_with_the_configured_credentials() {
-        use crate::legacy_admin::{
-            BAN_USER_ROUTE, REMOVE_MEMBER_ROUTE, TEMP_ADD_MEMBER_ROUTE, UNBAN_USER_ROUTE,
-        };
-
-        let world = World::open();
-        let router = crate::legacy_admin::router(
-            Arc::clone(&world.state),
-            LegacyAdminSecret::new(SECRET).unwrap(),
-        );
+    async fn create_record_admits_the_shared_secret_for_blocks() {
+        let world = World::open().with_legacy_admin_secret(SECRET);
         let stranger = account(STRANGER_HOST);
-        let blocked = || world.state.index.is_blocked(&account(STRANGER_HOST));
 
         assert_eq!(
-            call_at(&router, BAN_USER_ROUTE, "admin", "nope", &stranger).await,
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            blocked(),
-            Resolved::Ready(false),
-            "a refused call bans nobody"
-        );
-        assert_eq!(
-            call_at(&router, BAN_USER_ROUTE, "admin", SECRET, &stranger).await,
+            grant(
+                &world,
+                RepoMethod::Create,
+                &block_collection(),
+                "admin",
+                SECRET,
+                &stranger
+            )
+            .await,
             StatusCode::OK
         );
-        assert_eq!(blocked(), Resolved::Ready(true));
         assert_eq!(
-            call_at(&router, UNBAN_USER_ROUTE, "admin", SECRET, &stranger).await,
+            world.state.index.is_blocked(&stranger),
+            Resolved::Ready(true)
+        );
+        assert_eq!(
+            grant(
+                &world,
+                RepoMethod::Delete,
+                &block_collection(),
+                "admin",
+                SECRET,
+                &stranger
+            )
+            .await,
             StatusCode::OK
         );
-        assert_eq!(blocked(), Resolved::Ready(false));
         assert_eq!(
-            call_at(
-                &router,
-                BAN_USER_ROUTE,
+            world.state.index.is_blocked(&stranger),
+            Resolved::Ready(false)
+        );
+        assert_eq!(
+            grant(
+                &world,
+                RepoMethod::Create,
+                &block_collection(),
                 "admin",
                 SECRET,
                 &account(ADMIN_HOST)
@@ -5517,24 +5550,6 @@ mod legacy_admin_route {
             StatusCode::FORBIDDEN,
             "the secret doesn't lift the admin carve-out"
         );
-
-        let member = account(MEMBER_HOST);
-        assert_eq!(
-            call_at(&router, TEMP_ADD_MEMBER_ROUTE, "admin", SECRET, &member).await,
-            StatusCode::OK
-        );
-        assert_eq!(
-            world.state.index.effective_member(&account(MEMBER_HOST)),
-            Resolved::Ready(true)
-        );
-        assert_eq!(
-            call_at(&router, REMOVE_MEMBER_ROUTE, "admin", SECRET, &member).await,
-            StatusCode::OK
-        );
-        assert_eq!(
-            world.state.index.effective_member(&account(MEMBER_HOST)),
-            Resolved::Ready(false)
-        );
     }
 
     #[tokio::test]
@@ -5542,11 +5557,8 @@ mod legacy_admin_route {
         use axum::extract::ConnectInfo;
         use std::net::SocketAddr;
 
-        let world = World::new();
-        let router = crate::legacy_admin::router(
-            Arc::clone(&world.state),
-            LegacyAdminSecret::new(SECRET).unwrap(),
-        );
+        let world = World::new().with_legacy_admin_secret(SECRET);
+        let router = crate::legacy_admin::router(Arc::clone(&world.state));
         let peer = SocketAddr::from(([203, 0, 113, 9], 5555));
 
         let statuses: Vec<StatusCode> = futures::stream::iter(0..22)
@@ -5555,7 +5567,7 @@ mod legacy_admin_route {
                 async move {
                     let mut request = http::Request::builder()
                         .method("POST")
-                        .uri(ADD_MEMBER_ROUTE)
+                        .uri(CREATE_INVITE_CODE_ROUTE)
                         .body(axum::body::Body::empty())
                         .unwrap();
                     request.extensions_mut().insert(ConnectInfo(peer));

@@ -52,7 +52,8 @@ account.
 | `sh.tangled.knot.listMembers`                                                                   | none                       | List members.                                                                                                        |
 | `sh.tangled.knot.ban` / `unban`                                                                 | service auth (admin)       | Blocklist an account.                                                                                                |
 | `org.tangled.temp.server.redeemInviteCode`                                                      | service auth               | Join a knot with an invite code. Unstable.                                                                           |
-| `org.tangled.temp.server.createInviteCode`, `addMember`, `removeMember`, `banUser`, `unbanUser` | Basic auth (shared secret) | Operator admin routes, served only when `acl.legacy_admin_secret_env` is set. Used by `knot-server admin`. Unstable. |
+| `org.tangled.temp.server.createInviteCode`                                                      | Basic auth (shared secret) | Operator admin route, served only when `acl.legacy_admin_secret_env` is set. Used by `knot-server admin`. Unstable. |
+| `com.atproto.repo.createRecord` / `deleteRecord` on `org.tangled.knot.member` / `org.tangled.knot.block` | service auth (admin) or Basic auth (shared secret) | Admit/remove a member, ban/unban an account. When using a shared secret, the actions are attributed to the first DID in `server.admins`. |
 
 ### Repositories
 

@@ -679,6 +679,7 @@ impl World {
             })),
             pack_limits: knot_pack::PackLimits::default(),
             service_owner: AccountDid::new(OWNER).unwrap(),
+            legacy_admin_secret: None,
             subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),

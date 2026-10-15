@@ -48,8 +48,7 @@ pub use merge::Committer;
 pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
-pub use social::RecordKeys;
-pub use social::seal_pending_merges;
+pub use social::{RecordKeys, RepoMethod, seal_pending_merges};
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -70,6 +69,8 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
+
+use crate::legacy_admin::LegacyAdminSecret;
 use knot_events::{EventLog, SubscriberGate};
 pub use knot_git::ArchiveLimit;
 use knot_git::Layout;
@@ -206,6 +207,7 @@ pub struct XrpcState<H, C> {
     pub git_http: Arc<dyn HttpTransport>,
     pub pack_limits: knot_pack::PackLimits,
     pub service_owner: AccountDid,
+    pub legacy_admin_secret: Option<LegacyAdminSecret>,
     pub subscriber_gate: Arc<SubscriberGate>,
     pub maintenance: MaintenanceHandle,
     pub appview: AppviewEndpoint,
@@ -275,6 +277,30 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let actor = self.authenticate_for_repo(headers, method, repo).await?;
         admit_write(self, &actor)?;
         Ok(actor)
+    }
+
+    pub(crate) fn legacy_admin_authorize(&self, headers: &HeaderMap) -> Result<(), XrpcError> {
+        let secret = self
+            .legacy_admin_secret
+            .as_ref()
+            .ok_or_else(|| XrpcError::auth_required("invalid admin credentials"))?;
+        secret.authorize(headers)
+    }
+
+    pub(crate) fn legacy_admin_actor(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<Option<AccountDid>, XrpcError> {
+        let Some(secret) = self.legacy_admin_secret.as_ref() else {
+            return Ok(None);
+        };
+        match secret.attempt(headers) {
+            legacy_admin::LegacyAdminAttempt::Admitted => Ok(Some(self.service_owner.clone())),
+            legacy_admin::LegacyAdminAttempt::Denied => {
+                Err(XrpcError::auth_required("invalid admin credentials"))
+            }
+            legacy_admin::LegacyAdminAttempt::NotBasic => Ok(None),
+        }
     }
 
     pub(crate) async fn audience_repo(&self, headers: &HeaderMap) -> Result<RepoDid, XrpcError> {

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
@@ -11,26 +10,13 @@ use serde_json::json;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use knot_cobs::{Grant, MembersChange, Removal};
 use knot_runtime::{Clock, HttpTransport};
 
-use crate::blocklist::{ban_account, unban_account};
-use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::invite_codes::invite_url;
-use crate::members::{commit_members, offer_membership};
-use crate::{XrpcState, basic_credentials, decode, enforce_pre_auth_limit};
+use crate::{XrpcState, basic_credentials, enforce_pre_auth_limit};
 
-#[derive(serde::Deserialize)]
-struct SubjectInput {
-    subject: knot_types::AccountDid,
-}
-pub const ADD_MEMBER_ROUTE: &str = "/admin/addMember";
 pub const CREATE_INVITE_CODE_ROUTE: &str = "/xrpc/org.tangled.temp.server.createInviteCode";
-pub const TEMP_ADD_MEMBER_ROUTE: &str = "/xrpc/org.tangled.temp.server.addMember";
-pub const REMOVE_MEMBER_ROUTE: &str = "/xrpc/org.tangled.temp.server.removeMember";
-pub const BAN_USER_ROUTE: &str = "/xrpc/org.tangled.temp.server.banUser";
-pub const UNBAN_USER_ROUTE: &str = "/xrpc/org.tangled.temp.server.unbanUser";
 
 const BASIC_USER: &str = "admin";
 
@@ -38,7 +24,14 @@ const BASIC_USER: &str = "admin";
 #[error("legacy admin secret mustn't be empty")]
 pub struct EmptySecret;
 
+#[derive(Clone)]
 pub struct LegacyAdminSecret(Zeroizing<String>);
+
+pub(crate) enum LegacyAdminAttempt {
+    NotBasic,
+    Admitted,
+    Denied,
+}
 
 impl LegacyAdminSecret {
     pub fn new(value: &str) -> Result<Self, EmptySecret> {
@@ -49,104 +42,49 @@ impl LegacyAdminSecret {
         }
     }
 
-    fn authorize(&self, headers: &HeaderMap) -> Result<(), XrpcError> {
-        let denied = || XrpcError::auth_required("invalid admin credentials");
-        let credentials = headers
+    pub(crate) fn attempt(&self, headers: &HeaderMap) -> LegacyAdminAttempt {
+        let Some(value) = headers
             .get(http::header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
-            .and_then(basic_credentials)
-            .ok_or_else(denied)?;
-        let admitted = credentials.user.matches(BASIC_USER)
-            && bool::from(credentials.password.as_bytes().ct_eq(self.0.as_bytes()));
-        match admitted {
-            true => Ok(()),
-            false => Err(denied()),
+        else {
+            return LegacyAdminAttempt::NotBasic;
+        };
+        let Some((scheme, _)) = value.split_once(' ') else {
+            return LegacyAdminAttempt::NotBasic;
+        };
+        if !scheme.eq_ignore_ascii_case("Basic") {
+            return LegacyAdminAttempt::NotBasic;
+        }
+        if basic_credentials(value).is_some_and(|credentials| {
+            credentials.user.matches(BASIC_USER)
+                && bool::from(credentials.password.as_bytes().ct_eq(self.0.as_bytes()))
+        }) {
+            LegacyAdminAttempt::Admitted
+        } else {
+            LegacyAdminAttempt::Denied
+        }
+    }
+
+    pub(crate) fn authorize(&self, headers: &HeaderMap) -> Result<(), XrpcError> {
+        match self.attempt(headers) {
+            LegacyAdminAttempt::Admitted => Ok(()),
+            _ => Err(XrpcError::auth_required("invalid admin creds")),
         }
     }
 }
 
 struct LegacyAdmin<H, C> {
     state: Arc<XrpcState<H, C>>,
-    secret: LegacyAdminSecret,
 }
 
-pub fn router<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
-    secret: LegacyAdminSecret,
-) -> Router {
+pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     let limits = state.byte_limits.body.get();
     let limiter = Arc::clone(&state);
     Router::new()
-        .route(ADD_MEMBER_ROUTE, post(add_member::<H, C>))
-        .route(TEMP_ADD_MEMBER_ROUTE, post(add_member::<H, C>))
-        .route(REMOVE_MEMBER_ROUTE, post(remove_member::<H, C>))
-        .route(BAN_USER_ROUTE, post(ban_user::<H, C>))
-        .route(UNBAN_USER_ROUTE, post(unban_user::<H, C>))
         .route(CREATE_INVITE_CODE_ROUTE, post(create_invite_code::<H, C>))
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
-        .with_state(Arc::new(LegacyAdmin { state, secret }))
-}
-
-async fn add_member<H: HttpTransport, C: Clock>(
-    State(admin): State<Arc<LegacyAdmin<H, C>>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    admin.secret.authorize(&headers)?;
-    let SubjectInput { subject } = decode(&body)?;
-    tracing::warn!(
-        route = ADD_MEMBER_ROUTE,
-        %subject,
-        "legacy shared-secret admin path is still in use"
-    );
-    offer_membership(
-        &admin.state,
-        Grant {
-            subject,
-            added_by: admin.state.service_owner.clone(),
-            created_at: admin.state.now(),
-        },
-    )
-    .await
-}
-
-async fn remove_member<H: HttpTransport, C: Clock>(
-    State(admin): State<Arc<LegacyAdmin<H, C>>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    admin.secret.authorize(&headers)?;
-    let SubjectInput { subject } = decode(&body)?;
-    tracing::info!(route = REMOVE_MEMBER_ROUTE, %subject, "removing a member");
-    commit_members(
-        &admin.state,
-        Authorized::by_decree(MembersChange::Remove(Removal { subject })),
-        admin.state.now(),
-    )
-    .await
-}
-
-async fn ban_user<H: HttpTransport, C: Clock>(
-    State(admin): State<Arc<LegacyAdmin<H, C>>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    admin.secret.authorize(&headers)?;
-    let SubjectInput { subject } = decode(&body)?;
-    tracing::info!(route = BAN_USER_ROUTE, %subject, "banning an account");
-    ban_account(&admin.state, subject, admin.state.service_owner.clone()).await
-}
-
-async fn unban_user<H: HttpTransport, C: Clock>(
-    State(admin): State<Arc<LegacyAdmin<H, C>>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    admin.secret.authorize(&headers)?;
-    let SubjectInput { subject } = decode(&body)?;
-    tracing::info!(route = UNBAN_USER_ROUTE, %subject, "unbanning an account");
-    unban_account(&admin.state, subject).await
+        .with_state(Arc::new(LegacyAdmin { state }))
 }
 
 fn rfc3339(at: knot_types::UnixSeconds) -> Result<String, XrpcError> {
@@ -159,7 +97,7 @@ async fn create_invite_code<H: HttpTransport, C: Clock>(
     State(admin): State<Arc<LegacyAdmin<H, C>>>,
     headers: HeaderMap,
 ) -> Result<Response, XrpcError> {
-    admin.secret.authorize(&headers)?;
+    admin.state.legacy_admin_authorize(&headers)?;
     let state = &admin.state;
     let (code, expires_at) = state.invite_codes.mint(&*state.entropy, state.now());
     tracing::info!(
@@ -225,5 +163,31 @@ mod tests {
                 .all(|headers| secret.authorize(headers).is_err()),
             "authorize refuses an untrimmed, wrong, empty or malformed credential"
         );
+    }
+
+    #[test]
+    fn attempt_can_tell_a_basic_header_from_bearer_or_missing() {
+        let secret = LegacyAdminSecret::new("nekomilk2").expect("secret is non-empty");
+
+        assert!(matches!(
+            secret.attempt(&basic("Basic", "admin", "nekomilk2")),
+            LegacyAdminAttempt::Admitted
+        ));
+        assert!(matches!(
+            secret.attempt(&basic("Basic", "admin", "nope")),
+            LegacyAdminAttempt::Denied
+        ));
+        assert!(matches!(
+            secret.attempt(&header("Basic !!!not-base64!!!")),
+            LegacyAdminAttempt::Denied
+        ));
+        assert!(matches!(
+            secret.attempt(&header("Bearer nekomilk2")),
+            LegacyAdminAttempt::NotBasic
+        ));
+        assert!(matches!(
+            secret.attempt(&HeaderMap::new()),
+            LegacyAdminAttempt::NotBasic
+        ));
     }
 }

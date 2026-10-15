@@ -90,7 +90,7 @@ hosts. Git data stays readable.
 | Key                       | Env var                        | Default  | Description                                                                                                                                                                                            |
 | ------------------------- | ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `admission`               | `KNOT_ADMISSION`               | `closed` | `closed`: an admin must add each member before they can create repos. `open`: any account not on the blocklist can create repos.                                                                       |
-| `legacy_admin_secret_env` | `KNOT_LEGACY_ADMIN_SECRET_ENV` | unset    | Name of an env var holding a shared secret. When set, the knot serves `/admin/addMember` and `org.tangled.temp.server.*` with Basic auth, which `knot-server admin` uses. Unset disables those routes. |
+| `legacy_admin_secret_env` | `KNOT_LEGACY_ADMIN_SECRET_ENV` | unset    | Name of an env var holding a shared secret. When set, the knot admits Basic Auth under the power of first DID in `server.admins` (like, according to the Knot it's that first admin performing a given action) on `com.atproto.repo.createRecord` / `deleteRecord` for `org.tangled.knot.member` and `org.tangled.knot.block`, and serves `org.tangled.temp.server.createInviteCode`. `knot-server admin` uses it. Unset disables the shared-secret path. |
 
 ## `[repo]`
 

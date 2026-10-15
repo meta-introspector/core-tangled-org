@@ -1033,22 +1033,36 @@ impl fmt::Display for ConfigError {
     }
 }
 
-pub struct Validated(KnotConfig);
+pub struct Validated {
+    config: KnotConfig,
+    hostname: knot_types::KnotHostname,
+}
 
 impl Validated {
+    fn new(config: KnotConfig) -> Result<Self, ConfigError> {
+        config.validate()?;
+        let hostname = knot_types::KnotHostname::new(config.server.hostname.clone())
+            .expect("validate() is supposed to reject an unparsable server.hostname");
+        Ok(Self { config, hostname })
+    }
+
+    pub fn knot_hostname(&self) -> &knot_types::KnotHostname {
+        &self.hostname
+    }
+
     pub fn verify_environment(&self) -> Result<(), EnvError> {
-        verify_writable_dir("repo.scan_path", &self.0.repo.scan_path)?;
-        self.0
+        verify_writable_dir("repo.scan_path", &self.config.repo.scan_path)?;
+        self.config
             .lfs
             .store_path
             .as_deref()
             .map_or(Ok(()), |path| verify_writable_dir("lfs.store_path", path))?;
-        verify_homepage(self.0.homepage.source())?;
-        verify_master_key(&self.0.secrets.master_key_env)
+        verify_homepage(self.config.homepage.source())?;
+        verify_master_key(&self.config.secrets.master_key_env)
     }
 
     pub fn into_inner(self) -> KnotConfig {
-        self.0
+        self.config
     }
 }
 
@@ -1056,7 +1070,7 @@ impl std::ops::Deref for Validated {
     type Target = KnotConfig;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.config
     }
 }
 
@@ -1205,8 +1219,7 @@ pub fn load(path: Option<&Path>) -> Result<Validated, LoadError> {
         builder = builder.file(path);
     }
     let config = builder.file("/etc/knot/config.toml").load()?;
-    config.validate()?;
-    Ok(Validated(config))
+    Ok(Validated::new(config)?)
 }
 
 pub fn template() -> String {
