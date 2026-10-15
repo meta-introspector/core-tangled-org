@@ -123,7 +123,7 @@ onTwoPulls("searching the pull list finds the pull you named")
 
 const note = "first thoughts";
 const secondThoughts = "second thoughts";
-const editComment = within(component("PullReviewComment"), testid("setEditing"));
+const commentMenu = within(component("PullReviewComment"), testid("moreMenu"));
 const editor = within(component("PullReviewCommentEditor"), testid("body"));
 const commentField = within(component("PullReviewCommentForm"), testid("reviewComment"));
 
@@ -149,7 +149,8 @@ commented("commenting on a pull request")
 
 const startEdit = <T extends ReturnType<typeof commented>>(flowSoFar: T) =>
 	flowSoFar
-		.click(editComment)
+		.click(commentMenu)
+		.click(testid("setEditing"))
 		.fill(editor, secondThoughts)
 		.click(within(component("PullReviewCommentEditor"), testid("submit")))
 		.sends(
@@ -360,7 +361,8 @@ onBranches("cancelling a pull comment edit leaves the comment as it was")
 	.trace(subscriptionId, through(pds))
 	.sees(within(testid("reviewCommentBody"), text(note)))
 
-	.click(editComment)
+	.click(commentMenu)
+	.click(testid("setEditing"))
 	.fill(editor, edited)
 	.click(cancel)
 	.sendsNothing(commentId)

@@ -167,7 +167,26 @@
 	});
 	const isInterdiff = $derived(versionRange.start != versionRange.end);
 
-	let comments = $derived(data.comments);
+	// writes made on this page, laid over the loaded comments so a range change that
+	// reloads data doesn't bring back what was edited or deleted
+	let local = $state<{
+		pull: string;
+		added: CommentView[];
+		changed: Record<string, CommentView | null>;
+	}>({ pull: "", added: [], changed: {} });
+	const ownLocal = () => {
+		if (local.pull !== data.uri) local = { pull: data.uri, added: [], changed: {} };
+		return local;
+	};
+	const comments = $derived.by((): CommentView[] => {
+		const loaded: CommentView[] = data.comments ?? [];
+		if (local.pull !== data.uri) return loaded;
+		const fresh = local.added.filter((one) => !loaded.some((had) => had.uri === one.uri));
+		return [...loaded, ...fresh].flatMap((one) => {
+			const change = local.changed[one.uri];
+			return change === null ? [] : [change ?? one];
+		});
+	});
 	let commits = $derived(data.commits);
 
 	const participants = $derived.by(() => {
@@ -424,19 +443,17 @@
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});
 		}
-		comments = [
-			...comments,
-			{
-				uri: saved.uri,
-				cid: saved.cid,
-				rkey: rkeyFromUri(saved.uri),
-				authorDid: user.did,
-				authorHandle: user.handle,
-				createdAt,
-				body,
-				bodyHtml: await renderPreview(body, data.markup).catch(() => null)
-			}
-		];
+		const bodyHtml = await renderPreview(body, data.markup).catch(() => null);
+		ownLocal().added.push({
+			uri: saved.uri,
+			cid: saved.cid,
+			rkey: rkeyFromUri(saved.uri),
+			authorDid: user.did,
+			authorHandle: user.handle,
+			createdAt,
+			body,
+			bodyHtml
+		});
 	};
 
 	const updateComment = async (edited: CommentView) => {
@@ -448,9 +465,7 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		comments = comments.map((existing: CommentView) =>
-			existing.uri === edited.uri ? { ...edited, cid: saved.cid } : existing
-		);
+		ownLocal().changed[edited.uri] = { ...edited, cid: saved.cid };
 	};
 
 	// comments live on the knot, so erasing goes through it whoever wrote the comment
@@ -462,7 +477,7 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitDeletedRecord(ctx, comment.uri);
 		}
-		comments = comments.filter((existing) => existing.uri !== comment.uri);
+		ownLocal().changed[comment.uri] = null;
 	};
 
 	const updatePull = async ({
