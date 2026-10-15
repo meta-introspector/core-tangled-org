@@ -42,7 +42,7 @@ t55xx *tests:
 
 ci: fmt-check clippy test checks instrument-tests fuzz-ci
 
-checks: require-tools check-no-subprocess (check-no-banned-deps "no-sql" "an embedded database" "rusqlite|libsqlite3-sys|sqlx|sqlx-core|sled|fjall|redb") (check-no-banned-deps "no-native-git" "a native git or TLS shim" "git2|libgit2-sys|openssl-sys|zlib-ng|zlib-ng-sys") check-no-string-ids check-no-unguarded-receive check-no-raw-repo-open check-fuzz-targets-enumerated check-workflow-toolchain
+checks: require-tools check-no-subprocess (check-no-banned-deps "no-sql" "an embedded database" "rusqlite|libsqlite3-sys|sqlx|sqlx-core|sled|fjall|redb") (check-no-banned-deps "no-native-git" "a native git or TLS shim" "git2|libgit2-sys|openssl-sys|zlib-ng|zlib-ng-sys") check-no-string-ids check-no-unguarded-receive check-no-raw-repo-open check-no-forged-viewer check-fuzz-targets-enumerated check-workflow-toolchain
 
 require-tools:
     #!/usr/bin/env bash
@@ -120,6 +120,17 @@ check-no-raw-repo-open:
         exit 1
     fi
     echo "ok: serving code opens repos, lfs stores and social reads only through knot_acl"
+
+check-no-forged-viewer:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hits=$(grep -rn --include="*.rs" "Viewer::ssh_identified" crates/*/src | grep -v '^crates/knot-ssh/src/exec.rs:' | grep -v '^crates/knot-acl/src/viewer.rs:' || [ $? = 1 ])
+    if [ -n "$hits" ]; then
+        echo "no-forged-viewer check failed: only knot-ssh's exec names a viewer from a bare account, everything else needs an auth proof" >&2
+        echo "$hits" >&2
+        exit 1
+    fi
+    echo "ok: no viewer is built from a bare account outside knot-ssh"
 
 check-fuzz-targets-enumerated:
     #!/usr/bin/env bash

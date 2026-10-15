@@ -6,7 +6,7 @@ use knot_types::{
     AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
 };
 
-use crate::{Acl, can_push};
+use crate::{Acl, Viewer, can_push};
 
 #[derive(Debug, Clone)]
 pub struct Repos {
@@ -120,7 +120,7 @@ impl Social {
     }
 }
 
-pub fn read_grant(index: &Index, repo: RepoDid) -> Resolved<Option<ReadGrant>> {
+pub fn read_grant(index: &Index, repo: RepoDid, _viewer: &Viewer) -> Resolved<Option<ReadGrant>> {
     index
         .owner_of(&repo)
         .map(|owner| owner.map(|_| ReadGrant(repo)))
@@ -130,9 +130,10 @@ pub fn read_grant_by_path(
     index: &Index,
     owner: &OwnerDid,
     path: &ClonePath,
+    viewer: &Viewer,
 ) -> Resolved<Option<ReadGrant>> {
     match index.resolve_clone_path(owner, path) {
-        Resolved::Ready(Some(repo)) => read_grant(index, repo),
+        Resolved::Ready(Some(repo)) => read_grant(index, repo, viewer),
         Resolved::Ready(None) => Resolved::Ready(None),
         Resolved::Warming => Resolved::Warming,
     }

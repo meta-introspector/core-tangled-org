@@ -693,8 +693,18 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         repo: &RepoDid,
     ) -> Result<Authenticated, AtprotoError> {
-        self.verify_addressed(token, method, repo, ReplayGuard::SingleUse)
+        self.verify_service_jwt_for_repo_guarded(token, method, repo, ReplayGuard::SingleUse)
             .await
+    }
+
+    pub async fn verify_service_jwt_for_repo_guarded(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        repo: &RepoDid,
+        replay: ReplayGuard,
+    ) -> Result<Authenticated, AtprotoError> {
+        self.verify_addressed(token, method, repo, replay).await
     }
 
     async fn verify_addressed(

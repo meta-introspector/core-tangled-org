@@ -46,11 +46,12 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
         lxm,
         exp,
     } = decode(&body)?;
-    let hosted = require_hosted(&state, repo)?;
-    let repo = hosted.repo();
-    let actor = state
-        .authenticate_write_for_repo(&headers, &method, repo)
+    let authed = state
+        .authenticate_write_for_repo(&headers, &method, &repo)
         .await?;
+    let (actor, viewer) = crate::actor_and_viewer(authed);
+    let hosted = require_hosted(&state, repo, &viewer)?;
+    let repo = hosted.repo();
     authorize_push(&state, &actor, &hosted, MINT_DENIED).await?;
 
     let now = state.now();

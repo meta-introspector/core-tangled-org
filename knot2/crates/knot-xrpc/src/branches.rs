@@ -61,10 +61,12 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let input: SetDefaultBranchInput = decode(&body)?;
-    let actor = state
-        .authenticate_write_for_repo(&headers, &method, &input.repo)
-        .await?;
-    let grant = require_hosted(&state, input.repo)?;
+    let (actor, viewer) = crate::actor_and_viewer(
+        state
+            .authenticate_write_for_repo(&headers, &method, &input.repo)
+            .await?,
+    );
+    let grant = require_hosted(&state, input.repo, &viewer)?;
     crate::authorize_settings(&state, &actor, grant.repo()).await?;
     let worker = Arc::clone(&state);
     let output = run_blocking(move || {
@@ -97,9 +99,10 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let (actor, viewer) =
+        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     let input: DeleteBranchInput = decode(&body)?;
-    let hosted = require_hosted(&state, input.repo)?;
+    let hosted = require_hosted(&state, input.repo, &viewer)?;
     let pushing = crate::authorize_push(&state, &actor, &hosted, BRANCH_DENIED).await?;
     let refname = input.branch.head_ref();
 

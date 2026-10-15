@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use futures::TryStreamExt;
-use knot_acl::{PushGrant, ReadGrant};
+use knot_acl::{PushGrant, ReadGrant, Viewer};
 use knot_messages::{ErrorKey, HttpMessages};
 use knot_pack::{PackError, PackReceiver, ReceivedPack, SocketPeer};
 use knot_receive::{Push, land};
@@ -91,7 +91,7 @@ async fn receive_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let grant = match crate::resolve_repo_named(&state, &did, &name).await {
+    let grant = match crate::resolve_repo_named(&state, &did, &name, &Viewer::anonymous()).await {
         Ok(grant) => grant,
         Err(error) => return error.into_response(),
     };
@@ -105,7 +105,7 @@ async fn receive_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let grant = match crate::resolve_repo_did(&state, &did) {
+    let grant = match crate::resolve_repo_did(&state, &did, &Viewer::anonymous()) {
         Ok(grant) => grant,
         Err(error) => return error.into_response(),
     };

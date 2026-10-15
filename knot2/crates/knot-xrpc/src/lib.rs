@@ -73,10 +73,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use knot_acl::{PushGrant, ReadGrant, Repos};
-use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
-
 use crate::legacy_admin::LegacyAdminSecret;
+use knot_acl::{PushGrant, ReadGrant, Repos, Viewer};
+use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
 use knot_index::{Index, Resolved};
@@ -252,12 +251,11 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Authenticated, XrpcError> {
         let token = bearer(headers)?;
         self.atproto
             .verify_service_jwt(&token, method.nsid())
             .await
-            .map(knot_atproto::Authenticated::into_did)
             .map_err(map_verify_error)
     }
 
@@ -266,12 +264,11 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Authenticated, XrpcError> {
         let token = bearer(headers)?;
         self.atproto
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
-            .map(knot_atproto::Authenticated::into_did)
             .map_err(map_verify_error)
     }
 
@@ -281,7 +278,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<Option<AccountDid>, XrpcError> {
+    ) -> Result<Option<Authenticated>, XrpcError> {
         match headers.contains_key(AUTHORIZATION) {
             true => self
                 .authenticate_for_repo(headers, method, repo)
@@ -291,13 +288,41 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         }
     }
 
+    // a bad token errors instead of reading as anonymous so the caller knows it's broken
+    pub(crate) async fn reader(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Viewer, XrpcError> {
+        if !headers.contains_key(AUTHORIZATION) {
+            return Ok(Viewer::anonymous());
+        }
+        let token = bearer(headers)?;
+        let replay = knot_atproto::ReplayGuard::ReusableUntilExpiry;
+        let addressed_to_repo = knot_atproto::token_audience(&token).is_ok_and(|aud| aud == *repo);
+        let proof = match addressed_to_repo {
+            true => {
+                self.atproto
+                    .verify_service_jwt_for_repo_guarded(&token, method.nsid(), repo, replay)
+                    .await
+            }
+            false => {
+                self.atproto
+                    .verify_service_jwt_guarded(&token, method.nsid(), replay)
+                    .await
+            }
+        };
+        proof.map(Viewer::from).map_err(map_verify_error)
+    }
+
     pub(crate) async fn authenticate_write(
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Authenticated, XrpcError> {
         let actor = self.authenticate(headers, method).await?;
-        admit_write(self, &actor)?;
+        admit_write(self, actor.did())?;
         Ok(actor)
     }
 
@@ -306,9 +331,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Authenticated, XrpcError> {
         let actor = self.authenticate_for_repo(headers, method, repo).await?;
-        admit_write(self, &actor)?;
+        admit_write(self, actor.did())?;
         Ok(actor)
     }
 
@@ -356,7 +381,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
                 knot_atproto::ReplayGuard::ReusableUntilExpiry,
             )
             .await
-            .map(knot_atproto::Authenticated::into_did)
+            .map(Authenticated::into_did)
             .map_err(map_verify_error)
     }
 }
@@ -770,6 +795,10 @@ pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
     authorize_push(state, &actor, read, denied).await
 }
 
+pub(crate) fn actor_and_viewer(proof: Authenticated) -> (AccountDid, Viewer) {
+    (proof.did().clone(), Viewer::from(proof))
+}
+
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, XrpcError>
 where
     F: FnOnce() -> Result<T, XrpcError> + Send + 'static,
@@ -820,11 +849,12 @@ pub(crate) struct RepoPathParams {
 pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &RepoDidSegment,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
     let raw = segment.as_str();
     let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
     let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
-    git_grant(knot_acl::read_grant(&state.index, did))
+    git_grant(knot_acl::read_grant(&state.index, did, viewer))
 }
 
 fn git_grant(resolved: Resolved<Option<ReadGrant>>) -> Result<ReadGrant, XrpcError> {
@@ -839,11 +869,17 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerSegment,
     name: &RepoNameSegment,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
     let owner = resolve_owner_segment(state, owner).await?;
     let path = ClonePath::parse(name.as_str())
         .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    git_grant(knot_acl::read_grant_by_path(&state.index, &owner, &path))
+    git_grant(knot_acl::read_grant_by_path(
+        &state.index,
+        &owner,
+        &path,
+        viewer,
+    ))
 }
 
 async fn resolve_owner_segment<H: HttpTransport, C: Clock>(

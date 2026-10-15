@@ -51,10 +51,12 @@ fn object_set(dir: &Path) -> BTreeSet<String> {
 }
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 fn free_port() -> u16 {

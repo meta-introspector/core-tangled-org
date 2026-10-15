@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::response::Response;
 
-use knot_acl::{KnotAcl, ReadGrant, can_manage_collaborators};
+use knot_acl::{KnotAcl, ReadGrant, Viewer, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Removal};
 use knot_index::Resolved;
@@ -29,12 +29,16 @@ fn registered_owner<H: HttpTransport, C: Clock>(
 fn require_owner<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
+    viewer: &Viewer,
     repo: &RepoDid,
 ) -> Result<(knot_types::OwnerDid, ReadGrant), XrpcError> {
     let owner = registered_owner(state, repo)?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if can_manage_collaborators(&acl, actor, repo).is_allowed() {
-        Ok((owner, crate::reads::require_hosted(state, repo.clone())?))
+        Ok((
+            owner,
+            crate::reads::require_hosted(state, repo.clone(), viewer)?,
+        ))
     } else {
         Err(XrpcError::forbidden(
             "only repository owner may manage collaborators",
@@ -45,10 +49,11 @@ fn require_owner<H: HttpTransport, C: Clock>(
 pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: &AccountDid,
+    viewer: &Viewer,
     repo: &RepoDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let (owner, grant) = require_owner(state, actor, repo)?;
+    let (owner, grant) = require_owner(state, actor, viewer, repo)?;
     let now = state.now();
     commit_collaborators(
         state,
@@ -120,10 +125,11 @@ fn owner_unmoved(
 pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: &AccountDid,
+    viewer: &Viewer,
     repo: &RepoDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let (owner, grant) = require_owner(state, actor, repo)?;
+    let (owner, grant) = require_owner(state, actor, viewer, repo)?;
 
     commit_collaborators(
         state,

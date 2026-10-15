@@ -119,19 +119,21 @@ async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
         let owner = owner.clone();
         let plain_did = plain_did.clone();
         let literal_did = literal_did.clone();
-        Arc::new(move |target: &RepoTarget| match target {
-            RepoTarget::OwnerPath(o, p)
-                if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "barnacle.git") =>
-            {
-                RepoLookup::Hosted(knot_acl::ReadGrant::internal(literal_did.clone()))
-            }
-            RepoTarget::OwnerPath(o, p)
-                if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "anemone") =>
-            {
-                RepoLookup::Hosted(knot_acl::ReadGrant::internal(plain_did.clone()))
-            }
-            _ => RepoLookup::Unhosted,
-        })
+        Arc::new(
+            move |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+                RepoTarget::OwnerPath(o, p)
+                    if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "barnacle.git") =>
+                {
+                    RepoLookup::Hosted(knot_acl::ReadGrant::internal(literal_did.clone()))
+                }
+                RepoTarget::OwnerPath(o, p)
+                    if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "anemone") =>
+                {
+                    RepoLookup::Hosted(knot_acl::ReadGrant::internal(plain_did.clone()))
+                }
+                _ => RepoLookup::Unhosted,
+            },
+        )
     };
     let addr = spawn(
         knot_pack::router(
@@ -202,7 +204,8 @@ async fn http_clone_while_the_index_is_warming_is_unavailable_not_404() {
 
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
-    let resolver: Arc<dyn RepoResolver> = Arc::new(|_target: &RepoTarget| RepoLookup::Unavailable);
+    let resolver: Arc<dyn RepoResolver> =
+        Arc::new(|_target: &RepoTarget, _viewer: &knot_acl::Viewer| RepoLookup::Unavailable);
 
     let by_name = axum::http::Request::builder()
         .uri("/did:plc:nel/anemone/info/refs?service=git-upload-pack")

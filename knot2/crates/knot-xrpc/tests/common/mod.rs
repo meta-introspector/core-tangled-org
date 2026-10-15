@@ -90,12 +90,16 @@ pub async fn serve_bob_pds(
 pub fn pack_edge(world: &World) -> Router {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&world.state.index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                knot_acl::read_grant_by_path(&index, owner, path).into()
-            }
-        })
+        Arc::new(
+            move |target: &knot_pack::RepoTarget, viewer: &knot_acl::Viewer| match target {
+                knot_pack::RepoTarget::Did(did) => {
+                    knot_acl::read_grant(&index, did.clone(), viewer).into()
+                }
+                knot_pack::RepoTarget::OwnerPath(owner, path) => {
+                    knot_acl::read_grant_by_path(&index, owner, path, viewer).into()
+                }
+            },
+        )
     };
     let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),

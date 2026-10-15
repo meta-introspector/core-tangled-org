@@ -126,10 +126,12 @@ fn extract_pack(response: &[u8]) -> Vec<u8> {
 }
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 async fn clone_over_h3(edge: &Edge, did: &RepoDid, tip: &str) -> Vec<u8> {

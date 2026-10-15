@@ -179,7 +179,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let (actor, viewer) = crate::actor_and_viewer(state.authenticate(&headers, &method).await?);
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden(
@@ -187,7 +187,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         ));
     }
     let input: HandoverInput = decode(&body)?;
-    let grant = crate::reads::require_hosted(&state, input.repo_did.clone())?;
+    let grant = crate::reads::require_hosted(&state, input.repo_did.clone(), &viewer)?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
     let kv = state
         .repo_kv(&grant)
@@ -245,7 +245,7 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate(&headers, &method).await?.into_did();
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden(

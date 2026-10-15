@@ -500,6 +500,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
                     crate::social::open_manifest(
                         state,
                         actor,
+                        &knot_acl::Viewer::anonymous(),
                         existing.clone(),
                         manifest,
                         state.now(),
@@ -868,6 +869,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     crate::repos::seed_repo(
         state,
         AccountDid::from(owner.clone()),
+        &knot_acl::Viewer::anonymous(),
         owner,
         name,
         meta,

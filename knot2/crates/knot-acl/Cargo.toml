@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 knot-types = { workspace = true }
+knot-atproto = { workspace = true }
 knot-index = { workspace = true }
 knot-git = { workspace = true }
 knot-lfs = { workspace = true }

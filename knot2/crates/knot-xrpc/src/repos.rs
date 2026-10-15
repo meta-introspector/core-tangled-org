@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use knot_acl::{KnotAcl, Lfs, Repos, can_admin_knot, can_delete_repo};
+use knot_acl::{KnotAcl, Lfs, ReadGrant, Repos, Viewer, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
@@ -79,7 +79,10 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let actor = state
+        .authenticate_write(&headers, &method)
+        .await?
+        .into_did();
     crate::authorize_create(
         &state,
         &actor,
@@ -148,7 +151,9 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let authed = state.authenticate_write(&headers, &method).await?;
+    let viewer = Viewer::from(authed.clone());
+    let actor = authed.into_did();
     crate::authorize_create(
         &state,
         &actor,
@@ -180,7 +185,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                 if let Some(source) = &source
                     && crate::imports::retry_failed(
                         &state,
-                        &crate::reads::require_hosted(&state, existing.clone())?,
+                        &crate::reads::require_hosted(&state, existing.clone(), &viewer)?,
                         &source.url,
                         source.kind,
                     )
@@ -215,7 +220,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let fork = match &source {
         Some(source) => Some((
-            crate::forks::ForkSource::resolve(&state, &source.url).await?,
+            crate::forks::ForkSource::resolve(&state, &source.url, &viewer).await?,
             source.kind,
         )),
         None => None,
@@ -233,6 +238,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let (repo_did, key) = seed_repo(
         &state,
         actor,
+        &viewer,
         owner,
         input.name,
         meta,
@@ -270,6 +276,7 @@ pub(crate) enum Seeding {
 pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: AccountDid,
+    viewer: &Viewer,
     owner: OwnerDid,
     name: RepoName,
     meta: ManifestMeta,
@@ -489,11 +496,11 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         })
         .await?;
         crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
-        crate::social::open_manifest(state, actor, repo_did.clone(), manifest, now).await
+        crate::social::open_manifest(state, actor, viewer, repo_did.clone(), manifest, now).await
     }
     .await;
     if queued_import {
-        state.imports.wake(repo_did.clone());
+        state.imports.wake(created);
     }
     outcome?;
 
@@ -527,10 +534,11 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
 
 pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo_did: &RepoDid,
+    grant: &ReadGrant,
     fork: &crate::forks::ForkSource,
     kind: crate::forks::SourceKind,
 ) -> Result<Vec<knot_lfs::LfsOid>, XrpcError> {
+    let repo_did = grant.repo();
     let tips = fork.refs.tips();
     let pack = match tips.is_empty() {
         true => None,
@@ -558,28 +566,25 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let placed = repo_did.clone();
+    let placed = grant.clone();
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
     let staged_tips = tips.clone();
-    let (grant, owner) = run_blocking(move || {
-        let _guard = cob_locks.repo(&placed);
-        let Resolved::Ready(Some(owner)) = index.owner_of(&placed) else {
+    let owner = run_blocking(move || {
+        let _guard = cob_locks.repo(placed.repo());
+        let Resolved::Ready(Some(owner)) = index.owner_of(placed.repo()) else {
             return Err(XrpcError::conflict("repository was deleted during import"));
         };
-        let Resolved::Ready(Some(grant)) = knot_acl::read_grant(&index, placed) else {
-            return Err(XrpcError::conflict("repository was deleted during import"));
-        };
-        let repo = repos.open(&grant)?;
+        let repo = repos.open(&placed)?;
         if let Some(pack) = &pack {
             crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
         }
         crate::forks::apply_source_refs(&repo, &refs, &origin, kind)?;
-        Ok((grant, AccountDid::from(owner)))
+        Ok(AccountDid::from(owner))
     })
     .await?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    let pushing = knot_acl::push_grant(&acl, &state.index, &grant, &owner)
+    let pushing = knot_acl::push_grant(&acl, &state.index, grant, &owner)
         .ok_or_else(|| XrpcError::forbidden("the repository owner can't push to it"))?;
     let missing = crate::lfs::mirror_fork_objects(
         Arc::clone(state),
@@ -708,7 +713,10 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let actor = state
+        .authenticate_write(&headers, &method)
+        .await?
+        .into_did();
     let DeleteInput {
         repo: repo_did,
         force,

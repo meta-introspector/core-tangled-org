@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use knot_acl::{
-    KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, push_grant, read_grant,
+    KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer, push_grant, read_grant,
     read_grant_by_path,
 };
 use knot_index::Resolved;
@@ -111,11 +111,12 @@ fn parse_repo_path(raw: &str) -> Option<RepoRef> {
 fn resolve_repo_ref<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     repo_ref: ResolvedRef,
+    viewer: &Viewer,
 ) -> RepoLookup {
     match repo_ref {
-        ResolvedRef::Did(did) => read_grant(&state.index, did),
+        ResolvedRef::Did(did) => read_grant(&state.index, did, viewer),
         ResolvedRef::OwnerPath(owner, candidates) => {
-            read_grant_by_path(&state.index, &owner, &candidates)
+            read_grant_by_path(&state.index, &owner, &candidates, viewer)
         }
     }
     .into()
@@ -173,7 +174,9 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             }
         }
     };
-    let grant = match resolve_repo_ref(&state, resolved_ref) {
+    let viewer =
+        account_of(&state, &credential).map_or_else(Viewer::anonymous, Viewer::ssh_identified);
+    let grant = match resolve_repo_ref(&state, resolved_ref, &viewer) {
         RepoLookup::Hosted(grant) => grant,
         RepoLookup::Unhosted => {
             fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
@@ -770,18 +773,27 @@ pub(crate) async fn run_greeting<H: HttpTransport, C: Clock>(
     finish(channel, 0).await;
 }
 
+fn account_of<H: HttpTransport, C: Clock>(
+    state: &Arc<SshState<H, C>>,
+    credential: &Credential,
+) -> Option<AccountDid> {
+    match credential {
+        Credential::Identified(did) => Some(did.clone()),
+        Credential::Offered(key) => {
+            match state.index.owner_of_key(key, state.atproto.now().seconds()) {
+                Resolved::Ready(Some(did)) => Some(did),
+                _ => None,
+            }
+        }
+    }
+}
+
 async fn greeting_visitor<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     credential: &Credential,
 ) -> Visitor {
-    let did = match credential {
-        Credential::Identified(did) => did.clone(),
-        Credential::Offered(key) => {
-            match state.index.owner_of_key(key, state.atproto.now().seconds()) {
-                Resolved::Ready(Some(did)) => did,
-                _ => return Visitor::Unknown,
-            }
-        }
+    let Some(did) = account_of(state, credential) else {
+        return Visitor::Unknown;
     };
     match knot_receive::resolve_handle(&state.atproto, &state.slots.resolve, &did).await {
         Some(handle) => Visitor::Named(format!("@{}", handle.as_str())),

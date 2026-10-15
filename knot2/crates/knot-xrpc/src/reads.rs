@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
-use knot_acl::{ReadGrant, Repos};
+use knot_acl::{ReadGrant, Repos, Viewer};
 use knot_git::{
     ArchiveFormat, BinaryBudget, BinaryDiff, BranchInfo, BranchTip, Commit, CommitOid, EntryKind,
     FilePatch, GitError, Identity, LineOp, LogLimit, LogSkip, ObjectStore, ObjectType, PatchBody,
@@ -31,7 +31,7 @@ use crate::query::{
     BranchArg, Limit, Offset, RepoArg, Revspec, TagArg, Total, TreePath, ValidatedQuery,
     next_cursor,
 };
-use crate::{ResponseLimit, XrpcState, run_blocking};
+use crate::{Method, ResponseLimit, XrpcState, run_blocking};
 
 pub(crate) const TREE_ROUTE: &str = "/xrpc/org.tangled.git.getTree";
 pub(crate) const LOG_ROUTE: &str = "/xrpc/org.tangled.git.listCommits";
@@ -121,22 +121,34 @@ pub(crate) fn warming() -> XrpcError {
 pub(crate) fn require_hosted<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: RepoDid,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
-    match knot_acl::read_grant(&state.index, repo) {
+    match knot_acl::read_grant(&state.index, repo, viewer) {
         Resolved::Ready(Some(grant)) => Ok(grant),
         Resolved::Ready(None) => Err(repo_not_found()),
         Resolved::Warming => Err(warming()),
     }
 }
 
+pub(crate) async fn require_readable<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    headers: &HeaderMap,
+    method: &Method,
+    repo: RepoDid,
+) -> Result<ReadGrant, XrpcError> {
+    let viewer = state.reader(headers, method, &repo).await?;
+    require_hosted(state, repo, &viewer)
+}
+
 pub(crate) fn resolve_repo<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoArg,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
     match repo {
-        RepoArg::Did(did) => require_hosted(state, did.clone()),
+        RepoArg::Did(did) => require_hosted(state, did.clone(), viewer),
         RepoArg::OwnerRkey { owner, rkey } => match state.index.resolve_repo(owner, rkey) {
-            Resolved::Ready(Some(did)) => require_hosted(state, did),
+            Resolved::Ready(Some(did)) => require_hosted(state, did, viewer),
             Resolved::Ready(None) => Err(repo_not_found()),
             Resolved::Warming => Err(warming()),
         },
@@ -290,9 +302,11 @@ struct TreeOut {
 
 pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<TreeParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let repos = state.repos.clone();
     let limit = state.byte_limits.response;
     let tree_deadline = state.budgets.tree_last_commit.get().deadline();
@@ -412,12 +426,14 @@ fn commit_touches(repo: &Repo, commit: &Commit, path: &TreePath) -> Result<bool,
 
 pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<LogParams>,
 ) -> Result<Response, XrpcError> {
     if params.refspec.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing ref parameter"));
     }
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let limit = params.limit.get();
     let repos = state.repos.clone();
     let response_limit = state.byte_limits.response;
@@ -515,9 +531,11 @@ struct BranchesOut {
 
 pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<BranchesParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let offset = params.cursor;
     let limit = params.limit;
     let repos = state.repos.clone();
@@ -571,9 +589,11 @@ struct BranchOut {
 
 pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<BranchParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let Some(name) = params.name.get().cloned() else {
         return Err(XrpcError::invalid_request("missing name parameter"));
     };
@@ -680,9 +700,11 @@ struct TagsOut {
 
 pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<TagsParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let offset = params.cursor;
     let limit = params.limit;
     let repos = state.repos.clone();
@@ -723,9 +745,11 @@ pub(crate) struct TagParams {
 
 pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<TagParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let Some(name) = params.tag.get().cloned() else {
         return Err(XrpcError::invalid_request("missing tag parameter"));
     };
@@ -792,10 +816,11 @@ fn serve_blob(headers: &HeaderMap, contents: Vec<u8>) -> Response {
 
 pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<BlobParams>,
     headers: HeaderMap,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
@@ -875,9 +900,11 @@ fn entry_not_found() -> XrpcError {
 
 pub(crate) async fn repo_entry<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<EntryParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
@@ -991,12 +1018,14 @@ struct BlameOut {
 
 pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<BlameParams>,
 ) -> Result<Response, XrpcError> {
     if params.refspec.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing ref parameter"));
     }
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
@@ -1308,6 +1337,8 @@ struct DiffOut {
 
 pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<DiffParams>,
 ) -> Result<Response, XrpcError> {
     if params.base.as_str().is_empty() {
@@ -1316,7 +1347,7 @@ pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
     if params.head.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing head parameter"));
     }
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let repos = state.repos.clone();
     let limit = state.byte_limits.response;
     run_blocking(move || {
@@ -1546,6 +1577,8 @@ pub(crate) fn reconcile_if_range(request: &mut Request, etag: &str, modified_sec
 
 pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     mut request: Request,
 ) -> Result<Response, XrpcError> {
     let params = Query::<ArchiveParams>::try_from_uri(request.uri())
@@ -1554,7 +1587,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
     if params.refspec.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing ref parameter"));
     }
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let format = params.format;
     let format_name = format.name();
     let archive_prefix = params.prefix.0.clone();
@@ -1698,9 +1731,11 @@ struct LanguagesOut {
 
 pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<LanguagesParams>,
 ) -> Result<Response, XrpcError> {
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let repos = state.repos.clone();
     let limit = state.byte_limits.response;
     let languages_deadline = state.budgets.languages.get().deadline();
@@ -1768,11 +1803,13 @@ struct ListRefsOut {
 
 pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<ListRefsParams>,
 ) -> Result<Response, XrpcError> {
     let offset = params.cursor;
     let limit = params.limit;
-    let grant = require_hosted(&state, params.repo)?;
+    let grant = require_readable(&state, &headers, &method, params.repo).await?;
     let repos = state.repos.clone();
     let response_limit = state.byte_limits.response;
     run_blocking(move || {

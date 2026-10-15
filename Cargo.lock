@@ -5150,6 +5150,7 @@ dependencies = [
 name = "knot-acl"
 version = "1.20.1"
 dependencies = [
+ "knot-atproto",
  "knot-cob",
  "knot-cobs",
  "knot-git",

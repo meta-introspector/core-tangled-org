@@ -13,10 +13,12 @@ mod common;
 use common::must;
 
 fn serve_dids() -> std::sync::Arc<dyn RepoResolver> {
-    std::sync::Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    std::sync::Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 const BLOB_BYTES: usize = 16 * 1024 * 1024;

@@ -9,7 +9,7 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter};
+use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer};
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
     BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsOid, LfsSize,
@@ -163,7 +163,7 @@ fn resolve_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &crate::RepoDidSegment,
 ) -> Result<ReadGrant, Box<Response>> {
-    crate::resolve_repo_did(state, segment).map_err(lfs_error)
+    crate::resolve_repo_did(state, segment, &Viewer::anonymous()).map_err(lfs_error)
 }
 
 async fn resolve_named<H: HttpTransport, C: Clock>(
@@ -171,7 +171,7 @@ async fn resolve_named<H: HttpTransport, C: Clock>(
     owner: &crate::OwnerSegment,
     name: &crate::RepoNameSegment,
 ) -> Result<ReadGrant, Box<Response>> {
-    crate::resolve_repo_named(state, owner, name)
+    crate::resolve_repo_named(state, owner, name, &Viewer::anonymous())
         .await
         .map_err(lfs_error)
 }

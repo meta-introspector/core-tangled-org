@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use knot_acl::ReadGrant;
+use knot_acl::{ReadGrant, Viewer};
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
 use knot_index::Resolved;
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
@@ -54,19 +54,21 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerDid,
     name: &RepoName,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
     let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
     let owner = owner.clone();
-    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
+    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey }, viewer)
 }
 
 fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
+    viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
     let grant = match path {
-        LocalPath::Did(did) => require_hosted(state, did.clone()),
-        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
+        LocalPath::Did(did) => require_hosted(state, did.clone(), viewer),
+        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name, viewer),
     }?;
     match state.index.visibility_of(grant.repo()) {
         Resolved::Ready(Some(Visibility::Public)) => Ok(grant),
@@ -78,6 +80,7 @@ fn resolve_local<H: HttpTransport, C: Clock>(
 pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &SourceUrl,
+    viewer: &Viewer,
 ) -> Result<Upstream, XrpcError> {
     let url = source.as_url();
     let authority = state.knot_authority();
@@ -96,7 +99,7 @@ pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
             .unwrap_or_default();
         return LocalPath::from_segments(&segments)
             .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
-            .and_then(|path| resolve_local(state, &path))
+            .and_then(|path| resolve_local(state, &path, viewer))
             .map(Upstream::Local);
     }
     Ok(Upstream::Remote(url.clone()))
@@ -112,8 +115,9 @@ impl ForkSource {
     pub(crate) async fn resolve<H: HttpTransport, C: Clock>(
         state: &XrpcState<H, C>,
         origin: &SourceUrl,
+        viewer: &Viewer,
     ) -> Result<Self, XrpcError> {
-        let upstream = resolve_upstream(state, origin)?;
+        let upstream = resolve_upstream(state, origin, viewer)?;
         let prefixes = ["HEAD", "refs/heads/", "refs/tags/"]
             .iter()
             .map(|prefix| prefix.to_string())
@@ -296,7 +300,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     )
     .await?
     .url;
-    let upstream = resolve_upstream(state, &origin)?;
+    let upstream = resolve_upstream(state, &origin, &Viewer::anonymous())?;
     let repos = state.repos.clone();
     let target = grant.clone();
     let (haves, object_format) = run_blocking(move || {

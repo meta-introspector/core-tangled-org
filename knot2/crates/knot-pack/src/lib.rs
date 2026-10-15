@@ -24,7 +24,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use axum::routing::post;
-use knot_acl::{ReadGrant, Repos};
+use knot_acl::{ReadGrant, Repos, Viewer};
 use knot_git::Repo;
 use knot_messages::{Catalog, ErrorKey, FetchMessages};
 use knot_resource::{PackSlots, SlotPermit};
@@ -302,6 +302,18 @@ pub enum RepoLookup {
     Unavailable,
 }
 
+impl RepoLookup {
+    pub fn in_index(index: &knot_index::Index, target: &RepoTarget, viewer: &Viewer) -> Self {
+        match target {
+            RepoTarget::Did(did) => knot_acl::read_grant(index, did.clone(), viewer),
+            RepoTarget::OwnerPath(owner, path) => {
+                knot_acl::read_grant_by_path(index, owner, path, viewer)
+            }
+        }
+        .into()
+    }
+}
+
 impl From<knot_index::Resolved<Option<ReadGrant>>> for RepoLookup {
     fn from(resolved: knot_index::Resolved<Option<ReadGrant>>) -> Self {
         match resolved {
@@ -313,7 +325,13 @@ impl From<knot_index::Resolved<Option<ReadGrant>>> for RepoLookup {
 }
 
 pub trait RepoResolver: Send + Sync + 'static {
-    fn resolve(&self, target: &RepoTarget) -> RepoLookup;
+    fn resolve(&self, target: &RepoTarget, viewer: &Viewer) -> RepoLookup;
+}
+
+pub fn index_resolver(index: Arc<knot_index::Index>) -> Arc<dyn RepoResolver> {
+    Arc::new(move |target: &RepoTarget, viewer: &Viewer| {
+        RepoLookup::in_index(&index, target, viewer)
+    })
 }
 
 pub trait HandleResolver: Send + Sync + 'static {
@@ -336,10 +354,10 @@ pub trait ReceiveAdvertiser: Send + Sync + 'static {
 
 impl<F> RepoResolver for F
 where
-    F: Fn(&RepoTarget) -> RepoLookup + Send + Sync + 'static,
+    F: Fn(&RepoTarget, &Viewer) -> RepoLookup + Send + Sync + 'static,
 {
-    fn resolve(&self, target: &RepoTarget) -> RepoLookup {
-        self(target)
+    fn resolve(&self, target: &RepoTarget, viewer: &Viewer) -> RepoLookup {
+        self(target, viewer)
     }
 }
 
@@ -533,15 +551,18 @@ fn resolve_named(
     owner: &OwnerDid,
     path: &ClonePath,
 ) -> Result<ReadGrant, PackError> {
-    lookup_grant(
-        state
-            .resolver
-            .resolve(&RepoTarget::OwnerPath(owner.clone(), path.clone())),
-    )
+    lookup_grant(state.resolver.resolve(
+        &RepoTarget::OwnerPath(owner.clone(), path.clone()),
+        &Viewer::anonymous(),
+    ))
 }
 
 fn resolve_did(state: &PackState, did: &RepoDid) -> Result<ReadGrant, PackError> {
-    lookup_grant(state.resolver.resolve(&RepoTarget::Did(did.clone())))
+    lookup_grant(
+        state
+            .resolver
+            .resolve(&RepoTarget::Did(did.clone()), &Viewer::anonymous()),
+    )
 }
 
 fn open(state: &PackState, grant: &ReadGrant) -> Result<Repo, PackError> {

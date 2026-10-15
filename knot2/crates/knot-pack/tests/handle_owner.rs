@@ -26,17 +26,19 @@ impl HandleResolver for FakeHandles {
 fn repo_resolver() -> Arc<dyn RepoResolver> {
     let owner = OwnerDid::new("did:plc:nel").unwrap();
     let repo = RepoDid::new("did:plc:whelk").unwrap();
-    Arc::new(move |target: &RepoTarget| match target {
-        RepoTarget::OwnerPath(o, p)
-            if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "squid") =>
-        {
-            RepoLookup::Hosted(knot_acl::ReadGrant::internal(repo.clone()))
-        }
-        RepoTarget::Did(d) if *d == repo => {
-            RepoLookup::Hosted(knot_acl::ReadGrant::internal(d.clone()))
-        }
-        _ => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        move |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::OwnerPath(o, p)
+                if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "squid") =>
+            {
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(repo.clone()))
+            }
+            RepoTarget::Did(d) if *d == repo => {
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(d.clone()))
+            }
+            _ => RepoLookup::Unhosted,
+        },
+    )
 }
 
 fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> axum::Router {

@@ -442,15 +442,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         imports_halt,
     ));
 
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                knot_acl::read_grant_by_path(&index, owner, path).into()
-            }
-        })
-    };
+    let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(Arc::clone(&advertiser)),

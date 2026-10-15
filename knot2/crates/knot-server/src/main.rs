@@ -706,15 +706,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     }
     let seq_state = Arc::clone(&xrpc_state);
     let (seq_repos, seq_knot) = (seq_state.repos.clone(), seq_state.knot_did.clone());
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => knot_acl::read_grant(&index, did.clone()).into(),
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                knot_acl::read_grant_by_path(&index, owner, path).into()
-            }
-        })
-    };
+    let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
         atproto: Arc::clone(&atproto),

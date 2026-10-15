@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use bytes::Bytes;
 use cid::Cid;
@@ -15,7 +15,7 @@ use crate::query::ValidatedQuery;
 use jacquard_repo::RepoError;
 use jacquard_repo::car::write_car_bytes;
 use jacquard_repo::storage::BlockStore;
-use knot_acl::ReadGrant;
+use knot_acl::{ReadGrant, Viewer};
 use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::blocks::GitBlocks;
@@ -27,10 +27,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::ResponseLimit;
-use crate::XrpcState;
 use crate::error::XrpcError;
 use crate::query::{Limit, Offset};
 use crate::run_blocking;
+use crate::{Method, XrpcState};
 
 const CAR_CONTENT_TYPE: &str = "application/vnd.ipld.car";
 const LIST_RECORDS_DEFAULT: usize = 50;
@@ -157,9 +157,23 @@ impl<'de> Deserialize<'de> for RepoSubject {
     }
 }
 
+pub(crate) async fn resolve_for_reader<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    subject: &RepoSubject,
+    headers: &HeaderMap,
+    method: &Method,
+) -> Result<AtprotoRepo, XrpcError> {
+    let viewer = match subject {
+        RepoSubject::Did(did) => state.reader(headers, method, did).await?,
+        RepoSubject::Host(_) => Viewer::anonymous(),
+    };
+    resolve(state, subject, &viewer)
+}
+
 pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     subject: &RepoSubject,
+    viewer: &Viewer,
 ) -> Result<AtprotoRepo, XrpcError> {
     let self_hosted = match subject {
         RepoSubject::Did(did) => *did == state.knot_repo,
@@ -175,7 +189,7 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     let RepoSubject::Did(did) = subject else {
         return Err(repo_not_found(subject.as_str()));
     };
-    match knot_acl::read_grant(&state.index, did.clone()) {
+    match knot_acl::read_grant(&state.index, did.clone(), viewer) {
         Resolved::Ready(Some(grant)) => Ok(AtprotoRepo {
             repo: state.repos.open(&grant)?,
             did: grant.repo().clone(),
@@ -265,9 +279,11 @@ const EXPORT_FRAME_WINDOW: usize = 5_000;
 
 pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<RepoExportParams>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.did)?;
+    let found = resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let response_limit = state.byte_limits.response;
     serve_car(found, response_limit, move |found, tip| {
         match &params.since {
@@ -368,9 +384,11 @@ pub(crate) struct DidParams {
 
 pub(crate) async fn sync_get_latest_commit<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     axum::extract::Query(params): axum::extract::Query<DidParams>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.did)?;
+    let found = resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let tip = tip_of(&found.repo, &found.did)?;
@@ -392,9 +410,11 @@ pub(crate) struct SyncRecordParams {
 
 pub(crate) async fn sync_get_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<SyncRecordParams>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.did)?;
+    let found = resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let key = format!("{}/{}", params.collection, params.rkey);
     serve_car(found, state.byte_limits.response, |found, tip| {
         let tree = chain::load_tree(&found.repo, tip);
@@ -496,9 +516,11 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for BlocksQuery {
 
 pub(crate) async fn sync_get_blocks<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     params: BlocksQuery,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.did)?;
+    let found = resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let wanted = params.cids;
     serve_car(found, state.byte_limits.response, |found, tip| {
         let store = found.blocks(tip);
@@ -552,7 +574,7 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
         let repos: Vec<Value> = page
             .iter()
             .filter_map(|did| {
-                resolve(&state, did)
+                resolve(&state, did, &Viewer::anonymous())
                     .and_then(|found| {
                         tip_of(&found.repo, &found.did).and_then(|tip| {
                             let head = chain::commit_cid(&chain::commit_bytes(&found.repo, &tip)?)?;
@@ -599,10 +621,12 @@ struct RepoStatusOut {
 
 pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     axum::extract::Query(params): axum::extract::Query<DidParams>,
 ) -> Result<Response, XrpcError> {
     let response_limit = state.byte_limits.response;
-    match resolve(&state, &params.did) {
+    match resolve_for_reader(&state, &params.did, &headers, &method).await {
         Ok(found) => {
             run_blocking(move || {
                 let rev = chain::tip(&found.repo)?.map(|tip| tip.rev.to_string());
@@ -651,9 +675,11 @@ pub(crate) struct RepoRecordParams {
 
 pub(crate) async fn repo_get_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<RepoRecordParams>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.repo)?;
+    let found = resolve_for_reader(&state, &params.repo, &headers, &method).await?;
     let key = format!("{}/{}", params.collection, params.rkey);
     let uri = format!("at://{}/{key}", found.did);
     let wanted = params.cid;
@@ -712,9 +738,11 @@ pub(crate) struct ListRecordsParams {
 
 pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<ListRecordsParams>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.repo)?;
+    let found = resolve_for_reader(&state, &params.repo, &headers, &method).await?;
     let prefix = format!("{}/", params.collection);
     let limit = params.limit;
     let reverse = params.reverse;
@@ -810,9 +838,11 @@ pub(crate) struct RepoQuery {
 
 pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     axum::extract::Query(params): axum::extract::Query<RepoQuery>,
 ) -> Result<Response, XrpcError> {
-    let found = resolve(&state, &params.repo)?;
+    let found = resolve_for_reader(&state, &params.repo, &headers, &method).await?;
     let knot = found.did == state.knot_repo;
     let handle = if knot {
         state.knot_hostname.as_str().to_owned()

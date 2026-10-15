@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
-use knot_acl::ReadGrant;
+use knot_acl::{ReadGrant, Viewer};
 use knot_git::RefRecord;
 use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
@@ -175,11 +175,12 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     let caller = state
         .authenticate_optional_for_repo(&headers, &method, &did)
         .await?;
-    let trusted = caller
-        .as_ref()
-        .is_some_and(|caller| caller.as_str() == owner.as_str() || state.admins.contains(caller));
+    let trusted = caller.as_ref().is_some_and(|caller| {
+        caller.did().as_str() == owner.as_str() || state.admins.contains(caller.did())
+    });
+    let viewer = caller.map_or_else(Viewer::anonymous, Viewer::from);
     let job = state
-        .repo_kv(&crate::reads::require_hosted(&state, did.clone())?)
+        .repo_kv(&crate::reads::require_hosted(&state, did.clone(), &viewer)?)
         .ok()
         .and_then(|kv| ImportJob::read(&kv))
         .and_then(Result::ok);
@@ -193,12 +194,12 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     json(out, state.byte_limits.response)
 }
 pub struct ImportQueue {
-    wake: mpsc::UnboundedSender<RepoDid>,
+    wake: mpsc::UnboundedSender<ReadGrant>,
     processed: AtomicUsize,
 }
 
 impl ImportQueue {
-    pub fn channel() -> (Arc<Self>, mpsc::UnboundedReceiver<RepoDid>) {
+    pub fn channel() -> (Arc<Self>, mpsc::UnboundedReceiver<ReadGrant>) {
         let (wake, jobs) = mpsc::unbounded_channel();
         (
             Arc::new(Self {
@@ -209,8 +210,8 @@ impl ImportQueue {
         )
     }
 
-    pub(crate) fn wake(&self, repo: RepoDid) {
-        let _ = self.wake.send(repo);
+    pub(crate) fn wake(&self, grant: ReadGrant) {
+        let _ = self.wake.send(grant);
     }
 
     // how many wakes the runner has finished processing; tests await this instead of
@@ -265,7 +266,7 @@ pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
             return Ok(false);
         }
     }
-    let upstream = ForkSource::resolve(state, source).await?;
+    let upstream = ForkSource::resolve(state, source, &Viewer::anonymous()).await?;
     {
         let _guard = state.cob_locks.repo(repo);
         if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
@@ -273,18 +274,18 @@ pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
         }
         stage(state, grant, source, kind, &upstream.refs)?;
     }
-    state.imports.wake(repo.clone());
+    state.imports.wake(grant.clone());
     Ok(true)
 }
 
 async fn populate_from<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     upstream: &ForkSource,
     kind: SourceKind,
 ) -> Result<Vec<knot_lfs::LfsOid>, crate::XrpcError> {
     let repos = state.repos.clone();
-    let placed = ReadGrant::internal(repo.clone());
+    let placed = grant.clone();
     let wanted = upstream.refs.object_format;
     let held = crate::run_blocking(move || {
         repos
@@ -298,7 +299,7 @@ async fn populate_from<H: HttpTransport, C: Clock>(
             "the source changed its object format after this repository was created",
         ));
     }
-    crate::repos::populate(state, repo, upstream, kind).await
+    crate::repos::populate(state, grant, upstream, kind).await
 }
 
 // the job keeps its previous on-disk state when this write fails, so the log line is the
@@ -326,10 +327,10 @@ pub(crate) fn hosted(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &R
 
 pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) {
-    let grant = ReadGrant::internal(repo.clone());
-    let Ok(kv) = state.repo_kv(&grant) else {
+    let repo = grant.repo();
+    let Ok(kv) = state.repo_kv(grant) else {
         return;
     };
     let mut job = {
@@ -365,16 +366,19 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         job
     };
     let source = job.source.clone();
-    let upstream = match job.refs.take() {
-        Some(refs) => crate::forks::resolve_upstream(state, &source).map(|upstream| ForkSource {
-            origin: source.clone(),
-            upstream,
-            refs: refs.into(),
-        }),
-        None => ForkSource::resolve(state, &source).await,
-    };
+    let upstream =
+        match job.refs.take() {
+            Some(refs) => crate::forks::resolve_upstream(state, &source, &Viewer::anonymous()).map(
+                |upstream| ForkSource {
+                    origin: source.clone(),
+                    upstream,
+                    refs: refs.into(),
+                },
+            ),
+            None => ForkSource::resolve(state, &source, &Viewer::anonymous()).await,
+        };
     let outcome = match upstream {
-        Ok(upstream) => populate_from(state, repo, &upstream, job.kind).await,
+        Ok(upstream) => populate_from(state, grant, &upstream, job.kind).await,
         Err(error) => Err(error),
     };
     let _guard = state.cob_locks.repo(repo);
@@ -404,6 +408,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     if landed {
         // the arrived refs go onto the record surface the way a push would
         let state = Arc::clone(state);
+        let grant = grant.clone();
         let _ = crate::run_blocking(move || {
             let git = state.repos.open(&grant)?;
             crate::refrecords::sync_refs(&state, &git, grant.repo(), &[]);
@@ -461,26 +466,26 @@ pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) ->
 pub(crate) fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) {
     recover_jobs(state)
         .into_iter()
-        .for_each(|repo| state.imports.wake(repo));
+        .for_each(|repo| state.imports.wake(ReadGrant::internal(repo)));
 }
 
 const MAX_CONCURRENT_IMPORTS: usize = 4;
 
 pub async fn run<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
-    mut wake: mpsc::UnboundedReceiver<RepoDid>,
+    mut wake: mpsc::UnboundedReceiver<ReadGrant>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     recover(&state);
     let mut workers = JoinSet::new();
     loop {
         tokio::select! {
-            repo = wake.recv(), if workers.len() < MAX_CONCURRENT_IMPORTS => match repo {
-                Some(repo) => {
+            grant = wake.recv(), if workers.len() < MAX_CONCURRENT_IMPORTS => match grant {
+                Some(grant) => {
                     let state = Arc::clone(&state);
                     let queue = Arc::clone(&state.imports);
                     workers.spawn(async move {
-                        run_one(&state, &repo).await;
+                        run_one(&state, &grant).await;
                         queue.processed.fetch_add(1, Ordering::SeqCst);
                     });
                 }

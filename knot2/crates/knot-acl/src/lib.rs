@@ -10,12 +10,14 @@ pub use knot_types::Decision;
 
 mod lfs;
 mod repos;
+mod viewer;
 
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
 pub use repos::{
     ContributeGrant, PushGrant, ReadGrant, Repos, Social, push_grant, read_grant,
     read_grant_by_path,
 };
+pub use viewer::Viewer;
 
 pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;

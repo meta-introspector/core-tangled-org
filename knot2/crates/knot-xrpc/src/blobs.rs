@@ -20,10 +20,10 @@ use knot_types::{BlobCid, RecordAddress, RepoDid, Sha256Digest};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::XrpcState;
 use crate::error::XrpcError;
 use crate::query::{Limit, Offset, Since, ValidatedQuery};
 use crate::run_blocking;
+use crate::{Method, XrpcState};
 
 pub(crate) const UPLOAD_BLOB_ROUTE: &str = "/xrpc/com.atproto.repo.uploadBlob";
 pub(crate) const GET_BLOB_ROUTE: &str = "/xrpc/com.atproto.sync.getBlob";
@@ -155,9 +155,11 @@ pub(crate) struct GetBlobParams {
 
 pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<GetBlobParams>,
 ) -> Result<Response, XrpcError> {
-    let found = crate::atproto::resolve(&state, &params.did)?;
+    let found = crate::atproto::resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let lfs = &state.lfs;
     let oid = LfsOid::from_digest(params.cid.digest());
     let store = found
@@ -215,9 +217,11 @@ pub(crate) struct ListBlobsParams {
 
 pub(crate) async fn list_blobs<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<ListBlobsParams>,
 ) -> Result<Response, XrpcError> {
-    let found = crate::atproto::resolve(&state, &params.did)?;
+    let found = crate::atproto::resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let index = index_of(&state, found).await?;
     match index.coverage {
         Coverage::Whole => (),

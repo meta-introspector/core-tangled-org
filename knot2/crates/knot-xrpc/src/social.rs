@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
-use knot_acl::{ContributeGrant, KnotAcl, ReadGrant, RepoAccess};
+use knot_acl::{ContributeGrant, KnotAcl, ReadGrant, RepoAccess, Viewer};
 use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
@@ -49,6 +49,8 @@ use knot_types::{
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use knot_atproto::Authenticated;
 
 use crate::error::XrpcError;
 use crate::query::ValidatedQuery;
@@ -1384,14 +1386,16 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     method: &crate::Method,
     repo: RepoDid,
 ) -> Result<Session, XrpcError> {
-    let actor = state
+    let authed = state
         .authenticate_write_for_repo(headers, method, &repo)
         .await?;
     require_native(state, &repo)?;
+    let viewer = Viewer::from(authed.clone());
+    let actor = authed.into_did();
     let permission = permission(state, &actor, &repo).await?;
     Ok(Session {
         actor,
-        grant: crate::reads::require_hosted(state, repo)?,
+        grant: crate::reads::require_hosted(state, repo, &viewer)?,
         permission,
         now: state.now(),
     })
@@ -1497,6 +1501,7 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
 pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: AccountDid,
+    viewer: &Viewer,
     repo: RepoDid,
     record: RecordBody,
     now: UnixSeconds,
@@ -1504,7 +1509,7 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     let permission = permission(state, &actor, &repo).await?;
     let session = Session {
         actor,
-        grant: crate::reads::require_hosted(state, repo)?,
+        grant: crate::reads::require_hosted(state, repo, viewer)?,
         permission,
         now,
     };
@@ -1527,7 +1532,7 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let permission = permission(state, &actor, &repo).await?;
-    let grant = crate::reads::require_hosted(state, repo.clone())?;
+    let grant = crate::reads::require_hosted(state, repo.clone(), &Viewer::anonymous())?;
     let signer = state.secrets.signer(&state.knot_did)?;
     let state = Arc::clone(state);
     run_blocking(move || {
@@ -2465,15 +2470,24 @@ async fn grant_open<H: HttpTransport, C: Clock>(
             collection.as_str()
         ))
     })?;
-    let actor = grant_actor(state, headers, method, &repo, &collection).await?;
     match collection.as_str() {
         knot_record::grant::MEMBER_COLLECTION => {
+            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
             crate::members::member_add(state, &actor, subject).await
         }
         knot_record::grant::BLOCK_COLLECTION => {
+            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
             crate::blocklist::block_add(state, &actor, subject).await
         }
-        _ => crate::collaborators::collaborator_add(state, &actor, &repo, subject).await,
+        _ => {
+            let authed = state
+                .authenticate_write_for_repo(headers, method, &repo)
+                .await?;
+            require_native(state, &repo)?;
+            let viewer = Viewer::from(authed.clone());
+            crate::collaborators::collaborator_add(state, authed.did(), &viewer, &repo, subject)
+                .await
+        }
     }?;
     Ok(crate::ok_empty())
 }
@@ -2495,44 +2509,50 @@ async fn grant_erase<H: HttpTransport, C: Clock>(
         return Err(no_swap_commit());
     }
     let subject = grant_subject(&collection, Some(rkey))?;
-    let actor = grant_actor(state, headers, method, &repo, &collection).await?;
     match collection.as_str() {
         knot_record::grant::MEMBER_COLLECTION => {
+            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
             crate::members::member_remove(state, &actor, subject).await
         }
         knot_record::grant::BLOCK_COLLECTION => {
+            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
             crate::blocklist::block_remove(state, &actor, subject).await
         }
-        _ => crate::collaborators::collaborator_remove(state, &actor, &repo, subject).await,
+        _ => {
+            let authed = state
+                .authenticate_write_for_repo(headers, method, &repo)
+                .await?;
+            require_native(state, &repo)?;
+            let viewer = Viewer::from(authed.clone());
+            crate::collaborators::collaborator_remove(state, authed.did(), &viewer, &repo, subject)
+                .await
+        }
     }?;
     Ok(crate::ok_empty())
 }
 
-async fn grant_actor<H: HttpTransport, C: Clock>(
+// the legacy shared secret names the service owner with no token. that can't make a viewer
+// so it only reaches the knot's own member and block grants
+async fn knot_grant_actor<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     headers: &HeaderMap,
     method: &crate::Method,
     repo: &RepoDid,
     collection: &RecordCollection,
 ) -> Result<AccountDid, XrpcError> {
-    if collection.as_str() == knot_record::grant::COLLABORATOR_COLLECTION {
-        let actor = state
-            .authenticate_write_for_repo(headers, method, repo)
-            .await?;
-        require_native(state, repo)?;
-        Ok(actor)
-    } else {
-        on_this_knot(repo, &state.knot_repo, "record")?;
-        if let Some(actor) = state.legacy_admin_actor(headers)? {
-            tracing::warn!(
-                collection = collection.as_str(),
-                actor = actor.as_str(),
-                "legacy shared-secret admin path is still in use"
-            );
-            return Ok(actor);
-        }
-        state.authenticate_write(headers, method).await
+    on_this_knot(repo, &state.knot_repo, "record")?;
+    if let Some(actor) = state.legacy_admin_actor(headers)? {
+        tracing::warn!(
+            collection = collection.as_str(),
+            actor = actor.as_str(),
+            "legacy shared-secret admin path is still in use"
+        );
+        return Ok(actor);
     }
+    state
+        .authenticate_write(headers, method)
+        .await
+        .map(Authenticated::into_did)
 }
 
 const NOT_LABEL_AUTHORITY: &str = "label defs belong to the repository's owner alone";
@@ -3243,6 +3263,8 @@ struct Versions {
 
 pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
     ValidatedQuery(query): ValidatedQuery<VersionsQuery>,
 ) -> Result<Response, XrpcError> {
     let Target { repo, address } = any_target(&query.uri)?;
@@ -3252,8 +3274,12 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
             "{collection} isn't a collection this knot keeps version chains for"
         )));
     }
-    let grant = ready(knot_acl::read_grant(&state.index, repo.clone()), "registry")?
-        .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
+    let viewer = state.reader(&headers, &method, &repo).await?;
+    let grant = ready(
+        knot_acl::read_grant(&state.index, repo.clone(), &viewer),
+        "registry",
+    )?
+    .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     warm_social(&state, &grant).await?;
     let object = object_at(&state.social.of(&grant), &address)?;
     let index_state = Arc::clone(&state);

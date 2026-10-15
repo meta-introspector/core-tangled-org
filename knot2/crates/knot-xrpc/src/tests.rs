@@ -203,6 +203,8 @@ async fn repo_status(world: &World, did: &RepoDid) -> serde_json::Value {
     json_of(
         crate::atproto::sync_get_repo_status(
             State(Arc::clone(&world.state)),
+            HeaderMap::new(),
+            crate::Method::from_nsid("com.atproto.sync.getRepoStatus"),
             axum::extract::Query(crate::atproto::DidParams {
                 did: crate::atproto::RepoSubject::Did(did.clone()),
             }),
@@ -211,6 +213,20 @@ async fn repo_status(world: &World, did: &RepoDid) -> serde_json::Value {
         .unwrap(),
     )
     .await
+}
+
+async fn repo_status_as(world: &World, did: &RepoDid, headers: HeaderMap) -> Response {
+    into_response(
+        crate::atproto::sync_get_repo_status(
+            world.state(),
+            headers,
+            crate::Method::from_nsid("com.atproto.sync.getRepoStatus"),
+            axum::extract::Query(crate::atproto::DidParams {
+                did: crate::atproto::RepoSubject::Did(did.clone()),
+            }),
+        )
+        .await,
+    )
 }
 
 async fn call<F, Fut>(
@@ -1662,6 +1678,8 @@ async fn record_at(
     let response = into_response(
         crate::atproto::repo_get_record(
             world.state(),
+            HeaderMap::new(),
+            crate::Method::from_nsid("com.atproto.repo.getRecord"),
             crate::query::ValidatedQuery(record_of(repo, uri, cid.cloned())),
         )
         .await,
@@ -1674,9 +1692,14 @@ async fn records_in(world: &World, repo: &RepoDid, collection: &RecordCollection
     let params: crate::atproto::ListRecordsParams =
         serde_json::from_value(json!({ "repo": repo, "collection": collection })).unwrap();
     let listed = json_of(
-        crate::atproto::repo_list_records(world.state(), crate::query::ValidatedQuery(params))
-            .await
-            .unwrap(),
+        crate::atproto::repo_list_records(
+            world.state(),
+            HeaderMap::new(),
+            crate::Method::from_nsid("com.atproto.repo.listRecords"),
+            crate::query::ValidatedQuery(params),
+        )
+        .await
+        .unwrap(),
     )
     .await;
     listed["records"]
@@ -1690,6 +1713,8 @@ async fn records_in(world: &World, repo: &RepoDid, collection: &RecordCollection
 async fn block_served(world: &World, repo: &RepoDid, cid: &crate::out::CidString) -> bool {
     let response = crate::atproto::sync_get_blocks(
         world.state(),
+        HeaderMap::new(),
+        crate::Method::from_nsid("com.atproto.sync.getBlocks"),
         crate::atproto::BlocksQuery {
             did: crate::atproto::RepoSubject::Did(repo.clone()),
             cids: vec![cid.cid()],
@@ -1732,6 +1757,8 @@ async fn versions_ordered(
     json_of(into_response(
         crate::social::list_record_versions(
             world.state(),
+            HeaderMap::new(),
+            crate::Method::from_nsid("sh.tangled.repo.listCobVersions"),
             crate::query::ValidatedQuery(crate::social::VersionsQuery {
                 uri: uri.clone(),
                 limit,
@@ -2279,6 +2306,8 @@ async fn sync_record_blocks(
 ) -> std::collections::BTreeMap<String, Bytes> {
     let response = crate::atproto::sync_get_record(
         world.state(),
+        HeaderMap::new(),
+        crate::Method::from_nsid("com.atproto.sync.getRecord"),
         crate::query::ValidatedQuery(crate::atproto::SyncRecordParams {
             did: crate::atproto::RepoSubject::Did(repo.clone()),
             collection: knot_types::RecordCollection::new(
@@ -2306,6 +2335,8 @@ async fn repo_export_blocks(
     });
     let response = crate::atproto::sync_get_repo(
         world.state(),
+        HeaderMap::new(),
+        crate::Method::from_nsid("com.atproto.sync.getRepo"),
         crate::query::ValidatedQuery(crate::atproto::RepoExportParams {
             did: crate::atproto::RepoSubject::Did(repo.clone()),
             since,
@@ -2449,6 +2480,8 @@ async fn deleted_prose_stays_off_every_presenting_route_and_reachable_from_histo
     );
     let blocks = crate::atproto::sync_get_blocks(
         world.state(),
+        HeaderMap::new(),
+        crate::Method::from_nsid("com.atproto.sync.getBlocks"),
         crate::atproto::BlocksQuery {
             did: crate::atproto::RepoSubject::Did(repo.clone()),
             cids: vec![v1.cid()],
@@ -3635,11 +3668,23 @@ async fn resolve_by_name_matches_the_rkey_case_sensitively() {
     );
 
     assert!(
-        crate::forks::resolve_by_name(&*state, &owner, &RepoName::new("anemone").unwrap()).is_ok(),
+        crate::forks::resolve_by_name(
+            &*state,
+            &owner,
+            &RepoName::new("anemone").unwrap(),
+            &knot_acl::Viewer::anonymous(),
+        )
+        .is_ok(),
         "the exact rkey resolves"
     );
     assert!(
-        crate::forks::resolve_by_name(&*state, &owner, &RepoName::new("Anemone").unwrap()).is_err(),
+        crate::forks::resolve_by_name(
+            &*state,
+            &owner,
+            &RepoName::new("Anemone").unwrap(),
+            &knot_acl::Viewer::anonymous(),
+        )
+        .is_err(),
         "rkeys are case-sensitive, so a differently-cased name mustn't resolve at all"
     );
 }
@@ -4836,7 +4881,7 @@ mod fork_endpoints {
             job["source"] = json!("https://barnacle.nel.pet/did:plc:nowhere/uni");
             job["refs"] = serde_json::Value::Null;
         });
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         did
     }
 
@@ -4873,7 +4918,7 @@ mod fork_endpoints {
     async fn fork_repo(world: &World, source: &Did, pds: &KnotServiceUrl, name: &str) -> RepoDid {
         world.publish_plc_doc(source, pds);
         let did = create_repo_from(world, tangled(source), name).await;
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         did
     }
 
@@ -4967,7 +5012,7 @@ mod fork_endpoints {
             Some("fetching")
         );
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_eq!(
             world
                 .layout
@@ -5002,7 +5047,7 @@ mod fork_endpoints {
             job["refs"]["head_symref"] = serde_json::Value::Null;
         });
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         let imported = world.layout.open(&did).unwrap();
         assert_eq!(
             imported.head().unwrap().name,
@@ -5050,7 +5095,7 @@ mod fork_endpoints {
             crate::imports::ImportState::Queued
         );
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_eq!(
             world
                 .layout
@@ -5093,7 +5138,7 @@ mod fork_endpoints {
             crate::imports::ImportState::Queued
         );
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_eq!(
             world
                 .layout
@@ -5186,7 +5231,7 @@ mod fork_endpoints {
         let _ = kelp_source(&world, &[]).await;
         let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_eq!(
             import_status_for(&world, &world.member, &did).await,
             json!({ "status": "present" })
@@ -5210,7 +5255,7 @@ mod fork_endpoints {
         let (_, tips) = kelp_source(&world, &[("reef.bin", &first), ("tide.bin", &second)]).await;
         let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
 
-        crate::imports::run_one(&world.state, &did).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_eq!(
             world
                 .layout
@@ -5357,7 +5402,11 @@ mod fork_endpoints {
         let tip = tips[1];
 
         let imported_did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
-        crate::imports::run_one(&world.state, &imported_did).await;
+        crate::imports::run_one(
+            &world.state,
+            &knot_acl::ReadGrant::internal(imported_did.clone()),
+        )
+        .await;
         let imported = world.layout.open(&imported_did).unwrap();
         assert_eq!(
             imported.find_ref(&main_ref()).unwrap(),
@@ -8101,4 +8150,32 @@ mod pulls {
             &["targetBranch opens onto a branch", "no-such-branch"],
         );
     }
+}
+
+#[tokio::test]
+async fn a_read_takes_a_good_token_or_none_and_refuses_a_bad_one() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_registered_repo(&world, "anemone").await;
+    let method = nsid("com.atproto.sync.getRepoStatus");
+
+    let anonymous = repo_status_as(&world, &repo, HeaderMap::new()).await;
+    assert_eq!(anonymous.status(), StatusCode::OK);
+
+    let token = mint(&world.stranger, &method);
+    let credentialed = repo_status_as(&world, &repo, bearer(&token)).await;
+    assert_eq!(credentialed.status(), StatusCode::OK);
+    let again = repo_status_as(&world, &repo, bearer(&token)).await;
+    assert_eq!(
+        again.status(),
+        StatusCode::OK,
+        "a read token isn't single use"
+    );
+
+    let garbage = repo_status_as(&world, &repo, bearer("not.a.jwt")).await;
+    assert_eq!(garbage.status(), StatusCode::UNAUTHORIZED);
+
+    let wrong_method = mint(&world.stranger, &nsid("com.atproto.sync.getLatestCommit"));
+    let misbound = repo_status_as(&world, &repo, bearer(&wrong_method)).await;
+    assert_eq!(misbound.status(), StatusCode::UNAUTHORIZED);
 }
