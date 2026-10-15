@@ -200,12 +200,14 @@ impl Harness {
             let lfs_dir = dir.path().join("lfs");
             std::fs::create_dir_all(&lfs_dir).expect("sim lfs dir");
             knot_xrpc::LfsWeb::new(
-                knot_lfs::LfsHandle::open(
-                    knot_lfs::LfsStorePath::new(&lfs_dir),
-                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
-                    knot_lfs::FreeSpaceFloor::new(0),
-                )
-                .expect("sim lfs store"),
+                knot_acl::Lfs::new(
+                    knot_lfs::LfsHandle::open(
+                        knot_lfs::LfsStorePath::new(&lfs_dir),
+                        knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                        knot_lfs::FreeSpaceFloor::new(0),
+                    )
+                    .expect("sim lfs store"),
+                ),
                 8,
             )
         };
@@ -358,11 +360,11 @@ impl Harness {
         );
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
         let lfs = knot_xrpc::LfsWeb::new(
-            knot_lfs::LfsHandle::open(
+            knot_acl::Lfs::new(knot_lfs::LfsHandle::open(
                 knot_lfs::LfsStorePath::new(root.join("lfs")),
                 knot_lfs::LfsSize::new(64 * 1024 * 1024),
                 knot_lfs::FreeSpaceFloor::new(0),
-            )?,
+            )?),
             8,
         );
         let knot_aud = knot.clone();

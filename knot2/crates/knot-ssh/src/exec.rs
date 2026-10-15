@@ -1,3 +1,4 @@
+use std::io::{Read, Write};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -5,9 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
-use knot_acl::{KnotAcl, PushGrant, ReadGrant, push_grant, read_grant, read_grant_by_path};
+use knot_acl::{
+    KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, push_grant, read_grant,
+    read_grant_by_path,
+};
 use knot_index::Resolved;
-use knot_lfs::TransferOp;
+use knot_lfs::{LfsError, TransferOp};
+use knot_messages::LfsMessages;
 use knot_pack::{PackError, PackLimits, RepoLookup};
 use knot_resource::SubjectKey;
 use knot_runtime::{Clock, HttpTransport};
@@ -206,13 +211,16 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
 ) {
     let repo_did = grant.repo();
     let lfs = state.lfs.clone();
-    if op == TransferOp::Upload
-        && let PushAuth::Refused { reason, message } =
-            authorize_push(&state, &credential, &grant, peer).await
-    {
-        tracing::warn!(repo = repo_did.as_str(), reason, "ssh lfs upload denied");
-        return fail(channel, &message).await;
-    }
+    let transfer = match op {
+        TransferOp::Download => Transfer::Download(lfs.store.open(&grant)),
+        TransferOp::Upload => match authorize_push(&state, &credential, &grant, peer).await {
+            PushAuth::Allowed(pushing) => Transfer::Upload(lfs.store.open_for_push(&pushing)),
+            PushAuth::Refused { reason, message } => {
+                tracing::warn!(repo = repo_did.as_str(), reason, "ssh lfs upload denied");
+                return fail(channel, &message).await;
+            }
+        },
+    };
     let permit = match Arc::clone(&lfs.slots).acquire_owned().await {
         Ok(permit) => permit,
         Err(_) => return fail(channel, &state.catalog.ssh.shutting_down.text()).await,
@@ -221,22 +229,12 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
 
     let (tx, rx) = mpsc::channel::<Vec<u8>>(8);
     let writer = Box::pin(channel.make_writer());
-    let handle = lfs.handle.clone();
     let runtime = Handle::current();
-    let did = repo_did.clone();
     let catalog = Arc::clone(&state.catalog);
     let mut engine = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let output = std::io::BufWriter::new(MeteredWrite::new(runtime.clone(), writer));
-        knot_lfs::serve_transfer(
-            handle.store.as_ref(),
-            handle.admission.as_ref(),
-            &did,
-            op,
-            &catalog.lfs,
-            MpscRead::new(runtime, rx),
-            output,
-        )
+        transfer.serve(&catalog.lfs, MpscRead::new(runtime, rx), output)
     });
     let joined = {
         let reader = channel.make_reader();
@@ -268,6 +266,25 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
         }
     };
     finish(channel, status).await;
+}
+
+enum Transfer {
+    Download(RepoLfs),
+    Upload(RepoLfsWriter),
+}
+
+impl Transfer {
+    fn serve(
+        &self,
+        messages: &LfsMessages,
+        input: impl Read,
+        output: impl Write,
+    ) -> Result<(), LfsError> {
+        match self {
+            Self::Download(store) => store.serve_download(messages, input, output),
+            Self::Upload(store) => store.serve_upload(messages, input, output),
+        }
+    }
 }
 
 async fn pump_input<R: AsyncRead + Unpin>(reader: R, tx: mpsc::Sender<Vec<u8>>) {

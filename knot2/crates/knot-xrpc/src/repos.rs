@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use knot_acl::{KnotAcl, Repos, can_admin_knot, can_delete_repo};
+use knot_acl::{KnotAcl, Lfs, Repos, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
@@ -294,7 +294,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         retired_at: None,
     };
 
-    let lfs_store = Arc::clone(&state.lfs.handle.store);
+    let lfs_store = state.lfs.store().clone();
     let object_format = match (&seeding, &fork) {
         (_, Some((fork, _))) => Some(fork.refs.object_format),
         (Seeding::Fostered { object_format, .. }, None) => *object_format,
@@ -317,7 +317,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
             })?;
         let outcome = stage_repo(&repo, head.as_ref());
         if outcome.is_err() {
-            rollback_local(&repos, lfs.as_ref(), &placed);
+            rollback_local(&repos, &lfs, &placed);
         }
         outcome.map(|()| created)
     })
@@ -330,7 +330,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         let placed = repo_did.clone();
         let lfs = lfs_store.clone();
         let _ = run_blocking(move || {
-            rollback_local(&repos, lfs.as_ref(), &placed);
+            rollback_local(&repos, &lfs, &placed);
             Ok(())
         })
         .await;
@@ -387,7 +387,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                 registered
             });
         if outcome.is_err() {
-            rollback_local(&repos, lfs.as_ref(), &placed);
+            rollback_local(&repos, &lfs, &placed);
         }
         if let Err(error) = &outcome
             && !reserved
@@ -553,8 +553,11 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
     let staged_tips = tips.clone();
-    let grant = run_blocking(move || {
+    let (grant, owner) = run_blocking(move || {
         let _guard = cob_locks.repo(&placed);
+        let Resolved::Ready(Some(owner)) = index.owner_of(&placed) else {
+            return Err(XrpcError::conflict("repository was deleted during import"));
+        };
         let Resolved::Ready(Some(grant)) = knot_acl::read_grant(&index, placed) else {
             return Err(XrpcError::conflict("repository was deleted during import"));
         };
@@ -563,26 +566,29 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
             crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
         }
         crate::forks::apply_source_refs(&repo, &refs, &origin, kind)?;
-        Ok(grant)
+        Ok((grant, AccountDid::from(owner)))
     })
     .await?;
+    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
+    let pushing = knot_acl::push_grant(&acl, &state.index, &grant, &owner)
+        .ok_or_else(|| XrpcError::forbidden("the repository owner can't push to it"))?;
     let missing = crate::lfs::mirror_fork_objects(
         Arc::clone(state),
         fork.upstream.clone(),
-        grant,
+        pushing,
         knot_pack::WantOids::new(tips),
         knot_pack::HaveOids::default(),
     )
     .await?;
     if !crate::imports::hosted(state, repo_did) {
-        let _ = state.lfs.handle.store.remove_repo(repo_did);
+        let _ = state.lfs.store().remove(repo_did);
         return Err(XrpcError::conflict("repository was deleted during import"));
     }
     Ok(missing)
 }
 
-fn rollback_local(repos: &Repos, lfs: &knot_lfs::DiskStore, repo_did: &RepoDid) {
-    if let Err(error) = lfs.remove_repo(repo_did) {
+fn rollback_local(repos: &Repos, lfs: &Lfs, repo_did: &RepoDid) {
+    if let Err(error) = lfs.remove(repo_did) {
         tracing::error!(repo = %repo_did, %error, "couldn't roll back lfs prefix");
     }
     if let Err(error) = repos.remove(repo_did) {
@@ -751,7 +757,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let target = RepoRef { owner: did, rkey };
     let deleted = repo_did.clone();
     let home = CobHome::from(&state.knot_did);
-    let lfs_store = Arc::clone(&state.lfs.handle.store);
+    let lfs_store = state.lfs.store().clone();
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
@@ -766,7 +772,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
                 "repo {deleted} was deregistered but registry projection refresh failed: {error}"
             ))
         })?;
-        if let Err(error) = lfs_store.remove_repo(&deleted) {
+        if let Err(error) = lfs_store.remove(&deleted) {
             tracing::warn!(
                 repo = %deleted,
                 %error,

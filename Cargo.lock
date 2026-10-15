@@ -5154,6 +5154,8 @@ dependencies = [
  "knot-cobs",
  "knot-git",
  "knot-index",
+ "knot-lfs",
+ "knot-messages",
  "knot-runtime",
  "knot-types",
  "tempfile",

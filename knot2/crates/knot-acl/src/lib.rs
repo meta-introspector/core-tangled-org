@@ -8,9 +8,13 @@ use knot_types::{
 
 pub use knot_types::Decision;
 
+mod lfs;
 mod repos;
 
-pub use repos::{PushGrant, ReadGrant, Repos, push_grant, read_grant, read_grant_by_path};
+pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
+pub use repos::{
+    ContributeGrant, PushGrant, ReadGrant, Repos, push_grant, read_grant, read_grant_by_path,
+};
 
 pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;

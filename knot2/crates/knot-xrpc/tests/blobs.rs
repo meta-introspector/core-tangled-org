@@ -123,7 +123,7 @@ async fn create_with_blob(
 
 fn aged_blob_path(world: &World, repo: &RepoDid, body: &[u8]) -> std::path::PathBuf {
     let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
-    let store = &world.state.lfs.handle.store;
+    let store = &world.lfs;
     store
         .object_file(knot_lfs::Pool::Attachments, repo, &oid)
         .unwrap()
@@ -645,10 +645,7 @@ async fn an_artifact_keeps_its_blob_listed_and_past_the_sweep() {
     let git = world.layout.open(&did).unwrap();
     let roots = world.state.blobs.live_roots(&git, &did).unwrap();
     let swept = world
-        .state
         .lfs
-        .handle
-        .store
         .sweep_unreferenced(
             &did,
             &roots,

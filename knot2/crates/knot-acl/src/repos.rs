@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use knot_git::{GitError, Layout, Repo};
 use knot_index::{Index, Resolved};
-use knot_types::{AccountDid, ClonePath, KnotId, ObjectFormat, OwnerDid, RepoDid};
+use knot_types::{
+    AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
+};
 
 use crate::{Acl, can_push};
 
@@ -58,6 +60,22 @@ pub struct ReadGrant(RepoDid);
 pub struct PushGrant {
     read: ReadGrant,
     pusher: AccountDid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContributeGrant(ReadGrant);
+
+impl ContributeGrant {
+    pub fn of(read: &ReadGrant, permission: ContributionPermission) -> Option<Self> {
+        permission
+            .contributes()
+            .is_allowed()
+            .then(|| Self(read.clone()))
+    }
+
+    pub fn repo(&self) -> &RepoDid {
+        self.0.repo()
+    }
 }
 
 impl ReadGrant {

@@ -411,6 +411,8 @@ pub struct World {
     _shutdown: tokio::sync::watch::Sender<bool>,
     pub layout: Layout,
     pub lfs_dir: std::path::PathBuf,
+    // the raw store so tests can seed and age objects without going through handlers
+    pub lfs: Arc<knot_lfs::DiskStore>,
     pub router: Router,
     pub state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     clock: Arc<ManualClock>,
@@ -683,18 +685,17 @@ impl World {
         secrets.ensure(&knot).unwrap();
 
         let lfs_store = dir.path().join("lfs");
-        let lfs = {
+        let lfs_handle = {
             std::fs::create_dir_all(&lfs_store).unwrap();
-            knot_xrpc::LfsWeb::new(
-                knot_lfs::LfsHandle::open(
-                    knot_lfs::LfsStorePath::new(&lfs_store),
-                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
-                    knot_lfs::FreeSpaceFloor::new(0),
-                )
-                .unwrap(),
-                8,
+            knot_lfs::LfsHandle::open(
+                knot_lfs::LfsStorePath::new(&lfs_store),
+                knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                knot_lfs::FreeSpaceFloor::new(0),
             )
+            .unwrap()
         };
+        let raw_lfs = Arc::clone(&lfs_handle.store);
+        let lfs = knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs_handle), 8);
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
@@ -799,6 +800,7 @@ impl World {
             _shutdown: shutdown.0,
             layout,
             lfs_dir: lfs_store,
+            lfs: raw_lfs,
             router,
             state,
             clock,

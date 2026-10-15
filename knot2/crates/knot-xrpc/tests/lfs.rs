@@ -15,10 +15,7 @@ const MEDIA: &[u8] = b"\xff\x00heavy media bytes that live outside the odb";
 fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
     let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(MEDIA));
     world
-        .state
         .lfs
-        .handle
-        .store
         .put(
             Pool::Lfs,
             repo,

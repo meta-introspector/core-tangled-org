@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
-use knot_acl::{KnotAcl, ReadGrant, RepoAccess};
+use knot_acl::{ContributeGrant, KnotAcl, ReadGrant, RepoAccess};
 use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
@@ -1343,14 +1343,18 @@ impl Session {
         self.grant.repo()
     }
 
+    pub(crate) fn grant(&self) -> &ReadGrant {
+        &self.grant
+    }
+
     pub(crate) fn permission(&self) -> ContributionPermission {
         self.permission
     }
 
     pub(crate) fn require_contribution(self, act: &'static str) -> Result<Contributor, XrpcError> {
-        match self.permission.contributes() {
-            Decision::Allow => Ok(Contributor { session: self }),
-            Decision::Deny => Err(XrpcError::forbidden(format!(
+        match ContributeGrant::of(&self.grant, self.permission) {
+            Some(grant) => Ok(Contributor { grant }),
+            None => Err(XrpcError::forbidden(format!(
                 "`{act}` belong to contributors this repo's policy allows, and it leaves \
                  you out; {COLLABORATE_REMEDY}"
             ))),
@@ -1359,7 +1363,7 @@ impl Session {
 }
 
 pub(crate) struct Contributor {
-    pub(crate) session: Session,
+    pub(crate) grant: ContributeGrant,
 }
 
 fn require_native<H: HttpTransport, C: Clock>(

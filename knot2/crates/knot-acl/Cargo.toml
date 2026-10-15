@@ -9,6 +9,8 @@ license.workspace = true
 knot-types = { workspace = true }
 knot-index = { workspace = true }
 knot-git = { workspace = true }
+knot-lfs = { workspace = true }
+knot-messages = { workspace = true }
 
 [dev-dependencies]
 knot-index = { workspace = true, features = ["test-support"] }

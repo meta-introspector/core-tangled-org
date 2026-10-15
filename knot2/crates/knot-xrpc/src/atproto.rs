@@ -15,6 +15,7 @@ use crate::query::ValidatedQuery;
 use jacquard_repo::RepoError;
 use jacquard_repo::car::write_car_bytes;
 use jacquard_repo::storage::BlockStore;
+use knot_acl::ReadGrant;
 use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::blocks::GitBlocks;
@@ -109,6 +110,8 @@ fn storage(error: RepoError) -> XrpcError {
 pub(crate) struct AtprotoRepo {
     pub(crate) did: RepoDid,
     pub(crate) repo: Repo,
+    // none for the knot's own repo because it holds no blobs
+    pub(crate) grant: Option<ReadGrant>,
 }
 
 impl AtprotoRepo {
@@ -166,6 +169,7 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
         return Ok(AtprotoRepo {
             did: state.knot_repo.clone(),
             repo: state.repos.open_meta(&state.knot_did)?,
+            grant: None,
         });
     }
     let RepoSubject::Did(did) = subject else {
@@ -174,7 +178,8 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     match knot_acl::read_grant(&state.index, did.clone()) {
         Resolved::Ready(Some(grant)) => Ok(AtprotoRepo {
             repo: state.repos.open(&grant)?,
-            did: grant.into_repo(),
+            did: grant.repo().clone(),
+            grant: Some(grant),
         }),
         Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
         Resolved::Warming => Err(crate::reads::warming()),

@@ -355,12 +355,14 @@ fn state_from(
         let lfs_dir = dir.path().join("lfs");
         std::fs::create_dir_all(&lfs_dir).unwrap();
         crate::LfsWeb::new(
-            knot_lfs::LfsHandle::open(
-                knot_lfs::LfsStorePath::new(&lfs_dir),
-                knot_lfs::LfsSize::new(64 * 1024 * 1024),
-                knot_lfs::FreeSpaceFloor::new(0),
-            )
-            .unwrap(),
+            knot_acl::Lfs::new(
+                knot_lfs::LfsHandle::open(
+                    knot_lfs::LfsStorePath::new(&lfs_dir),
+                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                    knot_lfs::FreeSpaceFloor::new(0),
+                )
+                .unwrap(),
+            ),
             8,
         )
     };

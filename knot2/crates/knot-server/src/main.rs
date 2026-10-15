@@ -664,7 +664,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         firehose: Arc::new(
             knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
-        lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
+        lfs: knot_xrpc::LfsWeb::new(
+            knot_acl::Lfs::new(lfs_handle.clone()),
+            lfs_max_http_downloads,
+        ),
         blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),

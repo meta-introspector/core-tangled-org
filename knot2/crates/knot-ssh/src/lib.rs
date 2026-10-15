@@ -85,7 +85,7 @@ pub struct SshState<H, C> {
 
 #[derive(Clone)]
 pub(crate) struct LfsRuntime {
-    pub(crate) handle: knot_lfs::LfsHandle,
+    pub(crate) store: knot_acl::Lfs,
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) peer_slots: Arc<PreAuthLimiter>,
 }
@@ -160,7 +160,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             proxy_protocol_from: TrustedProxies::default(),
             maintenance: MaintenanceHandle::disabled(),
             lfs: LfsRuntime {
-                handle,
+                store: knot_acl::Lfs::new(handle),
                 slots: Arc::new(Semaphore::new(lfs_max_transfers)),
                 peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
                     PerPeerInflight::new(lfs_max_transfers),

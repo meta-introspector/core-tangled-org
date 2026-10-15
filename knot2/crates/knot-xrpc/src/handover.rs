@@ -15,7 +15,7 @@ use knot_capability::Capability;
 use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
 use knot_index::Resolved;
-use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
+use knot_lfs::{ClaimedSize, LfsOid, Pool};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
@@ -911,13 +911,12 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
     if wanted.is_empty() {
         return Ok(());
     }
-    let lfs = &state.lfs;
+    let grant = ReadGrant::internal(repo.clone());
+    let store = state.lfs.open(&grant);
+    let writer = state.lfs.store().open_internal(&grant);
     for cid in wanted {
         let oid = LfsOid::from_digest(cid.digest());
-        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
-            .await?
-            .is_some()
-        {
+        if probe_blob(store.clone(), &oid).await?.is_some() {
             continue;
         }
         let mut url = foster.url("xrpc/com.atproto.sync.getBlob");
@@ -926,24 +925,20 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
             .append_pair("cid", &cid.to_string());
         let bytes = fetch_blob(state, &url, &cid).await?;
         let claimed = ClaimedSize::new(bytes.len() as u64);
-        let permit = lfs.handle.admission.admit(claimed).map_err(|error| {
+        let permit = writer.admit(claimed).map_err(|error| {
             XrpcError::internal(format!(
                 "the blob store can't take the transferred bytes: {error}"
             ))
         })?;
-        let stored = Arc::clone(&lfs.handle.store);
-        let target = repo.clone();
+        let stored = writer.clone();
         let owned = oid.clone();
         run_blocking(move || {
-            let outcome = stored.put(Pool::Attachments, &target, &owned, claimed, &mut &bytes[..]);
+            let outcome = stored.put(Pool::Attachments, &owned, claimed, &mut &bytes[..]);
             drop(permit);
             outcome.map_err(|error| XrpcError::internal(error.to_string()))
         })
         .await?;
-        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
-            .await?
-            .is_none()
-        {
+        if probe_blob(store.clone(), &oid).await?.is_none() {
             return Err(XrpcError::internal(format!(
                 "the blob store didn't keep the bytes it just stored for {cid}"
             )));
@@ -953,15 +948,13 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
 }
 
 async fn probe_blob(
-    store: Arc<knot_lfs::DiskStore>,
-    repo: &RepoDid,
+    store: knot_acl::RepoLfs,
     oid: &LfsOid,
 ) -> Result<Option<knot_lfs::LfsSize>, XrpcError> {
-    let target = repo.clone();
     let oid = oid.clone();
     run_blocking(move || {
         store
-            .probe(Pool::Attachments, &target, &oid)
+            .probe(Pool::Attachments, &oid)
             .map_err(|error| XrpcError::internal(error.to_string()))
     })
     .await

@@ -558,7 +558,11 @@ async fn upload_blob<H: HttpTransport, C: Clock>(
         }
         Resolved::Warming => return Err(warming()),
     }
-    crate::blobs::store_upload(state, params.repo_did, &headers, body).await
+    let store = state
+        .lfs
+        .store()
+        .open_internal(&ReadGrant::internal(params.repo_did));
+    crate::blobs::store_upload(state, store, &headers, body).await
 }
 
 async fn ack_handover<H: HttpTransport, C: Clock>(
@@ -1493,7 +1497,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
     let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let lfs_store = Arc::clone(&state.lfs.handle.store);
+    let lfs_store = state.lfs.store().clone();
     let deleted = repo.clone();
     let home = CobHome::from(&state.knot_did);
     let now = state.now();
@@ -1517,7 +1521,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
                     "repo {deleted} was deregistered but registry projection refresh failed: {error}"
                 ))
             })?;
-            if let Err(error) = lfs_store.remove_repo(&deleted) {
+            if let Err(error) = lfs_store.remove(&deleted) {
                 tracing::warn!(
                     repo = %deleted,
                     %error,

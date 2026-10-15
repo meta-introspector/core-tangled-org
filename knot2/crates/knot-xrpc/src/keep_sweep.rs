@@ -146,6 +146,7 @@ async fn unpinned<H: HttpTransport, C: Clock>(
         let found = crate::atproto::AtprotoRepo {
             did: repo.clone(),
             repo: state.repos.open(&grant)?,
+            grant: Some(grant.clone()),
         };
         let mut unpinned = Vec::new();
         for (rkey, value) in crate::atproto::records_in(&found, PATCH_COLLECTION)? {
