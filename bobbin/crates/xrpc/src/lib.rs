@@ -426,6 +426,10 @@ pub fn router(state: AppState) -> Router {
             get(get_repos_by_repo_dids),
         )
         .route("/xrpc/sh.tangled.repo.getRepoByName", get(get_repo_by_name))
+        .route(
+            "/xrpc/org.tangled.temp.repo.getRepoByName",
+            get(repo::get_repo_by_name),
+        )
         .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
         .route(

@@ -1,6 +1,6 @@
 use crate::{
     AppState, XrpcError, fetch,
-    view::{build_profile_basic, build_repo_view_basic},
+    view::{self, build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
 use bobbin_types::{
@@ -8,7 +8,10 @@ use bobbin_types::{
     ids::owner_did_from_aturi,
     org_tangled::{
         actor as org_actor,
+        git::refs::{Refs, RefsRecord},
         repo as org_repo,
+        repo::manifest::{Manifest, ManifestRecord},
+        temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
             TicketViewDetailed, get_ticket_view,
             ticket::{Ticket, TicketRecord},
@@ -17,6 +20,43 @@ use bobbin_types::{
     sh_tangled::{actor as sh_actor, repo as sh_repo},
 };
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
+use jacquard_common::types::did::Did;
+use jacquard_common::types::value::to_data;
+
+pub(crate) async fn get_repo_by_name(
+    State(state): State<AppState>,
+    ExtractXrpc(params): ExtractXrpc<get_repo_by_name::GetRepoByNameRequest>,
+) -> Result<XrpcResponse<get_repo_by_name::GetRepoByNameRequest>, XrpcError> {
+    let repo_did = state
+        .claims
+        .repo_by_name(params.owner.as_str(), params.name.as_str())
+        .and_then(|r| Did::new_owned(r).ok())
+        .ok_or(XrpcError::NotFound)?;
+    let (manifest_uri, refs_uri) = (view::manifest_uri(&repo_did), view::refs_uri(&repo_did));
+    let (manifest, knot, refs) = tokio::join!(
+        fetch::<ManifestRecord, Manifest>(&state, &manifest_uri),
+        state.identity.repo_knot(&repo_did),
+        fetch::<RefsRecord, Refs>(&state, &refs_uri),
+    );
+    let (body, manifest) = manifest?;
+    let refs = match refs {
+        Ok((_, refs)) => Some(refs),
+        Err(XrpcError::NotFound) => None,
+        Err(e) => return Err(e),
+    };
+    Ok(XrpcResponse(get_repo_by_name::GetRepoByNameOutput {
+        uri: body.uri.clone(),
+        cid: Some(body.cid.clone()),
+        value: to_data(&manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
+        knot: knot.map(Into::into),
+        git: refs.map(|refs| GitInfo {
+            default_branch: refs.default_branch,
+            is_empty: refs.refs.is_empty(),
+            extra_data: Default::default(),
+        }),
+        extra_data: Default::default(),
+    }))
+}
 
 pub(crate) async fn get_ticket_view(
     State(state): State<AppState>,

@@ -51,7 +51,7 @@ export const getRepoByName = (
 	owner: string,
 	name: string,
 	init?: XrpcRequestInit
-) => jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepoByName", { owner, name }, init);
+) => jsonGet<RepoView>(ctx, "org.tangled.temp.repo.getRepoByName", { owner, name }, init);
 
 export interface RepoListPage {
 	cursor?: string | null;

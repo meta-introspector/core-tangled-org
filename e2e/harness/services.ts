@@ -325,7 +325,7 @@ export const bobbin = {
 	absent: deleted,
 	// a stall here means knot2 is rate limiting hydrant's backfill
 	repoByName: (owner: string, name: string) =>
-		get(xrpc(config.bobbinUrl, "sh.tangled.repo.getRepoByName", { owner, name })),
+		get(xrpc(config.bobbinUrl, "org.tangled.temp.repo.getRepoByName", { owner, name })),
 	hasRepo: (ownerDid: string, name: string) =>
 		until(
 			`bobbin should know the repo ${name} (hydrant may be backing off knot2)`,

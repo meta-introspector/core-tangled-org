@@ -227,7 +227,7 @@ describe("resolveRepoByName", () => {
 		const view = await resolveRepoByName(makeCtx(fetchMock), owner, "infra");
 		expect(view?.uri).toBe(`at://${owner}/sh.tangled.repo/3lzg6enurmo22`);
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.getRepoByName");
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.repo.getRepoByName");
 		expect(url.searchParams.get("owner")).toBe(owner);
 		expect(url.searchParams.get("name")).toBe("infra");
 	});
