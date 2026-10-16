@@ -144,6 +144,13 @@ impl World {
         Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
     }
 
+    pub fn on_meta<P: KnotAuthored>(&self, object: CobId, change: &P, t: i64) {
+        let meta = Repo::open(&self.meta_path).unwrap();
+        CobStore::new(&meta)
+            .update(&meta_home(), object, change, &self.signer, at(t))
+            .unwrap();
+    }
+
     pub fn on_repo<P: KnotAuthored>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
         let git = self.layout.open(repo).unwrap();
         CobStore::new(&git)

@@ -464,6 +464,16 @@ fn apply(
     entries
 }
 
+pub(crate) enum Touched {
+    Everything,
+    Repos(Vec<RepoDid>),
+}
+
+pub(crate) struct RegistryTurn {
+    pub(crate) evacuated: Vec<RepoDid>,
+    pub(crate) touched: Touched,
+}
+
 #[derive(Clone, Copy)]
 struct RecordSlot {
     owner: OwnerKey,
@@ -502,7 +512,7 @@ impl RegistryProjection {
         self.coverage.set(Coverage::Warming);
     }
 
-    pub(crate) fn reset(&self, interner: &Interner) -> Vec<RepoDid> {
+    pub(crate) fn reset(&self, interner: &Interner) -> RegistryTurn {
         let mut tip = self
             .tip
             .lock()
@@ -514,7 +524,10 @@ impl RegistryProjection {
         self.records.clear_sync();
         *tip = None;
         self.coverage.set(Coverage::Ready);
-        evacuated
+        RegistryTurn {
+            evacuated,
+            touched: Touched::Everything,
+        }
     }
 
     pub(crate) fn resolve(
@@ -660,6 +673,10 @@ impl RegistryProjection {
         )
     }
 
+    pub(crate) fn private_repos(&self, interner: &Interner) -> Vec<RepoDid> {
+        self.repos_where(interner, |slot| slot.visibility == Visibility::Private)
+    }
+
     fn repos_where(&self, interner: &Interner, keep: impl Fn(&RecordSlot) -> bool) -> Vec<RepoDid> {
         let mut repos = BTreeSet::new();
         self.records.iter_sync(|repo, slot| {
@@ -695,7 +712,7 @@ impl RegistryProjection {
         interner: &Interner,
         store: &CobStore,
         object: CobId,
-    ) -> Result<Vec<RepoDid>, IndexError> {
+    ) -> Result<RegistryTurn, IndexError> {
         let mut tip = self
             .tip
             .lock()
@@ -708,7 +725,10 @@ impl RegistryProjection {
                 self.seed(interner, &registry);
                 *tip = Some(seeded);
                 self.coverage.set(Coverage::Ready);
-                Ok(Vec::new())
+                Ok(RegistryTurn {
+                    evacuated: Vec::new(),
+                    touched: Touched::Everything,
+                })
             }
             Some(prev) => {
                 let delta = store
@@ -716,10 +736,19 @@ impl RegistryProjection {
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
                 let decoded = decode_delta::<RegistryChange>(&delta.changes)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
+                let registered = decoded.iter().filter_map(|change| match change {
+                    RegistryChange::Register(registration) => Some(registration.repo.clone()),
+                    _ => None,
+                });
+                let mut touched: Vec<RepoDid> = registered.collect();
                 let displaced = self.apply_delta(interner, decoded);
+                touched.extend(displaced.iter().map(|repo| interner.resolve_repo(*repo)));
                 *tip = Some(delta.tip);
                 self.coverage.set(Coverage::Ready);
-                Ok(self.evacuated(interner, displaced))
+                Ok(RegistryTurn {
+                    evacuated: self.evacuated(interner, displaced),
+                    touched: Touched::Repos(touched),
+                })
             }
         }
     }
