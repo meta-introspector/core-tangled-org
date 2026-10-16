@@ -53,6 +53,8 @@ export type WebConfig = {
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
 	liarPdsUrl: string;
+	/** empty turns the Tangled1.0 knot migration check off */
+	liarKnotUrl: string;
 	/** fakes the liar pds and hydrant's tombstone pickup */
 	liarMock: boolean;
 };
@@ -106,6 +108,7 @@ type WebConfigEnv = {
 	MIGRATOR_URL?: string;
 	GOOGLE_SITE_VERIFICATION?: string;
 	LIAR_PDS_URL?: string;
+	LIAR_KNOT_URL?: string;
 	LIAR_MOCK?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
@@ -136,6 +139,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: cleanUrl(values.LIAR_PDS_URL, ""),
+	liarKnotUrl: cleanUrl(values.LIAR_KNOT_URL, ""),
 	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? "")
 });
 

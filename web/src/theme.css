@@ -152,6 +152,7 @@
 	--color-border-focus-success: #22c55e;
 	--color-border-focus-danger: #f43f5e;
 	--color-border-success: #15803d;
+	--color-border-warning: #fcd34d;
 	--color-border-danger: #fda4af;
 	--color-border-danger-subtle: #fecdd3;
 	--color-border-navigation-item-active: #e5e5e5;
@@ -845,6 +846,7 @@
 		--color-border-focus-success: #22c55e;
 		--color-border-focus-danger: #f43f5e;
 		--color-border-success: #15803d;
+		--color-border-warning: #92400e;
 		--color-border-danger: #9f1239;
 		--color-border-navigation-item-active: #2a2a2a;
 

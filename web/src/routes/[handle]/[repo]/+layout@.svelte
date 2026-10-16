@@ -6,6 +6,7 @@
 	import type { LanguageSlice } from "$lib/components/repo/types";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
+	import KnotUpgradeBanner from "$lib/components/repo/KnotUpgradeBanner.svelte";
 	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoRepoheaderFullMetadata from "$lib/bones/repo-repoheader--full-metadata.bones.json";
@@ -24,6 +25,7 @@
 	const viewerSubscriptionRkey = $derived(data.viewerSubscriptionRkey);
 	const source = $derived(data.source);
 	const access = $derived(data.viewerAccess);
+	const knotInfo = $derived(data.knotInfo);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);
@@ -205,6 +207,14 @@
 		/>
 	{/if}
 </svelte:head>
+
+{#if !standalone}
+	{#await knotInfo then info}
+		{#if info.needsUpgrade && resolvedRepo}
+			<KnotUpgradeBanner reason={info.needsUpgrade} knot={resolvedRepo.knot} />
+		{/if}
+	{/await}
+{/if}
 
 <section
 	class={standalone

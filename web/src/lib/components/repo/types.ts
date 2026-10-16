@@ -29,6 +29,11 @@ export interface RepoSource {
 	name: string;
 }
 
+export interface KnotInfo {
+	/** liar-knot: the repo did still points at the liar knot */
+	needsUpgrade: "liar-knot" | null;
+}
+
 export interface RepoCounts {
 	stars: number;
 	/** open only, same as the appview's tabs. drop the filter for the total */

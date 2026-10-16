@@ -10,8 +10,10 @@ import { early, hold, orNull, parallel, settle, stream, toHttpError } from "$lib
 import type { RepoRecord } from "$lib/api/records";
 import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
+import { pointsAtLiar } from "$lib/migration/status";
+import { getConfig } from "$lib/server/config";
 import type { BobbinContext } from "$lib/api/client";
-import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
+import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 import type { LayoutServerLoad } from "./$types";
 
 const FALLBACK_BRANCH = "main";
@@ -145,6 +147,25 @@ export const load: LayoutServerLoad = async (event) => {
 		)
 	);
 
+	const { liarKnotUrl } = getConfig(event.platform);
+	const knotInfoPromise = stream(
+		resolved.then(async ({ repo }): Promise<KnotInfo> => {
+			// TODO(pre-1.0): drop once every repo has a did
+			if (!repo.repoDid) {
+				return { needsUpgrade: null };
+			}
+			if (liarKnotUrl) {
+				const doc = await resolveMiniDoc(ctx, repo.repoDid).catch(() => null);
+				if (doc && pointsAtLiar(doc.pds, liarKnotUrl)) {
+					return { needsUpgrade: "liar-knot" };
+				}
+			}
+			// TODO: call `org.tangled.knot.describeKnot` to fetch capabilities
+			// return { needsUpgrade: "knot-missing-capabilities", capabilities: [...] }
+			return { needsUpgrade: null };
+		})
+	);
+
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
 	const viewerAccessPromise = stream(
@@ -179,7 +200,8 @@ export const load: LayoutServerLoad = async (event) => {
 				counts: counts ?? countsPromise,
 				...viewer,
 				viewerAccess: viewerAccessPromise,
-				source: sourcePromise
+				source: sourcePromise,
+				knotInfo: knotInfoPromise
 			},
 			event
 		);
@@ -194,7 +216,8 @@ export const load: LayoutServerLoad = async (event) => {
 			viewerStarRkey: viewerStarPromise,
 			viewerSubscriptionRkey: viewerSubscriptionPromise,
 			viewerAccess: viewerAccessPromise,
-			source: sourcePromise
+			source: sourcePromise,
+			knotInfo: knotInfoPromise
 		},
 		event
 	);
