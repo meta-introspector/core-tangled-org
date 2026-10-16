@@ -2,16 +2,17 @@ mod common;
 
 use axum::Router;
 use axum::body::Body;
-use http::{HeaderMap, HeaderValue, Request, StatusCode, header};
+use http::{HeaderMap, Request, StatusCode};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{RepoRegistryCob, Spindle, set_repo_spindle};
 use knot_git::Repo;
-use knot_types::{
-    AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, Syncers, UnixSeconds, Visibility,
-};
+use knot_types::{AccountDid, OwnerDid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
 use tower::ServiceExt;
 
-use common::{World, declared, get_with_headers, git_router, nsid, owner, post_as, service_jwt};
+use common::{
+    World, bearer_headers, declared, get_with_headers, ghost, git_router, knot_service_did, nsid,
+    owner, post_as,
+};
 
 const LIST_REFS: &str = "org.tangled.git.listRefs";
 const FETCH: &str = "org.tangled.git.uploadPack";
@@ -28,19 +29,6 @@ fn other_ci() -> AccountDid {
 
 fn service(did: &AccountDid) -> ServiceDid {
     ServiceDid::new(did.as_str()).unwrap()
-}
-
-fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
-    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
-    world.layout.create(&did).unwrap();
-    world.register_as(
-        &did,
-        &RepoName::new(name).unwrap(),
-        &RepoRkey::new(name).unwrap(),
-        visibility,
-    );
-    world.state.index.ensure_collaborators(&did).unwrap();
-    did
 }
 
 fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
@@ -65,13 +53,7 @@ fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
 }
 
 fn bearer(lxm: &str, actor: &AccountDid) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    let token = service_jwt(&nsid(lxm), actor);
-    headers.insert(
-        header::AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
-    );
-    headers
+    bearer_headers(&nsid(lxm), actor, &knot_service_did())
 }
 
 async fn list_refs_as(world: &World, repo: &RepoDid, actor: &AccountDid) -> (StatusCode, String) {
@@ -104,7 +86,7 @@ async fn fetch_as(router: &Router, repo: &RepoDid, actor: &AccountDid) -> Status
 #[tokio::test]
 async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
     let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     let router = git_router(&world);
     name_spindle(&world, &hidden, Some(&ci()));
 
@@ -128,8 +110,8 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
 #[tokio::test]
 async fn another_service_gets_the_missing_repo_answer() {
     let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let ghost = ghost();
     let router = git_router(&world);
     name_spindle(&world, &hidden, Some(&ci()));
 
@@ -149,15 +131,15 @@ async fn another_service_gets_the_missing_repo_answer() {
 #[tokio::test]
 async fn a_spindle_reads_only_the_repo_that_names_it() {
     let world = World::new();
-    let ours = repo(&world, "ours", Visibility::Private);
-    let theirs = repo(&world, "theirs", Visibility::Private);
+    let ours = world.fixture_repo("ours", Visibility::Private);
+    let theirs = world.fixture_repo("theirs", Visibility::Private);
     let router = git_router(&world);
     name_spindle(&world, &ours, Some(&ci()));
     name_spindle(&world, &theirs, Some(&other_ci()));
 
     assert_eq!(list_refs_as(&world, &ours, &ci()).await.0, StatusCode::OK);
     let refused = list_refs_as(&world, &theirs, &ci()).await;
-    let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
+    let ghost = ghost();
     assert_eq!(refused, list_refs_as(&world, &ghost, &ci()).await);
     assert_ne!(fetch_as(&router, &theirs, &ci()).await, StatusCode::OK);
 }
@@ -165,7 +147,7 @@ async fn a_spindle_reads_only_the_repo_that_names_it() {
 #[tokio::test]
 async fn changing_the_manifests_spindle_moves_the_grant_at_once() {
     let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     let router = git_router(&world);
 
     assert_ne!(fetch_as(&router, &hidden, &ci()).await, StatusCode::OK);
@@ -190,7 +172,7 @@ async fn changing_the_manifests_spindle_moves_the_grant_at_once() {
 #[tokio::test]
 async fn a_spindle_token_cant_push_or_write() {
     let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     let router = git_router(&world);
     name_spindle(&world, &hidden, Some(&ci()));
 
@@ -231,8 +213,8 @@ async fn a_spindle_token_cant_push_or_write() {
 async fn a_spindle_that_is_also_a_declared_syncer_keeps_both_rules() {
     let declared = declared(ci().as_str(), &[FETCH, LIST_REFS]);
     let world = World::declaring(Syncers::new(vec![declared]).unwrap());
-    let named = repo(&world, "named", Visibility::Private);
-    let leased = repo(&world, "leased", Visibility::Private);
+    let named = world.fixture_repo("named", Visibility::Private);
+    let leased = world.fixture_repo("leased", Visibility::Private);
     let router = git_router(&world);
     name_spindle(&world, &named, Some(&ci()));
 
@@ -270,7 +252,7 @@ async fn lfs_batch_as(world: &World, uri: String, actor: &AccountDid) -> StatusC
 #[tokio::test]
 async fn the_manifests_spindle_reads_lfs_through_every_url_form() {
     let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     name_spindle(&world, &hidden, Some(&ci()));
     let urls = [
         format!("/{hidden}/info/lfs/objects/batch"),

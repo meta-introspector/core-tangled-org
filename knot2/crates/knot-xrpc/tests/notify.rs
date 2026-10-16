@@ -7,10 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
-use knot_types::{
-    AccountDid, Did, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, Syncers, UnixSeconds,
-    Visibility,
-};
+use knot_types::{AccountDid, Did, RecordRkey, RefName, RepoDid, Syncers, UnixSeconds, Visibility};
 
 use common::{Sent, World, declared, nsid, owner, post_authed};
 use knot_xrpc::notify::SweepMemory;
@@ -44,19 +41,6 @@ fn world_with(syncers: &[(&Did, &[&str])]) -> World {
         world.publish_service(did, "#tangled_syncer", &format!("https://{host}"));
     }
     world
-}
-
-fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
-    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
-    world.layout.create(&did).unwrap();
-    world.register_as(
-        &did,
-        &RepoName::new(name).unwrap(),
-        &RepoRkey::new(name).unwrap(),
-        visibility,
-    );
-    world.state.index.ensure_collaborators(&did).unwrap();
-    did
 }
 
 fn write(world: &World, did: &RepoDid, rkeys: &[&str], at: i64) {
@@ -96,7 +80,7 @@ fn covered_owner(world: &World) {
 async fn a_private_write_goes_to_a_covered_syncer_that_lists_the_nsid() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[(&bobbin, &[WRITE]), (&deliberi, &[DESCRIBE])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
 
     write(&world, &hidden, &["reef"], 1_000);
@@ -141,7 +125,7 @@ async fn a_private_write_goes_to_a_covered_syncer_that_lists_the_nsid() {
 async fn a_delete_op_carries_no_value() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[WRITE])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
     write(&world, &hidden, &["reef"], 1_000);
     settled(&world, 1).await;
@@ -161,7 +145,7 @@ async fn a_delete_op_carries_no_value() {
 async fn a_write_with_no_covering_lease_is_not_sent() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[WRITE])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
 
     write(&world, &hidden, &["reef"], 1_000);
     settled(&world, 1).await;
@@ -173,7 +157,7 @@ async fn a_write_with_no_covering_lease_is_not_sent() {
 async fn a_public_repo_write_is_not_sent() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[WRITE])]);
-    let open = repo(&world, "open", Visibility::Public);
+    let open = world.fixture_repo("open", Visibility::Public);
     covered_owner(&world);
 
     write(&world, &open, &["reef"], 1_000);
@@ -186,7 +170,7 @@ async fn a_public_repo_write_is_not_sent() {
 async fn a_write_nobody_listens_for_is_not_sent() {
     let deliberi = deliberi();
     let world = world_with(&[(&deliberi, &[DESCRIBE])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
 
     write(&world, &hidden, &["reef"], 1_000);
@@ -200,7 +184,7 @@ async fn a_syncer_without_an_endpoint_entry_is_skipped() {
     let declared = [&bobbin, &deliberi].map(|did| declared(did.as_str(), &[WRITE]));
     let world = World::declaring_administered(Syncers::new(declared.to_vec()).unwrap());
     world.publish_service(&bobbin, "#tangled_syncer", "https://bobbin.example");
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
 
     write(&world, &hidden, &["reef"], 1_000);
@@ -230,7 +214,7 @@ async fn delete(world: &World, did: &RepoDid) {
 async fn deleting_a_private_repo_sends_space_deleted_without_asking_for_a_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[(&bobbin, &[DELETED]), (&deliberi, &[WRITE])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
 
     delete(&world, &hidden).await;
     settled(&world, 1).await;
@@ -245,7 +229,7 @@ async fn deleting_a_private_repo_sends_space_deleted_without_asking_for_a_lease(
 async fn deleting_a_public_repo_notifies_no_syncer() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[DELETED])]);
-    let open = repo(&world, "open", Visibility::Public);
+    let open = world.fixture_repo("open", Visibility::Public);
 
     delete(&world, &open).await;
 
@@ -265,7 +249,7 @@ async fn sweep(world: &World, memory: &mut SweepMemory) {
 async fn a_lapsed_lease_is_reported_once() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[LAPSED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let mut last = SweepMemory::default();
 
@@ -288,7 +272,7 @@ async fn a_lapsed_lease_is_reported_once() {
 async fn a_lapse_while_the_knot_was_down_is_still_reported() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[LAPSED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
 
@@ -306,7 +290,7 @@ async fn a_lapse_while_the_knot_was_down_is_still_reported() {
 async fn a_deleted_repo_is_not_reported_as_lapsed() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[DELETED, LAPSED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let mut last = SweepMemory::default();
     sweep(&world, &mut last).await;
@@ -330,7 +314,7 @@ fn covered_ref() -> RefName {
 async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lapse() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[LAPSED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
 
@@ -369,7 +353,7 @@ async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lap
 async fn a_failed_write_is_retried_on_the_next_sweep() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[LAPSED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let blob = meta.git().write_blob(b"[]").unwrap().detach();
@@ -417,7 +401,7 @@ fn claims_of(sent: &Sent) -> (serde_json::Value, String, Vec<u8>) {
 async fn the_notification_is_a_service_token_from_the_knot_to_the_syncer() {
     let bobbin = bobbin();
     let world = world_with(&[(&bobbin, &[DELETED])]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     delete(&world, &hidden).await;
     settled(&world, 1).await;
     let sent = world.sent();

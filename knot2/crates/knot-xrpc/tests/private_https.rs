@@ -78,7 +78,7 @@ fn stand_in(world: World) -> Stand {
         router,
         hidden,
         open,
-        ghost: RepoDid::new("did:plc:ghostfixture").unwrap(),
+        ghost: common::ghost(),
         work,
         head,
     }

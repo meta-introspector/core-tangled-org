@@ -250,6 +250,34 @@ pub fn declared(did: &str, lxm: &[&str]) -> knot_types::Syncer {
     knot_types::Syncer::new(knot_types::ServiceDid::new(did).unwrap(), lxm).unwrap()
 }
 
+pub fn bobbin() -> AccountDid {
+    AccountDid::new("did:web:bobbin.example").unwrap()
+}
+
+pub fn stranger() -> AccountDid {
+    AccountDid::new("did:plc:urchin").unwrap()
+}
+
+pub fn ghost() -> RepoDid {
+    RepoDid::new("did:plc:ghostfixture").unwrap()
+}
+
+pub fn world_declaring(lxm: &[&str]) -> World {
+    let bobbin = declared(bobbin().as_str(), lxm);
+    World::declaring(Syncers::new(vec![bobbin]).unwrap())
+}
+
+pub fn bearer_headers(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {}", service_jwt_for(method, actor, audience))
+            .parse()
+            .unwrap(),
+    );
+    headers
+}
+
 pub fn fixture_collection() -> RecordCollection {
     RecordCollection::new(FIXTURE_COLLECTION).unwrap()
 }
@@ -900,6 +928,19 @@ impl World {
             services,
             sent,
         }
+    }
+
+    pub fn fixture_repo(&self, name: &str, visibility: knot_types::Visibility) -> RepoDid {
+        let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
+        self.layout.create(&did).unwrap();
+        self.register_as(
+            &did,
+            &RepoName::new(name).unwrap(),
+            &RepoRkey::new(name).unwrap(),
+            visibility,
+        );
+        self.state.index.ensure_collaborators(&did).unwrap();
+        did
     }
 
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {

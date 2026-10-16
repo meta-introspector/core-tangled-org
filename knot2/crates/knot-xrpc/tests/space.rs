@@ -1,47 +1,23 @@
 mod common;
 
-use http::{HeaderMap, HeaderValue, StatusCode, header};
+use http::{HeaderMap, StatusCode};
 use knot_index::Resolved;
 use knot_record::chain;
-use knot_types::{AccountDid, RepoDid, RepoName, RepoRkey, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, RepoDid, Visibility};
 
 use common::{
-    World, create_ticket, declared, enable_chain, get_with_headers, nsid, owner, service_jwt_for,
+    World, bearer_headers, bobbin, create_ticket, enable_chain, get_with_headers, ghost, nsid,
+    owner, stranger, world_declaring,
 };
 
 const OPS: &str = "org.tangled.space.listRepoOps";
 const SPACES: &str = "org.tangled.space.listSpaces";
 const ANCIENT: &str = "2222222222222";
 
-fn bobbin() -> AccountDid {
-    AccountDid::new("did:web:bobbin.example").unwrap()
-}
-
-fn stranger() -> AccountDid {
-    AccountDid::new("did:plc:urchin").unwrap()
-}
-
-fn world_declaring(lxm: &[&str]) -> World {
-    let bobbin = declared(bobbin().as_str(), lxm);
-    World::declaring(Syncers::new(vec![bobbin]).unwrap())
-}
-
 fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
-    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
-    world.layout.create(&did).unwrap();
-    world.register_as(
-        &did,
-        &RepoName::new(name).unwrap(),
-        &RepoRkey::new(name).unwrap(),
-        visibility,
-    );
-    world.state.index.ensure_collaborators(&did).unwrap();
+    let did = world.fixture_repo(name, visibility);
     enable_chain(world, &did);
     did
-}
-
-fn now(world: &World) -> UnixSeconds {
-    world.state.now()
 }
 
 // aud is the repo for listRepoOps and the knot for listSpaces
@@ -52,16 +28,8 @@ async fn get_as(
     actor: &AccountDid,
     audience: &str,
 ) -> (StatusCode, serde_json::Value) {
-    let token = service_jwt_for(
-        &nsid(method),
-        actor,
-        &knot_types::ServiceDid::new(audience).unwrap(),
-    );
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        header::AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
-    );
+    let audience = knot_types::ServiceDid::new(audience).unwrap();
+    let headers = bearer_headers(&nsid(method), actor, &audience);
     let (status, _, body) =
         get_with_headers(world, &format!("/xrpc/{method}?{query}"), headers).await;
     (status, serde_json::from_slice(&body).unwrap_or_default())
@@ -72,15 +40,10 @@ async fn raw_ops(
     did: &RepoDid,
     actor: Option<&AccountDid>,
 ) -> (StatusCode, axum::body::Bytes) {
-    let mut headers = HeaderMap::new();
-    if let Some(actor) = actor {
-        let audience = knot_types::ServiceDid::new(did.as_str()).unwrap();
-        let token = service_jwt_for(&nsid(OPS), actor, &audience);
-        headers.insert(
-            header::AUTHORIZATION,
-            HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
-        );
-    }
+    let audience = knot_types::ServiceDid::new(did.as_str()).unwrap();
+    let headers = actor.map_or_else(HeaderMap::new, |actor| {
+        bearer_headers(&nsid(OPS), actor, &audience)
+    });
     let path = format!("/xrpc/{OPS}?space={did}");
     let (status, _, body) = get_with_headers(world, &path, headers).await;
     (status, body)
@@ -256,7 +219,7 @@ async fn a_since_the_chain_cant_walk_back_to_is_since_too_old() {
 async fn a_reader_who_cant_see_the_repo_gets_the_missing_repo_answer_byte_for_byte() {
     let world = world_declaring(&[OPS]);
     let hidden = repo(&world, "hidden", Visibility::Private);
-    let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
+    let ghost = ghost();
     let deliberi = AccountDid::new("did:web:deliberi.example").unwrap();
 
     let missing = raw_ops(&world, &ghost, Some(&stranger())).await;
@@ -289,7 +252,7 @@ async fn a_collaborator_lists_ops_and_a_public_repo_needs_no_login() {
     create_ticket(&world, &hidden, "kelp", "").await;
     create_ticket(&world, &open, "reef", "").await;
     let mate = AccountDid::new("did:plc:clownfish").unwrap();
-    world.add_collaborator(&hidden, &mate, &owner(), now(&world));
+    world.add_collaborator(&hidden, &mate, &owner(), world.state.now());
 
     let (status, page) = ops_as(&world, &hidden, "", &mate).await;
     assert_eq!(status, StatusCode::OK, "{page}");
@@ -314,8 +277,9 @@ async fn list_spaces_for_a_syncer_carries_the_lease_expiry() {
     assert_eq!(status, StatusCode::OK, "{none}");
     assert!(uris(&none).is_empty(), "no member holds a lease yet");
 
-    world.state.index.renew_lease(&owner(), now(&world));
-    let Resolved::Ready(covered) = world.state.index.covered_private_repos(now(&world)) else {
+    world.state.index.renew_lease(&owner(), world.state.now());
+    let Resolved::Ready(covered) = world.state.index.covered_private_repos(world.state.now())
+    else {
         panic!("the index is warm");
     };
     let (status, listed) = spaces_as(&world, "", &bobbin()).await;
@@ -330,7 +294,7 @@ async fn list_spaces_for_a_syncer_carries_the_lease_expiry() {
 async fn list_spaces_for_users_and_anonymous() {
     let world = World::new();
     let hidden = repo(&world, "hidden", Visibility::Private);
-    world.state.index.renew_lease(&owner(), now(&world));
+    world.state.index.renew_lease(&owner(), world.state.now());
 
     let (status, mine) = spaces_as(&world, "", &owner()).await;
     assert_eq!(status, StatusCode::OK, "{mine}");
@@ -357,7 +321,7 @@ async fn list_spaces_pages_by_repo_did() {
         .map(|name| repo(&world, name, Visibility::Private).to_string())
         .collect();
     made.sort();
-    world.state.index.renew_lease(&owner(), now(&world));
+    world.state.index.renew_lease(&owner(), world.state.now());
 
     let (_, first) = spaces_as(&world, "limit=2", &owner()).await;
     assert_eq!(uris(&first), made[..2]);

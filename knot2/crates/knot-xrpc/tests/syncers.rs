@@ -1,42 +1,18 @@
 mod common;
 
-use http::{HeaderMap, HeaderValue, StatusCode, header};
-use knot_types::{AccountDid, RepoDid, RepoName, RepoRkey, Syncers, Visibility};
+use http::StatusCode;
+use knot_types::{AccountDid, RepoDid, Visibility};
 
-use common::{World, declared, get_with_headers, nsid, owner, post_as, service_jwt};
+use common::{
+    World, bearer_headers, bobbin, get_with_headers, ghost, knot_service_did, nsid, owner, post_as,
+    world_declaring,
+};
 
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const CREATE: &str = "com.atproto.repo.createRecord";
 
-fn bobbin() -> AccountDid {
-    AccountDid::new("did:web:bobbin.example").unwrap()
-}
-
-fn world_declaring(lxm: &[&str]) -> World {
-    let bobbin = declared(bobbin().as_str(), lxm);
-    World::declaring(Syncers::new(vec![bobbin]).unwrap())
-}
-
-fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
-    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
-    world.layout.create(&did).unwrap();
-    world.register_as(
-        &did,
-        &RepoName::new(name).unwrap(),
-        &RepoRkey::new(name).unwrap(),
-        visibility,
-    );
-    world.state.index.ensure_collaborators(&did).unwrap();
-    did
-}
-
 async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> (StatusCode, String) {
-    let mut headers = HeaderMap::new();
-    let token = service_jwt(&nsid(DESCRIBE), actor);
-    headers.insert(
-        header::AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
-    );
+    let headers = bearer_headers(&nsid(DESCRIBE), actor, &knot_service_did());
     let path = format!("/xrpc/{DESCRIBE}?repo={did}");
     let (status, _, body) = get_with_headers(world, &path, headers).await;
     let body = String::from_utf8_lossy(&body).replace(did.as_str(), "<repo>");
@@ -46,7 +22,7 @@ async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> (Statu
 #[tokio::test]
 async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
     let world = world_declaring(&[DESCRIBE]);
-    let open = repo(&world, "open", Visibility::Public);
+    let open = world.fixture_repo("open", Visibility::Public);
     let (status, body) = describe_as(&world, &open, &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
@@ -54,8 +30,8 @@ async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
 #[tokio::test]
 async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let ghost = ghost();
 
     let private = describe_as(&world, &hidden, &bobbin()).await;
     let missing = describe_as(&world, &ghost, &bobbin()).await;
@@ -75,7 +51,7 @@ async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_leas
 #[tokio::test]
 async fn a_declared_syncer_is_refused_a_method_outside_its_list() {
     let world = world_declaring(&["com.atproto.sync.getRepo"]);
-    let open = repo(&world, "open", Visibility::Public);
+    let open = world.fixture_repo("open", Visibility::Public);
     let (status, body) = describe_as(&world, &open, &bobbin()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
@@ -83,9 +59,9 @@ async fn a_declared_syncer_is_refused_a_method_outside_its_list() {
 #[tokio::test]
 async fn an_undeclared_service_did_is_a_stranger() {
     let world = world_declaring(&[DESCRIBE]);
-    let open = repo(&world, "open", Visibility::Public);
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
+    let open = world.fixture_repo("open", Visibility::Public);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let ghost = ghost();
     let deliberi = AccountDid::new("did:web:deliberi.example").unwrap();
 
     let (status, body) = describe_as(&world, &open, &deliberi).await;
@@ -98,7 +74,7 @@ async fn an_undeclared_service_did_is_a_stranger() {
 #[tokio::test]
 async fn a_declared_syncer_cant_write_even_when_its_list_names_the_write() {
     let world = world_declaring(&[DESCRIBE, CREATE]);
-    let open = repo(&world, "open", Visibility::Public);
+    let open = world.fixture_repo("open", Visibility::Public);
     let collection = common::ticket_collection();
     let (status, answer) = post_as(
         &world,
