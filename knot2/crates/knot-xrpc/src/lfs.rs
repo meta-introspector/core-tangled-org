@@ -17,15 +17,15 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{HttpStatus, KnotServiceUrl, RepoDid};
+use knot_types::{ClonePath, HttpStatus, KnotServiceUrl, RepoDid};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use url::Url;
 
-use crate::XrpcState;
 use crate::forks::Upstream;
+use crate::{GitTarget, XrpcState};
 
 pub const MAX_BATCH_BYTES: usize = 1024 * 1024;
 
@@ -169,10 +169,20 @@ impl Target<'_> {
         }
     }
 
-    fn repo_did(self) -> Option<RepoDid> {
+    async fn git_target<H: HttpTransport, C: Clock>(self, state: &XrpcState<H, C>) -> GitTarget {
         match self {
-            Target::Named(..) => None,
-            Target::Did(did) => did.repo_did(),
+            Target::Named(owner, name) => {
+                let owner = crate::resolve_owner_segment(state, owner).await.ok();
+                let path = ClonePath::parse(name.as_str());
+                match owner.zip(path) {
+                    Some((owner, path)) => state.path_target(&owner, &path),
+                    None => GitTarget::Path(None),
+                }
+            }
+            Target::Did(did) => match did.repo_did() {
+                Some(did) => GitTarget::Did(did),
+                None => GitTarget::Path(None),
+            },
         }
     }
 
@@ -198,7 +208,7 @@ async fn readable_grant<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
 ) -> Result<ReadGrant, Box<Response>> {
     let viewer = state
-        .git_reader(peer, headers, target.repo_did().as_ref())
+        .git_reader(peer, headers, &target.git_target(state).await)
         .await
         .map_err(challenge)?;
     let anonymous = !headers.contains_key(header::AUTHORIZATION);

@@ -79,7 +79,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::legacy_admin::LegacyAdminSecret;
-use knot_acl::{Admitted, Member, PushGrant, ReadGrant, Repos, Viewer};
+use knot_acl::{Admitted, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer};
 use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
@@ -254,7 +254,19 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.knot_service_url.authority()
     }
 
-    fn viewer_of(&self, proof: Authenticated, method: &Nsid) -> Result<Viewer, XrpcError> {
+    fn viewer_of(
+        &self,
+        proof: Authenticated,
+        method: &Nsid,
+        named: Option<&RepoDid>,
+    ) -> Result<Viewer, XrpcError> {
+        let proof = match spindle_reads(method) {
+            true => match NamedSpindle::admit(&self.index, named, proof) {
+                Ok(spindle) => return Ok(Viewer::repo_spindle(spindle)),
+                Err(proof) => proof,
+            },
+            false => proof,
+        };
         match Admitted::of(proof, &self.syncers, method).map_err(|_| syncer_refused(method))? {
             Admitted::Member(member) => Ok(Viewer::member(member)),
             Admitted::Syncer(syncer) => Ok(Viewer::declared_syncer(syncer)),
@@ -311,7 +323,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let proof = self
             .verify_reusable(&token, method.nsid(), audience.as_ref())
             .await?;
-        self.viewer_of(proof, method.nsid())
+        self.viewer_of(proof, method.nsid(), Some(repo))
     }
 
     pub(crate) async fn authenticate_write(
@@ -373,12 +385,19 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.refuse_syncer(proof, &method)
     }
 
-    // owner/path urls take any audience, pinning one would let a prober map paths to dids
+    pub(crate) fn path_target(&self, owner: &OwnerDid, path: &ClonePath) -> GitTarget {
+        GitTarget::Path(
+            self.index
+                .resolve_clone_path(owner, path)
+                .ready_or_default(),
+        )
+    }
+
     pub(crate) async fn git_reader(
         &self,
         socket: SocketPeer,
         headers: &HeaderMap,
-        repo: Option<&RepoDid>,
+        target: &GitTarget,
     ) -> Result<Viewer, XrpcError> {
         if !headers.contains_key(AUTHORIZATION) {
             return Ok(Viewer::anonymous());
@@ -395,14 +414,14 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .ok_or_else(|| XrpcError::auth_required("a git credential is a fetch or push token"))?;
         let audience = knot_atproto::token_audience(&token)
             .ok()
-            .filter(|aud| repo.is_none_or(|repo| aud == repo));
+            .filter(|aud| target.pinned_audience().is_none_or(|repo| aud == repo));
         let proof = self
             .verify_reusable(&token, &method, audience.as_ref())
             .await;
         if proof.is_ok() {
             guard.refund();
         }
-        proof.and_then(|proof| self.viewer_of(proof, &method))
+        proof.and_then(|proof| self.viewer_of(proof, &method, target.repo()))
     }
 
     async fn verify_reusable(
@@ -450,6 +469,50 @@ pub(crate) fn write_json_sidecar<T: Serialize>(
 
 pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
     kv.get(key).is_ok_and(|value| value.is_some())
+}
+
+pub(crate) enum GitTarget {
+    Did(RepoDid),
+    // owner/path urls take any audience because pinning one would let a prober map paths to dids
+    Path(Option<RepoDid>),
+}
+
+impl GitTarget {
+    fn repo(&self) -> Option<&RepoDid> {
+        match self {
+            GitTarget::Did(did) => Some(did),
+            GitTarget::Path(resolved) => resolved.as_ref(),
+        }
+    }
+
+    fn pinned_audience(&self) -> Option<&RepoDid> {
+        match self {
+            GitTarget::Did(did) => Some(did),
+            GitTarget::Path(_) => None,
+        }
+    }
+}
+
+// listed by name because a prefix match would let a new git write method reach spindles
+const SPINDLE_READS: &[&str] = &[
+    FETCH_NSID,
+    "org.tangled.git.getArchive",
+    "org.tangled.git.getBlame",
+    "org.tangled.git.getBlob",
+    "org.tangled.git.getBranch",
+    "org.tangled.git.getDiff",
+    "org.tangled.git.getEntry",
+    "org.tangled.git.getTag",
+    "org.tangled.git.getTree",
+    "org.tangled.git.listBranches",
+    "org.tangled.git.listCommits",
+    "org.tangled.git.listLanguages",
+    "org.tangled.git.listRefs",
+    "org.tangled.git.listTags",
+];
+
+fn spindle_reads(method: &Nsid) -> bool {
+    SPINDLE_READS.contains(&method.as_str())
 }
 
 fn syncer_refused(method: &Nsid) -> XrpcError {

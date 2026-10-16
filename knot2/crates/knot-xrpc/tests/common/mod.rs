@@ -863,6 +863,7 @@ impl World {
             fostered: false,
             retired_at: None,
             visibility,
+            spindle: None,
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {

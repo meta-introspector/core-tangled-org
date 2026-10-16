@@ -81,6 +81,7 @@ fn build_target(root: &Path) {
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),

@@ -293,6 +293,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let policy = meta
         .contribution_policy
         .unwrap_or(state.contribution_policy);
+    let spindle = meta.spindle.clone();
     let manifest = match &seeding {
         Seeding::Fostered { manifest, .. } => manifest.clone(),
         _ => ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?,
@@ -307,6 +308,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         fostered: matches!(seeding, Seeding::Fostered { .. }),
         retired_at: None,
         visibility,
+        spindle,
     };
 
     let lfs_store = state.lfs.store().clone();
@@ -856,6 +858,34 @@ pub(crate) fn rename_in_registry(
             rkey,
             name,
             repo: repo.clone(),
+        },
+        signer,
+        now,
+    )
+    .map(|_| ())
+    .map_err(XrpcError::from)
+}
+
+pub(crate) fn set_spindle_in_registry(
+    meta: &Repo,
+    home: &CobHome,
+    owner: OwnerDid,
+    repo: &RepoDid,
+    spindle: Option<ServiceDid>,
+    signer: &dyn Signer,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let store = CobStore::new(meta);
+    let object = registry_object(&store)?
+        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
+    knot_cobs::set_repo_spindle(
+        &store,
+        home,
+        object,
+        knot_cobs::Spindle {
+            owner,
+            repo: repo.clone(),
+            spindle,
         },
         signer,
         now,

@@ -137,15 +137,20 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 
 // a warming index reads as a stranger because answering "warming" would leak that the repo exists
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
-    let owner = index.owner_of(repo).ready_or_default();
     let member = match viewer.who() {
         Who::Anonymous => return false,
         // syncer reads check the lease but never renew it
         Who::Syncer(_, now) => {
             return matches!(index.lease_covers(repo, *now), Resolved::Ready(true));
         }
+        Who::Spindle(did) => {
+            return matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did);
+        }
         Who::Account(who, now) => {
-            let owns = owner.is_some_and(|owner| owner.is(who));
+            let owns = index
+                .owner_of(repo)
+                .ready_or_default()
+                .is_some_and(|owner| owner.is(who));
             let collaborates = matches!(
                 index.effective_collaborator(repo, who),
                 Resolved::Ready(true)
@@ -154,7 +159,9 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
         }
         Who::Key(key, now) => {
             let collaborators = index.effective_collaborators(repo).ready_or_default();
-            let candidates: Vec<AccountDid> = owner
+            let candidates: Vec<AccountDid> = index
+                .owner_of(repo)
+                .ready_or_default()
                 .map(AccountDid::from)
                 .into_iter()
                 .chain(collaborators)

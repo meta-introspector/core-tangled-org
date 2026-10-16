@@ -26,8 +26,8 @@ pub use pull::{Patch, PatchChange, PatchCob};
 pub use reaction::{Reaction, ReactionChange, ReactionCob, ReactionKind};
 pub use registry::{
     Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
-    RepoRecord, RepoRef, RepoRegistryCob, Retired, deregister_repo, register_repo, rename_repo,
-    retire_repo, set_repo_policy,
+    RepoRecord, RepoRef, RepoRegistryCob, Retired, Spindle, deregister_repo, register_repo,
+    rename_repo, retire_repo, set_repo_policy, set_repo_spindle,
 };
 pub use social::{
     AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, SettleError, Settled,

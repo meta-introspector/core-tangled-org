@@ -83,6 +83,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
         fostered: false,
         retired_at: None,
         visibility: Visibility::default(),
+        spindle: None,
     }
 }
 
@@ -103,6 +104,7 @@ pub fn registration_with_name(
         fostered: false,
         retired_at: None,
         visibility: Visibility::default(),
+        spindle: None,
     }
 }
 

@@ -1,5 +1,6 @@
 use knot_atproto::Authenticated;
-use knot_types::{AccountDid, Nsid, OfferedKey, ServiceDid, Syncers, UnixSeconds};
+use knot_index::{Index, Resolved};
+use knot_types::{AccountDid, Nsid, OfferedKey, RepoDid, ServiceDid, Syncers, UnixSeconds};
 
 // only a verified jwt or an ssh login makes one and never a bare did
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +14,8 @@ pub(crate) enum Who {
     Key(OfferedKey, UnixSeconds),
     // a syncer reads public repos the same as anyone and never as a member
     Syncer(ServiceDid, UnixSeconds),
+    // reads only the repo whose manifest names it and needs no lease
+    Spindle(ServiceDid),
 }
 
 impl Viewer {
@@ -39,17 +42,21 @@ impl Viewer {
         Self(Who::Syncer(service, syncer.0.verified_at()))
     }
 
+    pub fn repo_spindle(spindle: NamedSpindle) -> Self {
+        Self(Who::Spindle(ServiceDid::from(spindle.0.did())))
+    }
+
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
             Who::Account(account, _) => Some(account),
-            Who::Anonymous | Who::Key(..) | Who::Syncer(..) => None,
+            Who::Anonymous | Who::Key(..) | Who::Syncer(..) | Who::Spindle(..) => None,
         }
     }
 
     pub fn syncer_verified_at(&self) -> Option<UnixSeconds> {
         match &self.0 {
             Who::Syncer(_, verified_at) => Some(*verified_at),
-            Who::Anonymous | Who::Account(..) | Who::Key(..) => None,
+            Who::Anonymous | Who::Account(..) | Who::Key(..) | Who::Spindle(..) => None,
         }
     }
 
@@ -66,6 +73,27 @@ impl Viewer {
 
     pub(crate) fn keyed(key: OfferedKey, now: UnixSeconds) -> Self {
         Self::ssh_offered(key, now)
+    }
+}
+
+pub struct NamedSpindle(Authenticated);
+
+impl NamedSpindle {
+    pub fn admit(
+        index: &Index,
+        repo: Option<&RepoDid>,
+        proof: Authenticated,
+    ) -> Result<Self, Authenticated> {
+        let named = repo.is_some_and(|repo| {
+            matches!(
+                index.spindle_of(repo),
+                Resolved::Ready(Some(spindle)) if spindle.is(proof.did())
+            )
+        });
+        match named {
+            true => Ok(Self(proof)),
+            false => Err(proof),
+        }
     }
 }
 

@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
 use knot_cobs::{
     CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
-    Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob,
+    Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Spindle,
 };
 use knot_types::{
     AccountDid, ChangeId, ClonePath, CobId, ContributionPolicy, OfferedKey, OwnerDid, RepoDid,
-    RepoRkey, UnixSeconds, Visibility,
+    RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::coverage::{Coverage, CoverageCell, Resolved};
@@ -489,6 +489,7 @@ pub(crate) struct RegistryProjection {
     aliases: scc::HashMap<(OwnerKey, RkeyKey), RepoKey>,
     names: scc::HashMap<(OwnerKey, NameKey), BTreeSet<(UnixSeconds, RepoKey)>>,
     records: scc::HashMap<RepoKey, RecordSlot>,
+    spindles: scc::HashMap<RepoKey, ServiceDid>,
     coverage: CoverageCell,
     tip: Mutex<Option<ChangeId>>,
 }
@@ -499,6 +500,7 @@ impl RegistryProjection {
             aliases: scc::HashMap::new(),
             names: scc::HashMap::new(),
             records: scc::HashMap::new(),
+            spindles: scc::HashMap::new(),
             coverage: CoverageCell::new(Coverage::Warming),
             tip: Mutex::new(None),
         }
@@ -522,6 +524,7 @@ impl RegistryProjection {
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
+        self.spindles.clear_sync();
         *tip = None;
         self.coverage.set(Coverage::Ready);
         RegistryTurn {
@@ -628,6 +631,21 @@ impl RegistryProjection {
         repo: &RepoDid,
     ) -> Resolved<Option<Visibility>> {
         self.slot_of(interner, repo, |slot| slot.visibility)
+    }
+
+    pub(crate) fn spindle_of(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+    ) -> Resolved<Option<ServiceDid>> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        Resolved::Ready(
+            interner
+                .repo(repo)
+                .and_then(|repo| self.spindles.read_sync(&repo, |_, spindle| spindle.clone())),
+        )
     }
 
     pub(crate) fn ownership(
@@ -758,6 +776,7 @@ impl RegistryProjection {
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
+        self.spindles.clear_sync();
         registry.records().for_each(|(repo, record)| {
             let repo = interner.intern_repo(repo);
             let owner = interner.intern_owner(&record.owner);
@@ -775,6 +794,9 @@ impl RegistryProjection {
                 },
             );
             self.bind_name(owner, name, record.created_at, repo);
+            if let Some(spindle) = &record.spindle {
+                self.spindles.upsert_sync(repo, spindle.clone());
+            }
         });
         registry.aliases().for_each(|(owner, rkey, repo)| {
             self.upsert_alias(
@@ -821,6 +843,9 @@ impl RegistryProjection {
                 }
                 RegistryChange::SetPolicy(policy) => self.apply_policy(interner, policy, displaced),
                 RegistryChange::Retired(_) => displaced,
+                RegistryChange::SetSpindle(change) => {
+                    self.apply_spindle(interner, change, displaced)
+                }
             })
     }
 
@@ -853,6 +878,9 @@ impl RegistryProjection {
         );
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, registration.created_at, repo);
+        if let Some(spindle) = registration.spindle {
+            let _ = self.spindles.upsert_sync(repo, spindle);
+        }
         displaced
     }
 
@@ -931,6 +959,34 @@ impl RegistryProjection {
         displaced
     }
 
+    fn apply_spindle(
+        &self,
+        interner: &Interner,
+        change: Spindle,
+        displaced: Vec<RepoKey>,
+    ) -> Vec<RepoKey> {
+        let repo = interner.intern_repo(&change.repo);
+        let owner = interner.intern_owner(&change.owner);
+        let owned = self
+            .records
+            .read_sync(&repo, |_, slot| slot.owner == owner)
+            .unwrap_or(false);
+        match (owned, change.spindle) {
+            (true, Some(spindle)) => {
+                let _ = self.spindles.upsert_sync(repo, spindle);
+            }
+            (true, None) => {
+                let _ = self.spindles.remove_sync(&repo);
+            }
+            (false, _) => tracing::warn!(
+                repo = %change.repo,
+                owner = %change.owner,
+                "spindle change names repository registry doesn't have under that owner. Its spindle stays put"
+            ),
+        }
+        displaced
+    }
+
     fn apply_deregister(
         &self,
         interner: &Interner,
@@ -970,6 +1026,7 @@ impl RegistryProjection {
     }
 
     fn drop_record(&self, repo: RepoKey) {
+        let _ = self.spindles.remove_sync(&repo);
         if let Some((_, slot)) = self.records.remove_sync(&repo) {
             self.unbind_name(slot.owner, slot.name, slot.created_at, repo);
         }

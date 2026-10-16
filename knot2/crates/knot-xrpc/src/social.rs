@@ -2716,6 +2716,8 @@ struct ManifestDraft {
 #[derive(Deserialize)]
 struct StoredManifest {
     declaration: StoredDeclaration,
+    #[serde(default)]
+    spindle: Option<ServiceDid>,
     #[serde(rename = "contributionPolicy", default)]
     contribution_policy: Option<ContributionPolicy>,
 }
@@ -2760,6 +2762,7 @@ pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(
 struct ManifestEffects {
     rename: Option<(RepoRkey, RepoName)>,
     policy: Option<ContributionPolicy>,
+    spindle: Option<Option<ServiceDid>>,
 }
 
 struct ManifestPlan {
@@ -2812,6 +2815,9 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             }
             _ => effects.rename = Some((rkey, name)),
         }
+    }
+    if stored.spindle != draft.spindle {
+        effects.spindle = Some(draft.spindle.clone());
     }
     match (stored.contribution_policy, draft.contribution_policy) {
         (Some(_), None) => {
@@ -2911,8 +2917,12 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         if let Some(reply) = reply {
             return Ok(reply);
         }
-        let ManifestEffects { rename, policy } = effects;
-        if rename.is_some() || policy.is_some() {
+        let ManifestEffects {
+            rename,
+            policy,
+            spindle,
+        } = effects;
+        if rename.is_some() || policy.is_some() || spindle.is_some() {
             let owner = match state.index.owner_of(&repo) {
                 Resolved::Ready(Some(owner)) => owner,
                 Resolved::Ready(None) => {
@@ -2932,6 +2942,17 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                     &repo,
                     rkey,
                     name,
+                    &signer,
+                    now,
+                )?;
+            }
+            if let Some(spindle) = spindle {
+                crate::repos::set_spindle_in_registry(
+                    &meta,
+                    &home,
+                    owner.clone(),
+                    &repo,
+                    spindle,
                     &signer,
                     now,
                 )?;

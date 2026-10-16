@@ -174,6 +174,7 @@ async fn spawn(published_line: String) -> Server {
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),

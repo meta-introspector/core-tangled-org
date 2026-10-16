@@ -76,6 +76,7 @@ fn build_fixture(root: &Path) -> Paths {
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),

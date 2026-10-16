@@ -373,6 +373,7 @@ async fn spawn_server_core(
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),
@@ -396,6 +397,7 @@ async fn spawn_server_core(
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(2),
@@ -1610,6 +1612,7 @@ fn registered_index(
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),
@@ -1757,6 +1760,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(1),
@@ -1776,6 +1780,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }),
             &signer,
             UnixSeconds::new(2),
@@ -2504,6 +2509,7 @@ async fn reefs() -> Reefs {
         fostered: false,
         retired_at: None,
         visibility,
+        spindle: None,
     };
     let registry = store
         .create(

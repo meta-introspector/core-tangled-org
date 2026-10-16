@@ -324,6 +324,7 @@ fn registration(repo: &AdoptRepo) -> Registration {
         fostered: false,
         retired_at: None,
         visibility: knot_types::Visibility::default(),
+        spindle: None,
     }
 }
 

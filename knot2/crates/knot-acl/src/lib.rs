@@ -17,7 +17,7 @@ pub use repos::{
     ContributeGrant, PushGrant, ReadGrant, Repos, Social, push_grant, read_grant,
     read_grant_by_path,
 };
-pub use viewer::{Admitted, DeclaredSyncer, Member, SyncerRefused, Viewer};
+pub use viewer::{Admitted, DeclaredSyncer, Member, NamedSpindle, SyncerRefused, Viewer};
 
 pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;
@@ -746,6 +746,7 @@ mod tests {
                 fostered: false,
                 retired_at: None,
                 visibility: knot_types::Visibility::default(),
+                spindle: None,
             }
         }
 

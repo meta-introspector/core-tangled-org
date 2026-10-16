@@ -25,8 +25,8 @@ pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
 use knot_types::{
-    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
-    Visibility,
+    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, ServiceDid,
+    UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
@@ -727,6 +727,10 @@ impl Index {
 
     pub fn public_repos(&self) -> Resolved<Vec<PublicRepo>> {
         self.registry.public_repos(&self.interner)
+    }
+
+    pub fn spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
+        self.registry.spindle_of(&self.interner, repo)
     }
 
     pub fn renew_lease(&self, account: &AccountDid, now: UnixSeconds) {

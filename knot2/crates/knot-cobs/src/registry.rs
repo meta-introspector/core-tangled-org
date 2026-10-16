@@ -8,7 +8,7 @@ use knot_cob::{
 use knot_runtime::Signer;
 use knot_types::{
     ActorId, ChangeId, CobId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey,
-    UnixSeconds, Visibility,
+    ServiceDid, UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,8 @@ pub struct Registration {
     pub retired_at: Option<UnixSeconds>,
     #[serde(default)]
     pub visibility: Visibility,
+    #[serde(default)]
+    pub spindle: Option<ServiceDid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +75,7 @@ impl Registration {
                 record.visibility != self.visibility,
                 RegistrationField::Visibility,
             ),
+            // no spindle because SetSpindle moves it and a re-register shouldn't conflict on it
         ]
         .into_iter()
         .find_map(|(moved, field)| moved.then_some(field))
@@ -84,6 +87,13 @@ pub struct Policy {
     pub owner: OwnerDid,
     pub repo: RepoDid,
     pub policy: ContributionPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spindle {
+    pub owner: OwnerDid,
+    pub repo: RepoDid,
+    pub spindle: Option<ServiceDid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +126,7 @@ pub enum RegistryChange {
     Deregister(RepoRef),
     SetPolicy(Policy),
     Retired(Retired),
+    SetSpindle(Spindle),
 }
 
 impl ChangePayload for RegistryChange {
@@ -138,6 +149,8 @@ pub struct RepoRecord {
     pub retired_at: Option<UnixSeconds>,
     #[serde(default)]
     pub visibility: Visibility,
+    #[serde(default)]
+    pub spindle: Option<ServiceDid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -203,6 +216,7 @@ impl Registry {
                 fostered: registration.fostered,
                 retired_at: registration.retired_at,
                 visibility: registration.visibility,
+                spindle: registration.spindle,
             },
         );
         self
@@ -232,12 +246,14 @@ impl Registry {
         }
     }
 
+    fn owned_record_mut(&mut self, repo: &RepoDid, owner: &OwnerDid) -> Option<&mut RepoRecord> {
+        self.records
+            .get_mut(repo)
+            .filter(|record| record.owner == *owner)
+    }
+
     fn set_policy(mut self, change: Policy) -> Self {
-        if let Some(record) = self
-            .records
-            .get_mut(&change.repo)
-            .filter(|record| record.owner == change.owner)
-        {
+        if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
             record.policy = change.policy;
         }
         self
@@ -254,6 +270,13 @@ impl Registry {
                 None => change.at,
             };
             record.retired_at = Some(at);
+        }
+        self
+    }
+
+    fn set_spindle(mut self, change: Spindle) -> Self {
+        if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
+            record.spindle = change.spindle;
         }
         self
     }
@@ -311,6 +334,7 @@ impl Evaluate for RepoRegistryCob {
             RegistryChange::Deregister(target) => state.deregister(target),
             RegistryChange::SetPolicy(policy) => state.set_policy(policy),
             RegistryChange::Retired(change) => state.retire(change),
+            RegistryChange::SetSpindle(spindle) => state.set_spindle(spindle),
         }
     }
 }
@@ -520,6 +544,27 @@ pub fn retire_repo(
     )
 }
 
+pub fn set_repo_spindle(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    change: Spindle,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<Option<ChangeId>, RegistryError> {
+    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+        home,
+        object,
+        signer,
+        timestamp,
+        |registry| {
+            let record = owned_record(registry, &change.repo, &change.owner)?;
+            Ok((record.spindle != change.spindle)
+                .then(|| RegistryChange::SetSpindle(change.clone())))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +596,7 @@ mod tests {
             fostered: false,
             retired_at: None,
             visibility: Visibility::default(),
+            spindle: None,
         })
     }
 
@@ -808,6 +854,22 @@ mod tests {
     }
 
     #[test]
+    fn a_registration_carries_its_spindle_and_another_one_isnt_a_conflict() {
+        let spindle = ServiceDid::new("did:web:ci.test").unwrap();
+        let RegistryChange::Register(plain) = register("nel", "anemone", "squid", 5) else {
+            unreachable!()
+        };
+        let named = Registration {
+            spindle: Some(spindle.clone()),
+            ..plain.clone()
+        };
+        let state = fold(vec![RegistryChange::Register(named)]);
+        let record = state.record_of(&repo("squid")).unwrap();
+        assert_eq!(record.spindle, Some(spindle));
+        assert_eq!(plain.diverges_from(record), None);
+    }
+
+    #[test]
     fn only_the_owner_moves_the_policy_and_a_repeat_doesnt_write_a_change() {
         let registered = || {
             RegistryChange::Register(Registration {
@@ -820,6 +882,7 @@ mod tests {
                 fostered: false,
                 retired_at: None,
                 visibility: Visibility::default(),
+                spindle: None,
             })
         };
         let opened = fold(vec![

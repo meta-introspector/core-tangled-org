@@ -7,7 +7,7 @@ use knot_acl::Viewer;
 use knot_pack::{PackError, ReadAuthenticator, RepoTarget, SocketPeer};
 use knot_runtime::{Clock, HttpTransport};
 
-use crate::XrpcState;
+use crate::{GitTarget, XrpcState};
 
 pub fn read_authenticator<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
@@ -27,12 +27,12 @@ impl<H: HttpTransport, C: Clock> ReadAuthenticator for GitReaders<H, C> {
         headers: &'a HeaderMap,
     ) -> Pin<Box<dyn Future<Output = Result<Viewer, PackError>> + Send + 'a>> {
         Box::pin(async move {
-            let repo = match target {
-                RepoTarget::Did(did) => Some(did),
-                RepoTarget::OwnerPath(..) => None,
+            let target = match target {
+                RepoTarget::Did(did) => GitTarget::Did(did.clone()),
+                RepoTarget::OwnerPath(owner, path) => self.state.path_target(owner, path),
             };
             self.state
-                .git_reader(peer, headers, repo)
+                .git_reader(peer, headers, &target)
                 .await
                 .map_err(|error| match error.status() {
                     StatusCode::UNAUTHORIZED => PackError::Unauthorized,

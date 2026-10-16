@@ -4291,6 +4291,53 @@ async fn the_owner_moves_the_default_branch() {
 }
 
 #[tokio::test]
+async fn the_manifest_moves_a_repos_spindle_in_the_index() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo_did = create_registered_repo(&world, "mussel").await;
+    let spindle = |name: &str| ServiceDid::new(format!("did:web:{name}.test")).unwrap();
+    let named = |world: &World| world.state.index.spindle_of(&repo_did);
+
+    assert_eq!(named(&world), Resolved::Ready(None));
+    for next in [Some("ci"), Some("other"), None] {
+        let (status, _) = put_manifest_as(&world, &world.member, &repo_did, |record| match next {
+            Some(name) => record["spindle"] = json!(spindle(name)),
+            None => {
+                record.as_object_mut().unwrap().remove("spindle");
+            }
+        })
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(named(&world), Resolved::Ready(next.map(spindle)));
+    }
+}
+
+#[tokio::test]
+async fn create_repo_registers_the_spindle_it_names() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let spindle = ServiceDid::new("did:web:ci.test").unwrap();
+    assert_eq!(
+        as_member(
+            &world,
+            crate::repos::create_repo,
+            &nsid(CREATE),
+            json!({ "name": "mussel", "spindle": spindle })
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let Resolved::Ready(Some(did)) = resolve(&world, &RepoName::new("mussel").unwrap()) else {
+        panic!("mussel wasn't registered");
+    };
+    assert_eq!(
+        world.state.index.spindle_of(&did),
+        Resolved::Ready(Some(spindle))
+    );
+}
+
+#[tokio::test]
 async fn set_default_branch_rejections() {
     use knot_cob::CobStore;
     use knot_cobs::{CollaboratorsChange, Grant};
