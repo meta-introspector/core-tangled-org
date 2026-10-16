@@ -23,7 +23,7 @@
 		bodyPlaceholder?: string;
 		targetBranch?: string;
 		branches?: string[];
-		defaultBranch?: string;
+		defaultBranch?: string; // undefined when repo doesn't support git.
 		assignee?: Person;
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
@@ -91,13 +91,20 @@
 				</Field>
 			{/if}
 			{#if targetBranch}
-				<TargetBranchField
-					bind:value={targetBranch}
-					{branches}
-					defaultBranch={defaultBranch ?? ""}
-					disabled={save.loading}
-					class="min-w-0 flex-1"
-				/>
+				{#if defaultBranch === undefined}
+					<ErrorAlert
+						label="Target branch can't be changed: this repository doesn't support git"
+						class="min-w-0 flex-1"
+					/>
+				{:else}
+					<TargetBranchField
+						bind:value={targetBranch}
+						{branches}
+						{defaultBranch}
+						disabled={save.loading}
+						class="min-w-0 flex-1"
+					/>
+				{/if}
 			{/if}
 		</div>
 	{/if}

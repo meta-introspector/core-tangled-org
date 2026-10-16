@@ -52,6 +52,22 @@
 	}}
 />
 
+<Story
+	name="Edit Pull Request without git"
+	args={{
+		mode: "edit",
+		title: "spindle: enable cross-project caching for CI workflows",
+		body: "Shares the nix store between workflow runs.",
+		targetBranch: "master"
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByRole("alert")).toHaveTextContent(
+			"Target branch can't be changed: this repository doesn't support git"
+		);
+	}}
+/>
+
 <!-- fills the form and submits with ctrl+enter against a fake `onsubmit` that rejects, showing the error alert -->
 <Story
 	name="Failed submission"
