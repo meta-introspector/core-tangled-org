@@ -777,6 +777,15 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 - Env var: `KNOT_KEYFILL_REPRIEVE_BUDGET_SECS`
 - Default: `21600`
 
+## `[leases]`
+
+### `leases.ttl_days`
+
+Default read lease lifetime for private-repository indexers, in days. 1 to 365.
+
+- Env var: `KNOT_LEASES_TTL_DAYS`
+- Default: `3`
+
 ## `[resources]`
 
 ### `resources.max_threads`

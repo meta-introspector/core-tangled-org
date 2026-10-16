@@ -553,6 +553,11 @@
 # Default value: 21600
 #reprieve_budget_secs = 21600
 
+[leases]
+# Can also be specified via environment variable `KNOT_LEASES_TTL_DAYS`.
+# Default value: 3
+#ttl_days = 3
+
 [resources]
 # Can also be specified via environment variable `KNOT_MAX_THREADS`.
 # Default value: 0

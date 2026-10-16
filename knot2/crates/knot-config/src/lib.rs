@@ -46,6 +46,8 @@ pub struct KnotConfig {
     #[config(nested)]
     pub keyfill: KeyfillConfig,
     #[config(nested)]
+    pub leases: LeasesConfig,
+    #[config(nested)]
     pub resources: ResourcesConfig,
     #[config(nested)]
     pub homepage: HomepageConfig,
@@ -569,6 +571,12 @@ pub struct KeyfillConfig {
 }
 
 #[derive(Debug, Config)]
+pub struct LeasesConfig {
+    #[config(env = "KNOT_LEASES_TTL_DAYS", default = 3)]
+    pub ttl_days: u32,
+}
+
+#[derive(Debug, Config)]
 pub struct ResourcesConfig {
     #[config(env = "KNOT_MAX_THREADS", default = 0)]
     pub max_threads: u32,
@@ -887,6 +895,10 @@ impl KnotConfig {
             check(
                 self.keyfill.reprieve_budget_secs >= self.keyfill.reprieve_retry_secs,
                 "keyfill.reprieve_budget_secs must be at least keyfill.reprieve_retry_secs",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.ttl_days)),
+                "leases.ttl_days must be between one day and one year",
             ),
             check(
                 self.maintenance.interval_secs > 0,
@@ -1514,6 +1526,7 @@ mod tests {
                 reprieve_retry_secs: 300,
                 reprieve_budget_secs: 21_600,
             },
+            leases: LeasesConfig { ttl_days: 3 },
             resources: ResourcesConfig {
                 max_threads: 0,
                 max_memory_bytes: 0,
@@ -1884,6 +1897,16 @@ mod tests {
                     config.keyfill.reprieve_budget_secs = 300;
                 },
                 "keyfill.reprieve_budget_secs must be at least",
+            ),
+            (
+                "a_lease_ttl_of_zero_days",
+                |config| config.leases.ttl_days = 0,
+                "leases.ttl_days",
+            ),
+            (
+                "a_lease_ttl_past_a_year",
+                |config| config.leases.ttl_days = 366,
+                "leases.ttl_days",
             ),
             (
                 "a_non_https_plc_directory",
