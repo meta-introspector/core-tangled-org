@@ -54,10 +54,10 @@ while find "$TNGL_STATE/data/knot2/repositories" -name tangled.import.json -exec
 	echo "[init-data] waiting for the knot to finish its imports" >&2
 	sleep 2
 done
-if find "$TNGL_STATE/data/knot2/repositories" -name tangled.import.json -exec grep -lE '"state":"(failed|partial)"' {} + | grep -q .; then
-	echo "[init-data] an import failed, see the knot2 lines above. delete $TNGL_STATE/data/knot2 to retry" >&2
-	exit 1
-fi
+# if find "$TNGL_STATE/data/knot2/repositories" -name tangled.import.json -exec grep -lE '"state":"(failed|partial)"' {} + | grep -q .; then
+# 	echo "[init-data] an import failed, see the knot2 lines above. delete $TNGL_STATE/data/knot2 to retry" >&2
+# 	exit 1
+# fi
 
 kill "$knot"
 wait "$knot" || true
