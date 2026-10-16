@@ -1,0 +1,26 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.space.notifySpaceDeleted",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Notify a syncer that a private repo is gone, and that it should drop every copy of its data. Sent by the knot with reasonable effort. Service auth from the knot, addressed to the syncer.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "space"
+          ],
+          "properties": {
+            "space": {
+              "type": "string",
+              "format": "did",
+              "description": "Deleted repo DID."
+            }
+          }
+        }
+      }
+    }
+  }
+}

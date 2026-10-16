@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Operations that have occured on a private git repo (since a given revision). This is just a nice-to-have, sources of truth are as always `com.atproto.sync.getRepo` and `getRecord` and `getBlocks`. This endpoint requires service auth from the knot side.",
+      "description": "Operations on a private repo since a revision, oldest first, without record values. A syncer fetches the values it wants through com.atproto.sync.getRecord or getBlocks. The log is a transport optimization, so a `since` the knot no longer remembers fails with SinceTooOld and the syncer does a full com.atproto.sync.getRepo. Service auth from a declared syncer.",
       "parameters": {
         "type": "params",
         "required": [
@@ -14,23 +14,23 @@
           "space": {
             "type": "string",
             "format": "did",
-            "description": "The private git repo's DID."
+            "description": "Repo DID."
           },
           "since": {
             "type": "string",
             "format": "tid",
-            "description": "Request perations after this particular revision. Don't get it confused with pagination, use `cursor` for that."
+            "description": "Return operations after this revision. Use `cursor` for pagination."
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
             "maximum": 1000,
             "default": 100,
-            "description": "Max operations to return."
+            "description": "Maximum number of operations to return."
           },
           "cursor": {
             "type": "string",
-            "description": "Pagination cursor from a previous response. This one takes priority over `since` when both are given."
+            "description": "Pagination cursor from a previous response. Overrides `since` when both are given."
           }
         }
       },
@@ -51,7 +51,7 @@
             },
             "cursor": {
               "type": "string",
-              "description": "Give as `cursor` to fetch the next page. This is left out when the response is at the newest operation."
+              "description": "Cursor for the next page, omitted on the last page."
             }
           }
         }
@@ -59,17 +59,17 @@
       "errors": [
         {
           "name": "SpaceNotFound",
-          "description": "No such repo, or the caller can't get it for whatever reason."
+          "description": "No such repo, or the caller can't read it"
         },
         {
           "name": "SinceTooOld",
-          "description": "The knot doesn't have operations back that far. Do a full `com.atproto.sync.getRepo` instead."
+          "description": "Operations back to `since` are unavailable. Call `com.atproto.sync.getRepo` instead."
         }
       ]
     },
     "opEntry": {
       "type": "object",
-      "description": "A single op. If there are operations that have a same rev, it means they belong to the same commit. CID is null for deletes and prev is null for creates.",
+      "description": "Operations sharing a `rev` belong to one commit. `cid` is null for deletes, `prev` is null for creates.",
       "required": [
         "rev",
         "action",
@@ -106,12 +106,12 @@
         "cid": {
           "type": "string",
           "format": "cid",
-          "description": "Content ID of the record after the op."
+          "description": "Record CID after the operation."
         },
         "prev": {
           "type": "string",
           "format": "cid",
-          "description": "Content ID of the record before the op."
+          "description": "Record CID before the operation."
         }
       }
     }

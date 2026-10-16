@@ -1,0 +1,95 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.space.notifyWrite",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Notify a syncer that a private repo advanced. Carries the commit itself, so a syncer that is in step applies it without calling back. The knot sends it with reasonable effort, so a syncer that sees a gap in `prevRev` recovers through listRepoOps. Service auth from the knot, addressed to the syncer.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "space",
+            "rev",
+            "ops",
+            "blocks"
+          ],
+          "properties": {
+            "space": {
+              "type": "string",
+              "format": "did",
+              "description": "Private repo DID."
+            },
+            "rev": {
+              "type": "string",
+              "format": "tid",
+              "description": "Repo revision after this commit."
+            },
+            "prevRev": {
+              "type": "string",
+              "format": "tid",
+              "description": "Previous revision, omitted on the repo's first commit."
+            },
+            "ops": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#op"
+              }
+            },
+            "blocks": {
+              "type": "bytes",
+              "description": "CAR bytes holding the commit and added blocks, matching the `blocks` field of `com.atproto.sync.subscribeRepos#commit`."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "SpaceNotFound",
+          "description": "The syncer doesn't follow this repo"
+        }
+      ]
+    },
+    "op": {
+      "type": "object",
+      "description": "One record operation. `cid` and `value` are omitted for deletes, `prev` for creates.",
+      "required": [
+        "action",
+        "collection",
+        "rkey"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "knownValues": [
+            "create",
+            "update",
+            "delete"
+          ]
+        },
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "prev": {
+          "type": "string",
+          "format": "cid"
+        },
+        "value": {
+          "type": "unknown",
+          "description": "Record value, present for creates and updates."
+        }
+      }
+    }
+  }
+}

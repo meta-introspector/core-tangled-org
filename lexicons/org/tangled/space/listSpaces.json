@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Listing the private git repos that the caller is allowed to read.",
+      "description": "The private repos the caller can read right now. For a declared syncer that is every private repo covered by a live lease, with the lease's expiry. For a user it is the private repos they can read, without an expiry.",
       "parameters": {
         "type": "params",
         "properties": {
@@ -13,7 +13,7 @@
             "minimum": 1,
             "maximum": 100,
             "default": 50,
-            "description": "Count of spaces to return."
+            "description": "Maximum number of spaces to return."
           },
           "cursor": {
             "type": "string"
@@ -51,12 +51,12 @@
         "uri": {
           "type": "string",
           "format": "did",
-          "description": "The private git repo's DID."
+          "description": "Private repo DID."
         },
         "expiresAt": {
           "type": "string",
           "format": "datetime",
-          "description": "When the indexer's lease on this repo gets nuked, unless a member refreshes it. This is left out when calling as a regular user and not as a full-on indexer."
+          "description": "When the syncer's read of this repo lapses unless a member renews. Left out for a user."
         }
       }
     }
