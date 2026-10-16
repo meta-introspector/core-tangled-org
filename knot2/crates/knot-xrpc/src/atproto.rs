@@ -47,7 +47,7 @@ fn repo_not_found(did: &str) -> XrpcError {
     )
 }
 
-fn record_value(bytes: &[u8]) -> Result<Value, XrpcError> {
+pub(crate) fn record_value(bytes: &[u8]) -> Result<Value, XrpcError> {
     let decoded: Ipld = serde_ipld_dagcbor::from_slice(bytes)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
     json_of(&decoded).map_err(XrpcError::internal)

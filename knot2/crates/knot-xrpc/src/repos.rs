@@ -449,7 +449,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         let knot_signer = state.secrets.signer(&state.knot_did)?;
         let repos = state.repos.clone();
         let cob_locks = Arc::clone(&state.cob_locks);
-        let feed = crate::firehose::feed_for(&state.firehose, visibility);
+        let feed = crate::firehose::feed_for(&state.firehose, &state.notify, visibility);
         let born = Arc::clone(&feed);
         let did = repo_did.clone();
         let initialized = created.clone();
@@ -815,7 +815,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    feed.publish_account(&repo_did, false, Some("deleted"), state.now());
+    feed.publish_deleted(&repo_did, state.now());
     Ok(ok_empty())
 }
 

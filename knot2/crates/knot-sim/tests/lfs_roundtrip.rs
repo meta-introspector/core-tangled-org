@@ -435,6 +435,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         rkeys: Default::default(),
         outbox,
         syncers: Default::default(),
+        notify: knot_xrpc::notify::NotifyQueue::channel(&Default::default()).0,
     });
 
     let (_imports_stop, imports_halt) = tokio::sync::watch::channel(false);

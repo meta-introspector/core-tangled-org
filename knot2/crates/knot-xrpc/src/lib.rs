@@ -24,6 +24,7 @@ pub mod materialize;
 mod members;
 pub mod migrate;
 mod mint;
+pub mod notify;
 mod out;
 pub mod outbox;
 pub mod plc;
@@ -232,6 +233,7 @@ pub struct XrpcState<H, C> {
     pub rkeys: RecordKeys,
     pub outbox: Arc<Outbox>,
     pub syncers: Syncers,
+    pub notify: Arc<notify::NotifyQueue>,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {

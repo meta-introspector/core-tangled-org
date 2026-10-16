@@ -425,6 +425,7 @@ fn state_from(
         rkeys: Default::default(),
         outbox,
         syncers: Default::default(),
+        notify: crate::notify::NotifyQueue::channel(&Default::default()).0,
     });
     (state, clock)
 }

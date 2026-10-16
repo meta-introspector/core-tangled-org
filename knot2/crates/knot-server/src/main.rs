@@ -610,6 +610,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let slots = knot_resource::Slots::for_machine();
     let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
+    let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel(&syncers);
 
     let ssh_base = knot_ssh::SshState::new(knot_ssh::SshConfig {
         repos: repos.clone(),
@@ -679,6 +680,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         rkeys: Default::default(),
         outbox,
         syncers,
+        notify,
     });
     let ssh_state = Arc::new(
         ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
@@ -817,6 +819,23 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                 .await;
             knot_xrpc::keep_sweep::run(state, shutdown, boot_width).await;
         });
+    }
+    {
+        let (notify_stop, notify_stop_rx) = tokio::sync::watch::channel(false);
+        let notify_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            notify_shutdown.cancelled().await;
+            let _ = notify_stop.send(true);
+        });
+        tokio::spawn(knot_xrpc::notify::run(
+            Arc::clone(&xrpc_state),
+            notices,
+            notify_stop_rx,
+        ));
+        tokio::spawn(knot_xrpc::notify::run_sweeper(
+            Arc::clone(&xrpc_state),
+            shutdown.clone(),
+        ));
     }
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(

@@ -32,7 +32,7 @@ pub const MAX_COMMIT_BLOCKS_BYTES: usize = 2_000_000;
 pub trait Emit {
     fn rev(&mut self, prev: Option<&Tid>) -> Tid;
     fn frame(&self, chunk: &CommitChunk) -> Option<Bytes>;
-    fn committed(&mut self, frame: Option<Bytes>);
+    fn committed(&mut self, chunk: &CommitChunk, frame: Option<Bytes>);
 }
 
 impl Emit for Ticker {
@@ -44,7 +44,7 @@ impl Emit for Ticker {
         None
     }
 
-    fn committed(&mut self, _frame: Option<Bytes>) {}
+    fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -484,7 +484,7 @@ pub async fn initialize(
         Some(blocks_tree),
         frame.clone(),
     )?;
-    emit.committed(frame);
+    emit.committed(&chunk, frame);
     Ok(chunk)
 }
 
@@ -924,7 +924,7 @@ fn write_chunk<S>(plan: &mut Plan<'_, S>, chunk: &CommitChunk) -> Result<(), Cha
     )?;
     plan.parent = Some(written);
     plan.blocks_tree = Some(grown);
-    plan.emit.committed(frame);
+    plan.emit.committed(chunk, frame);
     Ok(())
 }
 
@@ -1737,7 +1737,7 @@ mod tests {
             Some(Bytes::from(chunk.rev.to_string()))
         }
 
-        fn committed(&mut self, frame: Option<Bytes>) {
+        fn committed(&mut self, _chunk: &CommitChunk, frame: Option<Bytes>) {
             self.frames.push(frame);
         }
     }
@@ -1979,7 +1979,7 @@ mod tests {
             ))
         }
 
-        fn committed(&mut self, _frame: Option<Bytes>) {}
+        fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
     }
 
     #[tokio::test]
@@ -2228,7 +2228,7 @@ mod tests {
             None
         }
 
-        fn committed(&mut self, _frame: Option<Bytes>) {}
+        fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
     }
 
     fn faces(chunks: &[CommitChunk]) -> Vec<(CommitChunk, OpMap)> {

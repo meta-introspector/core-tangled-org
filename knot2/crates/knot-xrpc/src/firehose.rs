@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::XrpcState;
 use crate::error::XrpcError;
+use crate::notify::{NotifyQueue, WriteNotice};
 use crate::out::datetime_of;
 use Source::{Chains, Ring};
 
@@ -51,13 +52,17 @@ pub fn feed_of<H: HttpTransport, C: Clock>(
         Resolved::Ready(Some(visibility)) => visibility,
         _ => Visibility::Private,
     };
-    feed_for(&state.firehose, visibility)
+    feed_for(&state.firehose, &state.notify, visibility)
 }
 
-pub(crate) fn feed_for<C: Clock>(log: &Arc<EventLog<C>>, visibility: Visibility) -> Arc<dyn Feed> {
+pub(crate) fn feed_for<C: Clock>(
+    log: &Arc<EventLog<C>>,
+    notify: &Arc<NotifyQueue>,
+    visibility: Visibility,
+) -> Arc<dyn Feed> {
     match visibility {
         Visibility::Public => Arc::new(PublicFeed(Arc::clone(log))),
-        Visibility::Private => Arc::new(PrivateFeed),
+        Visibility::Private => Arc::new(PrivateFeed(Arc::clone(notify))),
     }
 }
 
@@ -79,13 +84,7 @@ pub trait Feed: Send + Sync {
         now: UnixSeconds,
     );
 
-    fn publish_account(
-        &self,
-        did: &RepoDid,
-        active: bool,
-        status: Option<&'static str>,
-        now: UnixSeconds,
-    );
+    fn publish_deleted(&self, did: &RepoDid, now: UnixSeconds);
 
     // counts as a publish because the tombstone goes on the firehose and answers getRepoStatus
     fn record_deletion(
@@ -127,14 +126,8 @@ impl<C: Clock> Feed for PublicFeed<C> {
         publish_push(&self.0, did, pusher, applied, options, signer, now);
     }
 
-    fn publish_account(
-        &self,
-        did: &RepoDid,
-        active: bool,
-        status: Option<&'static str>,
-        now: UnixSeconds,
-    ) {
-        publish_account(&self.0, did, active, status, now);
+    fn publish_deleted(&self, did: &RepoDid, now: UnixSeconds) {
+        publish_deleted(&self.0, did, now);
     }
 
     fn record_deletion(
@@ -147,11 +140,11 @@ impl<C: Clock> Feed for PublicFeed<C> {
     }
 }
 
-pub struct PrivateFeed;
+pub struct PrivateFeed(Arc<NotifyQueue>);
 
 impl Feed for PrivateFeed {
     fn emit<'a>(&'a self, did: &'a RepoDid, now: UnixSeconds) -> Box<dyn ChainEmit + 'a> {
-        Box::new(PrivateEmit::new(did, now))
+        Box::new(PrivateEmit::new(did, now, &self.0))
     }
 
     fn reserve_birth(&self) -> Birth {
@@ -171,13 +164,8 @@ impl Feed for PrivateFeed {
     ) {
     }
 
-    fn publish_account(
-        &self,
-        _did: &RepoDid,
-        _active: bool,
-        _status: Option<&'static str>,
-        _now: UnixSeconds,
-    ) {
+    fn publish_deleted(&self, did: &RepoDid, _now: UnixSeconds) {
+        self.0.space_deleted(did.clone());
     }
 
     fn record_deletion(
@@ -201,19 +189,21 @@ impl Birth {
     }
 }
 
-// still frames every commit so the chain on disk looks public, nothing gets sent
+// still frames every commit so the chain on disk matches a public repo's but nothing goes out
 pub struct PrivateEmit<'a> {
     did: &'a RepoDid,
     now: UnixSeconds,
     last: Option<UnixMicros>,
+    notify: &'a NotifyQueue,
 }
 
 impl<'a> PrivateEmit<'a> {
-    pub(crate) fn new(did: &'a RepoDid, now: UnixSeconds) -> Self {
+    pub(crate) fn new(did: &'a RepoDid, now: UnixSeconds, notify: &'a NotifyQueue) -> Self {
         Self {
             did,
             now,
             last: None,
+            notify,
         }
     }
 }
@@ -230,15 +220,26 @@ impl Emit for PrivateEmit<'_> {
     }
 
     fn frame(&self, chunk: &CommitChunk) -> Option<Bytes> {
-        commit_frame(
+        let (commit, car) = commit_car(self.did, chunk)?;
+        Some(commit_frame_of(
             self.did,
             chunk,
+            commit,
+            car,
             UnixMicros::new(chunk.rev.timestamp()),
             self.now,
-        )
+        ))
     }
 
-    fn committed(&mut self, _frame: Option<Bytes>) {}
+    fn committed(&mut self, chunk: &CommitChunk, frame: Option<Bytes>) {
+        if frame.is_none() || !self.notify.watching_writes() {
+            return;
+        }
+        if let Some((_, car)) = commit_car(self.did, chunk) {
+            self.notify
+                .write(WriteNotice::of(self.did, chunk, Bytes::from(car)));
+        }
+    }
 }
 
 impl ChainEmit for PrivateEmit<'_> {
@@ -330,7 +331,7 @@ impl<C: Clock> Emit for FirehoseEmit<'_, C> {
         )
     }
 
-    fn committed(&mut self, frame: Option<Bytes>) {
+    fn committed(&mut self, _chunk: &CommitChunk, frame: Option<Bytes>) {
         self.frames.push(frame);
     }
 }
@@ -368,14 +369,14 @@ fn fulfill_account(
     );
 }
 
-fn publish_account<C: Clock>(
-    log: &EventLog<C>,
-    did: &RepoDid,
-    active: bool,
-    status: Option<&'static str>,
-    now: UnixSeconds,
-) {
-    fulfill_account(log.reserve(), did, active, status, now);
+fn publish_deleted<C: Clock>(log: &EventLog<C>, did: &RepoDid, now: UnixSeconds) {
+    fulfill_account(
+        log.reserve(),
+        did,
+        false,
+        Some(crate::plc::STATUS_DELETED),
+        now,
+    );
 }
 
 pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> Bytes {
@@ -386,7 +387,7 @@ pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> By
             did: did.clone(),
             time: datetime_of(deleted_at.seconds()),
             active: false,
-            status: Some("deleted"),
+            status: Some(crate::plc::STATUS_DELETED),
         },
     )
 }
@@ -703,6 +704,11 @@ fn commit_frame(
     seq: UnixMicros,
     now: UnixSeconds,
 ) -> Option<Bytes> {
+    let (commit_cid, car) = commit_car(did, chunk)?;
+    Some(commit_frame_of(did, chunk, commit_cid, car, seq, now))
+}
+
+fn commit_car(did: &RepoDid, chunk: &CommitChunk) -> Option<(Cid, Vec<u8>)> {
     let commit_cid = match chain::commit_cid(&chunk.commit) {
         Ok(cid) => cid,
         Err(error) => {
@@ -712,8 +718,18 @@ fn commit_frame(
     };
     let mut blocks = chunk.blocks.clone();
     blocks.insert(commit_cid, Bytes::from(chunk.commit.clone()));
-    let car = knot_record::car_bytes(commit_cid, &blocks);
-    Some(frame(
+    Some((commit_cid, knot_record::car_bytes(commit_cid, &blocks)))
+}
+
+fn commit_frame_of(
+    did: &RepoDid,
+    chunk: &CommitChunk,
+    commit_cid: Cid,
+    car: Vec<u8>,
+    seq: UnixMicros,
+    now: UnixSeconds,
+) -> Bytes {
+    frame(
         FrameKind::Commit,
         &CommitMessage {
             seq,
@@ -742,7 +758,7 @@ fn commit_frame(
             prev_data: chunk.prev_data,
             time: datetime_of(now),
         },
-    ))
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -1610,7 +1626,7 @@ mod tests {
             .await
             .unwrap();
             emit.finish().unwrap();
-            publish_account(&first, &did, false, Some("deleted"), UnixSeconds::new(1));
+            publish_deleted(&first, &did, UnixSeconds::new(1));
             persist_seq(&first, &repos, &knot);
             assert!(
                 chunks[0].rev.timestamp() < first.last_issued().get(),
@@ -1878,7 +1894,7 @@ mod tests {
         let untouched = log().last_issued();
         let log = Arc::new(log());
         let did = did();
-        let feed = PrivateFeed;
+        let feed = PrivateFeed(NotifyQueue::channel(&Default::default()).0);
         let mut emit = feed.emit(&did, UnixSeconds::new(1_000));
         let chunks = futures::executor::block_on(chain::materialize(
             &repo,
@@ -1915,7 +1931,8 @@ mod tests {
     fn a_private_repo_keeps_its_revs_rising() {
         let (_dir, _layout, _did, repo, signer) = rig();
         let did = did();
-        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1_000));
+        let notify = NotifyQueue::channel(&Default::default()).0;
+        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1_000), &notify);
         let first = futures::executor::block_on(chain::materialize(
             &repo,
             &did,
@@ -1926,7 +1943,7 @@ mod tests {
         ))
         .unwrap();
         // the clock goes backwards here but the rev still has to move forward
-        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1));
+        let mut emit = PrivateEmit::new(&did, UnixSeconds::new(1), &notify);
         let second = futures::executor::block_on(chain::sync(
             &repo,
             &did,
@@ -1950,11 +1967,11 @@ mod tests {
     fn standalone_frames_of_a_private_repo_are_never_published() {
         let log = Arc::new(log());
         let did = did();
-        let feed = PrivateFeed;
+        let feed = PrivateFeed(NotifyQueue::channel(&Default::default()).0);
         let signer = knot_runtime::K256Signer::from_slice(&[7u8; 32]).unwrap();
         let now = UnixSeconds::new(1);
         feed.reserve_birth().announce(&did, now);
-        feed.publish_account(&did, false, Some("deleted"), now);
+        feed.publish_deleted(&did, now);
         feed.publish_sync(&did, &Tid::from_time(1, 0), &[], now);
         feed.publish_push(
             &did,
