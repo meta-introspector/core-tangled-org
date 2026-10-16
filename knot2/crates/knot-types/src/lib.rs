@@ -26,6 +26,9 @@ pub use policy::{
     RepoPolicy, RepoRole, Visibility,
 };
 
+mod syncers;
+pub use syncers::{Syncer, SyncerError, Syncers};
+
 mod hex;
 pub use hex::{decode_hex, lowercase_hex};
 

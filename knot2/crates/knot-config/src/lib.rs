@@ -9,8 +9,10 @@ use confique::Config;
 use knot_runtime::HttpLimits;
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, KnotHostname,
-    KnotServiceUrl, ObjectFormat, TrustedProxies, comma_separated,
+    KnotServiceUrl, Nsid, ObjectFormat, ServiceDid, Syncer, SyncerError, Syncers, TrustedProxies,
+    comma_separated,
 };
+use serde::Deserialize;
 use url::Url;
 
 #[derive(Debug, Config)]
@@ -55,6 +57,8 @@ pub struct KnotConfig {
     pub links: LinksConfig,
     #[config(nested)]
     pub contact: ContactConfig,
+    #[config(nested)]
+    pub sync: SyncConfig,
 
     #[config(nested)]
     pub messages: knot_messages::MessagesConfig,
@@ -187,6 +191,22 @@ pub struct RepoConfig {
     pub write_burst: u32,
     #[config(env = "KNOT_REPO_WRITE_REFILL_MS", default = 500)]
     pub write_refill_ms: u64,
+}
+
+#[derive(Debug, Config)]
+pub struct SyncConfig {
+    /// Services that may read private repos while a member's lease covers them,
+    /// each a `did` and the `lxm` methods it may call, for example
+    /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
+    /// The env var takes the same list as JSON.
+    #[config(env = "KNOT_SYNC_SYNCERS", parse_env = parse_syncers, default = [])]
+    pub syncers: Vec<SyncerConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SyncerConfig {
+    pub did: ServiceDid,
+    pub lxm: Vec<Nsid>,
 }
 
 #[derive(Debug, Config)]
@@ -593,7 +613,20 @@ fn parse_admins(raw: &str) -> Result<Vec<AccountDid>, knot_types::ParseError> {
         .collect()
 }
 
+fn parse_syncers(raw: &str) -> Result<Vec<SyncerConfig>, serde_json::Error> {
+    serde_json::from_str(raw)
+}
+
 impl KnotConfig {
+    pub fn syncers(&self) -> Result<Syncers, SyncerError> {
+        self.sync
+            .syncers
+            .iter()
+            .map(|syncer| Syncer::new(syncer.did.clone(), syncer.lxm.clone()))
+            .collect::<Result<_, _>>()
+            .and_then(Syncers::new)
+    }
+
     pub fn tls_enabled(&self) -> bool {
         self.static_cert_enabled() || self.tls.acme_enabled
     }
@@ -988,6 +1021,9 @@ impl KnotConfig {
                 self.xrpc.trusted_proxy_header.is_some() || self.xrpc.trusted_proxies.is_empty(),
                 "xrpc.trusted_proxies needs xrpc.trusted_proxy_header, the header the knot honors from those addresses",
             ),
+            self.syncers()
+                .err()
+                .map(|error| format!("sync.syncers: {error}")),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -1543,6 +1579,19 @@ mod tests {
             contact: ContactConfig {
                 email: "knot@nel.pet".to_string(),
             },
+            sync: SyncConfig {
+                syncers: Vec::new(),
+            },
+        }
+    }
+
+    fn syncer(did: &str, lxm: &[&str]) -> SyncerConfig {
+        SyncerConfig {
+            did: ServiceDid::new(did).unwrap(),
+            lxm: lxm
+                .iter()
+                .map(|nsid| Nsid::new_owned(*nsid).unwrap())
+                .collect(),
         }
     }
 
@@ -1598,6 +1647,17 @@ mod tests {
             (
                 "the_widest_plc_sweep_width",
                 |config| config.atproto.plc_sweep_width = MAX_PLC_SWEEP_WIDTH,
+                false,
+                false,
+            ),
+            (
+                "a_declared_syncer",
+                |config| {
+                    config.sync.syncers = vec![syncer(
+                        "did:web:bobbin.example",
+                        &["com.atproto.sync.getRepo"],
+                    )]
+                },
                 false,
                 false,
             ),
@@ -1959,6 +2019,21 @@ mod tests {
                 "social.foster_boot_width must be between 1 and",
             ),
             (
+                "a_syncer_with_no_methods",
+                |config| config.sync.syncers = vec![syncer("did:web:bobbin.example", &[])],
+                "lists no methods",
+            ),
+            (
+                "a_syncer_declared_twice",
+                |config| {
+                    config.sync.syncers = vec![
+                        syncer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]),
+                        syncer("did:web:bobbin.example", &["com.atproto.sync.listRepos"]),
+                    ]
+                },
+                "is declared twice",
+            ),
+            (
                 "trusted_proxies_without_the_header_the_knot_honors",
                 |config| config.xrpc.trusted_proxies = vec!["127.0.0.1".to_owned()],
                 "needs xrpc.trusted_proxy_header",
@@ -2022,6 +2097,41 @@ mod tests {
         cases.iter().for_each(|(input, expect)| {
             assert!(expect(&validate_master_key("KNOT_MASTER_KEY", *input)));
         });
+    }
+
+    #[test]
+    fn syncers_parse_from_json_env() {
+        let parsed = parse_syncers(
+            r#"[{ "did": "did:web:bobbin.example", "lxm": ["com.atproto.sync.getRepo"] }]"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].lxm[0].as_str(), "com.atproto.sync.getRepo");
+        assert!(parse_syncers("did:web:bobbin.example").is_err());
+        assert!(
+            parse_syncers(r#"[{ "did": "bobbin", "lxm": ["com.atproto.sync.getRepo"] }]"#).is_err()
+        );
+        assert!(
+            parse_syncers(r#"[{ "did": "did:web:bobbin.example", "lxm": ["getRepo"] }]"#).is_err()
+        );
+    }
+
+    #[test]
+    fn declared_syncers_resolve_by_did() {
+        let mut config = sample();
+        config.sync.syncers = vec![syncer(
+            "did:web:bobbin.example",
+            &["com.atproto.sync.getRepo"],
+        )];
+        let syncers = config.syncers().unwrap();
+        let bobbin = AccountDid::new("did:web:bobbin.example").unwrap();
+        let method = knot_types::Nsid::new_owned("com.atproto.sync.getRepo").unwrap();
+        assert!(syncers.get(&bobbin).unwrap().allows(&method));
+        assert!(
+            syncers
+                .get(&AccountDid::new("did:plc:nel").unwrap())
+                .is_none()
+        );
     }
 
     #[test]

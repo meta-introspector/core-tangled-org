@@ -587,6 +587,17 @@
 # Required! This value must be specified.
 #email =
 
+[sync]
+# Services that may read private repos while a member's lease covers them,
+# each a `did` and the `lxm` methods it may call, for example
+# `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
+# The env var takes the same list as JSON.
+#
+# Can also be specified via environment variable `KNOT_SYNC_SYNCERS`.
+#
+# Default value: []
+#syncers = []
+
 [messages]
 [messages.push]
 # Can also be specified via environment variable `KNOT_MESSAGES_PUSH_ACK`.

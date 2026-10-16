@@ -603,6 +603,30 @@ impl From<AccountDid> for OwnerDid {
     }
 }
 
+impl ServiceDid {
+    pub fn is(&self, account: &AccountDid) -> bool {
+        self.as_str() == account.as_str()
+    }
+}
+
+impl From<AccountDid> for ServiceDid {
+    fn from(account: AccountDid) -> Self {
+        ServiceDid(account.0)
+    }
+}
+
+impl From<&AccountDid> for ServiceDid {
+    fn from(account: &AccountDid) -> Self {
+        ServiceDid(account.0.clone())
+    }
+}
+
+impl From<&ServiceDid> for AccountDid {
+    fn from(service: &ServiceDid) -> Self {
+        AccountDid(service.0.clone())
+    }
+}
+
 impl From<RepoDid> for AccountDid {
     fn from(repo: RepoDid) -> Self {
         AccountDid(repo.0)
