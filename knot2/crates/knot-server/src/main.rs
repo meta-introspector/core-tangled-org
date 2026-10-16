@@ -89,6 +89,11 @@ impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H,
     }
 }
 
+fn persist_durable<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) {
+    knot_xrpc::persist_seq(&state.firehose, &state.repos, &state.knot_did);
+    knot_xrpc::persist_leases(&state.index, &state.repos, &state.knot_did, state.now());
+}
+
 fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
@@ -275,8 +280,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
     let repos = knot_acl::Repos::new(layout.clone());
-    let (index, social) =
-        Index::with_key_budget(meta_path.clone(), layout.clone(), budget).split_social();
+    let (index, social) = Index::with_key_budget(meta_path.clone(), layout.clone(), budget)
+        .with_lease_ttl(knot_index::LeaseTtl::from_days(config.leases.ttl_days))
+        .split_social();
     let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
@@ -705,7 +711,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
     }
     let seq_state = Arc::clone(&xrpc_state);
-    let (seq_repos, seq_knot) = (seq_state.repos.clone(), seq_state.knot_did.clone());
+    knot_xrpc::load_leases(
+        &index,
+        &seq_state.repos,
+        &seq_state.knot_did,
+        seq_state.now(),
+    );
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
@@ -814,8 +825,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         shutdown.clone(),
     );
     {
-        let firehose = Arc::clone(&seq_state.firehose);
-        let (seq_repos, seq_knot) = (seq_repos.clone(), seq_knot.clone());
+        let state = Arc::clone(&seq_state);
         let seq_shutdown = shutdown.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(SEQ_PERSIST_INTERVAL_SECS));
@@ -824,12 +834,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                     _ = tick.tick() => {}
                     () = seq_shutdown.cancelled() => break,
                 }
-                let (firehose, repos, knot) =
-                    (Arc::clone(&firehose), seq_repos.clone(), seq_knot.clone());
-                let _ = tokio::task::spawn_blocking(move || {
-                    knot_xrpc::persist_seq(&firehose, &repos, &knot)
-                })
-                .await;
+                let state = Arc::clone(&state);
+                let _ = tokio::task::spawn_blocking(move || persist_durable(&state)).await;
             }
         });
     }
@@ -906,13 +912,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             "aborting key fill drain after timeout"
         );
     }
-    {
-        let firehose = Arc::clone(&seq_state.firehose);
-        let _ = tokio::task::spawn_blocking(move || {
-            knot_xrpc::persist_seq(&firehose, &seq_repos, &seq_knot)
-        })
-        .await;
-    }
+    let _ = tokio::task::spawn_blocking(move || persist_durable(&seq_state)).await;
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);
     }

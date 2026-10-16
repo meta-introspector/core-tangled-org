@@ -48,7 +48,10 @@ struct DeletedAccount {
     deleted_at_micros: u64,
 }
 
-fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &RefName) -> Result<Option<T>, XrpcError> {
+pub(crate) fn load<T: for<'de> Deserialize<'de>>(
+    repo: &Repo,
+    name: &RefName,
+) -> Result<Option<T>, XrpcError> {
     let Some(oid) = repo.find_ref(name).map_err(XrpcError::from)? else {
         return Ok(None);
     };
@@ -61,7 +64,11 @@ fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &RefName) -> Result<Opt
         .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
-fn store<T: Serialize>(repo: &Repo, name: &RefName, value: Option<&T>) -> Result<(), XrpcError> {
+pub(crate) fn store<T: Serialize>(
+    repo: &Repo,
+    name: &RefName,
+    value: Option<&T>,
+) -> Result<(), XrpcError> {
     let new = value
         .map(|value| {
             serde_json::to_vec(value)

@@ -16,6 +16,7 @@ pub mod handover;
 pub mod imports;
 pub mod invite_codes;
 pub mod keep_sweep;
+mod leases;
 pub mod legacy_admin;
 mod lfs;
 mod locks;
@@ -47,6 +48,7 @@ pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
     Burst, GlobalInflight, LimitConfig, PerPeerInflight, PreAuthLimiter, RateLimit, RefillMicros,
 };
+pub use leases::{LEASES_REF, load_leases, persist_leases};
 pub use lfs::LfsWeb;
 pub use locks::CobLocks;
 pub use outbox::{Outbox, OutboxLimits};
@@ -497,6 +499,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     Router::new()
+        .route(leases::RENEW_ROUTE, post(leases::renew_lease::<H, C>))
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
