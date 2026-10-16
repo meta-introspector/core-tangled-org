@@ -424,6 +424,7 @@ fn state_from(
         )),
         rkeys: Default::default(),
         outbox,
+        syncers: Default::default(),
     });
     (state, clock)
 }
@@ -5529,14 +5530,18 @@ mod fork_endpoints {
         let error = import_status_as(&world, malformed, &did).await.unwrap_err();
         assert_eq!(error.into_response().status(), StatusCode::UNAUTHORIZED);
 
-        let knot_token = mint(&world.member, &nsid(IMPORT_STATUS));
-        let error = import_status_as(&world, bearer(&knot_token), &did)
+        let elsewhere = mint_for(
+            &world.member,
+            &nsid(IMPORT_STATUS),
+            &ServiceDid::new("did:web:elsewhere.nel.pet").unwrap(),
+        );
+        let error = import_status_as(&world, bearer(&elsewhere), &did)
             .await
             .unwrap_err();
         assert_eq!(
             error.into_response().status(),
             StatusCode::UNAUTHORIZED,
-            "the token is addressed to the repo, not the knot"
+            "the token is addressed to someone else"
         );
     }
 

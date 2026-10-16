@@ -901,6 +901,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
+        syncers: Default::default(),
     });
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
     (

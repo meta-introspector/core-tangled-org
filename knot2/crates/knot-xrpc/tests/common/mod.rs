@@ -37,7 +37,7 @@ pub async fn serve_local_plc(world: &World) -> std::net::SocketAddr {
                 let endpoint = endpoint.clone();
                 async move {
                     let did = Did::new_owned(did).expect("the plc request path is a DID");
-                    let doc = did_doc(&did, &multikey, &endpoint, None);
+                    let doc = did_doc(&did, &multikey, Some(&endpoint), None);
                     let mut headers = axum::http::HeaderMap::new();
                     headers.insert(
                         axum::http::header::CONTENT_TYPE,
@@ -213,7 +213,7 @@ use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, KnotHostname, KnotId,
     KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, Syncers, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -243,6 +243,11 @@ fn owner_did() -> OwnerDid {
 
 pub fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
+}
+
+pub fn declared(did: &str, lxm: &[&str]) -> knot_types::Syncer {
+    let lxm = lxm.iter().map(|method| nsid(method)).collect();
+    knot_types::Syncer::new(knot_types::ServiceDid::new(did).unwrap(), lxm).unwrap()
 }
 
 pub fn fixture_collection() -> RecordCollection {
@@ -436,6 +441,7 @@ struct WorldSetup {
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
     liar: Option<knot_xrpc::foster::LiarHydrant>,
     proxy_trust: knot_types::ProxyTrust,
+    syncers: Syncers,
 }
 
 impl Default for WorldSetup {
@@ -447,6 +453,7 @@ impl Default for WorldSetup {
             git_http: None,
             liar: None,
             proxy_trust: knot_types::ProxyTrust::default(),
+            syncers: Syncers::default(),
         }
     }
 }
@@ -590,6 +597,13 @@ impl World {
         })
     }
 
+    pub fn declaring(syncers: Syncers) -> Self {
+        Self::tailored(WorldSetup {
+            syncers,
+            ..WorldSetup::default()
+        })
+    }
+
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
         Self::build_with_limits(rebuilt, byte_limits, object_format, LimitConfig::default())
     }
@@ -623,6 +637,7 @@ impl World {
             git_http,
             liar,
             proxy_trust,
+            syncers,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -659,12 +674,14 @@ impl World {
                     let knot = knots_of.lock().unwrap().get(&did).cloned();
                     did_doc_at(
                         &did,
-                        &pds_of
+                        // did:web dids here are services and services have no pds
+                        pds_of
                             .lock()
                             .unwrap()
                             .get(&did)
                             .cloned()
-                            .unwrap_or_else(default_pds),
+                            .or_else(|| (!did.as_str().starts_with("did:web:")).then(default_pds))
+                            .as_ref(),
                         knot.as_deref(),
                     )
                 }
@@ -778,6 +795,7 @@ impl World {
             firehose,
             rkeys: Default::default(),
             outbox,
+            syncers,
         });
         // the runner lives like it does in the server, so wakes from tests are processed
         tokio::spawn(knot_xrpc::imports::run(
@@ -1040,14 +1058,25 @@ fn actor_key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32].into()).unwrap()
 }
 
+fn pds_service(pds: Option<&KnotServiceUrl>) -> Vec<serde_json::Value> {
+    pds.map(|pds| {
+        serde_json::json!({
+            "id": "#atproto_pds",
+            "type": "AtprotoPersonalDataServer",
+            "serviceEndpoint": pds.as_str()
+        })
+    })
+    .into_iter()
+    .collect()
+}
+
 fn did_doc(
     did: &Did,
     multikey: &ActorId,
-    endpoint: &KnotServiceUrl,
+    pds: Option<&KnotServiceUrl>,
     knot: Option<&str>,
 ) -> serde_json::Value {
-    let mut services = vec![serde_json::json!({"id": "#atproto_pds",
-        "type": "AtprotoPersonalDataServer", "serviceEndpoint": endpoint.as_str()})];
+    let mut services = pds_service(pds);
     if let Some(knot) = knot {
         services.push(serde_json::json!({"id": "#tangled_knot",
             "type": "TangledKnot", "serviceEndpoint": knot}));
@@ -1065,14 +1094,14 @@ fn did_doc(
     })
 }
 
-fn did_doc_at(did: &Did, endpoint: &KnotServiceUrl, knot: Option<&str>) -> Bytes {
+fn did_doc_at(did: &Did, pds: Option<&KnotServiceUrl>, knot: Option<&str>) -> Bytes {
     let sec1 = actor_key()
         .verifying_key()
         .to_encoded_point(true)
         .as_bytes()
         .to_vec();
     let multikey = ActorId::new(knot_types::crypto::multikey(0xe7, &sec1)).unwrap();
-    let doc = did_doc(did, &multikey, endpoint, knot);
+    let doc = did_doc(did, &multikey, pds, knot);
     Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
@@ -1158,7 +1187,7 @@ pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
     did_doc(
         &Did::new_owned(did.as_str()).unwrap(),
         &knot_multikey(world),
-        &world.state.knot_service_url,
+        Some(&world.state.knot_service_url),
         None,
     )
 }

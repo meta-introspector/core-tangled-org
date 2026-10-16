@@ -1,5 +1,5 @@
 use knot_atproto::Authenticated;
-use knot_types::{AccountDid, OfferedKey, UnixSeconds};
+use knot_types::{AccountDid, Nsid, OfferedKey, ServiceDid, Syncers, UnixSeconds};
 
 // only a verified jwt or an ssh login makes one and never a bare did
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub(crate) enum Who {
     Account(AccountDid, UnixSeconds),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
+    // a syncer reads public repos the same as anyone and never as a member
+    Syncer(ServiceDid),
 }
 
 impl Viewer {
@@ -27,10 +29,19 @@ impl Viewer {
         Self(Who::Key(key, now))
     }
 
+    pub fn member(member: Member) -> Self {
+        let verified_at = member.0.verified_at();
+        Self(Who::Account(member.0.into_did(), verified_at))
+    }
+
+    pub fn declared_syncer(syncer: DeclaredSyncer) -> Self {
+        Self(Who::Syncer(ServiceDid::from(syncer.0.did())))
+    }
+
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
             Who::Account(account, _) => Some(account),
-            Who::Anonymous | Who::Key(..) => None,
+            Who::Anonymous | Who::Key(..) | Who::Syncer(_) => None,
         }
     }
 
@@ -50,9 +61,49 @@ impl Viewer {
     }
 }
 
-impl From<Authenticated> for Viewer {
-    fn from(proof: Authenticated) -> Self {
-        let verified_at = proof.verified_at();
-        Self(Who::Account(proof.into_did(), verified_at))
+pub struct Member(Authenticated);
+
+impl Member {
+    pub fn admit(proof: Authenticated, syncers: &Syncers) -> Result<Self, SyncerRefused> {
+        match syncers.get(proof.did()) {
+            None => Ok(Self(proof)),
+            Some(_) => Err(SyncerRefused),
+        }
+    }
+
+    pub fn did(&self) -> &AccountDid {
+        self.0.did()
+    }
+
+    pub fn into_did(self) -> AccountDid {
+        self.0.into_did()
+    }
+
+    pub fn verified_at(&self) -> UnixSeconds {
+        self.0.verified_at()
+    }
+}
+
+pub struct DeclaredSyncer(Authenticated);
+
+pub enum Admitted {
+    Member(Member),
+    Syncer(DeclaredSyncer),
+}
+
+#[derive(Debug)]
+pub struct SyncerRefused;
+
+impl Admitted {
+    pub fn of(
+        proof: Authenticated,
+        syncers: &Syncers,
+        method: &Nsid,
+    ) -> Result<Self, SyncerRefused> {
+        match syncers.get(proof.did()) {
+            None => Ok(Self::Member(Member(proof))),
+            Some(syncer) if syncer.allows(method) => Ok(Self::Syncer(DeclaredSyncer(proof))),
+            Some(_) => Err(SyncerRefused),
+        }
     }
 }

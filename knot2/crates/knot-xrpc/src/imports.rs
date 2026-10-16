@@ -21,7 +21,7 @@ use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::forks::{ForkSource, SourceKind};
 use crate::query::ValidatedQuery;
-use crate::reads::{json, repo_not_found, warming};
+use crate::reads::json;
 
 pub(crate) const STATUS_ROUTE: &str = "/xrpc/org.tangled.repo.getImportStatus";
 
@@ -167,20 +167,18 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<StatusParams>,
 ) -> Result<Response, XrpcError> {
     let did = params.repo;
-    let owner = match state.index.owner_of(&did) {
-        Resolved::Ready(Some(owner)) => owner,
-        Resolved::Ready(None) => return Err(repo_not_found()),
-        Resolved::Warming => return Err(warming()),
-    };
-    let caller = state
-        .authenticate_optional_for_repo(&headers, &method, &did)
-        .await?;
-    let trusted = caller.as_ref().is_some_and(|caller| {
-        caller.did().as_str() == owner.as_str() || state.admins.contains(caller.did())
+    let viewer = state.reader(&headers, &method, &did).await?;
+    let grant = crate::reads::require_hosted(&state, did.clone(), &viewer)?;
+    let trusted = viewer.account().is_some_and(|caller| {
+        state
+            .index
+            .owner_of(&did)
+            .ready_or_default()
+            .is_some_and(|owner| owner.is(caller))
+            || state.admins.contains(caller)
     });
-    let viewer = caller.map_or_else(Viewer::anonymous, Viewer::from);
     let job = state
-        .repo_kv(&crate::reads::require_hosted(&state, did.clone(), &viewer)?)
+        .repo_kv(&grant)
         .ok()
         .and_then(|kv| ImportJob::read(&kv))
         .and_then(Result::ok);

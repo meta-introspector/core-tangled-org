@@ -491,7 +491,7 @@ async fn published_keys<H: HttpTransport, C: Clock>(
         let _permit = idle_permit(pass.slots, pass.pace).await;
         atproto.resolve_identity(did).await?
     };
-    wait_for_turn(pass.pacer, identity.pds.url(), atproto.now()).await;
+    wait_for_turn(pass.pacer, identity.pds()?.url(), atproto.now()).await;
     let _permit = idle_permit(pass.slots, pass.pace).await;
     atproto.pubkeys_at(&identity, did).await
 }

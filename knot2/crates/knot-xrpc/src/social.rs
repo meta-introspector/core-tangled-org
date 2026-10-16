@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
-use knot_acl::{ContributeGrant, KnotAcl, ReadGrant, RepoAccess, Viewer};
+use knot_acl::{ContributeGrant, KnotAcl, Member, ReadGrant, RepoAccess, Viewer};
 use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
@@ -49,8 +49,6 @@ use knot_types::{
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-
-use knot_atproto::Authenticated;
 
 use crate::error::XrpcError;
 use crate::query::ValidatedQuery;
@@ -2557,7 +2555,7 @@ async fn knot_grant_actor<H: HttpTransport, C: Clock>(
     state
         .authenticate_write(headers, method)
         .await
-        .map(Authenticated::into_did)
+        .map(Member::into_did)
 }
 
 const NOT_LABEL_AUTHORITY: &str = "label defs belong to the repository's owner alone";

@@ -302,6 +302,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("atproto.plc_directory isn't a valid PLC base URL")?,
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
+    let syncers = config.syncers()?;
     let admission = config.acl.admission;
     let contribution_policy = config.repo.contribution_policy;
     let write_limits = knot_resource::RateLimit {
@@ -677,6 +678,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
+        syncers,
     });
     let ssh_state = Arc::new(
         ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {

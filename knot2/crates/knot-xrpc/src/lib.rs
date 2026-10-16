@@ -78,7 +78,7 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::legacy_admin::LegacyAdminSecret;
-use knot_acl::{PushGrant, ReadGrant, Repos, Viewer};
+use knot_acl::{Admitted, Member, PushGrant, ReadGrant, Repos, Viewer};
 use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
@@ -90,7 +90,7 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
-    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, Syncers, UnixSeconds,
 };
 
 use base64::Engine;
@@ -230,6 +230,7 @@ pub struct XrpcState<H, C> {
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
     pub outbox: Arc<Outbox>,
+    pub syncers: Syncers,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
@@ -252,16 +253,29 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.knot_service_url.authority()
     }
 
+    fn viewer_of(&self, proof: Authenticated, method: &Nsid) -> Result<Viewer, XrpcError> {
+        match Admitted::of(proof, &self.syncers, method).map_err(|_| syncer_refused(method))? {
+            Admitted::Member(member) => Ok(Viewer::member(member)),
+            Admitted::Syncer(syncer) => Ok(Viewer::declared_syncer(syncer)),
+        }
+    }
+
+    fn refuse_syncer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
+        Member::admit(proof, &self.syncers).map_err(|_| syncer_refused(method))
+    }
+
     pub(crate) async fn authenticate(
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<Authenticated, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let token = bearer(headers)?;
-        self.atproto
+        let proof = self
+            .atproto
             .verify_service_jwt(&token, method.nsid())
             .await
-            .map_err(map_verify_error)
+            .map_err(map_verify_error)?;
+        self.refuse_syncer(proof, method.nsid())
     }
 
     pub(crate) async fn authenticate_for_repo(
@@ -269,28 +283,14 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<Authenticated, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let token = bearer(headers)?;
-        self.atproto
+        let proof = self
+            .atproto
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
-            .map_err(map_verify_error)
-    }
-
-    // a token that doesn't verify is a 401, not an anonymous read
-    pub(crate) async fn authenticate_optional_for_repo(
-        &self,
-        headers: &HeaderMap,
-        method: &Method,
-        repo: &RepoDid,
-    ) -> Result<Option<Authenticated>, XrpcError> {
-        match headers.contains_key(AUTHORIZATION) {
-            true => self
-                .authenticate_for_repo(headers, method, repo)
-                .await
-                .map(Some),
-            false => Ok(None),
-        }
+            .map_err(map_verify_error)?;
+        self.refuse_syncer(proof, method.nsid())
     }
 
     // a bad token errors instead of reading as anonymous so the caller knows it's broken
@@ -307,16 +307,17 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let audience = knot_atproto::token_audience(&token)
             .ok()
             .filter(|aud| aud == repo);
-        self.verify_reusable(&token, method.nsid(), audience.as_ref())
-            .await
-            .map(Viewer::from)
+        let proof = self
+            .verify_reusable(&token, method.nsid(), audience.as_ref())
+            .await?;
+        self.viewer_of(proof, method.nsid())
     }
 
     pub(crate) async fn authenticate_write(
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<Authenticated, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let actor = self.authenticate(headers, method).await?;
         admit_write(self, actor.did())?;
         Ok(actor)
@@ -327,7 +328,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<Authenticated, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let actor = self.authenticate_for_repo(headers, method, repo).await?;
         admit_write(self, actor.did())?;
         Ok(actor)
@@ -364,20 +365,11 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)
     }
 
-    pub(crate) async fn authenticate_push(
-        &self,
-        headers: &HeaderMap,
-    ) -> Result<Authenticated, XrpcError> {
+    pub(crate) async fn authenticate_push(&self, headers: &HeaderMap) -> Result<Member, XrpcError> {
         let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
-        self.atproto
-            .verify_service_jwt_guarded(
-                &token,
-                &method,
-                knot_atproto::ReplayGuard::ReusableUntilExpiry,
-            )
-            .await
-            .map_err(map_verify_error)
+        let proof = self.verify_reusable(&token, &method, None).await?;
+        self.refuse_syncer(proof, &method)
     }
 
     // owner/path urls take any audience, pinning one would let a prober map paths to dids
@@ -409,7 +401,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         if proof.is_ok() {
             guard.refund();
         }
-        proof.map(Viewer::from)
+        proof.and_then(|proof| self.viewer_of(proof, &method))
     }
 
     async fn verify_reusable(
@@ -457,6 +449,12 @@ pub(crate) fn write_json_sidecar<T: Serialize>(
 
 pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
     kv.get(key).is_ok_and(|value| value.is_some())
+}
+
+fn syncer_refused(method: &Nsid) -> XrpcError {
+    XrpcError::auth_required(format!(
+        "method binding mismatch: token isn't allowed to call {method}"
+    ))
 }
 
 fn map_verify_error(error: AtprotoError) -> XrpcError {
@@ -848,8 +846,8 @@ pub(crate) async fn authenticate_pusher<H: HttpTransport, C: Clock>(
     Ok(actor_and_viewer(proof))
 }
 
-pub(crate) fn actor_and_viewer(proof: Authenticated) -> (AccountDid, Viewer) {
-    (proof.did().clone(), Viewer::from(proof))
+pub(crate) fn actor_and_viewer(member: Member) -> (AccountDid, Viewer) {
+    (member.did().clone(), Viewer::member(member))
 }
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, XrpcError>

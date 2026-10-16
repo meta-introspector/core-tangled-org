@@ -433,6 +433,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
+        syncers: Default::default(),
     });
 
     let (_imports_stop, imports_halt) = tokio::sync::watch::channel(false);

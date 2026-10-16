@@ -514,7 +514,11 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
                 .atproto
                 .resolve_identity(&AccountDid::from(did.clone()))
                 .await?;
-            let mut url = identity.pds.url().clone();
+            let mut url = identity
+                .pds()
+                .map_err(knot_atproto::AtprotoError::from)?
+                .url()
+                .clone();
             url.path_segments_mut()
                 .map_err(|()| XrpcError::invalid_request("source repo's knot url can't be a base"))?
                 .pop_if_empty()

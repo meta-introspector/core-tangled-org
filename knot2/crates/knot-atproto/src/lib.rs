@@ -579,7 +579,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         did: &AccountDid,
     ) -> Result<Vec<OfferedKey>, AtprotoError> {
         let http = &self.http;
-        let pds = &identity.pds;
+        let pds = identity.pds()?;
         let pages = stream::try_unfold(Page::First(PUBKEY_MAX_PAGES), move |state| async move {
             let (cursor, budget) = match state {
                 Page::Done | Page::First(0) | Page::Next(_, 0) => {
@@ -623,7 +623,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         match read {
             RecordPresence::Absent if !cached.fresh => {
                 let current = self.fetch_identity(owner).await?;
-                match current.pds.url() == cached.value.pds.url() {
+                match current.pds().ok() == cached.value.pds().ok() {
                     true => Ok(RecordPresence::Absent),
                     false => self.read_declared(&current, owner, rkey).await,
                 }
@@ -656,7 +656,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         collection: &Nsid,
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
-        let url = get_record_url(&identity.pds, owner, collection, rkey.as_str())?;
+        let url = get_record_url(identity.pds()?, owner, collection, rkey.as_str())?;
         resolve::guard_fetch_url(&url)?;
         let response = self.http.execute(HttpRequest::get(url)).await?;
         match response.status {
@@ -792,9 +792,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     ) -> Result<PointerReceipt, AtprotoError> {
         let identity = self.resolve_identity(subject).await?;
         let method = pointer::put_record_method();
-        let url = xrpc_url(&identity.pds, &method)?;
+        let pds = identity.pds()?;
+        let url = xrpc_url(pds, &method)?;
         resolve::guard_fetch_url(&url)?;
-        let audience = pointer::pds_service_did(&identity.pds)?;
+        let audience = pointer::pds_service_did(pds)?;
         let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
         let body = pointer::put_record_body(subject, rkey, record)?;
         let mut request = json_post(url, bytes::Bytes::from(body));
@@ -1118,7 +1119,10 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let identity = atproto.resolve_identity(&did(SQUID)).await.unwrap();
-        assert_eq!(identity.pds.url().as_str(), "https://pds.oyster.cafe/");
+        assert_eq!(
+            identity.pds().unwrap().url().as_str(),
+            "https://pds.oyster.cafe/"
+        );
         assert_eq!(identity.primary_handle().unwrap().as_str(), "nel.pet");
     }
 
@@ -1789,7 +1793,10 @@ mod tests {
              calling the record deleted would revoke on a guess"
         );
         assert_eq!(
-            (intact.pds.url().as_str(), lookups.load(Ordering::SeqCst)),
+            (
+                intact.pds().unwrap().url().as_str(),
+                lookups.load(Ordering::SeqCst)
+            ),
             ("https://pds.oyster.cafe/", 2),
             "a confirmation that fails leaves the document every other caller reads alone: a 400 \
              from the directory mustn't cost this account its ssh keys or its service auth, and \

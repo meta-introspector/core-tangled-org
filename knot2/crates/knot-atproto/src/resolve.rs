@@ -110,7 +110,7 @@ impl ResolveError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PdsEndpoint(Url);
 
 impl PdsEndpoint {
@@ -156,10 +156,15 @@ pub struct Identity {
     pub did: AccountDid,
     pub handles: Vec<Handle>,
     pub signing_key: CryptoKey<'static>,
-    pub pds: PdsEndpoint,
+    // syncers publish a key and no pds and a jwt check only needs the key
+    pds: Option<PdsEndpoint>,
 }
 
 impl Identity {
+    pub fn pds(&self) -> Result<&PdsEndpoint, ResolveError> {
+        self.pds.as_ref().ok_or(ResolveError::MissingPds)
+    }
+
     pub fn primary_handle(&self) -> Option<&Handle> {
         self.handles.first()
     }
@@ -235,12 +240,16 @@ pub(crate) fn identity_from_document(
         });
     }
     let signing_key = atproto_signing_key(&document)?;
-    let pds_endpoint = document.pds_endpoint().ok_or(ResolveError::MissingPds)?;
-    let pds = Url::parse(pds_endpoint.as_str())
-        .map_err(|_| ResolveError::BadPds {
-            value: pds_endpoint.as_str().to_string(),
+    let pds = document
+        .pds_endpoint()
+        .map(|endpoint| {
+            Url::parse(endpoint.as_str())
+                .map_err(|_| ResolveError::BadPds {
+                    value: endpoint.as_str().to_string(),
+                })
+                .and_then(PdsEndpoint::new)
         })
-        .and_then(PdsEndpoint::new)?;
+        .transpose()?;
     let handles = document
         .handles()
         .iter()
@@ -473,7 +482,10 @@ mod tests {
             method: MethodKind::Multikey,
         });
         let identity = identity_from_document(&did(SQUID), &body).unwrap();
-        assert_eq!(identity.pds.url().as_str(), "https://pds.oyster.cafe/");
+        assert_eq!(
+            identity.pds().unwrap().url().as_str(),
+            "https://pds.oyster.cafe/"
+        );
         assert_eq!(identity.primary_handle().unwrap().as_str(), "nel.pet");
     }
 
@@ -556,22 +568,6 @@ mod tests {
     }
 
     const DOC_CASES: &[DocCase] = &[
-        DocCase {
-            name: "document declares no atproto_pds service",
-            requested: SQUID,
-            body: || {
-                body(serde_json::json!({
-                    "id": SQUID,
-                    "verificationMethod": [{
-                        "id": format!("{SQUID}#atproto"),
-                        "type": "Multikey",
-                        "controller": SQUID,
-                        "publicKeyMultibase": sample_key()
-                    }]
-                }))
-            },
-            expect: |r| matches!(r, Err(ResolveError::MissingPds)),
-        },
         DocCase {
             name: "document declares no signing key",
             requested: SQUID,
@@ -662,6 +658,21 @@ mod tests {
                 case.name
             );
         });
+    }
+
+    #[test]
+    fn a_document_with_a_key_and_no_pds_still_resolves() {
+        let document = body(serde_json::json!({
+            "id": SQUID,
+            "verificationMethod": [{
+                "id": format!("{SQUID}#atproto"),
+                "type": "Multikey",
+                "controller": SQUID,
+                "publicKeyMultibase": sample_key()
+            }]
+        }));
+        let identity = identity_from_document(&did(SQUID), &document).unwrap();
+        assert!(matches!(identity.pds(), Err(ResolveError::MissingPds)));
     }
 
     #[test]
