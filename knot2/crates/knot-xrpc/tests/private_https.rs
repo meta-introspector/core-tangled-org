@@ -6,9 +6,11 @@ use http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
-use knot_types::{AccountDid, RepoDid, RepoName, RepoRkey, Visibility};
+use knot_types::{AccountDid, RepoDid, RepoName, RepoRkey, Syncers, Visibility};
 
-use common::{World, commit_file, git_router, nsid, owner, service_jwt, sh_git, tag_early};
+use common::{
+    World, commit_file, declared, git_router, nsid, owner, service_jwt, sh_git, tag_early,
+};
 
 const PUSH: &str = "org.tangled.git.receivePack";
 const FETCH: &str = "org.tangled.git.uploadPack";
@@ -64,7 +66,10 @@ fn repo(world: &World, name: &str, visibility: Visibility) -> (RepoDid, tempfile
 }
 
 fn stand() -> Stand {
-    let world = World::new();
+    stand_in(World::new())
+}
+
+fn stand_in(world: World) -> Stand {
     let (hidden, work, head) = repo(&world, "hidden", Visibility::Private);
     let (open, _open_work, _) = repo(&world, "open", Visibility::Public);
     let router = git_router(&world);
@@ -315,6 +320,60 @@ async fn a_fetch_token_never_pushes() {
     )
     .await;
     assert_eq!(read.0, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_syncer_fetches_a_private_repo_only_while_a_member_holds_a_lease() {
+    let gitmirror = AccountDid::new("did:web:gitmirror.example").unwrap();
+    let declared = declared(gitmirror.as_str(), &[FETCH]);
+    let stand = stand_in(World::declaring(Syncers::new(vec![declared]).unwrap()));
+    stand
+        .world
+        .state
+        .index
+        .ensure_collaborators(&stand.hidden)
+        .unwrap();
+    let refs = |did: &RepoDid| format!("/{did}/info/refs?service=git-upload-pack");
+    let fetch = bearer_for(FETCH, &gitmirror);
+    let get = |uri: String, auth: String| ask("GET", &uri, Some(&auth), vec![]);
+
+    let private = send(&stand.router, get(refs(&stand.hidden), fetch.clone())).await;
+    let missing = send(&stand.router, get(refs(&stand.ghost), fetch.clone())).await;
+    assert_eq!(private.0, StatusCode::NOT_FOUND);
+    assert_eq!(private, missing, "nobody holds a lease yet");
+    assert_eq!(
+        send(&stand.router, get(refs(&stand.open), fetch.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    let member = send(
+        &stand.router,
+        get(refs(&stand.hidden), bearer_for(FETCH, &owner())),
+    )
+    .await;
+    assert_eq!(
+        member.0,
+        StatusCode::OK,
+        "the owner's fetch renews their lease"
+    );
+    assert_eq!(
+        send(&stand.router, get(refs(&stand.hidden), fetch.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+
+    let push = send(
+        &stand.router,
+        get(
+            format!("/{}/info/refs?service=git-receive-pack", stand.hidden),
+            bearer_for(PUSH, &gitmirror),
+        ),
+    )
+    .await;
+    assert_eq!(push.0, StatusCode::UNAUTHORIZED, "a syncer never pushes");
 }
 
 #[tokio::test(flavor = "multi_thread")]

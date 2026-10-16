@@ -12,7 +12,7 @@ pub(crate) enum Who {
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
     // a syncer reads public repos the same as anyone and never as a member
-    Syncer(ServiceDid),
+    Syncer(ServiceDid, UnixSeconds),
 }
 
 impl Viewer {
@@ -35,13 +35,14 @@ impl Viewer {
     }
 
     pub fn declared_syncer(syncer: DeclaredSyncer) -> Self {
-        Self(Who::Syncer(ServiceDid::from(syncer.0.did())))
+        let service = ServiceDid::from(syncer.0.did());
+        Self(Who::Syncer(service, syncer.0.verified_at()))
     }
 
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
             Who::Account(account, _) => Some(account),
-            Who::Anonymous | Who::Key(..) | Who::Syncer(_) => None,
+            Who::Anonymous | Who::Key(..) | Who::Syncer(..) => None,
         }
     }
 

@@ -26,6 +26,7 @@ fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
         &RepoRkey::new(name).unwrap(),
         visibility,
     );
+    world.state.index.ensure_collaborators(&did).unwrap();
     did
 }
 
@@ -51,18 +52,24 @@ async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
 }
 
 #[tokio::test]
-async fn a_declared_syncer_gets_a_private_repo_as_a_missing_one() {
+async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = repo(&world, "hidden", Visibility::Private);
     let ghost = RepoDid::new("did:plc:ghostfixture").unwrap();
 
-    let (member, _) = describe_as(&world, &hidden, &owner()).await;
-    assert_eq!(member, StatusCode::OK, "the owner reads it, so it is there");
-
     let private = describe_as(&world, &hidden, &bobbin()).await;
     let missing = describe_as(&world, &ghost, &bobbin()).await;
     assert_ne!(private.0, StatusCode::OK);
-    assert_eq!(private, missing);
+    assert_eq!(private, missing, "nobody holds a lease yet");
+
+    let (member, _) = describe_as(&world, &hidden, &owner()).await;
+    assert_eq!(
+        member,
+        StatusCode::OK,
+        "the owner's read renews their lease"
+    );
+    let (covered, body) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_eq!(covered, StatusCode::OK, "{body}");
 }
 
 #[tokio::test]

@@ -140,8 +140,10 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     let owner = index.owner_of(repo).ready_or_default();
     let member = match viewer.who() {
         Who::Anonymous => return false,
-        // lease coverage wires in next
-        Who::Syncer(_) => return false,
+        // syncer reads check the lease but never renew it
+        Who::Syncer(_, now) => {
+            return matches!(index.lease_covers(repo, *now), Resolved::Ready(true));
+        }
         Who::Account(who, now) => {
             let owns = owner.is_some_and(|owner| owner.is(who));
             let collaborates = matches!(
