@@ -159,9 +159,9 @@ knot_create() {
   while :; do
     cr_resp=$(curl -sS -w '\n%{http_code}' \
       -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $(service_token "$cr_jwt" sh.tangled.repo.reserveKey did:web:knot2.tngl.boltless.dev)" \
+      -H "Authorization: Bearer $(service_token "$cr_jwt" org.tangled.repo.reserveKey did:web:knot2.tngl.boltless.dev)" \
       -d "{\"repoDid\":\"$2\"}" \
-      "${KNOT_URL}/xrpc/sh.tangled.repo.reserveKey")
+      "${KNOT_URL}/xrpc/org.tangled.repo.reserveKey")
     cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
     [ "$cr_status" = 503 ] && [ "$cr_attempt" -lt 30 ] || break
     printf '[knot] registry projection warming, retrying reserveKey (%s/30)\n' "$cr_attempt" >&2
@@ -209,9 +209,9 @@ wait_import() {
 
 curl -fsS -o /dev/null \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(service_token "$(login did:plc:igzuueb63dytyy3tpaweofuu)" sh.tangled.knot.addMember did:web:knot2.tngl.boltless.dev)" \
-  -d '{"subject":"did:plc:xbserj4jfuhzkbl3mszkvvrb"}' \
-  "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
+  -H "Authorization: Bearer $(service_token "$(login did:plc:igzuueb63dytyy3tpaweofuu)" com.atproto.repo.createRecord did:web:knot2.tngl.boltless.dev)" \
+  -d '{"repo":"did:web:knot2.tngl.boltless.dev","collection":"org.tangled.knot.member","rkey":"did:plc:xbserj4jfuhzkbl3mszkvvrb","record":{"$type":"org.tangled.knot.member","createdAt":"2026-01-01T00:00:00Z"}}' \
+  "${KNOT_URL}/xrpc/com.atproto.repo.createRecord"
 printf '[knot2] member did:plc:xbserj4jfuhzkbl3mszkvvrb\n' >&2
 
 create_repo did:plc:igzuueb63dytyy3tpaweofuu eab5nhp7li3ul6pnyltb4eri44 did:plc:2pt74ankjflp6tryyp7aloqe '{"name":"core","defaultBranch":"master","did":"did:plc:2pt74ankjflp6tryyp7aloqe","source":{"$type":"org.tangled.repo.defs#sourceExternal","uri":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia"}}'

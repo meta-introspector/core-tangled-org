@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-if [ -z "${AVATAR_CMD:-}" ] && [ "$AVATAR_BIN" = "$AVATAR_BUILT" ] && [ ! -d "$TNGL_ROOT/avatar/node_modules" ]; then
+if [ -z "${AVATAR_CMD:-}" ] && [ "$AVATAR_BIN" = "$AVATAR_BUILT" ] && [ ! -e "$AVATAR_BUILT" ]; then
 	(cd "$TNGL_ROOT/avatar" && pnpm install --frozen-lockfile)
 fi
 patch-workerd "$TNGL_ROOT/avatar"
