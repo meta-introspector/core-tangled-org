@@ -16,7 +16,7 @@
 		knot: "knot1.tangled.sh",
 		description: "community maintained docker config for the knot server",
 		topics: [],
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 	const decoratedRepo: RepoInfo = {
 		...repo,

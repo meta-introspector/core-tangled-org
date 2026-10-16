@@ -41,9 +41,7 @@
 	const reset = () => (form = { ...initial });
 
 	$effect(() => {
-		void Promise.resolve(repo.defaultBranch).then((b) => {
-			if (!dirty) form.branch = b;
-		});
+		if (!dirty) form.branch = repo.git?.defaultBranch ?? "";
 	});
 
 	const branches = $derived([

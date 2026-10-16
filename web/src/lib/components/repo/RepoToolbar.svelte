@@ -9,10 +9,10 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
 	import RefSelector from "$lib/components/repo/RefSelector.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { GitRepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
-		repo: RepoInfo;
+		repo: GitRepoInfo;
 		ref: string;
 		refs: { branches: string[]; tags: string[] };
 		totalCommits: number;
@@ -34,7 +34,7 @@
 		current={ref}
 		branches={refs.branches}
 		tags={refs.tags}
-		defaultBranch={repo.defaultBranch}
+		defaultBranch={repo.git.defaultBranch}
 	/>
 
 	<Separator class="order-last md:hidden" />

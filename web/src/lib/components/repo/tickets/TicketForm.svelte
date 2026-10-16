@@ -94,7 +94,7 @@
 				<TargetBranchField
 					bind:value={targetBranch}
 					{branches}
-					{defaultBranch}
+					defaultBranch={defaultBranch ?? ""}
 					disabled={save.loading}
 					class="min-w-0 flex-1"
 				/>

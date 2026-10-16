@@ -11,7 +11,7 @@
 		ownerDid: "did:plc:owner",
 		ownerHandle: "alice",
 		knot: "knot1.tangled.sh",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const { Story } = defineMeta({

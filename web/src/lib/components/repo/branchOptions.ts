@@ -2,7 +2,7 @@ import type { SelectOption } from "$lib/components/ui/selectField";
 
 export const branchOptions = (
 	branches: readonly string[],
-	defaultBranch?: string,
+	defaultBranch: string,
 	group?: string
 ): SelectOption[] =>
 	branches.map((branch) => ({

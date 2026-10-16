@@ -5,19 +5,18 @@
 	import { count } from "$lib/api/count";
 	import { createLoad } from "$lib/action.svelte";
 	import StepMarker from "$lib/components/ui/StepMarker.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { GitRepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
-		repo: RepoInfo;
+		repo: GitRepoInfo;
 		/**
 		 * Overrides the SSH key lookup, for deterministic stories/tests or when preloaded.
 		 * Left unset in real usage, in which case it's figured out from the API.
 		 */
 		hasSshKey?: boolean;
-		defaultBranch?: string;
 	}
 
-	let { repo, hasSshKey, defaultBranch }: Props = $props();
+	let { repo, hasSshKey }: Props = $props();
 
 	const auth = getAuth();
 	const isOwner = $derived(auth.currentDid === repo.ownerDid);
@@ -29,15 +28,7 @@
 	);
 	const remote = $derived(`git@${sshHost}:${repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`}`);
 
-	let customBranch = $state<string | undefined>();
-	$effect(() => {
-		if (!defaultBranch) {
-			void repo.defaultBranch.then((b) => {
-				customBranch = b;
-			});
-		}
-	});
-	const resolvedBranch = $derived(defaultBranch ?? customBranch ?? "main");
+	const resolvedBranch = $derived(repo.git.defaultBranch);
 
 	// Only load on demand if hasSshKey was not provided
 	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {

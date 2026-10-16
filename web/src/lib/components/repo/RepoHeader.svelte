@@ -47,6 +47,8 @@
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
 				icon={GitFork}
+				disabled={!repo.git}
+				title={repo.git ? undefined : "This repository doesn't support git"}
 				class="flex-1 px-md!"
 			>
 				Fork

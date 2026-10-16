@@ -55,10 +55,9 @@ const loadThread = async (
 		if (!enriched || enriched.output.targetBranch) return { kind: "not-found" };
 		const record = enriched.output;
 
-		const ref = (await resolvedRepo.defaultBranch) ?? "main";
 		const markupOpts: MarkupContext = {
 			repo: `${resolvedRepo.ownerHandle}/${resolvedRepo.name}`,
-			ref,
+			ref: "main", // TODO: we don't need ref to render non-git markup
 			host,
 			camo
 		};

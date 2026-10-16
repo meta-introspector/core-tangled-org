@@ -12,28 +12,15 @@
 		current: string;
 		branches: string[];
 		tags: string[];
-		defaultBranch?: string | Promise<string>;
+		defaultBranch: string;
 	}
 
 	let { ownerHandle, repoName, current, branches, tags, defaultBranch }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
-	let resolvedDefaultBranch = $state<string | undefined>();
-	$effect(() => {
-		if (typeof defaultBranch === "string") {
-			resolvedDefaultBranch = defaultBranch;
-		} else if (defaultBranch) {
-			void defaultBranch.then((b) => {
-				resolvedDefaultBranch = b;
-			});
-		} else {
-			resolvedDefaultBranch = undefined;
-		}
-	});
-
 	const options = $derived<SelectOption[]>([
-		...branchOptions(branches, resolvedDefaultBranch, "Branches"),
+		...branchOptions(branches, defaultBranch, "Branches"),
 		...(tags.length > 0
 			? tags.map((tag) => ({ value: tag, group: "Tags" }))
 			: [{ value: "No tags found", disabled: true, group: "Tags" }])

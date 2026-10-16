@@ -11,6 +11,7 @@ import {
 } from "$lib/api/knotmirror";
 import { listCommits } from "$lib/api/gitmirror";
 import type { Did } from "@atcute/lexicons";
+import type { GitInfo } from "$lib/api/records";
 
 export interface GitServiceConfig {
 	bobbinUrl: string;
@@ -30,6 +31,14 @@ export const knotMirrorTarget = (
 	repo: repo.repoDid as Did
 });
 
+export const hasGit = <R extends { git?: GitInfo }>(repo: R): repo is R & { git: GitInfo } =>
+	repo.git !== undefined;
+
+export const requireGit = <R extends { git?: GitInfo }>(repo: R): R & { git: GitInfo } => {
+	if (!hasGit(repo)) error(404, "This repository doesn't support git");
+	return repo;
+};
+
 export const gitTarget = (
 	config: GitServiceConfig,
 	repo: { uri: string; repoDid?: string },
@@ -38,14 +47,6 @@ export const gitTarget = (
 	if (!repo.repoDid) error(404, "This repository has not been indexed yet");
 	return knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch);
 };
-
-export const resolveDefaultBranch = (
-	target: GitTarget,
-	init?: { signal?: AbortSignal }
-): Promise<string | null> =>
-	knotMirrorBranches(target.ctx, { repo: target.repo, limit: 1 }, init)
-		.then((response) => response.defaultBranch ?? null)
-		.catch(() => null);
 
 export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
 	knotMirrorTree(target.ctx, { repo: target.repo, ...params });

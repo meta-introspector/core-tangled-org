@@ -34,8 +34,9 @@ export const load: PageServerLoad = async (event) => {
 	const { handle, rkey } = event.params;
 	const viewerDid = parent.auth?.did;
 	const markup: MarkupContext = {
+		// FIXME: this doesn't work.
 		repo: `strings/${handle}`,
-		ref: rkey,
+		ref: rkey, // TODO: we don't need ref to render non-git markup
 		host: event.url.host,
 		camo: parent.publicConfig.camoEnabled
 	};

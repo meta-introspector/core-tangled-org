@@ -33,6 +33,7 @@
 				openCount={data.openCount}
 				closedCount={data.closedCount}
 				completedCount={data.completedCount}
+				newDisabled={!repo.git}
 			/>
 		{/snippet}
 

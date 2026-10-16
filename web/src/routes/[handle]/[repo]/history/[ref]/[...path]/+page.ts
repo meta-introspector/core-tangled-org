@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { gitTarget, log } from "$lib/api/gitclient";
+import { gitTarget, log, requireGit } from "$lib/api/gitclient";
 import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
 import { settle, stream } from "$lib/api/load";
 import { withAuthorHandles } from "$lib/api/repoIndex";
@@ -22,6 +22,7 @@ export const load: PageLoad = async (event) => {
 	// MOCK: the knot ignores log's `path`, so the history is invented from the
 	// repo's own authors. see $lib/api/fileHistory
 	const historyPromise = Promise.resolve(parent.repo).then(async (repo) => {
+		requireGit(repo);
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
 		const sampled = await log(git, { ref, limit: AUTHOR_SAMPLE })
 			.then((res) =>

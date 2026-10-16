@@ -12,7 +12,7 @@
 		repoDid: "did:plc:meow",
 		knot: "knot1.tangled.sh",
 		description: "a small repository",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const { Story } = defineMeta({

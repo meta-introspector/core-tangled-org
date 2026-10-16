@@ -38,7 +38,13 @@ export type ProfileActivityRepoRef = ShTangledActorGetProfileActivity.RepoRef;
 
 export const BULK_LIMIT = 50;
 
-export type RepoView = RecordView<RepoRecord> & { knot?: string };
+// absent when the repo doesn't support git at all
+export interface GitInfo {
+	defaultBranch: string;
+	isEmpty: boolean;
+}
+
+export type RepoView = RecordView<RepoRecord> & { knot?: string; git?: GitInfo };
 
 export const getRepo = (ctx: BobbinContext, repo: string, init?: XrpcRequestInit) =>
 	jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepo", { repo }, init);

@@ -1,6 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { settle, stream } from "$lib/api/load";
+import { settle } from "$lib/api/load";
 import { getRepo } from "$lib/api/records";
 import { loginWithReturn } from "$lib/auth/guards";
 import type { LayoutLoad } from "./$types";
@@ -31,7 +31,6 @@ export const load: LayoutLoad = async (event) => {
 	return settle({
 		access,
 		repo,
-		record,
-		defaultBranch: stream(Promise.resolve(repo.defaultBranch))
+		record
 	});
 };

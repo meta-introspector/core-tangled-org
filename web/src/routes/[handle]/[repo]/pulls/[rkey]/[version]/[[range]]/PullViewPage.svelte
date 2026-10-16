@@ -25,7 +25,7 @@
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import { createPatch, deleteBranch, mergePull } from "$lib/api/pull";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
-	import { gitTarget } from "$lib/api/gitclient";
+	import { gitTarget, hasGit } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { knotFor, resolveRepoKnot } from "$lib/api/repo";
@@ -186,7 +186,9 @@
 
 	const targetBranches = createLoad(async () => {
 		if (!browser || auth.currentDid !== data.pull.author.did) return [];
-		return repoBranches(gitTarget(data.publicConfig, data.repo, globalThis.fetch));
+		const repo = await data.repo;
+		if (!hasGit(repo)) return [];
+		return repoBranches(gitTarget(data.publicConfig, repo, globalThis.fetch));
 	});
 
 	// the knot edits the target branch, so this stand-in isn't needed

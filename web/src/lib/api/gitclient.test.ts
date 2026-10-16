@@ -5,7 +5,7 @@ import {
 	gitTarget,
 	knotMirrorTarget,
 	log,
-	resolveDefaultBranch,
+	requireGit,
 	tag,
 	tags,
 	tree
@@ -14,7 +14,8 @@ import {
 const config = { bobbinUrl: "https://bobbin.example" };
 const repo = {
 	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	repoDid: "did:plc:reporepo"
+	repoDid: "did:plc:reporepo",
+	git: { defaultBranch: "main", isEmpty: false }
 };
 
 const jsonResponse = (body: unknown): Response =>
@@ -41,27 +42,15 @@ describe("gitTarget", () => {
 	});
 });
 
-describe("resolveDefaultBranch", () => {
-	it("reads defaultBranch out of the mirror's branch list", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ branches: [], total: 2, defaultBranch: "master" }));
-		const target = gitTarget(config, repo, fetchMock);
-
-		await expect(resolveDefaultBranch(target)).resolves.toBe("master");
-
-		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.listBranches");
-		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
+describe("requireGit", () => {
+	it("passes a repo that supports git through", () => {
+		expect(requireGit(repo)).toBe(repo);
 	});
 
-	it("returns null instead of throwing when the backend is down", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockRejectedValue(new TypeError("fetch failed"));
-		const target = gitTarget(config, repo, fetchMock);
-
-		await expect(resolveDefaultBranch(target)).resolves.toBeNull();
+	it("404s a repo without git", () => {
+		expect(() => requireGit({ git: undefined })).toThrow(
+			expect.objectContaining({ status: 404 })
+		);
 	});
 });
 

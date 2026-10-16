@@ -29,14 +29,13 @@ export const load: LayoutServerLoad = async (event) => {
 
 	const loaded = (async () => {
 		const repo = await parent.repo;
-		const defaultBranch = await repo.defaultBranch;
 		const repoDid = repo.repoDid;
 		if (!repoDid) error(404, "Pull request not found");
 		const uri = `at://${repoDid}/org.tangled.track.ticket/${rkey}`;
 
 		const markup: MarkupContext = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
-			ref: defaultBranch,
+			ref: "main", // TODO: we don't need ref to render non-git markup
 			host: event.url.host,
 			camo: parent.publicConfig.camoEnabled
 		};

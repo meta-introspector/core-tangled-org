@@ -5,8 +5,10 @@ import {
 	branch as gitBranch,
 	branches as gitBranches,
 	gitTarget,
+	hasGit,
 	languages as gitLanguages,
 	log as gitLog,
+	requireGit,
 	tags as gitTags,
 	tree as gitTree
 } from "$lib/api/gitclient";
@@ -109,8 +111,11 @@ export const loadRepoIndex = (
 	const repoP = Promise.resolve(parent.repo);
 
 	// each list falls back on its own, so half a page still renders
+	// null content is a repo without git, nothing on this page applies to it
 	const loaded = repoP.then(async (repo) => {
-		const targetRef = ref ?? (await repo.defaultBranch);
+		if (requireRef) requireGit(repo);
+		if (!hasGit(repo)) return null;
+		const targetRef = ref ?? repo.git.defaultBranch;
 		const git = gitTarget(parent.publicConfig, repo, fetch);
 
 		const results = await parallel({
@@ -163,22 +168,25 @@ export const loadRepoIndex = (
 		};
 	});
 
-	const content = loaded.then((resolved) => resolved.content);
+	const content = loaded.then((resolved) => resolved?.content ?? null);
 
 	const languages = repoP.then(async (repo) => {
-		const targetRef = ref ?? (await repo.defaultBranch);
+		if (!hasGit(repo)) return [];
+		const targetRef = ref ?? repo.git.defaultBranch;
 		const git = gitTarget(parent.publicConfig, repo, fetch);
 		const result = await attempt(gitLanguages(git, targetRef));
 		return toLanguageSlices(result.value?.languages ?? []);
 	});
 
 	const readmeBody = Promise.all([repoP, loaded]).then(([repo, resolved]) =>
-		readmeBodyOf(resolved.readme, repo, parent.publicConfig, event, resolved.content.ref)
+		resolved
+			? readmeBodyOf(resolved.readme, repo, parent.publicConfig, event, resolved.content.ref)
+			: { html: null, contents: "" }
 	);
 
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {
-				if (!repo.importSource) return null;
+				if (!repo.importSource || !hasGit(repo)) return null;
 				const ctx = createBobbinClient({
 					serviceUrl: parent.publicConfig.bobbinUrl,
 					fetch
@@ -207,7 +215,7 @@ export const loadRepoTree = (
 	const repoP = Promise.resolve(parent.repo);
 
 	const loaded = repoP.then(async (repo) => {
-		const git = gitTarget(parent.publicConfig, repo, fetch);
+		const git = gitTarget(parent.publicConfig, requireGit(repo), fetch);
 		const result = await orNull(gitTree(git, { ref, path }));
 		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
 		// git cannot store an empty directory. so nothing here means the path is a

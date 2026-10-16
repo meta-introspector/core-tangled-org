@@ -6,15 +6,6 @@
 	import repoPullsPullcomposeDefault from "$lib/bones/repo-pulls-pullcompose--default.bones.json";
 
 	let { data } = $props();
-
-	let defaultBranch = $state("main");
-	$effect(() => {
-		void Promise.resolve(data.repo)
-			.then((r) => r.defaultBranch)
-			.then((b) => {
-				defaultBranch = b;
-			});
-	});
 </script>
 
 <Pending>
@@ -25,7 +16,7 @@
 	{@const compose = await data.compose}
 	{@const markup = {
 		repo: `${repo.ownerHandle}/${repo.name}`,
-		ref: defaultBranch,
+		ref: repo.git.defaultBranch, // TODO: we don't need ref to render non-git markup
 		host: page.url.host,
 		camo: data.publicConfig?.camoEnabled
 	}}

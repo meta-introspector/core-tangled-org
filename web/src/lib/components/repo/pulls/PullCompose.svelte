@@ -37,7 +37,7 @@
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { GitRepoInfo } from "$lib/components/repo/types";
 	import type { MarkupContext } from "$lib/markup";
 
 	/** everything the route's load derived, passed through whole */
@@ -45,7 +45,7 @@
 		ownerHandle: string;
 		repoName: string;
 		repoDid: string;
-		repo: RepoInfo;
+		repo: GitRepoInfo;
 		bobbinUrl: string;
 		markup: MarkupContext;
 		compose: ComposeData;

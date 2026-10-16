@@ -3,7 +3,6 @@ import { error, redirect } from "@sveltejs/kit";
 import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey, getSubscriptionRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { early, hold, orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
@@ -15,8 +14,6 @@ import { getConfig } from "$lib/server/config";
 import type { BobbinContext } from "$lib/api/client";
 import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 import type { LayoutServerLoad } from "./$types";
-
-const FALLBACK_BRANCH = "main";
 
 const resolveSource = async (
 	ctx: BobbinContext,
@@ -69,7 +66,6 @@ export const load: LayoutServerLoad = async (event) => {
 		const record = view.value;
 		const repoDid = didFromUri(view.uri);
 		const knot = view.knot ?? "";
-		const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
 
 		const repo: RepoInfo = {
 			uri: view.uri,
@@ -85,11 +81,7 @@ export const load: LayoutServerLoad = async (event) => {
 			website: record.website,
 			topics: record.topics,
 			importSource: record.source && "uri" in record.source ? record.source.uri : undefined,
-			defaultBranch: stream(
-				resolveDefaultBranch(git)
-					.then((branch) => branch ?? FALLBACK_BRANCH)
-					.catch(() => FALLBACK_BRANCH)
-			)
+			git: view.git
 		};
 
 		return {

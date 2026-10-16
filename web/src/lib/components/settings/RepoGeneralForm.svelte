@@ -33,14 +33,13 @@
 	interface Props {
 		repo: RepoInfo;
 		record: RecordView<RepoRecord>;
-		defaultBranch: string;
 		branches: string[];
 		labels: LabelView[];
 		owner: boolean;
 		bobbinUrl: string;
 	}
 
-	let { repo, record, defaultBranch, branches, labels, owner, bobbinUrl }: Props = $props();
+	let { repo, record, branches, labels, owner, bobbinUrl }: Props = $props();
 
 	const auth = getAuth();
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
@@ -50,7 +49,7 @@
 		description: record.value.description ?? "",
 		website: record.value.website ?? "",
 		topics: record.value.topics ?? [],
-		defaultBranch
+		defaultBranch: repo.git?.defaultBranch ?? ""
 	});
 
 	const draft = () => ({
@@ -166,25 +165,27 @@
 			</SettingsList>
 		{/if}
 
-		<SettingsList>
-			<SettingsRow
-				title="Default branch"
-				description={[
-					'The default branch is considered the "base" branch in your repository, against which all pull requests and code commits are automatically made, unless you specify a different branch.'
-				]}
-				stack
-			>
-				<Select
-					rich
-					bind:value={form.defaultBranch}
-					options={branchOptions.map((branch) => ({ value: branch }))}
-					label="Default branch"
-					searchPlaceholder="Find a branch…"
-					emptyLabel="No branch matches"
-					class="w-full sm:w-80"
-				/>
-			</SettingsRow>
-		</SettingsList>
+		{#if repo.git}
+			<SettingsList>
+				<SettingsRow
+					title="Default branch"
+					description={[
+						'The default branch is considered the "base" branch in your repository, against which all pull requests and code commits are automatically made, unless you specify a different branch.'
+					]}
+					stack
+				>
+					<Select
+						rich
+						bind:value={form.defaultBranch}
+						options={branchOptions.map((branch) => ({ value: branch }))}
+						label="Default branch"
+						searchPlaceholder="Find a branch…"
+						emptyLabel="No branch matches"
+						class="w-full sm:w-80"
+					/>
+				</SettingsRow>
+			</SettingsList>
+		{/if}
 	</div>
 
 	{#if owner}

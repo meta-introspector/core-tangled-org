@@ -11,7 +11,7 @@ import {
 	type RepoBlobView
 } from "$lib/api/blob";
 import { ClientResponseError } from "$lib/api/client";
-import { blob as gitBlob, gitTarget } from "$lib/api/gitclient";
+import { blob as gitBlob, gitTarget, requireGit } from "$lib/api/gitclient";
 import { orNull, toHttpError } from "$lib/api/load";
 import { toTreeCommitSummary } from "$lib/api/repo";
 import type { StringRecord } from "$lib/api/records";
@@ -26,7 +26,7 @@ export const loadRepoBlob = async (
 	path: string
 ): Promise<RepoBlobView> => {
 	const { fetch } = getRequestEvent();
-	const repo = await parent.repo;
+	const repo = requireGit(await parent.repo);
 	const git = gitTarget(parent.publicConfig, repo, fetch);
 
 	// the knot 404s directories and missing paths alike

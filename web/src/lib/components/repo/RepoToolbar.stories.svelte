@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { GitRepoInfo } from "$lib/components/repo/types";
 
-	const repo: RepoInfo = {
+	const repo: GitRepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
 		rkey: "3jzrepo",
 		name: "tangled",
@@ -11,7 +11,7 @@
 		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const { Story } = defineMeta({

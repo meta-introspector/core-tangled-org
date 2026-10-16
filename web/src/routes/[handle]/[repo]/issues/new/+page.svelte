@@ -10,15 +10,6 @@
 
 	let { data } = $props();
 
-	let defaultBranch = $state("main");
-	$effect(() => {
-		void Promise.resolve(data.repo)
-			.then((r) => r.defaultBranch)
-			.then((b) => {
-				defaultBranch = b;
-			});
-	});
-
 	// no issue detail route yet, so land back on the list after creating
 	const handleSaved = async () => {
 		const repo = await data.repo;
@@ -40,7 +31,7 @@
 		{@const repo = await data.repo}
 		{@const markup = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
-			ref: defaultBranch,
+			ref: "main", // TODO: we don't need ref to render non-git markup
 			host: page.url.host,
 			camo: data.publicConfig?.camoEnabled
 		}}

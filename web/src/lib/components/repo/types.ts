@@ -1,4 +1,5 @@
 import type { Moderation } from "$lib/api/moderationLabels";
+import type { GitInfo } from "$lib/api/records";
 import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "$lib/api/repo";
 
 export type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary };
@@ -20,8 +21,10 @@ export interface RepoInfo {
 	source?: RepoSource;
 	// plain clone url; repo.source is reserved for at-uri fork attribution
 	importSource?: string;
-	defaultBranch: Promise<string>;
+	git?: GitInfo;
 }
+
+export type GitRepoInfo = RepoInfo & { git: GitInfo };
 
 /** the repo this one was forked from */
 export interface RepoSource {

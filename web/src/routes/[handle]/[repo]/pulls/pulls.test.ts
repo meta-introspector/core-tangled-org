@@ -59,7 +59,7 @@ const makeEvent = () => {
 					repoDid: REPO_DID,
 					ownerHandle: "alice.test",
 					name: "core",
-					defaultBranch: Promise.resolve("main")
+					git: { defaultBranch: "main", isEmpty: false }
 				},
 				counts: Promise.resolve({ stars: 0, issues: 0, pulls: 1, forks: 0 })
 			})

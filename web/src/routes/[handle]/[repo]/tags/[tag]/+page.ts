@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { gitTarget, tag, tags } from "$lib/api/gitclient";
+import { gitTarget, requireGit, tag, tags } from "$lib/api/gitclient";
 import { settle, stream } from "$lib/api/load";
 import { toTagSummary } from "$lib/api/repo";
 import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
@@ -7,7 +7,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const repoPromise = Promise.resolve(parent.repo);
+	const repoPromise = Promise.resolve(parent.repo).then(requireGit);
 	// the params arrive decoded, the wire names are raw
 	const name = event.params.tag;
 	const tagPromise = repoPromise.then(async (repo) => {

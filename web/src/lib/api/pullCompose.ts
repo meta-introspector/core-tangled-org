@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { RepoInfo } from "$lib/components/repo/types";
+import type { GitRepoInfo } from "$lib/components/repo/types";
 import { createBobbinClient } from "$lib/api/client";
 import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib/api/gitclient";
 import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
@@ -121,7 +121,7 @@ export interface ComposeData {
 // on the identity
 export const loadCompose = async (args: {
 	config: GitServiceConfig;
-	repo: RepoInfo | Promise<RepoInfo>;
+	repo: GitRepoInfo | Promise<GitRepoInfo>;
 	viewer: { did: string; handle: string } | null;
 	params: URLSearchParams;
 	fetch: typeof globalThis.fetch;

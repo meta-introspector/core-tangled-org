@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import EmptyRepo from "$lib/components/repo/EmptyRepo.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { GitRepoInfo } from "$lib/components/repo/types";
 
 	const ownerDid = "did:plc:owner";
-	const ownerRepo: RepoInfo = {
+	const ownerRepo: GitRepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
 		rkey: "3jzrepo",
 		name: "tangled",
@@ -12,7 +12,7 @@
 		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 	const otherRepo = { ...ownerRepo, ownerDid: "did:plc:other", ownerHandle: "other" };
 

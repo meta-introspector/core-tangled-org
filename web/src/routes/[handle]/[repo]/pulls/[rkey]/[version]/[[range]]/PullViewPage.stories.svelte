@@ -40,7 +40,7 @@
 		repoDid,
 		knot: "knot.example.test",
 		spindle: "spindle.example.test",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const body = `Notifications land in the sidebar, and a visit marks them read.

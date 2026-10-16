@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { browser } from "$app/environment";
 import { createBobbinClient } from "$lib/api/client";
-import { branches, knotMirrorTarget, tags } from "$lib/api/gitclient";
+import { branches, knotMirrorTarget, requireGit, tags } from "$lib/api/gitclient";
 import {
 	commitAtRef,
 	emptyTreeOid,
@@ -26,7 +26,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const repoPromise = Promise.resolve(parent.repo);
+	const repoPromise = Promise.resolve(parent.repo).then(requireGit);
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch

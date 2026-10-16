@@ -24,6 +24,7 @@
 		openCount: number | Promise<number>;
 		closedCount: number | Promise<number>;
 		completedCount?: number | Promise<number>;
+		newDisabled?: boolean;
 	}
 
 	let {
@@ -33,7 +34,8 @@
 		state,
 		openCount,
 		closedCount,
-		completedCount
+		completedCount,
+		newDisabled = false
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}/${isPull ? "pulls" : "issues"}`);
@@ -69,8 +71,12 @@
 	{/snippet}
 
 	{#snippet trailing()}
-		<Button href={resolve(`${base}/new` as "/")} variant="primary" icon={Plus} class="h-full"
-			>New</Button
+		<Button
+			href={resolve(`${base}/new` as "/")}
+			variant="primary"
+			icon={Plus}
+			class="h-full"
+			disabled={newDisabled}>New</Button
 		>
 	{/snippet}
 </ListToolbar>

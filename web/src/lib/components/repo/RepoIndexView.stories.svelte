@@ -16,7 +16,7 @@
 		ownerHandle: "alice",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const commits = [
@@ -50,7 +50,7 @@
 	];
 
 	type IndexData = Awaited<ReturnType<typeof loadRepoIndex>>;
-	type IndexContent = Awaited<IndexData["content"]>;
+	type IndexContent = NonNullable<Awaited<IndexData["content"]>>;
 
 	const content: IndexContent = {
 		ref: "main",
@@ -188,6 +188,8 @@
 		}
 	);
 
+	const noGitData: IndexData = { ...indexData(), content: Promise.resolve(null) };
+
 	const { Story } = defineMeta({
 		title: "Repo/RepoIndexView",
 		component: RepoIndexView,
@@ -284,3 +286,18 @@
 <Story name="Empty repository" asChild parameters={{ auth: false }}>
 	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>
+<Story
+	name="No git"
+	args={{ repo: { ...repo, git: undefined }, data: noGitData }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() =>
+			expect(
+				canvas.getByText(
+					"This repository doesn't support git. You can still create issues."
+				)
+			).toBeVisible()
+		);
+		expect(canvas.queryByText("Commits")).toBeNull();
+	}}
+/>

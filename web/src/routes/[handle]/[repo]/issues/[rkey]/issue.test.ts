@@ -63,7 +63,7 @@ const makeEvent = (fetchOverride?: typeof fetch, ticketData: Sidecar = {}) => {
 					repoDid: REPO_DID,
 					ownerHandle: "alice.test",
 					name: "core",
-					defaultBranch: Promise.resolve("main")
+					git: { defaultBranch: "main", isEmpty: false }
 				},
 				counts: Promise.resolve({ stars: 0, issues: 1, pulls: 0, forks: 0 }),
 				auth: { did: AUTHOR_DID }

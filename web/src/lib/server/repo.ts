@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { gitTarget, type GitTarget } from "$lib/api/gitclient";
+import { gitTarget, requireGit, type GitTarget } from "$lib/api/gitclient";
 import { resolveMiniDoc, type MiniDoc } from "$lib/api/identity";
 import { toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
@@ -41,6 +41,7 @@ export const resolveRepoFromParams = async (event: {
 	);
 	if (!view) error(404, `${doc.handle}/${name} does not exist`);
 
+	requireGit(view);
 	const git = gitTarget(config, { uri: view.uri, repoDid: didFromUri(view.uri) }, event.fetch);
 
 	return { ctx, git, doc, view };

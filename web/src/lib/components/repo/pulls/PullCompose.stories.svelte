@@ -59,7 +59,7 @@
 		ownerHandle: "tangled.org",
 		repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
 		knot: "knot.example.test",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 
 	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {

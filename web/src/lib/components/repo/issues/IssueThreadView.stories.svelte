@@ -32,7 +32,7 @@
 		ownerHandle: "bob",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: Promise.resolve("main")
+		git: { defaultBranch: "main", isEmpty: false }
 	};
 	const flaggedIssue: IssueData = {
 		...issue,

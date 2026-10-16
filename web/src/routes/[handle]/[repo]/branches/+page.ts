@@ -1,4 +1,4 @@
-import { branches, gitTarget } from "$lib/api/gitclient";
+import { branches, gitTarget, requireGit } from "$lib/api/gitclient";
 import { REF_LIMIT } from "$lib/api/repoIndex";
 import { branchSummaries } from "$lib/api/repo";
 import { settle, stream } from "$lib/api/load";
@@ -7,7 +7,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const repoPromise = Promise.resolve(parent.repo);
+	const repoPromise = Promise.resolve(parent.repo).then(requireGit);
 	const page = pageParam(event.url);
 	const offset = offsetFor(page, REF_LIMIT);
 	const cursor = offset !== undefined ? String(offset) : undefined;

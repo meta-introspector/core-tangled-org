@@ -6,7 +6,7 @@
 	interface Props {
 		value?: string;
 		branches: string[];
-		defaultBranch?: string;
+		defaultBranch: string;
 		disabled?: boolean;
 		class?: string;
 	}

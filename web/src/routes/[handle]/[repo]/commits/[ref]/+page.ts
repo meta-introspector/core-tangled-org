@@ -1,4 +1,4 @@
-import { branch, branches, gitTarget, log, tags } from "$lib/api/gitclient";
+import { branch, branches, gitTarget, log, requireGit, tags } from "$lib/api/gitclient";
 import { toMirrorCommitSummary } from "$lib/api/gitmirror";
 import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
 import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
@@ -10,7 +10,7 @@ const COMMIT_LIMIT = 60;
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const repoPromise = Promise.resolve(parent.repo);
+	const repoPromise = Promise.resolve(parent.repo).then(requireGit);
 	const ref = event.params.ref;
 
 	const page = pageParam(event.url);

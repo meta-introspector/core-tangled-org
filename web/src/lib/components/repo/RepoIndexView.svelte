@@ -18,6 +18,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Settled } from "$lib/api/load";
+	import { hasGit } from "$lib/api/gitclient";
 	import { withImportAvailability } from "$lib/api/repoIndex";
 	import type { loadRepoIndex } from "$lib/server/repoIndex";
 	import type { ImportState } from "$lib/api/repo";
@@ -43,9 +44,13 @@
 	{/snippet}
 
 	{@const content = await data.content}
-	{@const availability = withImportAvailability(content.availability, importStatus)}
+	{@const availability = content && withImportAvailability(content.availability, importStatus)}
 	<Card class="relative mx-auto w-full">
-		{#if availability === "needs-upgrade"}
+		{#if !hasGit(repo) || !content}
+			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
+				This repository doesn't support git. You can still create issues.
+			</p>
+		{:else if availability === "needs-upgrade"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 				<div>
 					<span class="flex items-center justify-center gap-xs">
@@ -183,7 +188,7 @@
 		<RepoReadmeSkeleton />
 	{/snippet}
 
-	{@const readme = (await data.content).readme}
+	{@const readme = (await data.content)?.readme}
 	{#if readme}
 		{@const body = await data.readmeBody}
 		<Readme filename={readme.filename} contents={body.contents} html={body.html} />
