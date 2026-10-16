@@ -57,6 +57,18 @@
 	font-display: swap;
 }
 
+/* local Arial (or its metric clones on linux) scaled to TimelessSans' width and
+   vertical metrics, so the swap from fallback to webfont doesn't shift layout.
+   values measured against Timeless 1.094 at wght 420 */
+@font-face {
+	font-family: "TimelessSans Fallback";
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+	size-adjust: 102.91%;
+	ascent-override: 93.55%;
+	descent-override: 24.14%;
+	line-gap-override: 0%;
+}
+
 @font-face {
 	font-family: "IBMPlexMono";
 	src: url("/fonts/IBMPlexMono-Regular.woff2") format("woff2");

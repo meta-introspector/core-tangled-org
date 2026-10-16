@@ -1,6 +1,7 @@
 import { createBobbinClient, type BobbinContext, type QueryValue } from "#lib/api/client.ts";
 import type { XrpcRequestInit } from "#lib/api/client.ts";
 import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
+import { publicOnly } from "#lib/publicFetch.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
 import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
 import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
@@ -20,8 +21,11 @@ export const spindleUrl = (host: string): string => {
 	return bare.startsWith("localhost:") ? `http://${bare}` : `https://${bare}`;
 };
 
+// the spindle is whatever the repo record names, and the server fetches from it while
+// rendering, so its requests only go to a public https host and follow no redirects. a
+// refused one rejects like an unreachable spindle, which every caller already handles
 export const createSpindleClient = (host: string, fetch: typeof globalThis.fetch): BobbinContext =>
-	createBobbinClient({ serviceUrl: spindleUrl(host), fetch });
+	createBobbinClient({ serviceUrl: spindleUrl(host), fetch: publicOnly(fetch) });
 
 // queryPipelines filters by trigger nsid
 const TRIGGER_NSIDS = {

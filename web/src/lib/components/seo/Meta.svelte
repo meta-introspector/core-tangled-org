@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { serializeJsonLd } from "#lib/seo/jsonLd.ts";
+
 	interface Props {
 		title?: string;
 		description?: string;
@@ -53,15 +55,15 @@
 	{#if card}
 		<meta name="twitter:card" content={card} />
 	{/if}
-	<meta property="og:image" content={image || "https://assets.tangled.network/tangled_og.png"} />
+	<meta property="og:image" content={image || "https://assets.tangled.network/og-image.jpg"} />
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
-	<meta name="twitter:image" content={image || "https://assets.tangled.network/tangled_og.png"} />
+	<meta name="twitter:image" content={image || "https://assets.tangled.network/og-image.jpg"} />
 	{#if noindex}
 		<meta name="robots" content="noindex, nofollow" />
 	{/if}
 	{#each schemas as schema (schema)}
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- json-ld must be emitted as a script tag -->
-		{@html `<script type="application/ld+json">${JSON.stringify(schema)}<` + `/script>`}
+		{@html `<script type="application/ld+json">${serializeJsonLd(schema)}<` + `/script>`}
 	{/each}
 </svelte:head>

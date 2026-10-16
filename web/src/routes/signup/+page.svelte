@@ -15,8 +15,8 @@
 		page.data.publicConfig?.turnstileSiteKey as string | undefined
 	);
 
-	// MarketingHome's legacy form GETs /signup?id=email; pre-fill from it
-	let email = $state(page.url.searchParams.get("id") ?? "");
+	// prefilled from the landing page's join forms, which send it here as ?email=
+	let email = $state(page.url.searchParams.get("email") ?? "");
 	// check the raw value: native type=email rejects padded input too, so the
 	// gate cannot trim where the browser won't
 	const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));

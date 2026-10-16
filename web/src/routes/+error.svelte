@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import NotFound from "#lib/components/landing/NotFound.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
+
+	// signed out, the root layout hands the 404 its own shell, so it draws the landing navbar
+	const auth = getAuth();
 
 	const copy = $derived.by(() => {
 		switch (page.status) {
@@ -39,32 +44,37 @@
 
 <svelte:head>
 	<title>{copy.status} &middot; Tangled</title>
+	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<section class="flex min-h-[60vh] flex-col items-center justify-center text-center">
-	<div class="mx-auto max-w-narrow rounded-lg bg-background-default p-2xl">
-		<div class="mb-xl">
-			<div
-				class={`mx-auto mb-md flex size-16 items-center justify-center rounded-full ${copy.tone}`}
-			>
-				<span class="font-mono typography-heading-4 font-bold" aria-hidden="true"
-					>{copy.mark}</span
+{#if page.status === 404}
+	<NotFound navbar={!auth.currentUser} />
+{:else}
+	<section class="flex min-h-[60vh] flex-col items-center justify-center text-center">
+		<div class="mx-auto max-w-narrow rounded-lg bg-background-default p-2xl">
+			<div class="mb-xl">
+				<div
+					class={`mx-auto mb-md flex size-16 items-center justify-center rounded-full ${copy.tone}`}
 				>
+					<span class="font-mono typography-heading-4 font-bold" aria-hidden="true"
+						>{copy.mark}</span
+					>
+				</div>
 			</div>
-		</div>
 
-		<div class="space-y-md">
-			<h1
-				data-testid="errorTitle"
-				data-status={copy.status}
-				class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2"
-			>
-				{copy.status} &mdash; {copy.title}
-			</h1>
-			<p data-testid="errorMessage" class="text-foreground-muted">{copy.message}</p>
-			<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
-				<Button href={resolve("/")} variant="default">Back to home</Button>
+			<div class="space-y-md">
+				<h1
+					data-testid="errorTitle"
+					data-status={copy.status}
+					class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2"
+				>
+					{copy.status} &mdash; {copy.title}
+				</h1>
+				<p data-testid="errorMessage" class="text-foreground-muted">{copy.message}</p>
+				<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
+					<Button href={resolve("/")} variant="default">Back to home</Button>
+				</div>
 			</div>
 		</div>
-	</div>
-</section>
+	</section>
+{/if}

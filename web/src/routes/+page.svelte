@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
+	import { loadLiveActivity } from "#lib/components/landing/hero/activity.ts";
+	import type { Notification } from "#lib/components/landing/hero/notifications.ts";
+	import { loadLiveUpdates, type Update } from "#lib/components/landing/updates/updates.ts";
+	// static, so guests get its chunk and css preloaded with the page rather than fetched
+	// after the load (it's the lcp); the signed-in timeline is the one +page.ts imports
+	import Landing from "#lib/components/landing/Landing.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import type { PageData } from "./$types";
 
@@ -10,6 +16,16 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
+
+	let activity = $state<Notification[] | null>();
+	let updates = $state<Update[] | null>();
+
+	$effect(() => {
+		if (!data.landing) return;
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+		void loadLiveActivity(ctx).then((live) => (activity = live));
+		void loadLiveUpdates(fetch).then((live) => (updates = live));
+	});
 
 	const webAppJsonLd = {
 		"@context": "https://schema.org",
@@ -20,63 +36,24 @@
 		operatingSystem: "All",
 		description: "Next-generation social coding platform built on AT Protocol."
 	};
-
-	const faqJsonLd = {
-		"@context": "https://schema.org",
-		"@type": "FAQPage",
-		mainEntity: [
-			{
-				"@type": "Question",
-				name: "What is Tangled?",
-				acceptedAnswer: {
-					"@type": "Answer",
-					text: "Tangled is a new social-enabled Git collaboration platform, built on top of the AT Protocol."
-				}
-			},
-			{
-				"@type": "Question",
-				name: "How is Tangled different from GitHub?",
-				acceptedAnswer: {
-					"@type": "Answer",
-					text: "Tangled is a hackable, federated forge that is fully open-source and self-hostable, featuring Jujutsu-based stacked pull requests, round-based immutable reviews, and pluggable microVM CI runners."
-				}
-			},
-			{
-				"@type": "Question",
-				name: "What is a knot?",
-				acceptedAnswer: {
-					"@type": "Answer",
-					text: "Knots are lightweight, headless servers that enable users to host Git repositories with ease. Knots are designed for either single or multi-tenant use, which is perfect for self-hosting on a Raspberry Pi at home, or larger community servers. By default, Tangled provides managed knots where you can host your repositories for free."
-				}
-			},
-			{
-				"@type": "Question",
-				name: "What is a spindle?",
-				acceptedAnswer: {
-					"@type": "Answer",
-					text: "Spindle is Tangled's CI runner. When you push code or open a pull request, the spindle picks up the CI event, spins up a microVM execution environment, and runs your defined workflow steps. You can switch out the execution environment to use containers or execute directly on your bare host."
-				}
-			}
-		]
-	};
 </script>
 
 <Meta
 	title="Tangled · Tightly-knit social coding"
 	description="Tangled is a new social-enabled Git collaboration platform, built on top of the AT Protocol."
 	canonical="https://tangled.org"
-	jsonLd={[webAppJsonLd, faqJsonLd]}
+	jsonLd={webAppJsonLd}
 />
 
-{#if signedIn}
-	<TimelineView
+<!-- keyed off the load's data, which a sign-out's refresh swaps, so the page is never empty -->
+{#if data.landing}
+	<Landing {activity} {updates} />
+{:else if data.Timeline}
+	<data.Timeline
 		feed={data.feed}
 		trending={data.trending}
 		followingOnly={followingOnly && signedIn}
 		{signedIn}
 		basePath="/"
 	/>
-{:else}
-	{@const { default: MarketingHome } = await import("#lib/components/home/MarketingHome.svelte")}
-	<MarketingHome />
 {/if}

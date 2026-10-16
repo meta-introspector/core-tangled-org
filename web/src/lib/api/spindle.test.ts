@@ -143,3 +143,33 @@ describe("toPipelineSummary", () => {
 		expect(summary.workflows.map((w) => w.duration)).toEqual([72_000, 0]);
 	});
 });
+
+describe("createSpindleClient", () => {
+	const load = async () => {
+		vi.resetModules();
+		vi.doMock("$app/env", () => ({ browser: false, dev: false }));
+		return import("#lib/api/spindle.ts");
+	};
+
+	it("never sends a request to a spindle in the private network", async () => {
+		const { createSpindleClient, queryPipelines } = await load();
+		const fetch = vi.fn(async () => Response.json({ pipelines: [] }));
+		for (const spindle of ["http://169.254.169.254", "http://10.0.0.5:9000", "localhost:6555"])
+			await expect(
+				queryPipelines(createSpindleClient(spindle, fetch), { repo: "did:plc:alice" })
+			).rejects.toThrow();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("reaches a public spindle without following redirects", async () => {
+		const { createSpindleClient, queryPipelines } = await load();
+		const fetch = vi.fn(async () => Response.json({ pipelines: [] }));
+		await queryPipelines(createSpindleClient("did:web:spindle.example.com", fetch), {
+			repo: "did:plc:alice"
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+		expect(String(url)).toMatch(/^https:\/\/spindle\.example\.com\/xrpc\//);
+		expect(init).toMatchObject({ redirect: "error" });
+	});
+});

@@ -11,6 +11,33 @@ const passThrough = (res: Response) => {
 	return new Response(res.body, { status: res.status, headers });
 };
 
+// set on every response the app renders, unless a route set its own. none of them changes
+// what a page may load or run: nosniff only stops a script or stylesheet served under the
+// wrong type, the referrer policy is the browsers' default spelled out, and the frame
+// rules refuse being framed (nothing frames the app, and an embedded tangled page could
+// otherwise be clickjacked into a star, fork or settings change). a full content policy
+// and hsts need their own rollout
+const SECURITY_HEADERS: [string, string][] = [
+	["x-content-type-options", "nosniff"],
+	["referrer-policy", "strict-origin-when-cross-origin"],
+	["x-frame-options", "DENY"],
+	["content-security-policy", "frame-ancestors 'none'"]
+];
+
+const withSecurityHeaders = (res: Response): Response => {
+	const missing = SECURITY_HEADERS.filter(([name]) => !res.headers.has(name));
+	if (missing.length === 0) return res;
+	try {
+		for (const [name, value] of missing) res.headers.set(name, value);
+		return res;
+	} catch {
+		// an upstream fetch's response handed back as is has immutable headers
+		const copy = new Response(res.body, res);
+		for (const [name, value] of missing) copy.headers.set(name, value);
+		return copy;
+	}
+};
+
 export const handle: Handle = async ({ event, resolve }) => {
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.
@@ -42,7 +69,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// stamp the saved theme onto <html> so the first paint is already right
 	const theme = themeAttribute(themeFromCookies(event.request.headers.get("cookie")));
 
-	return resolve(event, {
+	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace("%tangled.theme%", theme),
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.
@@ -54,4 +81,5 @@ export const handle: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
+	return withSecurityHeaders(response);
 };

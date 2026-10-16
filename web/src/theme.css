@@ -13,13 +13,25 @@
 	}
 }
 
+/* the inverse of dark, for surfaces drawn dark-first (the landing page) */
+@custom-variant light {
+	@media (prefers-color-scheme: light) {
+		&:where(:not([data-theme="dark"], [data-theme="dark"] *)) {
+			@slot;
+		}
+	}
+	&:where([data-theme="light"], [data-theme="light"] *) {
+		@slot;
+	}
+}
+
 @custom-variant mobile (@media (pointer: coarse) and (width < 48rem));
 
 @theme {
 	--radius-sm: 0.375rem;
 	--radius-md: 0.5rem;
 
-	--font-sans: "TimelessSans", "system-ui", sans-serif, ui-sans-serif;
+	--font-sans: "TimelessSans", "TimelessSans Fallback", ui-sans-serif, system-ui, sans-serif;
 	--font-mono:
 		"IBMPlexMono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
 		"Courier New", monospace;

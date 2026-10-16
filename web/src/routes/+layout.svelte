@@ -11,7 +11,6 @@
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
-	import Lightbox from "#lib/components/ui/Lightbox.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
@@ -80,44 +79,37 @@
 	const isWelcomeShell = $derived(
 		page.url.pathname === "/welcome" || page.url.pathname === "/verify/email"
 	);
-	const isMarketingShell = $derived(
-		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
-	);
-	const topbarVariant = $derived(isMarketingShell ? "marketing" : "app");
+	// the landing page draws its own navbar and footer. keyed off the load's data, not the
+	// client auth, so the shell and the page agree while a sign-out's refresh is in flight
+	const isLandingShell = $derived(page.url.pathname === "/" && page.data.landing === true);
+	// signed out, the 404 is drawn like the landing, navbar and all (NotFound.svelte)
+	const isNotFoundShell = $derived(!signedIn && page.status === 404);
 	const migrating = $derived(data.migrationPending && !isBareShell);
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
 </script>
 
 <svelte:head>
 	<title>Tangled</title>
-	<meta property="og:site_name" content="Tangled" />
-	<meta name="twitter:card" content="summary" />
 	{#each data.publicConfig.googleSiteVerification as token (token)}
 		<meta name="google-site-verification" content={token} />
 	{/each}
 </svelte:head>
 
-{#if isShowcaseShell}
+{#if isShowcaseShell || isLandingShell || isNotFoundShell}
 	{@render children()}
 {:else}
 	<div
 		class={isBareShell
 			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
-			: isMarketingShell
-				? "relative flex min-h-screen flex-col overflow-clip bg-background-canvas text-foreground-default"
-				: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
+			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 	>
 		{#if !isBareShell && !isWelcomeShell && !migrating}
-			<header
-				class={isMarketingShell
-					? "absolute inset-x-0 top-0 z-30 px-sm pt-[calc(env(safe-area-inset-top)+0.75rem)] md:px-xl"
-					: "top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
-			>
+			<header class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]">
 				<Topbar
 					user={auth.currentUser}
 					accounts={auth.accounts}
 					loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
-					variant={topbarVariant}
+					variant="app"
 					loading={auth.resolving}
 					onSignOut={signOut}
 					onSwitchAccount={switchAccount}
@@ -137,17 +129,21 @@
 		</main>
 
 		{#if !isBareShell && !isWelcomeShell && !migrating}
-			<Footer variant={isMarketingShell ? "full" : "minimal"} />
+			<Footer variant="minimal" />
 		{/if}
 	</div>
 {/if}
 
+<!-- loaded on first zoom: it only ever opens on a click, and every page would otherwise
+     ship its chunk and render-blocking css -->
 {#if lightbox.images.length > 0}
-	<Lightbox
-		open={lightbox.open}
-		images={lightbox.images}
-		bind:index={lightbox.index}
-		onClose={() => lightbox.close()}
-		onExited={() => lightbox.clear()}
-	/>
+	{#await import("#lib/components/ui/Lightbox.svelte") then { default: Lightbox }}
+		<Lightbox
+			open={lightbox.open}
+			images={lightbox.images}
+			bind:index={lightbox.index}
+			onClose={() => lightbox.close()}
+			onExited={() => lightbox.clear()}
+		/>
+	{/await}
 {/if}

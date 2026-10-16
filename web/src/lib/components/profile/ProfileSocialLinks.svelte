@@ -8,6 +8,7 @@
 	import Link from "#lib/components/ui/Link.svelte";
 	import { isWebhookUrl as isHttpUrl } from "#lib/api/webhooks.ts";
 	import { formatCount, pluralize } from "#lib/format.ts";
+	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
 		identity: { handle: string };
@@ -29,7 +30,11 @@
 		class: className
 	}: Props = $props();
 
-	const links = $derived((profile.links ?? []).filter((link) => link.trim().length > 0));
+	const links = $derived(
+		(profile.links ?? []).filter(
+			(link) => link.trim().length > 0 && safeHref(link) !== undefined
+		)
+	);
 	const linkLabel = (link: string) => {
 		try {
 			return new URL(link).hostname;

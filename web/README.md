@@ -1,42 +1,42 @@
-# sv
+# web
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+The Tangled web app at [tangled.org](https://tangled.org). It is built with SvelteKit (Svelte 5)
+and Tailwind 4, and talks to the Tangled services and to users' PDSes over AT Protocol.
 
-## Creating a project
+## Requirements
 
-If you're seeing this, you've probably already done this step. Congrats!
+- Node 24
+- pnpm 11 (`corepack enable` picks up the pinned version)
 
-```sh
-# create a new project
-npx sv create my-app
-```
-
-To recreate this project with the same configuration:
+## Getting started
 
 ```sh
-# recreate this project
-npx sv@0.16.2 create --template minimal --types ts --add prettier eslint vitest="usages:unit" playwright tailwindcss="plugins:typography" sveltekit-adapter="adapter:node" --no-install web
+pnpm install
+pnpm dev        # http://127.0.0.1:5173
 ```
 
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
+By default the server expects bobbin on `127.0.0.1:8090` and the API on `127.0.0.1:8080`,
+which is the [`localinfra`](../localinfra) stack. To work against deployed services instead,
+put the URLs in `.env`, e.g. as in `wrangler.dev.jsonc`:
 
 ```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+BOBBIN_URL=https://next.tangled.org
+TANGLED_API_URL=https://tangled.org
 ```
 
-## Building
+Every server variable is optional and listed in `src/env.ts`; the defaults are in
+`src/lib/server/config.ts` (and `github/env.ts`, `indexnow.ts` beside it).
 
-To create a production version of your app:
+## Commands
 
-```sh
-npm run build
-```
+| Command          | What it does                    |
+| ---------------- | ------------------------------- |
+| `pnpm dev`       | Dev server                      |
+| `pnpm check`     | Type-check                      |
+| `pnpm lint`      | Prettier, ESLint, test-id check |
+| `pnpm test`      | Unit tests (Vitest)             |
+| `pnpm storybook` | Component stories on :6006      |
+| `pnpm build`     | Production build into `build/`  |
+| `pnpm codegen`   | Regenerate lexicon types        |
 
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+End-to-end tests live in [`../e2e`](../e2e/README.md).

@@ -40,6 +40,12 @@
 	const labeled = $derived(issueData?.moderation !== undefined);
 	const issueTitle = $derived((!labeled && issueData?.title) || "Issue");
 	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
+	const repoOwner = $derived(
+		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
+	);
+	const canonicalUrl = $derived(
+		`https://tangled.org/${repoOwner}/${repoName}/issues/${page.params.rkey}`
+	);
 	const issueDesc = $derived(
 		!labeled && issueData?.body?.trim()
 			? issueData.body.trim().slice(0, 160).replace(/\s+/g, " ")
@@ -50,6 +56,7 @@
 <Meta
 	title={pageTitle}
 	description={issueDesc}
+	canonical={canonicalUrl}
 	type="article"
 	image={issueData && resolvedRepo && !labeled
 		? issueCard(

@@ -250,3 +250,55 @@ describe("strings api", () => {
 		expect(result.value.snippet.name).toBe("main.rs");
 	});
 });
+
+describe("fetchStringContents", () => {
+	const subject = (pds: string) =>
+		({
+			did: "did:plc:alice",
+			handle: "alice.test",
+			pds,
+			uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
+			record: { value: { snippet: { name: "a.txt", content: BLOB } } }
+		}) as never;
+
+	const load = async () => {
+		vi.resetModules();
+		vi.doMock("$app/env", () => ({ browser: false, dev: false }));
+		return import("#lib/api/strings.ts");
+	};
+
+	it("reads the blob from a public pds", async () => {
+		const { fetchStringContents } = await load();
+		const fetch = vi.fn(async () => new Response("hello"));
+		expect(await fetchStringContents(fetch, subject("https://pds.example.com"))).toBe("hello");
+	});
+
+	it("never fetches from a pds in the private network", async () => {
+		const { fetchStringContents } = await load();
+		const fetch = vi.fn(async () => new Response("secret"));
+		for (const pds of [
+			"http://169.254.169.254",
+			"https://localhost:2583",
+			"http://bobbin:8090"
+		])
+			await expect(fetchStringContents(fetch, subject(pds))).rejects.toMatchObject({
+				status: 502
+			});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("doesn't follow a public pds's redirect into the private network", async () => {
+		const { fetchStringContents } = await load();
+		const fetch = vi.fn(
+			async () =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "http://169.254.169.254/latest/meta-data" }
+				})
+		);
+		await expect(
+			fetchStringContents(fetch, subject("https://evil.example.com"))
+		).rejects.toMatchObject({ status: 502 });
+		expect(fetch).toHaveBeenCalledTimes(1);
+	});
+});

@@ -13,6 +13,7 @@ import { getString, type RecordView, type StringRecord } from "#lib/api/records.
 import { cidOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { deleteRecord, putRecord, type WrittenRecord } from "#lib/api/write.ts";
+import { fetchPublic, readTextCapped } from "#lib/publicFetch.ts";
 
 const STRING_COLLECTION = nsidOf("org.tangled.snippet.string");
 
@@ -39,18 +40,35 @@ export const loadStringSubject = async (
 	return { did: doc.did as Did, handle: doc.handle, pds: doc.pds, uri, record };
 };
 
-// bobbin indexes the record only; the content blob lives on the owner's pds
+/** Past this a string's contents aren't fetched: a pds could otherwise stream us anything. */
+const MAX_CONTENTS_BYTES = 10 * 1024 * 1024;
+const CONTENTS_TIMEOUT_MS = 10_000;
+
+// bobbin indexes the record only; the content blob lives on the owner's pds. that pds is
+// whatever the owner's did document says, so the fetch only goes to a public https host
+// (redirects included), gives up after a while and stops reading past MAX_CONTENTS_BYTES
 export const fetchStringContents = async (
 	fetch: typeof globalThis.fetch,
 	{ did, pds, record }: StringSubject
 ): Promise<string> => {
-	const url = new URL("/xrpc/com.atproto.sync.getBlob", pds);
+	let url: URL;
+	try {
+		url = new URL("/xrpc/com.atproto.sync.getBlob", pds);
+	} catch {
+		error(502, "String contents unavailable");
+	}
 	url.searchParams.set("did", did);
 	const { content } = record.value.snippet;
 	url.searchParams.set("cid", isBlob(content) ? content.ref.$link : content.cid);
-	const res = await fetch(url);
-	if (!res.ok) error(502, "String contents unavailable");
-	return res.text();
+	try {
+		const res = await fetchPublic(fetch, url, {
+			signal: AbortSignal.timeout(CONTENTS_TIMEOUT_MS)
+		});
+		if (!res.ok) throw new Error(`getBlob: ${res.status}`);
+		return await readTextCapped(res, MAX_CONTENTS_BYTES);
+	} catch {
+		error(502, "String contents unavailable");
+	}
 };
 
 export const uploadStringContents = async (

@@ -169,7 +169,8 @@ export const load: LayoutServerLoad = async (event) => {
 	if (!event.isDataRequest || isDid(identifier)) {
 		const { repo, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
+			const suffix = event.url.pathname.split("/").slice(2).join("/");
+			redirect(307, `/${canonical}/${suffix}${event.url.search}`);
 		}
 		// race stats for the crawler og card without blocking ssr on cold knots,
 		// and untrack the route read so tab switches don't re-run this layout

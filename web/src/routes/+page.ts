@@ -8,8 +8,14 @@ import type { PageLoad } from "./$types";
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const viewer = parent.auth?.did;
-	if (!viewer) return settle({ feed: undefined, trending: undefined });
+	if (!viewer) return settle({ landing: true as const, Timeline: undefined });
 
+	// imported here rather than in the template so guests never download the timeline (and
+	// the modal, hovercard and tooltip css it pulls in), and so its chunk and css are in
+	// before hydration; otherwise dev drops the ssr <style> first and the page flashes unstyled
+	const timeline = import("#lib/components/timeline/TimelineView.svelte");
+	// handled below; this keeps a redirect off the profile from leaving it unobserved
+	timeline.catch(() => {});
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -21,10 +27,13 @@ export const load: PageLoad = async (event) => {
 		if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
 		toHttpError(cause, "Could not load profile");
 	}
+	const { default: Timeline } = await timeline;
 
 	const followingOnly = event.url.searchParams.get("following") === "true";
 
 	return settle({
+		landing: false as const,
+		Timeline,
 		feed: loadFeed({ ctx, followingOnly }),
 		trending: loadTrendingRepos(ctx)
 	});

@@ -67,3 +67,39 @@ describe("handle: sitemaps", () => {
 		expect(network).not.toHaveBeenCalled();
 	});
 });
+
+describe("handle: security headers", () => {
+	const page = async (response: Response) => {
+		const url = new URL("https://next.tangled.org/someone/repo");
+		const event = { url, request: new Request(url), platform: undefined };
+		const resolve = vi.fn(async () => response);
+		return handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+	};
+
+	it("adds them to a rendered response", async () => {
+		const res = await page(new Response("page"));
+		expect(Object.fromEntries(res.headers)).toMatchObject({
+			"x-content-type-options": "nosniff",
+			"referrer-policy": "strict-origin-when-cross-origin",
+			"x-frame-options": "DENY",
+			"content-security-policy": "frame-ancestors 'none'"
+		});
+		await expect(res.text()).resolves.toBe("page");
+	});
+
+	it("keeps a header the route set itself", async () => {
+		const own = "sandbox; default-src 'none'";
+		const res = await page(
+			new Response("raw", { headers: { "content-security-policy": own } })
+		);
+		expect(res.headers.get("content-security-policy")).toBe(own);
+		expect(res.headers.get("x-frame-options")).toBe("DENY");
+	});
+
+	it("copies a response whose headers can't be changed", async () => {
+		const res = await page(Response.redirect("https://cdn.example.com/a", 302));
+		expect(res.status).toBe(302);
+		expect(res.headers.get("location")).toBe("https://cdn.example.com/a");
+		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+	});
+});

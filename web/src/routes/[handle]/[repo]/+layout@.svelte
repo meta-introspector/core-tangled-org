@@ -92,6 +92,11 @@
 			: `Repository ${repoName} by ${repoOwner} on Tangled.`
 	);
 	const canonicalRepoUrl = $derived(`https://tangled.org/${repoOwner}/${repoName}`);
+	// subpages (tree, blob, commits, ...) are their own documents, keep the path after the repo
+	const canonicalPageUrl = $derived.by(() => {
+		const rest = page.url.pathname.split("/").slice(3).join("/");
+		return rest ? `${canonicalRepoUrl}/${rest}` : canonicalRepoUrl;
+	});
 
 	const softwareSchema = $derived({
 		"@context": "https://schema.org",
@@ -174,7 +179,7 @@
 	// client navigation settles repo data, so the canonical redirect happens here once it lands
 	$effect(() => {
 		const identifier = decodeURIComponent(page.params.handle ?? "");
-		const name = page.params.repo;
+		const suffix = page.url.pathname.split("/").slice(2).join("/");
 		const search = page.url.search;
 		void Promise.resolve(data.repo)
 			.then((resolved) => {
@@ -182,7 +187,9 @@
 					? null
 					: resolved.ownerHandle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-					void goto(resolve(`/${canonical}/${name}${search}` as "/"));
+					// no leading slash: resolve takes the path verbatim. a leading one makes it a
+					// route id, which drops `(group)` segments and throws on `[` in a file path
+					void goto(resolve(`${canonical}/${suffix}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead
@@ -197,7 +204,7 @@
 		type={og.type}
 		image={og.image}
 		noindex={og.noindex}
-		canonical={canonicalRepoUrl}
+		canonical={canonicalPageUrl}
 		jsonLd={softwareSchema}
 	/>
 {/if}

@@ -10,6 +10,7 @@
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
+	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -152,13 +153,19 @@
 	{/if}
 
 	{#if blob.kind === "submodule" && blob.submodule}
+		{@const submoduleHref = safeHref(blob.submodule.url)}
 		<p class="text-center text-foreground-muted">
 			This directory is a git submodule of
-			<a
-				href={blob.submodule.url}
-				rel="external ugc nofollow noopener noreferrer"
-				class="text-foreground-default no-underline hover:underline">{blob.submodule.url}</a
-			>.
+			{#if submoduleHref}
+				<a
+					href={submoduleHref}
+					rel="external ugc nofollow noopener noreferrer"
+					class="text-foreground-default no-underline hover:underline"
+					>{blob.submodule.url}</a
+				>.
+			{:else}
+				<span class="text-foreground-default">{blob.submodule.url}</span>.
+			{/if}
 		</p>
 	{:else if blob.fileTooLarge}
 		<p class="py-2xl text-center text-foreground-muted">

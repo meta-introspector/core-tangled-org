@@ -660,6 +660,7 @@
 <Meta
 	title={pullPageTitle}
 	description={pullDesc}
+	canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
 	type="article"
 	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
 />

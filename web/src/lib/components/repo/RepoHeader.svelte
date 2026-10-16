@@ -13,6 +13,7 @@
 	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import { formatCount } from "#lib/format.ts";
+	import { safeHref } from "#lib/safeHref.ts";
 	interface Props {
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
@@ -24,6 +25,7 @@
 	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
+	const website = $derived(safeHref(repo.website));
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
@@ -116,16 +118,16 @@
 							{resolvedSource.ownerHandle}/{resolvedSource.name}
 						</a>
 					</span>
-				{:else if !repo.description && !repo.website && topics.length === 0}
+				{:else if !repo.description && !website && topics.length === 0}
 					<span class="italic">This repository has no description</span>
 				{/if}
 			</Pending>
 
-			{#if repo.website}
+			{#if website}
 				<span class="flex items-center gap-2xs">
 					<Globe class="size-3.5 shrink-0" aria-hidden="true" />
-					<a href={repo.website} rel="external ugc nofollow noopener noreferrer"
-						>{trimScheme(repo.website)}</a
+					<a href={website} rel="external ugc nofollow noopener noreferrer"
+						>{trimScheme(website)}</a
 					>
 				</span>
 			{/if}

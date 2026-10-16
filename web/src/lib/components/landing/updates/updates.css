@@ -1,0 +1,170 @@
+@reference "../../../../app.css";
+
+/* ---------- Recent updates (RecentUpdates.svelte, UpdateCard.svelte) ---------- */
+.landing {
+	/* The title and lead, with Follow beside them on wider screens and under them on phones. */
+	.ru-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 24px 32px;
+		margin-bottom: 40px;
+	}
+	.ru-copy {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+	}
+	.ru-lead {
+		max-width: 360px;
+		margin-top: 16px;
+		font-size: var(--text-body);
+		font-weight: 480;
+		line-height: 1.4;
+		letter-spacing: -0.01em;
+		color: var(--muted);
+	}
+
+	/* Follow: Bluesky's mark and the handle in its blue. */
+	.ru-follow em {
+		font-style: normal;
+		color: #84b6ea;
+	}
+
+	/* The cards in a row that scrolls sideways and snaps. It hangs past the column's right
+	   edge to the screen's, fading out there; the left stays on the content's start, clear of
+	   the thread. The few px of padding keep focus rings inside the scroll box. */
+	.ru-row {
+		--ru-bleed: var(--rail-end);
+		--ru-ring: 4px;
+		display: flex;
+		align-items: stretch;
+		gap: 16px;
+		margin: calc(-1 * var(--ru-ring)) calc(-1 * var(--ru-bleed)) calc(-1 * var(--ru-ring))
+			calc(-1 * var(--ru-ring));
+		padding: var(--ru-ring) var(--ru-bleed) var(--ru-ring) var(--ru-ring);
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scroll-snap-type: x mandatory;
+		scroll-padding-inline: var(--ru-ring);
+		scrollbar-width: none;
+		list-style: none;
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ru-bleed)), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - var(--ru-bleed)), transparent);
+
+		@media (width >= 64rem) {
+			--ru-bleed: calc(var(--bleed) + var(--gutter));
+		}
+		/* One card at a time on phones: each keeps its own height. */
+		@media (width < 48rem) {
+			align-items: flex-start;
+		}
+	}
+	.ru-row::-webkit-scrollbar {
+		display: none;
+	}
+	.ru-row > li {
+		display: flex;
+		flex: 0 0 min(320px, 100% - 24px);
+		scroll-snap-align: start;
+	}
+
+	.ru-card {
+		display: block;
+		width: 100%;
+		border-radius: calc(var(--radius-md) + 4px);
+		color: var(--color-foreground-muted);
+	}
+	.ru-card:focus-visible {
+		outline: 2px solid var(--color-border-default);
+		outline-offset: 2px;
+	}
+	.ru-card .ru-body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: var(--spacing-sm);
+		transition: background-color 0.15s ease;
+	}
+	.ru-card:hover .ru-body {
+		background-color: var(--color-background-subtle);
+	}
+
+	.ru-text {
+		@apply typography-paragraph-small;
+		color: var(--color-foreground-default);
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 6;
+		line-clamp: 6;
+		overflow: hidden;
+	}
+	.ru-text code {
+		color: var(--color-foreground-muted);
+	}
+
+	.ru-img,
+	.ru-link {
+		border-radius: var(--radius-sm);
+		background: var(--color-background-inset);
+	}
+	.ru-img {
+		display: block;
+		width: 100%;
+		max-height: 140px;
+		object-fit: cover;
+	}
+
+	/* A link card: its picture over the host, title and description. */
+	.ru-link {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		outline: 1px solid var(--color-border-default);
+		outline-offset: -1px;
+	}
+	.ru-link img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 2.4;
+		object-fit: cover;
+	}
+	.ru-link-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: var(--spacing-xs) var(--spacing-sm);
+	}
+	.ru-link-host {
+		@apply typography-paragraph-mini;
+		color: var(--color-foreground-muted);
+	}
+	.ru-link-title {
+		@apply typography-paragraph-small;
+		font-weight: 500;
+		color: var(--color-foreground-default);
+	}
+	.ru-link-desc {
+		@apply typography-paragraph-mini;
+		color: var(--color-foreground-muted);
+	}
+	.ru-link-title,
+	.ru-link-desc {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+	}
+}
+
+.landing {
+	@variant light {
+		.ru-follow em {
+			color: #1185fe;
+		}
+	}
+}
