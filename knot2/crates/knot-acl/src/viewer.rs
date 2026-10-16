@@ -8,7 +8,7 @@ pub struct Viewer(Who);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Who {
     Anonymous,
-    Account(AccountDid),
+    Account(AccountDid, UnixSeconds),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
 }
@@ -19,8 +19,8 @@ impl Viewer {
     }
 
     // `check-no-forged-viewer` fails if anything but knot-ssh's exec calls this
-    pub fn ssh_identified(account: AccountDid) -> Self {
-        Self(Who::Account(account))
+    pub fn ssh_identified(account: AccountDid, now: UnixSeconds) -> Self {
+        Self(Who::Account(account, now))
     }
 
     pub fn ssh_offered(key: OfferedKey, now: UnixSeconds) -> Self {
@@ -29,7 +29,7 @@ impl Viewer {
 
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
-            Who::Account(account) => Some(account),
+            Who::Account(account, _) => Some(account),
             Who::Anonymous | Who::Key(..) => None,
         }
     }
@@ -42,7 +42,7 @@ impl Viewer {
 #[cfg(test)]
 impl Viewer {
     pub(crate) fn of(account: AccountDid) -> Self {
-        Self(Who::Account(account))
+        Self(Who::Account(account, UnixSeconds::new(0)))
     }
 
     pub(crate) fn keyed(key: OfferedKey, now: UnixSeconds) -> Self {
@@ -52,6 +52,7 @@ impl Viewer {
 
 impl From<Authenticated> for Viewer {
     fn from(proof: Authenticated) -> Self {
-        Self(Who::Account(proof.into_did()))
+        let verified_at = proof.verified_at();
+        Self(Who::Account(proof.into_did(), verified_at))
     }
 }

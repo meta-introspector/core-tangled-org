@@ -140,13 +140,13 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     let owner = index.owner_of(repo).ready_or_default();
     let member = match viewer.who() {
         Who::Anonymous => return false,
-        Who::Account(who) => {
+        Who::Account(who, now) => {
             let owns = owner.is_some_and(|owner| owner.is(who));
             let collaborates = matches!(
                 index.effective_collaborator(repo, who),
                 Resolved::Ready(true)
             );
-            (owns || collaborates).then(|| who.clone())
+            (owns || collaborates).then(|| (who.clone(), *now))
         }
         Who::Key(key, now) => {
             let collaborators = index.effective_collaborators(repo).ready_or_default();
@@ -155,10 +155,20 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
                 .into_iter()
                 .chain(collaborators)
                 .collect();
-            index.keys().publisher_among(&candidates, key, *now)
+            index
+                .keys()
+                .publisher_among(&candidates, key, *now)
+                .map(|who| (who, *now))
         }
     };
-    member.is_some_and(|who| matches!(index.is_blocked(&who), Resolved::Ready(false)))
+    let Some((who, now)) = member else {
+        return false;
+    };
+    let admitted = matches!(index.is_blocked(&who), Resolved::Ready(false));
+    if admitted {
+        index.renew_lease(&who, now);
+    }
+    admitted
 }
 
 pub fn read_grant_by_path(

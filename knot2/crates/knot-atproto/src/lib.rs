@@ -51,7 +51,7 @@ pub enum RecordPresence {
 
 // the fields are private so only a verified service jwt can make one
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Authenticated(AccountDid);
+pub struct Authenticated(AccountDid, UnixSeconds);
 
 impl Authenticated {
     pub fn did(&self) -> &AccountDid {
@@ -60,6 +60,10 @@ impl Authenticated {
 
     pub fn into_did(self) -> AccountDid {
         self.0
+    }
+
+    pub const fn verified_at(&self) -> UnixSeconds {
+        self.1
     }
 }
 
@@ -732,7 +736,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             }
             ReplayGuard::ReusableUntilExpiry => drop(jti),
         }
-        Ok(Authenticated(issuer))
+        Ok(Authenticated(issuer, now))
     }
 
     pub async fn submit_plc_operation(

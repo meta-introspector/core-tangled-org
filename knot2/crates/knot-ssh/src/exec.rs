@@ -755,7 +755,9 @@ fn viewer_of<H: HttpTransport, C: Clock>(
     credential: &Credential,
 ) -> Viewer {
     match credential {
-        Credential::Identified(did) => Viewer::ssh_identified(did.clone()),
+        Credential::Identified(did) => {
+            Viewer::ssh_identified(did.clone(), state.atproto.now().seconds())
+        }
         Credential::Offered(key) => Viewer::ssh_offered(key.clone(), state.atproto.now().seconds()),
     }
 }
