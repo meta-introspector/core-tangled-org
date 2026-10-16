@@ -4,10 +4,10 @@
 	import Cog from "$icon/cog";
 	import Glasses from "$icon/glasses";
 	import Inbox from "$icon/inbox";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import type { CategoryFilter, ReadFilter } from "$lib/components/notifications/types";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import type { CategoryFilter, ReadFilter } from "#lib/components/notifications/types.ts";
 
 	interface Props {
 		readFilter?: ReadFilter;

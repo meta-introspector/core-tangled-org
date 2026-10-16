@@ -1,27 +1,31 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Pencil from "$icon/pencil";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ProfileRecord } from "$lib/api/records";
-	import { getAuth } from "$lib/auth.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
-	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
-	import ProfileEditForm from "$lib/components/profile/ProfileEditForm.svelte";
-	import ProfileBio from "$lib/components/profile/ProfileBio.svelte";
-	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
-	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
-	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
-	import VouchButton from "$lib/components/profile/VouchButton.svelte";
-	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import { avatarUrl } from "$lib/avatar";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
-	import { lightbox } from "$lib/lightbox.svelte";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
+	import ProfileEditForm from "#lib/components/profile/ProfileEditForm.svelte";
+	import ProfileBio from "#lib/components/profile/ProfileBio.svelte";
+	import ProfileMoreMenu from "#lib/components/profile/ProfileMoreMenu.svelte";
+	import ProfileSocialLinks from "#lib/components/profile/ProfileSocialLinks.svelte";
+	import ProfileTabs from "#lib/components/profile/ProfileTabs.svelte";
+	import VouchButton from "#lib/components/profile/VouchButton.svelte";
+	import type {
+		DirectVouch,
+		NetworkVouch,
+		ProfileCounts
+	} from "#lib/components/profile/types.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import { avatarUrl } from "#lib/avatar.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import { lightbox } from "#lib/lightbox.svelte.ts";
 
 	interface Props {
 		identity: { did: string; handle: string };

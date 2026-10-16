@@ -1,5 +1,5 @@
-import type { KnownReasonType } from "$lib/api/moderation";
-import type { SelectOption } from "$lib/components/ui/selectField";
+import type { KnownReasonType } from "#lib/api/moderation.ts";
+import type { SelectOption } from "#lib/components/ui/selectField.ts";
 
 interface ReportReason extends SelectOption {
 	value: KnownReasonType;

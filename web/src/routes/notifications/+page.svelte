@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
-	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
-	import { notificationCategory } from "$lib/components/notifications/notification";
-	import type { NotificationSummary } from "$lib/components/notifications/types";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import { createLoad } from "$lib/action.svelte";
-	import { getNotifications } from "$lib/notifications.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
+	import NotificationToolbar from "#lib/components/notifications/NotificationToolbar.svelte";
+	import { notificationCategory } from "#lib/components/notifications/notification.ts";
+	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import { getNotifications } from "#lib/notifications.svelte.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();

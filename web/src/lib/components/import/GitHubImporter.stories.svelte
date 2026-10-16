@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import GitHubImporterFixture from "$lib/components/import/GitHubImporterFixture.svelte";
+	import GitHubImporterFixture from "#lib/components/import/GitHubImporterFixture.svelte";
 
 	const { Story } = defineMeta({
 		title: "Import/GitHubImporter",

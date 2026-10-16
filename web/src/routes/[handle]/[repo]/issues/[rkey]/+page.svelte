@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import type { PageData } from "./$types";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import type { IssueThreadResult } from "./+page.server";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoIssuesIssuethreadviewSkeletonFixture from "$lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
-	import IssueThreadView from "$lib/components/repo/issues/IssueThreadView.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { issueCard } from "$lib/seo/og";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoIssuesIssuethreadviewSkeletonFixture from "#lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
+	import IssueThreadView from "#lib/components/repo/issues/IssueThreadView.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { issueCard } from "#lib/seo/og.ts";
 
 	let { data }: { data: PageData } = $props();
 

@@ -2,7 +2,7 @@
 	import type { Did } from "@atcute/lexicons";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-	import { createBlame } from "$lib/components/repo/blame/request.svelte";
+	import { createBlame } from "#lib/components/repo/blame/request.svelte.ts";
 
 	const { Story } = defineMeta({ title: "Repo/Blame request" });
 	const emptyBlame = (): Response =>

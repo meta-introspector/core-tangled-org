@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { goto, invalidateAll, replaceState } from "$app/navigation";
+	import { goto, refreshAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import LineSquiggle from "$icon/line-squiggle";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { deleteString } from "$lib/api/strings";
-	import { createAction } from "$lib/action.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { stringCard } from "$lib/seo/og";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import StringView from "$lib/components/strings/StringView.svelte";
-	import StringForm from "$lib/components/strings/StringForm.svelte";
-	import CommentSection from "$lib/components/comment/CommentSection.svelte";
-	import type { CommentThread } from "$lib/components/comment/comments";
-	import type { MarkupContext } from "$lib/markup/paths";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { deleteString } from "#lib/api/strings.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { stringCard } from "#lib/seo/og.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import StringView from "#lib/components/strings/StringView.svelte";
+	import StringForm from "#lib/components/strings/StringForm.svelte";
+	import CommentSection from "#lib/components/comment/CommentSection.svelte";
+	import type { CommentThread } from "#lib/components/comment/comments.ts";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import type { StringPage } from "./+page.server";
 
 	interface Props {
@@ -52,15 +52,15 @@
 
 	const dropInitEdit = () => {
 		if (!page.url.searchParams.has("edit")) return;
-		const url = new URL(page.url);
+		const url = new URL(page.url.href);
 		url.searchParams.delete("edit");
-		replaceState(resolve(`${url.pathname}${url.search}` as "/"), {});
+		goto(resolve(`${url.pathname}${url.search}` as "/"), { shallow: true, replace: true });
 	};
 
 	const handleSaved = async () => {
 		editingOverride = false;
 		dropInitEdit();
-		await invalidateAll();
+		await refreshAll();
 	};
 
 	const handleCancelled = () => {

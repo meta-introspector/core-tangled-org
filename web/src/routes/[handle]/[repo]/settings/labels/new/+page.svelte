@@ -1,20 +1,20 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import { createRepoLabel } from "$lib/api/labels";
-	import { knotFor } from "$lib/api/repo";
-	import { didOf } from "$lib/api/syntax";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	// import Radio from "$lib/components/ui/Radio.svelte";
-	// import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { createRepoLabel } from "#lib/api/labels.ts";
+	import { knotFor } from "#lib/api/repo.ts";
+	import { didOf } from "#lib/api/syntax.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	// import Radio from "#lib/components/ui/Radio.svelte";
+	// import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
@@ -56,7 +56,7 @@
 			data.publicConfig.bobbinUrl,
 			{ name: name.trim(), color }
 		);
-		await goto(resolve(back as "/"), { invalidateAll: true });
+		await goto(resolve(back as "/"), { refreshAll: true });
 	});
 </script>
 

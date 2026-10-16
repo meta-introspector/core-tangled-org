@@ -1,5 +1,5 @@
-import { subscribePipelineLogs } from "$lib/api/spindleLogs";
-import { createLogAccumulator, type LogStep } from "$lib/components/repo/pipelines/logs";
+import { subscribePipelineLogs } from "#lib/api/spindleLogs.ts";
+import { createLogAccumulator, type LogStep } from "#lib/components/repo/pipelines/logs.ts";
 
 export type LogStreamStatus = "connecting" | "streaming" | "done" | "dropped";
 

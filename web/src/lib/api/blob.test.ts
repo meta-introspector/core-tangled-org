@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentStats, formatBytes, MAX_INLINE_SIZE } from "$lib/api/blob";
+import { contentStats, formatBytes, MAX_INLINE_SIZE } from "#lib/api/blob.ts";
 
 describe("contentStats", () => {
 	it("counts an empty string as no lines and no bytes", () => {

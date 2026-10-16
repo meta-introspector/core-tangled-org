@@ -14,14 +14,14 @@
 	import { flip } from "svelte/animate";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import KeyCard from "$lib/components/settings/KeyCard.svelte";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import KeyCard from "#lib/components/settings/KeyCard.svelte";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
 	let {
 		keys,

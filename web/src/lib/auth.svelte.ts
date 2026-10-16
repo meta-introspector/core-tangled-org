@@ -1,4 +1,4 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import {
 	CompositeDidDocumentResolver,
 	LocalActorResolver,
@@ -17,7 +17,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata, { loopbackClientId } from "$lib/oauth-client-metadata";
+import oauthMetadata, { loopbackClientId } from "#lib/oauth-client-metadata.ts";
 import {
 	type AuthAccount,
 	clearActive,
@@ -29,12 +29,12 @@ import {
 	reconcileAccounts,
 	saveAccounts,
 	upsertAccount
-} from "$lib/auth/accounts";
-import { revokeAllOrgSessions, revokeOrgSessionsFor } from "$lib/auth/orgSessions";
-import { consumePendingCallback, writePendingLogin } from "$lib/auth/pending";
-import { safeReturnTo } from "$lib/auth/returnTo";
-import { isDeadSessionError } from "$lib/auth/session";
-import { handleResolverFor, handleResolverUrls } from "$lib/auth/handleResolver";
+} from "#lib/auth/accounts.ts";
+import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
+import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
+import { safeReturnTo } from "#lib/auth/returnTo.ts";
+import { isDeadSessionError } from "#lib/auth/session.ts";
+import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
@@ -85,7 +85,7 @@ export type AuthState =
 			profile?: AuthProfile;
 	  };
 
-export type { AuthAccount } from "$lib/auth/accounts";
+export type { AuthAccount } from "#lib/auth/accounts.ts";
 
 export interface AgentOptions {
 	// a dead session sends the browser off to the pds, so only ask for this from

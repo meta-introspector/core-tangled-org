@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
+	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import type { ResolvedPathname } from "$app/types";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
+	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
 
 	const makeIssue = (
 		rkey: string,

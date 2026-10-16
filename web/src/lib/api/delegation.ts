@@ -1,15 +1,15 @@
 import { ClientResponseError } from "@atcute/client";
 import * as v from "@atcute/lexicons/validations";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { hostForServiceDid, mintServiceAuth } from "$lib/auth/agent";
-import { buildUrl, toResponseError } from "$lib/api/_request";
-import { didOf, nsidOf } from "$lib/api/syntax";
+import { hostForServiceDid, mintServiceAuth } from "#lib/auth/agent.ts";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import { didOf, nsidOf } from "#lib/api/syntax.ts";
 import {
 	CREATE_DELEGATE_NSID,
 	LIST_DELEGATES_ENDPOINT,
 	LIST_DELEGATES_NSID,
 	listDelegatesSchema
-} from "$lib/api/tranquil";
+} from "#lib/api/tranquil.ts";
 
 export { CREATE_DELEGATE_NSID, LIST_DELEGATES_NSID };
 

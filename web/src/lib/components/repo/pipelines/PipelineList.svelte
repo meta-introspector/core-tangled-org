@@ -1,19 +1,19 @@
 <script lang="ts">
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import PipelineCard from "$lib/components/repo/pipelines/PipelineCard.svelte";
-	import PipelineEmptyState from "$lib/components/repo/pipelines/PipelineEmptyState.svelte";
-	import type { PipelineSummary } from "$lib/components/repo/types";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import PipelineCard from "#lib/components/repo/pipelines/PipelineCard.svelte";
+	import PipelineEmptyState from "#lib/components/repo/pipelines/PipelineEmptyState.svelte";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import {
 		createSpindleClient,
 		queryPipelines,
 		toPipelineSummary,
 		triggersOf
-	} from "$lib/api/spindle";
-	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
-	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
+	} from "#lib/api/spindle.ts";
+	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
+	import { pollPipelineCollection } from "#lib/components/repo/pipelines/livePipelines.ts";
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons";
-	import { listRows } from "$lib/components/ui/ListPanel.svelte";
+	import { listRows } from "#lib/components/ui/ListPanel.svelte";
 
 	interface Props {
 		ownerHandle: string;

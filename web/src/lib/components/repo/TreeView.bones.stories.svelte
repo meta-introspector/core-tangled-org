@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FileTree from "$lib/components/repo/FileTree.svelte";
-	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
-	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import FileTree from "#lib/components/repo/FileTree.svelte";
+	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
+	import TreeHeader from "#lib/components/repo/TreeHeader.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	const entries = Array.from({ length: 24 }, (_, index) => ({
 		name:

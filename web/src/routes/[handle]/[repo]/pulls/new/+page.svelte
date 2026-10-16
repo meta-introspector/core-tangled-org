@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoPullsPullcomposeDefault from "$lib/bones/repo-pulls-pullcompose--default.bones.json";
+	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoPullsPullcomposeDefault from "#lib/bones/repo-pulls-pullcompose--default.bones.json";
 
 	let { data } = $props();
 </script>

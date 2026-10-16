@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import type { ProfileRecord } from "$lib/api/records";
-	import OrganizationProfileTab from "$routes/[handle]/settings/OrganizationProfileTab.svelte";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import OrganizationProfileTab from "#routes/[handle]/settings/OrganizationProfileTab.svelte";
 
 	const identity = { did: "did:plc:organization-tangled", handle: "tangled.org" };
 	const pds = "https://tranquil.example";

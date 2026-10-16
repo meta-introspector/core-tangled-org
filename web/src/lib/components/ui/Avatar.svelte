@@ -34,8 +34,8 @@
 
 <script lang="ts">
 	import UserRound from "$icon/user-round";
-	import { avatarUrl, avatarWidthFor } from "$lib/avatar";
-	import type { Moderation } from "$lib/api/moderationLabels";
+	import { avatarUrl, avatarWidthFor } from "#lib/avatar.ts";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
 
 	interface Props {
 		did?: string;

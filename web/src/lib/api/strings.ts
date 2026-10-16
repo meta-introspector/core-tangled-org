@@ -4,15 +4,15 @@ import { isBlob } from "@atcute/lexicons/interfaces";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
-import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import type { BobbinContext } from "$lib/api/client";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { orNull } from "$lib/api/load";
-import { getString, type RecordView, type StringRecord } from "$lib/api/records";
-import { cidOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
-import { rkeyFromUri } from "$lib/api/uri";
-import { deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
+import { createClient } from "#lib/auth/agent.ts";
+import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { orNull } from "#lib/api/load.ts";
+import { getString, type RecordView, type StringRecord } from "#lib/api/records.ts";
+import { cidOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { deleteRecord, putRecord, type WrittenRecord } from "#lib/api/write.ts";
 
 const STRING_COLLECTION = nsidOf("org.tangled.snippet.string");
 

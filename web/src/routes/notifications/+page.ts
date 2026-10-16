@@ -1,4 +1,4 @@
-import type { CategoryFilter, ReadFilter } from "$lib/components/notifications/types";
+import type { CategoryFilter, ReadFilter } from "#lib/components/notifications/types.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

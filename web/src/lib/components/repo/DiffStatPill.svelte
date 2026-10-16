@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-	import type { LineStat } from "$lib/api/diff";
+	import type { LineStat } from "#lib/api/diff.ts";
 
 	interface Props {
 		stat: LineStat;

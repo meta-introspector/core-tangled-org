@@ -1,8 +1,8 @@
 <script lang="ts">
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
-	import { labelChip } from "$lib/components/repo/LabelSummary.svelte";
-	import type { Label } from "$lib/components/repo/LabelPanel.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
+	import { labelChip } from "#lib/components/repo/LabelSummary.svelte";
+	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
 		labels: Label[];

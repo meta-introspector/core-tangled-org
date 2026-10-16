@@ -1,8 +1,8 @@
-import { authedGet, authedPost, type AppviewContext } from "$lib/api/appview";
-import { serviceDidForHost } from "$lib/auth/agent";
-import type { Permission } from "$lib/auth/scopes";
-import { didOf, nsidOf, type Nsid } from "$lib/api/syntax";
-import type { XrpcRequestInit } from "$lib/api/client";
+import { authedGet, authedPost, type AppviewContext } from "#lib/api/appview.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
+import type { Permission } from "#lib/auth/scopes.ts";
+import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
+import type { XrpcRequestInit } from "#lib/api/client.ts";
 
 interface DomainClaimResponse {
 	domain?: string;

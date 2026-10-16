@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Rss from "$icon/rss";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
+	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 
 	let {
 		identity,

@@ -19,13 +19,13 @@
 	import Code from "$icon/code";
 	import X from "$icon/x";
 	import { tv } from "tailwind-variants";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
 
 	interface Props {
 		currentCommit?: string;

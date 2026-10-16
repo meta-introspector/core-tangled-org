@@ -1,6 +1,6 @@
-import { authorDidOf } from "$lib/api/uri";
-import type { ReactionRecord, ViewerReaction } from "$lib/api/reaction";
-import type { RecordView } from "$lib/api/records";
+import { authorDidOf } from "#lib/api/uri.ts";
+import type { ReactionRecord, ViewerReaction } from "#lib/api/reaction.ts";
+import type { RecordView } from "#lib/api/records.ts";
 
 export const ORDERED_REACTION_KINDS = ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"] as const;
 export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];

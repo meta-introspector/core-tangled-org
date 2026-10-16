@@ -10,8 +10,8 @@ import {
 	getSession
 } from "@atcute/oauth-browser-client";
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth, refreshSessionCandidates, resumeSignIn } from "$lib/auth.svelte";
-import { consumePendingCallback } from "$lib/auth/pending";
+import { createAuth, refreshSessionCandidates, resumeSignIn } from "#lib/auth.svelte.ts";
+import { consumePendingCallback } from "#lib/auth/pending.ts";
 
 interface MockAgent {
 	sub: string;
@@ -42,7 +42,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	};
 });
 
-vi.mock("$lib/auth/pending", () => ({
+vi.mock("#lib/auth/pending.ts", () => ({
 	consumePendingCallback: vi.fn(),
 	writePendingLogin: vi.fn()
 }));

@@ -1,4 +1,4 @@
-import type { ListEmailItem } from "$lib/api/emails";
+import type { ListEmailItem } from "#lib/api/emails.ts";
 
 export const deliberiUrl = "https://deliberi.example.test";
 

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import { formatDateTime } from "$lib/format";
-	import type { BlameCommit } from "$lib/components/repo/blame/types";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import { formatDateTime } from "#lib/format.ts";
+	import type { BlameCommit } from "#lib/components/repo/blame/types.ts";
 
 	interface Props {
 		commit: BlameCommit;

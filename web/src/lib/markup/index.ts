@@ -1,3 +1,3 @@
-export * from "$lib/markup/format";
-export * from "$lib/markup/paths";
-export * from "$lib/markup/preview";
+export * from "#lib/markup/format.ts";
+export * from "#lib/markup/paths.ts";
+export * from "#lib/markup/preview.ts";

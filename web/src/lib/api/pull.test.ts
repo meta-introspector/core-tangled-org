@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { atUriOf, didOf, gitOidOf, knotOf, nsidOf } from "$lib/api/syntax";
-import oauthMetadata from "$lib/oauth-client-metadata";
-import { missingPermissions } from "$lib/auth/scopes";
-import type * as Pull from "$lib/api/pull";
+import { atUriOf, didOf, gitOidOf, knotOf, nsidOf } from "#lib/api/syntax.ts";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
+import type * as Pull from "#lib/api/pull.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const knot = knotOf("knot.example.com");
@@ -16,15 +16,15 @@ const source = { repo, branch: "feat/kelp" };
 const load = async (responses: (() => Response)[]) => {
 	vi.resetModules();
 	const minted: string[] = [];
-	vi.doMock("$app/environment", () => ({ browser: true }));
-	vi.doMock("$lib/auth/agent", () => ({
+	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { lxm }: { lxm: string }) => {
 			minted.push(lxm);
 			return "token";
 		},
 		serviceDidForHost: (host: string) => `did:web:${host}`
 	}));
-	const pull = (await import("$lib/api/pull")) as typeof Pull;
+	const pull = (await import("#lib/api/pull.ts")) as typeof Pull;
 	const calls: { url: string; body?: Record<string, unknown> }[] = [];
 	vi.stubGlobal("fetch", async (input: URL | RequestInfo, init?: RequestInit) => {
 		calls.push({ url: String(input), body: init?.body && JSON.parse(String(init.body)) });

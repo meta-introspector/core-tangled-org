@@ -6,16 +6,16 @@ import {
 	recordKeyOf,
 	type AtUri,
 	type KnotOrigin
-} from "$lib/api/syntax";
+} from "#lib/api/syntax.ts";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import type { RecordView } from "$lib/api/records";
-import { cobRefOf, createCob, eraseCob, type CobRef } from "$lib/api/cob";
-import { rkeyFromUri } from "$lib/api/uri";
-import { deleteRecord, putRecord } from "$lib/api/write";
-import type * as OrgTangledFeedReaction from "$lib/api/lexicons/types/org/tangled/feed/reaction";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import type { RecordView } from "#lib/api/records.ts";
+import { cobRefOf, createCob, eraseCob, type CobRef } from "#lib/api/cob.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { deleteRecord, putRecord } from "#lib/api/write.ts";
+import type * as OrgTangledFeedReaction from "#lib/api/lexicons/types/org/tangled/feed/reaction.ts";
 
 export type ReactionRecord = OrgTangledFeedReaction.Main;
 

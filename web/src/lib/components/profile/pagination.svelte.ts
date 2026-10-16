@@ -11,7 +11,7 @@ export interface OffsetPager<T> {
 	select: (target: number) => Promise<void>;
 }
 
-export { discoveredPageCount, pageCount } from "$lib/pagination";
+export { discoveredPageCount, pageCount } from "#lib/pagination.ts";
 
 // size the last page to its remainder, or a full page when total is unknown
 export const pageRows = (page: number, limit: number, total?: number): number =>

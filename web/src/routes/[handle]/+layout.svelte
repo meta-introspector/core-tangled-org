@@ -2,15 +2,15 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ProfileRecord } from "$lib/api/records";
-	import Error from "$lib/components/ui/Error.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import ProfileShell from "$lib/components/profile/ProfileShell.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { profileCard } from "$lib/seo/og";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import profileProfilechromeSkeletonFixture from "$lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import Error from "#lib/components/ui/Error.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import ProfileShell from "#lib/components/profile/ProfileShell.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { profileCard } from "#lib/seo/og.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import profileProfilechromeSkeletonFixture from "#lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
 
 	let { children, data } = $props();
 

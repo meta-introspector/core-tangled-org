@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { getAuth } from "$lib/auth.svelte";
-	import { createLoad } from "$lib/action.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { loadProfile, saveAvatar } from "$lib/api/profileSettings";
-	import AvatarForm from "$lib/components/settings/AvatarForm.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { loadProfile, saveAvatar } from "#lib/api/profileSettings.ts";
+	import AvatarForm from "#lib/components/settings/AvatarForm.svelte";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);

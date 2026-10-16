@@ -1,4 +1,7 @@
-import type { Chunk, Highlight } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
+import type {
+	Chunk,
+	Highlight
+} from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 
 export interface Span {
 	text: string;

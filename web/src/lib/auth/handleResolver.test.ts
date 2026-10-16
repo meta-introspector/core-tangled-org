@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { HandleResolver } from "@atcute/identity-resolver";
-import { FallbackHandleResolver, handleResolverUrls } from "$lib/auth/handleResolver";
+import { FallbackHandleResolver, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 
 const answering = (did: string): HandleResolver => ({
 	resolve: vi.fn(async () => did as `did:plc:${string}`)

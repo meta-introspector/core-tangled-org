@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import {
 	branches as knotMirrorBranches,
 	blob as knotMirrorBlob,
@@ -8,10 +8,10 @@ import {
 	getRef as knotMirrorGetRef,
 	tags as knotMirrorTags,
 	tree as knotMirrorTree
-} from "$lib/api/knotmirror";
-import { listCommitsByRef } from "$lib/api/gitmirror";
+} from "#lib/api/knotmirror.ts";
+import { listCommitsByRef } from "#lib/api/gitmirror.ts";
 import type { Did } from "@atcute/lexicons";
-import type { GitInfo } from "$lib/api/records";
+import type { GitInfo } from "#lib/api/records.ts";
 
 export interface GitServiceConfig {
 	bobbinUrl: string;

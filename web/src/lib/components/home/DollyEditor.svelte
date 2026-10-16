@@ -1,7 +1,7 @@
 <script lang="ts">
 	import RotateCcw from "$icon/rotate-ccw";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Corners from "$lib/components/home/Corners.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Corners from "#lib/components/home/Corners.svelte";
 	import {
 		DOLLY,
 		across,
@@ -9,7 +9,7 @@
 		smooth,
 		toPath,
 		type Point
-	} from "$lib/components/home/dolly";
+	} from "#lib/components/home/dolly.ts";
 
 	interface Props {
 		class?: string;

@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { render } from "svelte/server";
-import type { ListEmailItem } from "$lib/api/emails";
+import type { ListEmailItem } from "#lib/api/emails.ts";
 import {
 	announceEmailVerified,
 	recheckUnverifiedEmails,
 	type EmailVerificationChannel,
 	type Visibility
-} from "$lib/components/settings/tabs/emailRecheck";
-import EmailsTab from "$lib/components/settings/tabs/EmailsTab.svelte";
-import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
+} from "#lib/components/settings/tabs/emailRecheck.ts";
+import EmailsTab from "#lib/components/settings/tabs/EmailsTab.svelte";
+import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
 const email = (address: string, verified: boolean, primary = false): ListEmailItem => ({

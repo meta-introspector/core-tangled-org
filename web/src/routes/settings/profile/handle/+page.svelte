@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Check from "$icon/check";
 	import X from "$icon/x";
 

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Check from "$icon/check";
 	import UserKey from "$icon/user-key";
-	import Button from "$lib/components/ui/Button.svelte";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
 
 	interface Props {
 		number: number;

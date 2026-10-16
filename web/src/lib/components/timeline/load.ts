@@ -1,8 +1,8 @@
-import { jsonGet } from "$lib/api/_request";
-import { getTrending } from "$lib/api/profile";
-import { toRepoCard } from "$lib/components/timeline/mappers";
-import type { BobbinContext } from "$lib/api/client";
-import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+import { jsonGet } from "#lib/api/_request.ts";
+import { getTrending } from "#lib/api/profile.ts";
+import { toRepoCard } from "#lib/components/timeline/mappers.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 const PAGE_LIMIT = 50;
 

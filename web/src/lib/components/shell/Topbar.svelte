@@ -40,9 +40,9 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import BookBookmark from "$icon/book-bookmark";
@@ -54,13 +54,13 @@
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
 	import UserIcon from "$icon/user";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Logo from "$lib/components/ui/Logo.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import TopbarSearch from "$lib/components/shell/TopbarSearch.svelte";
-	import NotificationBell from "$lib/components/notifications/NotificationBell.svelte";
-	import type { AuthAccount, CurrentUser } from "$lib/auth.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import TopbarSearch from "#lib/components/shell/TopbarSearch.svelte";
+	import NotificationBell from "#lib/components/notifications/NotificationBell.svelte";
+	import type { AuthAccount, CurrentUser } from "#lib/auth.svelte.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		variant: NonNullable<TopbarVariants["variant"]>;

@@ -18,9 +18,9 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import { getAuth } from "$lib/auth.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import Layers2 from "$icon/layers-2";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import type { Snippet } from "svelte";
 
 	interface Props {

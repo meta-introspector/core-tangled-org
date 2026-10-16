@@ -1,18 +1,22 @@
 <script lang="ts">
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { serviceUrlFor } from "$lib/api/_request";
-	import { spindleTargetOf } from "$lib/api/spindlewrite";
-	import { listWebhookDeliveries, retryWebhookDelivery, type Delivery } from "$lib/api/webhooks";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import {
+		listWebhookDeliveries,
+		retryWebhookDelivery,
+		type Delivery
+	} from "#lib/api/webhooks.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 
 	let { data } = $props();
 

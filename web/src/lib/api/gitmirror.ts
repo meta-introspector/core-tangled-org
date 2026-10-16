@@ -1,4 +1,4 @@
-import { jsonGet } from "$lib/api/_request";
+import { jsonGet } from "#lib/api/_request.ts";
 import {
 	coAuthorsFrom,
 	didFromSignature,
@@ -6,16 +6,16 @@ import {
 	splitMessage,
 	type CommitDetail,
 	type CommitSummary
-} from "$lib/api/repo";
+} from "#lib/api/repo.ts";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import type { Revspec } from "$lib/api/pullRoute";
-import type * as ShTangledGitDefs from "$lib/api/lexicons/types/sh/tangled/git/defs";
-import type * as GetBlame from "$lib/api/lexicons/types/sh/tangled/git/temp2/getBlame";
-import type * as GetDiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getDiff";
-import type * as GetInterdiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getInterdiff";
-import type * as ListCommits from "$lib/api/lexicons/types/org/tangled/temp/git/listCommits";
-import type * as MergeCheck from "$lib/api/lexicons/types/sh/tangled/git/temp2/mergeCheck";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import type { Revspec } from "#lib/api/pullRoute.ts";
+import type * as ShTangledGitDefs from "#lib/api/lexicons/types/sh/tangled/git/defs.ts";
+import type * as GetBlame from "#lib/api/lexicons/types/sh/tangled/git/temp2/getBlame.ts";
+import type * as GetDiff from "#lib/api/lexicons/types/sh/tangled/git/temp2/getDiff.ts";
+import type * as GetInterdiff from "#lib/api/lexicons/types/sh/tangled/git/temp2/getInterdiff.ts";
+import type * as ListCommits from "#lib/api/lexicons/types/org/tangled/temp/git/listCommits.ts";
+import type * as MergeCheck from "#lib/api/lexicons/types/sh/tangled/git/temp2/mergeCheck.ts";
 
 // gitmirror's own xrpc surface, proxied through bobbin — its grpc service is
 // internal and streaming, so the read paths the frontend needs live here

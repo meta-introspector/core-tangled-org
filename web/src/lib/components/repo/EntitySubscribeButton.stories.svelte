@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
-	import { holdErrorReset } from "$storybook/holdErrorReset";
+	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
+	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const GET_SUB = "org.tangled.feed.subscription.getForActor";

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FloppyComputer from "$lib/components/home/electronics/FloppyComputer.svelte";
+	import FloppyComputer from "#lib/components/home/electronics/FloppyComputer.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/Electronics/FloppyComputer",

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { AttestationSubject } from "$lib/api/attestation";
-import { atUriOf, cidOf, didOf, gitOidOf, knotOf } from "$lib/api/syntax";
+import type { AttestationSubject } from "#lib/api/attestation.ts";
+import { atUriOf, cidOf, didOf, gitOidOf, knotOf } from "#lib/api/syntax.ts";
 
-vi.mock("$app/environment", () => ({ browser: true }));
+vi.mock("$app/env", () => ({ browser: true }));
 
 const agent = { sub: "did:plc:writer" } as unknown as OAuthUserAgent;
 
@@ -40,7 +40,7 @@ const loadWith = async (putRecord: PutRecord) => {
 	vi.resetModules();
 	const writes: Written[] = [];
 	const attempts = { count: 0 };
-	vi.doMock("$lib/api/write", () => ({
+	vi.doMock("#lib/api/write.ts", () => ({
 		putRecord: vi.fn(
 			async (_agent: unknown, _collection: unknown, rkey: string, record: unknown) => {
 				try {
@@ -52,7 +52,7 @@ const loadWith = async (putRecord: PutRecord) => {
 			}
 		)
 	}));
-	vi.doMock("$lib/api/cache", () => ({ clear: () => {} }));
+	vi.doMock("#lib/api/cache.ts", () => ({ clear: () => {} }));
 	const attestation = await import("./attestation");
 	const queued = async (count: number) => {
 		await vi.waitFor(() => {

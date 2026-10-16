@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
-	import type { KnotUpgradeReason } from "$lib/components/repo/types";
-	import Link from "$lib/components/ui/Link.svelte";
+	import type { KnotUpgradeReason } from "#lib/components/repo/types.ts";
+	import Link from "#lib/components/ui/Link.svelte";
 
 	interface Props {
 		reason: KnotUpgradeReason;

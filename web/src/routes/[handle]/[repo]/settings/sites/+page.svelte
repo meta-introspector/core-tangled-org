@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { guardUnsavedChanges } from "$lib/unsavedChanges";
-	import { getAuth } from "$lib/auth.svelte";
-	import { missingPermissions } from "$lib/auth/scopes";
-	import { createAppviewClient } from "$lib/api/appview";
-	import { ClientResponseError } from "$lib/api/client";
+	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { missingPermissions } from "#lib/auth/scopes.ts";
+	import { createAppviewClient } from "#lib/api/appview.ts";
+	import { ClientResponseError } from "#lib/api/client.ts";
 	import {
 		branchChoices,
 		loadSitePanel,
@@ -14,29 +14,29 @@
 		sitesPermissions,
 		type SiteConfig,
 		type DeployHistoryEntry
-	} from "$lib/api/sites";
-	import Button, { button } from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
-	import CodeChip from "$lib/components/settings/CodeChip.svelte";
+	} from "#lib/api/sites.ts";
+	import Button, { button } from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
+	import CodeChip from "#lib/components/settings/CodeChip.svelte";
 	import Check from "$icon/check";
 	import CircleX from "$icon/circle-x";
 	import ExternalLink from "$icon/external-link";
 	import Unlink from "$icon/unlink";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import { createAction, createLoad } from "$lib/action.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
 
 	let { data } = $props();
 	const auth = getAuth();

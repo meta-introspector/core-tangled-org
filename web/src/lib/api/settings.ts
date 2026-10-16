@@ -1,12 +1,12 @@
 import { now as tidNow } from "@atcute/tid";
 import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { jsonGet } from "$lib/api/_request";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { nsidOf, recordKeyOf } from "$lib/api/syntax";
-import { rkeyFromUri } from "$lib/api/uri";
-import { createRecord, deleteRecord } from "$lib/api/write";
-import type * as OrgTangledKeySshKey from "$lib/api/lexicons/types/org/tangled/key/sshKey";
+import { jsonGet } from "#lib/api/_request.ts";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { createRecord, deleteRecord } from "#lib/api/write.ts";
+import type * as OrgTangledKeySshKey from "#lib/api/lexicons/types/org/tangled/key/sshKey.ts";
 
 export type PublicKeyRecord = OrgTangledKeySshKey.Main;
 

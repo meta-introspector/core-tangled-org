@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { ClientResponseError } from "$lib/api/client";
+import { ClientResponseError } from "#lib/api/client.ts";
 import {
 	classifyRepoAvailability,
 	withAuthorHandles,
 	withImportAvailability,
 	type RepoAvailability
-} from "$lib/api/repoIndex";
-import type { ImportState } from "$lib/api/repo";
-import type { CommitSummary } from "$lib/components/repo/types";
+} from "#lib/api/repoIndex.ts";
+import type { ImportState } from "#lib/api/repo.ts";
+import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 const notSynced = () =>
 	new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });

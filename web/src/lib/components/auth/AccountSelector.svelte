@@ -12,13 +12,13 @@
 
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
-	import type { AuthAccount } from "$lib/auth.svelte";
+	import type { AuthAccount } from "#lib/auth.svelte.ts";
 	import Dropdown, {
 		type DropdownProps,
 		type DropdownVariants
-	} from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import User from "$lib/components/ui/User.svelte";
+	} from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import User from "#lib/components/ui/User.svelte";
 
 	interface Props {
 		accounts: readonly AuthAccount[];

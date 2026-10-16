@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import CommentCard from "$lib/components/comment/CommentCard.svelte";
+	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,
@@ -9,9 +9,9 @@
 		sampleSubjectUri,
 		sampleThread,
 		soloThread
-	} from "$fixtures/comments";
-	import type { ModerationLevel, ModerationTarget } from "$lib/api/moderationLabels";
-	import type { CommentView } from "$lib/components/comment/comments";
+	} from "#fixtures/comments.ts";
+	import type { ModerationLevel, ModerationTarget } from "#lib/api/moderationLabels.ts";
+	import type { CommentView } from "#lib/components/comment/comments.ts";
 
 	// a thread the logged-in user owns, so the edit affordance shows
 	const myThread = { self: sampleComments.mine, replies: [] };

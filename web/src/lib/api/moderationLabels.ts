@@ -5,7 +5,7 @@ import {
 	type Did,
 	type Nsid
 } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "$lib/api/client";
+import type { BobbinContext } from "#lib/api/client.ts";
 import {
 	enrich,
 	labelsOf,
@@ -16,9 +16,9 @@ import {
 	type LabelsDescriptor,
 	type RecordPath,
 	type Sidecar
-} from "$lib/api/enrich";
-import { PROFILE_COLLECTION } from "$lib/api/profile";
-import type { ProfileRecord, RecordView } from "$lib/api/records";
+} from "#lib/api/enrich.ts";
+import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import type { ProfileRecord, RecordView } from "#lib/api/records.ts";
 
 export type LabeledProfile = Enriched<RecordView<ProfileRecord>>;
 

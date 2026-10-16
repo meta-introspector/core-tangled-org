@@ -3,8 +3,8 @@
 	// feeds the real page, so the rail's step animations can actually be seen.
 	// remounting a story restarts the run, and the button replays it without a reload
 	import type { Snippet } from "svelte";
-	import type { LogStep } from "$lib/components/repo/pipelines/logs";
-	import type { PipelineStatus } from "$lib/components/repo/types";
+	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
+	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	// what $fixtures/pipelines' createWorkflowRun hands back — the fixture itself stays
 	// on the story's side of the fence

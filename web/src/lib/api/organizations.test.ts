@@ -1,28 +1,28 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { cached, invalidate } from "$lib/api/cache";
-import type { BobbinContext } from "$lib/api/client";
-import { listDelegatedAccounts } from "$lib/api/delegation";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { cached, invalidate } from "#lib/api/cache.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 import {
 	leaveOrganization,
 	listUserOrganizations,
 	viewerControlsOrganization
-} from "$lib/api/organizations";
-import { getProfiles } from "$lib/api/records";
-import { removeController } from "$lib/api/tranquil";
-import { forgetOrgDid } from "$lib/auth/accounts";
+} from "#lib/api/organizations.ts";
+import { getProfiles } from "#lib/api/records.ts";
+import { removeController } from "#lib/api/tranquil.ts";
+import { forgetOrgDid } from "#lib/auth/accounts.ts";
 
-vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
-vi.mock("$lib/api/delegation", () => ({ listDelegatedAccounts: vi.fn() }));
-vi.mock("$lib/api/tranquil", () => ({ removeController: vi.fn() }));
-vi.mock("$lib/auth/accounts", () => ({ forgetOrgDid: vi.fn() }));
-vi.mock("$lib/api/records", async (importOriginal) => ({
-	...(await importOriginal<typeof import("$lib/api/records")>()),
+vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/delegation.ts", () => ({ listDelegatedAccounts: vi.fn() }));
+vi.mock("#lib/api/tranquil.ts", () => ({ removeController: vi.fn() }));
+vi.mock("#lib/auth/accounts.ts", () => ({ forgetOrgDid: vi.fn() }));
+vi.mock("#lib/api/records.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/api/records.ts")>()),
 	getProfiles: vi.fn()
 }));
-vi.mock("$lib/api/cache", () => ({
+vi.mock("#lib/api/cache.ts", () => ({
 	cached: vi.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
 	invalidate: vi.fn()
 }));

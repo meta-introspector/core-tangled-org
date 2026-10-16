@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { createBobbinClient } from "$lib/api/client";
-	import { knotMirrorTarget } from "$lib/api/gitclient";
-	import { formatPatchUrl } from "$lib/api/knotmirror";
-	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import type { CommitDetail } from "$lib/api/repo";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
-	import CommitView from "$lib/components/repo/CommitView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { commitCard } from "$lib/seo/og";
-	import type { DiffStyle } from "$lib/components/repo/pierre";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { knotMirrorTarget } from "#lib/api/gitclient.ts";
+	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import type { CommitDetail } from "#lib/api/repo.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoCommitviewFullCommit from "#lib/bones/repo-commitview--full-commit.bones.json";
+	import CommitView from "#lib/components/repo/CommitView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { commitCard } from "#lib/seo/og.ts";
+	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 
 	let { data } = $props();
 

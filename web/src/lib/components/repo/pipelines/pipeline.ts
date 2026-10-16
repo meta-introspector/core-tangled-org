@@ -2,7 +2,7 @@ import type {
 	PipelineStatus,
 	PipelineSummary,
 	PipelineTriggerKind
-} from "$lib/components/repo/types";
+} from "#lib/components/repo/types.ts";
 
 export type PipelineFilter = "all" | PipelineTriggerKind;
 

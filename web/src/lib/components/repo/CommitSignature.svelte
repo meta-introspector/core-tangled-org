@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import ShieldCheck from "$icon/shield-check";
-	import Hovercard from "$lib/components/ui/Hovercard.svelte";
-	import User from "$lib/components/ui/User.svelte";
+	import Hovercard from "#lib/components/ui/Hovercard.svelte";
+	import User from "#lib/components/ui/User.svelte";
 
 	interface Props {
 		/** full commit hash; the pill shows the short form */

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import { bioSegments } from "$lib/components/profile/bio";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import { bioSegments } from "#lib/components/profile/bio.ts";
 
 	interface Props {
 		text: string;

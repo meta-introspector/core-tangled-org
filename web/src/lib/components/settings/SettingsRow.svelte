@@ -2,9 +2,9 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { resolve } from "$app/paths";
-	import Link from "$lib/components/ui/Link.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
 	import { tv } from "tailwind-variants";
-	import { toLines } from "$lib/components/settings/descriptionLines";
+	import { toLines } from "#lib/components/settings/descriptionLines.ts";
 
 	interface Props {
 		icon?: Component<SvelteHTMLElements["svg"]>;

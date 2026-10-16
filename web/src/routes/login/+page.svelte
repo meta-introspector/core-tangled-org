@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { browser } from "$app/environment";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ActorInput from "$lib/components/ui/ActorInput.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ActorInput from "#lib/components/ui/ActorInput.svelte";
 	import CircleAlert from "$icon/circle-alert";
 	import { onMount } from "svelte";
 	import { SvelteURL } from "svelte/reactivity";

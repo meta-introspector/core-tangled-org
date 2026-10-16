@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
-import { toHex } from "$lib/markup/paths";
-import { signableTarget } from "$lib/server/camotarget";
-import { getConfig } from "$lib/server/config";
+import { toHex } from "#lib/markup/paths.ts";
+import { signableTarget } from "#lib/server/camotarget.ts";
+import { getConfig } from "#lib/server/config.ts";
 
 // null when camo cannot carry the target: no secret configured, or a host the
 // worker must not be aimed at

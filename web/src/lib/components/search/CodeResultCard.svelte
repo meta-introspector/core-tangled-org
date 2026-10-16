@@ -2,10 +2,10 @@
 	import { resolve } from "$app/paths";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
-	import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-	import { formatCount } from "$lib/format";
-	import Card from "$lib/components/ui/Card.svelte";
-	import FileMatch from "$lib/components/search/FileMatch.svelte";
+	import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+	import { formatCount } from "#lib/format.ts";
+	import Card from "#lib/components/ui/Card.svelte";
+	import FileMatch from "#lib/components/search/FileMatch.svelte";
 
 	interface Props {
 		result: FileResult;

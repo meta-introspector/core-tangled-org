@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
-	import Logo from "$lib/components/ui/Logo.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
 
 	interface Props {
 		variant?: "full" | "minimal";

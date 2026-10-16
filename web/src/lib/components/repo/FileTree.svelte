@@ -35,11 +35,11 @@
 	import FileSymlink from "$icon/file-symlink";
 	import Folder from "$icon/folder";
 	import FolderInput from "$icon/folder-input";
-	import { splitMessage } from "$lib/api/repo";
-	import { navigatingTo } from "$lib/navPulse";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TreeEntrySummary } from "$lib/components/repo/types";
-	import { encodePathSegments } from "$lib/components/repo/urls";
+	import { splitMessage } from "#lib/api/repo.ts";
+	import { navigatingTo } from "#lib/navPulse.ts";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
+	import { encodePathSegments } from "#lib/components/repo/urls.ts";
 
 	interface Props {
 		ownerHandle: string;

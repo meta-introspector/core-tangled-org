@@ -1,9 +1,9 @@
 import { error } from "@sveltejs/kit";
 import { isCid, isDid } from "@atcute/lexicons/syntax";
-import { createBobbinClient } from "$lib/api/client";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { camoUrl } from "$lib/server/camo";
-import { getConfig } from "$lib/server/config";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { camoUrl } from "#lib/server/camo.ts";
+import { getConfig } from "#lib/server/config.ts";
 import type { RequestHandler } from "./$types";
 
 // markup renders blob+at://<did>/<cid> against this route because resolving the

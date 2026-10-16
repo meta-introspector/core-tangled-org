@@ -1,6 +1,6 @@
 <script lang="ts">
-	import CodeSearchView from "$lib/components/search/CodeSearchView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
+	import CodeSearchView from "#lib/components/search/CodeSearchView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 </script>

@@ -1,19 +1,19 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import { serviceUrlFor } from "$lib/api/_request";
-	import { addSecret } from "$lib/api/secrets";
-	import { spindleTargetOf } from "$lib/api/spindlewrite";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { addSecret } from "#lib/api/secrets.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
@@ -34,7 +34,7 @@
 		const target = spindleTargetOf(repo);
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");
 		await addSecret(agent, new URL(serviceUrlFor(repo.spindle)), target, name.trim(), value);
-		await goto(resolve(back as "/"), { invalidateAll: true });
+		await goto(resolve(back as "/"), { refreshAll: true });
 	});
 </script>
 

@@ -38,16 +38,16 @@
 	import Clock from "$icon/clock";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import { formatDuration } from "$lib/format";
-	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { longSummary, totalDuration } from "$lib/components/repo/pipelines/pipeline";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
-	import Button from "$lib/components/ui/Button.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import { formatDuration } from "#lib/format.ts";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
+	import { longSummary, totalDuration } from "#lib/components/repo/pipelines/pipeline.ts";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		ownerHandle: string;

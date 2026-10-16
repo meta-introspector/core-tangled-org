@@ -1,7 +1,7 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { putRecord } from "$lib/api/write";
+import { putRecord } from "#lib/api/write.ts";
 import {
 	atUriOf,
 	cidOf,
@@ -19,7 +19,7 @@ import {
 	type GitOid,
 	type KnotOrigin,
 	type Tid
-} from "$lib/api/syntax";
+} from "#lib/api/syntax.ts";
 
 export const ATTESTATION_COLLECTION = nsidOf("org.tangled.graph.attestation");
 

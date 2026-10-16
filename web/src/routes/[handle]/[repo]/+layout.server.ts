@@ -1,19 +1,19 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
-import { tryHostForKnot } from "$lib/api/_request";
-import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
-import { createBobbinClient } from "$lib/api/client";
-import { count } from "$lib/api/count";
-import { getStarRkey, getSubscriptionRkey } from "$lib/api/graph";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { early, hold, orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
-import type { RepoRecord } from "$lib/api/records";
-import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
-import { didFromUri } from "$lib/api/uri";
-import { sameOrigin } from "$lib/migration/status";
-import { getConfig } from "$lib/server/config";
-import type { BobbinContext } from "$lib/api/client";
-import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
+import { tryHostForKnot } from "#lib/api/_request.ts";
+import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { count } from "#lib/api/count.ts";
+import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { early, hold, orNull, parallel, settle, stream, toHttpError } from "#lib/api/load.ts";
+import type { RepoRecord } from "#lib/api/records.ts";
+import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import { sameOrigin } from "#lib/migration/status.ts";
+import { getConfig } from "#lib/server/config.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const resolveSource = async (

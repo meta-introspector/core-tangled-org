@@ -1,10 +1,10 @@
 import { error } from "@sveltejs/kit";
-import { gitTarget, log, requireGit } from "$lib/api/gitclient";
-import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
-import { settle, stream } from "$lib/api/load";
-import { withAuthorHandles } from "$lib/api/repoIndex";
-import { toMirrorCommitSummary } from "$lib/api/gitmirror";
-import { pageCount, pageParam } from "$lib/pagination";
+import { gitTarget, log, requireGit } from "#lib/api/gitclient.ts";
+import { authorsOf, mockFileHistory } from "#lib/api/fileHistory.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { withAuthorHandles } from "#lib/api/repoIndex.ts";
+import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 const COMMIT_LIMIT = 50;

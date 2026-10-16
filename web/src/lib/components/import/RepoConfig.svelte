@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
 
 	interface Props {
 		name: string;

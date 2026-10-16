@@ -1,8 +1,8 @@
 <script lang="ts">
-	import repoRepoforkformSkeletonFixture from "$lib/bones/repo-repoforkform--skeleton-fixture.bones.json";
-	import RepoForkForm from "$lib/components/repo/RepoForkForm.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
+	import repoRepoforkformSkeletonFixture from "#lib/bones/repo-repoforkform--skeleton-fixture.bones.json";
+	import RepoForkForm from "#lib/components/repo/RepoForkForm.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 </script>

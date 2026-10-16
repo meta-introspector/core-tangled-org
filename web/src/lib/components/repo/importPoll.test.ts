@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { startImportPoll } from "$lib/components/repo/importPoll";
-import type { ImportState } from "$lib/api/repo";
+import { startImportPoll } from "#lib/components/repo/importPoll.ts";
+import type { ImportState } from "#lib/api/repo.ts";
 
 const importing: ImportState = { content: "fetching", source: "GitHub" };
 

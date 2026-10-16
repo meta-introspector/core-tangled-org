@@ -7,12 +7,12 @@
 	import { IsInViewport, useEventListener, useInterval } from "runed";
 	import { untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
-	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
-	import type { PullSubmission } from "$lib/api";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
+	import type { PullSubmission } from "#lib/api/index.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		revisions: CommitSummary[][];

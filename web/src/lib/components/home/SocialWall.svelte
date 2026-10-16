@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Bluesky from "$lib/components/icons/Bluesky.svelte";
-	import SocialColumn from "$lib/components/home/SocialColumn.svelte";
-	import type { SocialPostData } from "$lib/components/home/content";
+	import Bluesky from "#lib/components/icons/Bluesky.svelte";
+	import SocialColumn from "#lib/components/home/SocialColumn.svelte";
+	import type { SocialPostData } from "#lib/components/home/content.ts";
 
 	interface Props {
 		posts: SocialPostData[];

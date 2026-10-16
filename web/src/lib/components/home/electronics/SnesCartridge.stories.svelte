@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import SnesCartridge from "$lib/components/home/electronics/SnesCartridge.svelte";
+	import SnesCartridge from "#lib/components/home/electronics/SnesCartridge.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/Electronics/SnesCartridge",

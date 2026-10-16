@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createDeliberiClient } from "$lib/api/deliberi";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createDeliberiClient } from "#lib/api/deliberi.ts";
 	import {
 		listEmails,
 		addEmail,
@@ -11,20 +11,20 @@
 		markPrimary,
 		removeEmailRow,
 		type ListEmailItem
-	} from "$lib/api/emails";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	} from "#lib/api/emails.ts";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Mail from "$icon/mail";
@@ -37,7 +37,7 @@
 	import {
 		hasUnverifiedEmails,
 		recheckUnverifiedEmails
-	} from "$lib/components/settings/tabs/emailRecheck";
+	} from "#lib/components/settings/tabs/emailRecheck.ts";
 
 	interface Props {
 		embedded?: boolean;

@@ -1,18 +1,18 @@
 import { page } from "$app/state";
 import { SvelteSet } from "svelte/reactivity";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
-import { getAuth } from "$lib/auth.svelte";
-import { hostForServiceDid, serviceDidForHost } from "$lib/auth/agent";
-import { validateRepoName } from "$lib/api/repoCreate";
-import type { GitHubAccount, GitHubRepo } from "$lib/github";
-import { flowReturnPath, returnPathFrom, startUrlFrom } from "$lib/api/migrator";
-import { hasGrantEvidence } from "$lib/components/import/grantEvidence";
+import { getAuth } from "#lib/auth.svelte.ts";
+import { hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
+import { validateRepoName } from "#lib/api/repoCreate.ts";
+import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
+import { flowReturnPath, returnPathFrom, startUrlFrom } from "#lib/api/migrator.ts";
+import { hasGrantEvidence } from "#lib/components/import/grantEvidence.ts";
 import {
 	findRepoCollisions,
 	fetchGitHubAccount,
 	invalidateGitHubAccount,
 	importGitHubRepos
-} from "$lib/api/githubImport";
+} from "#lib/api/githubImport.ts";
 import {
 	getMigrationTask,
 	grantRefused,
@@ -21,9 +21,9 @@ import {
 	MigrationGrantRequired,
 	type MigrationJobStatus,
 	type MigrationTask
-} from "$lib/api/migrator";
-import type { MigrationItem } from "$lib/components/import/MigrationStep.svelte";
-import { migrationRows } from "$lib/components/import/migrationRows";
+} from "#lib/api/migrator.ts";
+import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
+import { migrationRows } from "#lib/components/import/migrationRows.ts";
 
 type Migration =
 	| { status: "idle" }
@@ -473,7 +473,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		if (grantLatch.restore()) grantConfirmed = true;
 	};
 
-	const stripTransportParams = (params: URLSearchParams) => {
+	const stripTransportParams = (params: Pick<URLSearchParams, "has">) => {
 		if (!TRANSPORT_PARAMS.some((name) => params.has(name))) return;
 		// sveltekit's replaceState does nothing while the page is still starting up, so the
 		// browser's own is used; nothing reads these parameters off page.url after this point

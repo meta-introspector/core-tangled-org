@@ -2,24 +2,24 @@
 	import { page } from "$app/state";
 	import type { ResourceUri } from "@atcute/lexicons/syntax";
 	import { SvelteSet } from "svelte/reactivity";
-	import { react, unreact, type ViewerReaction } from "$lib/api/reaction";
-	import { cobRefOf } from "$lib/api/cob";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { getAuth } from "$lib/auth.svelte";
-	import Reaction from "$lib/components/reaction/Reaction.svelte";
-	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
-	import ReactionSummary from "$lib/components/reaction/ReactionSummary.svelte";
-	import ReactorList from "$lib/components/reaction/ReactorList.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
+	import { react, unreact, type ViewerReaction } from "#lib/api/reaction.ts";
+	import { cobRefOf } from "#lib/api/cob.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Reaction from "#lib/components/reaction/Reaction.svelte";
+	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
+	import ReactionSummary from "#lib/components/reaction/ReactionSummary.svelte";
+	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
 	import {
 		withoutViewerReaction,
 		upsertViewerReaction,
 		viewerReactions,
 		type ReactionGroup,
 		type ReactionKind
-	} from "$lib/components/reaction/reactions";
+	} from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
 		reactions: ReactionGroup[];

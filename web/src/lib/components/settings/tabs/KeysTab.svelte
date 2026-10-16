@@ -1,26 +1,26 @@
 <script lang="ts">
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord } from "#lib/api/awaitRecord.ts";
 	import {
 		listPubKeys,
 		deletePubKey,
 		sshFingerprint,
 		type ListedRecord,
 		type PublicKeyRecord
-	} from "$lib/api/settings";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import { createAction, createLoad } from "$lib/action.svelte";
+	} from "#lib/api/settings.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Key from "$icon/key";

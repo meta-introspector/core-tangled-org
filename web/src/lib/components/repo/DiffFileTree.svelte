@@ -61,11 +61,11 @@
 
 <script lang="ts">
 	import File from "$icon/file";
-	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
+	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import ChevronRight from "$icon/chevron-right";
 	import { prefersReducedMotion } from "svelte/motion";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING, crossfadeEasing } from "$lib/motion/spring";
-	import { revealHeight } from "$lib/motion/reveal";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING, crossfadeEasing } from "#lib/motion/spring.ts";
+	import { revealHeight } from "#lib/motion/reveal.ts";
 
 	interface Props {
 		/** full slash-separated paths, linked as the diff's own file anchors */

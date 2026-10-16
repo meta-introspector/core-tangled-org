@@ -1,19 +1,26 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { setContext } from "svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { IdentityCache } from "$lib/api/identity";
-	import { getAuth } from "$lib/auth.svelte";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ProfileRecord } from "$lib/api/records";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
-	import { resolveVouches } from "$lib/components/profile/pages";
-	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
-	import { directVouch } from "$lib/components/profile/vouchRelationship";
-	import OrganizationChrome from "$lib/components/profile/organization/OrganizationChrome.svelte";
-	import UserProfileChrome from "$lib/components/profile/UserProfileChrome.svelte";
-	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { IdentityCache } from "#lib/api/identity.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import {
+		createProfileCounts,
+		PROFILE_COUNTS_KEY
+	} from "#lib/components/profile/counts.svelte.ts";
+	import { resolveVouches } from "#lib/components/profile/pages.ts";
+	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
+	import { directVouch } from "#lib/components/profile/vouchRelationship.ts";
+	import OrganizationChrome from "#lib/components/profile/organization/OrganizationChrome.svelte";
+	import UserProfileChrome from "#lib/components/profile/UserProfileChrome.svelte";
+	import type {
+		DirectVouch,
+		NetworkVouch,
+		ProfileCounts
+	} from "#lib/components/profile/types.ts";
 
 	interface Props {
 		identity: { did: string; handle: string };

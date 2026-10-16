@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import EmailsStep from "$lib/components/welcome/EmailsStep.svelte";
+	import EmailsStep from "#lib/components/welcome/EmailsStep.svelte";
 
 	const { Story } = defineMeta({
 		title: "Welcome/EmailsStep",

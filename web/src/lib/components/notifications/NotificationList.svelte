@@ -1,16 +1,16 @@
 <script lang="ts">
 	import BellOff from "$icon/bell-off";
 	import Inbox from "$icon/inbox";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
-	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
-	import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
-	import notificationsNotificationlistSkeletonFixture from "$lib/bones/notifications-notificationlist--skeleton-fixture.bones.json";
-	import notificationsSociallistSkeletonFixture from "$lib/bones/notifications-notificationlist--social-skeleton-fixture.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import { formatCount } from "$lib/format";
-	import type { NotificationSummary, ReadFilter } from "$lib/components/notifications/types";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
+	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
+	import notificationsNotificationlistSkeletonFixture from "#lib/bones/notifications-notificationlist--skeleton-fixture.bones.json";
+	import notificationsSociallistSkeletonFixture from "#lib/bones/notifications-notificationlist--social-skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import { formatCount } from "#lib/format.ts";
+	import type { NotificationSummary, ReadFilter } from "#lib/components/notifications/types.ts";
 
 	interface Props {
 		notifications?: NotificationSummary[];

@@ -3,16 +3,16 @@
 		filterCommentsByCommit,
 		groupCommentsByVersion,
 		type CommentView
-	} from "$lib/components/comment/comments";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { MarkupContext } from "$lib/markup";
-	import PullReviewComment from "$lib/components/repo/pulls/PullReviewComment.svelte";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	} from "#lib/components/comment/comments.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { MarkupContext } from "#lib/markup/index.ts";
+	import PullReviewComment from "#lib/components/repo/pulls/PullReviewComment.svelte";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface PullVersion {
 		base: string;

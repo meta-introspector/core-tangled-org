@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import TopicList from "$lib/components/repo/TopicList.svelte";
+	import TopicList from "#lib/components/repo/TopicList.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 

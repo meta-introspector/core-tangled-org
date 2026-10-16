@@ -1,14 +1,14 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { error, redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import type { MiniDoc } from "$lib/api/identity";
-import { enrich, countOf, target, targetAll, viewerRkeyOf } from "$lib/api/enrich";
+import { createBobbinClient } from "#lib/api/client.ts";
+import type { MiniDoc } from "#lib/api/identity.ts";
+import { enrich, countOf, target, targetAll, viewerRkeyOf } from "#lib/api/enrich.ts";
 import {
 	ACCOUNT_MODERATION,
 	accountModerationOf,
 	getLabeledProfile,
 	profileModeration
-} from "$lib/api/moderationLabels";
+} from "#lib/api/moderationLabels.ts";
 import {
 	FOLLOWER_COUNT,
 	FOLLOWING_COUNT,
@@ -17,12 +17,12 @@ import {
 	STARRED_COUNT,
 	STRING_COUNT,
 	VOUCH_COUNT
-} from "$lib/api/descriptors";
-import { httpStatusFor, settle, stream, toHttpError } from "$lib/api/load";
+} from "#lib/api/descriptors.ts";
+import { httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
-import { ClientResponseError } from "$lib/api/client";
-import { resolveRepoByRepoDid } from "$lib/api/repo";
-import type { ProfileCounts } from "$lib/components/profile/types";
+import { ClientResponseError } from "#lib/api/client.ts";
+import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import type { ProfileCounts } from "#lib/components/profile/types.ts";
 import type { LayoutLoad } from "./$types";
 
 const PROFILE_COUNTS = [

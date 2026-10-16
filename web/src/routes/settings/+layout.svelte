@@ -1,8 +1,8 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
-	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
-	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
+	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
+	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
 	import User from "$icon/user-round";
 	import Key from "$icon/key";
 	import Mail from "$icon/mail";

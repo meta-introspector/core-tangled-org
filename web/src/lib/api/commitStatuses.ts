@@ -1,4 +1,4 @@
-import type { PipelineSummary } from "$lib/components/repo/types";
+import type { PipelineSummary } from "#lib/components/repo/types.ts";
 
 export type CommitStatuses = Record<string, PipelineSummary>;
 

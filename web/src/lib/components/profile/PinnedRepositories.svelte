@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { repoKey, type RepoCardData } from "$lib/components/profile/types";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		repositories: RepoCardData[];

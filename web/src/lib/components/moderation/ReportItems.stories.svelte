@@ -2,8 +2,8 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
 
 	const { Story } = defineMeta({
 		title: "Moderation/ReportItems",

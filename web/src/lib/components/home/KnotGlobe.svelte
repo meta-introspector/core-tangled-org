@@ -10,9 +10,9 @@
 		project,
 		unproject,
 		type GlobePoint
-	} from "$lib/components/home/globe";
-	import type { KnotPin } from "$lib/components/home/content";
-	import { Loop } from "$lib/motion/loop.svelte";
+	} from "#lib/components/home/globe.ts";
+	import type { KnotPin } from "#lib/components/home/content.ts";
+	import { Loop } from "#lib/motion/loop.svelte.ts";
 
 	interface Props {
 		pins: KnotPin[];

@@ -48,8 +48,8 @@
 	import { tick } from "svelte";
 	import Search from "$icon/search";
 	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import { inputField } from "$lib/components/ui/inputField";
+	import Button from "#lib/components/ui/Button.svelte";
+	import { inputField } from "#lib/components/ui/inputField.ts";
 	import {
 		accept as applySuggestion,
 		suggest,
@@ -57,7 +57,7 @@
 		valueProblem,
 		type QualifierKey,
 		type Suggestion
-	} from "$lib/ticketQuery";
+	} from "#lib/ticketQuery.ts";
 
 	interface Props {
 		value?: string;

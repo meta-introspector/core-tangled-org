@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Image from "$icon/image";
 	import Upload from "$icon/upload";
 	import Trash from "$icon/trash-2";

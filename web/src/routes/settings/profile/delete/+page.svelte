@@ -1,10 +1,10 @@
 <script lang="ts">
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Mail from "$icon/mail";
 	import X from "$icon/x";
 

@@ -9,14 +9,17 @@
 	import Lock from "$icon/lock";
 	import Pencil from "$icon/pencil";
 	import Star from "$icon/star";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import type { GitHubRepo } from "$lib/github";
-	import { formatCount } from "$lib/format";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import type { GitHubRepo } from "#lib/github.ts";
+	import { formatCount } from "#lib/format.ts";
 
 	interface Edit {
 		name: string;

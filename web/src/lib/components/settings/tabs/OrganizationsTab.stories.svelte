@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import { clear as clearCache } from "$lib/api/cache";
-	import OrganizationsTab from "$lib/components/settings/tabs/OrganizationsTab.svelte";
+	import { clear as clearCache } from "#lib/api/cache.ts";
+	import OrganizationsTab from "#lib/components/settings/tabs/OrganizationsTab.svelte";
 
 	const OWNER_SCOPES =
 		"atproto repo:* blob:*/* rpc:* identity:* account:*?action=manage transition:generic";

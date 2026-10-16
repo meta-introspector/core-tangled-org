@@ -1,15 +1,15 @@
 <script lang="ts">
-	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
-	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
-	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
+	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
+	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
+	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import MessageSquare from "$icon/message-square";
-	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import TextSwap from "$lib/components/ui/TextSwap.svelte";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import TextSwap from "#lib/components/ui/TextSwap.svelte";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		commit: CommitSummary;

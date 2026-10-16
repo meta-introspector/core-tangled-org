@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Users from "$icon/users";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import { formatCount, pluralize } from "$lib/format";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import { formatCount, pluralize } from "#lib/format.ts";
 
 	interface Props {
 		handle: string;

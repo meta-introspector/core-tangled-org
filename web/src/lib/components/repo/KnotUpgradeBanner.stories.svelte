@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import KnotUpgradeBanner from "$lib/components/repo/KnotUpgradeBanner.svelte";
+	import KnotUpgradeBanner from "#lib/components/repo/KnotUpgradeBanner.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/KnotUpgradeBanner",

@@ -3,13 +3,13 @@ import {
 	queryPipelines,
 	toPipelineSummary,
 	triggersOf
-} from "$lib/api/spindle";
-import { createBobbinClient } from "$lib/api/client";
-import { resolveForkRepoLabels } from "$lib/api/repo";
-import { settle, stream } from "$lib/api/load";
-import { matchesQuery, type PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
-import type { PipelineSummary } from "$lib/components/repo/types";
-import { pageCount, pageParam } from "$lib/pagination";
+} from "#lib/api/spindle.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { resolveForkRepoLabels } from "#lib/api/repo.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { matchesQuery, type PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
+import type { PipelineSummary } from "#lib/components/repo/types.ts";
+import { pageCount, pageParam } from "#lib/pagination.ts";
 import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 

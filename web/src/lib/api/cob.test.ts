@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError } from "@atcute/client";
-import oauthMetadata from "$lib/oauth-client-metadata";
-import { missingPermissions } from "$lib/auth/scopes";
-import { atUriOf, cidOf, didOf, knotOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
-import type * as Cob from "$lib/api/cob";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
+import { atUriOf, cidOf, didOf, knotOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import type * as Cob from "#lib/api/cob.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const knot = knotOf("knot.example.com");
@@ -22,19 +22,19 @@ const load = async (...responses: (() => Response)[]) => {
 	vi.resetModules();
 	const minted: { aud: string; lxm: string }[] = [];
 	const attested: { agent: unknown; subject: unknown; knot: unknown; change: unknown }[] = [];
-	vi.doMock("$app/environment", () => ({ browser: true }));
-	vi.doMock("$lib/api/attestation", () => ({
+	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/api/attestation.ts", () => ({
 		attest: (agent: unknown, subject: unknown, knot: unknown, change: unknown) =>
 			attested.push({ agent, subject, knot, change })
 	}));
-	vi.doMock("$lib/auth/agent", () => ({
+	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
 			minted.push({ aud, lxm });
 			return `token-for-${aud}`;
 		}
 	}));
-	const cob = (await import("$lib/api/cob")) as typeof Cob;
-	const cache = await import("$lib/api/cache");
+	const cob = (await import("#lib/api/cob.ts")) as typeof Cob;
+	const cache = await import("#lib/api/cache.ts");
 	const calls: { url: string; init: RequestInit }[] = [];
 	vi.stubGlobal("fetch", async (input: URL | RequestInfo, init?: RequestInit) => {
 		calls.push({ url: String(input), init: init ?? {} });

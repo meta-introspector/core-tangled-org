@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { fn } from "storybook/test";
-	import HiddenContent from "$lib/components/ui/HiddenContent.svelte";
+	import HiddenContent from "#lib/components/ui/HiddenContent.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/HiddenContent",

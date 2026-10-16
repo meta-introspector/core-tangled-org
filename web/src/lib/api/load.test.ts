@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ClientResponseError } from "$lib/api/client";
-import { createRequestCache, httpStatusFor, parallel, toHttpError } from "$lib/api/load";
+import { ClientResponseError } from "#lib/api/client.ts";
+import { createRequestCache, httpStatusFor, parallel, toHttpError } from "#lib/api/load.ts";
 
-vi.mock("$app/environment", () => ({ browser: true }));
+vi.mock("$app/env", () => ({ browser: true }));
 
 const cre = (status: number, error: string, message?: string): ClientResponseError =>
 	new ClientResponseError({ status, data: { error, message } });
@@ -125,10 +125,10 @@ describe("createRequestCache", () => {
 
 describe("settle", () => {
 	// the instant window lives in module state, so every case starts from a fresh module
-	const fresh = async (): Promise<typeof import("$lib/api/load").settle> =>
-		(await import("$lib/api/load")).settle;
-	const freshEnd = async (): Promise<typeof import("$lib/api/load").endNavigation> =>
-		(await import("$lib/api/load")).endNavigation;
+	const fresh = async (): Promise<typeof import("#lib/api/load.ts").settle> =>
+		(await import("#lib/api/load.ts")).settle;
+	const freshEnd = async (): Promise<typeof import("#lib/api/load.ts").endNavigation> =>
+		(await import("#lib/api/load.ts")).endNavigation;
 
 	beforeEach(() => vi.useFakeTimers());
 	afterEach(() => {

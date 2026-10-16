@@ -1,10 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Bones, { type BonesCapture } from "$lib/components/ui/Bones.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import ListViewSwitch from "$lib/components/profile/ListViewSwitch.svelte";
-	import { listView } from "$lib/components/profile/listView.svelte";
-	import { pagedListClass, switchableListClass } from "$lib/components/profile/PagedList.svelte";
+	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
+	import Section from "#lib/components/ui/Section.svelte";
+	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { pagedListClass, switchableListClass } from "#lib/components/profile/PagedList.svelte";
 
 	interface Props {
 		title: string;

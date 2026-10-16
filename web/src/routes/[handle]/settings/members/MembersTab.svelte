@@ -2,28 +2,28 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { leaveOrganization } from "$lib/api/organizations";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { leaveOrganization } from "#lib/api/organizations.ts";
 	import {
 		listOrganizationMembers,
 		removeOrganizationMember,
 		type OrganizationMember
-	} from "$lib/api/orgMembers";
-	import { getAuth } from "$lib/auth.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	} from "#lib/api/orgMembers.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import LogOut from "$icon/log-out";
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";

@@ -1,19 +1,19 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import { createBobbinClient } from "$lib/api/client";
-import { saveOrganizationAvatar, saveOrganizationProfile } from "$lib/api/orgProfile";
-import { putProfile, uploadProfileAvatar } from "$lib/api/profile";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { saveOrganizationAvatar, saveOrganizationProfile } from "#lib/api/orgProfile.ts";
+import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 
-vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
-vi.mock("$lib/api/profile", () => ({
+vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	putProfile: vi.fn(),
 	uploadProfileAvatar: vi.fn()
 }));
-vi.mock("$lib/api/awaitRecord", () => ({ awaitIndexedOrSaved: vi.fn() }));
+vi.mock("#lib/api/awaitRecord.ts", () => ({ awaitIndexedOrSaved: vi.fn() }));
 
 const orgDid = "did:plc:org" as Did;
 const controller = { sub: "did:plc:controller" } as unknown as OAuthUserAgent;

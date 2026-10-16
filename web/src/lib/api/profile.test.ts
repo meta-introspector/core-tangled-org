@@ -1,9 +1,9 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
-import { TYPE_VIEWER } from "$lib/api/enrich";
-import { ensureProfile, getTrendingWithViewerState, hasProfile } from "$lib/api/profile";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
+import { TYPE_VIEWER } from "#lib/api/enrich.ts";
+import { ensureProfile, getTrendingWithViewerState, hasProfile } from "#lib/api/profile.ts";
 
 it("gets viewer-neutral trending data with relationship state in the enrichment sidecar", async () => {
 	const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(

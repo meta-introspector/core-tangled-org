@@ -1,9 +1,9 @@
-import { branch, branches, gitTarget, log, requireGit, tags } from "$lib/api/gitclient";
-import { toMirrorCommitSummary } from "$lib/api/gitmirror";
-import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
-import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
-import { settle, stream } from "$lib/api/load";
-import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
+import { branch, branches, gitTarget, log, requireGit, tags } from "#lib/api/gitclient.ts";
+import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { REF_LIMIT, withAuthorHandles } from "#lib/api/repoIndex.ts";
+import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "#lib/api/repo.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { discoveredPageCount, offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 const COMMIT_LIMIT = 60;

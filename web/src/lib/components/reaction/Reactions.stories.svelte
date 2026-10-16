@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import ReactorList from "$lib/components/reaction/ReactorList.svelte";
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
-	import Modal from "$lib/components/ui/Modal.svelte";
+	import Reactions from "#lib/components/reaction/Reactions.svelte";
+	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import Modal from "#lib/components/ui/Modal.svelte";
 
 	const { Story } = defineMeta({
 		title: "Reaction/Reactions",

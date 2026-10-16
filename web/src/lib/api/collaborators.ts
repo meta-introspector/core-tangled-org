@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { IdentityCache } from "$lib/api/identity";
-import { collect } from "$lib/api/pagination";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { IdentityCache } from "#lib/api/identity.ts";
+import { collect } from "#lib/api/pagination.ts";
 
 export type CollaboratorStanding = "owner" | "collaborator" | "invited";
 

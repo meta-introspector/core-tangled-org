@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError } from "@atcute/client";
-import oauthMetadata from "$lib/oauth-client-metadata";
-import { missingPermissions } from "$lib/auth/scopes";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
 import type { Did, Nsid } from "@atcute/lexicons/syntax";
-import type * as Invite from "$lib/api/invite";
+import type * as Invite from "#lib/api/invite.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const KNOT = "knot.example.com";
@@ -14,14 +14,14 @@ const NSID = "org.tangled.temp.server.redeemInviteCode";
 const load = async (respond: () => Response) => {
 	vi.resetModules();
 	const minted: { aud: string; lxm: string }[] = [];
-	vi.doMock("$lib/auth/agent", () => ({
+	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
 			minted.push({ aud, lxm });
 			return `token-for-${aud}`;
 		},
 		serviceDidForHost: (host: string) => `did:web:${host.replace(/:/g, "%3A")}`
 	}));
-	const invite = (await import("$lib/api/invite")) as typeof Invite;
+	const invite = (await import("#lib/api/invite.ts")) as typeof Invite;
 	const calls: { url: string; init: RequestInit }[] = [];
 	const fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
 		calls.push({ url: String(input), init: init ?? {} });

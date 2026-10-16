@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import StringCard from "$lib/components/profile/StringCard.svelte";
-	import PagedList from "$lib/components/profile/PagedList.svelte";
-	import { listView } from "$lib/components/profile/listView.svelte";
-	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "$lib/components/profile/pages";
-	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
-	import type { StringCardData } from "$lib/components/profile/types";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import StringCard from "#lib/components/profile/StringCard.svelte";
+	import PagedList from "#lib/components/profile/PagedList.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
+	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "#lib/components/profile/pages.ts";
+	import profileStringcardDefault from "#lib/bones/profile-stringcard--default.bones.json";
+	import type { StringCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		initial: StringCardData[];

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import OrganizationCreationForm from "$lib/components/organization/OrganizationCreationForm.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import OrganizationCreationForm from "#lib/components/organization/OrganizationCreationForm.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 </script>
 
 <Meta noindex title="New organization" />

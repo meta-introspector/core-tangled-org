@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { invalidateAll } from "$app/navigation";
-	import { createBobbinClient } from "$lib/api/client";
-	import { orNull } from "$lib/api/load";
-	import { importState, type ImportState } from "$lib/api/repo";
-	import { startImportPoll } from "$lib/components/repo/importPoll";
-	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoRepoindexviewSkeletonFixture from "$lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
-	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
+	import { refreshAll } from "$app/navigation";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { orNull } from "#lib/api/load.ts";
+	import { importState, type ImportState } from "#lib/api/repo.ts";
+	import { startImportPoll } from "#lib/components/repo/importPoll.ts";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoRepoindexviewSkeletonFixture from "#lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
+	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 
@@ -39,7 +39,7 @@
 					onState: (next) => {
 						importStatus = next;
 					},
-					onSettled: () => void invalidateAll()
+					onSettled: () => void refreshAll()
 				});
 			}
 		);

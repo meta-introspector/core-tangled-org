@@ -1,9 +1,9 @@
-import type { CommentListPage } from "$lib/api/comment";
-import type { BobbinContext } from "$lib/api/client";
-import { INVALID_HANDLE } from "$lib/api/identity";
-import { orNull } from "$lib/api/load";
-import type { Sidecar } from "$lib/api/enrich";
-import { rkeyFromUri } from "$lib/api/uri";
+import type { CommentListPage } from "#lib/api/comment.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
+import { orNull } from "#lib/api/load.ts";
+import type { Sidecar } from "#lib/api/enrich.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
 import {
 	buildCommentThreads,
 	commentAuthorOf,
@@ -12,9 +12,9 @@ import {
 	type CommentThread,
 	type CommentView,
 	type ThreadInput
-} from "$lib/components/comment/comments";
-import type { MarkupContext } from "$lib/markup/paths";
-import { renderMarkup } from "$lib/markup/render";
+} from "#lib/components/comment/comments.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
+import { renderMarkup } from "#lib/markup/render.ts";
 
 export const toThreadInputs = async (
 	items: CommentListPage["items"],

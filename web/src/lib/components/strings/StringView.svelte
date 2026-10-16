@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { stringRawHref } from "$lib/components/strings/urls";
-	import type { RepoBlobView } from "$lib/api/blob";
-	import { compactRelativeTime } from "$lib/format";
-	import type { StringRecord } from "$lib/api/records";
-	import BlobView from "$lib/components/repo/BlobView.svelte";
-	import StringHeader from "$lib/components/strings/StringHeader.svelte";
+	import { stringRawHref } from "#lib/components/strings/urls.ts";
+	import type { RepoBlobView } from "#lib/api/blob.ts";
+	import { compactRelativeTime } from "#lib/format.ts";
+	import type { StringRecord } from "#lib/api/records.ts";
+	import BlobView from "#lib/components/repo/BlobView.svelte";
+	import StringHeader from "#lib/components/strings/StringHeader.svelte";
 
 	interface Props {
 		ownerHandle: string;

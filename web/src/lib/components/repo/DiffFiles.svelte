@@ -5,13 +5,13 @@
 	import DiffCodeView, {
 		type CodeViewApi,
 		type CodeViewFile
-	} from "$lib/components/repo/DiffCodeView.svelte";
-	import { jumpToAnchoredFile } from "$lib/components/repo/fileAnchor.svelte";
-	import type { PatchStream } from "$lib/api/patchStream";
-	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
-	import type { DiffStyle } from "$lib/components/repo/pierre";
-	import type { DiffEntry } from "$lib/components/repo/fileDiff";
-	import { createDiffQueue } from "$lib/components/repo/diffQueue";
+	} from "#lib/components/repo/DiffCodeView.svelte";
+	import { jumpToAnchoredFile } from "#lib/components/repo/fileAnchor.svelte.ts";
+	import type { PatchStream } from "#lib/api/patchStream.ts";
+	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
+	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+	import type { DiffEntry } from "#lib/components/repo/fileDiff.ts";
+	import { createDiffQueue } from "#lib/components/repo/diffQueue.ts";
 
 	interface Props {
 		deps: RepoDiffDeps;

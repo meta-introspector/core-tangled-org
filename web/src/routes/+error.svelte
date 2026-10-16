@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	const copy = $derived.by(() => {
 		switch (page.status) {

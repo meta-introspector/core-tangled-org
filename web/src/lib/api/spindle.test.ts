@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { spindleUrl, toPipelineSummary } from "$lib/api/spindle";
-import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
+import { spindleUrl, toPipelineSummary } from "#lib/api/spindle.ts";
+import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
 
 describe("spindleUrl", () => {
 	afterEach(() => vi.unstubAllEnvs());

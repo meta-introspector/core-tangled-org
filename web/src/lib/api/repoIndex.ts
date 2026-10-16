@@ -1,10 +1,10 @@
-import { ClientResponseError, createBobbinClient } from "$lib/api/client";
-import { resolveEmailToDid } from "$lib/api/emailDid";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { branches as gitBranches, type GitTarget } from "$lib/api/gitclient";
-import { orNull } from "$lib/api/load";
-import { branchSummaries, type ImportState } from "$lib/api/repo";
-import type { CommitSummary, LanguageSlice } from "$lib/components/repo/types";
+import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+import { resolveEmailToDid } from "#lib/api/emailDid.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { branches as gitBranches, type GitTarget } from "#lib/api/gitclient.ts";
+import { orNull } from "#lib/api/load.ts";
+import { branchSummaries, type ImportState } from "#lib/api/repo.ts";
+import type { CommitSummary, LanguageSlice } from "#lib/components/repo/types.ts";
 
 export const COMMIT_LIMIT = 10;
 export const BRANCH_LIMIT = 5;

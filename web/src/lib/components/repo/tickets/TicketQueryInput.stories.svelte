@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
-	import TicketQueryInput from "$lib/components/repo/tickets/TicketQueryInput.svelte";
+	import TicketQueryInput from "#lib/components/repo/tickets/TicketQueryInput.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 

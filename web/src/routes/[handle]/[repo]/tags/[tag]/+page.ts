@@ -1,8 +1,8 @@
 import { error } from "@sveltejs/kit";
-import { gitTarget, requireGit, tag, tags } from "$lib/api/gitclient";
-import { settle, stream } from "$lib/api/load";
-import { toTagSummary } from "$lib/api/repo";
-import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
+import { gitTarget, requireGit, tag, tags } from "#lib/api/gitclient.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { toTagSummary } from "#lib/api/repo.ts";
+import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

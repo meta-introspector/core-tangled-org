@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
 	import GitFork from "$icon/git-fork";
-	import { createRepo } from "$lib/api/repoCreate";
-	import Card from "$lib/components/ui/Card.svelte";
+	import { createRepo } from "#lib/api/repoCreate.ts";
+	import Card from "#lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
-	} from "$lib/components/repo/RepoCreationForm.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	} from "#lib/components/repo/RepoCreationForm.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	let {
 		repo,

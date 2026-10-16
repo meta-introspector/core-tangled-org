@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import { gotoPage } from "$lib/pagination.svelte";
+	import Pagination from "#lib/components/ui/Pagination.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import { gotoPage } from "#lib/pagination.svelte.ts";
 
 	interface Props {
 		page: number;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext } from "$lib/api/client";
+import type { BobbinContext } from "#lib/api/client.ts";
 
 const agent = { sub: "did:plc:alice" } as unknown as OAuthUserAgent;
 
@@ -15,8 +15,8 @@ const load = async () => {
 	vi.resetModules();
 	const writes: Record<string, unknown>[] = [];
 	const waits: Record<string, unknown>[] = [];
-	vi.doMock("$app/environment", () => ({ browser: true }));
-	vi.doMock("$lib/auth/agent", () => ({
+	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/auth/agent.ts", () => ({
 		createClient: () => ({
 			call: async (_schema: unknown, options: { input: Record<string, unknown> }) => {
 				writes.push(options.input);

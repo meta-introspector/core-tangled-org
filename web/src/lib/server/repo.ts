@@ -1,13 +1,13 @@
 import { error } from "@sveltejs/kit";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
-import { createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { gitTarget, requireGit, type GitTarget } from "$lib/api/gitclient";
-import { resolveMiniDoc, type MiniDoc } from "$lib/api/identity";
-import { toHttpError } from "$lib/api/load";
-import type { RecordView, RepoRecord } from "$lib/api/records";
-import { resolveRepoByName } from "$lib/api/repo";
-import { didFromUri } from "$lib/api/uri";
-import { getConfig } from "$lib/server/config";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { gitTarget, requireGit, type GitTarget } from "#lib/api/gitclient.ts";
+import { resolveMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
+import { toHttpError } from "#lib/api/load.ts";
+import type { RecordView, RepoRecord } from "#lib/api/records.ts";
+import { resolveRepoByName } from "#lib/api/repo.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import { getConfig } from "#lib/server/config.ts";
 
 export interface ResolvedRepo {
 	ctx: BobbinContext;

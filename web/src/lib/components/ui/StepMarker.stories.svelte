@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Plus from "$icon/plus";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/StepMarker",

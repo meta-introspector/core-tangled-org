@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Users from "$icon/users";
-	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import type { FollowChange, PersonData } from "$lib/components/profile/types";
-	import { createOptimisticCount } from "$lib/optimistic.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import { formatCount, pluralize } from "$lib/format";
+	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import type { FollowChange, PersonData } from "#lib/components/profile/types.ts";
+	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import { formatCount, pluralize } from "#lib/format.ts";
 
 	let {
 		person,

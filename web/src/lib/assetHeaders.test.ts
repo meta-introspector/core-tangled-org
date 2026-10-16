@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hardenAssetHeaders, REVALIDATED_IMMUTABLE } from "$lib/assetHeaders";
+import { hardenAssetHeaders, REVALIDATED_IMMUTABLE } from "#lib/assetHeaders.ts";
 
 // what @sveltejs/adapter-cloudflare appends to the deployed _headers
 const adapterHeaders = `

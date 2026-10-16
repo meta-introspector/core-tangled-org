@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Eye from "$icon/eye";
-	import EyeFilled from "$lib/components/icons/EyeFilled.svelte";
+	import EyeFilled from "#lib/components/icons/EyeFilled.svelte";
 	import TriangleAlert from "$icon/triangle-alert";
-	import { getAuth } from "$lib/auth.svelte";
-	import { loginHrefFor } from "$lib/auth/guards";
-	import { createSubscription, deleteSubscription } from "$lib/api/graph";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
-	import { createOptimisticRelation, seededValue } from "$lib/optimistic.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { loginHrefFor } from "#lib/auth/guards.ts";
+	import { createSubscription, deleteSubscription } from "#lib/api/graph.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import { createOptimisticRelation, seededValue } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		repoDid: string;

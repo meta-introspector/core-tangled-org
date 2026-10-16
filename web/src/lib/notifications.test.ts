@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { createFixtureNotifications } from "$lib/notifications.svelte";
-import { notifications } from "$lib/components/notifications/mock";
-import type { NotificationSummary } from "$lib/components/notifications/types";
+import { createFixtureNotifications } from "#lib/notifications.svelte.ts";
+import { notifications } from "#lib/components/notifications/mock.ts";
+import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
 const rows: NotificationSummary[] = notifications.map((notification, index) => ({
 	...notification,

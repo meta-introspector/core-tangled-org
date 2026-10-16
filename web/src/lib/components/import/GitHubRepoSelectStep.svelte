@@ -5,19 +5,19 @@
 	import X from "$icon/x";
 	import Fuse from "fuse.js";
 	import { tick } from "svelte";
-	import type { GitHubAccount, GitHubRepo } from "$lib/github";
-	import type { Draft } from "$lib/components/import/gitHubImportState.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import { plural } from "$lib/format";
-	import RepoRow, { repoTableGrid } from "$lib/components/import/RepoRow.svelte";
-	import { isMigratable } from "$lib/components/import/gitHubImportState.svelte";
-	import { isMigrateDisabled, isRepoSelectGated } from "$lib/components/import/stepGating";
+	import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
+	import type { Draft } from "#lib/components/import/gitHubImportState.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Pagination from "#lib/components/ui/Pagination.svelte";
+	import { plural } from "#lib/format.ts";
+	import RepoRow, { repoTableGrid } from "#lib/components/import/RepoRow.svelte";
+	import { isMigratable } from "#lib/components/import/gitHubImportState.svelte.ts";
+	import { isMigrateDisabled, isRepoSelectGated } from "#lib/components/import/stepGating.ts";
 
 	interface Props {
 		number: number;

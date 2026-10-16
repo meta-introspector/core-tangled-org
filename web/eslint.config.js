@@ -11,18 +11,19 @@ import ts from "typescript-eslint";
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
 
 const fixtures = {
-	group: ["$fixtures", "$fixtures/*", "**/src/fixtures", "**/src/fixtures/*"],
-	message: "fixtures are storybook input: import them from a *.stories.svelte file."
+	// the leading # is escaped: these are gitignore-style patterns, where # starts a comment
+	group: ["\\#fixtures/*", "**/src/fixtures", "**/src/fixtures/*"],
+	message: "fixtures are storybook and test input: import them from a story or a *.test.ts."
 };
 
 const relative = {
 	group: ["./*", "../*"],
-	message: "import through $lib, not a relative path."
+	message: "import through #lib, not a relative path."
 };
 
 const relativeRoute = {
 	group: ["./*", "../*", "!./$types", "!./+*", "!../app.css"],
-	message: "import through $lib or $routes, not a relative path."
+	message: "import through #lib or #routes, not a relative path."
 };
 
 export default defineConfig(
@@ -84,33 +85,33 @@ export default defineConfig(
 		// them and ship sample data, which is how the notifications page got its
 		// mock feed
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js", "**/*.ts", "**/*.js"],
-		ignores: ["**/*.stories.svelte", "src/lib/**", "src/routes/**"],
+		ignores: ["**/*.stories.svelte", "**/*.test.ts", "src/lib/**", "src/routes/**"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [fixtures] }]
 		}
 	},
 	{
 		files: ["src/routes/**"],
-		ignores: ["**/*.stories.svelte"],
+		ignores: ["**/*.stories.svelte", "**/*.test.ts"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [fixtures, relativeRoute] }]
 		}
 	},
 	{
-		files: ["src/routes/**/*.stories.svelte"],
+		files: ["src/routes/**/*.stories.svelte", "src/routes/**/*.test.ts"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [relativeRoute] }]
 		}
 	},
 	{
 		files: ["src/lib/**"],
-		ignores: ["**/*.stories.svelte"],
+		ignores: ["**/*.stories.svelte", "**/*.test.ts"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [fixtures, relative] }]
 		}
 	},
 	{
-		files: ["src/lib/**/*.stories.svelte"],
+		files: ["src/lib/**/*.stories.svelte", "src/lib/**/*.test.ts"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [relative] }]
 		}

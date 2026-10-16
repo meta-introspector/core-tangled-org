@@ -43,15 +43,15 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tick } from "svelte";
 	import { createAttachmentKey } from "svelte/attachments";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import { popoverExit } from "$lib/popoverExit";
-	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import { popoverExit } from "#lib/popoverExit.ts";
+	import { popoverOrigin, type PopoverOrigin } from "#lib/components/ui/popover.svelte.ts";
 	import {
 		selectField,
 		type SelectAlign,
 		type SelectOption
-	} from "$lib/components/ui/selectField";
+	} from "#lib/components/ui/selectField.ts";
 
 	interface Props {
 		options: SelectOption[];

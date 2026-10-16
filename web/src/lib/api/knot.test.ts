@@ -1,18 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { BobbinContext } from "$lib/api/client";
-import { didOf, knotOf } from "$lib/api/syntax";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { didOf, knotOf } from "#lib/api/syntax.ts";
 
 const ctx = { xrpc: {}, serviceUrl: "https://bobbin.test" } as unknown as BobbinContext;
 const repoDid = didOf("did:web:knot.test:repo");
 
-vi.mock("$app/environment", () => ({ browser: true }));
+vi.mock("$app/env", () => ({ browser: true }));
 
 const knotPage = (capabilities?: string[]) =>
 	({ ok: true, json: async () => ({ capabilities }) }) as unknown as Response;
 
 const load = (knot: string | undefined) => {
 	vi.resetModules();
-	vi.doMock("$lib/api/repo", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
+	vi.doMock("#lib/api/repo.ts", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
 	return import("./knot");
 };
 

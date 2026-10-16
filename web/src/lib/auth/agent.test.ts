@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hostForServiceDid, serviceDidForHost } from "$lib/auth/agent";
+import { hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
 
 describe("serviceDidForHost", () => {
 	test.each([

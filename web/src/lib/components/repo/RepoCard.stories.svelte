@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import type { RepoCardData } from "$lib/components/profile/types";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import type { RepoCardData } from "#lib/components/profile/types.ts";
 
 	const repo: RepoCardData = {
 		name: "core",

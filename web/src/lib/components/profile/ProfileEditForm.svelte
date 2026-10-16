@@ -4,16 +4,16 @@
 	import Link from "$icon/link";
 	import MapPin from "$icon/map-pin";
 	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { putProfile } from "$lib/api/profile";
-	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { createBobbinClient } from "$lib/api/client";
-	import type { ProfileRecord } from "$lib/api/records";
-	import { createAction } from "$lib/action.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { putProfile } from "#lib/api/profile.ts";
+	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import { createAction } from "#lib/action.svelte.ts";
 
 	interface Props {
 		profile: ProfileRecord | null;

@@ -1,15 +1,15 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, within } from "storybook/test";
-	import TimelineStargazers from "$lib/components/timeline/TimelineStargazers.svelte";
-	import TimelineFollowers from "$lib/components/timeline/TimelineFollowers.svelte";
-	import TimelineForkers from "$lib/components/timeline/TimelineForkers.svelte";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
+	import TimelineStargazers from "#lib/components/timeline/TimelineStargazers.svelte";
+	import TimelineFollowers from "#lib/components/timeline/TimelineFollowers.svelte";
+	import TimelineForkers from "#lib/components/timeline/TimelineForkers.svelte";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type {
 		FollowEvent,
 		RepoEvent,
 		StarEvent
-	} from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	} from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 	const handles = [

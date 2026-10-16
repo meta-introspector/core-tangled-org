@@ -1,6 +1,6 @@
 <script lang="ts">
 	import FileText from "$icon/file-text";
-	import Card from "$lib/components/ui/Card.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	interface Props {
 		filename: string;

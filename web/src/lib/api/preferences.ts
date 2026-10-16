@@ -1,7 +1,7 @@
 import { ClientResponseError, ok } from "@atcute/client";
-import type { BobbinContext } from "$lib/api/client";
-import { mainSchema as getPreferencesSchema } from "$lib/api/lexicons/types/com/bad-example/pocket/getPreferences";
-import { mainSchema as putPreferencesSchema } from "$lib/api/lexicons/types/com/bad-example/pocket/putPreferences";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { mainSchema as getPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/getPreferences.ts";
+import { mainSchema as putPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/putPreferences.ts";
 
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";

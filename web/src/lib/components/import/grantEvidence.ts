@@ -1,6 +1,6 @@
 interface GrantEvidenceInput {
 	granted?: boolean;
-	url?: { searchParams: URLSearchParams } | null;
+	url?: { searchParams: Pick<URLSearchParams, "has"> } | null;
 	// task creation requires an active grant
 	tasks?: readonly unknown[] | null;
 	sessionCreated?: boolean;

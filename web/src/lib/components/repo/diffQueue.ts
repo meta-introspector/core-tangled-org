@@ -1,7 +1,12 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { fetchSides, type RepoDiff, type RepoDiffDeps, type RepoDiffFile } from "$lib/api/repoDiff";
-import { parseDiffInWorker, streamPatchInWorker } from "$lib/components/repo/diffRpc";
-import type { DiffEntry } from "$lib/components/repo/fileDiff";
+import {
+	fetchSides,
+	type RepoDiff,
+	type RepoDiffDeps,
+	type RepoDiffFile
+} from "#lib/api/repoDiff.ts";
+import { parseDiffInWorker, streamPatchInWorker } from "#lib/components/repo/diffRpc.ts";
+import type { DiffEntry } from "#lib/components/repo/fileDiff.ts";
 
 export type { DiffEntry };
 

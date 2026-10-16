@@ -6,25 +6,25 @@
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
 	import SettingsIcon from "$icon/settings";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { createBobbinClient } from "$lib/api/client";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
 		leaveOrganization,
 		listUserOrganizations,
 		type UserOrganization
-	} from "$lib/api/organizations";
-	import { getAuth } from "$lib/auth.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
+	} from "#lib/api/organizations.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
 
 	interface Props {
 		delegationDid?: string;

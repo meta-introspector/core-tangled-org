@@ -1,8 +1,8 @@
 import { ok } from "@atcute/client";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { atUriOf, cidOf, type RawCid, type RawResourceUri } from "$lib/api/syntax";
-import { orNull } from "$lib/api/load";
-import { mainSchema as awaitRecordSchema } from "$lib/api/lexicons/types/org/tangled/bobbin/awaitRecord";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { atUriOf, cidOf, type RawCid, type RawResourceUri } from "#lib/api/syntax.ts";
+import { orNull } from "#lib/api/load.ts";
+import { mainSchema as awaitRecordSchema } from "#lib/api/lexicons/types/org/tangled/bobbin/awaitRecord.ts";
 
 export interface RecordRevision {
 	uri: RawResourceUri;

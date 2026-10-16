@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { navigatingTo } from "$lib/navPulse";
+import { navigatingTo } from "#lib/navPulse.ts";
 
 const mockNavigating = vi.hoisted(() => ({
 	to: null as { url: URL } | null

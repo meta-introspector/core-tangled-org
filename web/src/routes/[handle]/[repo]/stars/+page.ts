@@ -1,9 +1,9 @@
-import { createBobbinClient } from "$lib/api/client";
-import { IdentityCache } from "$lib/api/identity";
-import { settle, stream } from "$lib/api/load";
-import { listStars } from "$lib/api/records";
-import { didFromUri } from "$lib/api/uri";
-import { offsetFor, pageCount, pageParam } from "$lib/pagination";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { IdentityCache } from "#lib/api/identity.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { listStars } from "#lib/api/records.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import { offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 const LIMIT = 50;

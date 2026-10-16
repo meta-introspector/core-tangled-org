@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import RefChip from "$lib/components/repo/RefChip.svelte";
-	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
-	import type { TreeEntrySummary } from "$lib/components/repo/types";
-	import { plural } from "$lib/format";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import RefChip from "#lib/components/repo/RefChip.svelte";
+	import RepoCrumbs from "#lib/components/repo/RepoCrumbs.svelte";
+	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		ownerHandle: string;

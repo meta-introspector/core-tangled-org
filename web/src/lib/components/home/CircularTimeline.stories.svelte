@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import CircularTimeline from "$lib/components/home/CircularTimeline.svelte";
-	import { timelineFeed } from "$lib/components/home/content";
+	import CircularTimeline from "#lib/components/home/CircularTimeline.svelte";
+	import { timelineFeed } from "#lib/components/home/content.ts";
 
 	const { Story } = defineMeta({
 		title: "Home/CircularTimeline",

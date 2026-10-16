@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { button, buttonIcon } from "$lib/components/ui/Button.svelte";
+	import { button, buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Book from "$icon/book";
 
 	interface Props {

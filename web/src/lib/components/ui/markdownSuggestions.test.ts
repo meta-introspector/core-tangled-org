@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recommendUsers } from "$lib/components/ui/markdownSuggestions";
+import { recommendUsers } from "#lib/components/ui/markdownSuggestions.ts";
 
 const person = (n: number) => ({ did: `did:plc:${n}`, handle: `user${n}.test` });
 

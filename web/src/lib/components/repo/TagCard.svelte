@@ -2,10 +2,10 @@
 	import { resolve } from "$app/paths";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import TagIcon from "$icon/tag";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TagSummary } from "$lib/components/repo/types";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { TagSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

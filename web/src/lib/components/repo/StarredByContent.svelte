@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 
 	interface Props {
 		did: string;

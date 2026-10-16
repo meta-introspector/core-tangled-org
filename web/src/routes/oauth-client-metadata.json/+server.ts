@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit";
-import metadata from "$lib/oauth-client-metadata";
+import metadata from "#lib/oauth-client-metadata.ts";
 
 export const GET = ({ url, request }) => {
 	const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim();

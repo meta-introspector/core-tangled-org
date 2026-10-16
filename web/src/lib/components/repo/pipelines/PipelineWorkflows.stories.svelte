@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import { pipelines } from "$fixtures/pipelines";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import { pipelines } from "#fixtures/pipelines.ts";
 
 	const [running, mixed, passed, waiting, timedOut, cancelled] = pipelines;
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
-import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
-import type { PipelineSummary } from "$lib/components/repo/types";
+import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
+import type { PipelineSummary } from "#lib/components/repo/types.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 

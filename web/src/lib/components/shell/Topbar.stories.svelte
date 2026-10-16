@@ -2,8 +2,8 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import type { AuthAccount } from "$lib/auth.svelte";
-	import Topbar from "$lib/components/shell/Topbar.svelte";
+	import type { AuthAccount } from "#lib/auth.svelte.ts";
+	import Topbar from "#lib/components/shell/Topbar.svelte";
 
 	const user = { did: "did:plc:alice" as Did, handle: "alice.tangled.sh" };
 	const accounts: AuthAccount[] = [

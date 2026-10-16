@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ConfirmModal",

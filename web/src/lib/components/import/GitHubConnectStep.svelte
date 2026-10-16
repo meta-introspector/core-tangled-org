@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { GitHubAccount } from "$lib/github";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import ConnectAccount from "$lib/components/import/ConnectAccount.svelte";
+	import type { GitHubAccount } from "#lib/github.ts";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import ConnectAccount from "#lib/components/import/ConnectAccount.svelte";
 
 	interface Props {
 		number: number;

@@ -3,14 +3,14 @@
 		avatarSizeClass,
 		avatarSizePx,
 		type AvatarSize
-	} from "$lib/components/ui/Avatar.svelte";
-	import ShieldDirectVouch from "$lib/components/icons/ShieldDirectVouch.svelte";
-	import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
-	import ShieldMixed from "$lib/components/icons/ShieldMixed.svelte";
-	import ShieldIndirectVouch from "$lib/components/icons/ShieldIndirectVouch.svelte";
-	import ShieldIndirectDenounce from "$lib/components/icons/ShieldIndirectDenounce.svelte";
-	import { createVouchBadge } from "$lib/components/profile/vouchBadge.svelte";
-	import type { NetworkVouchItem } from "$lib/api/graph";
+	} from "#lib/components/ui/Avatar.svelte";
+	import ShieldDirectVouch from "#lib/components/icons/ShieldDirectVouch.svelte";
+	import ShieldDirectDenounce from "#lib/components/icons/ShieldDirectDenounce.svelte";
+	import ShieldMixed from "#lib/components/icons/ShieldMixed.svelte";
+	import ShieldIndirectVouch from "#lib/components/icons/ShieldIndirectVouch.svelte";
+	import ShieldIndirectDenounce from "#lib/components/icons/ShieldIndirectDenounce.svelte";
+	import { createVouchBadge } from "#lib/components/profile/vouchBadge.svelte.ts";
+	import type { NetworkVouchItem } from "#lib/api/graph.ts";
 	import { twMerge } from "tailwind-merge";
 
 	interface Props {

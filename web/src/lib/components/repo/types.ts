@@ -1,7 +1,7 @@
-import type { Moderation } from "$lib/api/moderationLabels";
-import type { GitInfo } from "$lib/api/records";
-import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "$lib/api/repo";
-import type { Label } from "$lib/components/repo/LabelPanel.svelte";
+import type { Moderation } from "#lib/api/moderationLabels.ts";
+import type { GitInfo } from "#lib/api/records.ts";
+import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "#lib/api/repo.ts";
+import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
 export type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary };
 

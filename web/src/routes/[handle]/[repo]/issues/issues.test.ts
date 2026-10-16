@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page.server";
-import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { TYPE_MINIDOC } from "$lib/api/enrich";
+import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";

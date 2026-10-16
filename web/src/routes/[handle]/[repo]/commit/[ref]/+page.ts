@@ -1,26 +1,26 @@
 import { error } from "@sveltejs/kit";
-import { browser } from "$app/environment";
-import { createBobbinClient } from "$lib/api/client";
-import { branches, knotMirrorTarget, requireGit, tags } from "$lib/api/gitclient";
+import { browser } from "$app/env";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { branches, knotMirrorTarget, requireGit, tags } from "#lib/api/gitclient.ts";
 import {
 	commitAtRef,
 	emptyTreeOid,
 	mirrorChangeId,
 	toMirrorCommitDetail
-} from "$lib/api/gitmirror";
-import { formatPatchUrl } from "$lib/api/knotmirror";
-import { getPatchStream } from "$lib/api/patchStream";
-import { settle, stream, toHttpError } from "$lib/api/load";
+} from "#lib/api/gitmirror.ts";
+import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+import { getPatchStream } from "#lib/api/patchStream.ts";
+import { settle, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	cappedFetch,
 	isDiffTooLarge,
 	loadDiff,
 	type RepoDiffDeps,
 	type RepoDiffSpec
-} from "$lib/api/repoDiff";
+} from "#lib/api/repoDiff.ts";
 
-import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "$lib/api/repo";
-import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
+import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "#lib/api/repo.ts";
+import { REF_LIMIT, withAuthorHandles } from "#lib/api/repoIndex.ts";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TagSummary } from "$lib/components/repo/types";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { TagSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

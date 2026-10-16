@@ -1,6 +1,6 @@
-import { isMarkdownFile } from "$lib/markup/format";
-import type { MarkupContext } from "$lib/markup/paths";
-import { SOURCE_LIMIT, renderMarkdown } from "$lib/markup/markdown";
+import { isMarkdownFile } from "#lib/markup/format.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
+import { SOURCE_LIMIT, renderMarkdown } from "#lib/markup/markdown.ts";
 
 const render = async (contents: string, ctx: MarkupContext): Promise<string | null> => {
 	if (contents.length > SOURCE_LIMIT) return null;

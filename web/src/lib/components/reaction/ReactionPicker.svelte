@@ -2,17 +2,20 @@
 	import { page } from "$app/state";
 	import type { ResourceUri } from "@atcute/lexicons/syntax";
 	import SmilePlus from "$icon/smile-plus";
-	import { createAction } from "$lib/action.svelte";
-	import { react, unreact, type ViewerReaction } from "$lib/api/reaction";
-	import { cobRefOf } from "$lib/api/cob";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
-	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
-	import type { PopoverOrigin } from "$lib/components/ui/popover.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { react, unreact, type ViewerReaction } from "#lib/api/reaction.ts";
+	import { cobRefOf } from "#lib/api/cob.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import {
+		ORDERED_REACTION_KINDS,
+		type ReactionKind
+	} from "#lib/components/reaction/reactions.ts";
+	import Dropdown, { type DropdownVariants } from "#lib/components/ui/Dropdown.svelte";
+	import type { PopoverOrigin } from "#lib/components/ui/popover.svelte.ts";
 
 	interface Props {
 		subjectUri: string;

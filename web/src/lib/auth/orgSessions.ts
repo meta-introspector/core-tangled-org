@@ -10,7 +10,7 @@ import {
 	loadOrgControllers,
 	loadOrgDids,
 	orgDidsControlledBy
-} from "$lib/auth/accounts";
+} from "#lib/auth/accounts.ts";
 
 // org sessions are minted from a controller's session and are useless to the
 // user once that controller signs out, so they get revoked alongside it

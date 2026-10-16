@@ -2,11 +2,11 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import MessageSquareWarning from "$icon/message-square-warning";
 	import UserX from "$icon/user-x";
-	import type { ReportSubject } from "$lib/api/moderation";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import type { ReportSubject } from "#lib/api/moderation.ts";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import { tick } from "svelte";
-	import ReportDialog from "$lib/components/moderation/ReportDialog.svelte";
-	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import ReportDialog from "#lib/components/moderation/ReportDialog.svelte";
+	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 
 	type SubjectNoun = "comment" | "reply" | "issue" | "pull request";
 

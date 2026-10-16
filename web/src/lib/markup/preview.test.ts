@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { renderPreview } from "$lib/markup/preview";
-import { renderMarkup } from "$lib/markup/render";
-import type { MarkupContext } from "$lib/markup/paths";
+import { renderPreview } from "#lib/markup/preview.ts";
+import { renderMarkup } from "#lib/markup/render.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };
 

@@ -4,8 +4,8 @@
 	import Ban from "$icon/ban";
 	import LayoutGrid from "$icon/layout-grid";
 	import List from "$icon/list";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/SegmentedControl",

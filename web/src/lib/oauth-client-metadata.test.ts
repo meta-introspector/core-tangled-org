@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
-import { missingPermissions, type Permission } from "$lib/auth/scopes";
-import metadata, { loopbackClientId, loopbackScope } from "$lib/oauth-client-metadata";
+import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+import metadata, { loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
 
 const KNOT_WRITE_LXMS = [
 	"com.atproto.repo.createRecord",

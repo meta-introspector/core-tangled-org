@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { StaleEditError } from "$lib/api/cob";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import { StaleEditError } from "#lib/api/cob.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 
 	// forms that already show the action's error leave the message off
 	let { cause, message = false }: { cause: unknown; message?: boolean } = $props();

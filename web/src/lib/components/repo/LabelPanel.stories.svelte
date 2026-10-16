@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
-	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
+	import LabelPanel, { type Label } from "#lib/components/repo/LabelPanel.svelte";
 
 	const keyed = (label: Omit<Label, "key">): Label => ({ ...label, key: label.name });
 

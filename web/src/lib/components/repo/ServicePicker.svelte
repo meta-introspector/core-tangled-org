@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { hostOf } from "$lib/api/preferences";
+	import { hostOf } from "#lib/api/preferences.ts";
 
 	export const OTHER_SERVICE = "@other";
 
@@ -8,11 +8,11 @@
 </script>
 
 <script lang="ts">
-	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
+	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
 
 	interface Props {
 		kind: "knot" | "spindle";

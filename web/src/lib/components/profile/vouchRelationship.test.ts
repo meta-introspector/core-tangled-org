@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NetworkVouchItem, VouchKind } from "$lib/api/graph";
+import type { NetworkVouchItem, VouchKind } from "#lib/api/graph.ts";
 import {
 	denounceStrength,
 	directVouch,
@@ -12,7 +12,7 @@ import {
 	type VouchRelationship,
 	vouchBadgeState,
 	vouchStrength
-} from "$lib/components/profile/vouchRelationship";
+} from "#lib/components/profile/vouchRelationship.ts";
 
 const viewer = "did:plc:viewer";
 const actor = "did:plc:actor";

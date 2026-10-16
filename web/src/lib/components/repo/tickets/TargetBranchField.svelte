@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { branchOptions } from "$lib/components/repo/branchOptions";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
+	import { branchOptions } from "#lib/components/repo/branchOptions.ts";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
 
 	interface Props {
 		value?: string;

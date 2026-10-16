@@ -10,13 +10,13 @@
 
 <script lang="ts" generics="T">
 	import type { Snippet } from "svelte";
-	import Bones, { type BonesCapture } from "$lib/components/ui/Bones.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import ListViewSwitch from "$lib/components/profile/ListViewSwitch.svelte";
-	import { listView } from "$lib/components/profile/listView.svelte";
-	import { pageRows, type OffsetPager } from "$lib/components/profile/pagination.svelte";
+	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
+	import Error from "#lib/components/ui/Error.svelte";
+	import Pagination from "#lib/components/ui/Pagination.svelte";
+	import Section from "#lib/components/ui/Section.svelte";
+	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { pageRows, type OffsetPager } from "#lib/components/profile/pagination.svelte.ts";
 
 	interface Props {
 		pager: OffsetPager<T>;

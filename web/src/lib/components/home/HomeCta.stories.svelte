@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import HomeCta from "$lib/components/home/HomeCta.svelte";
+	import HomeCta from "#lib/components/home/HomeCta.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/HomeCta",

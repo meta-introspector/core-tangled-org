@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import BranchTable from "$lib/components/repo/BranchTable.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoBranchtableSkeletonFixture from "$lib/bones/repo-branchtable--skeleton-fixture.bones.json";
-	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
+	import BranchTable from "#lib/components/repo/BranchTable.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoBranchtableSkeletonFixture from "#lib/bones/repo-branchtable--skeleton-fixture.bones.json";
+	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 </script>

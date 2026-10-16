@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { internalUrl, safeReturnTo } from "$lib/auth/returnTo";
+import { internalUrl, safeReturnTo } from "#lib/auth/returnTo.ts";
 
 describe("safeReturnTo", () => {
 	it("keeps same-origin paths with query and hash", () => {

@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
-	import ChatEvent from "$lib/components/home/ChatEvent.svelte";
-	import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
+	import ChatEvent from "#lib/components/home/ChatEvent.svelte";
+	import ShieldDirectDenounce from "#lib/components/icons/ShieldDirectDenounce.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/ChatEvent",

@@ -13,29 +13,29 @@
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { MediaQuery } from "svelte/reactivity";
-	import { RAIL_DURATION, railEasing } from "$lib/motion/spring";
-	import { revealWidth } from "$lib/motion/reveal";
-	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
-	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
-	import DiffFiles from "$lib/components/repo/DiffFiles.svelte";
-	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
-	import type { DiffStyle } from "$lib/components/repo/pierre";
-	import type { PatchStream } from "$lib/api/patchStream";
-	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
-	import repoDiffviewSkeletonFixtureCollapsed from "$lib/bones/repo-diffview--skeleton-fixture-collapsed.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
-	import { plural } from "$lib/format";
+	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
+	import { revealWidth } from "#lib/motion/reveal.ts";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
+	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
+	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
+	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
+	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+	import type { PatchStream } from "#lib/api/patchStream.ts";
+	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import repoDiffviewSkeletonFixture from "#lib/bones/repo-diffview--skeleton-fixture.bones.json";
+	import repoDiffviewSkeletonFixtureCollapsed from "#lib/bones/repo-diffview--skeleton-fixture-collapsed.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
+	import { plural } from "#lib/format.ts";
 	import { tick, untrack } from "svelte";
 
 	interface Props {
@@ -168,7 +168,7 @@
 				icon={style === "split" ? SquareSplitHorizontal : SquareSplitVertical}
 				title="{style === 'split' ? 'Split' : 'Unified'} diff"
 				data-sveltekit-replacestate
-				data-sveltekit-noscroll
+				data-sveltekit-reset="false"
 				onclick={styleHref ? undefined : () => (localStyle = style)}
 				{size}
 				class={narrow}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
 
 	interface Props {
 		ownerDid: string;

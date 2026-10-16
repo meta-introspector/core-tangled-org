@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { BobbinContext } from "$lib/api/client";
-import type { MiniDoc } from "$lib/api/identity";
-import { mockHydrantDoc, mockLiarFetch } from "$lib/migration/mock";
-import { readLiarRecords } from "$lib/migration/liar";
-import { migrationPending, sameOrigin, waitForMigration } from "$lib/migration/status";
+import type { BobbinContext } from "#lib/api/client.ts";
+import type { MiniDoc } from "#lib/api/identity.ts";
+import { mockHydrantDoc, mockLiarFetch } from "#lib/migration/mock.ts";
+import { readLiarRecords } from "#lib/migration/liar.ts";
+import { migrationPending, sameOrigin, waitForMigration } from "#lib/migration/status.ts";
 
 const liarPdsUrl = "https://liar.test";
 const did = "did:plc:alice";

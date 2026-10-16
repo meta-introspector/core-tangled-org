@@ -1,10 +1,10 @@
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import type { Nsid } from "@atcute/lexicons/syntax";
-import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
-import { jsonPost } from "$lib/api/_request";
-import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
-import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
-import type * as OrgTangledQueryEnrichResponse from "$lib/api/lexicons/types/org/tangled/query/enrichResponse";
+import { INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
+import { jsonPost } from "#lib/api/_request.ts";
+import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
+import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
+import type * as OrgTangledQueryEnrichResponse from "#lib/api/lexicons/types/org/tangled/query/enrichResponse.ts";
 
 // payload types, also the keys payloads land under in the data sidecar
 export const TYPE_COUNT = "org.tangled.query.enrichResponse#count";

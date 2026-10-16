@@ -6,7 +6,7 @@ import {
 	formatDateTime,
 	formatDuration,
 	relativeTime
-} from "$lib/format";
+} from "#lib/format.ts";
 
 describe("formatCount", () => {
 	it("leaves counts under a thousand alone", () => {

@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { early, settle, stream } from "$lib/api/load";
-import { loadRepoBlob } from "$lib/server/blob";
+import { early, settle, stream } from "#lib/api/load.ts";
+import { loadRepoBlob } from "#lib/server/blob.ts";
 import type { PageServerLoad } from "./$types";
 
 // the ref is a single encoded segment, `feature/x` arrives intact. the

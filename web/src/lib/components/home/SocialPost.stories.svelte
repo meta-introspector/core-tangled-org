@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import SocialPost from "$lib/components/home/SocialPost.svelte";
-	import { socialPosts } from "$lib/components/home/content";
+	import SocialPost from "#lib/components/home/SocialPost.svelte";
+	import { socialPosts } from "#lib/components/home/content.ts";
 
 	const { Story } = defineMeta({
 		title: "Home/SocialPost",

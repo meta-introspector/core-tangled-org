@@ -1,9 +1,9 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import type { BobbinContext } from "$lib/api/client";
-import { httpStatusFor } from "$lib/api/load";
-import { PROFILE_COLLECTION, putProfile, uploadProfileAvatar } from "$lib/api/profile";
-import { getProfile, type ProfileRecord } from "$lib/api/records";
+import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { httpStatusFor } from "#lib/api/load.ts";
+import { PROFILE_COLLECTION, putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
+import { getProfile, type ProfileRecord } from "#lib/api/records.ts";
 
 type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
 

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullVersionList from "$lib/components/repo/pulls/PullVersionList.svelte";
-	import type { PullSubmission } from "$lib/api";
+	import PullVersionList from "#lib/components/repo/pulls/PullVersionList.svelte";
+	import type { PullSubmission } from "#lib/api/index.ts";
 
 	const versions: PullSubmission[] = [
 		{
@@ -30,7 +30,7 @@
 </script>
 
 <script lang="ts">
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 
 	// the story is the owner: it holds the viewed range and moves it when `oncommit` asks,
 	// which happens the moment a row, span or dot is picked

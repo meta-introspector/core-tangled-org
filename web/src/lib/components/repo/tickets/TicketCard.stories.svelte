@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
-	import TicketCard from "$lib/components/repo/tickets/TicketCard.svelte";
+	import TicketCard from "#lib/components/repo/tickets/TicketCard.svelte";
 	import type { CanonicalResourceUri, Did } from "@atcute/lexicons/syntax";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
+	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
 
 	const ISSUE_URI: CanonicalResourceUri =
 		"at://did:plc:3p7ejjxnufohsygt5vbyxb2i/org.tangled.track.ticket/3mrkgcxb4m422";

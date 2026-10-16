@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Did } from "@atcute/lexicons/syntax";
-import { createBobbinClient } from "$lib/api/client";
-import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
 
 const owner = "did:plc:owner" as Did;
 const repoDid = "did:plc:repo" as Did;

@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { onMount } from "svelte";
-	import Lightbox from "$lib/components/ui/Lightbox.svelte";
-	import { lightbox, zoomMarkupImages, type LightboxImage } from "$lib/lightbox.svelte";
+	import Lightbox from "#lib/components/ui/Lightbox.svelte";
+	import { lightbox, zoomMarkupImages, type LightboxImage } from "#lib/lightbox.svelte.ts";
 
 	const { Story } = defineMeta({
 		title: "UI/Lightbox",

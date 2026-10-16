@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasGrantEvidence } from "$lib/components/import/grantEvidence";
+import { hasGrantEvidence } from "#lib/components/import/grantEvidence.ts";
 
 const url = (search: string) => ({ searchParams: new URLSearchParams(search) });
 

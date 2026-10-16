@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Card from "$lib/components/ui/Card.svelte";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 </script>
 
 <div class="flex flex-col gap-xl">

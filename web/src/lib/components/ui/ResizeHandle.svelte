@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		width: number;

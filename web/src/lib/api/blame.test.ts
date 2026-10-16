@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { describe, expect, it, vi } from "vitest";
-import { blameFor, hydrateBlameAuthors } from "$lib/api/blame";
-import { createBobbinClient } from "$lib/api/client";
+import { blameFor, hydrateBlameAuthors } from "#lib/api/blame.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
 
 const REPO_DID = "did:plc:repo" as Did;
 

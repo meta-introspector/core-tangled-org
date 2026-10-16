@@ -4,7 +4,7 @@ import type * as ComAtprotoModerationCreateReport from "@atcute/atproto/types/mo
 import type * as ComAtprotoModerationDefs from "@atcute/atproto/types/moderation/defs";
 import type { AtprotoAudience, Cid, Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
+import { createClient } from "#lib/auth/agent.ts";
 
 export type ReasonType = ComAtprotoModerationDefs.ReasonType;
 export type ReportOutput = ComAtprotoModerationCreateReport.$output;

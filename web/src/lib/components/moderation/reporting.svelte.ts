@@ -1,5 +1,5 @@
 import { page } from "$app/state";
-import { getAuth } from "$lib/auth.svelte";
+import { getAuth } from "#lib/auth.svelte.ts";
 
 export interface Reporting {
 	readonly labelerDid: string;

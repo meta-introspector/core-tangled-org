@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
-	import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
 
 	interface Props {
 		title: string;

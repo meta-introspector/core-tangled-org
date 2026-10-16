@@ -1,8 +1,8 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import TimelineView from "$lib/components/timeline/TimelineView.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();

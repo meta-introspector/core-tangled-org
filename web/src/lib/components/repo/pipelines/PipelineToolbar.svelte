@@ -5,15 +5,15 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Play from "$icon/play";
 	import Layers2 from "$icon/layers-2";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
-	import PipelineSearch from "$lib/components/repo/pipelines/PipelineSearch.svelte";
-	import { formatCount, plural } from "$lib/format";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
+	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
+	import PipelineSearch from "#lib/components/repo/pipelines/PipelineSearch.svelte";
+	import { formatCount, plural } from "#lib/format.ts";
 
 	interface Props {
 		ownerHandle: string;

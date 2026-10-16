@@ -1,12 +1,12 @@
 <script lang="ts">
 	import Pause from "$icon/pause";
 	import Play from "$icon/play";
-	import Button from "$lib/components/ui/Button.svelte";
-	import CircularTimeline from "$lib/components/home/CircularTimeline.svelte";
-	import SignupForm from "$lib/components/home/SignupForm.svelte";
-	import Sticker from "$lib/components/home/Sticker.svelte";
-	import { timelineFeed } from "$lib/components/home/content";
-	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import Button from "#lib/components/ui/Button.svelte";
+	import CircularTimeline from "#lib/components/home/CircularTimeline.svelte";
+	import SignupForm from "#lib/components/home/SignupForm.svelte";
+	import Sticker from "#lib/components/home/Sticker.svelte";
+	import { timelineFeed } from "#lib/components/home/content.ts";
+	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let { feed = timelineFeed }: { feed?: OrgTangledFeedGetTimeline.$output["feed"] } = $props();
 

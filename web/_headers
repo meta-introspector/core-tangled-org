@@ -1,0 +1,5 @@
+# merged into the build's _headers by adapter-cloudflare (production's adapter-node
+# sets the same header via patches/@sveltejs__adapter-node@6.0.0.patch).
+# font filenames aren't hashed, so cache for a month rather than forever
+/fonts/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=604800

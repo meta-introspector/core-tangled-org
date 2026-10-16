@@ -9,7 +9,7 @@ import {
 	tag,
 	tags,
 	tree
-} from "$lib/api/gitclient";
+} from "#lib/api/gitclient.ts";
 
 const config = { bobbinUrl: "https://bobbin.example" };
 const repo = {

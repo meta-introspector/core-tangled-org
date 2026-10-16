@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoCommitlogviewSkeletonFixture from "$lib/bones/repo-commitlogview--skeleton-fixture.bones.json";
-	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import { gotoPage } from "$lib/pagination.svelte";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoCommitlogviewSkeletonFixture from "#lib/bones/repo-commitlogview--skeleton-fixture.bones.json";
+	import CommitLogView from "#lib/components/repo/CommitLogView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import { gotoPage } from "#lib/pagination.svelte.ts";
 
 	let { data } = $props();
 

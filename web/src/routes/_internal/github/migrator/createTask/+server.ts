@@ -1,7 +1,7 @@
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { getConfig } from "$lib/server/config";
-import { claimedServiceAuthDid, noStore, sessionActor } from "$lib/server/github";
+import { getConfig } from "#lib/server/config.ts";
+import { claimedServiceAuthDid, noStore, sessionActor } from "#lib/server/github/index.ts";
 
 const CREATE_TASK = "org.tangled.temp.migrator.createTask";
 const object = (value: unknown): Record<string, unknown> | null =>

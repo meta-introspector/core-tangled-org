@@ -2,9 +2,9 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
-	import { branchOptions } from "$lib/components/repo/branchOptions";
-	import Select from "$lib/components/ui/Select.svelte";
-	import type { SelectOption } from "$lib/components/ui/selectField";
+	import { branchOptions } from "#lib/components/repo/branchOptions.ts";
+	import Select from "#lib/components/ui/Select.svelte";
+	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 
 	interface Props {
 		ownerHandle: string;

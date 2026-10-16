@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Shield from "$icon/shield";
-	import AvatarList from "$lib/components/profile/AvatarList.svelte";
-	import type { NetworkVouch } from "$lib/components/profile/types";
-	import Link from "$lib/components/ui/Link.svelte";
-	import { plural } from "$lib/format";
+	import AvatarList from "#lib/components/profile/AvatarList.svelte";
+	import type { NetworkVouch } from "#lib/components/profile/types.ts";
+	import Link from "#lib/components/ui/Link.svelte";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		// handle of the profile these vouches are about

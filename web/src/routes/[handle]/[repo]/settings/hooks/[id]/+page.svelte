@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { serviceUrlFor } from "$lib/api/_request";
-	import { spindleTargetOf } from "$lib/api/spindlewrite";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import {
 		isWebhookUrl,
 		listWebhooks,
@@ -16,20 +16,20 @@
 		type Webhook,
 		type WebhookActivation,
 		type WebhookEventSelection
-	} from "$lib/api/webhooks";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	} from "#lib/api/webhooks.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Save from "$icon/save";
 	import X from "$icon/x";
 
@@ -119,7 +119,7 @@
 			active: webhookIsActive(editor.activation),
 			...secret
 		});
-		await goto(resolve(back as "/"), { invalidateAll: true });
+		await goto(resolve(back as "/"), { refreshAll: true });
 	});
 </script>
 

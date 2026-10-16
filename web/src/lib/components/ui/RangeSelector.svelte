@@ -16,10 +16,10 @@
 
 <script lang="ts" generics="T">
 	import type { Snippet } from "svelte";
-	import RangeSelectorRow from "$lib/components/ui/RangeSelectorRow.svelte";
-	import { type Band } from "$lib/components/ui/GraphCell.svelte";
+	import RangeSelectorRow from "#lib/components/ui/RangeSelectorRow.svelte";
+	import { type Band } from "#lib/components/ui/GraphCell.svelte";
 	import { untrack } from "svelte";
-	import { rangeFor, type RangeMode } from "$lib/components/ui/rangeMode";
+	import { rangeFor, type RangeMode } from "#lib/components/ui/rangeMode.ts";
 
 	interface Props {
 		minLength?: number;

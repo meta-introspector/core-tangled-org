@@ -1,4 +1,4 @@
-import { requireGit } from "$lib/api/gitclient";
+import { requireGit } from "#lib/api/gitclient.ts";
 import type { PageLoad } from "./$types";
 
 // the search itself is client-side

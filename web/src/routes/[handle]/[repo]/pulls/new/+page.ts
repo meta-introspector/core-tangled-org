@@ -1,6 +1,6 @@
-import { settle, stream } from "$lib/api/load";
-import { requireGit } from "$lib/api/gitclient";
-import { loadCompose } from "$lib/api/pullCompose";
+import { settle, stream } from "#lib/api/load.ts";
+import { requireGit } from "#lib/api/gitclient.ts";
+import { loadCompose } from "#lib/api/pullCompose.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

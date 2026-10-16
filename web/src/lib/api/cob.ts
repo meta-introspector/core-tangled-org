@@ -1,10 +1,10 @@
 import { ClientResponseError } from "@atcute/client";
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth } from "$lib/auth/agent";
-import { attest } from "$lib/api/attestation";
-import { clear } from "$lib/api/cache";
-import { buildUrl, toResponseError } from "$lib/api/_request";
+import { mintServiceAuth } from "#lib/auth/agent.ts";
+import { attest } from "#lib/api/attestation.ts";
+import { clear } from "#lib/api/cache.ts";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import {
 	atUriOf,
 	cidOf,
@@ -18,8 +18,8 @@ import {
 	type KnotOrigin,
 	type Nsid,
 	type Rkey
-} from "$lib/api/syntax";
-import { rkeyFromUri } from "$lib/api/uri";
+} from "#lib/api/syntax.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
 
 export interface CobRef {
 	uri: AtUri;

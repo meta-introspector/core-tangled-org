@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { error } from "@sveltejs/kit";
-import { getConfig } from "$lib/server/config";
+import { getConfig } from "#lib/server/config.ts";
 import type { RequestHandler } from "./$types";
 
 // half a day, the same as what the service puts on the image

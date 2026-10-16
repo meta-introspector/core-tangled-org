@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ClassValue } from "svelte/elements";
-	import { formatDuration } from "$lib/format";
+	import { formatDuration } from "#lib/format.ts";
 
 	interface Props {
 		/** epoch ms; nothing renders until the spindle has reported a start */

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Star from "$icon/star";
-	import { formatCount } from "$lib/format";
-	import { repoKey, type RepoCardData } from "$lib/components/profile/types";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import { formatCount } from "#lib/format.ts";
+	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 
 	let { repos }: { repos: RepoCardData[] } = $props();
 </script>

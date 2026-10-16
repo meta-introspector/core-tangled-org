@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PullReviewCommentForm, {
 		type CodeReference
-	} from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
+	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullReviewCommentForm",

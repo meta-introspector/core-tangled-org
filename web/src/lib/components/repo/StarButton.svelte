@@ -3,26 +3,26 @@
 	import { page } from "$app/state";
 	import Star from "$icon/star";
 	import TriangleAlert from "$icon/triangle-alert";
-	import { getAuth } from "$lib/auth.svelte";
-	import { loginHrefFor } from "$lib/auth/guards";
-	import { createStar, deleteStar, type StarSubject } from "$lib/api/graph";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
-	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { loginHrefFor } from "#lib/auth/guards.ts";
+	import { createStar, deleteStar, type StarSubject } from "#lib/api/graph.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import { getProfileCounts } from "#lib/components/profile/counts.svelte.ts";
 	import {
 		createOptimisticCount,
 		createOptimisticRelation,
 		seededValue
-	} from "$lib/optimistic.svelte";
-	import { formatCount } from "$lib/format";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
-	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import type { StarChange } from "$lib/components/profile/types";
-	import type { RepoCounts } from "$lib/components/repo/types";
+	} from "#lib/optimistic.svelte.ts";
+	import { formatCount } from "#lib/format.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
+	import type { StarChange } from "#lib/components/profile/types.ts";
+	import type { RepoCounts } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		subject: StarSubject;

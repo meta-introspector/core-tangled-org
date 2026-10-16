@@ -1,6 +1,6 @@
 <script lang="ts">
-	import CodeSearchTab from "$lib/components/search/tabs/CodeSearchTab.svelte";
-	import RepoSearchTab from "$lib/components/search/tabs/RepoSearchTab.svelte";
+	import CodeSearchTab from "#lib/components/search/tabs/CodeSearchTab.svelte";
+	import RepoSearchTab from "#lib/components/search/tabs/RepoSearchTab.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();

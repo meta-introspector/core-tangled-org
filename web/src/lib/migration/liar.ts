@@ -1,8 +1,8 @@
 import { fromStream } from "@atcute/repo";
-import { createBobbinClient } from "$lib/api/client";
-import { rawGet } from "$lib/api/_request";
-import { nsidOf, recordKeyOf, type Nsid, type Rkey } from "$lib/api/syntax";
-import { TOMBSTONE_COLLECTION } from "$lib/migration/tombstone";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { rawGet } from "#lib/api/_request.ts";
+import { nsidOf, recordKeyOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
+import { TOMBSTONE_COLLECTION } from "#lib/migration/tombstone.ts";
 
 const IMPORT_PREFIX = "org.tangled.";
 

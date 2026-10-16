@@ -1,6 +1,6 @@
-import { createBobbinClient } from "$lib/api/client";
-import { settle } from "$lib/api/load";
-import { loadFeed, loadTrendingRepos } from "$lib/components/timeline/load";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { settle } from "#lib/api/load.ts";
+import { loadFeed, loadTrendingRepos } from "#lib/components/timeline/load.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async (event) => {

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { Insert } from "$lib/components/home/electronics/insert.svelte";
+	import type { Insert } from "#lib/components/home/electronics/insert.svelte.ts";
 
 	interface Props {
 		insert: Insert;

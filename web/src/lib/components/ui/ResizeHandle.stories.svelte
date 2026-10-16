@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
+	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ResizeHandle",

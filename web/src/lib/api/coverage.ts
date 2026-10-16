@@ -1,5 +1,5 @@
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
 
 export interface Coverage {
 	ready: boolean;

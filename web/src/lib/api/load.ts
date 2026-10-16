@@ -1,6 +1,6 @@
-import { browser } from "$app/environment";
-import { error, type NumericRange, type RequestEvent } from "@sveltejs/kit";
-import { ClientResponseError } from "$lib/api/client";
+import { browser } from "$app/env";
+import { error, type RequestEvent } from "@sveltejs/kit";
+import { ClientResponseError } from "#lib/api/client.ts";
 
 export const httpStatusFor = (cause: unknown): number => {
 	if (cause instanceof ClientResponseError) {
@@ -27,8 +27,7 @@ export const errorMessage = (cause: unknown, fallbackMessage = "Request failed")
 	cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage;
 
 export const toHttpError = (cause: unknown, fallbackMessage = "Request failed"): never => {
-	const status = httpStatusFor(cause) as NumericRange<400, 599>;
-	throw error(status, errorMessage(cause, fallbackMessage));
+	throw error(httpStatusFor(cause), errorMessage(cause, fallbackMessage));
 };
 
 export const parallel = async <T extends Record<string, Promise<unknown>>>(

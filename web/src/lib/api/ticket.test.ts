@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { atUriOf, cidOf, knotOf, labelKeyOf } from "$lib/api/syntax";
-import type * as Ticket from "$lib/api/ticket";
+import { atUriOf, cidOf, knotOf, labelKeyOf } from "#lib/api/syntax.ts";
+import type * as Ticket from "#lib/api/ticket.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const knot = knotOf("knot.example.com");
@@ -24,9 +24,9 @@ const stored = {
 
 const load = async () => {
 	vi.resetModules();
-	vi.doMock("$app/environment", () => ({ browser: true }));
-	vi.doMock("$lib/auth/agent", () => ({ mintServiceAuth: async () => "token" }));
-	const ticket = (await import("$lib/api/ticket")) as typeof Ticket;
+	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/auth/agent.ts", () => ({ mintServiceAuth: async () => "token" }));
+	const ticket = (await import("#lib/api/ticket.ts")) as typeof Ticket;
 	const sent: Record<string, unknown>[] = [];
 	vi.stubGlobal("fetch", async (_input: URL | RequestInfo, init?: RequestInit) => {
 		if (!init?.body) return Response.json({ uri, cid: storedCid, value: stored });

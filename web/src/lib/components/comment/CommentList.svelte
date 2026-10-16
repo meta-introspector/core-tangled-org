@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { type MarkupContext } from "$lib/markup";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import CommentCard from "$lib/components/comment/CommentCard.svelte";
-	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
+	import { type MarkupContext } from "#lib/markup/index.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import CommentCard from "#lib/components/comment/CommentCard.svelte";
+	import type { CommentThread, ThreadInput } from "#lib/components/comment/comments.ts";
 
 	interface Props {
 		threads: CommentThread[];

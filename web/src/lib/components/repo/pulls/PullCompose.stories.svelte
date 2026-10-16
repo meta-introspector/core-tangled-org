@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
-	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
-	import PullComposeRoute from "$routes/[handle]/[repo]/pulls/new/+page.svelte";
+	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
+	import PullComposeRoute from "#routes/[handle]/[repo]/pulls/new/+page.svelte";
 	import type { ComponentProps } from "svelte";
-	import type { ComposeData } from "$lib/api/pullCompose";
+	import type { ComposeData } from "#lib/api/pullCompose.ts";
 	import {
 		base,
 		bobbinUrl,
@@ -14,7 +14,7 @@
 		sourceRepoDid,
 		targetBranch,
 		type PullFetchOptions
-	} from "$fixtures/pull";
+	} from "#fixtures/pull.ts";
 
 	const branch = (name: string, isDefault = false) => ({
 		name,

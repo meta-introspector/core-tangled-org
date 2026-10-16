@@ -1,7 +1,7 @@
-import { createBobbinClient } from "$lib/api/client";
-import { listNetworkVouches, type NetworkVouchItem } from "$lib/api/graph";
-import { getAuth, type Auth } from "$lib/auth.svelte";
-import { vouchBadgeState } from "$lib/components/profile/vouchRelationship";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { listNetworkVouches, type NetworkVouchItem } from "#lib/api/graph.ts";
+import { getAuth, type Auth } from "#lib/auth.svelte.ts";
+import { vouchBadgeState } from "#lib/components/profile/vouchRelationship.ts";
 
 interface PendingActor {
 	resolve: (vouches: NetworkVouchItem[]) => void;

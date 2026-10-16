@@ -1,10 +1,14 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { mainSchema as redeemSchema } from "$lib/api/lexicons/types/org/tangled/temp/server/redeemInviteCode";
-import { serviceUrlFor, toResponseError } from "$lib/api/_request";
-import { nsidOf } from "$lib/api/syntax";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import type { XRPCProcedures } from "@atcute/lexicons/ambient";
+import { serviceUrlFor, toResponseError } from "#lib/api/_request.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
 
-export const REDEEM_NSID = nsidOf(redeemSchema.nsid);
+// spelled out rather than read off the lexicon's schema: the generated module sits in a
+// `server/` directory (its nsid's path), which sveltekit refuses to ship to the browser
+const REDEEM: keyof XRPCProcedures = "org.tangled.temp.server.redeemInviteCode";
+
+export const REDEEM_NSID = nsidOf(REDEEM);
 
 export const redeemInviteCode = async (
 	agent: OAuthUserAgent,

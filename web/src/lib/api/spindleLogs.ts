@@ -2,8 +2,8 @@
 // replays from line one on connect and closes when all workflows settle
 
 import { decodeFirst } from "@atcute/cbor";
-import { spindleUrl } from "$lib/api/spindle";
-import type * as SubscribeLogs from "$lib/api/lexicons/types/org/tangled/ci/subscribePipelineLogs";
+import { spindleUrl } from "#lib/api/spindle.ts";
+import type * as SubscribeLogs from "#lib/api/lexicons/types/org/tangled/ci/subscribePipelineLogs.ts";
 
 export type LogControl = SubscribeLogs.Control;
 

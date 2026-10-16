@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import { addCollaborator } from "$lib/api/repoSettings";
-	import type { ActorSuggestion } from "$lib/api/search";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ActorInput from "$lib/components/ui/ActorInput.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { addCollaborator } from "#lib/api/repoSettings.ts";
+	import type { ActorSuggestion } from "#lib/api/search.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ActorInput from "#lib/components/ui/ActorInput.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
@@ -28,7 +28,7 @@
 		if (!agent || !actor) return;
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 		await addCollaborator(agent, repo.knot, repo.repoDid, actor.did);
-		await goto(resolve(back as "/"), { invalidateAll: true });
+		await goto(resolve(back as "/"), { refreshAll: true });
 	});
 </script>
 

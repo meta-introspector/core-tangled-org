@@ -1,13 +1,13 @@
-import { createBobbinClient } from "$lib/api/client";
-import { TICKET_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { authorOf, target } from "$lib/api/enrich";
-import { EMPTY_COUNTS, trySearchTickets, type TicketSearchOutcome } from "$lib/api/ticketSearch";
-import { settle, stream } from "$lib/api/load";
-import { rkeyFromUri } from "$lib/api/uri";
-import { labelsOfTokens, listLabelDefinitions } from "$lib/api/labels";
-import type { PullSummary } from "$lib/components/repo/types";
-import { offsetFor, pageCount, pageParam } from "$lib/pagination";
-import { queryFromUrl } from "$lib/ticketQuery";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { authorOf, target } from "#lib/api/enrich.ts";
+import { EMPTY_COUNTS, trySearchTickets, type TicketSearchOutcome } from "#lib/api/ticketSearch.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { labelsOfTokens, listLabelDefinitions } from "#lib/api/labels.ts";
+import type { PullSummary } from "#lib/components/repo/types.ts";
+import { offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
+import { queryFromUrl } from "#lib/ticketQuery.ts";
 import type { PageServerLoad } from "./$types";
 
 const PULL_LIMIT = 30;

@@ -25,9 +25,9 @@
 	import { onMount, untrack } from "svelte";
 	import Check from "$icon/check";
 	import X from "$icon/x";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import { POP_DURATION, POP_EASING } from "$lib/motion/spring";
-	import type { StepStatus } from "$lib/components/repo/pipelines/logs";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import { POP_DURATION, POP_EASING } from "#lib/motion/spring.ts";
+	import type { StepStatus } from "#lib/components/repo/pipelines/logs.ts";
 
 	interface Props {
 		status: StepStatus;

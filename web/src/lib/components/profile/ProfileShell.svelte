@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ProfileRecord } from "$lib/api/records";
-	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
-	import type { ProfileCounts } from "$lib/components/profile/types";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
+	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
 	interface Identity {
 		did: string;

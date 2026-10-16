@@ -9,10 +9,10 @@ import {
 	setPrimaryEmail,
 	verifyEmailByToken,
 	type ListEmailItem
-} from "$lib/api/emails";
-import { createDeliberiClient } from "$lib/api/deliberi";
+} from "#lib/api/emails.ts";
+import { createDeliberiClient } from "#lib/api/deliberi.ts";
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: vi.fn(async () => "test-token"),
 	serviceDidForHost: (host: string) => `did:web:${host}`
 }));

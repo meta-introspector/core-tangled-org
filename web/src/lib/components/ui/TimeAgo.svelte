@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { compactRelativeTime, formatDateTime, relativeTime } from "$lib/format";
+	import { compactRelativeTime, formatDateTime, relativeTime } from "#lib/format.ts";
 
 	interface Props {
 		value: string | Date;

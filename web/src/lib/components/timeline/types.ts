@@ -1,6 +1,6 @@
 // view models for the timeline rail, mirroring the appview's recents rows.
 
-import type { PullState } from "$lib/components/repo/types";
+import type { PullState } from "#lib/components/repo/types.ts";
 
 interface RecentBase {
 	/** when the viewer last opened the page */

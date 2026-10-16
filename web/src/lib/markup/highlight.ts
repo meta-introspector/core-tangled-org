@@ -37,7 +37,7 @@ type Loaded = { highlighter: Highlighter; theme: string };
 // importing this lazily keeps shiki out of markdown pages with no code
 const loadHighlighter = async (langs: string[]): Promise<Loaded | null> => {
 	try {
-		const { SYNTAX_THEME_NAME, getSharedHighlighter } = await import("$lib/syntax");
+		const { SYNTAX_THEME_NAME, getSharedHighlighter } = await import("#lib/syntax.ts");
 		const highlighter = await getSharedHighlighter({ themes: [SYNTAX_THEME_NAME], langs });
 		return { highlighter, theme: SYNTAX_THEME_NAME };
 	} catch {

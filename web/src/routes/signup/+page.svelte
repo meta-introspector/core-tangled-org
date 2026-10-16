@@ -1,13 +1,13 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { beginSignup, resendSignup } from "$lib/api/signup";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Turnstile from "$lib/components/ui/Turnstile.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import { beginSignup, resendSignup } from "#lib/api/signup.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Turnstile from "#lib/components/ui/Turnstile.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);

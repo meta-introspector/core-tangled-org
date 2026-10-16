@@ -1,21 +1,25 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
-	import Hovercard from "$lib/components/ui/Hovercard.svelte";
-	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
-	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import VouchButton from "$lib/components/profile/VouchButton.svelte";
-	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
-	import FollowerFollowing from "$lib/components/profile/FollowerFollowing.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { IdentityCache } from "$lib/api/identity";
-	import { fetchProfileCard, resolveVouches } from "$lib/components/profile/pages";
-	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
-	import { directVouch } from "$lib/components/profile/vouchRelationship";
-	import type { DirectVouch, ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
+	import Hovercard from "#lib/components/ui/Hovercard.svelte";
+	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
+	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import VouchButton from "#lib/components/profile/VouchButton.svelte";
+	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
+	import FollowerFollowing from "#lib/components/profile/FollowerFollowing.svelte";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { IdentityCache } from "#lib/api/identity.ts";
+	import { fetchProfileCard, resolveVouches } from "#lib/components/profile/pages.ts";
+	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
+	import { directVouch } from "#lib/components/profile/vouchRelationship.ts";
+	import type {
+		DirectVouch,
+		ProfileCardData,
+		NetworkVouch
+	} from "#lib/components/profile/types.ts";
 
 	interface Props {
 		identifier: string;

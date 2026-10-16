@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import MembersTab from "$routes/[handle]/settings/members/MembersTab.svelte";
+	import MembersTab from "#routes/[handle]/settings/members/MembersTab.svelte";
 
 	const { Story } = defineMeta({
 		title: "Settings/MembersTab",

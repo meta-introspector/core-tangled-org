@@ -2,17 +2,17 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import OwnerTitle from "$lib/components/repo/OwnerTitle.svelte";
-	import TopicList from "$lib/components/repo/TopicList.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import StarButton from "$lib/components/repo/StarButton.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
-	import SubscribeButton from "$lib/components/repo/SubscribeButton.svelte";
-	import { formatCount } from "$lib/format";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
+	import TopicList from "#lib/components/repo/TopicList.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
+	import StarButton from "#lib/components/repo/StarButton.svelte";
+	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
+	import { formatCount } from "#lib/format.ts";
 	interface Props {
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;

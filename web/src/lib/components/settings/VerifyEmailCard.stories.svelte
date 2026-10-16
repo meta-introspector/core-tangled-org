@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import VerifyEmailCard from "$lib/components/settings/VerifyEmailCard.svelte";
+	import VerifyEmailCard from "#lib/components/settings/VerifyEmailCard.svelte";
 
 	const { Story } = defineMeta({
 		title: "Settings/VerifyEmailCard",

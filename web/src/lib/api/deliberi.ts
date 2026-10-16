@@ -1,8 +1,8 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { buildUrl, toResponseError } from "$lib/api/_request";
-import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
-import type { Did, Nsid } from "$lib/api/syntax";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import type { QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
+import type { Did, Nsid } from "#lib/api/syntax.ts";
 
 // Authenticated client for deliberi's org.tangled.temp.* xrpc methods.
 // Calls are authed with an atproto service-auth jwt: the browser mints a

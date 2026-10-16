@@ -4,10 +4,10 @@
 	import LinkIcon from "$icon/link";
 	import MapPin from "$icon/map-pin";
 	import UsersRound from "$icon/users-round";
-	import type { ProfileRecord } from "$lib/api/records";
-	import Link from "$lib/components/ui/Link.svelte";
-	import { isWebhookUrl as isHttpUrl } from "$lib/api/webhooks";
-	import { formatCount, pluralize } from "$lib/format";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import Link from "#lib/components/ui/Link.svelte";
+	import { isWebhookUrl as isHttpUrl } from "#lib/api/webhooks.ts";
+	import { formatCount, pluralize } from "#lib/format.ts";
 
 	interface Props {
 		identity: { handle: string };

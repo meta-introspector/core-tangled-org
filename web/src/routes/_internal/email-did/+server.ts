@@ -1,8 +1,8 @@
 import { json } from "@sveltejs/kit";
 import { isDid } from "@atcute/lexicons/syntax";
 import type { RequestHandler } from "./$types";
-import { CURRENT_DID_KEY } from "$lib/auth/accounts";
-import { getConfig } from "$lib/server/config";
+import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { getConfig } from "#lib/server/config.ts";
 
 // the email-did worker holds the mapping; this keeps its token server-side. best-effort:
 // unconfigured or failing, it answers {} and the frontend keeps the mailto link

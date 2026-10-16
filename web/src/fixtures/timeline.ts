@@ -1,7 +1,7 @@
 // fixture feed and rail data for the timeline stories
 
-import type { RepoCardData } from "$lib/components/profile/types";
-import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+import type { RepoCardData } from "#lib/components/profile/types.ts";
+import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 const alice = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };

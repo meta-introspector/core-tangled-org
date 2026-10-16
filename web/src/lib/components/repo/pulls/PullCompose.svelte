@@ -1,44 +1,44 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { SvelteURLSearchParams } from "svelte/reactivity";
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import GitPullRequestCreate from "$icon/git-pull-request-create";
 	import TriangleAlert from "$icon/triangle-alert";
-	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { createBobbinClient } from "$lib/api/client";
-	import { gitTarget } from "$lib/api/gitclient";
-	import { formatPatchUrl } from "$lib/api/knotmirror";
-	import { getPatchStream } from "$lib/api/patchStream";
-	import { openPull } from "$lib/api/pull";
-	import { didOf, gitOidOf } from "$lib/api/syntax";
-	import { rkeyFromUri } from "$lib/api/uri";
-	import { pingIndexNow } from "$lib/api/indexnow";
-	import { createEntitySubscription } from "$lib/api/graph";
-	import { composeQuery, loadCompose, type ComposeData } from "$lib/api/pullCompose";
-	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
-	import DiffView from "$lib/components/repo/DiffView.svelte";
-	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import { knotFor, type BranchSummary } from "$lib/api/repo";
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
-	import type { SelectOption } from "$lib/components/ui/selectField";
-	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
-	import type { GitRepoInfo } from "$lib/components/repo/types";
-	import type { MarkupContext } from "$lib/markup";
+	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { gitTarget } from "#lib/api/gitclient.ts";
+	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+	import { getPatchStream } from "#lib/api/patchStream.ts";
+	import { openPull } from "#lib/api/pull.ts";
+	import { didOf, gitOidOf } from "#lib/api/syntax.ts";
+	import { rkeyFromUri } from "#lib/api/uri.ts";
+	import { pingIndexNow } from "#lib/api/indexnow.ts";
+	import { createEntitySubscription } from "#lib/api/graph.ts";
+	import { composeQuery, loadCompose, type ComposeData } from "#lib/api/pullCompose.ts";
+	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "#lib/api/repoDiff.ts";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
+	import DiffView from "#lib/components/repo/DiffView.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
+	import { knotFor, type BranchSummary } from "#lib/api/repo.ts";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
+	import type { SelectOption } from "#lib/components/ui/selectField.ts";
+	import SourceSelector from "#lib/components/repo/SourceSelector.svelte";
+	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
+	import type { MarkupContext } from "#lib/markup/index.ts";
 
 	/** everything the route's load derived, passed through whole */
 	interface Props {
@@ -130,9 +130,8 @@
 		if (change.fork && change.fork !== view.fork) next.sourceBranch = "";
 		const query = composeQuery(next);
 		void goto(resolve(`${base}/new${query ? `?${query}` : ""}` as "/"), {
-			replaceState: true,
-			noScroll: true,
-			keepFocus: true
+			replace: true,
+			reset: false
 		});
 	};
 

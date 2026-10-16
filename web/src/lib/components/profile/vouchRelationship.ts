@@ -1,6 +1,6 @@
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import type { NetworkVouchItem, VouchKind } from "$lib/api/graph";
-import type { DirectVouch } from "$lib/components/profile/types";
+import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
+import type { NetworkVouchItem, VouchKind } from "#lib/api/graph.ts";
+import type { DirectVouch } from "#lib/components/profile/types.ts";
 
 export interface VouchRelationship {
 	viewer: string;

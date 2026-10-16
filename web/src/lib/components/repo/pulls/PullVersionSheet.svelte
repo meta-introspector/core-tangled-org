@@ -2,15 +2,15 @@
 	import MessageSquare from "$icon/message-square";
 	import RotateCcw from "$icon/rotate-ccw";
 	import GitCompareArrows from "$icon/git-compare-arrows";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 	import RangeSelector, {
 		type Range,
 		type RowActions
-	} from "$lib/components/ui/RangeSelector.svelte";
-	import { groupCommentsByVersion, type CommentView } from "$lib/components/comment/comments";
-	import type { PullSubmission } from "$lib/api";
+	} from "#lib/components/ui/RangeSelector.svelte";
+	import { groupCommentsByVersion, type CommentView } from "#lib/components/comment/comments.ts";
+	import type { PullSubmission } from "#lib/api/index.ts";
 
 	interface Props {
 		open?: boolean;

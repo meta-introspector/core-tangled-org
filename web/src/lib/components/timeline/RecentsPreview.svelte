@@ -1,14 +1,14 @@
 <script lang="ts">
 	import History from "$icon/history";
 	import Route from "$icon/route";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
-	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
-	import RecentItem, { recentPath } from "$lib/components/timeline/RecentItem.svelte";
-	import timelineRecentspreviewSkeletonFixture from "$lib/bones/timeline-recentspreview--skeleton-fixture.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import type { RecentItemData } from "$lib/components/timeline/types";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
+	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
+	import RecentItem, { recentPath } from "#lib/components/timeline/RecentItem.svelte";
+	import timelineRecentspreviewSkeletonFixture from "#lib/bones/timeline-recentspreview--skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	let { items = [] }: { items?: RecentItemData[] | Promise<RecentItemData[]> } = $props();
 </script>

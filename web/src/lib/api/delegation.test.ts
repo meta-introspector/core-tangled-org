@@ -5,8 +5,8 @@ import {
 	CREATE_DELEGATE_NSID,
 	GATE_CREATE_DELEGATE_NSID,
 	LIST_DELEGATES_NSID
-} from "$lib/api/delegation";
-import metadata from "$lib/oauth-client-metadata";
+} from "#lib/api/delegation.ts";
+import metadata from "#lib/oauth-client-metadata.ts";
 
 const makeAgent = () => {
 	const handle = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () =>

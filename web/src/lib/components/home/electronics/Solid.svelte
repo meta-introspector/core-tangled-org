@@ -2,7 +2,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { Prism } from "$lib/components/home/electronics/iso";
+	import type { Prism } from "#lib/components/home/electronics/iso.ts";
 
 	interface Props {
 		shape: Prism;

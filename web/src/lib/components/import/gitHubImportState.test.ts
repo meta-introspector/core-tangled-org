@@ -5,7 +5,7 @@ import {
 	isMigratable,
 	matchJobToRepo,
 	resolveKnotOptions
-} from "$lib/components/import/gitHubImportState.svelte";
+} from "#lib/components/import/gitHubImportState.svelte.ts";
 
 describe("matchJobToRepo", () => {
 	const repos = [

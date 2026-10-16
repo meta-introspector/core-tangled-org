@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import type { PersonData } from "$lib/components/profile/types";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import type { PersonData } from "#lib/components/profile/types.ts";
 
 	const person: PersonData = {
 		did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",

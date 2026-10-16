@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
+import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
 
 const repoDid = "did:plc:barnacle";
 

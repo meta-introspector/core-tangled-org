@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { sampleMarkup, sampleThreads } from "$fixtures/comments";
+	import { sampleMarkup, sampleThreads } from "#fixtures/comments.ts";
 	import IssueThreadView, {
 		type IssueData
-	} from "$lib/components/repo/issues/IssueThreadView.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	} from "#lib/components/repo/issues/IssueThreadView.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import type { CanonicalResourceUri, Did } from "@atcute/lexicons/syntax";
 
 	const ISSUE_URI: CanonicalResourceUri = "at://did:plc:author/org.tangled.track.ticket/3issue";

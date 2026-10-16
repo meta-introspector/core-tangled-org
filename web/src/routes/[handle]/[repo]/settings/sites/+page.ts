@@ -1,8 +1,8 @@
-import { requireRepoAdmin } from "$lib/api/access";
-import { branches, gitTarget } from "$lib/api/gitclient";
-import { settle, stream } from "$lib/api/load";
-import { branchSummaries } from "$lib/api/repo";
-import { REF_LIMIT } from "$lib/api/repoIndex";
+import { requireRepoAdmin } from "#lib/api/access.ts";
+import { branches, gitTarget } from "#lib/api/gitclient.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { branchSummaries } from "#lib/api/repo.ts";
+import { REF_LIMIT } from "#lib/api/repoIndex.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

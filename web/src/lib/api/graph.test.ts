@@ -1,12 +1,12 @@
 import { is } from "@atcute/lexicons/validations";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { createEntitySubscription, listNetworkVouches } from "$lib/api/graph";
-import { mainSchema as subscriptionSchema } from "$lib/api/lexicons/types/org/tangled/feed/subscription";
-import { createRecord } from "$lib/api/write";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { createEntitySubscription, listNetworkVouches } from "#lib/api/graph.ts";
+import { mainSchema as subscriptionSchema } from "#lib/api/lexicons/types/org/tangled/feed/subscription.ts";
+import { createRecord } from "#lib/api/write.ts";
 
-vi.mock("$lib/api/write", () => ({
+vi.mock("#lib/api/write.ts", () => ({
 	createRecord: vi.fn(async () => ({
 		uri: "at://did:plc:alice/org.tangled.feed.subscription/3l7abc",
 		cid: "bafytest"

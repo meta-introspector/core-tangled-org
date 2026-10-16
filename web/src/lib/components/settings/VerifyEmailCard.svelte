@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import MailCheck from "$icon/mail-check";
 	import Settings from "$icon/settings";
 	import TriangleAlert from "$icon/triangle-alert";

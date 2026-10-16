@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commitForLine, type Blame } from "$lib/components/repo/blame/types";
+import { commitForLine, type Blame } from "#lib/components/repo/blame/types.ts";
 
 const commit = (sha: string) => ({
 	sha,

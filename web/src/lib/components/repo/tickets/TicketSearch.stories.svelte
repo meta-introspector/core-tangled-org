@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
-	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
+	import TicketSearch from "#lib/components/repo/tickets/TicketSearch.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 

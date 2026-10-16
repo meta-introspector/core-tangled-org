@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Layers from "$icon/layers";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import PullVersionList from "$lib/components/repo/pulls/PullVersionList.svelte";
-	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
-	import type { PullSubmission } from "$lib/api";
-	import TextSwap from "$lib/components/ui/TextSwap.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import PullVersionList from "#lib/components/repo/pulls/PullVersionList.svelte";
+	import { type Range } from "#lib/components/ui/RangeSelector.svelte";
+	import type { PullSubmission } from "#lib/api/index.ts";
+	import TextSwap from "#lib/components/ui/TextSwap.svelte";
 
 	interface Props {
 		commits: CommitSummary[];

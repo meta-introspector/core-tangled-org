@@ -1,8 +1,8 @@
 import { error } from "@sveltejs/kit";
-import { toHttpError } from "$lib/api/load";
-import { formatPatch } from "$lib/api/knotmirror";
-import { parseRawCommit } from "$lib/api/repo";
-import { resolveRepoFromParams } from "$lib/server/repo";
+import { toHttpError } from "#lib/api/load.ts";
+import { formatPatch } from "#lib/api/knotmirror.ts";
+import { parseRawCommit } from "#lib/api/repo.ts";
+import { resolveRepoFromParams } from "#lib/server/repo.ts";
 import type { RequestHandler } from "./$types";
 
 const diffBody = (patch: string): string => {

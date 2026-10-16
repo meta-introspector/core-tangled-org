@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import CommitSignature from "$lib/components/repo/CommitSignature.svelte";
+	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/CommitSignature",

@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Eye from "$icon/eye";
-	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import FileCardHeader from "#lib/components/repo/FileCardHeader.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/FileCardHeader",

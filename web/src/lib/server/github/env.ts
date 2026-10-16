@@ -1,9 +1,10 @@
-// server-only github app config, read from worker bindings or $env/dynamic/private.
+// server-only github app config, read from worker bindings or $app/env/private
+// (declared in src/env.ts).
 // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and GITHUB_APP_SLUG identify the app, and the
 // oauth callback url is <web origin>/_internal/github/callback.
 // GITHUB_SESSION_SECRET seals the connection cookie; at least 32 random bytes, and
 // rotating it signs every existing connection out. never prefix these with VITE_/PUBLIC_.
-import { env as privateEnv } from "$env/dynamic/private";
+import * as privateEnv from "$app/env/private";
 
 export interface GitHubEnv {
 	clientId: string;
@@ -15,7 +16,7 @@ export interface GitHubEnv {
 	avatarsOrigin: string;
 }
 
-// workers provide bindings via platform.env while $env/dynamic/private is empty
+// workers provide bindings via platform.env while $app/env/private is empty
 export const githubEnv = (platform?: App.Platform): GitHubEnv => {
 	const bound = platform?.env as Record<string, string | undefined> | undefined;
 	const read = (key: string) =>

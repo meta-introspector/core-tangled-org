@@ -36,20 +36,23 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { KnotOrigin } from "$lib/api/syntax";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import TriangleAlert from "$icon/triangle-alert";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createAuthorGate, type ModerationGate } from "$lib/components/moderation/gate.svelte";
-	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
-	import { avatar } from "$lib/components/ui/Avatar.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
-	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import {
+		createAuthorGate,
+		type ModerationGate
+	} from "#lib/components/moderation/gate.svelte.ts";
+	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
+	import { avatar } from "#lib/components/ui/Avatar.svelte";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
+	import Reactions from "#lib/components/reaction/Reactions.svelte";
+	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
 		authorHandle: string;

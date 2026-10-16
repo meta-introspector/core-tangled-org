@@ -6,9 +6,9 @@
 		type InputFieldVariants,
 		type InputTag,
 		type TagCommitKey
-	} from "$lib/components/ui/inputField";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import TagInput from "$lib/components/ui/TagInput.svelte";
+	} from "#lib/components/ui/inputField.ts";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import TagInput from "#lib/components/ui/TagInput.svelte";
 
 	interface Props extends Omit<HTMLInputAttributes, "class" | "value" | "size" | "list"> {
 		value?: string;

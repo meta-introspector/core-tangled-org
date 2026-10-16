@@ -1,9 +1,9 @@
 import * as v from "@atcute/lexicons/validations";
 import type { Did, Handle } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { buildUrl, toResponseError } from "$lib/api/_request";
-import { nsidOf, proxyPathOf, type XrpcPath } from "$lib/api/syntax";
-import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import { nsidOf, proxyPathOf, type XrpcPath } from "#lib/api/syntax.ts";
+import type { QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
 
 export const CREATE_DELEGATE_NSID = nsidOf("farm.tranquil.delegation.createAccount");
 export const LIST_DELEGATES_NSID = nsidOf("farm.tranquil.delegation.listControlledAccounts");

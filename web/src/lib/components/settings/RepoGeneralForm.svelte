@@ -1,29 +1,29 @@
 <script lang="ts">
-	import { goto, invalidateAll } from "$app/navigation";
+	import { goto, refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
-	import { knotFor } from "$lib/api/repo";
-	import type { RecordView, RepoRecord } from "$lib/api/records";
-	import { deleteRepo, editManifest, setDefaultBranch } from "$lib/api/repoSettings";
-	import { getAuth } from "$lib/auth.svelte";
-	import { guardUnsavedChanges } from "$lib/unsavedChanges";
-	import type { RepoInfo } from "$lib/components/repo/types";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import type { InputTag } from "$lib/components/ui/inputField";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
-	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { deleteRepoLabel, type LabelView } from "#lib/api/labels.ts";
+	import { knotFor } from "#lib/api/repo.ts";
+	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
+	import { deleteRepo, editManifest, setDefaultBranch } from "#lib/api/repoSettings.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import type { InputTag } from "#lib/components/ui/inputField.ts";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
+	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 	import Pencil from "$icon/pencil";
@@ -98,7 +98,7 @@
 				);
 			}
 		} finally {
-			await invalidateAll();
+			await refreshAll();
 		}
 	});
 
@@ -114,7 +114,7 @@
 		try {
 			await deleteRepoLabel(agent, knotFor(repo.knot), bobbinUrl, label.uri);
 		} finally {
-			await invalidateAll();
+			await refreshAll();
 		}
 	});
 	const removePendingLabel = async () => {
@@ -133,7 +133,7 @@
 		if (!agent) return;
 		await deleteRepo(agent, bobbinUrl, repo);
 		confirmDelete = false;
-		await goto(resolve(`/${repo.ownerHandle}` as "/"), { invalidateAll: true });
+		await goto(resolve(`/${repo.ownerHandle}` as "/"), { refreshAll: true });
 	});
 	guardUnsavedChanges(() => dirty && !destroy.loading);
 </script>

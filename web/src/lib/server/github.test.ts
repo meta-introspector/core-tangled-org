@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { account, githubEnv, landingFrom, landingHref, open, seal } from "$lib/server/github";
+import {
+	account,
+	githubEnv,
+	landingFrom,
+	landingHref,
+	open,
+	seal
+} from "#lib/server/github/index.ts";
 
 const env = {
 	...githubEnv(),

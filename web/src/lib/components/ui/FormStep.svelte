@@ -42,7 +42,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 
 	interface Props {
 		step: number;

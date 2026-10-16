@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dev } from "$app/environment";
+	import { dev } from "$app/env";
 	import { page } from "$app/state";
 	import SquareChartGantt from "$icon/square-chart-gantt";
 	import BookMarked from "$icon/book-marked";
@@ -7,8 +7,8 @@
 	import LineSquiggle from "$icon/line-squiggle";
 	import Shield from "$icon/shield";
 	import Settings from "$icon/settings";
-	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import type { ProfileCounts } from "$lib/components/profile/types";
+	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
+	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		handle: string;

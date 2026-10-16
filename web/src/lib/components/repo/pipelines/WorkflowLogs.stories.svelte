@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
-	import WorkflowLogs from "$lib/components/repo/pipelines/WorkflowLogs.svelte";
+	import WorkflowLogs from "#lib/components/repo/pipelines/WorkflowLogs.svelte";
 	import {
 		cancelledWorkflowLog,
 		createLogTail,
@@ -9,7 +9,7 @@
 		longWorkflowLog,
 		runningWorkflowLog,
 		workflowLog
-	} from "$fixtures/pipelines";
+	} from "#fixtures/pipelines.ts";
 
 	const deepWorkflowLog = workflowLog.map((step, index) =>
 		index === workflowLog.length - 1
@@ -36,7 +36,7 @@
 </script>
 
 <script lang="ts">
-	import type { LogStep } from "$lib/components/repo/pipelines/logs";
+	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
 
 	const feed = (every = 250, frames = 1) => {
 		const tail = createLogTail();

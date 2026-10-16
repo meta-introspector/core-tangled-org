@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
+	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
 
 	interface Props {
 		query: string;

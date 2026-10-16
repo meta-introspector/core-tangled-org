@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ElementSize } from "runed";
-	import SignupForm from "$lib/components/home/SignupForm.svelte";
-	import { litSphere } from "$lib/components/home/halftone";
+	import SignupForm from "#lib/components/home/SignupForm.svelte";
+	import { litSphere } from "#lib/components/home/halftone.ts";
 
 	const SPHERE = { top: 32, min: 560, share: 0.7, light: { x: 0, y: 0.45, z: 0.89 } };
 

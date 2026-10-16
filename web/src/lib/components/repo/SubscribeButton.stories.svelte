@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import SubscribeButton from "$lib/components/repo/SubscribeButton.svelte";
-	import { holdErrorReset } from "$storybook/holdErrorReset";
+	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
+	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const SUB_RKEY = "3lksub";

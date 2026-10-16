@@ -1,10 +1,10 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import LineSquiggle from "$icon/line-squiggle";
 	import { goto } from "$app/navigation";
 	import type { ResolvedPathname } from "$app/types";
-	import StringForm from "$lib/components/strings/StringForm.svelte";
-	import { pingIndexNow } from "$lib/api/indexnow";
+	import StringForm from "#lib/components/strings/StringForm.svelte";
+	import { pingIndexNow } from "#lib/api/indexnow.ts";
 
 	let { data } = $props();
 

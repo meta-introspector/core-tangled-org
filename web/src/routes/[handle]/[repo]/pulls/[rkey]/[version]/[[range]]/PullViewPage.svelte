@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import { tick } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { prefersReducedMotion } from "svelte/motion";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { pullCard } from "$lib/seo/og";
-	import { goto, replaceState } from "$app/navigation";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { pullCard } from "#lib/seo/og.ts";
+	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
@@ -17,67 +17,67 @@
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { createBobbinClient } from "$lib/api/client";
-	import { ensureEntitySubscription } from "$lib/api/graph";
-	import { createComment, editComment, eraseComment } from "$lib/api/comment";
-	import { mergeCheck } from "$lib/api/gitmirror";
-	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import { createPatch, deleteBranch, mergeCommit } from "$lib/api/pull";
-	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
-	import { gitTarget, hasGit } from "$lib/api/gitclient";
-	import { repoBranches } from "$lib/api/repoIndex";
-	import { getPatchStream } from "$lib/api/patchStream";
-	import { knotFor, resolveRepoKnot } from "$lib/api/repo";
-	import { rkeyFromUri } from "$lib/api/uri";
-	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
-	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
-	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
-	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { getNotifications } from "$lib/notifications.svelte";
-	import { renderPreview } from "$lib/markup";
-	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
-	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
-	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
+	import { mergeCheck } from "#lib/api/gitmirror.ts";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
+	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
+	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
+	import { repoBranches } from "#lib/api/repoIndex.ts";
+	import { getPatchStream } from "#lib/api/patchStream.ts";
+	import { knotFor, resolveRepoKnot } from "#lib/api/repo.ts";
+	import { rkeyFromUri } from "#lib/api/uri.ts";
+	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "#lib/api/repoDiff.ts";
+	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
+	import type { PullView as PullRouteView } from "#lib/api/pullRoute.ts";
+	import { formatPatchUrl, getMergeBase, getRef } from "#lib/api/knotmirror.ts";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import { renderPreview } from "#lib/markup/index.ts";
+	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
+	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
+	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import { cobRefOf, readFresh, StaleEditError } from "$lib/api/cob";
-	import StaleReload from "$lib/components/ui/StaleReload.svelte";
-	import type { TicketState } from "$lib/api/records";
-	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
-	import type { CommentView } from "$lib/components/comment/comments";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import DiffView from "$lib/components/repo/DiffView.svelte";
-	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
-	import { setMentionPeople } from "$lib/components/ui/mentionPeople";
-	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import PullActions from "$lib/components/repo/pulls/PullActions.svelte";
+	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
+	import StaleReload from "#lib/components/ui/StaleReload.svelte";
+	import type { TicketState } from "#lib/api/records.ts";
+	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
+	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import DiffView from "#lib/components/repo/DiffView.svelte";
+	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
+	import { setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
+	import PullReviewCommentForm from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import PullApproveCi, {
 		type PullCiApproval
-	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
-	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import PullVersionSheet from "$lib/components/repo/pulls/PullVersionSheet.svelte";
-	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
+	} from "#lib/components/repo/pulls/PullApproveCi.svelte";
+	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullVersionSheet from "#lib/components/repo/pulls/PullVersionSheet.svelte";
+	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
 	import {
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
 		RAIL_DURATION,
 		railEasing
-	} from "$lib/motion/spring";
-	import { revealWidth } from "$lib/motion/reveal";
-	import { plural } from "$lib/format";
+	} from "#lib/motion/spring.ts";
+	import { revealWidth } from "#lib/motion/reveal.ts";
+	import { plural } from "#lib/format.ts";
 
 	type PullViewData = PageData &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
@@ -285,7 +285,7 @@
 	);
 
 	// resolving a range against the commit list is arithmetic, so this never leaves the page
-	const inPage = { noScroll: true, keepFocus: true };
+	const inPage = { reset: false };
 
 	const confirmVersions = ({ start, end }: Range) => {
 		void goto(href(start === end ? `${start}` : `${start}..${end}`), inPage);
@@ -352,7 +352,7 @@
 	const patchUrl = $derived(
 		!data.commitsFailed && diffSpec.kind === "diff" && data.repo.repoDid
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
-					repo: data.repo.repoDid,
+					repo: data.repo.repoDid as Did,
 					from: diffSpec.version.base,
 					to: diffSpec.version.head
 				})
@@ -370,7 +370,7 @@
 		event.preventDefault();
 		// a hash on the page we are already on: nothing to resolve, nothing to load
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		replaceState(anchor, page.state);
+		goto(anchor, { shallow: true, replace: true, state: page.state });
 		tab = "files";
 		void tick().then(() => diffView?.jumpToFile(filename));
 	};
@@ -643,7 +643,7 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		await goto(href("latest"), { invalidateAll: true });
+		await goto(href("latest"), { refreshAll: true });
 	});
 
 	const pullTitle = $derived(pull.title || "Pull Request");

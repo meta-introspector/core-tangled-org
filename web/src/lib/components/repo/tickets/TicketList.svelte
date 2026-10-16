@@ -1,10 +1,10 @@
 <script lang="ts">
 	import Inbox from "$icon/inbox";
 	import GitPullRequest from "$icon/git-pull-request";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { listRows } from "$lib/components/ui/ListPanel.svelte";
-	import TicketCard from "$lib/components/repo/tickets/TicketCard.svelte";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import { listRows } from "#lib/components/ui/ListPanel.svelte";
+	import TicketCard from "#lib/components/repo/tickets/TicketCard.svelte";
+	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

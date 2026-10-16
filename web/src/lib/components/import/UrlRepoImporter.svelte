@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { onDestroy } from "svelte";
-	import { replaceState } from "$app/navigation";
+	import { goto } from "$app/navigation";
 	import type { ResolvedPathname } from "$app/types";
 	import RefreshCw from "$icon/refresh-cw";
 	import UserKey from "$icon/user-key";
-	import { getAuth } from "$lib/auth.svelte";
-	import { importFromUrl, type StartedMigration } from "$lib/api/githubImport";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { importFromUrl, type StartedMigration } from "#lib/api/githubImport.ts";
 	import {
 		describeSource,
 		missingDescribeSourceScope,
@@ -14,12 +14,12 @@
 		migrationRunning,
 		MigrationGrantRequired,
 		type MigrationJobStatus
-	} from "$lib/api/migrator";
-	import RepoConfig from "$lib/components/import/RepoConfig.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
+	} from "#lib/api/migrator.ts";
+	import RepoConfig from "#lib/components/import/RepoConfig.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
 
 	export type UrlMigration =
 		| { status: "idle" }
@@ -101,9 +101,12 @@
 			page.url.searchParams.has(p)
 		);
 		if (hasTransportParams) {
-			const clean = new URL(page.url);
+			const clean = new URL(page.url.href);
 			for (const p of ["return_to", "oauth_error", "migrator"]) clean.searchParams.delete(p);
-			replaceState(`${clean.pathname}${clean.search}${clean.hash}` as ResolvedPathname, {});
+			goto(`${clean.pathname}${clean.search}${clean.hash}` as ResolvedPathname, {
+				shallow: true,
+				replace: true
+			});
 		}
 	});
 

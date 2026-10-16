@@ -1,6 +1,6 @@
-import type { Handle } from "@sveltejs/kit";
-import { getConfig } from "$lib/server/config";
-import { themeAttribute, themeFromCookies } from "$lib/theme";
+import type { Handle } from "@sveltejs/kit/hooks";
+import { getConfig } from "#lib/server/config.ts";
+import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
 // browser decode it again

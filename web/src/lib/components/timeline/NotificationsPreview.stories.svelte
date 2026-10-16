@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, within } from "storybook/test";
-	import { notifications as mockNotifications } from "$lib/components/notifications/mock";
-	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
-	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
+	import { notifications as mockNotifications } from "#lib/components/notifications/mock.ts";
+	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
+	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/NotificationsPreview",

@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { RecentItemData } from "$lib/components/timeline/types";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	/** the unresolved app path a recent row points at */
 	export const recentPath = (item: RecentItemData): string => {
@@ -22,8 +22,8 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import { tv } from "tailwind-variants";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 
 	let { item }: { item: RecentItemData } = $props();
 

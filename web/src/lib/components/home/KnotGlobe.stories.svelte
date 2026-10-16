@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import KnotGlobe from "$lib/components/home/KnotGlobe.svelte";
-	import { knotPins } from "$lib/components/home/content";
+	import KnotGlobe from "#lib/components/home/KnotGlobe.svelte";
+	import { knotPins } from "#lib/components/home/content.ts";
 
 	const { Story } = defineMeta({
 		title: "Home/KnotGlobe",

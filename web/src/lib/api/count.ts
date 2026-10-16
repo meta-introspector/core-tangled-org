@@ -1,6 +1,6 @@
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import type { TicketState } from "$lib/api/records";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import type { TicketState } from "#lib/api/records.ts";
 
 // count endpoints share { subject } params and { count, distinctAuthors } output.
 export type CountName =

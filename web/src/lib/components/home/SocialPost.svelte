@@ -2,9 +2,9 @@
 	import Heart from "$icon/heart";
 	import MessageCircle from "$icon/message-circle";
 	import Repeat2 from "$icon/repeat-2";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import type { SocialPostData } from "$lib/components/home/content";
-	import { plural } from "$lib/format";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import type { SocialPostData } from "#lib/components/home/content.ts";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		post: SocialPostData;

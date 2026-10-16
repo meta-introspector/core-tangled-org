@@ -5,7 +5,7 @@
 		popoverOrigin,
 		popoverSingleton,
 		type PopoverOrigin
-	} from "$lib/components/ui/popover.svelte";
+	} from "#lib/components/ui/popover.svelte.ts";
 
 	export const tooltip = tv({
 		slots: {
@@ -41,7 +41,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
-	import { popoverExit } from "$lib/popoverExit";
+	import { popoverExit } from "#lib/popoverExit.ts";
 
 	interface Props {
 		content: string | Snippet;

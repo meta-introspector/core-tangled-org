@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { themeAttribute, themeFromCookies } from "$lib/theme";
+import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 
 describe("themeFromCookies", () => {
 	it("reads the theme cookie among others", () => {

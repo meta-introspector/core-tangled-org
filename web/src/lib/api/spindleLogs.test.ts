@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeLogFrame, pipelineLogsUrl } from "$lib/api/spindleLogs";
+import { decodeLogFrame, pipelineLogsUrl } from "#lib/api/spindleLogs.ts";
 
 // captured off the spindle's own serializer: CiSubscribePipelineLogs_Event
 // .Serialize in api/tangled/cisubscribePipelineLogs_ext.go, hex-dumped

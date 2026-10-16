@@ -13,11 +13,11 @@
 </script>
 
 <script lang="ts">
-	import type { PullSource } from "$lib/api/pullCompose";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import type { SelectOption } from "$lib/components/ui/selectField";
+	import type { PullSource } from "#lib/api/pullCompose.ts";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 
 	interface Props {
 		source: PullSource;

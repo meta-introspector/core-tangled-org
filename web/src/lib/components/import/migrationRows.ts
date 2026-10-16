@@ -1,5 +1,5 @@
-import type { MigrationTask } from "$lib/api/migrator";
-import type { MigrationItem } from "$lib/components/import/MigrationStep.svelte";
+import type { MigrationTask } from "#lib/api/migrator.ts";
+import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 
 type MigrationRowDraft = {
 	id?: string | number;

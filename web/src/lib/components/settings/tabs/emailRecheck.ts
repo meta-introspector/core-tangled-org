@@ -1,4 +1,4 @@
-import type { ListEmailItem } from "$lib/api/emails";
+import type { ListEmailItem } from "#lib/api/emails.ts";
 
 const EMAIL_VERIFIED_KEY = "tangled.email.verified";
 

@@ -3,36 +3,40 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import { deleteComment, eraseComment } from "$lib/api/comment";
-	import { cobRefOf } from "$lib/api/cob";
-	import { atUriOf, recordKeyOf, type KnotOrigin } from "$lib/api/syntax";
-	import type { ViewerReaction } from "$lib/api/reaction";
-	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
-	import { createBobbinClient } from "$lib/api/client";
-	import { getAuth } from "$lib/auth.svelte";
-	import { type MarkupContext } from "$lib/markup";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "$lib/components/moderation/reporting.svelte";
-	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
+	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
+	import { cobRefOf } from "#lib/api/cob.ts";
+	import { atUriOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { ViewerReaction } from "#lib/api/reaction.ts";
+	import { awaitDeletedRecord } from "#lib/api/awaitRecord.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { type MarkupContext } from "#lib/markup/index.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
+	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
 	import {
 		upsertViewerReaction,
 		viewerReactions,
 		withoutViewerReaction,
 		type ReactionGroup,
 		type ReactionKind
-	} from "$lib/components/reaction/reactions";
-	import Comment from "$lib/components/comment/Comment.svelte";
-	import CommentBox from "$lib/components/comment/CommentBox.svelte";
-	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
-	import type { CommentThread, CommentView, ThreadInput } from "$lib/components/comment/comments";
-	import { createAction } from "$lib/action.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	} from "#lib/components/reaction/reactions.ts";
+	import Comment from "#lib/components/comment/Comment.svelte";
+	import CommentBox from "#lib/components/comment/CommentBox.svelte";
+	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
+	import type {
+		CommentThread,
+		CommentView,
+		ThreadInput
+	} from "#lib/components/comment/comments.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	interface Props {
 		thread: CommentThread;

@@ -8,14 +8,14 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { ResolvedPathname } from "$app/types";
-	import TicketStatePill from "$lib/components/repo/tickets/TicketStatePill.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
-	import TicketLabels from "$lib/components/repo/tickets/TicketLabels.svelte";
-	import type { Label } from "$lib/components/repo/LabelPanel.svelte";
+	import TicketStatePill from "#lib/components/repo/tickets/TicketStatePill.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
+	import TicketLabels from "#lib/components/repo/tickets/TicketLabels.svelte";
+	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
 		isPull?: boolean;

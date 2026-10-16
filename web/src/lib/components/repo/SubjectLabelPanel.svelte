@@ -6,15 +6,15 @@
 		type AppliedLabels,
 		type LabelView,
 		type SubjectLabels
-	} from "$lib/api/labels";
-	import { didOf, labelKeyOf, type KnotOrigin } from "$lib/api/syntax";
-	import { cobRefOf } from "$lib/api/cob";
-	import { setTicketLabels } from "$lib/api/ticket";
-	import StaleReload from "$lib/components/ui/StaleReload.svelte";
-	import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-	import { getAuth } from "$lib/auth.svelte";
-	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
-	import { labelHref } from "$lib/ticketQuery";
+	} from "#lib/api/labels.ts";
+	import { didOf, labelKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import { cobRefOf } from "#lib/api/cob.ts";
+	import { setTicketLabels } from "#lib/api/ticket.ts";
+	import StaleReload from "#lib/components/ui/StaleReload.svelte";
+	import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import LabelPanel, { type Label } from "#lib/components/repo/LabelPanel.svelte";
+	import { labelHref } from "#lib/ticketQuery.ts";
 
 	interface Props {
 		subject: string;

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import CommentList from "$lib/components/comment/CommentList.svelte";
+	import CommentList from "#lib/components/comment/CommentList.svelte";
 	import {
 		longThread,
 		multiReplyThread,
@@ -10,7 +10,7 @@
 		sampleSubjectCid,
 		sampleSubjectUri,
 		sampleThreads
-	} from "$fixtures/comments";
+	} from "#fixtures/comments.ts";
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentList",

@@ -2,8 +2,8 @@
 	import { resolve } from "$app/paths";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { VouchData } from "$lib/components/profile/types";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { VouchData } from "#lib/components/profile/types.ts";
 
 	let { vouch, profileLabel }: { vouch: VouchData; profileLabel: string } = $props();
 

@@ -6,9 +6,9 @@ import {
 	type FileOptions,
 	type VirtualFileMetrics
 } from "@pierre/diffs";
-import { browser } from "$app/environment";
-import diffShadowCSS from "$lib/components/repo/pierreDiff.css?raw";
-import { SYNTAX_THEME_NAME } from "$lib/syntax";
+import { browser } from "$app/env";
+import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
+import { SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the

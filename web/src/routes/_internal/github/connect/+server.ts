@@ -13,8 +13,8 @@ import {
 	requestOrigin,
 	sealState,
 	sessionToken
-} from "$lib/server/github";
-import { CURRENT_DID_KEY } from "$lib/auth/accounts";
+} from "#lib/server/github/index.ts";
+import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 
 export const GET: RequestHandler = async ({ url, request, cookies, platform, fetch }) => {
 	const landing = landingFrom(url.searchParams.get("return_to"));

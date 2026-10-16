@@ -1,4 +1,4 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 
 type Entry = { value: unknown; expires: number };
 const store = new Map<string, Entry>();

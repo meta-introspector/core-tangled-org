@@ -2,20 +2,20 @@
 	import { resolve } from "$app/paths";
 	import Copy from "$icon/copy";
 	import FolderCode from "$icon/folder-code";
-	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
-	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
-	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
-	import CopyButton from "$lib/components/ui/CopyButton.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
+	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
+	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import { tv } from "tailwind-variants";
 
 	const row = tv({

@@ -7,10 +7,10 @@ import {
 	getSession,
 	type Session
 } from "@atcute/oauth-browser-client";
-import { markOrgDid, orgControllerFor } from "$lib/auth/accounts";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { isDeadSessionError } from "$lib/auth/session";
-import { nsidOf } from "$lib/api/syntax";
+import { markOrgDid, orgControllerFor } from "#lib/auth/accounts.ts";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { isDeadSessionError } from "#lib/auth/session.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
 
 interface ConsentScope {
 	scope: string;

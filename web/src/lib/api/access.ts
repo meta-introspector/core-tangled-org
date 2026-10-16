@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { items } from "$lib/api/pagination";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { items } from "#lib/api/pagination.ts";
 
 export type RepoRole = "owner" | "collaborator" | "none";
 

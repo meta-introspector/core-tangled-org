@@ -1,23 +1,23 @@
 <script lang="ts">
-	import OverviewTab from "$lib/components/profile/tabs/OverviewTab.svelte";
-	import PeopleTab from "$lib/components/profile/tabs/PeopleTab.svelte";
-	import RepoListTab from "$lib/components/profile/tabs/RepoListTab.svelte";
-	import StarredTab from "$lib/components/profile/tabs/StarredTab.svelte";
-	import StringListTab from "$lib/components/profile/tabs/StringListTab.svelte";
-	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
-	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
-	import OrganizationSettingsTab from "$routes/[handle]/settings/OrganizationSettingsTab.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import PagedListSkeleton from "$lib/components/profile/PagedListSkeleton.svelte";
-	import RepoSearchForm from "$lib/components/profile/RepoSearchForm.svelte";
-	import { PROFILE_PAGE_LIMIT } from "$lib/components/profile/pages";
-	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
-	import profileNetworkvouchesManyVouches from "$lib/bones/profile-networkvouches--many-vouches.bones.json";
-	import profileOverviewtabSkeletonFixture from "$lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
-	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
-	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
+	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
+	import StarredTab from "#lib/components/profile/tabs/StarredTab.svelte";
+	import StringListTab from "#lib/components/profile/tabs/StringListTab.svelte";
+	import VouchTab from "#lib/components/profile/tabs/VouchTab.svelte";
+	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
+	import OrganizationSettingsTab from "#routes/[handle]/settings/OrganizationSettingsTab.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import PagedListSkeleton from "#lib/components/profile/PagedListSkeleton.svelte";
+	import RepoSearchForm from "#lib/components/profile/RepoSearchForm.svelte";
+	import { PROFILE_PAGE_LIMIT } from "#lib/components/profile/pages.ts";
+	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
+	import profileNetworkvouchesManyVouches from "#lib/bones/profile-networkvouches--many-vouches.bones.json";
+	import profileOverviewtabSkeletonFixture from "#lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
+	import profileStringcardDefault from "#lib/bones/profile-stringcard--default.bones.json";
+	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>

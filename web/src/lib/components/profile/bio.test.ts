@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bioSegments } from "$lib/components/profile/bio";
+import { bioSegments } from "#lib/components/profile/bio.ts";
 
 describe("bioSegments", () => {
 	it("splits mentions out of surrounding text", () => {

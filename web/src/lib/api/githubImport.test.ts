@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { GitHubAccount, GitHubRepo } from "$lib/github";
-import type { ProfileRecord } from "$lib/api/records";
-import type { NewMigrationJob } from "$lib/api/migrator";
+import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
+import type { ProfileRecord } from "#lib/api/records.ts";
+import type { NewMigrationJob } from "#lib/api/migrator.ts";
 import {
 	canonicalRepoName,
 	fetchGitHubAccount,
@@ -13,11 +13,11 @@ import {
 	importGitHubRepos,
 	invalidateGitHubAccount,
 	validateGitHubRepoUrl
-} from "$lib/api/githubImport";
+} from "#lib/api/githubImport.ts";
 
 const mockCreateMigrationTask = vi.fn();
-vi.mock("$lib/api/migrator", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("$lib/api/migrator")>();
+vi.mock("#lib/api/migrator.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("#lib/api/migrator.ts")>();
 	return {
 		...actual,
 		createMigrationTask: (...args: unknown[]) => mockCreateMigrationTask(...args)
@@ -25,22 +25,22 @@ vi.mock("$lib/api/migrator", async (importOriginal) => {
 });
 
 const mockUploadProfileAvatar = vi.fn();
-vi.mock("$lib/api/profile", () => ({
+vi.mock("#lib/api/profile.ts", () => ({
 	uploadProfileAvatar: (...args: unknown[]) => mockUploadProfileAvatar(...args)
 }));
 
 const mockPutRecord = vi.fn();
 const mockCreateRecord = vi.fn();
 const mockReadRecord = vi.fn();
-vi.mock("$lib/api/write", () => ({
+vi.mock("#lib/api/write.ts", () => ({
 	createRecord: (...args: unknown[]) => mockCreateRecord(...args),
 	putRecord: (...args: unknown[]) => mockPutRecord(...args),
 	readRecord: (...args: unknown[]) => mockReadRecord(...args)
 }));
 
 const mockCreatePubKey = vi.fn();
-vi.mock("$lib/api/settings", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("$lib/api/settings")>();
+vi.mock("#lib/api/settings.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("#lib/api/settings.ts")>();
 	return {
 		...actual,
 		createPubKey: (...args: unknown[]) => mockCreatePubKey(...args)
@@ -49,14 +49,14 @@ vi.mock("$lib/api/settings", async (importOriginal) => {
 
 const mockListEmails = vi.fn();
 const mockAddEmail = vi.fn();
-vi.mock("$lib/api/emails", () => ({
+vi.mock("#lib/api/emails.ts", () => ({
 	listEmails: (...args: unknown[]) => mockListEmails(...args),
 	addEmail: (...args: unknown[]) => mockAddEmail(...args)
 }));
 
 const mockRpcCall = vi.fn();
-vi.mock("$lib/auth/agent", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("$lib/auth/agent")>();
+vi.mock("#lib/auth/agent.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("#lib/auth/agent.ts")>();
 	return {
 		...actual,
 		createClient: () => ({
@@ -65,7 +65,7 @@ vi.mock("$lib/auth/agent", async (importOriginal) => {
 	};
 });
 
-vi.mock("$lib/api/deliberi", () => ({
+vi.mock("#lib/api/deliberi.ts", () => ({
 	createDeliberiClient: (opts: unknown) => opts
 }));
 

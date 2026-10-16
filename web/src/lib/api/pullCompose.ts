@@ -1,19 +1,19 @@
 import { error } from "@sveltejs/kit";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { GitRepoInfo } from "$lib/components/repo/types";
-import { createBobbinClient } from "$lib/api/client";
-import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib/api/gitclient";
-import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
-import { getMergeBase } from "$lib/api/knotmirror";
-import { listRepos } from "$lib/api/records";
+import type { GitRepoInfo } from "#lib/components/repo/types.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { branches as listBranches, gitTarget, type GitServiceConfig } from "#lib/api/gitclient.ts";
+import { listCommits, toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { getMergeBase } from "#lib/api/knotmirror.ts";
+import { listRepos } from "#lib/api/records.ts";
 import {
 	resolveRepoKnot,
 	branchSummaries,
 	type BranchSummary,
 	type CommitSummary
-} from "$lib/api/repo";
-import { didFromUri } from "$lib/api/uri";
-import { didOf } from "$lib/api/syntax";
+} from "#lib/api/repo.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import { didOf } from "#lib/api/syntax.ts";
 
 export type PullSource = "patch" | "branch" | "fork";
 

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import BlameChip from "$lib/components/repo/blame/BlameChip.svelte";
-	import type { BlameHover } from "$lib/components/repo/blame/hover.svelte";
-	import { commitForLine, type Blame } from "$lib/components/repo/blame/types";
+	import BlameChip from "#lib/components/repo/blame/BlameChip.svelte";
+	import type { BlameHover } from "#lib/components/repo/blame/hover.svelte.ts";
+	import { commitForLine, type Blame } from "#lib/components/repo/blame/types.ts";
 
 	interface Props {
 		blame: Blame;

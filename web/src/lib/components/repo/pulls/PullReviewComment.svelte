@@ -2,34 +2,34 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import type { CommentView } from "$lib/components/comment/comments";
-	import type { ViewerReaction } from "$lib/api/reaction";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import type { ViewerReaction } from "#lib/api/reaction.ts";
 	import {
 		upsertViewerReaction,
 		viewerReactions,
 		withoutViewerReaction,
 		type ReactionGroup,
 		type ReactionKind
-	} from "$lib/components/reaction/reactions";
-	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
-	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "$lib/components/moderation/reporting.svelte";
-	import type { MarkupContext } from "$lib/markup";
-	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
-	import { renderPreview } from "$lib/markup";
-	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
-	import { getAuth } from "$lib/auth.svelte";
+	} from "#lib/components/reaction/reactions.ts";
+	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
+	import Reactions from "#lib/components/reaction/Reactions.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
+	import type { MarkupContext } from "#lib/markup/index.ts";
+	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import { renderPreview } from "#lib/markup/index.ts";
+	import PullReviewCommentEditor from "#lib/components/repo/pulls/PullReviewCommentEditor.svelte";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
 
 	interface Props {
 		comment: CommentView;

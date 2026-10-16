@@ -1,7 +1,7 @@
-import type { CommentView } from "$lib/components/comment/comments";
-import type { CommitSummary } from "$lib/api/repo";
-import type { MirrorFileDiff } from "$lib/api/gitmirror";
-import type { Revspec } from "$lib/api/pullRoute";
+import type { CommentView } from "#lib/components/comment/comments.ts";
+import type { CommitSummary } from "#lib/api/repo.ts";
+import type { MirrorFileDiff } from "#lib/api/gitmirror.ts";
+import type { Revspec } from "#lib/api/pullRoute.ts";
 
 export const bobbinUrl = "https://bobbin.example.test";
 
@@ -166,7 +166,7 @@ export const createNotifications = () => {
 		row: 2,
 		next: `<script lang="ts">
 	import NotificationRow from "./NotificationRow.svelte";
-	import type { NotificationView } from "$lib/api/notifications";
+	import type { NotificationView } from "#lib/api/notifications.ts";
 
 	interface Props {
 		notifications: NotificationView[];

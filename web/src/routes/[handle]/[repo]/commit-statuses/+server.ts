@@ -1,11 +1,11 @@
 import { json } from "@sveltejs/kit";
-import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
-import { tryHostForKnot } from "$lib/api/_request";
-import { didOf } from "$lib/api/syntax";
-import { resolveRepoFromParams } from "$lib/server/repo";
-import type { CommitStatuses } from "$lib/api/commitStatuses";
+import { createSpindleClient, queryPipelines, toPipelineSummary } from "#lib/api/spindle.ts";
+import { tryHostForKnot } from "#lib/api/_request.ts";
+import { didOf } from "#lib/api/syntax.ts";
+import { resolveRepoFromParams } from "#lib/server/repo.ts";
+import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 import type { RequestHandler } from "./$types";
-import { didFromUri } from "$lib/api";
+import { didFromUri } from "#lib/api/index.ts";
 
 export const GET: RequestHandler = async (event) => {
 	const { view } = await resolveRepoFromParams(event);

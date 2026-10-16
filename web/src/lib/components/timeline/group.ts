@@ -1,5 +1,5 @@
-import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
-import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 type TimelineItem = OrgTangledFeedGetTimeline.$output["feed"][number];
 

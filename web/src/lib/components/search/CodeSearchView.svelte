@@ -2,21 +2,21 @@
 	import type { Did } from "@atcute/lexicons";
 	import { untrack } from "svelte";
 	import { resolve } from "$app/paths";
-	import { getAuth } from "$lib/auth.svelte";
-	import { loginWithReturn } from "$lib/auth/guards";
-	import Button from "$lib/components/ui/Button.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import ErrorBox from "$lib/components/ui/Error.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import SearchBar from "$lib/components/search/SearchBar.svelte";
-	import SearchSidebar from "$lib/components/search/SearchSidebar.svelte";
-	import CodeResultCard from "$lib/components/search/CodeResultCard.svelte";
-	import FileMatch from "$lib/components/search/FileMatch.svelte";
-	import { searchUrl } from "$lib/components/search/SearchTabs.svelte";
-	import { matchCount } from "$lib/components/search/chunks";
-	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
-	import { plural } from "$lib/format";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { loginWithReturn } from "#lib/auth/guards.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import ErrorBox from "#lib/components/ui/Error.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import SearchBar from "#lib/components/search/SearchBar.svelte";
+	import SearchSidebar from "#lib/components/search/SearchSidebar.svelte";
+	import CodeResultCard from "#lib/components/search/CodeResultCard.svelte";
+	import FileMatch from "#lib/components/search/FileMatch.svelte";
+	import { searchUrl } from "#lib/components/search/SearchTabs.svelte";
+	import { matchCount } from "#lib/components/search/chunks.ts";
+	import { createCodeSearch } from "#lib/components/search/codeSearch.svelte.ts";
+	import { plural } from "#lib/format.ts";
 
 	const HINT = "rounded-md bg-background-subtle px-2xs py-3xs typography-monospace-small";
 

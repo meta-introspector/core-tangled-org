@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LogFrame } from "$lib/api/spindleLogs";
+import type { LogFrame } from "#lib/api/spindleLogs.ts";
 import {
 	createLogAccumulator,
 	isLastRow,
@@ -7,7 +7,7 @@ import {
 	stepStatuses,
 	toRows,
 	type LogStep
-} from "$lib/components/repo/pipelines/logs";
+} from "#lib/components/repo/pipelines/logs.ts";
 
 const start = (step: number, name: string, over: Record<string, unknown> = {}): LogFrame => ({
 	kind: "control",

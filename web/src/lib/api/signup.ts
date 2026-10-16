@@ -1,5 +1,5 @@
-import { buildUrl, toResponseError } from "$lib/api/_request";
-import { nsidOf } from "$lib/api/syntax";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
 
 const BEGIN_SIGNUP = nsidOf("org.tangled.temp.account.beginSignup");
 const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");

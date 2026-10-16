@@ -3,7 +3,7 @@
 	import { expect, fireEvent, fn, waitFor } from "storybook/test";
 	import ChevronRight from "$icon/chevron-right";
 	import Star from "$icon/star";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Button",

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import OrganizationCreationForm from "$lib/components/organization/OrganizationCreationForm.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import OrganizationCreationForm from "#lib/components/organization/OrganizationCreationForm.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	const { Story } = defineMeta({
 		title: "Organization/OrganizationCreationForm",

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./+server";
-import { CURRENT_DID_KEY } from "$lib/auth/accounts";
+import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 
 const config = vi.hoisted(() => ({
 	emailDidUrl: "https://email-did.test",
 	emailDidToken: "s3cret"
 }));
-vi.mock("$lib/server/config", () => ({ getConfig: () => config }));
+vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
 
 const call = (
 	query: string,

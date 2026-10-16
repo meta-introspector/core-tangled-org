@@ -11,12 +11,12 @@ import MessageSquare from "$icon/message-square";
 import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
-import UserRoundArrowForward from "$lib/components/icons/UserRoundArrowForward.svelte";
+import UserRoundArrowForward from "#lib/components/icons/UserRoundArrowForward.svelte";
 import type {
 	NotificationCategory,
 	NotificationSummary,
 	NotificationType
-} from "$lib/components/notifications/types";
+} from "#lib/components/notifications/types.ts";
 
 type IconComponent = Component<SvelteHTMLElements["svg"]>;
 

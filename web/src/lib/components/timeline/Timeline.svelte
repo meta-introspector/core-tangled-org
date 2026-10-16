@@ -1,13 +1,13 @@
 <script lang="ts">
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
-	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
-	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
-	import TimelineFollowers from "$lib/components/timeline/TimelineFollowers.svelte";
-	import TimelineStargazers from "$lib/components/timeline/TimelineStargazers.svelte";
-	import TimelineForkers from "$lib/components/timeline/TimelineForkers.svelte";
-	import { groupTimeline } from "$lib/components/timeline/group";
-	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import TimelineRepoEvent from "#lib/components/timeline/TimelineRepoEvent.svelte";
+	import TimelineStarEvent from "#lib/components/timeline/TimelineStarEvent.svelte";
+	import TimelineFollowEvent from "#lib/components/timeline/TimelineFollowEvent.svelte";
+	import TimelineFollowers from "#lib/components/timeline/TimelineFollowers.svelte";
+	import TimelineStargazers from "#lib/components/timeline/TimelineStargazers.svelte";
+	import TimelineForkers from "#lib/components/timeline/TimelineForkers.svelte";
+	import { groupTimeline } from "#lib/components/timeline/group.ts";
+	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let {
 		feed,

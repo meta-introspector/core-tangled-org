@@ -4,12 +4,12 @@
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import SearchCode from "$icon/search-code";
 	import Tags from "$icon/tags";
-	import Input from "$lib/components/ui/Input.svelte";
-	import CloneDropdown from "$lib/components/repo/CloneDropdown.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
-	import RefSelector from "$lib/components/repo/RefSelector.svelte";
-	import type { GitRepoInfo } from "$lib/components/repo/types";
+	import Input from "#lib/components/ui/Input.svelte";
+	import CloneDropdown from "#lib/components/repo/CloneDropdown.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
+	import RefSelector from "#lib/components/repo/RefSelector.svelte";
+	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		repo: GitRepoInfo;

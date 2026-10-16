@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StackDemo from "$lib/components/home/StackDemo.svelte";
-	import { stackRevisions, stackVersions } from "$lib/components/home/content";
+	import StackDemo from "#lib/components/home/StackDemo.svelte";
+	import { stackRevisions, stackVersions } from "#lib/components/home/content.ts";
 
 	const { Story } = defineMeta({
 		title: "Home/StackDemo",

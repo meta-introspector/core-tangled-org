@@ -1,5 +1,5 @@
 <script lang="ts">
-	import CodeSearchView from "$lib/components/search/CodeSearchView.svelte";
+	import CodeSearchView from "#lib/components/search/CodeSearchView.svelte";
 
 	interface Props {
 		query: string;

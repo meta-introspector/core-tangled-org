@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page.server";
-import type { LabelsDescriptor, Sidecar } from "$lib/api/enrich";
-import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
-import { TICKET_COLLECTION } from "$lib/api/ticket";
+import type { LabelsDescriptor, Sidecar } from "#lib/api/enrich.ts";
+import { ACCOUNT_MODERATION, recordModeration } from "#lib/api/moderationLabels.ts";
+import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
 	[ref]: {

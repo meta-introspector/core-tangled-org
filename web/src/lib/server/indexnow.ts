@@ -1,4 +1,4 @@
-import { env } from "$env/dynamic/private";
+import * as env from "$app/env/private";
 
 export const DEFAULT_INDEXNOW_KEY = "d76fae270607bfc761b35c14f3182c9e";
 export const DEFAULT_INDEXNOW_HOST = "tangled.org";

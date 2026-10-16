@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Search from "$icon/search";
-	import Input from "$lib/components/ui/Input.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
 
 	interface Props {
 		type?: string;

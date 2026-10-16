@@ -2,10 +2,10 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
 	import type { CanonicalResourceUri, Did } from "@atcute/lexicons/syntax";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { HiddenContentSize } from "$lib/components/ui/HiddenContent.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createModerationGate } from "$lib/components/moderation/gate.svelte";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { HiddenContentSize } from "#lib/components/ui/HiddenContent.svelte";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createModerationGate } from "#lib/components/moderation/gate.svelte.ts";
 
 	const account: Did = "did:plc:flagged";
 	const comment: CanonicalResourceUri = "at://did:plc:repo/org.tangled.feed.comment/3comment";

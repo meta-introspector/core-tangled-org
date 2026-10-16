@@ -18,15 +18,15 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import type { CommitDetail } from "$lib/api/repo";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import { formatDateTime } from "$lib/format";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
+	import type { CommitDetail } from "#lib/api/repo.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import { formatDateTime } from "#lib/format.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
 
 	interface Props {
 		ownerHandle: string;

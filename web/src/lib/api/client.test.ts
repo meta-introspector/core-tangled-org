@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { jsonGet, rawGet } from "$lib/api/_request";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { jsonGet, rawGet } from "#lib/api/_request.ts";
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 	new Response(JSON.stringify(body), {
@@ -120,14 +120,14 @@ describe("service auth aud", () => {
 	const minted = async (nsid: string) => {
 		vi.resetModules();
 		const calls: { aud: string; lxm: string }[] = [];
-		vi.doMock("$lib/auth/agent", async (original) => ({
-			...(await original<typeof import("$lib/auth/agent")>()),
+		vi.doMock("#lib/auth/agent.ts", async (original) => ({
+			...(await original<typeof import("#lib/auth/agent.ts")>()),
 			mintServiceAuth: async (_agent: unknown, options: { aud: string; lxm: string }) => {
 				calls.push(options);
 				return "jwt";
 			}
 		}));
-		const { createBobbinClient: create } = await import("$lib/api/client");
+		const { createBobbinClient: create } = await import("#lib/api/client.ts");
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(jsonResponse({ ok: 1 }));

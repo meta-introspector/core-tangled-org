@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { ComponentProps } from "svelte";
-	import { holdErrorReset } from "$storybook/holdErrorReset";
+	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import {
 		base,
 		bobbinUrl,
@@ -20,15 +20,15 @@
 		sourceRepoDid,
 		targetBranch,
 		type PullFetchOptions
-	} from "$fixtures/pull";
+	} from "#fixtures/pull.ts";
 	import PullViewRoute from "./+page.svelte";
-	import { accessFor } from "$lib/api/access";
-	import { NO_SUBJECT_LABELS } from "$lib/api/labels";
-	import type { TicketState } from "$lib/api/records";
-	import type { Did } from "$lib/api/syntax";
-	import type { PullView } from "$lib/api/pullRoute";
-	import type { CommentView } from "$lib/components/comment/comments";
-	import type { PullCiApproval } from "$lib/components/repo/pulls/PullApproveCi.svelte";
+	import { accessFor } from "#lib/api/access.ts";
+	import { NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+	import type { TicketState } from "#lib/api/records.ts";
+	import type { Did } from "#lib/api/syntax.ts";
+	import type { PullView } from "#lib/api/pullRoute.ts";
+	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import type { PullCiApproval } from "#lib/components/repo/pulls/PullApproveCi.svelte";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 

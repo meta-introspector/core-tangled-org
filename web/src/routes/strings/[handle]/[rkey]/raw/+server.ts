@@ -1,6 +1,6 @@
-import { createBobbinClient } from "$lib/api/client";
-import { fetchStringContents, loadStringSubject } from "$lib/api/strings";
-import { getPublicConfig } from "$lib/server/config";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
+import { getPublicConfig } from "#lib/server/config.ts";
 import type { RequestHandler } from "./$types";
 
 const inlineDisposition = (name: string): string => {

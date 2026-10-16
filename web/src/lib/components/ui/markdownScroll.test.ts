@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineForTop, monotonic, topForLine } from "$lib/components/ui/markdownScroll";
+import { lineForTop, monotonic, topForLine } from "#lib/components/ui/markdownScroll.ts";
 
 const anchors = [
 	{ line: 0, top: 0 },

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import CommitRows from "$lib/components/repo/CommitRows.svelte";
-	import CommitRow from "$lib/components/repo/CommitRow.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import Card from "$lib/components/ui/Card.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import Pagination from "#lib/components/ui/Pagination.svelte";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import CommitRows from "#lib/components/repo/CommitRows.svelte";
+	import CommitRow from "#lib/components/repo/CommitRow.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import Card from "#lib/components/ui/Card.svelte";
 	import GitCommitVertical from "$icon/git-commit-vertical";
 
 	interface Props {

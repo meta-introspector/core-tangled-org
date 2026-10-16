@@ -1,4 +1,4 @@
-import { env } from "$env/dynamic/private";
+import * as env from "$app/env/private";
 
 // accepts comma-separated entries, ignoring empties
 const list = (value: string | undefined): string[] => {
@@ -148,11 +148,16 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? "")
 });
 
+// every declared variable is present on $app/env/private, unset ones as undefined:
+// keep only the set ones, so they don't mask a platform binding of the same name
+const processEnv = (): WebConfigEnv =>
+	Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
+
 // process env takes precedence over platform bindings in dev
 export const getConfig = (platform?: App.Platform): WebConfig =>
 	resolveConfig({
 		...((platform?.env as WebConfigEnv | undefined) ?? {}),
-		...(env as WebConfigEnv)
+		...processEnv()
 	});
 
 // listed one by one, so anything new in WebConfig stays private until it is

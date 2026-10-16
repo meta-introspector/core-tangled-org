@@ -1,12 +1,12 @@
 <script lang="ts">
-	import type { PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
-	import PipelineCardContent from "$lib/components/repo/pipelines/PipelineCardContent.svelte";
-	import WorkflowView from "$lib/components/repo/pipelines/WorkflowView.svelte";
-	import { isLive } from "$lib/components/repo/pipelines/pipeline";
-	import { LogStream } from "$lib/components/repo/pipelines/logStream.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
-	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
+	import type { PipelineSummary, WorkflowSummary } from "#lib/components/repo/types.ts";
+	import PipelineCardContent from "#lib/components/repo/pipelines/PipelineCardContent.svelte";
+	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
+	import { isLive } from "#lib/components/repo/pipelines/pipeline.ts";
+	import { LogStream } from "#lib/components/repo/pipelines/logStream.svelte.ts";
+	import Card from "#lib/components/ui/Card.svelte";
+	import { createSpindleClient, getPipeline, toPipelineSummary } from "#lib/api/spindle.ts";
+	import { pollPipelineCollection } from "#lib/components/repo/pipelines/livePipelines.ts";
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons";
 

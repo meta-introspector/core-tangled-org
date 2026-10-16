@@ -1,6 +1,6 @@
 import type { FileContents, FileDiffMetadata } from "@pierre/diffs";
-import DiffWorker from "$lib/components/repo/diffWorker?worker";
-import type { DiffWorkerRequest, DiffWorkerResponse } from "$lib/components/repo/diffWorker";
+import DiffWorker from "#lib/components/repo/diffWorker.ts?worker";
+import type { DiffWorkerRequest, DiffWorkerResponse } from "#lib/components/repo/diffWorker.ts";
 
 // Strip Svelte 5 reactive proxies; postMessage throws DataCloneError.
 let diffWorkerInstance: Worker | undefined;

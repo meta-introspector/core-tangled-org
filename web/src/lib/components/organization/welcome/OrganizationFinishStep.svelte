@@ -28,7 +28,7 @@
 	import BookPlus from "$icon/book-plus";
 	import Layers2 from "$icon/layers-2";
 	import Server from "$icon/server";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
 	const slot = finishTile();
 

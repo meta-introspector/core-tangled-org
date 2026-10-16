@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent } from "storybook/test";
-	import CommitRows from "$lib/components/repo/CommitRows.svelte";
-	import CommitRow from "$lib/components/repo/CommitRow.svelte";
-	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import CommitRows from "#lib/components/repo/CommitRows.svelte";
+	import CommitRow from "#lib/components/repo/CommitRow.svelte";
+	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	const commit: CommitSummary = {
 		hash: "0123456789abcdef0123456789abcdef01234567",

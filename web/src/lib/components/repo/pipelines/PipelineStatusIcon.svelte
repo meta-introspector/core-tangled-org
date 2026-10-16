@@ -8,7 +8,7 @@
 	import ClockAlert from "$icon/clock-alert";
 	import RefreshCw from "$icon/refresh-cw";
 	import X from "$icon/x";
-	import type { PipelineStatus } from "$lib/components/repo/types";
+	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	export const STATUS_ICONS: Record<PipelineStatus, Component<SvelteHTMLElements["svg"]>> = {
 		pending: CircleDashed,
@@ -40,7 +40,7 @@
 		buttonIcon,
 		getButtonIconSize,
 		type ButtonIconVariants
-	} from "$lib/components/ui/Button.svelte";
+	} from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		status: PipelineStatus;

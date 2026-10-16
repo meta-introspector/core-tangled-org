@@ -1,4 +1,4 @@
-import type { BobbinContext } from "$lib/api/client";
+import type { BobbinContext } from "#lib/api/client.ts";
 import { isDid, isResourceUri, type Did } from "@atcute/lexicons/syntax";
 import {
 	enrich,
@@ -12,7 +12,7 @@ import {
 	type DocDescriptor,
 	type Enriched,
 	type Sidecar
-} from "$lib/api/enrich";
+} from "#lib/api/enrich.ts";
 import {
 	FOLLOWER_COUNT,
 	FOLLOWER_DOCS,
@@ -22,15 +22,15 @@ import {
 	REPO_OWNER_DOCS,
 	REPO_VIEW,
 	STAR_SUBJECT_DOCS
-} from "$lib/api/descriptors";
+} from "#lib/api/descriptors.ts";
 import {
 	ACCOUNT_MODERATION,
 	accountModerationOf,
 	getLabeledProfile,
 	profileModeration
-} from "$lib/api/moderationLabels";
-import { fetchPage } from "$lib/api/pagination";
-import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
+} from "#lib/api/moderationLabels.ts";
+import { fetchPage } from "#lib/api/pagination.ts";
+import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
 import {
 	getProfileActivity,
 	getProfiles,
@@ -38,16 +38,16 @@ import {
 	type RecordView,
 	type RepoRecord,
 	type ProfileRecord
-} from "$lib/api/records";
-import { repoOwnerOf } from "$lib/api/repo";
-import type { SearchPage } from "$lib/api/search";
+} from "#lib/api/records.ts";
+import { repoOwnerOf } from "#lib/api/repo.ts";
+import type { SearchPage } from "#lib/api/search.ts";
 import { isBlob } from "@atcute/lexicons/interfaces";
-import { formatBytes } from "$lib/api/blob";
-import type { StringRecord } from "$lib/api/records";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import type { VouchRecord } from "$lib/api/graph";
-import type * as OrgTangledFeedStar from "$lib/api/lexicons/types/org/tangled/feed/star";
-import type * as OrgTangledGraphFollow from "$lib/api/lexicons/types/org/tangled/graph/follow";
+import { formatBytes } from "#lib/api/blob.ts";
+import type { StringRecord } from "#lib/api/records.ts";
+import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
+import type { VouchRecord } from "#lib/api/graph.ts";
+import type * as OrgTangledFeedStar from "#lib/api/lexicons/types/org/tangled/feed/star.ts";
+import type * as OrgTangledGraphFollow from "#lib/api/lexicons/types/org/tangled/graph/follow.ts";
 import type {
 	RepoCardData,
 	StringCardData,
@@ -59,9 +59,9 @@ import type {
 	ActivityRepoRef,
 	ProfileActivityData,
 	ProfileActivityMonth
-} from "$lib/components/profile/types";
-import { repoKey } from "$lib/components/profile/types";
-import { toRepoCard as viewToRepoCard } from "$lib/components/timeline/mappers";
+} from "#lib/components/profile/types.ts";
+import { repoKey } from "#lib/components/profile/types.ts";
+import { toRepoCard as viewToRepoCard } from "#lib/components/timeline/mappers.ts";
 export const PROFILE_PAGE_LIMIT = 30;
 
 export interface ListPage<T> {

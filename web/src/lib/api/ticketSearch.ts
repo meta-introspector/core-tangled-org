@@ -1,10 +1,10 @@
 import { ClientResponseError } from "@atcute/client";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { enrich, type Enriched, type LinkDescriptor } from "$lib/api/enrich";
-import type { TicketRecord, TicketState } from "$lib/api/records";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { TICKET_COLLECTION } from "$lib/api/ticket";
-import { resolveAuthors } from "$lib/ticketQuery";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { enrich, type Enriched, type LinkDescriptor } from "#lib/api/enrich.ts";
+import type { TicketRecord, TicketState } from "#lib/api/records.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
+import { resolveAuthors } from "#lib/ticketQuery.ts";
 
 export interface TicketHit {
 	uri: string;

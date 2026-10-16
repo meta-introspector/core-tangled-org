@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createDeliberiClient } from "$lib/api/deliberi";
-	import { addEmail } from "$lib/api/emails";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createDeliberiClient } from "#lib/api/deliberi.ts";
+	import { addEmail } from "#lib/api/emails.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Send from "$icon/send";
 	import X from "$icon/x";
 	import Check from "$icon/check";

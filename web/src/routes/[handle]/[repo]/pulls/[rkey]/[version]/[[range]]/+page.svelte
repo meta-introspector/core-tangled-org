@@ -3,10 +3,10 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { ComponentProps } from "svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import repoPullsPullviewpageSkeletonFixture from "$lib/bones/repo-pulls-pullviewpage--skeleton-fixture.bones.json";
-	import PullViewPage from "$routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewPage.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import repoPullsPullviewpageSkeletonFixture from "#lib/bones/repo-pulls-pullviewpage--skeleton-fixture.bones.json";
+	import PullViewPage from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewPage.svelte";
 
 	type LoadedPullViewData = Awaited<ComponentProps<typeof PullViewPage>["data"]>;
 

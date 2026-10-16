@@ -15,7 +15,7 @@
 	import Download from "$icon/download";
 	import ExternalLink from "$icon/external-link";
 	import X from "$icon/x";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
 		percent?: number;

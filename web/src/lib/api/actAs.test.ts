@@ -14,7 +14,7 @@ import {
 	createDelegatedSession,
 	delegatedSessionController,
 	getOrCreateDelegatedSession
-} from "$lib/api/actAs";
+} from "#lib/api/actAs.ts";
 
 vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	const mod = await importOriginal<Record<string, unknown>>();

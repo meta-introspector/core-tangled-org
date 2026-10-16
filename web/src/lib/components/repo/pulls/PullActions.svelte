@@ -16,12 +16,12 @@
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import { mobile } from "$lib/mobile.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import SplitButton from "$lib/components/ui/SplitButton.svelte";
-	import type { TicketState } from "$lib/api/records";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import { mobile } from "#lib/mobile.svelte.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import SplitButton from "#lib/components/ui/SplitButton.svelte";
+	import type { TicketState } from "#lib/api/records.ts";
 
 	interface Props {
 		pullState: TicketState;

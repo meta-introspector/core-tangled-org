@@ -1,5 +1,5 @@
-import type { CommitSummary } from "$lib/api/repo";
-import { isMarkdownFile } from "$lib/markup";
+import type { CommitSummary } from "#lib/api/repo.ts";
+import { isMarkdownFile } from "#lib/markup/index.ts";
 
 export type BlobKind = "code" | "markup" | "svg" | "image" | "video" | "submodule" | "other";
 

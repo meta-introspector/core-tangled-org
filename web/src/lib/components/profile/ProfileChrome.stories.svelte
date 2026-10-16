@@ -2,16 +2,16 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import type { CanonicalResourceUri } from "@atcute/lexicons/syntax";
-	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
-	import { clear as clearCache } from "$lib/api/cache";
-	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
-	import OverviewTab from "$lib/components/profile/tabs/OverviewTab.svelte";
-	import type { ProfileRecord } from "$lib/api/records";
+	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
+	import { clear as clearCache } from "#lib/api/cache.ts";
+	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
+	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import type { ProfileRecord } from "#lib/api/records.ts";
 	import type {
 		ProfileActivityData,
 		ProfileCounts,
 		RepoCardData
-	} from "$lib/components/profile/types";
+	} from "#lib/components/profile/types.ts";
 
 	const identity = { did: "did:plc:david" as const, handle: "david.tngl.sh" };
 	const profileUri: CanonicalResourceUri = "at://did:plc:david/org.tangled.actor.profile/self";

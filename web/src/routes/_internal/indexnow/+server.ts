@@ -1,7 +1,7 @@
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
-import { submitToIndexNow, DEFAULT_INDEXNOW_HOST } from "$lib/server/indexnow";
-import { CURRENT_DID_KEY } from "$lib/auth/accounts";
+import { submitToIndexNow, DEFAULT_INDEXNOW_HOST } from "#lib/server/indexnow.ts";
+import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 
 /**
  * Internal proxy endpoint for IndexNow pings.

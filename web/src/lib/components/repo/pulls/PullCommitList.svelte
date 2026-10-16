@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
+	import { type Range } from "#lib/components/ui/RangeSelector.svelte";
 
 	export type PullCommitSelection =
 		| {
@@ -12,16 +12,16 @@
 </script>
 
 <script lang="ts">
-	import RangeSelector, { type RowActions } from "$lib/components/ui/RangeSelector.svelte";
-	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import PullCommitRow from "$lib/components/repo/pulls/PullCommitRow.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
-	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import RangeSelector, { type RowActions } from "#lib/components/ui/RangeSelector.svelte";
+	import GraphCell, { type Band } from "#lib/components/ui/GraphCell.svelte";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import PullCommitRow from "#lib/components/repo/pulls/PullCommitRow.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import MessageSquare from "$icon/message-square";
-	import type { LineStat } from "$lib/api/diff";
+	import type { LineStat } from "#lib/api/diff.ts";
 
 	interface Props {
 		commits: CommitSummary[];

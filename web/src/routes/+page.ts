@@ -1,8 +1,8 @@
 import { redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { httpStatusFor, settle, toHttpError } from "$lib/api/load";
-import { getProfile } from "$lib/api/records";
-import { loadFeed, loadTrendingRepos } from "$lib/components/timeline/load";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { httpStatusFor, settle, toHttpError } from "#lib/api/load.ts";
+import { getProfile } from "#lib/api/records.ts";
+import { loadFeed, loadTrendingRepos } from "#lib/components/timeline/load.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

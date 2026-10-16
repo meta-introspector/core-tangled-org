@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
-	import { formatCount } from "$lib/format";
-	import Button from "$lib/components/ui/Button.svelte";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import { formatCount } from "#lib/format.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		reaction: ReactionGroup;

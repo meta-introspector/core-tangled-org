@@ -3,22 +3,22 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
-	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import { createLoad } from "$lib/action.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import { createLoad } from "#lib/action.svelte.ts";
 	import {
 		createFixtureNotifications,
 		getNotifications,
 		type Notifications
-	} from "$lib/notifications.svelte";
-	import { notificationCategory } from "$lib/components/notifications/notification";
-	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
-	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
+	} from "#lib/notifications.svelte.ts";
+	import { notificationCategory } from "#lib/components/notifications/notification.ts";
+	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
+	import NotificationToolbar from "#lib/components/notifications/NotificationToolbar.svelte";
 	import type {
 		CategoryFilter,
 		NotificationSummary,
 		ReadFilter
-	} from "$lib/components/notifications/types";
+	} from "#lib/components/notifications/types.ts";
 
 	interface Props {
 		/** optional fixture override for storybook; omitted → loads from deliberi */

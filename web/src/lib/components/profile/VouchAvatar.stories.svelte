@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
-	import type { NetworkVouchItem, VouchKind } from "$lib/api/graph";
+	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
+	import type { NetworkVouchItem, VouchKind } from "#lib/api/graph.ts";
 
 	const viewer = "did:plc:alice";
 	const actor = "did:plc:subject";

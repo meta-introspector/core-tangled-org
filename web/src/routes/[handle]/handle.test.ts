@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { load as handleLayoutLoad } from "$routes/[handle]/+layout";
-import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout.server";
-import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
-import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "$lib/api/moderationLabels";
-import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "$lib/api/enrich";
+import { load as handleLayoutLoad } from "#routes/[handle]/+layout.ts";
+import { load as repoLayoutLoad } from "#routes/[handle]/[repo]/+layout.server.ts";
+import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
+import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "#lib/api/moderationLabels.ts";
+import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "#lib/api/enrich.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
 	[ref]: {

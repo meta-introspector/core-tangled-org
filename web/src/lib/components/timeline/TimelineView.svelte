@@ -3,20 +3,20 @@
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Globe from "$icon/globe";
 	import UserRoundGroup from "$icon/user-round-group";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import Announcements from "$lib/components/timeline/Announcements.svelte";
-	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
-	import Timeline from "$lib/components/timeline/Timeline.svelte";
-	import TrendingRepos from "$lib/components/timeline/TrendingRepos.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import timelineTimelineSkeletonFixture from "$lib/bones/timeline-timeline--skeleton-fixture.bones.json";
-	import type { RepoCardData } from "$lib/components/profile/types";
-	import type { NotificationSummary } from "$lib/components/notifications/types";
-	import type { RecentItemData } from "$lib/components/timeline/types";
-	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import Announcements from "#lib/components/timeline/Announcements.svelte";
+	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
+	import Timeline from "#lib/components/timeline/Timeline.svelte";
+	import TrendingRepos from "#lib/components/timeline/TrendingRepos.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import timelineTimelineSkeletonFixture from "#lib/bones/timeline-timeline--skeleton-fixture.bones.json";
+	import type { RepoCardData } from "#lib/components/profile/types.ts";
+	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
+	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let {
 		feed = [],

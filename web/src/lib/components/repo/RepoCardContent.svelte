@@ -5,12 +5,15 @@
 	import GitFork from "$icon/git-fork";
 	import CircleDot from "$icon/circle-dot";
 	import GitPullRequest from "$icon/git-pull-request";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import StarButton from "$lib/components/repo/StarButton.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
-	import { formatCount } from "$lib/format";
-	import { createOptimisticCount } from "$lib/optimistic.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import StarButton from "#lib/components/repo/StarButton.svelte";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
+	import type { RepoCardData, StarChange } from "#lib/components/profile/types.ts";
+	import { formatCount } from "#lib/format.ts";
+	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
 	let {
 		repo,
 		starButton = true,

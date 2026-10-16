@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
-	import { formatCount } from "$lib/format";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import User from "$lib/components/ui/User.svelte";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import { formatCount } from "#lib/format.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import User from "#lib/components/ui/User.svelte";
 
 	interface Props {
 		reactions: ReactionGroup[];

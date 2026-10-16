@@ -1,14 +1,17 @@
-import tailwindcss from "@tailwindcss/vite";
+import cloudflareAdapter from "@sveltejs/adapter-cloudflare";
+import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
-import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata";
+import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata.ts";
+import { testids } from "./scripts/testids.ts";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
-const dirname =
-	typeof __dirname !== "undefined" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
+
+const dirname = import.meta.dirname;
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 const devHost = process.env.VITE_DEV_HOST ?? "127.0.0.1";
@@ -30,6 +33,10 @@ const devScope =
 	process.env.VITE_OAUTH_SCOPE ??
 	(process.env.VITE_OAUTH_CLIENT_ID ? oauthMetadata.scope : loopbackScope);
 const devClientId = loopbackClientId(devRedirectUri, devScope);
+const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
+const injectTestIds = process.env.E2E_TESTIDS === "true";
+const wranglerConfig = process.env.WRANGLER_CONFIG ?? "wrangler.dev.jsonc";
+
 export default defineConfig({
 	plugins: [
 		{
@@ -54,10 +61,38 @@ export default defineConfig({
 			}
 		},
 		tailwindcss(),
-		Icons({
-			compiler: "svelte"
-		}),
-		sveltekit()
+		Icons({ compiler: "svelte" }),
+		sveltekit({
+			preprocess: [vitePreprocess(), ...(injectTestIds ? [testids()] : [])],
+			compilerOptions: {
+				runes: ({ filename }) =>
+					filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
+				// `await` in templates, so a page can hand a streamed promise straight to
+				// <svelte:boundary pending> instead of threading {#await} through every view
+				experimental: { async: true }
+			},
+			adapter: useCloudflareAdapter
+				? cloudflareAdapter({
+						config: wranglerConfig,
+						// dev-only: serve the worker bindings locally; remoteBindings would need tokens
+						platformProxy: {
+							configPath: wranglerConfig,
+							persist: true,
+							remoteBindings: false
+						}
+					})
+				: adapter(),
+			// defaults to the build's clock, which makes every build of the same source
+			// differ. the deploys pass the web tree's git hash, so it only changes with the app
+			version: { name: process.env.APP_VERSION || undefined },
+			paths: {
+				// GFE is evil and rewrites // to /
+				// so we do this to have /_app/ be at root always which means it doesnt break
+				// bcz // -> / removes a depth level which makes browser try to fetch app
+				// bundle that doesnt exist at that path
+				relative: false
+			}
+		})
 	],
 	resolve: {
 		alias: {

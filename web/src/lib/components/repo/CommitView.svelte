@@ -7,19 +7,19 @@
 		type RepoDiff,
 		type RepoDiffDeps,
 		type RepoDiffSpec
-	} from "$lib/api/repoDiff";
-	import { browser } from "$app/environment";
-	import { formatPatchUrl } from "$lib/api/knotmirror";
-	import { getPatchStream } from "$lib/api/patchStream";
-	import type { CommitDetail } from "$lib/api/repo";
-	import { FULL_HASH_RE } from "$lib/api/repo";
-	import CommitHeader from "$lib/components/repo/CommitHeader.svelte";
-	import DiffView from "$lib/components/repo/DiffView.svelte";
-	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
-	import { blobHref } from "$lib/components/repo/urls";
-	import type { DiffStyle } from "$lib/components/repo/pierre";
-	import Card from "$lib/components/ui/Card.svelte";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
+	} from "#lib/api/repoDiff.ts";
+	import { browser } from "$app/env";
+	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+	import { getPatchStream } from "#lib/api/patchStream.ts";
+	import type { CommitDetail } from "#lib/api/repo.ts";
+	import { FULL_HASH_RE } from "#lib/api/repo.ts";
+	import CommitHeader from "#lib/components/repo/CommitHeader.svelte";
+	import DiffView from "#lib/components/repo/DiffView.svelte";
+	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
+	import { blobHref } from "#lib/components/repo/urls.ts";
+	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+	import Card from "#lib/components/ui/Card.svelte";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 
 	interface Props {
 		ownerHandle: string;

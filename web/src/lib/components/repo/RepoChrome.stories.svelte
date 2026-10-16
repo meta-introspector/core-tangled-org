@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import { accessFor } from "$lib/api/access";
-	import repoRepochromeSkeletonFixture from "$lib/bones/repo-repochrome--skeleton-fixture.bones.json";
-	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
+	import { accessFor } from "#lib/api/access.ts";
+	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
+	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
+	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

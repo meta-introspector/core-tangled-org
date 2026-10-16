@@ -36,8 +36,8 @@
 
 <script lang="ts">
 	import { page } from "$app/state";
-	import { loginHrefFor } from "$lib/auth/guards";
-	import Button from "$lib/components/ui/Button.svelte";
+	import { loginHrefFor } from "#lib/auth/guards.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 	import ShieldCheck from "$icon/shield-check";
 	import ShieldBan from "$icon/shield-ban";
 	import ShieldOff from "$icon/shield-off";
@@ -45,16 +45,16 @@
 	import ArrowRight from "$icon/arrow-right";
 	import X from "$icon/x";
 	import Check from "$icon/check";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createAction } from "$lib/action.svelte";
-	import { putVouch, deleteVouch, type VouchKind } from "$lib/api/graph";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import type { DirectVouch, NetworkVouch } from "$lib/components/profile/types";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { putVouch, deleteVouch, type VouchKind } from "#lib/api/graph.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import type { DirectVouch, NetworkVouch } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		profileDid: string;

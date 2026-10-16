@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { stringHref } from "$lib/components/strings/urls";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import PagedList from "$lib/components/profile/PagedList.svelte";
-	import { listView } from "$lib/components/profile/listView.svelte";
-	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "$lib/components/profile/pages";
-	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
-	import type { StarData } from "$lib/components/profile/types";
+	import { stringHref } from "#lib/components/strings/urls.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import PagedList from "#lib/components/profile/PagedList.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
+	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "#lib/components/profile/pages.ts";
+	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
+	import type { StarData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		initial: StarData[];

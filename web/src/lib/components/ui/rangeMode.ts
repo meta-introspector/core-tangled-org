@@ -1,4 +1,4 @@
-import type { Range } from "$lib/components/ui/RangeSelector.svelte";
+import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 
 export type RangeMode =
 	| "resize"

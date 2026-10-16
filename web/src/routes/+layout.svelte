@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { afterNavigate, goto, invalidateAll } from "$app/navigation";
-	import { endNavigation } from "$lib/api/load";
+	import { afterNavigate, goto, refreshAll } from "$app/navigation";
+	import { endNavigation } from "#lib/api/load.ts";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
-	import { createAuth, resumeSignIn, AUTH_KEY } from "$lib/auth.svelte";
-	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
-	import Footer from "$lib/components/shell/Footer.svelte";
-	import Topbar from "$lib/components/shell/Topbar.svelte";
-	import AttestationBanner from "$lib/components/attestations/AttestationBanner.svelte";
-	import MigrationLanding from "$lib/components/migration/MigrationLanding.svelte";
-	import Lightbox from "$lib/components/ui/Lightbox.svelte";
-	import { lightbox, zoomMarkupImages } from "$lib/lightbox.svelte";
+	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
+	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
+	import Footer from "#lib/components/shell/Footer.svelte";
+	import Topbar from "#lib/components/shell/Topbar.svelte";
+	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
+	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
+	import Lightbox from "#lib/components/ui/Lightbox.svelte";
+	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -59,7 +59,7 @@
 		const returnTo = page.url.pathname + page.url.search;
 		const handle = auth.accounts.find((account) => account.did === did)?.handle ?? did;
 		try {
-			if (await auth.switchAccount(did, returnTo)) await invalidateAll();
+			if (await auth.switchAccount(did, returnTo)) await refreshAll();
 		} catch {
 			await loginErrorRedirect("session", handle, returnTo);
 		}
@@ -67,7 +67,7 @@
 
 	const signOut = async () => {
 		await auth.signOut();
-		await invalidateAll();
+		await refreshAll();
 	};
 
 	const signedIn = $derived(Boolean(auth.currentUser));

@@ -7,11 +7,11 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import { fade } from "svelte/transition";
 	import RotateCcw from "$icon/rotate-ccw";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ChatAvatar from "$lib/components/home/ChatAvatar.svelte";
-	import ChatBubble from "$lib/components/home/ChatBubble.svelte";
-	import ChatEvent from "$lib/components/home/ChatEvent.svelte";
-	import type { ChatLine, ChatScript } from "$lib/components/home/chat";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ChatAvatar from "#lib/components/home/ChatAvatar.svelte";
+	import ChatBubble from "#lib/components/home/ChatBubble.svelte";
+	import ChatEvent from "#lib/components/home/ChatEvent.svelte";
+	import type { ChatLine, ChatScript } from "#lib/components/home/chat.ts";
 
 	interface Props {
 		scripts: ChatScript[];

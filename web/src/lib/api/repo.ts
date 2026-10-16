@@ -1,10 +1,10 @@
 import { isDid } from "@atcute/lexicons/syntax";
-import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
-import type { LineStat } from "$lib/api/diff";
-import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
-import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
-import { hostForKnot } from "$lib/api/_request";
-import { knotOf, type Did, type KnotOrigin } from "$lib/api/syntax";
+import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
+import type { LineStat } from "#lib/api/diff.ts";
+import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
+import { hostForKnot } from "#lib/api/_request.ts";
+import { knotOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import {
 	getRepoByName,
 	getRepoByRepoDid,
@@ -12,18 +12,18 @@ import {
 	type RecordView,
 	type RepoRecord,
 	type RepoView
-} from "$lib/api/records";
+} from "#lib/api/records.ts";
 import { ok } from "@atcute/client";
 import {
 	mainSchema as describeRepoSchema,
 	type $output as DescribeRepoOutput,
 	type $params as DescribeRepoParams
-} from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
-import { httpStatusFor } from "$lib/api/load";
-import { didFromUri } from "$lib/api/uri";
-import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
-import type * as ListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
-import type * as ListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
+} from "#lib/api/lexicons/types/sh/tangled/repo/describeRepo.ts";
+import { httpStatusFor } from "#lib/api/load.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import type * as Tree from "#lib/api/lexicons/types/sh/tangled/repo/tree.ts";
+import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
+import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 
 export interface GitSignature {
 	Name: string;
@@ -31,18 +31,7 @@ export interface GitSignature {
 	When: string;
 }
 
-// go-git's IsHash accepts uppercase hex too (hex.DecodeString), both sha1
-// and sha256 match case-insensitively
-export const FULL_HASH_RE = /^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;
-
-export const parseRawCommit = (spec: string): { ref: string; format: "patch" | "diff" } | null => {
-	const dot = spec.lastIndexOf(".");
-	if (dot === -1) return null;
-	const format = spec.slice(dot + 1);
-	if (format !== "patch" && format !== "diff") return null;
-	const ref = spec.slice(0, dot);
-	return FULL_HASH_RE.test(ref) ? { ref, format } : null;
-};
+export { FULL_HASH_RE, parseRawCommit } from "#lib/api/rawCommit.ts";
 
 export const repoOwnerOf = (
 	data: Sidecar,

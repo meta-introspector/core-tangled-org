@@ -1,13 +1,13 @@
 <script lang="ts">
-	import FileTree from "$lib/components/repo/FileTree.svelte";
-	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
-	import Readme from "$lib/components/repo/Readme.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoReadmeRenderedSanitizedHtml from "$lib/bones/repo-readme--rendered-sanitized-html.bones.json";
-	import bonesTreeviewSkeletonFixture from "$lib/bones/bones-treeview--skeleton-fixture.bones.json";
-	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import FileTree from "#lib/components/repo/FileTree.svelte";
+	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
+	import Readme from "#lib/components/repo/Readme.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import bonesTreeviewSkeletonFixture from "#lib/bones/bones-treeview--skeleton-fixture.bones.json";
+	import TreeHeader from "#lib/components/repo/TreeHeader.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	let { data } = $props();
 </script>

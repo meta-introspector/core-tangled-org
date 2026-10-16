@@ -1,4 +1,4 @@
-import dolly from "$static/logos/dolly.svg?raw";
+import dolly from "#static/logos/dolly.svg?raw";
 import { SVGPathData, SVGPathDataTransformer, type SVGCommand } from "svg-pathdata";
 
 export const DOLLY = /\sd="([^"]+)"/.exec(dolly)![1]!;

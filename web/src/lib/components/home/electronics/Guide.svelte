@@ -1,7 +1,7 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-	import type { Pt } from "$lib/components/home/electronics/iso";
+	import type { Pt } from "#lib/components/home/electronics/iso.ts";
 
 	interface Props {
 		from: Pt;

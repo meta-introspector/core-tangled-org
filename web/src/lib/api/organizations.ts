@@ -1,14 +1,14 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { cached, invalidate } from "$lib/api/cache";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { listDelegatedAccounts } from "$lib/api/delegation";
-import { PROFILE_COLLECTION } from "$lib/api/profile";
-import { getProfiles, type ProfileRecord } from "$lib/api/records";
-import { removeController } from "$lib/api/tranquil";
-import { didFromUri } from "$lib/api/uri";
-import { forgetOrgDid } from "$lib/auth/accounts";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { cached, invalidate } from "#lib/api/cache.ts";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import { getProfiles, type ProfileRecord } from "#lib/api/records.ts";
+import { removeController } from "#lib/api/tranquil.ts";
+import { didFromUri } from "#lib/api/uri.ts";
+import { forgetOrgDid } from "#lib/auth/accounts.ts";
 
 export type OrganizationRole = "owner" | "member";
 

@@ -1,9 +1,9 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { redirect } from "@sveltejs/kit";
-import { formatPatchUrl } from "$lib/api/knotmirror";
-import { getPatchStream } from "$lib/api/patchStream";
-import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
-import { settle, stream } from "$lib/api/load";
+import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+import { getPatchStream } from "#lib/api/patchStream.ts";
+import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "#lib/api/pullRoute.ts";
+import { settle, stream } from "#lib/api/load.ts";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 

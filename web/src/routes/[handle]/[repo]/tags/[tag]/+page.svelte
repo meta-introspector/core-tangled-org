@@ -1,10 +1,10 @@
 <script lang="ts">
-	import TagCard from "$lib/components/repo/TagCard.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import tagCard from "$lib/bones/repo-tagcard--annotated.bones.json";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { tagCard as tagOgCard } from "$lib/seo/og";
+	import TagCard from "#lib/components/repo/TagCard.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import tagCard from "#lib/bones/repo-tagcard--annotated.bones.json";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { tagCard as tagOgCard } from "#lib/seo/og.ts";
 
 	let { data } = $props();
 </script>

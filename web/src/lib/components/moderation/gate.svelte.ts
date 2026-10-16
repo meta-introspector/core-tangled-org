@@ -1,13 +1,13 @@
 import { parseCanonicalResourceUri, type Nsid } from "@atcute/lexicons/syntax";
-import { COMMENT_COLLECTION } from "$lib/api/comment";
+import { COMMENT_COLLECTION } from "#lib/api/comment.ts";
 import {
 	isAccountModeration,
 	type Moderation,
 	type ModerationLevel
-} from "$lib/api/moderationLabels";
-import { PROFILE_COLLECTION } from "$lib/api/profile";
-import { TICKET_COLLECTION } from "$lib/api/ticket";
-import { getAuth } from "$lib/auth.svelte";
+} from "#lib/api/moderationLabels.ts";
+import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
+import { getAuth } from "#lib/auth.svelte.ts";
 
 const RECORD_NOUNS: Partial<Record<Nsid, string>> = {
 	[PROFILE_COLLECTION]: "profile",

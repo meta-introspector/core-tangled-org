@@ -1,8 +1,8 @@
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { attested, knotProcedure, type CobRef, type KnotWrite } from "$lib/api/cob";
-import { createTicket, eraseTicket, type TicketProse } from "$lib/api/ticket";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { attested, knotProcedure, type CobRef, type KnotWrite } from "#lib/api/cob.ts";
+import { createTicket, eraseTicket, type TicketProse } from "#lib/api/ticket.ts";
 import {
 	didOf,
 	nsidOf,
@@ -11,8 +11,8 @@ import {
 	type GitOid,
 	type KnotOrigin,
 	type Nsid
-} from "$lib/api/syntax";
-import { buildUrl, toResponseError } from "$lib/api/_request";
+} from "#lib/api/syntax.ts";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 
 export interface PatchRange {
 	base: GitOid;

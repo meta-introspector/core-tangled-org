@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Guide from "$lib/components/home/electronics/Guide.svelte";
-	import Plate from "$lib/components/home/electronics/Plate.svelte";
-	import Solid from "$lib/components/home/electronics/Solid.svelte";
-	import Logo from "$lib/components/home/electronics/Logo.svelte";
-	import { Insert } from "$lib/components/home/electronics/insert.svelte";
+	import Guide from "#lib/components/home/electronics/Guide.svelte";
+	import Plate from "#lib/components/home/electronics/Plate.svelte";
+	import Solid from "#lib/components/home/electronics/Solid.svelte";
+	import Logo from "#lib/components/home/electronics/Logo.svelte";
+	import { Insert } from "#lib/components/home/electronics/insert.svelte.ts";
 	import {
 		centre,
 		circle,
@@ -13,7 +13,7 @@
 		rounded,
 		sketch,
 		type Pt
-	} from "$lib/components/home/electronics/iso";
+	} from "#lib/components/home/electronics/iso.ts";
 	import {
 		BOARD,
 		HOLES,
@@ -23,8 +23,8 @@
 		cartridge,
 		type Mark,
 		type Part
-	} from "$lib/components/home/electronics/pi";
-	import { Loop } from "$lib/motion/loop.svelte";
+	} from "#lib/components/home/electronics/pi.ts";
+	import { Loop } from "#lib/motion/loop.svelte.ts";
 
 	interface Props {
 		class?: string;

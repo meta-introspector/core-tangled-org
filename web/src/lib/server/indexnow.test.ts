@@ -6,7 +6,7 @@ import {
 	DEFAULT_INDEXNOW_KEY,
 	DEFAULT_INDEXNOW_HOST,
 	type IndexNowPayload
-} from "$lib/server/indexnow";
+} from "#lib/server/indexnow.ts";
 
 describe("IndexNow integration", () => {
 	it("returns error for empty URLs", async () => {

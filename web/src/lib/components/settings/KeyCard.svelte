@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import KeyCardContent from "$lib/components/settings/KeyCardContent.svelte";
+	import Card, { type CardVariants } from "#lib/components/ui/Card.svelte";
+	import KeyCardContent from "#lib/components/settings/KeyCardContent.svelte";
 
 	interface Props {
 		name: string;

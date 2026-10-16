@@ -1,10 +1,10 @@
 <script lang="ts">
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
-	import TimelineTargetHeader from "$lib/components/timeline/TimelineTargetHeader.svelte";
-	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { RepoEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
+	import TimelineTargetHeader from "#lib/components/timeline/TimelineTargetHeader.svelte";
+	import { toRepoCard, repoHref } from "#lib/components/timeline/mappers.ts";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let { items, signedIn = false }: { items: TimelineEvent<RepoEvent>[]; signedIn?: boolean } =
 		$props();

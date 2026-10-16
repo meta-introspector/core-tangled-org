@@ -1,12 +1,12 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
-	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
-	import { sampleComments, sampleMarkup } from "$fixtures/comments";
-	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommentView } from "$lib/components/comment/comments";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import type { ReactionGroup, ReactionKind } from "$lib/components/reaction/reactions";
+	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
+	import { sampleComments, sampleMarkup } from "#fixtures/comments.ts";
+	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import type { ReactionGroup, ReactionKind } from "#lib/components/reaction/reactions.ts";
 
 	type Props = ComponentProps<typeof PullDiscussion>;
 

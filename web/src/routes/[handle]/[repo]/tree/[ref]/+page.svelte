@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoRepoindexviewSkeletonFixture from "$lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
-	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoRepoindexviewSkeletonFixture from "#lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
+	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 

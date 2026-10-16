@@ -1,12 +1,12 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { TokenRefreshError, type Session } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { orgDidsControlledBy } from "$lib/auth/accounts";
+import { orgDidsControlledBy } from "#lib/auth/accounts.ts";
 import {
 	revokeAllOrgSessions,
 	revokeOrgSessionsFor,
 	type OrgSessionDependencies
-} from "$lib/auth/orgSessions";
+} from "#lib/auth/orgSessions.ts";
 
 const alice = "did:plc:alice" as Did;
 const bob = "did:plc:bob" as Did;

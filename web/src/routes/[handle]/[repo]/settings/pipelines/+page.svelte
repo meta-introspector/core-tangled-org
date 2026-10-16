@@ -1,34 +1,34 @@
 <script lang="ts">
-	import { invalidateAll } from "$app/navigation";
+	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { serviceUrlFor } from "$lib/api/_request";
-	import { createBobbinClient } from "$lib/api/client";
-	import { getPreferences } from "$lib/api/preferences";
-	import { editManifest } from "$lib/api/repoSettings";
-	import { serviceDidForHost } from "$lib/auth/agent";
-	import { spindleTargetOf } from "$lib/api/spindlewrite";
-	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
-	import { getAuth } from "$lib/auth.svelte";
-	import { guardUnsavedChanges } from "$lib/unsavedChanges";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
-	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
-	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
-	import DocsButton from "$lib/components/settings/DocsButton.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { getPreferences } from "#lib/api/preferences.ts";
+	import { editManifest } from "#lib/api/repoSettings.ts";
+	import { serviceDidForHost } from "#lib/auth/agent.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { listSecrets, removeSecret, type Secret } from "#lib/api/secrets.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
+	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
+	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
+	import DocsButton from "#lib/components/settings/DocsButton.svelte";
 	import Check from "$icon/check";
 	import ChevronDown from "$icon/chevron-down";
 	import Plus from "$icon/plus";
@@ -71,7 +71,7 @@
 					: serviceDidForHost(chosen)
 				: undefined
 		});
-		await invalidateAll();
+		await refreshAll();
 	});
 
 	const spindles = createLoad(async (): Promise<string[]> => {

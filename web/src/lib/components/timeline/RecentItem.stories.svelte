@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RecentItem from "$lib/components/timeline/RecentItem.svelte";
-	import type { RecentItemData } from "$lib/components/timeline/types";
+	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	const visited = "2025-06-04T09:00:00Z";
 

@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { IdentityCache } from "$lib/api/identity";
-	import VouchCard from "$lib/components/profile/VouchCard.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { resolveVouches } from "$lib/components/profile/pages";
-	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
-	import type { VouchData } from "$lib/components/profile/types";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { IdentityCache } from "#lib/api/identity.ts";
+	import VouchCard from "#lib/components/profile/VouchCard.svelte";
+	import Section from "#lib/components/ui/Section.svelte";
+	import Error from "#lib/components/ui/Error.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import { resolveVouches } from "#lib/components/profile/pages.ts";
+	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
+	import type { VouchData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		did: string;

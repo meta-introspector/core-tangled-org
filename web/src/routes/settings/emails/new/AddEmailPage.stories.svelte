@@ -10,7 +10,7 @@
 		pending,
 		serviceAuth,
 		unverifiedEmail
-	} from "$fixtures/emails";
+	} from "#fixtures/emails.ts";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 

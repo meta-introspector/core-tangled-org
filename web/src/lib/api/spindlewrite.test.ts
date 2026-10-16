@@ -1,30 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mainSchema as addSecretSchema } from "$lib/api/lexicons/types/org/tangled/secret/addSecret";
-import { didOf, type Capability, type KnotOrigin } from "$lib/api/syntax";
+import { mainSchema as addSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/addSecret.ts";
+import { didOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
 
 const knot = "knot.test" as KnotOrigin;
 const minted = vi.hoisted(() => vi.fn());
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
 	mintServiceAuth: async () => "user-token",
 	serviceDidForHost: (host: string) => `did:web:${host}`,
 	hostForServiceDid: () => null
 }));
 
-vi.mock("$lib/api/knot", () => ({
+vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async (asked: KnotOrigin) =>
 		asked === "knot.test"
 			? (["knot-repo-token-mint"] as unknown as readonly Capability[])
 			: null
 }));
 
-vi.mock("$lib/api/cob", () => ({
+vi.mock("#lib/api/cob.ts", () => ({
 	knotProcedure: minted
 }));
 
-const { spindleXrpc } = await import("$lib/api/spindlewrite");
+const { spindleXrpc } = await import("#lib/api/spindlewrite.ts");
 
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { knot, repoDid: didOf("did:plc:repoproof") };

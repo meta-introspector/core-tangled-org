@@ -1,10 +1,10 @@
 <script lang="ts">
-	import WorkflowRunView from "$lib/components/repo/pipelines/WorkflowRunView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { pipelineCard } from "$lib/seo/og";
-	import repoPipelinesWorkflowrunviewSkeletonFixture from "$lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
+	import WorkflowRunView from "#lib/components/repo/pipelines/WorkflowRunView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { pipelineCard } from "#lib/seo/og.ts";
+	import repoPipelinesWorkflowrunviewSkeletonFixture from "#lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>

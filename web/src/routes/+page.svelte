@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import TimelineView from "$lib/components/timeline/TimelineView.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -77,6 +77,6 @@
 		basePath="/"
 	/>
 {:else}
-	{@const { default: MarketingHome } = await import("$lib/components/home/MarketingHome.svelte")}
+	{@const { default: MarketingHome } = await import("#lib/components/home/MarketingHome.svelte")}
 	<MarketingHome />
 {/if}

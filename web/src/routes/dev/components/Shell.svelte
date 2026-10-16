@@ -7,10 +7,10 @@
 	import Search from "$icon/search";
 	import Sun from "$icon/sun";
 	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Logo from "$lib/components/ui/Logo.svelte";
-	import { plural } from "$lib/format";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
+	import { plural } from "#lib/format.ts";
 
 	interface Entry {
 		name: string;

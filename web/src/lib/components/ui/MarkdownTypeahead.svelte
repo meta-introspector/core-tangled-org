@@ -3,15 +3,15 @@
 	import getCaretCoordinates from "textarea-caret";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { createBobbinClient } from "$lib/api/client";
-	import { listCollaborators } from "$lib/api/collaborators";
-	import { getAuth } from "$lib/auth.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
-	import { TICKET_STATE_ICONS } from "$lib/components/repo/tickets/TicketStatePill.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import { tagInput } from "$lib/components/ui/TagInput.svelte";
-	import { applyEdit, findTrigger, type Trigger } from "$lib/components/ui/markdownFormat";
-	import { getMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { listCollaborators } from "#lib/api/collaborators.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import { TICKET_STATE_ICONS } from "#lib/components/repo/tickets/TicketStatePill.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import { tagInput } from "#lib/components/ui/TagInput.svelte";
+	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
+	import { getMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import {
 		filterTickets,
 		loadTickets,
@@ -19,7 +19,7 @@
 		suggestUsers,
 		type Suggestion,
 		type TicketSuggestion
-	} from "$lib/components/ui/markdownSuggestions";
+	} from "#lib/components/ui/markdownSuggestions.ts";
 
 	const VIEWPORT_INSET = 8;
 	const PANEL_GAP = 4;

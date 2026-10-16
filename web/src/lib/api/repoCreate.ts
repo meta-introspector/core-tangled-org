@@ -1,16 +1,16 @@
 import { ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { nsidOf, recordKeyOf, type Cid } from "$lib/api/syntax";
+import { nsidOf, recordKeyOf, type Cid } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitIndexedRecord } from "$lib/api/awaitRecord";
-import { hostForKnot, serviceUrlFor } from "$lib/api/_request";
-import { createBobbinClient } from "$lib/api/client";
-import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/createRepo";
-import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
-import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/deleteRepo";
-import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "$lib/api/write";
-import { pingIndexNow } from "$lib/api/indexnow";
-import { serviceDidForHost } from "$lib/auth/agent";
+import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
+import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
+import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
+import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
+import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "#lib/api/write.ts";
+import { pingIndexNow } from "#lib/api/indexnow.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
 

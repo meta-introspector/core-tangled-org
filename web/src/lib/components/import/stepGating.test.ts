@@ -3,7 +3,7 @@ import {
 	isAuthorizeGated,
 	isMigrateDisabled,
 	isRepoSelectGated
-} from "$lib/components/import/stepGating";
+} from "#lib/components/import/stepGating.ts";
 
 describe("stepGating", () => {
 	const dummyAccount = { login: "octocat" };

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ClientResponseError } from "@atcute/client";
-import { missingPermissions } from "$lib/auth/scopes";
-import oauthMetadata from "$lib/oauth-client-metadata";
+import { missingPermissions } from "#lib/auth/scopes.ts";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { Did } from "@atcute/lexicons/syntax";
 import {
@@ -16,14 +16,14 @@ import {
 	returnPathFrom,
 	startUrlFrom,
 	MigrationGrantRequired
-} from "$lib/api/migrator";
-import type { MigrationTask } from "$lib/api/migrator";
+} from "#lib/api/migrator.ts";
+import type { MigrationTask } from "#lib/api/migrator.ts";
 
 const agent = {
 	sub: "did:plc:alice" as Did
 } as unknown as OAuthUserAgent;
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: vi.fn(async (_agent, { aud, lxm }) => `mock-token-for-${aud}-${lxm}`),
 	serviceDidForHost: (host: string) =>
 		`did:web:${host.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`
@@ -119,7 +119,7 @@ describe("migrator client", () => {
 
 	it("getMigrationTask includes caller did in startUrl on 428 rather than dropping it", async () => {
 		vi.resetModules();
-		vi.doMock("$lib/api/_request", () => ({
+		vi.doMock("#lib/api/_request.ts", () => ({
 			serviceUrlFor: (h: string) => (h.startsWith("http") ? h : `https://${h}`),
 			serviceClient: () => ({}),
 			jsonGet: vi.fn(async () => {
@@ -132,7 +132,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { getMigrationTask: getTask } = await import("$lib/api/migrator");
+		const { getMigrationTask: getTask } = await import("#lib/api/migrator.ts");
 		let caught: unknown;
 		try {
 			await getTask(agent, host, "task-1");
@@ -151,13 +151,13 @@ describe("migrator client", () => {
 			name: "repo",
 			defaultBranch: "main"
 		}));
-		vi.doMock("$lib/api/_request", () => ({
+		vi.doMock("#lib/api/_request.ts", () => ({
 			serviceUrlFor: (h: string) => (h.startsWith("http") ? h : `https://${h}`),
 			serviceClient: vi.fn(),
 			jsonGet
 		}));
 
-		const { describeSource: describe } = await import("$lib/api/migrator");
+		const { describeSource: describe } = await import("#lib/api/migrator.ts");
 		const out = await describe(agent, host, "https://example.com/a/repo.git");
 
 		expect(jsonGet).toHaveBeenCalledTimes(1);
@@ -169,7 +169,7 @@ describe("migrator client", () => {
 
 	it("describeSource maps a grant requirement to MigrationGrantRequired", async () => {
 		vi.resetModules();
-		vi.doMock("$lib/api/_request", () => ({
+		vi.doMock("#lib/api/_request.ts", () => ({
 			serviceUrlFor: (h: string) => (h.startsWith("http") ? h : `https://${h}`),
 			serviceClient: () => ({}),
 			jsonGet: vi.fn(async () => {
@@ -182,7 +182,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { describeSource: describe } = await import("$lib/api/migrator");
+		const { describeSource: describe } = await import("#lib/api/migrator.ts");
 		let caught: unknown;
 		try {
 			await describe(agent, host, "https://example.com/a/repo.git");
@@ -198,7 +198,7 @@ describe("migrator client", () => {
 
 	it("describeSource keeps the server's error tag so the UI can show the message", async () => {
 		vi.resetModules();
-		vi.doMock("$lib/api/_request", () => ({
+		vi.doMock("#lib/api/_request.ts", () => ({
 			serviceUrlFor: (h: string) => (h.startsWith("http") ? h : `https://${h}`),
 			serviceClient: () => ({}),
 			jsonGet: vi.fn(async () => {
@@ -214,7 +214,7 @@ describe("migrator client", () => {
 			})
 		}));
 
-		const { describeSource: describe } = await import("$lib/api/migrator");
+		const { describeSource: describe } = await import("#lib/api/migrator.ts");
 		let caught: unknown;
 		try {
 			await describe(agent, host, "https://example.com/a/repo.git");

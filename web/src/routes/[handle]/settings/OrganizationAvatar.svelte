@@ -1,11 +1,11 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
-	import { invalidateAll } from "$app/navigation";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { saveOrganizationAvatar } from "$lib/api/orgProfile";
-	import type { ProfileRecord } from "$lib/api/records";
-	import AvatarForm from "$lib/components/settings/AvatarForm.svelte";
+	import { refreshAll } from "$app/navigation";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { saveOrganizationAvatar } from "#lib/api/orgProfile.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import AvatarForm from "#lib/components/settings/AvatarForm.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -21,7 +21,7 @@
 		if (!agent) throw new Error("Your session is still loading. Try again.");
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		await saveOrganizationAvatar(ctx, agent, identity.did as Did, image, profile);
-		await invalidateAll();
+		await refreshAll();
 	};
 </script>
 

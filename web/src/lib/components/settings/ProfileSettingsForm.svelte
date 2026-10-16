@@ -1,23 +1,23 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
-	import { createAction, createLoad } from "$lib/action.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { resolveMiniDoc } from "$lib/api/identity";
-	import { formFromProfile, profileFromForm } from "$lib/api/profileSettings";
-	import type { ProfileRecord } from "$lib/api/records";
-	import { getAuth } from "$lib/auth.svelte";
-	import { guardUnsavedChanges } from "$lib/unsavedChanges";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
-	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
-	import CodeChip from "$lib/components/settings/CodeChip.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { resolveMiniDoc } from "#lib/api/identity.ts";
+	import { formFromProfile, profileFromForm } from "#lib/api/profileSettings.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
+	import CodeChip from "#lib/components/settings/CodeChip.svelte";
 	import Pencil from "$icon/pencil";
 
 	interface Props {

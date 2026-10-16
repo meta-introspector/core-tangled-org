@@ -2,8 +2,8 @@
 	import type { Snippet } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { tv, type VariantProps } from "tailwind-variants";
-	import type { ButtonVariants } from "$lib/components/ui/Button.svelte";
-	import type { PopoverOrigin } from "$lib/components/ui/popover.svelte";
+	import type { ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import type { PopoverOrigin } from "#lib/components/ui/popover.svelte.ts";
 
 	export const dropdown = tv({
 		slots: {
@@ -83,8 +83,8 @@
 
 <script lang="ts">
 	import { onMount, setContext, tick } from "svelte";
-	import { popoverOrigin } from "$lib/components/ui/popover.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import { popoverOrigin } from "#lib/components/ui/popover.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	let {
 		id,

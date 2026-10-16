@@ -1,33 +1,37 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { browser } from "$app/environment";
-	import { goto, replaceState } from "$app/navigation";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { browser } from "$app/env";
+	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { onDestroy, untrack } from "svelte";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import X from "$icon/x";
 	import Github from "$icon/github";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { ClientResponseError, createBobbinClient } from "$lib/api/client";
-	import { fetchGitHubAccount, importGitHubProfile } from "$lib/api/githubImport";
-	import { listMigrationTasks, migrationsUnfinished } from "$lib/api/migrator";
-	import { uploadProfileAvatar, putProfile } from "$lib/api/profile";
-	import type { ProfileRecord } from "$lib/api/records";
-	import { createPubKey, deletePubKey, sshFingerprint } from "$lib/api/settings";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Logo from "$lib/components/ui/Logo.svelte";
-	import EmailsStep from "$lib/components/welcome/EmailsStep.svelte";
-	import FinishStep from "$lib/components/welcome/FinishStep.svelte";
-	import KeysStep, { type WelcomeKey } from "$lib/components/welcome/KeysStep.svelte";
-	import ProfileStep, { type ProfileDraft } from "$lib/components/welcome/ProfileStep.svelte";
-	import SocialStep from "$lib/components/welcome/SocialStep.svelte";
-	import WelcomeCard from "$lib/components/welcome/WelcomeCard.svelte";
-	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "$lib/components/welcome/steps";
-	import { markOnboardingDone, markProfileImported, profileImported } from "$lib/auth/onboarding";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+	import { fetchGitHubAccount, importGitHubProfile } from "#lib/api/githubImport.ts";
+	import { listMigrationTasks, migrationsUnfinished } from "#lib/api/migrator.ts";
+	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import { createPubKey, deletePubKey, sshFingerprint } from "#lib/api/settings.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
+	import EmailsStep from "#lib/components/welcome/EmailsStep.svelte";
+	import FinishStep from "#lib/components/welcome/FinishStep.svelte";
+	import KeysStep, { type WelcomeKey } from "#lib/components/welcome/KeysStep.svelte";
+	import ProfileStep, { type ProfileDraft } from "#lib/components/welcome/ProfileStep.svelte";
+	import SocialStep from "#lib/components/welcome/SocialStep.svelte";
+	import WelcomeCard from "#lib/components/welcome/WelcomeCard.svelte";
+	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "#lib/components/welcome/steps.ts";
+	import {
+		markOnboardingDone,
+		markProfileImported,
+		profileImported
+	} from "#lib/auth/onboarding.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -59,7 +63,6 @@
 		people.some((person) => person.viewerFollowRkey) ||
 			repos.some((repo) => repo.viewerStarRkey)
 	);
-
 	const profileComplete = $derived(
 		(draft.avatarFile !== null || Boolean(loadedProfile?.avatar)) &&
 			[draft.description, draft.pronouns, draft.website].every((value) => value.trim() !== "")
@@ -122,6 +125,7 @@
 					const url = new URL(
 						/^[a-z][a-z\d+.-]*:/i.test(website) ? website : `https://${website}`
 					);
+
 					if (url.protocol !== "http:" && url.protocol !== "https:") {
 						throw new Error("Website must use http or https.");
 					}
@@ -259,8 +263,9 @@
 			return;
 		}
 		const returnTo = encodeURIComponent("/welcome?github=import");
+
 		await goto(
-			`${resolve("/_internal/github/connect")}?return_to=${returnTo}` as ResolvedPathname
+			`${resolve("_internal/github/connect")}?return_to=${returnTo}` as ResolvedPathname
 		).catch(() => {
 			githubImport = "idle";
 		});
@@ -307,7 +312,7 @@
 		if (!browser || page.url.searchParams.get("github") !== "import" || !agent) return;
 		if (importingFor === agent.sub) return;
 		importingFor = agent.sub;
-		replaceState(resolve("/welcome"), {});
+		goto(resolve("welcome"), { shallow: true, replace: true });
 		void importFromGitHub();
 	});
 
@@ -327,8 +332,7 @@
 		void listMigrationTasks(agent, migratorUrl)
 			.then((tasks) => {
 				if (migrationsUnfinished(tasks)) unfinishedMigration = true;
-			})
-			// migrator failure must not block onboarding
+			}) // migrator failure must not block onboarding
 			.catch(() => undefined);
 	});
 </script>
@@ -349,7 +353,7 @@
 					You have an unfinished repository migration from GitHub.
 				</p>
 				<a
-					href={`${resolve("/repo/migrate")}#migrations` as ResolvedPathname}
+					href={`${resolve("repo/migrate")}#migrations` as ResolvedPathname}
 					class="hover:text-foreground-strong shrink-0 font-medium text-foreground-default underline"
 				>
 					View migration

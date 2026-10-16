@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createAction } from "$lib/action.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { redeemInviteCode, REDEEM_NSID } from "$lib/api/invite";
-	import { editSavedServices, hostOf } from "$lib/api/preferences";
-	import { missingPermissions, type Permission } from "$lib/auth/scopes";
-	import { PREFERENCES_LXMS, PREFERENCES_AUD } from "$lib/api/client";
-	import { serviceDidForHost } from "$lib/auth/agent";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { redeemInviteCode, REDEEM_NSID } from "#lib/api/invite.ts";
+	import { editSavedServices, hostOf } from "#lib/api/preferences.ts";
+	import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+	import { PREFERENCES_LXMS, PREFERENCES_AUD } from "#lib/api/client.ts";
+	import { serviceDidForHost } from "#lib/auth/agent.ts";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Check from "$icon/check";
 	import TriangleAlert from "$icon/triangle-alert";
 	import Settings from "$icon/settings";
 	import type { Did, Nsid } from "@atcute/lexicons/syntax";
-	import Card from "$lib/components/ui/Card.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	const auth = getAuth();
 

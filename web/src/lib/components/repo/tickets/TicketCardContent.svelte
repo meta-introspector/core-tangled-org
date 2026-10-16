@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
-	import { pluralize } from "$lib/format";
+	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
+	import { pluralize } from "#lib/format.ts";
 
 	interface Props {
 		ownerHandle: string;

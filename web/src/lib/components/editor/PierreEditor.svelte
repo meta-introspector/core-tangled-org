@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import { File } from "@pierre/diffs";
 	import { Editor, type EditorChangeEvent } from "@pierre/diffs/edit";
-	import { clearPierreRender, pierreFileOptions } from "$lib/components/repo/pierre";
+	import { clearPierreRender, pierreFileOptions } from "#lib/components/repo/pierre.ts";
 
 	interface Props {
 		name?: string;

@@ -13,10 +13,10 @@
 	import type { Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import TagPlus from "$icon/tag-plus";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
-	import { formatCount, plural } from "$lib/format";
-	import type { Label } from "$lib/components/repo/LabelPanel.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
+	import { formatCount, plural } from "#lib/format.ts";
+	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
 		labels: Label[];

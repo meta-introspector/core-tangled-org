@@ -1,7 +1,7 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "$lib/api/cob";
-import { datetimeOf, nsidOf, type Did, type KnotOrigin, type LabelKey } from "$lib/api/syntax";
-import type { TicketRecord, TicketState } from "$lib/api/records";
+import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import { datetimeOf, nsidOf, type Did, type KnotOrigin, type LabelKey } from "#lib/api/syntax.ts";
+import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 
 // a pull is a ticket with a target branch
 export const TICKET_COLLECTION = nsidOf("org.tangled.track.ticket");

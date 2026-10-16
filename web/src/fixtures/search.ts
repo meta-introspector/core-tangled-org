@@ -1,4 +1,4 @@
-import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
+import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 
 export const searchResults = [
 	{

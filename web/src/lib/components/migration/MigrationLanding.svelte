@@ -1,18 +1,18 @@
 <script lang="ts">
-	import { invalidateAll } from "$app/navigation";
+	import { refreshAll } from "$app/navigation";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createAction } from "$lib/action.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import {
 		importFromLiar,
 		MigrationScopeError,
 		type ImportProgress
-	} from "$lib/migration/import";
-	import { waitForMigration, type MigrationConfig } from "$lib/migration/status";
+	} from "#lib/migration/import.ts";
+	import { waitForMigration, type MigrationConfig } from "#lib/migration/status.ts";
 
 	interface Props {
 		config: MigrationConfig & { bobbinUrl: string };
@@ -37,7 +37,7 @@
 		try {
 			if (!imported) {
 				const fetch = config.liarMock
-					? (await import("$lib/migration/mock")).mockLiarFetch
+					? (await import("#lib/migration/mock.ts")).mockLiarFetch
 					: undefined;
 				await importFromLiar(agent, {
 					liarPdsUrl: config.liarPdsUrl,
@@ -59,7 +59,7 @@
 					"Your data is migrated, but Tangled hasn't switched you over yet. Try again in a minute."
 				);
 			}
-			await invalidateAll();
+			await refreshAll();
 		} catch (cause) {
 			needsGrant = cause instanceof MigrationScopeError;
 			throw cause;

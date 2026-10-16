@@ -1,5 +1,5 @@
-import type * as OrgTangledShTombstone from "$lib/api/lexicons/types/org/tangled/shTombstone";
-import { datetimeOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
+import type * as OrgTangledShTombstone from "#lib/api/lexicons/types/org/tangled/shTombstone.ts";
+import { datetimeOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 
 // hydrant has to watch this collection
 export const TOMBSTONE_COLLECTION = nsidOf("org.tangled.shTombstone");

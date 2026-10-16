@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { camoUrl } from "$lib/server/camo";
-import { signableTarget } from "$lib/server/camotarget";
+import { camoUrl } from "#lib/server/camo.ts";
+import { signableTarget } from "#lib/server/camotarget.ts";
 import type { RequestHandler } from "./$types";
 
 // the signed url only changes when the secret does, so it can cache for a day

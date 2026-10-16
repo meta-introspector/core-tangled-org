@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import CodeResultCard from "$lib/components/search/CodeResultCard.svelte";
+	import CodeResultCard from "#lib/components/search/CodeResultCard.svelte";
 	import {
 		searchResults,
 		highLineNumberResult,
@@ -8,7 +8,7 @@
 		manyMatchesResult,
 		pathMatchOnlyResult,
 		markdownResult
-	} from "$fixtures/search";
+	} from "#fixtures/search.ts";
 
 	const { Story } = defineMeta({
 		title: "Search/CodeResultCard",

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 

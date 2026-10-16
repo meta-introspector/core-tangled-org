@@ -1,7 +1,11 @@
 import { page } from "$app/state";
-import { avatarUrl } from "$lib/avatar";
-import type { ProfileActivityData } from "$lib/components/profile/types";
-import type { PipelineStatus, PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
+import { avatarUrl } from "#lib/avatar.ts";
+import type { ProfileActivityData } from "#lib/components/profile/types.ts";
+import type {
+	PipelineStatus,
+	PipelineSummary,
+	WorkflowSummary
+} from "#lib/components/repo/types.ts";
 
 export function resolveOgreUrl(baseUrl?: string): string {
 	if (baseUrl) return baseUrl;

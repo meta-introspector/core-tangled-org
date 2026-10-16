@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { didOf } from "$lib/api/syntax";
+import { didOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import oauthMetadata from "$lib/oauth-client-metadata";
-import { missingPermissions } from "$lib/auth/scopes";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
 	mintServiceAuth: async () => "token",
 	serviceDidForHost: (host: string) => `did:web:${host}`,
 	hostForServiceDid: () => null
 }));
 
-vi.mock("$lib/api/knot", () => ({
+vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async () => null
 }));
 
@@ -29,7 +29,7 @@ const {
 	webhookEventSelection,
 	webhookIsActive,
 	webhookPermissions
-} = await import("$lib/api/webhooks");
+} = await import("#lib/api/webhooks.ts");
 
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const spindle = new URL("https://spindle.test");

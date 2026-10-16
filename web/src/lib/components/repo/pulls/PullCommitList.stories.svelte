@@ -1,10 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
-	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	type Props = ComponentProps<typeof PullCommitList>;
 
@@ -71,7 +71,7 @@
 </script>
 
 <script lang="ts">
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 
 	// the story is the owner: it holds the picked range and only moves it when
 	// `oncommit` asks, same as the real page's confirmCommits

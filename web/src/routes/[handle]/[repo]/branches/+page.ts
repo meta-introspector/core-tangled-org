@@ -1,8 +1,8 @@
-import { branches, gitTarget, requireGit } from "$lib/api/gitclient";
-import { REF_LIMIT } from "$lib/api/repoIndex";
-import { branchSummaries } from "$lib/api/repo";
-import { settle, stream } from "$lib/api/load";
-import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
+import { branches, gitTarget, requireGit } from "#lib/api/gitclient.ts";
+import { REF_LIMIT } from "#lib/api/repoIndex.ts";
+import { branchSummaries } from "#lib/api/repo.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { discoveredPageCount, offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

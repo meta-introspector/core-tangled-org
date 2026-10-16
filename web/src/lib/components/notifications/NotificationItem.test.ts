@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
-import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
-import { notifications } from "$lib/components/notifications/mock";
-import type { NotificationSummary } from "$lib/components/notifications/types";
+import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
+import { notifications } from "#lib/components/notifications/mock.ts";
+import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
 const rowOf = (type: NotificationSummary["type"]): NotificationSummary => {
 	const found = notifications.find((notification) => notification.type === type);

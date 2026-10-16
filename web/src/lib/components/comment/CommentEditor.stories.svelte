@@ -3,13 +3,13 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Pencil from "$icon/pencil";
-	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
+	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,
 		sampleSubjectCid,
 		sampleSubjectUri
-	} from "$fixtures/comments";
+	} from "#fixtures/comments.ts";
 
 	const { mine } = sampleComments;
 
@@ -102,7 +102,9 @@
 			expect(canvas.getByRole("button", { name: /comment as alice/i })).toBeVisible()
 		);
 		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
-		await waitFor(() => expect(canvas.getByRole("menuitem", { name: /charlie/i })).toBeVisible());
+		await waitFor(() =>
+			expect(canvas.getByRole("menuitem", { name: /charlie/i })).toBeVisible()
+		);
 		expect(canvas.queryByRole("menuitem", { name: /bob/i })).toBeNull();
 	}}
 />

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
 
 	interface Props {
 		message?: string;

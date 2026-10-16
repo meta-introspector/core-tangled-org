@@ -1,6 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
-import { createBobbinClient } from "$lib/api/client";
+import { createBobbinClient } from "#lib/api/client.ts";
 import {
 	branch as gitBranch,
 	branches as gitBranches,
@@ -11,9 +11,9 @@ import {
 	requireGit,
 	tags as gitTags,
 	tree as gitTree
-} from "$lib/api/gitclient";
-import { toMirrorCommitSummary } from "$lib/api/gitmirror";
-import { orNull, parallel, stream } from "$lib/api/load";
+} from "#lib/api/gitclient.ts";
+import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { orNull, parallel, stream } from "#lib/api/load.ts";
 import {
 	branchSummaries,
 	importState,
@@ -23,7 +23,7 @@ import {
 	toTreeCommitSummary,
 	toTreeEntrySummary,
 	type ImportState
-} from "$lib/api/repo";
+} from "#lib/api/repo.ts";
 import {
 	attempt,
 	BRANCH_LIMIT,
@@ -34,10 +34,10 @@ import {
 	toLanguageSlices,
 	withAuthorHandles,
 	type RepoAvailability
-} from "$lib/api/repoIndex";
-import type { RepoInfo } from "$lib/components/repo/types";
-import { blobHref } from "$lib/components/repo/urls";
-import { renderDocument } from "$lib/markup/render";
+} from "#lib/api/repoIndex.ts";
+import type { RepoInfo } from "#lib/components/repo/types.ts";
+import { blobHref } from "#lib/components/repo/urls.ts";
+import { renderDocument } from "#lib/markup/render.ts";
 
 export interface RepoParent {
 	publicConfig: { bobbinUrl: string; camoEnabled: boolean };

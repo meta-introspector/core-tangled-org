@@ -1,27 +1,27 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
-import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
-import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { enrich, miniDocOf, target, type Enriched } from "$lib/api/enrich";
-import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
-import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
-import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
-import { moderationTargets, subjectModeration } from "$lib/api/moderationLabels";
-import { TICKET_COLLECTION } from "$lib/api/ticket";
-import type { RecordView, TicketViewDetailed } from "$lib/api/records";
-import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
-import { httpStatusFor, settle, stream } from "$lib/api/load";
-import { renderMarkup } from "$lib/markup/render";
-import type { MarkupContext } from "$lib/markup/paths";
+import { createBobbinClient, ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
+import { REACTION_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, miniDocOf, target, type Enriched } from "#lib/api/enrich.ts";
+import { INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
+import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+import type { ReactionListPage, ReactionRecord } from "#lib/api/reaction.ts";
+import { moderationTargets, subjectModeration } from "#lib/api/moderationLabels.ts";
+import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
+import type { RecordView, TicketViewDetailed } from "#lib/api/records.ts";
+import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
+import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
+import { renderMarkup } from "#lib/markup/render.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
 import {
 	buildCommentThreads,
 	listCommentItems,
 	type CommentThread
-} from "$lib/components/comment/comments";
-import { toThreadInputs } from "$lib/server/comments";
-import { buildReactions, type ReactionGroup } from "$lib/components/reaction/reactions";
-import type { IssueData } from "$lib/components/repo/issues/IssueThreadView.svelte";
-import type { RepoInfo } from "$lib/components/repo/types";
+} from "#lib/components/comment/comments.ts";
+import { toThreadInputs } from "#lib/server/comments.ts";
+import { buildReactions, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
+import type { IssueData } from "#lib/components/repo/issues/IssueThreadView.svelte";
+import type { RepoInfo } from "#lib/components/repo/types.ts";
 import type { PageServerLoad } from "./$types";
 
 export type { IssueData };

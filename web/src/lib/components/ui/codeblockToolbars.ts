@@ -1,6 +1,6 @@
 import { mount, unmount } from "svelte";
 import type { Action } from "svelte/action";
-import CodeBlockToolbar from "$lib/components/ui/CodeBlockToolbar.svelte";
+import CodeBlockToolbar from "#lib/components/ui/CodeBlockToolbar.svelte";
 
 export const codeblockToolbars: Action<HTMLElement, unknown> = (node) => {
 	let toolbars: ReturnType<typeof mount>[] = [];

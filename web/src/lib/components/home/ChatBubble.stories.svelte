@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ChatAvatar from "$lib/components/home/ChatAvatar.svelte";
-	import ChatBubble from "$lib/components/home/ChatBubble.svelte";
+	import ChatAvatar from "#lib/components/home/ChatAvatar.svelte";
+	import ChatBubble from "#lib/components/home/ChatBubble.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/ChatBubble",

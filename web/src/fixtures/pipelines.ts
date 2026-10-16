@@ -1,9 +1,9 @@
 // fixture pipelines for the pipeline and commit-list stories. the app reads real
 // runs from a spindle, so nothing here ever reaches the bundle
 
-import type { PipelineStatus, PipelineSummary } from "$lib/components/repo/types";
-import type { LogControl, LogFrame } from "$lib/api/spindleLogs";
-import { createLogAccumulator, type LogStep } from "$lib/components/repo/pipelines/logs";
+import type { PipelineStatus, PipelineSummary } from "#lib/components/repo/types.ts";
+import type { LogControl, LogFrame } from "#lib/api/spindleLogs.ts";
+import { createLogAccumulator, type LogStep } from "#lib/components/repo/pipelines/logs.ts";
 
 const minutes = (n: number) => n * 60_000;
 

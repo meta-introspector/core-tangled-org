@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { createBobbinClient } from "$lib/api/client";
-	import { searchActorsTypeahead, type ActorSuggestion } from "$lib/api/search";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { searchActorsTypeahead, type ActorSuggestion } from "#lib/api/search.ts";
 	import { onDestroy, type ComponentProps } from "svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import { tagInput } from "$lib/components/ui/TagInput.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 
 	type InputProps = ComponentProps<typeof Input>;
 	type Props = Omit<

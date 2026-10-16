@@ -1,23 +1,23 @@
 import { ok } from "@atcute/client";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { spindleXrpc, type SpindleTarget } from "$lib/api/spindlewrite";
-import { serviceDidForHost } from "$lib/auth/agent";
-import type { Permission } from "$lib/auth/scopes";
-import { mainSchema as createWebhookSchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/createWebhook";
-import { mainSchema as deleteWebhookSchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/deleteWebhook";
+import { spindleXrpc, type SpindleTarget } from "#lib/api/spindlewrite.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
+import type { Permission } from "#lib/auth/scopes.ts";
+import { mainSchema as createWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/createWebhook.ts";
+import { mainSchema as deleteWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/deleteWebhook.ts";
 import {
 	mainSchema as getDeliveriesSchema,
 	type Delivery
-} from "$lib/api/lexicons/types/org/tangled/temp/webhook/getDeliveriesForWebhooks";
+} from "#lib/api/lexicons/types/org/tangled/temp/webhook/getDeliveriesForWebhooks.ts";
 import {
 	mainSchema as listWebhooksSchema,
 	type Webhook
-} from "$lib/api/lexicons/types/org/tangled/temp/webhook/listWebhooks";
-import { mainSchema as retryDeliverySchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/retryDelivery";
-import { mainSchema as toggleWebhookSchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/toggleWebhook";
-import { mainSchema as updateWebhookSchema } from "$lib/api/lexicons/types/org/tangled/temp/webhook/updateWebhook";
-import { didOf } from "$lib/api/syntax";
+} from "#lib/api/lexicons/types/org/tangled/temp/webhook/listWebhooks.ts";
+import { mainSchema as retryDeliverySchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/retryDelivery.ts";
+import { mainSchema as toggleWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/toggleWebhook.ts";
+import { mainSchema as updateWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/updateWebhook.ts";
+import { didOf } from "#lib/api/syntax.ts";
 
 export type { Delivery, Webhook };
 

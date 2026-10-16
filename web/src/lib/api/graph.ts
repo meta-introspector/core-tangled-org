@@ -1,16 +1,16 @@
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { ClientResponseError, type BobbinContext } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import { httpStatusFor } from "$lib/api/load";
-import { nsidOf, recordKeyOf } from "$lib/api/syntax";
-import { rkeyFromUri } from "$lib/api/uri";
-import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
-import type { VouchRecord } from "$lib/api/records";
-import type * as OrgTangledFeedGetStar from "$lib/api/lexicons/types/org/tangled/feed/getStar";
-import type * as OrgTangledGraphFollow from "$lib/api/lexicons/types/org/tangled/graph/follow";
-import type * as OrgTangledGraphGetFollow from "$lib/api/lexicons/types/org/tangled/graph/getFollow";
-import type * as OrgTangledGraphListNetworkVouches from "$lib/api/lexicons/types/org/tangled/graph/listNetworkVouches";
+import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import { httpStatusFor } from "#lib/api/load.ts";
+import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "#lib/api/write.ts";
+import type { VouchRecord } from "#lib/api/records.ts";
+import type * as OrgTangledFeedGetStar from "#lib/api/lexicons/types/org/tangled/feed/getStar.ts";
+import type * as OrgTangledGraphFollow from "#lib/api/lexicons/types/org/tangled/graph/follow.ts";
+import type * as OrgTangledGraphGetFollow from "#lib/api/lexicons/types/org/tangled/graph/getFollow.ts";
+import type * as OrgTangledGraphListNetworkVouches from "#lib/api/lexicons/types/org/tangled/graph/listNetworkVouches.ts";
 
 export type FollowRecord = OrgTangledGraphFollow.Main;
 export type { VouchRecord };

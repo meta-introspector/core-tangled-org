@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { settle, stream } from "$lib/api/load";
-import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
+import { settle, stream } from "#lib/api/load.ts";
+import { createSpindleClient, getPipeline, toPipelineSummary } from "#lib/api/spindle.ts";
 import type { PageLoad } from "./$types";
 import type { Did } from "@atcute/lexicons";
 

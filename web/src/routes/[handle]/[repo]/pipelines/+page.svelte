@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import PipelineList from "$lib/components/repo/pipelines/PipelineList.svelte";
-	import PipelineToolbar from "$lib/components/repo/pipelines/PipelineToolbar.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
-	import repoPipelinesPipelinelistDefault from "$lib/bones/repo-pipelines-pipelinelist--default.bones.json";
-	import repoPipelinesPipelinetoolbarAll from "$lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
-	import ListPanel, { listRows } from "$lib/components/ui/ListPanel.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
+	import PipelineList from "#lib/components/repo/pipelines/PipelineList.svelte";
+	import PipelineToolbar from "#lib/components/repo/pipelines/PipelineToolbar.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
+	import repoPipelinesPipelinelistDefault from "#lib/bones/repo-pipelines-pipelinelist--default.bones.json";
+	import repoPipelinesPipelinetoolbarAll from "#lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
+	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
+	import Error from "#lib/components/ui/Error.svelte";
 
 	let { data } = $props();
 </script>

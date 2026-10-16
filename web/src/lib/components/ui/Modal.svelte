@@ -35,9 +35,9 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { prefersReducedMotion } from "svelte/motion";
-	import { popoverExit } from "$lib/popoverExit";
-	import { mobile } from "$lib/mobile.svelte";
-	import { HOME, Motion } from "$lib/motion/value.svelte";
+	import { popoverExit } from "#lib/popoverExit.ts";
+	import { mobile } from "#lib/mobile.svelte.ts";
+	import { HOME, Motion } from "#lib/motion/value.svelte.ts";
 
 	interface Props {
 		open?: boolean;

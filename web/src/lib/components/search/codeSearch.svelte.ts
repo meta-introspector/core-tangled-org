@@ -1,10 +1,10 @@
 import { SvelteSet } from "svelte/reactivity";
 import type { Did } from "@atcute/lexicons";
-import { createBobbinClient, type BobbinContext } from "$lib/api/client";
-import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-import { errorMessage } from "$lib/api/load";
-import { searchCode } from "$lib/api/search";
-import { getAuth } from "$lib/auth.svelte";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+import { errorMessage } from "#lib/api/load.ts";
+import { searchCode } from "#lib/api/search.ts";
+import { getAuth } from "#lib/auth.svelte.ts";
 
 const PAGE_LIMIT = 50;
 

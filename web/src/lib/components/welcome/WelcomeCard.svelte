@@ -26,14 +26,14 @@
 	import ArrowLeft from "$icon/arrow-left";
 	import ArrowRight from "$icon/arrow-right";
 	import Check from "$icon/check";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import {
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
 		crossfadeEasing,
 		EXIT_DURATION
-	} from "$lib/motion/spring";
-	import Steps from "$lib/components/welcome/Steps.svelte";
+	} from "#lib/motion/spring.ts";
+	import Steps from "#lib/components/welcome/Steps.svelte";
 
 	interface Props {
 		steps: readonly { key: string; label: string }[];

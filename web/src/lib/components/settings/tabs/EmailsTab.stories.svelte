@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import EmailsTab from "$lib/components/settings/tabs/EmailsTab.svelte";
+	import EmailsTab from "#lib/components/settings/tabs/EmailsTab.svelte";
 	import {
 		deliberiUrl,
 		emails,
@@ -13,7 +13,7 @@
 		secondaryEmail,
 		serviceAuth,
 		unverifiedEmail
-	} from "$fixtures/emails";
+	} from "#fixtures/emails.ts";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 

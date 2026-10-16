@@ -1,8 +1,8 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { buildUrl, toResponseError } from "$lib/api/_request";
-import type { QueryValue, XrpcRequestInit } from "$lib/api/client";
-import type { Did, Nsid } from "$lib/api/syntax";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import type { QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
+import type { Did, Nsid } from "#lib/api/syntax.ts";
 
 // Authenticated client for the go appview's org.tangled.temp.* xrpc methods.
 // Unlike bobbin (public reads) and the pds (record writes), these are authed

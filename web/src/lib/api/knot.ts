@@ -1,6 +1,12 @@
-import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
-import { resolveRepoKnot } from "$lib/api/repo";
-import { capabilityOf, knotOf, type Capability, type Did, type KnotOrigin } from "$lib/api/syntax";
+import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
+import { resolveRepoKnot } from "#lib/api/repo.ts";
+import {
+	capabilityOf,
+	knotOf,
+	type Capability,
+	type Did,
+	type KnotOrigin
+} from "#lib/api/syntax.ts";
 
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
 

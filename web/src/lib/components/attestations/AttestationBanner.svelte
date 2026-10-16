@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { missingPermissions } from "$lib/auth/scopes";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { missingPermissions } from "#lib/auth/scopes.ts";
 	import {
 		ATTESTATION_COLLECTION,
 		dismissAttestations,
@@ -9,9 +9,9 @@
 		flushAttestations,
 		pendingAttestations,
 		type PendingAttestation
-	} from "$lib/api/attestation";
-	import { didOf } from "$lib/api/syntax";
-	import Button from "$lib/components/ui/Button.svelte";
+	} from "#lib/api/attestation.ts";
+	import { didOf } from "#lib/api/syntax.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	const auth = getAuth();
 
@@ -105,7 +105,7 @@
 
 {#if pending.length > 0}
 	<div
-		class="border-border-warning flex flex-wrap items-center justify-center gap-xs border-b bg-background-subtle px-md py-2xs"
+		class="flex flex-wrap items-center justify-center gap-xs border-b border-border-warning bg-background-subtle px-md py-2xs"
 		role="status"
 	>
 		<span class="typography-paragraph-small text-foreground-default">

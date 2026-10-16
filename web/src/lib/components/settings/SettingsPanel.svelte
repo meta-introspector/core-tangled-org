@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { twMerge } from "tailwind-merge";
-	import SettingsNav, { type SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
+	import SettingsNav, { type SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 
 	interface Props {
 		items: SettingsNavItem[];

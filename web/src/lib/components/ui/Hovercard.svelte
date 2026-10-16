@@ -6,7 +6,7 @@
 		popoverResize,
 		popoverSingleton,
 		type PopoverOrigin
-	} from "$lib/components/ui/popover.svelte";
+	} from "#lib/components/ui/popover.svelte.ts";
 
 	export const hovercard = tv({
 		slots: {
@@ -48,7 +48,7 @@
 	import type { Snippet } from "svelte";
 	import { flushSync, onMount } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
-	import { popoverExit } from "$lib/popoverExit";
+	import { popoverExit } from "#lib/popoverExit.ts";
 
 	interface Props {
 		// the trigger — an avatar, a name, anything

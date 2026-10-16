@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import AvatarList from "$lib/components/profile/AvatarList.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
-	import { plural } from "$lib/format";
+	import AvatarList from "#lib/components/profile/AvatarList.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import { plural } from "#lib/format.ts";
 
 	const STACK_COUNT = 5;
 

@@ -1,5 +1,5 @@
-import { early, settle } from "$lib/api/load";
-import { loadRepoIndex } from "$lib/server/repoIndex";
+import { early, settle } from "#lib/api/load.ts";
+import { loadRepoIndex } from "#lib/server/repoIndex.ts";
 import type { PageServerLoad } from "./$types";
 
 // the ref is a single encoded segment, so `feature/x` arrives here intact

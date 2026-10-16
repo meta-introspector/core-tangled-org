@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { cidOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
+import { cidOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type * as Write from "$lib/api/write";
+import type * as Write from "#lib/api/write.ts";
 
 const agent = { sub: "did:plc:writer" } as unknown as OAuthUserAgent;
 const collection = nsidOf("sh.tangled.repo.issue");
@@ -14,8 +14,8 @@ const createdCid = "bafyreicreated" + "a".repeat(45);
 const load = async () => {
 	vi.resetModules();
 	const inputs: Record<string, unknown>[] = [];
-	vi.doMock("$app/environment", () => ({ browser: true }));
-	vi.doMock("$lib/auth/agent", () => ({
+	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/auth/agent.ts", () => ({
 		createClient: () => ({
 			call: async (_schema: unknown, options: { input: Record<string, unknown> }) => {
 				inputs.push(options.input);
@@ -26,7 +26,7 @@ const load = async () => {
 			}
 		})
 	}));
-	return { cache: await import("./cache"), write: await import("$lib/api/write"), inputs };
+	return { cache: await import("./cache"), write: await import("#lib/api/write.ts"), inputs };
 };
 
 describe("record writes", () => {
@@ -70,8 +70,8 @@ describe("record writes", () => {
 
 	it("keeps the cache when the write fails", async () => {
 		vi.resetModules();
-		vi.doMock("$app/environment", () => ({ browser: true }));
-		vi.doMock("$lib/auth/agent", () => ({
+		vi.doMock("$app/env", () => ({ browser: true }));
+		vi.doMock("#lib/auth/agent.ts", () => ({
 			createClient: () => ({
 				call: async () => ({
 					ok: false,
@@ -80,7 +80,7 @@ describe("record writes", () => {
 			})
 		}));
 		const cache = await import("./cache");
-		const write = await import("$lib/api/write");
+		const write = await import("#lib/api/write.ts");
 		const read = vi.fn().mockResolvedValue("fresh");
 
 		await cache.cached("issues:did:plc:repo:open:", 30_000, read);
@@ -94,8 +94,8 @@ describe("record writes", () => {
 describe("readRecord", () => {
 	it("returns record value and written metadata on 200", async () => {
 		vi.resetModules();
-		vi.doMock("$app/environment", () => ({ browser: true }));
-		vi.doMock("$lib/auth/agent", () => ({
+		vi.doMock("$app/env", () => ({ browser: true }));
+		vi.doMock("#lib/auth/agent.ts", () => ({
 			createClient: () => ({
 				call: async () => ({
 					ok: true,
@@ -107,7 +107,7 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("$lib/api/write");
+		const write = await import("#lib/api/write.ts");
 		const result = await write.readRecord<{ title: string }>(
 			agent,
 			collection,
@@ -121,8 +121,8 @@ describe("readRecord", () => {
 
 	it.each(["RecordNotFound", "CouldNotFindRecord"])("returns null on %s", async (error) => {
 		vi.resetModules();
-		vi.doMock("$app/environment", () => ({ browser: true }));
-		vi.doMock("$lib/auth/agent", () => ({
+		vi.doMock("$app/env", () => ({ browser: true }));
+		vi.doMock("#lib/auth/agent.ts", () => ({
 			createClient: () => ({
 				call: async () => ({
 					ok: false,
@@ -130,15 +130,15 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("$lib/api/write");
+		const write = await import("#lib/api/write.ts");
 		const result = await write.readRecord(agent, collection, recordKeyOf("3lk"));
 		expect(result).toBeNull();
 	});
 
 	it("rethrows non-404 errors instead of swallowing into null", async () => {
 		vi.resetModules();
-		vi.doMock("$app/environment", () => ({ browser: true }));
-		vi.doMock("$lib/auth/agent", () => ({
+		vi.doMock("$app/env", () => ({ browser: true }));
+		vi.doMock("#lib/auth/agent.ts", () => ({
 			createClient: () => ({
 				call: async () => ({
 					ok: false,
@@ -147,7 +147,7 @@ describe("readRecord", () => {
 				})
 			})
 		}));
-		const write = await import("$lib/api/write");
+		const write = await import("#lib/api/write.ts");
 		await expect(write.readRecord(agent, collection, recordKeyOf("3lk"))).rejects.toThrow();
 	});
 });

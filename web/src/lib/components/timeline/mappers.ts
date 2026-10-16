@@ -1,8 +1,8 @@
 import { resolve } from "$app/paths";
-import { rkeyFromUri } from "$lib/api/uri";
-import type { RepoCardData, PersonData } from "$lib/components/profile/types";
-import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
-import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import type { RepoCardData, PersonData } from "#lib/components/profile/types.ts";
+import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
+import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 
 export const toRepoCard = (repo: OrgTangledRepoDefs.RepoViewBasic): RepoCardData => ({
 	name: repo.slug,

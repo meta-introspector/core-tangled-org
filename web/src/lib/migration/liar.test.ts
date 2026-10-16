@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readLiarRecords } from "$lib/migration/liar";
-import { buildRepoCar } from "$lib/migration/repoCar";
+import { readLiarRecords } from "#lib/migration/liar.ts";
+import { buildRepoCar } from "#lib/migration/repoCar.ts";
 
 const streamOf = (bytes: Uint8Array) =>
 	new Blob([bytes as BlobPart]).stream() as ReadableStream<Uint8Array>;

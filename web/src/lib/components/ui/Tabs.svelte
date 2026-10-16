@@ -113,15 +113,15 @@
 </script>
 
 <script lang="ts">
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import { formatCount } from "$lib/format";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import { formatCount } from "#lib/format.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 
 	interface Props {
 		tabs: TabDef[];
@@ -159,7 +159,7 @@
 		const claimed = items.some(
 			(item) =>
 				item.url.includes("?") &&
-				[...new URL(item.url, target).searchParams.keys()].some((key) =>
+				[...new URL(item.url, target.href).searchParams.keys()].some((key) =>
 					target.searchParams.has(key)
 				)
 		);

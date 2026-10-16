@@ -4,7 +4,7 @@
 	import { scale } from "svelte/transition";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
 
 	interface Props {
 		handle: string;

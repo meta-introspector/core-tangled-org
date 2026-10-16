@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { RepoAccess } from "$lib/api/access";
-	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
-	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
-	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
+	import type { RepoAccess } from "#lib/api/access.ts";
+	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
+	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 
 	interface Props {
 		// awaited here, below the layout's boundary, so the navigation is never held

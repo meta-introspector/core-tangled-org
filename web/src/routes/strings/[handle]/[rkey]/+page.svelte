@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import stringViewCode from "$lib/bones/strings-stringview--code-file.bones.json";
-	import StringPageContent from "$routes/strings/[handle]/[rkey]/StringPageContent.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import stringViewCode from "#lib/bones/strings-stringview--code-file.bones.json";
+	import StringPageContent from "#routes/strings/[handle]/[rkey]/StringPageContent.svelte";
 
 	let { data } = $props();
 </script>

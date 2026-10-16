@@ -3,8 +3,8 @@
 	import { resolve } from "$app/paths";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 
 	const body = `Instead of gating users by repo collaborators, we can use git repo DID as delegated account.
 

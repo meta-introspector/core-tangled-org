@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Sticker from "$lib/components/home/Sticker.svelte";
+	import Sticker from "#lib/components/home/Sticker.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/Sticker",

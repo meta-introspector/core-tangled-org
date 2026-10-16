@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullActions from "$lib/components/repo/pulls/PullActions.svelte";
-	import type { TicketState } from "$lib/api/records";
+	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
+	import type { TicketState } from "#lib/api/records.ts";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullActions",
@@ -16,7 +16,7 @@
 </script>
 
 <script lang="ts">
-	import type { MergeStyle } from "$lib/components/repo/pulls/PullActions.svelte";
+	import type { MergeStyle } from "#lib/components/repo/pulls/PullActions.svelte";
 
 	// the story is the owner: it holds the pull's state and only moves it when a
 	// callback fires, same shape as the real page's setStatus/doMerge actions

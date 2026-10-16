@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reservedRows } from "$lib/components/repo/fileDiff";
+import { reservedRows } from "#lib/components/repo/fileDiff.ts";
 
 describe("reservedRows", () => {
 	const file = (lines: number, insertions: number, deletions: number) => ({

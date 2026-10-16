@@ -19,17 +19,17 @@ const eventFor = (rkey: string, extra: Record<string, unknown> = {}) => ({
 
 const mockRecord = (cid: string, name: string, contents: string) => {
 	blobText = contents;
-	vi.doMock("$lib/server/config", () => ({
+	vi.doMock("#lib/server/config.ts", () => ({
 		getPublicConfig: () => ({ bobbinUrl: "https://bobbin.tangled.local" })
 	}));
-	vi.doMock("$lib/api/identity", () => ({
+	vi.doMock("#lib/api/identity.ts", () => ({
 		resolveMiniDoc: async () => ({
 			did: "did:plc:alice",
 			handle: "alice.tangled.org",
 			pds: "https://pds.tangled.local"
 		})
 	}));
-	vi.doMock("$lib/api/records", () => ({
+	vi.doMock("#lib/api/records.ts", () => ({
 		getString: async () => ({
 			uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
 			cid,
@@ -112,13 +112,13 @@ describe("strings route raw endpoint", () => {
 
 	it("returns 404 when string does not exist", async () => {
 		vi.resetModules();
-		vi.doMock("$lib/server/config", () => ({
+		vi.doMock("#lib/server/config.ts", () => ({
 			getPublicConfig: () => ({ bobbinUrl: "https://bobbin.tangled.local" })
 		}));
-		vi.doMock("$lib/api/identity", () => ({
+		vi.doMock("#lib/api/identity.ts", () => ({
 			resolveMiniDoc: async () => ({ did: "did:plc:alice", handle: "alice.tangled.org" })
 		}));
-		vi.doMock("$lib/api/records", () => ({
+		vi.doMock("#lib/api/records.ts", () => ({
 			getString: async () => {
 				throw new Error("not found");
 			}

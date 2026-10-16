@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "$lib/api/repoDiff";
-import { createDiffQueue, type DiffEntry } from "$lib/components/repo/diffQueue";
+import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "#lib/api/repoDiff.ts";
+import { createDiffQueue, type DiffEntry } from "#lib/components/repo/diffQueue.ts";
 
 const { fetchSides, parseDiffInWorker, streamPatchInWorker } = vi.hoisted(() => ({
 	fetchSides: vi.fn(),
@@ -8,8 +8,8 @@ const { fetchSides, parseDiffInWorker, streamPatchInWorker } = vi.hoisted(() => 
 	streamPatchInWorker: vi.fn()
 }));
 
-vi.mock("$lib/api/repoDiff", () => ({ fetchSides }));
-vi.mock("$lib/components/repo/diffRpc", () => ({ parseDiffInWorker, streamPatchInWorker }));
+vi.mock("#lib/api/repoDiff.ts", () => ({ fetchSides }));
+vi.mock("#lib/components/repo/diffRpc.ts", () => ({ parseDiffInWorker, streamPatchInWorker }));
 
 // the real one fetches and parses in a worker, answering in batches; the mock
 // just replays whatever batches a test hands it

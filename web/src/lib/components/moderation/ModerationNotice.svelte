@@ -1,7 +1,10 @@
 <script lang="ts">
 	import type { ComponentProps } from "svelte";
-	import HiddenContent from "$lib/components/ui/HiddenContent.svelte";
-	import { moderationMessage, type ModerationGate } from "$lib/components/moderation/gate.svelte";
+	import HiddenContent from "#lib/components/ui/HiddenContent.svelte";
+	import {
+		moderationMessage,
+		type ModerationGate
+	} from "#lib/components/moderation/gate.svelte.ts";
 
 	type Props = Omit<ComponentProps<typeof HiddenContent>, "message" | "action"> & {
 		gate: ModerationGate;

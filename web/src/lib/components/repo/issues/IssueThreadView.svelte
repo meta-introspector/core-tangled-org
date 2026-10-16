@@ -1,6 +1,6 @@
 <script module lang="ts">
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	export interface IssueData {
 		uri: string;
@@ -25,32 +25,32 @@
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
-	import { createBobbinClient } from "$lib/api/client";
-	import { cobRefOf } from "$lib/api/cob";
-	import StaleReload from "$lib/components/ui/StaleReload.svelte";
-	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
-	import { knotFor } from "$lib/api/repo";
-	import { createAction } from "$lib/action.svelte";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { getAuth } from "$lib/auth.svelte";
-	import { getNotifications } from "$lib/notifications.svelte";
-	import CommentSection from "$lib/components/comment/CommentSection.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
-	import type { CommentThread } from "$lib/components/comment/comments";
-	import { NO_SUBJECT_LABELS, type SubjectLabels } from "$lib/api/labels";
-	import SubjectLabelPanel from "$lib/components/repo/SubjectLabelPanel.svelte";
-	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
-	import EntitySubscribeButton from "$lib/components/repo/EntitySubscribeButton.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import { mobile } from "$lib/mobile.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import { setMentionPeople, type MentionPerson } from "$lib/components/ui/mentionPeople";
-	import { renderPreview } from "$lib/markup";
-	import type { MarkupContext } from "$lib/markup/paths";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { cobRefOf } from "#lib/api/cob.ts";
+	import StaleReload from "#lib/components/ui/StaleReload.svelte";
+	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
+	import { knotFor } from "#lib/api/repo.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import CommentSection from "#lib/components/comment/CommentSection.svelte";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import type { CommentThread } from "#lib/components/comment/comments.ts";
+	import { NO_SUBJECT_LABELS, type SubjectLabels } from "#lib/api/labels.ts";
+	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
+	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
+	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import { mobile } from "#lib/mobile.svelte.ts";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+	import { renderPreview } from "#lib/markup/index.ts";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 
 	interface Props {
 		issue: IssueData;

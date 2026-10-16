@@ -13,9 +13,9 @@ import {
 	toTreeEntrySummary,
 	treeEntryKind,
 	type TreeEntrySummary
-} from "$lib/api/repo";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { didOf } from "$lib/api/syntax";
+} from "#lib/api/repo.ts";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { didOf } from "#lib/api/syntax.ts";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {

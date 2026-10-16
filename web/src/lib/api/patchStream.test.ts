@@ -1,10 +1,10 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getPatchStream, startPatchStream } from "$lib/api/patchStream";
+import { getPatchStream, startPatchStream } from "#lib/api/patchStream.ts";
 
 const streamPatchInWorker = vi.hoisted(() => vi.fn());
 
-vi.mock("$lib/components/repo/diffRpc", () => ({ streamPatchInWorker }));
+vi.mock("#lib/components/repo/diffRpc.ts", () => ({ streamPatchInWorker }));
 
 const file = (name: string, prevName?: string) =>
 	({ name, prevName, hunks: [] }) as unknown as FileDiffMetadata;

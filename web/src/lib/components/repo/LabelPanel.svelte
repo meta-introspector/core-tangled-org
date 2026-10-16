@@ -26,15 +26,15 @@
 	import Pencil from "$icon/pencil";
 	import TagPlus from "$icon/tag-plus";
 	import Plus from "$icon/plus";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
-	import Combobox from "$lib/components/ui/Combobox.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import LabelSummary, { labelChip } from "$lib/components/repo/LabelSummary.svelte";
-	import type { SelectOption } from "$lib/components/ui/selectField";
-	import { plural } from "$lib/format";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
+	import Combobox from "#lib/components/ui/Combobox.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import LabelSummary, { labelChip } from "#lib/components/repo/LabelSummary.svelte";
+	import type { SelectOption } from "#lib/components/ui/selectField.ts";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		labels?: Label[];

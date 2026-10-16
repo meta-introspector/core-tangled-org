@@ -3,8 +3,8 @@
 	import Pencil from "$icon/pencil";
 	import Rss from "$icon/rss";
 	import TriangleAlert from "$icon/triangle-alert";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/MoreMenu",

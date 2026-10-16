@@ -1,13 +1,13 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { organizationRole, type OrganizationRole } from "$lib/api/organizations";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
 import {
 	addController,
 	getScopePresets,
 	listControllers,
 	removeController
-} from "$lib/api/tranquil";
+} from "#lib/api/tranquil.ts";
 
 export interface OrganizationMember {
 	did: Did;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { gitTarget } from "$lib/api/gitclient";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { gitTarget } from "#lib/api/gitclient.ts";
 import {
 	cappedFetch,
 	DiffTooLargeError,
@@ -8,8 +8,8 @@ import {
 	fetchSides,
 	loadDiff,
 	resolveChange
-} from "$lib/api/repoDiff";
-import { emptyTreeOid, type MirrorFileDiff } from "$lib/api/gitmirror";
+} from "#lib/api/repoDiff.ts";
+import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/gitmirror.ts";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,

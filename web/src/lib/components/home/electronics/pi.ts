@@ -9,7 +9,7 @@ import {
 	type Face,
 	type Pt,
 	type Pt3
-} from "$lib/components/home/electronics/iso";
+} from "#lib/components/home/electronics/iso.ts";
 
 export interface Mark {
 	face: Face;

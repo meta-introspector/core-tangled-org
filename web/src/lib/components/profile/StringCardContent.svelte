@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { stringHref } from "$lib/components/strings/urls";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import { compactRelativeTime } from "$lib/format";
-	import type { StringCardData } from "$lib/components/profile/types";
+	import { stringHref } from "#lib/components/strings/urls.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import { compactRelativeTime } from "#lib/format.ts";
+	import type { StringCardData } from "#lib/components/profile/types.ts";
 
 	let { entry, layout = "card" }: { entry: StringCardData; layout?: "card" | "row" } = $props();
 </script>

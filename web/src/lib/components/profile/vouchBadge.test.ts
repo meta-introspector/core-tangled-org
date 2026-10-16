@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Auth } from "$lib/auth.svelte";
+import type { Auth } from "#lib/auth.svelte.ts";
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: async () => "service-token",
 	serviceDidForHost: () => "did:web:bobbin.test"
 }));
@@ -40,7 +40,7 @@ const respondWith = (actors: readonly string[]) =>
 
 const freshModule = async () => {
 	vi.resetModules();
-	return import("$lib/components/profile/vouchBadge.svelte");
+	return import("#lib/components/profile/vouchBadge.svelte.ts");
 };
 
 describe("network vouch batching", () => {

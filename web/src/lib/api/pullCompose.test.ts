@@ -7,8 +7,8 @@ import {
 	parseSource,
 	sortBranchesByRecency,
 	sourceBranchChoices
-} from "$lib/api/pullCompose";
-import type { BranchSummary } from "$lib/api/repo";
+} from "#lib/api/pullCompose.ts";
+import type { BranchSummary } from "#lib/api/repo.ts";
 
 const branch = (name: string, when?: string, isDefault = false): BranchSummary => ({
 	name,

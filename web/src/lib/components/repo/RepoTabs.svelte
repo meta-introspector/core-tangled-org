@@ -4,9 +4,9 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Layers2 from "$icon/layers-2";
 	import Settings from "$icon/settings";
-	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import type { RepoAccess } from "$lib/api/access";
-	import type { RepoCounts, RepoInfo } from "$lib/components/repo/types";
+	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
+	import type { RepoAccess } from "#lib/api/access.ts";
+	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		repo: RepoInfo;

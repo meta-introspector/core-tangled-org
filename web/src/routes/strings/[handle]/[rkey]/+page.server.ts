@@ -1,15 +1,15 @@
 import type { ResourceUri } from "@atcute/lexicons/syntax";
-import { createBobbinClient } from "$lib/api/client";
-import type { RepoBlobView } from "$lib/api/blob";
-import { count } from "$lib/api/count";
-import { getStarRkey } from "$lib/api/graph";
-import { orNull, settle, stream } from "$lib/api/load";
-import { type StringRecord } from "$lib/api/records";
-import { fetchStringContents, loadStringSubject } from "$lib/api/strings";
-import type { CommentThread } from "$lib/components/comment/comments";
-import { loadStringBlob } from "$lib/server/blob";
-import { loadCommentThreads } from "$lib/server/comments";
-import type { MarkupContext } from "$lib/markup/paths";
+import { createBobbinClient } from "#lib/api/client.ts";
+import type { RepoBlobView } from "#lib/api/blob.ts";
+import { count } from "#lib/api/count.ts";
+import { getStarRkey } from "#lib/api/graph.ts";
+import { orNull, settle, stream } from "#lib/api/load.ts";
+import { type StringRecord } from "#lib/api/records.ts";
+import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
+import type { CommentThread } from "#lib/components/comment/comments.ts";
+import { loadStringBlob } from "#lib/server/blob.ts";
+import { loadCommentThreads } from "#lib/server/comments.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
 import type { PageServerLoad } from "./$types";
 
 export interface StringPage {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { groupTimeline } from "$lib/components/timeline/group";
-import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+import { groupTimeline } from "#lib/components/timeline/group.ts";
+import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 type TimelineItem = OrgTangledFeedGetTimeline.$output["feed"][number];
 

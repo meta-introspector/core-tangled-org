@@ -1,21 +1,21 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import {
 	inviteOrganizationMembers,
 	listOrganizationMembers,
 	removeOrganizationMember
-} from "$lib/api/orgMembers";
+} from "#lib/api/orgMembers.ts";
 import {
 	addController,
 	getScopePresets,
 	listControllers,
 	removeController
-} from "$lib/api/tranquil";
+} from "#lib/api/tranquil.ts";
 
-vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
-vi.mock("$lib/api/tranquil", () => ({
+vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/tranquil.ts", () => ({
 	addController: vi.fn(),
 	getScopePresets: vi.fn(),
 	listControllers: vi.fn(),

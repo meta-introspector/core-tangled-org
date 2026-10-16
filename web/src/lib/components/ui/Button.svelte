@@ -155,7 +155,7 @@
 		HTMLButtonAttributes,
 		SvelteHTMLElements
 	} from "svelte/elements";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Check from "$icon/check";
 
 	interface Props extends Omit<

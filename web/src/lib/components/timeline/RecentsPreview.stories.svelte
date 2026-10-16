@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
-	import RecentItem, { recentPath } from "$lib/components/timeline/RecentItem.svelte";
-	import type { RecentItemData } from "$lib/components/timeline/types";
+	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
+	import RecentItem, { recentPath } from "#lib/components/timeline/RecentItem.svelte";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	const items: RecentItemData[] = [
 		{

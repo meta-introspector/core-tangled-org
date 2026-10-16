@@ -23,9 +23,9 @@
 <script lang="ts">
 	import { prefersReducedMotion } from "svelte/motion";
 	import Camera from "$icon/camera";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
 	let { draft }: { draft: ProfileDraft } = $props();
 

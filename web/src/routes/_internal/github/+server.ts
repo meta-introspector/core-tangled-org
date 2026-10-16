@@ -7,7 +7,7 @@ import {
 	GitHubUpstreamError,
 	noStore,
 	sessionToken
-} from "$lib/server/github";
+} from "#lib/server/github/index.ts";
 
 export const GET: RequestHandler = async ({ cookies, platform, fetch, url, request }) => {
 	const token = await sessionToken(cookies, platform);

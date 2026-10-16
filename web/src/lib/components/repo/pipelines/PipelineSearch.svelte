@@ -24,9 +24,9 @@
 	import { page } from "$app/state";
 	import Search from "$icon/search";
 	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
 
 	interface Props {
 		filter: PipelineFilter;

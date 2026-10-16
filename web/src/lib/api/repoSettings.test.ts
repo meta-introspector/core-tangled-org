@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext } from "$lib/api/client";
-import type { RepoRecord } from "$lib/api/records";
+import type { BobbinContext } from "#lib/api/client.ts";
+import type { RepoRecord } from "#lib/api/records.ts";
 
 const manifest: RepoRecord = {
 	$type: "org.tangled.repo.manifest",
@@ -59,7 +59,7 @@ const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
 const pingIndexNow = vi.fn();
-vi.mock("$lib/api/indexnow", () => ({ pingIndexNow }));
+vi.mock("#lib/api/indexnow.ts", () => ({ pingIndexNow }));
 
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
 vi.mock("./client", async (importOriginal) => ({

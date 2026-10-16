@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { toLines } from "$lib/components/settings/descriptionLines";
+	import { toLines } from "#lib/components/settings/descriptionLines.ts";
 
 	interface Props {
 		label: string;

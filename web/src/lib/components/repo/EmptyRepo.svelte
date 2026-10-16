@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { count } from "$lib/api/count";
-	import { createLoad } from "$lib/action.svelte";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
-	import type { GitRepoInfo } from "$lib/components/repo/types";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { count } from "#lib/api/count.ts";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
+	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		repo: GitRepoInfo;
@@ -58,7 +58,7 @@
 
 {#snippet codeBlock(lines: string[])}
 	<pre
-		class="overflow-x-auto rounded-md bg-background-inset p-sm typography-monospace">{lines.join(
+		class="typography-monospace overflow-x-auto rounded-md bg-background-inset p-sm">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -68,9 +68,7 @@
 		<div class="py-xl" aria-hidden="true"></div>
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
-			<div
-				class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl"
-			>
+			<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository.</p>
 				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
@@ -100,9 +98,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full place-content-center">
-			<div
-				class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl"
-			>
+			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
 				<p>
 					{@render bullet(1)}First, generate a new

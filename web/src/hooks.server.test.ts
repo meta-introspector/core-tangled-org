@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handle } from "./hooks.server";
 
 const config = vi.hoisted(() => ({ sitemapUrl: "" }));
-vi.mock("$lib/server/config", () => ({ getConfig: () => config }));
+vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
 
 const run = (path: string, binding?: (request: Request) => Promise<Response>) => {
 	const resolve = vi.fn(async () => new Response("page"));

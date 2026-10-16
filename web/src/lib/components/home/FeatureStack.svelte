@@ -1,11 +1,11 @@
 <script lang="ts">
-	import FeatureCard from "$lib/components/home/FeatureCard.svelte";
-	import KnotGlobe from "$lib/components/home/KnotGlobe.svelte";
-	import SectionHeader from "$lib/components/home/SectionHeader.svelte";
-	import SpindleSheets from "$lib/components/home/SpindleSheets.svelte";
-	import StackDemo from "$lib/components/home/StackDemo.svelte";
-	import Sticker from "$lib/components/home/Sticker.svelte";
-	import VouchChat from "$lib/components/home/VouchChat.svelte";
+	import FeatureCard from "#lib/components/home/FeatureCard.svelte";
+	import KnotGlobe from "#lib/components/home/KnotGlobe.svelte";
+	import SectionHeader from "#lib/components/home/SectionHeader.svelte";
+	import SpindleSheets from "#lib/components/home/SpindleSheets.svelte";
+	import StackDemo from "#lib/components/home/StackDemo.svelte";
+	import Sticker from "#lib/components/home/Sticker.svelte";
+	import VouchChat from "#lib/components/home/VouchChat.svelte";
 	import {
 		features,
 		knotPins,
@@ -13,25 +13,27 @@
 		stackVersions,
 		vouchChats,
 		type Feature
-	} from "$lib/components/home/content";
+	} from "#lib/components/home/content.ts";
 
 	const LAYOUT = [
-		"[--band:5rem] [--gap:var(--spacing-xs)] [--pin:calc(var(--band)+var(--gap))] [--step:0px]",
-		"[--card:calc(100svh-var(--pin)-var(--spacing-md))]",
+		"[--band:5rem] [--gap:var(--spacing-xs)] [--pin:calc(var(--band)+var(--gap))] [--step:8px]",
+		"[--card:calc(100svh-var(--pin)-var(--spacing-md)-var(--depth)*var(--step))]",
 		"md:[--band:6rem] md:[--gap:var(--spacing-md)] md:[--step:12px]",
 		"md:[--card:min(34rem,calc(100svh-var(--band)-2*var(--gap)-var(--depth)*var(--step)))]",
 		"md:[--pin:max(calc(var(--band)+var(--gap)),calc((var(--band)+(100svh-var(--card)-var(--depth)*var(--step))/2)/2))]"
 	].join(" ");
 	const PINNED = [
-		"sticky h-(--card) md:h-(--card) md:self-center",
+		"sticky h-(--card) md:h-(--card) self-center",
 		"top-[calc(var(--pin)+var(--i)*var(--step))] mb-[calc((var(--depth)-var(--i))*var(--step))]",
-		"md:w-[calc(100%-(var(--depth)-var(--i))*2rem)]"
+		"w-[calc(100%-(var(--depth)-var(--i))*1rem)] md:w-[calc(100%-(var(--depth)-var(--i))*2rem)]"
 	].join(" ");
 
 	const FADE = 0.7;
+	const GLOBE = 420;
 
 	let stack = $state<HTMLDivElement>();
 	let fades = $state<number[]>([]);
+	let globeWidth = $state(GLOBE);
 	let frame = 0;
 
 	function measure() {
@@ -65,9 +67,19 @@
 	{#if demo === "stack"}
 		<StackDemo revisions={stackRevisions} versions={stackVersions} />
 	{:else if demo === "globe"}
-		<KnotGlobe pins={knotPins} class="scale-[0.72] sm:scale-100" />
+		<div
+			class="flex w-full min-w-0 justify-center"
+			style:--fit={Math.min(globeWidth / GLOBE, 1)}
+			bind:clientWidth={globeWidth}
+		>
+			<KnotGlobe
+				pins={knotPins}
+				size={GLOBE}
+				class="scale-[0.72] max-[440px]:scale-(--fit) sm:scale-100"
+			/>
+		</div>
 	{:else if demo === "spindle"}
-		<SpindleSheets />
+		<SpindleSheets class="max-md:h-(--fit-h) max-md:w-(--fit-w) max-md:shrink-0" />
 	{:else}
 		<VouchChat scripts={Object.values(vouchChats)} />
 	{/if}
@@ -82,6 +94,8 @@
 			title="Everything a forge should be."
 			subtitle="And then some."
 			class="contents"
+			headingClass="text-3xl text-pretty md:text-3xl md:max-lg:whitespace-nowrap lg:text-5xl"
+			subtitleClass="inline lg:block"
 			stickersClass="sticky top-0 z-10 mb-0 h-(--band) justify-center bg-background-canvas"
 		>
 			{#snippet stickers()}
@@ -93,7 +107,7 @@
 
 		<div
 			bind:this={stack}
-			class="mx-auto mt-4xl -mb-[calc(var(--card)+var(--gap)+var(--depth)*var(--step))] flex max-w-page flex-col gap-[18vh] md:mt-5xl md:gap-md"
+			class="mx-auto mt-4xl -mb-[calc(var(--card)+var(--gap)+var(--depth)*var(--step))] flex max-w-page flex-col gap-md md:mt-5xl"
 		>
 			{#each features as { tone, icon, title, href, body, demo: kind }, i (title)}
 				<FeatureCard

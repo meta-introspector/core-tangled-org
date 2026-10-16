@@ -1,5 +1,5 @@
-import { settle } from "$lib/api/load";
-import { loadRepoTree } from "$lib/server/repoIndex";
+import { settle } from "#lib/api/load.ts";
+import { loadRepoTree } from "#lib/server/repoIndex.ts";
 import type { PageServerLoad } from "./$types";
 
 // the rest param arrives decoded and joined, so it is the path as git knows it

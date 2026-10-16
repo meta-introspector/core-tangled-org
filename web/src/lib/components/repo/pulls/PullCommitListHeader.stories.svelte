@@ -1,13 +1,13 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
-	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import IterationCcw from "$icon/iteration-ccw";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
-	import type { PullSubmission } from "$lib/api";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import type { PullSubmission } from "#lib/api/index.ts";
 
 	type Props = ComponentProps<typeof PullCommitListHeader>;
 
@@ -66,7 +66,7 @@
 </script>
 
 <script lang="ts">
-	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
+	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 
 	// the story is the owner: it holds the viewed range and only moves it when
 	// `oncommitVersions` asks, same as the real page's confirmVersions

@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import BookPlus from "$icon/book-plus";
-	import { createRepo } from "$lib/api/repoCreate";
-	import Card from "$lib/components/ui/Card.svelte";
+	import { createRepo } from "#lib/api/repoCreate.ts";
+	import Card from "#lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
-	} from "$lib/components/repo/RepoCreationForm.svelte";
+	} from "#lib/components/repo/RepoCreationForm.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();

@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Download from "$icon/download";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import CopyButton from "$lib/components/ui/CopyButton.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import { mobile } from "$lib/mobile.svelte";
-	import { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import { mobile } from "#lib/mobile.svelte.ts";
+	import { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		repo: RepoInfo;

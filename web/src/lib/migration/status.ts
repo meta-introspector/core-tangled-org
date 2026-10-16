@@ -1,5 +1,5 @@
-import type { BobbinContext } from "$lib/api/client";
-import { fetchMiniDoc, type MiniDoc } from "$lib/api/identity";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { fetchMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
 
 export interface MigrationConfig {
 	liarPdsUrl: string;
@@ -28,7 +28,7 @@ export const migrationPending = async (
 	if (!config.liarPdsUrl) return false;
 	let doc: MiniDoc = await fetchMiniDoc(ctx, did);
 	if (config.liarMock) {
-		const { mockHydrantDoc } = await import("$lib/migration/mock");
+		const { mockHydrantDoc } = await import("#lib/migration/mock.ts");
 		doc = await mockHydrantDoc(doc, config.liarPdsUrl, ctx.fetch);
 	}
 	return sameOrigin(doc.pds, config.liarPdsUrl);

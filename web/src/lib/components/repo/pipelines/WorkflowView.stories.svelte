@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import type { WorkflowSummary } from "$lib/components/repo/types";
-	import WorkflowView from "$lib/components/repo/pipelines/WorkflowView.svelte";
+	import type { WorkflowSummary } from "#lib/components/repo/types.ts";
+	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
 	import {
 		cancelledWorkflowLog,
 		createLogTail,
@@ -10,7 +10,7 @@
 		pipelines,
 		runningWorkflowLog,
 		workflowLog
-	} from "$fixtures/pipelines";
+	} from "#fixtures/pipelines.ts";
 
 	const [running, mixed, passed] = pipelines;
 	const killed = pipelines[5];
@@ -41,7 +41,7 @@
 </script>
 
 <script lang="ts">
-	import type { LogStep } from "$lib/components/repo/pipelines/logs";
+	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
 
 	const feed = () => {
 		const tail = createLogTail();

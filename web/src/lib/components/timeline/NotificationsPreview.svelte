@@ -1,19 +1,19 @@
 <script lang="ts">
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
 	import BellOff from "$icon/bell-off";
 	import Inbox from "$icon/inbox";
-	import { createLoad } from "$lib/action.svelte";
-	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
-	import type { NotificationSummary } from "$lib/components/notifications/types";
-	import { getNotifications, type Notifications } from "$lib/notifications.svelte";
-	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
-	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
-	import timelineNotificationspreviewSkeletonFixture from "$lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
+	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+	import { getNotifications, type Notifications } from "#lib/notifications.svelte.ts";
+	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
+	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
+	import timelineNotificationspreviewSkeletonFixture from "#lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	const PREVIEW_LIMIT = 5;
 

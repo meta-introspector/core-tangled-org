@@ -1,19 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { didOf } from "$lib/api/syntax";
+import { didOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
 	mintServiceAuth: async () => "token",
 	serviceDidForHost: (host: string) => `did:web:${host}`,
 	hostForServiceDid: () => null
 }));
 
-vi.mock("$lib/api/knot", () => ({
+vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async () => null
 }));
 
-const { addSecret, listSecrets, removeSecret } = await import("$lib/api/secrets");
+const { addSecret, listSecrets, removeSecret } = await import("#lib/api/secrets.ts");
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { repoDid: didOf("did:plc:repoproof") };
 

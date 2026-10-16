@@ -212,6 +212,8 @@ export default defineConfig({
 			// same aliases the web app's components import through
 			alias: {
 				$lib: webLib,
+				// the web app's own imports (sveltekit 3 subpath imports)
+				"#lib": webLib,
 				"$icon/": "~icons/lucide/",
 				// routing is sveltekit-only; components that build hrefs import it
 				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),

@@ -5,21 +5,29 @@
 	import Eye from "$icon/eye";
 	import History from "$icon/history";
 	import type { ResolvedPathname } from "$app/types";
-	import { hasRenderedView, hasTextView, type BlobKind, type BlobViewMode } from "$lib/api/blob";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import CopyButton from "$lib/components/ui/CopyButton.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import RefChip from "$lib/components/repo/RefChip.svelte";
-	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
-	import { baseName } from "$lib/components/repo/urls";
-	import { plural } from "$lib/format";
+	import {
+		hasRenderedView,
+		hasTextView,
+		type BlobKind,
+		type BlobViewMode
+	} from "#lib/api/blob.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
+	import RefChip from "#lib/components/repo/RefChip.svelte";
+	import RepoCrumbs from "#lib/components/repo/RepoCrumbs.svelte";
+	import { baseName } from "#lib/components/repo/urls.ts";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		path: string;

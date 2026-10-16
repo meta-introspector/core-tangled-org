@@ -2,17 +2,17 @@
 	import Check from "$icon/check";
 	import Hammer from "$icon/hammer";
 	import TriangleAlert from "$icon/triangle-alert";
-	import { createAction } from "$lib/action.svelte";
-	import { createReport, reportErrorMessage, type ReportSubject } from "$lib/api/moderation";
-	import { getAuth } from "$lib/auth.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { createReport, reportErrorMessage, type ReportSubject } from "#lib/api/moderation.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Combobox from "$lib/components/ui/Combobox.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import { REPORT_REASONS } from "$lib/components/moderation/reportReasons";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Combobox from "#lib/components/ui/Combobox.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import { REPORT_REASONS } from "#lib/components/moderation/reportReasons.ts";
 
 	interface Props {
 		open?: boolean;

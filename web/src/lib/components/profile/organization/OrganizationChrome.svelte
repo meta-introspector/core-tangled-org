@@ -1,26 +1,26 @@
 <script lang="ts">
-	import { dev } from "$app/environment";
+	import { dev } from "$app/env";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
 	import Building2 from "$icon/building-2";
-	import { createLoad } from "$lib/action.svelte";
-	import { viewerControlsOrganization } from "$lib/api/organizations";
-	import type { Moderation } from "$lib/api/moderationLabels";
-	import type { ProfileRecord } from "$lib/api/records";
-	import { getAuth } from "$lib/auth.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createModerationGate } from "$lib/components/moderation/gate.svelte";
-	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import ProfileBio from "$lib/components/profile/ProfileBio.svelte";
-	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
-	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
-	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
-	import type { ProfileCounts } from "$lib/components/profile/types";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import LayerCard from "$lib/components/ui/LayerCard.svelte";
-	import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import { viewerControlsOrganization } from "#lib/api/organizations.ts";
+	import type { Moderation } from "#lib/api/moderationLabels.ts";
+	import type { ProfileRecord } from "#lib/api/records.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createModerationGate } from "#lib/components/moderation/gate.svelte.ts";
+	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import ProfileBio from "#lib/components/profile/ProfileBio.svelte";
+	import ProfileMoreMenu from "#lib/components/profile/ProfileMoreMenu.svelte";
+	import ProfileSocialLinks from "#lib/components/profile/ProfileSocialLinks.svelte";
+	import ProfileTabs from "#lib/components/profile/ProfileTabs.svelte";
+	import type { ProfileCounts } from "#lib/components/profile/types.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import LayerCard from "#lib/components/ui/LayerCard.svelte";
+	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };

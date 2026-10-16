@@ -1,11 +1,11 @@
 <script lang="ts">
-	import User from "$lib/components/ui/User.svelte";
-	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
-	import TimelineTargetHeader from "$lib/components/timeline/TimelineTargetHeader.svelte";
-	import { toPerson } from "$lib/components/timeline/mappers";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import User from "#lib/components/ui/User.svelte";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
+	import TimelineTargetHeader from "#lib/components/timeline/TimelineTargetHeader.svelte";
+	import { toPerson } from "#lib/components/timeline/mappers.ts";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let { items, signedIn = false }: { items: TimelineEvent<FollowEvent>[]; signedIn?: boolean } =
 		$props();

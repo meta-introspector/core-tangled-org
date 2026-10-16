@@ -10,7 +10,7 @@ import {
 	fileCard,
 	tagCard,
 	pipelineCard
-} from "$lib/seo/og";
+} from "#lib/seo/og.ts";
 
 const decode = (url: string) =>
 	JSON.parse(

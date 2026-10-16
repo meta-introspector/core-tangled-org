@@ -12,10 +12,10 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import Workflow from "$icon/workflow";
 	import X from "$icon/x";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Modal from "$lib/components/ui/Modal.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
 
 	interface Props {
 		changedWorkflows: string[];

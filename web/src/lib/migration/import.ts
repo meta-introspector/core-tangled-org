@@ -2,14 +2,14 @@ import { ok } from "@atcute/client";
 import { mainSchema as applyWritesSchema } from "@atcute/atproto/types/repo/applyWrites";
 import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/listRecords";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { clear } from "$lib/api/cache";
-import { createRecord, readRecord } from "$lib/api/write";
-import type { Nsid, Rkey } from "$lib/api/syntax";
-import { createClient } from "$lib/auth/agent";
-import { missingPermissions, type Permission } from "$lib/auth/scopes";
-import { fetchLiarRepo, readLiarRecords, type LiarRecord } from "$lib/migration/liar";
-import { sameOrigin } from "$lib/migration/status";
-import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY, tombstoneRecord } from "$lib/migration/tombstone";
+import { clear } from "#lib/api/cache.ts";
+import { createRecord, readRecord } from "#lib/api/write.ts";
+import type { Nsid, Rkey } from "#lib/api/syntax.ts";
+import { createClient } from "#lib/auth/agent.ts";
+import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+import { fetchLiarRepo, readLiarRecords, type LiarRecord } from "#lib/migration/liar.ts";
+import { sameOrigin } from "#lib/migration/status.ts";
+import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY, tombstoneRecord } from "#lib/migration/tombstone.ts";
 
 // xrpc-server's default json body limit is 100 kb
 const MAX_WRITES = 100;

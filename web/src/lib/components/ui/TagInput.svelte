@@ -106,11 +106,11 @@
 		type InputTag,
 		type TagCommitKey,
 		type TagRejection
-	} from "$lib/components/ui/inputField";
-	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
+	} from "#lib/components/ui/inputField.ts";
+	import { popoverOrigin, type PopoverOrigin } from "#lib/components/ui/popover.svelte.ts";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 
 	interface Props extends Omit<HTMLInputAttributes, "class" | "value" | "size" | "list"> {
 		tags?: InputTag[];

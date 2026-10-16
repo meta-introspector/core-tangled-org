@@ -10,7 +10,7 @@ import {
 	wrap,
 	type Edit,
 	type Selection
-} from "$lib/components/ui/markdownFormat";
+} from "#lib/components/ui/markdownFormat.ts";
 
 const select = (marked: string): Selection => {
 	const start = marked.indexOf("«");

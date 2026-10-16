@@ -1,14 +1,14 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { provisionDelegate } from "$lib/api/delegation";
-import { createOrg, createOrgAccount, ORG_PROFILE_MARKER } from "$lib/api/orgCreate";
-import { ensureProfile } from "$lib/api/profile";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { provisionDelegate } from "#lib/api/delegation.ts";
+import { createOrg, createOrgAccount, ORG_PROFILE_MARKER } from "#lib/api/orgCreate.ts";
+import { ensureProfile } from "#lib/api/profile.ts";
 
-vi.mock("$lib/api/delegation", () => ({ provisionDelegate: vi.fn() }));
-vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
-vi.mock("$lib/api/profile", () => ({
+vi.mock("#lib/api/delegation.ts", () => ({ provisionDelegate: vi.fn() }));
+vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	ensureProfile: vi.fn()
 }));

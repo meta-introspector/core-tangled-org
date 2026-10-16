@@ -1,11 +1,11 @@
 <script lang="ts">
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
-	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
-	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
-	import type { RepoEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import TimelineGroup from "#lib/components/timeline/TimelineGroup.svelte";
+	import TimelineActorHeader from "#lib/components/timeline/TimelineActorHeader.svelte";
+	import { toRepoCard, repoHref } from "#lib/components/timeline/mappers.ts";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let {
 		actor,

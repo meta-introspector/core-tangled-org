@@ -12,14 +12,14 @@ import {
 	type KnotOrigin,
 	type Rkey,
 	type RawResourceUri
-} from "$lib/api/syntax";
+} from "#lib/api/syntax.ts";
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import { awaitReadable, awaitRemoved } from "$lib/api/awaitRecord";
-import { writeTargetFor } from "$lib/api/knot";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import { awaitReadable, awaitRemoved } from "#lib/api/awaitRecord.ts";
+import { writeTargetFor } from "#lib/api/knot.ts";
 import {
 	createCob,
 	eraseCob,
@@ -29,12 +29,12 @@ import {
 	type CobRef,
 	type KnotBlobReceipt,
 	type Written
-} from "$lib/api/cob";
-import type { RecordView } from "$lib/api/records";
-import { deleteRecord, putRecord } from "$lib/api/write";
-import type * as OrgTangledFeedComment from "$lib/api/lexicons/types/org/tangled/feed/comment";
-import type * as ShTangledFeedComment from "$lib/api/lexicons/types/sh/tangled/feed/comment";
-import type * as OrgTangledFeedDefs from "$lib/api/lexicons/types/org/tangled/feed/defs";
+} from "#lib/api/cob.ts";
+import type { RecordView } from "#lib/api/records.ts";
+import { deleteRecord, putRecord } from "#lib/api/write.ts";
+import type * as OrgTangledFeedComment from "#lib/api/lexicons/types/org/tangled/feed/comment.ts";
+import type * as ShTangledFeedComment from "#lib/api/lexicons/types/sh/tangled/feed/comment.ts";
+import type * as OrgTangledFeedDefs from "#lib/api/lexicons/types/org/tangled/feed/defs.ts";
 
 export type CommentRecord = OrgTangledFeedComment.Main;
 export type LegacyCommentRecord = ShTangledFeedComment.Main;

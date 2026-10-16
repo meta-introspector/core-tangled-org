@@ -1,5 +1,5 @@
 <script lang="ts">
-	import GitHubImporter from "$lib/components/import/GitHubImporter.svelte";
+	import GitHubImporter from "#lib/components/import/GitHubImporter.svelte";
 
 	const account = {
 		publicOrigin: "https://github.com",

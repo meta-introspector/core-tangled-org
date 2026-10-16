@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import WorkflowSidebar from "$lib/components/repo/pipelines/WorkflowSidebar.svelte";
-	import { pipelines, runningWorkflowLog, workflowLog } from "$fixtures/pipelines";
+	import WorkflowSidebar from "#lib/components/repo/pipelines/WorkflowSidebar.svelte";
+	import { pipelines, runningWorkflowLog, workflowLog } from "#fixtures/pipelines.ts";
 
 	const run = pipelines[0];
 
@@ -21,7 +21,7 @@
 </script>
 
 <script lang="ts">
-	import WorkflowSteps from "$lib/components/repo/pipelines/WorkflowSteps.svelte";
+	import WorkflowSteps from "#lib/components/repo/pipelines/WorkflowSteps.svelte";
 </script>
 
 <Story name="Default" />

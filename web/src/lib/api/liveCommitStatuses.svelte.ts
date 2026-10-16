@@ -1,8 +1,8 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { untrack } from "svelte";
-import { fetchCommitStatuses, type CommitStatuses } from "$lib/api/commitStatuses";
-import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
-import type { RepoInfo } from "$lib/components/repo/types";
+import { fetchCommitStatuses, type CommitStatuses } from "#lib/api/commitStatuses.ts";
+import { pollPipelineCollection } from "#lib/components/repo/pipelines/livePipelines.ts";
+import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 interface CommitStatusTarget {
 	repo: RepoInfo;

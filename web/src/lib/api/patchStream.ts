@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { streamPatchInWorker } from "$lib/components/repo/diffRpc";
+import { streamPatchInWorker } from "#lib/components/repo/diffRpc.ts";
 
 /**
  * A patch being parsed in the worker while it downloads. Starting one does not

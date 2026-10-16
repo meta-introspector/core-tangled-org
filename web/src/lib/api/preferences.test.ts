@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { editSavedServices, hostOf, getPreferences } from "$lib/api/preferences";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { editSavedServices, hostOf, getPreferences } from "#lib/api/preferences.ts";
 
 const serving = (body: unknown) =>
 	vi.fn<typeof globalThis.fetch>(

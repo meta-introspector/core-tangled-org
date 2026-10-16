@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import InviteMembers from "$routes/[handle]/settings/members/InviteMembers.svelte";
+	import InviteMembers from "#routes/[handle]/settings/members/InviteMembers.svelte";
 
 	const actors = [
 		{ did: "did:plc:bob", handle: "bob.tngl.sh" },

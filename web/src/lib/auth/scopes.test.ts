@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingPermissions, type Permission } from "$lib/auth/scopes";
+import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 
 const KNOT = "did:web:knot.example.com";
 

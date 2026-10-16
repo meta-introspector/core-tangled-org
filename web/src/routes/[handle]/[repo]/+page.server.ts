@@ -1,5 +1,5 @@
-import { orNull, settle } from "$lib/api/load";
-import { loadRepoIndex } from "$lib/server/repoIndex";
+import { orNull, settle } from "#lib/api/load.ts";
+import { loadRepoIndex } from "#lib/server/repoIndex.ts";
 import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async (event) => {

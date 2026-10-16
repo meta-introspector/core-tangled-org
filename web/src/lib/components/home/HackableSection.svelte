@@ -1,11 +1,11 @@
 <!-- eslint-disable svelte/no-navigation-without-resolve -- external docs and repos -->
 <script lang="ts">
 	import ArrowRight from "$icon/arrow-right";
-	import Corners from "$lib/components/home/Corners.svelte";
-	import DollyEditor from "$lib/components/home/DollyEditor.svelte";
-	import SectionHeader from "$lib/components/home/SectionHeader.svelte";
-	import Sticker from "$lib/components/home/Sticker.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import Corners from "#lib/components/home/Corners.svelte";
+	import DollyEditor from "#lib/components/home/DollyEditor.svelte";
+	import SectionHeader from "#lib/components/home/SectionHeader.svelte";
+	import Sticker from "#lib/components/home/Sticker.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	const MONOREPO = "https://tangled.org/@tangled.org/core";
 	const CARD =

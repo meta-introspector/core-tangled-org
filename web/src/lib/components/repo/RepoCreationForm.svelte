@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-	import type { CurrentUser } from "$lib/auth.svelte";
-	import type { CreatedRepo } from "$lib/api/repoCreate";
+	import type { CurrentUser } from "#lib/auth.svelte.ts";
+	import type { CreatedRepo } from "#lib/api/repoCreate.ts";
 
 	export interface RepoCreationValues {
 		name: string;
@@ -30,30 +30,30 @@
 	import type { Component } from "svelte";
 	import { untrack } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { createAction } from "$lib/action.svelte";
-	import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-	import { createBobbinClient } from "$lib/api/client";
-	import { listDelegatedAccounts } from "$lib/api/delegation";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 	import {
 		editSavedServices,
 		getPreferences,
 		type Preferences,
 		type ServiceKind
-	} from "$lib/api/preferences";
-	import { getAuth, type AuthAccount } from "$lib/auth.svelte";
-	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
+	} from "#lib/api/preferences.ts";
+	import { getAuth, type AuthAccount } from "#lib/auth.svelte.ts";
+	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import ServicePicker, {
 		OTHER_SERVICE,
 		chosenHost
-	} from "$lib/components/repo/ServicePicker.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import FormStepDisclosure from "$lib/components/ui/FormStepDisclosure.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	} from "#lib/components/repo/ServicePicker.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import FormStepDisclosure from "#lib/components/ui/FormStepDisclosure.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
 		initial: Omit<RepoCreationValues, "knot" | "spindle">;

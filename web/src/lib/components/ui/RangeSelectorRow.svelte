@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
-	import type { DotActions } from "$lib/components/ui/RangeSelector.svelte";
+	import GraphCell, { type Band } from "#lib/components/ui/GraphCell.svelte";
+	import type { DotActions } from "#lib/components/ui/RangeSelector.svelte";
 
 	interface Props {
 		index: number;

@@ -1,13 +1,13 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
-import { createCob, eraseCob, readCob } from "$lib/api/cob";
-import type * as OrgTangledLabelDefinition from "$lib/api/lexicons/types/org/tangled/label/definition";
-import type * as OrgTangledLabelDefs from "$lib/api/lexicons/types/org/tangled/label/defs";
-import { collect } from "$lib/api/pagination";
+import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
+import { createCob, eraseCob, readCob } from "#lib/api/cob.ts";
+import type * as OrgTangledLabelDefinition from "#lib/api/lexicons/types/org/tangled/label/definition.ts";
+import type * as OrgTangledLabelDefs from "#lib/api/lexicons/types/org/tangled/label/defs.ts";
+import { collect } from "#lib/api/pagination.ts";
 import type { ResolvedPathname } from "$app/types";
-import type { Label } from "$lib/components/repo/LabelPanel.svelte";
-import { labelHref } from "$lib/ticketQuery";
+import type { Label } from "#lib/components/repo/LabelPanel.svelte";
+import { labelHref } from "#lib/ticketQuery.ts";
 import {
 	atUriOf,
 	datetimeOf,
@@ -19,7 +19,7 @@ import {
 	type Did,
 	type KnotOrigin,
 	type LabelKey
-} from "$lib/api/syntax";
+} from "#lib/api/syntax.ts";
 
 export type LabelDefinition = OrgTangledLabelDefinition.Main;
 export type LabelToken = OrgTangledLabelDefs.LabelToken;

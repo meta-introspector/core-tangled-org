@@ -5,7 +5,7 @@ import type {
 	ObjectSchema,
 	XRPCLexBodyParam
 } from "@atcute/lexicons/validations";
-import { ok, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
+import { ok, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
 
 export type QueryOutput<TName extends keyof XRPCQueries> =
 	XRPCQueries[TName]["output"] extends XRPCLexBodyParam

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import UserRoundCheck from "$icon/user-round-check";
-	import type { SignOff } from "$lib/api/repo";
-	import { resolveEmailToDid } from "$lib/api/emailDid";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Hovercard from "$lib/components/ui/Hovercard.svelte";
+	import type { SignOff } from "#lib/api/repo.ts";
+	import { resolveEmailToDid } from "#lib/api/emailDid.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 
 	interface Props {
 		signOffs: SignOff[];

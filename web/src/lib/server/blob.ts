@@ -9,15 +9,15 @@ import {
 	hasTextView,
 	MAX_INLINE_SIZE,
 	type RepoBlobView
-} from "$lib/api/blob";
-import { ClientResponseError } from "$lib/api/client";
-import { blob as gitBlob, gitTarget, requireGit } from "$lib/api/gitclient";
-import { orNull, toHttpError } from "$lib/api/load";
-import { toTreeCommitSummary } from "$lib/api/repo";
-import type { StringRecord } from "$lib/api/records";
-import { isMarkdownFile, type MarkupContext } from "$lib/markup";
-import { renderDocument } from "$lib/markup/render";
-import { renderReadme, type RepoLoadEvent, type RepoParent } from "$lib/server/repoIndex";
+} from "#lib/api/blob.ts";
+import { ClientResponseError } from "#lib/api/client.ts";
+import { blob as gitBlob, gitTarget, requireGit } from "#lib/api/gitclient.ts";
+import { orNull, toHttpError } from "#lib/api/load.ts";
+import { toTreeCommitSummary } from "#lib/api/repo.ts";
+import type { StringRecord } from "#lib/api/records.ts";
+import { isMarkdownFile, type MarkupContext } from "#lib/markup/index.ts";
+import { renderDocument } from "#lib/markup/render.ts";
+import { renderReadme, type RepoLoadEvent, type RepoParent } from "#lib/server/repoIndex.ts";
 
 export const loadRepoBlob = async (
 	event: RepoLoadEvent,

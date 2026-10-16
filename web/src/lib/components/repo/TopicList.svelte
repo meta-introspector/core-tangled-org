@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
 
 	interface Props {
 		topics: string[];

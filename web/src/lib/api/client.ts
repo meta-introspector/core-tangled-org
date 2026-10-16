@@ -1,8 +1,8 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { isNsid } from "@atcute/lexicons/syntax";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { didOf, nsidOf, type Nsid } from "$lib/api/syntax";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
 
 export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
 export type { XRPCErrorPayload } from "@atcute/client";

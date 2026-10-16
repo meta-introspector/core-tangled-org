@@ -1,25 +1,25 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
-	import type { KnotOrigin } from "$lib/api/syntax";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import Trash2 from "$icon/trash-2";
 	import Globe from "$icon/globe";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
-	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
-	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import { createAction } from "$lib/action.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createReporting } from "$lib/components/moderation/reporting.svelte";
-	import type { MarkupContext } from "$lib/markup";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
+	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import TicketBody from "#lib/components/repo/tickets/TicketBody.svelte";
+	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
+	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
+	import type { MarkupContext } from "#lib/markup/index.ts";
 	import type { Snippet } from "svelte";
-	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
-	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
+	import Reactions from "#lib/components/reaction/Reactions.svelte";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { ResolvedPathname } from "$app/types";
 
 	interface Props {

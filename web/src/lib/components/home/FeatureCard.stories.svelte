@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import GitPullRequest from "$icon/git-pull-request";
-	import FeatureCard, { type FeatureCardVariants } from "$lib/components/home/FeatureCard.svelte";
+	import FeatureCard, { type FeatureCardVariants } from "#lib/components/home/FeatureCard.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/FeatureCard",

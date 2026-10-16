@@ -1,4 +1,4 @@
-import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "$lib/api/repoDiff";
+import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "#lib/api/repoDiff.ts";
 
 // every file below inlines `content` on both sides, so `fetchSides` never
 // falls back to `deps.git`'s blob endpoint -- `deps` itself is never touched
@@ -150,9 +150,9 @@ let { feed = [], trending = [], loading = false } = $props();
 			isSubmodule: false,
 			size: 890,
 			content: `// Svelte component
-import Bones from "$lib/components/ui/Bones.svelte";
-import Pending from "$lib/components/ui/Pending.svelte";
-import timelineFixture from "$lib/bones/timeline--skeleton-fixture.bones.json";
+import Bones from "#lib/components/ui/Bones.svelte";
+import Pending from "#lib/components/ui/Pending.svelte";
+import timelineFixture from "#lib/bones/timeline--skeleton-fixture.bones.json";
 import Timeline from "./Timeline.svelte";
 import TrendingRepos from "./TrendingRepos.svelte";
 
@@ -196,7 +196,7 @@ return res.feed;
 			isBinary: false,
 			isSubmodule: false,
 			size: 520,
-			content: `import { browser } from "$app/environment";
+			content: `import { browser } from "$app/env";
 
 export const loadFeed = async (ctx: Client) => {
 if (!browser) return [];
@@ -244,8 +244,8 @@ let { notifications = [] } = $props();
 			isSubmodule: false,
 			size: 1240,
 			content: `// Svelte component
-import Bones from "$lib/components/ui/Bones.svelte";
-import notifsFixture from "$lib/bones/notifs--skeleton-fixture.bones.json";
+import Bones from "#lib/components/ui/Bones.svelte";
+import notifsFixture from "#lib/bones/notifs--skeleton-fixture.bones.json";
 import NotificationItem from "./NotificationItem.svelte";
 
 interface Props {

@@ -61,7 +61,7 @@ If the knot advertises `knot-social-writes`, the record goes to the
 repo's account on the knot; otherwise the app falls back to legacy
 `sh.tangled.*` records in your PDS.
 
-**Adapters.** `web/svelte.config.js` picks one at build time: Node
+**Adapters.** `web/vite.config.ts` picks one at build time: Node
 (default; `web/Containerfile` runs `node build` on port 3000, the one to
 self-host) or Cloudflare (`SVELTE_ADAPTER=cloudflare`,
 `WRANGLER_CONFIG`; `/xrpc/*` and sitemaps use `BOBBIN` and `SITEMAP`
@@ -74,7 +74,8 @@ docker build -f web/Containerfile \
   web
 ```
 
-Runtime settings (`web/src/lib/server/config.ts`):
+Runtime settings (`web/src/lib/server/config.ts`). SvelteKit only hands the server
+variables declared in `web/src/env.ts`, so a new one is added there too:
 
 | Variable                                                                           | Purpose                                         |
 | ---------------------------------------------------------------------------------- | ----------------------------------------------- |

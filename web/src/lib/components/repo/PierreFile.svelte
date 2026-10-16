@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { File, type FileOptions } from "@pierre/diffs";
-	import { browser } from "$app/environment";
+	import { browser } from "$app/env";
 	import {
 		clearPierreRender,
 		pierreFileOptions,
 		prerenderFile
-	} from "$lib/components/repo/pierre";
-	import BlameOverlay from "$lib/components/repo/blame/BlameOverlay.svelte";
-	import { BlameHover } from "$lib/components/repo/blame/hover.svelte";
-	import type { Blame } from "$lib/components/repo/blame/types";
+	} from "#lib/components/repo/pierre.ts";
+	import BlameOverlay from "#lib/components/repo/blame/BlameOverlay.svelte";
+	import { BlameHover } from "#lib/components/repo/blame/hover.svelte.ts";
+	import type { Blame } from "#lib/components/repo/blame/types.ts";
 
 	interface Props {
 		// used for the header and to infer the highlighting language

@@ -1,10 +1,10 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { PROFILE_COLLECTION } from "$lib/api/profile";
-import type { BobbinContext } from "$lib/api/client";
-import { saveAvatar, writeProfile } from "$lib/api/profileSettings";
-import type { ProfileRecord } from "$lib/api/records";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { saveAvatar, writeProfile } from "#lib/api/profileSettings.ts";
+import type { ProfileRecord } from "#lib/api/records.ts";
 
 export const saveOrganizationProfile = async (
 	ctx: BobbinContext,

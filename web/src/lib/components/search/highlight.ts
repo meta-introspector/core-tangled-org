@@ -1,6 +1,6 @@
-import type { Chunk } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-import { languageForPath } from "$lib/components/repo/languageColors";
-import type { ThemedToken } from "$lib/components/search/chunks";
+import type { Chunk } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+import { languageForPath } from "#lib/components/repo/languageColors.ts";
+import type { ThemedToken } from "#lib/components/search/chunks.ts";
 
 const resolvedCache = new Map<string, string | null>();
 const inflightLoads = new Map<string, Promise<void>>();
@@ -21,7 +21,7 @@ export const highlightChunks = async (
 ): Promise<ThemedToken[][][] | null> => {
 	if (chunks.length === 0) return null;
 	try {
-		const { SYNTAX_THEME_NAME, getSharedHighlighter } = await import("$lib/syntax");
+		const { SYNTAX_THEME_NAME, getSharedHighlighter } = await import("#lib/syntax.ts");
 		const hl = await getSharedHighlighter({ themes: [SYNTAX_THEME_NAME], langs: [] });
 
 		let resolved = resolvedCache.get(lang);

@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { fn } from "storybook/test";
-	import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
-	import { notifications } from "$lib/components/notifications/mock";
-	import type { NotificationSummary } from "$lib/components/notifications/types";
+	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
+	import { notifications } from "#lib/components/notifications/mock.ts";
+	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
 	const mention = notifications[0];
 	const starred = notifications[2];

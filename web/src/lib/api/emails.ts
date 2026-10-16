@@ -1,6 +1,6 @@
-import { authedGet, authedPost, type DeliberiContext } from "$lib/api/deliberi";
-import { buildUrl } from "$lib/api/_request";
-import { nsidOf } from "$lib/api/syntax";
+import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
+import { buildUrl } from "#lib/api/_request.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
 
 export interface ListEmailItem {
 	address: string;

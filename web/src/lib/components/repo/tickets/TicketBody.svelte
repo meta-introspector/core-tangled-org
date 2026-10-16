@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
+	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 
 	interface Props {
 		// raw markdown source, used as a fallback when rendering was skipped

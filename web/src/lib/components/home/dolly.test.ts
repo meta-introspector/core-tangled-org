@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOLLY, across, parsePath, smooth, toPath } from "$lib/components/home/dolly";
+import { DOLLY, across, parsePath, smooth, toPath } from "#lib/components/home/dolly.ts";
 
 describe("parsePath", () => {
 	it("reads the mark as its four closed contours", () => {

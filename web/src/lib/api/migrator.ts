@@ -1,24 +1,24 @@
 import { ClientResponseError } from "@atcute/client";
 import { isDid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { missingPermissions, type Permission } from "$lib/auth/scopes";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import {
 	jsonGet,
 	jsonPost,
 	serviceClient,
 	serviceUrlFor,
 	toResponseError
-} from "$lib/api/_request";
-import { nsidOf } from "$lib/api/syntax";
-import { mainSchema as createTaskSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/createTask";
-import type * as Migrator from "$lib/api/lexicons/types/org/tangled/temp/migrator/defs";
-import { mainSchema as describeSourceSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/describeSource";
-import type { $output as DescribeSourceOutput } from "$lib/api/lexicons/types/org/tangled/temp/migrator/describeSource";
-import { mainSchema as getTaskSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/getTask";
-import { mainSchema as listTasksSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/listTasks";
-import type { $output as ListTasksOutput } from "$lib/api/lexicons/types/org/tangled/temp/migrator/listTasks";
-import { mainSchema as retryJobSchema } from "$lib/api/lexicons/types/org/tangled/temp/migrator/retryJob";
+} from "#lib/api/_request.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
+import { mainSchema as createTaskSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/createTask.ts";
+import type * as Migrator from "#lib/api/lexicons/types/org/tangled/temp/migrator/defs.ts";
+import { mainSchema as describeSourceSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/describeSource.ts";
+import type { $output as DescribeSourceOutput } from "#lib/api/lexicons/types/org/tangled/temp/migrator/describeSource.ts";
+import { mainSchema as getTaskSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/getTask.ts";
+import { mainSchema as listTasksSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
+import type { $output as ListTasksOutput } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
+import { mainSchema as retryJobSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/retryJob.ts";
 
 const CREATE_TASK = nsidOf(createTaskSchema.nsid);
 const GET_TASK = getTaskSchema.nsid;

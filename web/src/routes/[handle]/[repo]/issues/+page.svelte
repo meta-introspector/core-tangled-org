@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { withoutStates } from "$lib/ticketQuery";
-	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
-	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
-	import ListPanel, { listRows } from "$lib/components/ui/ListPanel.svelte";
-	import repoTicketsTicketlistIssues from "$lib/bones/repo-tickets-ticketlist--issues.bones.json";
-	import repoTicketsTickettoolbarIssuesOpen from "$lib/bones/repo-tickets-tickettoolbar--issues-open.bones.json";
+	import { withoutStates } from "#lib/ticketQuery.ts";
+	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
+	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
+	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
+	import repoTicketsTicketlistIssues from "#lib/bones/repo-tickets-ticketlist--issues.bones.json";
+	import repoTicketsTickettoolbarIssuesOpen from "#lib/bones/repo-tickets-tickettoolbar--issues-open.bones.json";
 
 	let { data } = $props();
 </script>

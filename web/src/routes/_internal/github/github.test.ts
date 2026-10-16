@@ -1,21 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
-import { GET as connect } from "$routes/_internal/github/connect/+server";
-import { GET as callback } from "$routes/_internal/github/callback/+server";
-import { GET as avatar } from "$routes/_internal/github/avatar/+server";
+import { GET as connect } from "#routes/_internal/github/connect/+server.ts";
+import { GET as callback } from "#routes/_internal/github/callback/+server.ts";
+import { GET as avatar } from "#routes/_internal/github/avatar/+server.ts";
 import { GET as readAccount, DELETE as disconnect } from "./+server";
-import { GET as install } from "$routes/_internal/github/install/callback/+server";
-import { POST as createTask } from "$routes/_internal/github/migrator/createTask/+server";
+import { GET as install } from "#routes/_internal/github/install/callback/+server.ts";
+import { POST as createTask } from "#routes/_internal/github/migrator/createTask/+server.ts";
 import {
 	GITHUB_STATE_COOKIE,
 	GITHUB_TOKEN_COOKIE,
 	open,
 	pkceChallenge,
 	seal
-} from "$lib/server/github";
+} from "#lib/server/github/index.ts";
 
 const secret = "test-only-session-secret";
 const did = "did:plc:alice";
+// the handlers' event, writable so a test can swap its url and request (kit 3 makes
+// them read-only), with the platform bindings the fixture fills in
+type TestEvent = { -readonly [K in keyof RequestEvent]: RequestEvent[K] } & {
+	platform: { env: Record<string, string> };
+};
+
 const fixture = (path: string, initial: Record<string, string> = {}) => {
 	const jar = new Map(Object.entries({ "tangled.currentDid": did, ...initial }));
 	const cookies = {
@@ -42,7 +48,7 @@ const fixture = (path: string, initial: Record<string, string> = {}) => {
 				MIGRATOR_URL: "https://migrator.test"
 			}
 		}
-	} as unknown as RequestEvent;
+	} as unknown as TestEvent;
 	return { event, jar, cookies, fetch };
 };
 const savedState = (overrides = {}) =>
@@ -256,7 +262,7 @@ describe("github connection handlers", () => {
 
 describe("github app install", () => {
 	const withSlug = (f: ReturnType<typeof fixture>, slug = "tangled-test") => {
-		(f.event.platform as { env: Record<string, string> }).env.GITHUB_APP_SLUG = slug;
+		f.event.platform.env.GITHUB_APP_SLUG = slug;
 		return f;
 	};
 

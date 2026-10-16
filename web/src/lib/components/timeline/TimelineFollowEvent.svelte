@@ -1,12 +1,12 @@
 <script lang="ts">
-	import User from "$lib/components/ui/User.svelte";
-	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import TimelineGroup from "$lib/components/timeline/TimelineGroup.svelte";
-	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
-	import { toPerson } from "$lib/components/timeline/mappers";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
-	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import User from "#lib/components/ui/User.svelte";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import TimelineGroup from "#lib/components/timeline/TimelineGroup.svelte";
+	import TimelineActorHeader from "#lib/components/timeline/TimelineActorHeader.svelte";
+	import { toPerson } from "#lib/components/timeline/mappers.ts";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let {
 		actor,

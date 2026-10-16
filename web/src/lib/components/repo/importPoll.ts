@@ -1,4 +1,4 @@
-import type { ImportState } from "$lib/api/repo";
+import type { ImportState } from "#lib/api/repo.ts";
 
 interface ImportPollOptions {
 	fetchState: () => Promise<ImportState | null>;

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
-	import type { LogRow } from "$lib/components/repo/pipelines/logs";
+	import type { LogRow } from "#lib/components/repo/pipelines/logs.ts";
 
 	export const workflowLogs = tv({
 		slots: {
@@ -66,13 +66,13 @@
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
 	import TriangleAlert from "$icon/triangle-alert";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
-	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import type { PipelineStatus } from "$lib/components/repo/types";
-	import Elapsed from "$lib/components/repo/pipelines/Elapsed.svelte";
-	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Error from "#lib/components/ui/Error.svelte";
+	import ShimmerText from "#lib/components/ui/ShimmerText.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import type { PipelineStatus } from "#lib/components/repo/types.ts";
+	import Elapsed from "#lib/components/repo/pipelines/Elapsed.svelte";
+	import StepStatusIcon from "#lib/components/repo/pipelines/StepStatusIcon.svelte";
 	import {
 		isLastRow,
 		rowKey,
@@ -80,9 +80,9 @@
 		toRows,
 		type LogStep,
 		type StepStatus
-	} from "$lib/components/repo/pipelines/logs";
-	import { isLive } from "$lib/components/repo/pipelines/pipeline";
-	import type { LogStreamStatus } from "$lib/components/repo/pipelines/logStream.svelte";
+	} from "#lib/components/repo/pipelines/logs.ts";
+	import { isLive } from "#lib/components/repo/pipelines/pipeline.ts";
+	import type { LogStreamStatus } from "#lib/components/repo/pipelines/logStream.svelte.ts";
 
 	interface Props {
 		steps: LogStep[];

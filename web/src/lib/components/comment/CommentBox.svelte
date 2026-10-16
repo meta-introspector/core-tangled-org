@@ -1,10 +1,10 @@
 <script lang="ts">
 	import MessageSquarePlus from "$icon/message-square-plus";
-	import type { KnotOrigin } from "$lib/api/syntax";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import Reply from "$icon/reply";
-	import { type MarkupContext } from "$lib/markup";
-	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
-	import type { ThreadInput } from "$lib/components/comment/comments";
+	import { type MarkupContext } from "#lib/markup/index.ts";
+	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
+	import type { ThreadInput } from "#lib/components/comment/comments.ts";
 
 	interface Props {
 		subjectUri: string;

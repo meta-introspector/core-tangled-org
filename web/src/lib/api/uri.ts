@@ -1,7 +1,7 @@
 // at-uri helpers: at://<authority>/<collection>/<rkey>
 
 import { parseResourceUri } from "@atcute/lexicons/syntax";
-import { recordKeyOf, type Rkey } from "$lib/api/syntax";
+import { recordKeyOf, type Rkey } from "#lib/api/syntax.ts";
 
 const legacyAuthority = (uri: string): string => {
 	const rest = uri.startsWith("at://") ? uri.slice(5) : uri;

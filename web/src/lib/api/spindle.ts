@@ -1,10 +1,14 @@
-import { createBobbinClient, type BobbinContext, type QueryValue } from "$lib/api/client";
-import type { XrpcRequestInit } from "$lib/api/client";
-import { hostForKnot, jsonGet } from "$lib/api/_request";
-import type * as GetPipeline from "$lib/api/lexicons/types/org/tangled/ci/getPipeline";
-import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
-import type * as QueryPipelines from "$lib/api/lexicons/types/org/tangled/ci/queryPipelines";
-import type { PipelineStatus, PipelineSummary, PipelineTrigger } from "$lib/components/repo/types";
+import { createBobbinClient, type BobbinContext, type QueryValue } from "#lib/api/client.ts";
+import type { XrpcRequestInit } from "#lib/api/client.ts";
+import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
+import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
+import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
+import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
+import type {
+	PipelineStatus,
+	PipelineSummary,
+	PipelineTrigger
+} from "#lib/components/repo/types.ts";
 
 const asParams = (params: object): Record<string, QueryValue> =>
 	params as unknown as Record<string, QueryValue>;

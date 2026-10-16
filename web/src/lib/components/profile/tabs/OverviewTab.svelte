@@ -1,7 +1,7 @@
 <script lang="ts">
-	import PinnedRepositories from "$lib/components/profile/PinnedRepositories.svelte";
-	import ProfileActivityChart from "$lib/components/profile/ProfileActivityChart.svelte";
-	import type { ProfileActivityData, RepoCardData } from "$lib/components/profile/types";
+	import PinnedRepositories from "#lib/components/profile/PinnedRepositories.svelte";
+	import ProfileActivityChart from "#lib/components/profile/ProfileActivityChart.svelte";
+	import type { ProfileActivityData, RepoCardData } from "#lib/components/profile/types.ts";
 	interface Props {
 		pinned: RepoCardData[];
 		activity: ProfileActivityData;

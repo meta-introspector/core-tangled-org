@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { blobRawUrl } from "$lib/api/gitclient";
-import { resolveRepoFromParams } from "$lib/server/repo";
+import { blobRawUrl } from "#lib/api/gitclient.ts";
+import { resolveRepoFromParams } from "#lib/server/repo.ts";
 import type { RequestHandler } from "./$types";
 
 // redirecting instead of proxying keeps repo content off our own origin, same

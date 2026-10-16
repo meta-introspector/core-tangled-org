@@ -22,8 +22,8 @@
 
 <script lang="ts">
 	import type { ComponentProps } from "svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import { getSegmentedControl } from "$lib/components/ui/SegmentedControl.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import { getSegmentedControl } from "#lib/components/ui/SegmentedControl.svelte";
 
 	type Props = Omit<ComponentProps<typeof Button>, "variant" | "href" | "role" | "value"> & {
 		value: string;

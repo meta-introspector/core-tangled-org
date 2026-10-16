@@ -2,20 +2,23 @@
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
 	import { goto } from "$app/navigation";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import type { LanguageSlice } from "$lib/components/repo/types";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
+	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import KnotUpgradeBanner from "$lib/components/repo/KnotUpgradeBanner.svelte";
-	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoRepoheaderFullMetadata from "$lib/bones/repo-repoheader--full-metadata.bones.json";
-	import repoRepochromeSkeletonFixture from "$lib/bones/repo-repochrome--skeleton-fixture.bones.json";
-	import Error from "$lib/components/ui/Error.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import { repoCard } from "$lib/seo/og";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import KnotUpgradeBanner from "#lib/components/repo/KnotUpgradeBanner.svelte";
+	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoRepoheaderFullMetadata from "#lib/bones/repo-repoheader--full-metadata.bones.json";
+	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
+	import Error from "#lib/components/ui/Error.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { repoCard } from "#lib/seo/og.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",

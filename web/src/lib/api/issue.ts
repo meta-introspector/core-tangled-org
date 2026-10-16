@@ -7,24 +7,24 @@ import {
 	type Did,
 	type LabelKey,
 	type Rkey
-} from "$lib/api/syntax";
+} from "#lib/api/syntax.ts";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { deleteRecord, putRecord } from "$lib/api/write";
-import { awaitReadable, awaitRemoved } from "$lib/api/awaitRecord";
-import { writeTargetFor } from "$lib/api/knot";
-import { eraseCob, withRkey, type Written } from "$lib/api/cob";
+import { deleteRecord, putRecord } from "#lib/api/write.ts";
+import { awaitReadable, awaitRemoved } from "#lib/api/awaitRecord.ts";
+import { writeTargetFor } from "#lib/api/knot.ts";
+import { eraseCob, withRkey, type Written } from "#lib/api/cob.ts";
 import {
 	createTicket,
 	editTicket as restateOnKnot,
 	TICKET_COLLECTION,
 	type TicketProse
-} from "$lib/api/ticket";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import type { RecordList, RecordView, TicketRecord, TicketState } from "$lib/api/records";
-import type * as ShTangledRepoIssue from "$lib/api/lexicons/types/sh/tangled/repo/issue";
-import type * as ShTangledRepoIssueState from "$lib/api/lexicons/types/sh/tangled/repo/issue/state";
+} from "#lib/api/ticket.ts";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import type { RecordList, RecordView, TicketRecord, TicketState } from "#lib/api/records.ts";
+import type * as ShTangledRepoIssue from "#lib/api/lexicons/types/sh/tangled/repo/issue.ts";
+import type * as ShTangledRepoIssueState from "#lib/api/lexicons/types/sh/tangled/repo/issue/state.ts";
 
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type IssueStateRecord = ShTangledRepoIssueState.Main;

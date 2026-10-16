@@ -5,10 +5,10 @@ import {
 	importFromLiar,
 	missingImportScopes,
 	MigrationScopeError
-} from "$lib/migration/import";
-import { buildRepoCar } from "$lib/migration/repoCar";
-import { TOMBSTONE_COLLECTION } from "$lib/migration/tombstone";
-import type { Nsid, Rkey } from "$lib/api/syntax";
+} from "#lib/migration/import.ts";
+import { buildRepoCar } from "#lib/migration/repoCar.ts";
+import { TOMBSTONE_COLLECTION } from "#lib/migration/tombstone.ts";
+import type { Nsid, Rkey } from "#lib/api/syntax.ts";
 
 const did = "did:plc:alice";
 const liarPdsUrl = "https://liar.test";

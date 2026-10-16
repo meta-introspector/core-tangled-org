@@ -7,11 +7,11 @@
 		PIERRE_ITEM_METRICS,
 		PIERRE_VALIDATE_ITEM_HEIGHTS,
 		type DiffStyle
-	} from "$lib/components/repo/pierre";
-	import DiffFileHeader from "$lib/components/repo/DiffFileHeader.svelte";
+	} from "#lib/components/repo/pierre.ts";
+	import DiffFileHeader from "#lib/components/repo/DiffFileHeader.svelte";
 	import { SvelteMap } from "svelte/reactivity";
 	import type { Snippet } from "svelte";
-	import { reservedRows, type DiffEntry } from "$lib/components/repo/fileDiff";
+	import { reservedRows, type DiffEntry } from "#lib/components/repo/fileDiff.ts";
 
 	export interface CodeViewApi {
 		scrollToFile: (key: string) => number | undefined;

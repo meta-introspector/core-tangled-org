@@ -1,12 +1,12 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import repoReadmeRenderedSanitizedHtml from "$lib/bones/repo-readme--rendered-sanitized-html.bones.json";
-	import repoRepoindexviewPanelSkeletonFixture from "$lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
-	import type { loadRepoIndex } from "$lib/server/repoIndex";
-	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import repoRepoindexviewPanelSkeletonFixture from "#lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
+	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
+	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

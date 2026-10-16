@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import CloneDropdown from "$lib/components/repo/CloneDropdown.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import CloneDropdown from "#lib/components/repo/CloneDropdown.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

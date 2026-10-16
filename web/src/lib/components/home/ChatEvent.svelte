@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ChatEvent } from "$lib/components/home/chat";
+	import type { ChatEvent } from "#lib/components/home/chat.ts";
 
 	interface Props extends Omit<ChatEvent, "kind" | "badge"> {
 		class?: string;

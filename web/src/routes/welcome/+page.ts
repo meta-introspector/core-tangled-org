@@ -1,12 +1,12 @@
 import { redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
-import { viewerRkeyOf } from "$lib/api/enrich";
-import { getTrendingWithViewerState } from "$lib/api/profile";
-import { httpStatusFor, toHttpError } from "$lib/api/load";
-import { getProfile } from "$lib/api/records";
-import { listPubKeys, sshFingerprint } from "$lib/api/settings";
-import { toPerson, toRepoCard } from "$lib/components/timeline/mappers";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
+import { viewerRkeyOf } from "#lib/api/enrich.ts";
+import { getTrendingWithViewerState } from "#lib/api/profile.ts";
+import { httpStatusFor, toHttpError } from "#lib/api/load.ts";
+import { getProfile } from "#lib/api/records.ts";
+import { listPubKeys, sshFingerprint } from "#lib/api/settings.ts";
+import { toPerson, toRepoCard } from "#lib/components/timeline/mappers.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

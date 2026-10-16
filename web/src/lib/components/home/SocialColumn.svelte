@@ -1,6 +1,6 @@
 <script lang="ts">
-	import SocialPost from "$lib/components/home/SocialPost.svelte";
-	import type { SocialPostData } from "$lib/components/home/content";
+	import SocialPost from "#lib/components/home/SocialPost.svelte";
+	import type { SocialPostData } from "#lib/components/home/content.ts";
 
 	interface Props {
 		posts: SocialPostData[];

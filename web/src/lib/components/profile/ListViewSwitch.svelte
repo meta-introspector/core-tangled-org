@@ -1,9 +1,9 @@
 <script lang="ts">
 	import LayoutGrid from "$icon/layout-grid";
 	import List from "$icon/list";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import { listView, showListView } from "$lib/components/profile/listView.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import { listView, showListView } from "#lib/components/profile/listView.svelte.ts";
 </script>
 
 <SegmentedControl value={listView.current} label="Layout">

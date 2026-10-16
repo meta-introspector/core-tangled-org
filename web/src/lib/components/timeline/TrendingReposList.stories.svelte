@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { trending, trendingSkeleton } from "$fixtures/timeline";
-	import TrendingReposList from "$lib/components/timeline/TrendingReposList.svelte";
+	import { trending, trendingSkeleton } from "#fixtures/timeline.ts";
+	import TrendingReposList from "#lib/components/timeline/TrendingReposList.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/TrendingReposList",

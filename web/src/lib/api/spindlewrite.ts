@@ -1,11 +1,18 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { knotProcedure } from "$lib/api/cob";
-import { nsidFromUrl, withServiceAuth } from "$lib/api/client";
-import { knotCapabilities } from "$lib/api/knot";
-import { knotFor } from "$lib/api/repo";
-import { capabilityOf, didOf, nsidOf, type Did, type KnotOrigin, type Nsid } from "$lib/api/syntax";
-import { serviceDidForHost } from "$lib/auth/agent";
+import { knotProcedure } from "#lib/api/cob.ts";
+import { nsidFromUrl, withServiceAuth } from "#lib/api/client.ts";
+import { knotCapabilities } from "#lib/api/knot.ts";
+import { knotFor } from "#lib/api/repo.ts";
+import {
+	capabilityOf,
+	didOf,
+	nsidOf,
+	type Did,
+	type KnotOrigin,
+	type Nsid
+} from "#lib/api/syntax.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 export const REPO_TOKEN_MINT_CAPABILITY = capabilityOf("knot-repo-token-mint");
 

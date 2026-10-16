@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

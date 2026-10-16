@@ -26,7 +26,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { ChatSide } from "$lib/components/home/chat";
+	import type { ChatSide } from "#lib/components/home/chat.ts";
 
 	interface Props {
 		side: ChatSide;

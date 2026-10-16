@@ -2,19 +2,19 @@
 	import { onDestroy } from "svelte";
 	import ChevronsUpDown from "$icon/chevrons-up-down";
 	import { page } from "$app/state";
-	import { createBobbinClient } from "$lib/api/client";
-	import { listCollaborators } from "$lib/api/collaborators";
-	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import type { RepoInfo } from "$lib/components/repo/types";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Combobox, { combobox } from "$lib/components/ui/Combobox.svelte";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { listCollaborators } from "#lib/api/collaborators.ts";
+	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Combobox, { combobox } from "#lib/components/ui/Combobox.svelte";
 	import {
 		recommendPeople,
 		suggestUsers,
 		type UserSuggestion
-	} from "$lib/components/ui/markdownSuggestions";
-	import type { MentionPerson } from "$lib/components/ui/mentionPeople";
-	import { selectField } from "$lib/components/ui/selectField";
+	} from "#lib/components/ui/markdownSuggestions.ts";
+	import type { MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+	import { selectField } from "#lib/components/ui/selectField.ts";
 
 	const SEARCH_DELAY = 150;
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ReactionRecord } from "$lib/api/reaction";
-import type { RecordView } from "$lib/api/records";
-import { buildReactions } from "$lib/components/reaction/reactions";
+import type { ReactionRecord } from "#lib/api/reaction.ts";
+import type { RecordView } from "#lib/api/records.ts";
+import { buildReactions } from "#lib/components/reaction/reactions.ts";
 
 const reaction = (rkey: string, editor: string, kind = "👍"): RecordView<ReactionRecord> => ({
 	uri: `at://did:plc:barnacle/org.tangled.feed.reaction/${rkey}`,

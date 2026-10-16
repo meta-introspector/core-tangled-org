@@ -33,12 +33,12 @@
 
 <script lang="ts">
 	import { untrack } from "svelte";
-	import type { PipelineStatus } from "$lib/components/repo/types";
-	import { formatDuration } from "$lib/format";
-	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
-	import { isLive } from "$lib/components/repo/pipelines/pipeline";
-	import { narrate, stepStatuses, type LogStep } from "$lib/components/repo/pipelines/logs";
+	import type { PipelineStatus } from "#lib/components/repo/types.ts";
+	import { formatDuration } from "#lib/format.ts";
+	import ShimmerText from "#lib/components/ui/ShimmerText.svelte";
+	import StepStatusIcon from "#lib/components/repo/pipelines/StepStatusIcon.svelte";
+	import { isLive } from "#lib/components/repo/pipelines/pipeline.ts";
+	import { narrate, stepStatuses, type LogStep } from "#lib/components/repo/pipelines/logs.ts";
 
 	interface Props {
 		steps: LogStep[];

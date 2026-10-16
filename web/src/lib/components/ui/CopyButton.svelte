@@ -10,9 +10,9 @@
 		CROSSFADE_EASING,
 		DRAW_DURATION,
 		DRAW_EASING
-	} from "$lib/motion/spring";
+	} from "#lib/motion/spring.ts";
 	import { prefersReducedMotion } from "svelte/motion";
-	import Button, { buttonIcon, type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		value: string;

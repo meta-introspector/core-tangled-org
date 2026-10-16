@@ -1,19 +1,19 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { completeSignup } from "$lib/api/signup";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import { pingIndexNow } from "$lib/api/indexnow";
+	import { completeSignup } from "#lib/api/signup.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import {
 		isValidSubdomain,
 		SUBDOMAIN_MAX_LENGTH,
 		SUBDOMAIN_MIN_LENGTH,
 		SUBDOMAIN_PATTERN
-	} from "$lib/subdomain";
+	} from "#lib/subdomain.ts";
 
 	const appPath = (path: string) => resolve(path as "/");
 

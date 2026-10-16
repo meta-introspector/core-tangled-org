@@ -1,8 +1,8 @@
-import type * as OrgTangledActorSearchActorsTypeahead from "$lib/api/lexicons/types/org/tangled/actor/searchActorsTypeahead";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { jsonGet } from "$lib/api/_request";
-import { paginateBy } from "$lib/api/pagination";
-import * as OrgTangledTempSearchSearchCode from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
+import type * as OrgTangledActorSearchActorsTypeahead from "#lib/api/lexicons/types/org/tangled/actor/searchActorsTypeahead.ts";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import { paginateBy } from "#lib/api/pagination.ts";
+import * as OrgTangledTempSearchSearchCode from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 
 export interface SearchHit {
 	uri: string;

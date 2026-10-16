@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import SmilePlus from "$icon/smile-plus";
-	import { formatCount, pluralize } from "$lib/format";
-	import Reaction from "$lib/components/reaction/Reaction.svelte";
+	import { formatCount, pluralize } from "#lib/format.ts";
+	import Reaction from "#lib/components/reaction/Reaction.svelte";
 	import {
 		ORDERED_REACTION_KINDS,
 		type ReactionGroup,
 		type ReactionKind
-	} from "$lib/components/reaction/reactions";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	} from "#lib/components/reaction/reactions.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		reactions: ReactionGroup[];

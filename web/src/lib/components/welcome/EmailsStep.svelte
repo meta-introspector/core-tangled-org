@@ -1,6 +1,6 @@
 <script lang="ts">
-	import EmailsTab from "$lib/components/settings/tabs/EmailsTab.svelte";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import EmailsTab from "#lib/components/settings/tabs/EmailsTab.svelte";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
 	interface Props {
 		deliberiUrl?: string;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
-import type { CommitSummary } from "$lib/api/repo";
+import { authorsOf, mockFileHistory } from "#lib/api/fileHistory.ts";
+import type { CommitSummary } from "#lib/api/repo.ts";
 
 const repo = "at://did:plc:o/sh.tangled.repo/abc";
 const now = new Date("2026-08-31T12:00:00Z");

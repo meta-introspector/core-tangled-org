@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import SignupForm from "$lib/components/home/SignupForm.svelte";
+	import SignupForm from "#lib/components/home/SignupForm.svelte";
 
 	const { Story } = defineMeta({
 		title: "Home/SignupForm",

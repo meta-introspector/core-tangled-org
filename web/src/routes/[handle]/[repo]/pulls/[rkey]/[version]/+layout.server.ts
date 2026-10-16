@@ -1,11 +1,11 @@
 import { redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { listLog } from "$lib/api/gitmirror";
-import { early, orNull, settle, stream } from "$lib/api/load";
-import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
-import { withAuthorHandles } from "$lib/api/repoIndex";
-import { countCommentsByCommit } from "$lib/components/comment/comments";
-import { didFromUri } from "$lib/api/uri";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { listLog } from "#lib/api/gitmirror.ts";
+import { early, orNull, settle, stream } from "#lib/api/load.ts";
+import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "#lib/api/pullRoute.ts";
+import { withAuthorHandles } from "#lib/api/repoIndex.ts";
+import { countCommentsByCommit } from "#lib/components/comment/comments.ts";
+import { didFromUri } from "#lib/api/uri.ts";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { LayoutServerLoad } from "./$types";
 

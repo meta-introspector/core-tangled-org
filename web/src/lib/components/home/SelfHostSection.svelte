@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { play } from "cuelume";
 	import { onMount, type Component, type Snippet } from "svelte";
-	import FloppyComputer from "$lib/components/home/electronics/FloppyComputer.svelte";
-	import PiCartridge from "$lib/components/home/electronics/PiCartridge.svelte";
-	import SectionHeader from "$lib/components/home/SectionHeader.svelte";
-	import SnesCartridge from "$lib/components/home/electronics/SnesCartridge.svelte";
-	import Sticker from "$lib/components/home/Sticker.svelte";
-	import { formStep } from "$lib/components/ui/FormStep.svelte";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
+	import FloppyComputer from "#lib/components/home/electronics/FloppyComputer.svelte";
+	import PiCartridge from "#lib/components/home/electronics/PiCartridge.svelte";
+	import SectionHeader from "#lib/components/home/SectionHeader.svelte";
+	import SnesCartridge from "#lib/components/home/electronics/SnesCartridge.svelte";
+	import Sticker from "#lib/components/home/Sticker.svelte";
+	import { formStep } from "#lib/components/ui/FormStep.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 
 	const MACHINES: Component<{ class?: string }>[] = [PiCartridge, SnesCartridge, FloppyComputer];
 
@@ -63,7 +63,7 @@
 	</SectionHeader>
 
 	<div class="mx-auto grid max-w-page grid-cols-1 items-center gap-2xl md:grid-cols-2 md:gap-4xl">
-		<div class="aspect-square">
+		<div class="aspect-square md:order-last">
 			<Machine />
 		</div>
 		<ol class="pl-3">

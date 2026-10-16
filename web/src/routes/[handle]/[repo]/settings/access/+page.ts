@@ -1,7 +1,7 @@
-import { requireRepoAdmin } from "$lib/api/access";
-import { createBobbinClient } from "$lib/api/client";
-import { listCollaborators } from "$lib/api/collaborators";
-import { settle, stream } from "$lib/api/load";
+import { requireRepoAdmin } from "#lib/api/access.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { listCollaborators } from "#lib/api/collaborators.ts";
+import { settle, stream } from "#lib/api/load.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

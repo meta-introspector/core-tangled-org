@@ -1,15 +1,15 @@
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
-import { nsidOf } from "$lib/api/syntax";
-import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
-import type * as GitDefs from "$lib/api/lexicons/types/org/tangled/git/defs";
-import type * as MirrorGetRef from "$lib/api/lexicons/types/org/tangled/temp/git/getRef";
-import type * as MirrorEntry from "$lib/api/lexicons/types/org/tangled/temp/git/getEntry";
-import type * as MirrorListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";
-import type * as MirrorListTags from "$lib/api/lexicons/types/org/tangled/temp/git/listTags";
-import type * as MirrorTree from "$lib/api/lexicons/types/org/tangled/temp/git/getTree";
-import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
-import { treeEntryKind } from "$lib/api/repo";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { buildUrl, jsonGet, rawGet } from "#lib/api/_request.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
+import type * as RepoBlob from "#lib/api/lexicons/types/sh/tangled/repo/blob.ts";
+import type * as GitDefs from "#lib/api/lexicons/types/org/tangled/git/defs.ts";
+import type * as MirrorGetRef from "#lib/api/lexicons/types/org/tangled/temp/git/getRef.ts";
+import type * as MirrorEntry from "#lib/api/lexicons/types/org/tangled/temp/git/getEntry.ts";
+import type * as MirrorListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
+import type * as MirrorListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
+import type * as MirrorTree from "#lib/api/lexicons/types/org/tangled/temp/git/getTree.ts";
+import type * as Tree from "#lib/api/lexicons/types/sh/tangled/repo/tree.ts";
+import { treeEntryKind } from "#lib/api/repo.ts";
 
 const TREE_NSID = nsidOf("org.tangled.temp.git.getTree");
 const ENTRY_NSID = nsidOf("org.tangled.temp.git.getEntry");

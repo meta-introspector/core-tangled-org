@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { getAuth } from "$lib/auth.svelte";
-	import type { KnotOrigin } from "$lib/api/syntax";
-	import CommentBox from "$lib/components/comment/CommentBox.svelte";
-	import CommentList from "$lib/components/comment/CommentList.svelte";
-	import SignupPrompt from "$lib/components/ui/SignupPrompt.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import CommentBox from "#lib/components/comment/CommentBox.svelte";
+	import CommentList from "#lib/components/comment/CommentList.svelte";
+	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
 	import {
 		insertComment,
 		removeComment,
 		updateComment,
 		type CommentThread,
 		type ThreadInput
-	} from "$lib/components/comment/comments";
-	import type { MarkupContext } from "$lib/markup/paths";
+	} from "#lib/components/comment/comments.ts";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 
 	interface Props {
 		threads: CommentThread[];

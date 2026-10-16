@@ -1,12 +1,12 @@
-import type { BobbinContext } from "$lib/api/client";
-import { INVALID_HANDLE } from "$lib/api/identity";
-import { listIssues } from "$lib/api/issue";
-import { listPulls } from "$lib/api/records";
-import { searchActorsTypeahead } from "$lib/api/search";
-import { didOf } from "$lib/api/syntax";
-import { rkeyFromUri } from "$lib/api/uri";
-import type { TicketState } from "$lib/components/repo/tickets/TicketStatePill.svelte";
-import type { MentionPerson } from "$lib/components/ui/mentionPeople";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
+import { listIssues } from "#lib/api/issue.ts";
+import { listPulls } from "#lib/api/records.ts";
+import { searchActorsTypeahead } from "#lib/api/search.ts";
+import { didOf } from "#lib/api/syntax.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import type { TicketState } from "#lib/components/repo/tickets/TicketStatePill.svelte";
+import type { MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 
 export interface UserSuggestion {
 	kind: "user";

@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { TabDef } from "$lib/components/ui/Tabs.svelte";
+	import type { TabDef } from "#lib/components/ui/Tabs.svelte";
 
 	export type SettingsNavItem = TabDef;
 </script>
@@ -7,9 +7,9 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import Select from "$lib/components/ui/Select.svelte";
-	import Tabs from "$lib/components/ui/Tabs.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import Select from "#lib/components/ui/Select.svelte";
+	import Tabs from "#lib/components/ui/Tabs.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		items: SettingsNavItem[];

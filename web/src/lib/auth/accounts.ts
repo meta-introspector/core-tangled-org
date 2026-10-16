@@ -1,4 +1,4 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 
 // atcute owns oauth sessions; this stores metadata/order and active-account cookies.

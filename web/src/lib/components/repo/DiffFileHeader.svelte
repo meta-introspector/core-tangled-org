@@ -3,10 +3,10 @@
 	import ArrowRight from "$icon/arrow-right";
 	import Eye from "$icon/eye";
 	import type { SvelteMap } from "svelte/reactivity";
-	import Button from "$lib/components/ui/Button.svelte";
-	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
-	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
-	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
+	import FileCardHeader from "#lib/components/repo/FileCardHeader.svelte";
+	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
 
 	interface Props {
 		file: CodeViewFile;

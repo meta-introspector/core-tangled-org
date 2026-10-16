@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
+	import User from "#lib/components/ui/User.svelte";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 
 	let {
 		actor,

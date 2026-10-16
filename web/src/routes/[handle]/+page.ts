@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { cached } from "$lib/api/cache";
-import { createBobbinClient } from "$lib/api/client";
-import { settle, stream } from "$lib/api/load";
+import { cached } from "#lib/api/cache.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { settle, stream } from "#lib/api/load.ts";
 import {
 	fetchReposPage,
 	fetchStringsPage,
@@ -9,7 +9,7 @@ import {
 	fetchPeoplePage,
 	fetchPinned,
 	fetchProfileActivity
-} from "$lib/components/profile/pages";
+} from "#lib/components/profile/pages.ts";
 import type { PageLoad } from "./$types";
 
 const TABS = [

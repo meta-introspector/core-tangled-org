@@ -1,6 +1,6 @@
-import type { MiniDoc } from "$lib/api/identity";
-import { buildRepoCar } from "$lib/migration/repoCar";
-import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY } from "$lib/migration/tombstone";
+import type { MiniDoc } from "#lib/api/identity.ts";
+import { buildRepoCar } from "#lib/migration/repoCar.ts";
+import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY } from "#lib/migration/tombstone.ts";
 
 const STARS = 230;
 const CREATED_AT = "2026-01-01T00:00:00.000Z";

@@ -13,8 +13,8 @@
 		sketch,
 		span,
 		type Pt3
-	} from "$lib/components/home/electronics/iso";
-	import { Loop } from "$lib/motion/loop.svelte";
+	} from "#lib/components/home/electronics/iso.ts";
+	import { Loop } from "#lib/motion/loop.svelte.ts";
 
 	interface Props {
 		class?: string;
@@ -23,6 +23,7 @@
 	let { class: className = "" }: Props = $props();
 
 	const VIEW = { width: 680, height: 735, cx: 340, cy: 530 };
+	const DEVICE = { width: 504, height: 650 };
 	const HOST = { half: 152, depth: 60, r: 22 };
 	const SHEET = { thick: 5, r: 10, margin: 8 };
 	const HEIGHTS = [236, 180, 272, 206, 158, 250, 192, 224, 172, 262];
@@ -170,6 +171,8 @@
 	bind:this={svg}
 	viewBox="0 0 {VIEW.width} {VIEW.height}"
 	class="size-full overflow-visible stroke-foreground-subtle [--shade-base:var(--color-background-default)] [--shade:0] dark:[--shade-base:var(--color-background-canvas)] dark:[--shade:1] {className}"
+	style:--fit-w="calc(100% * {VIEW.width} / {DEVICE.width})"
+	style:--fit-h="calc(100% * {VIEW.height} / {DEVICE.height})"
 	stroke-width="1.25"
 	stroke-linejoin="round"
 	role="img"

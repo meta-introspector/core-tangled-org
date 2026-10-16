@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { BranchSummary } from "$lib/components/repo/types";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import type { BranchSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

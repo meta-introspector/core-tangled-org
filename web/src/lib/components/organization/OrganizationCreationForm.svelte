@@ -6,20 +6,20 @@
 	import Building from "$icon/building-2";
 	import TriangleAlert from "$icon/triangle-alert";
 	import X from "$icon/x";
-	import { createAction } from "$lib/action.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createOrg, type CreatedOrg } from "$lib/api/orgCreate";
-	import { isValidSubdomain } from "$lib/subdomain";
-	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createOrg, type CreatedOrg } from "#lib/api/orgCreate.ts";
+	import { isValidSubdomain } from "#lib/subdomain.ts";
+	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 
 	interface Props {
 		layout?: "stacked" | "row";

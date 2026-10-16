@@ -2,12 +2,12 @@
 	import { resolve } from "$app/paths";
 	import Newspaper from "$icon/newspaper";
 	import Compass from "$icon/compass";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import { repoKey, type PersonData, type RepoCardData } from "$lib/components/profile/types";
-	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import { repoKey, type PersonData, type RepoCardData } from "#lib/components/profile/types.ts";
+	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	let {
 		people,

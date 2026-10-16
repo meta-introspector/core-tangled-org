@@ -6,16 +6,16 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Plus from "$icon/plus";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Segment from "$lib/components/ui/Segment.svelte";
-	import SegmentedControl from "$lib/components/ui/SegmentedControl.svelte";
-	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
-	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import { formatCount } from "$lib/format";
-	import { activeState, withState, type TicketState } from "$lib/ticketQuery";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
+	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
+	import TicketSearch from "#lib/components/repo/tickets/TicketSearch.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
+	import { formatCount } from "#lib/format.ts";
+	import { activeState, withState, type TicketState } from "#lib/ticketQuery.ts";
 
 	interface Props {
 		ownerHandle: string;

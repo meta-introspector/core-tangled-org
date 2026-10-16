@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { Snippet } from "svelte";
-	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import RepoCardContent from "$lib/components/repo/RepoCardContent.svelte";
-	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
-	import { navigatingTo } from "$lib/navPulse";
+	import Card, { type CardVariants } from "#lib/components/ui/Card.svelte";
+	import RepoCardContent from "#lib/components/repo/RepoCardContent.svelte";
+	import type { RepoCardData, StarChange } from "#lib/components/profile/types.ts";
+	import { navigatingTo } from "#lib/navPulse.ts";
 	let {
 		repo,
 		starButton = true,

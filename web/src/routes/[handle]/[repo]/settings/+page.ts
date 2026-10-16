@@ -1,9 +1,9 @@
-import { createBobbinClient } from "$lib/api/client";
-import { branches, gitTarget, hasGit } from "$lib/api/gitclient";
-import { listLabelDefinitions } from "$lib/api/labels";
-import { settle, stream } from "$lib/api/load";
-import { branchSummaries } from "$lib/api/repo";
-import { REF_LIMIT } from "$lib/api/repoIndex";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { branches, gitTarget, hasGit } from "#lib/api/gitclient.ts";
+import { listLabelDefinitions } from "#lib/api/labels.ts";
+import { settle, stream } from "#lib/api/load.ts";
+import { branchSummaries } from "#lib/api/repo.ts";
+import { REF_LIMIT } from "#lib/api/repoIndex.ts";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {

@@ -9,7 +9,7 @@ import {
 	rect,
 	sketch,
 	span
-} from "$lib/components/home/electronics/iso";
+} from "#lib/components/home/electronics/iso.ts";
 
 const named = (id: string, min: [number, number, number], max: [number, number, number]) => ({
 	id,

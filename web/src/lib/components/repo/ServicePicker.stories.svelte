@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ServicePicker, { OTHER_SERVICE } from "$lib/components/repo/ServicePicker.svelte";
+	import ServicePicker, { OTHER_SERVICE } from "#lib/components/repo/ServicePicker.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/ServicePicker",

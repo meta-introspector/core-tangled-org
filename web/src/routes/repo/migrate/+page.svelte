@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import GitHubImporter from "$lib/components/import/GitHubImporter.svelte";
-	import MethodPicker from "$lib/components/import/MethodPicker.svelte";
-	import MigrationStep, { type MigrationItem } from "$lib/components/import/MigrationStep.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import GitHubImporter from "#lib/components/import/GitHubImporter.svelte";
+	import MethodPicker from "#lib/components/import/MethodPicker.svelte";
+	import MigrationStep, { type MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 	import UrlRepoImporter, {
 		type UrlMigration
-	} from "$lib/components/import/UrlRepoImporter.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { migrationRunning } from "$lib/api/migrator";
-	import { getPreferences } from "$lib/api/preferences";
+	} from "#lib/components/import/UrlRepoImporter.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { migrationRunning } from "#lib/api/migrator.ts";
+	import { getPreferences } from "#lib/api/preferences.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();

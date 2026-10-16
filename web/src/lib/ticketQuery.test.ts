@@ -12,7 +12,7 @@ import {
 	valueProblem,
 	withoutStates,
 	withState
-} from "$lib/ticketQuery";
+} from "#lib/ticketQuery.ts";
 
 const kinds = (q: string) =>
 	tokenize(q).map((t) =>

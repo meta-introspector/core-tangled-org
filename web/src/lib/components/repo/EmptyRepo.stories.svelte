@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import EmptyRepo from "$lib/components/repo/EmptyRepo.svelte";
-	import type { GitRepoInfo } from "$lib/components/repo/types";
+	import EmptyRepo from "#lib/components/repo/EmptyRepo.svelte";
+	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 
 	const ownerDid = "did:plc:owner";
 	const ownerRepo: GitRepoInfo = {

@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createPubKey, isSshPublicKey } from "$lib/api/settings";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { createAction } from "$lib/action.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createPubKey, isSshPublicKey } from "#lib/api/settings.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 

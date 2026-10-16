@@ -1,19 +1,19 @@
 <script lang="ts">
-	import Button from "$lib/components/ui/Button.svelte";
-	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { loginHrefFor } from "$lib/auth/guards";
-	import { createFollow, deleteFollow } from "$lib/api/graph";
-	import { createBobbinClient } from "$lib/api/client";
-	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
-	import type { FollowChange } from "$lib/components/profile/types";
-	import { createOptimisticRelation } from "$lib/optimistic.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { loginHrefFor } from "#lib/auth/guards.ts";
+	import { createFollow, deleteFollow } from "#lib/api/graph.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { getProfileCounts } from "#lib/components/profile/counts.svelte.ts";
+	import type { FollowChange } from "#lib/components/profile/types.ts";
+	import { createOptimisticRelation } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		profileDid: string;

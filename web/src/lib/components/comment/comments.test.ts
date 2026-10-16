@@ -5,12 +5,12 @@ import {
 	filterCommentsByCommit,
 	groupCommentsByVersion,
 	type CommentView
-} from "$lib/components/comment/comments";
-import type { CommitSummary } from "$lib/api/repo";
+} from "#lib/components/comment/comments.ts";
+import type { CommitSummary } from "#lib/api/repo.ts";
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
-import { COMMENT_COLLECTION } from "$lib/api/comment";
-import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
-import type { LabelsDescriptor, Sidecar } from "$lib/api/enrich";
+import { COMMENT_COLLECTION } from "#lib/api/comment.ts";
+import { ACCOUNT_MODERATION, recordModeration } from "#lib/api/moderationLabels.ts";
+import type { LabelsDescriptor, Sidecar } from "#lib/api/enrich.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
 	[ref]: {

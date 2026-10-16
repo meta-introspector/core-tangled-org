@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient, type BobbinContext } from "$lib/api/client";
-import { IdentityCache, type MiniDoc } from "$lib/api/identity";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { IdentityCache, type MiniDoc } from "#lib/api/identity.ts";
 
 const DOC: MiniDoc = {
 	did: "did:plc:x",

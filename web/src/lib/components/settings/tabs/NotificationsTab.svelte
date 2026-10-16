@@ -2,22 +2,22 @@
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { page } from "$app/state";
-	import { getAuth } from "$lib/auth.svelte";
-	import { guardUnsavedChanges } from "$lib/unsavedChanges";
-	import { createDeliberiClient } from "$lib/api/deliberi";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import { createDeliberiClient } from "#lib/api/deliberi.ts";
 	import {
 		getNotificationPreferences,
 		updateNotificationPreferences,
 		type NotificationPreferences
-	} from "$lib/api/notifications";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import uiToggleChecked from "$lib/bones/ui-toggle--checked.bones.json";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import { createAction, createLoad } from "$lib/action.svelte";
+	} from "#lib/api/notifications.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import uiToggleChecked from "#lib/bones/ui-toggle--checked.bones.json";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Save from "$icon/save";
 	import Star from "$icon/star";
 	import CircleDot from "$icon/circle-dot";

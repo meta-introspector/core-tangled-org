@@ -1,18 +1,18 @@
-import { authedGet, authedPost, type DeliberiContext } from "$lib/api/deliberi";
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { getReposByRepoDids } from "$lib/api/records";
-import { getIssues } from "$lib/api/issue";
-import { getPulls } from "$lib/api/records";
-import { atUriOf, nsidOf } from "$lib/api/syntax";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
+import type { BobbinContext, QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { getReposByRepoDids } from "#lib/api/records.ts";
+import { getIssues } from "#lib/api/issue.ts";
+import { getPulls } from "#lib/api/records.ts";
+import { atUriOf, nsidOf } from "#lib/api/syntax.ts";
+import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type {
 	NotificationActor,
 	NotificationRepo,
 	NotificationSubject,
 	NotificationSummary,
 	NotificationType
-} from "$lib/components/notifications/types";
+} from "#lib/components/notifications/types.ts";
 
 /** mirrors org.tangled.temp.notification.getPreferences#preferences */
 export interface NotificationPreferences {

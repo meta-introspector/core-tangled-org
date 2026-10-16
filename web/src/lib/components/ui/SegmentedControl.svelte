@@ -39,7 +39,7 @@
 	import type { Snippet } from "svelte";
 	import { navigating } from "$app/state";
 	import { prefersReducedMotion } from "svelte/motion";
-	import { RAIL_DURATION, RAIL_EASING } from "$lib/motion/spring";
+	import { RAIL_DURATION, RAIL_EASING } from "#lib/motion/spring.ts";
 
 	interface Props {
 		value: T;

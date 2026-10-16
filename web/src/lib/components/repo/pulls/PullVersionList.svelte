@@ -1,17 +1,17 @@
 <script lang="ts">
-	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import FileDiff from "$icon/file-diff";
 	import ChevronDown from "$icon/chevron-down";
 	import ArrowRight from "$icon/arrow-right";
 	import RotateCcw from "$icon/rotate-ccw";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import RangeSelector, {
 		type Range,
 		type RowActions
-	} from "$lib/components/ui/RangeSelector.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import type { PullSubmission } from "$lib/api";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	} from "#lib/components/ui/RangeSelector.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import type { PullSubmission } from "#lib/api/index.ts";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 
 	interface Props {
 		versions: PullSubmission[];

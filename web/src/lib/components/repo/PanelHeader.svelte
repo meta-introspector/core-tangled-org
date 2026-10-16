@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { formatCount } from "$lib/format";
+	import { formatCount } from "#lib/format.ts";
 
 	interface Props {
 		title: string;

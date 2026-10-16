@@ -1,9 +1,13 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
-	import { getAuth } from "$lib/auth.svelte";
-	import { persistActive } from "$lib/auth/accounts";
-	import { clearPendingLogin, readPendingLogin, stashPendingCallback } from "$lib/auth/pending";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { persistActive } from "#lib/auth/accounts.ts";
+	import {
+		clearPendingLogin,
+		readPendingLogin,
+		stashPendingCallback
+	} from "#lib/auth/pending.ts";
 	import { onMount } from "svelte";
 
 	const auth = getAuth();

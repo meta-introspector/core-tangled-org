@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
-	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import TimelineFollowEvent from "#lib/components/timeline/TimelineFollowEvent.svelte";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
 

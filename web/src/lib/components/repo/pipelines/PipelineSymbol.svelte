@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
-	import type { PipelineStatus } from "$lib/components/repo/types";
+	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	export const STATUS_STROKES: Record<PipelineStatus, string> = {
 		pending: "stroke-foreground-placeholder",
@@ -24,14 +24,14 @@
 
 <script lang="ts">
 	import Hourglass from "$icon/hourglass";
-	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { statusCounts, STATUS_ORDER } from "$lib/components/repo/pipelines/pipeline";
-	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
+	import { statusCounts, STATUS_ORDER } from "#lib/components/repo/pipelines/pipeline.ts";
+	import PipelineStatusIcon from "#lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 	import {
 		buttonIcon,
 		getButtonIconSize,
 		type ButtonIconVariants
-	} from "$lib/components/ui/Button.svelte";
+	} from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		pipeline: PipelineSummary;

@@ -1,4 +1,4 @@
-import type { Moderation } from "$lib/api/moderationLabels";
+import type { Moderation } from "#lib/api/moderationLabels.ts";
 export interface ProfileCounts {
 	repos: number;
 	stars: number;

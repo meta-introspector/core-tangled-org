@@ -1,8 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { atUriOf, cidOf, datetimeOf, didOf, gitOidOf, knotOf, recordKeyOf } from "$lib/api/syntax";
+import {
+	atUriOf,
+	cidOf,
+	datetimeOf,
+	didOf,
+	gitOidOf,
+	knotOf,
+	recordKeyOf
+} from "#lib/api/syntax.ts";
 
-vi.mock("$app/environment", () => ({ browser: false }));
+vi.mock("$app/env", () => ({ browser: false }));
 
 const agent = { sub: "did:plc:writer" } as unknown as OAuthUserAgent;
 const repoDid = didOf("did:web:knot.test:repo");
@@ -26,8 +34,8 @@ const load = async () => {
 	const knotWrites: { collection?: string; record?: unknown; uri?: string }[] = [];
 	const attested: unknown[] = [];
 	const awaited: string[] = [];
-	vi.doMock("$lib/api/repo", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
-	vi.doMock("$lib/api/write", () => ({
+	vi.doMock("#lib/api/repo.ts", () => ({ resolveRepoKnot: vi.fn(async () => knot) }));
+	vi.doMock("#lib/api/write.ts", () => ({
 		putRecord: vi.fn(async (_a: unknown, collection: string, rkey: string, record: unknown) => {
 			legacy.push({ collection, rkey, record: record as Record<string, unknown> });
 			return {
@@ -37,12 +45,12 @@ const load = async () => {
 		}),
 		deleteRecord: vi.fn(async () => {})
 	}));
-	vi.doMock("$lib/api/attestation", () => ({
+	vi.doMock("#lib/api/attestation.ts", () => ({
 		attest: vi.fn((_a: unknown, subject: unknown) => {
 			attested.push(subject);
 		})
 	}));
-	vi.doMock("$lib/api/awaitRecord", () => ({
+	vi.doMock("#lib/api/awaitRecord.ts", () => ({
 		awaitReadable: vi.fn(async (_b: string | undefined, saved: { uri: string }) => {
 			awaited.push(saved.uri);
 		}),
@@ -50,7 +58,7 @@ const load = async () => {
 			awaited.push(uri);
 		})
 	}));
-	vi.doMock("$lib/api/cob", () => ({
+	vi.doMock("#lib/api/cob.ts", () => ({
 		withRkey: (saved: { uri: string; cid: string }) => ({
 			uri: atUriOf(saved.uri),
 			cid: cidOf(saved.cid),

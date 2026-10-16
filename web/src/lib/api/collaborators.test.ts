@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { listCollaborators } from "$lib/api/collaborators";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { listCollaborators } from "#lib/api/collaborators.ts";
 
 const owner = "did:plc:owner";
 const repoDid = "did:plc:repo";

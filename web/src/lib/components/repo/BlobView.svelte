@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import type { ResolvedPathname } from "$app/types";
-	import { hasTextView, type BlobKind, type RepoBlobView } from "$lib/api/blob";
-	import BlobHeader from "$lib/components/repo/BlobHeader.svelte";
-	import { languageForPath } from "$lib/components/repo/languageColors";
-	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
-	import PierreFile from "$lib/components/repo/PierreFile.svelte";
-	import { baseName, fileHistoryHref } from "$lib/components/repo/urls";
-	import { createBlame, type BlameSource } from "$lib/components/repo/blame/request.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
+	import { hasTextView, type BlobKind, type RepoBlobView } from "#lib/api/blob.ts";
+	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
+	import { languageForPath } from "#lib/components/repo/languageColors.ts";
+	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
+	import PierreFile from "#lib/components/repo/PierreFile.svelte";
+	import { baseName, fileHistoryHref } from "#lib/components/repo/urls.ts";
+	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	interface Props {
 		ownerHandle: string;

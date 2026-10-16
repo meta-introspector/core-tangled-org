@@ -2,12 +2,12 @@
 	import ChevronDown from "$icon/chevron-down";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import Combobox from "$lib/components/ui/Combobox.svelte";
+	import Combobox from "#lib/components/ui/Combobox.svelte";
 	import {
 		selectField,
 		type SelectAlign,
 		type SelectOption
-	} from "$lib/components/ui/selectField";
+	} from "#lib/components/ui/selectField.ts";
 
 	interface Props {
 		options: SelectOption[];

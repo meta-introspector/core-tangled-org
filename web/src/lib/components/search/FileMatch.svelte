@@ -6,14 +6,17 @@
 	import type {
 		Chunk,
 		FileResult
-	} from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
-	import { chunkLines, type ThemedToken } from "$lib/components/search/chunks";
-	import { highlightChunks, resolveLanguage } from "$lib/components/search/highlight";
-	import { plural } from "$lib/format";
+	} from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import FileCardHeader from "#lib/components/repo/FileCardHeader.svelte";
+	import { chunkLines, type ThemedToken } from "#lib/components/search/chunks.ts";
+	import { highlightChunks, resolveLanguage } from "#lib/components/search/highlight.ts";
+	import { plural } from "#lib/format.ts";
 
 	const VISIBLE_CHUNKS = 3;
 

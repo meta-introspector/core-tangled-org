@@ -3,7 +3,7 @@ import {
 	ACTIVITY_METRICS,
 	layoutActivityChart,
 	type ActivityMetric
-} from "$lib/components/profile/profileActivityChart";
+} from "#lib/components/profile/profileActivityChart.ts";
 
 const values = {
 	pulls: [10, 20, 30, 40, 50, 60],
@@ -13,7 +13,7 @@ const values = {
 } satisfies Record<ActivityMetric, number[]>;
 
 describe("layoutActivityChart", () => {
-	it("fills wide containers and preserves the Figma column proportions", () => {
+	it("fills wide containers and preserves the design's column proportions", () => {
 		const layout = layoutActivityChart(values, 1976);
 
 		expect(layout.width).toBe(1976);

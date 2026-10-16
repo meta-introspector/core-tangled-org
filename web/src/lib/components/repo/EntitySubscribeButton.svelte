@@ -2,17 +2,17 @@
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
 	import TriangleAlert from "$icon/triangle-alert";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
 		deleteSubscription,
 		ensureEntitySubscription,
 		getSubscriptionRkey
-	} from "$lib/api/graph";
-	import Button from "$lib/components/ui/Button.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
+	} from "#lib/api/graph.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	interface Props {
 		entityUri: string;

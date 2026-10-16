@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import * as knotmirror from "$lib/api/knotmirror";
+import { createBobbinClient } from "#lib/api/client.ts";
+import * as knotmirror from "#lib/api/knotmirror.ts";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {

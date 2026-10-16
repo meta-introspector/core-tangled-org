@@ -5,9 +5,9 @@ import {
 	type BobbinContext,
 	type QueryValue,
 	type XrpcRequestInit
-} from "$lib/api/client";
-import { hostForServiceDid } from "$lib/auth/agent";
-import { xrpcPathOf, type XrpcPath } from "$lib/api/syntax";
+} from "#lib/api/client.ts";
+import { hostForServiceDid } from "#lib/auth/agent.ts";
+import { xrpcPathOf, type XrpcPath } from "#lib/api/syntax.ts";
 
 export const serviceUrlFor = (host: string): string =>
 	/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;

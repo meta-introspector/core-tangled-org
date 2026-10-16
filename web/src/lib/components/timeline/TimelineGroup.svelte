@@ -2,11 +2,11 @@
 	import type { Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import ArrowDown from "$icon/arrow-down";
-	import Button from "$lib/components/ui/Button.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
-	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import { plural as pluralFor } from "$lib/format";
+	import Button from "#lib/components/ui/Button.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
+	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
+	import { plural as pluralFor } from "#lib/format.ts";
 
 	const COLLAPSED_COUNT = 3;
 

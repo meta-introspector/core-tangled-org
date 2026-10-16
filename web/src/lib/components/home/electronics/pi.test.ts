@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { paintOrder } from "$lib/components/home/electronics/iso";
-import { board, cartridge } from "$lib/components/home/electronics/pi";
+import { paintOrder } from "#lib/components/home/electronics/iso.ts";
+import { board, cartridge } from "#lib/components/home/electronics/pi.ts";
 
 describe("board", () => {
 	it("paints every part once", () => {

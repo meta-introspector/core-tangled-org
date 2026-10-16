@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		start?: Snippet;

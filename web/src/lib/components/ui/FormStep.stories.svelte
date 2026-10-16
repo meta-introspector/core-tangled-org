@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import FormStepDisclosure from "$lib/components/ui/FormStepDisclosure.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import Radio from "$lib/components/ui/Radio.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import FormStepDisclosure from "#lib/components/ui/FormStepDisclosure.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/FormStep",

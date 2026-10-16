@@ -1,6 +1,6 @@
 import { getContext } from "svelte";
-import { createOptimisticCount, type OptimisticCount } from "$lib/optimistic.svelte";
-import type { ProfileCounts } from "$lib/components/profile/types";
+import { createOptimisticCount, type OptimisticCount } from "#lib/optimistic.svelte.ts";
+import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
 export type ProfileCountName = keyof ProfileCounts;
 

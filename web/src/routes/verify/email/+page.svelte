@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { VerificationError, verifyEmailByToken } from "$lib/api/emails";
-	import Logo from "$lib/components/ui/Logo.svelte";
-	import VerifyEmailCard from "$lib/components/settings/VerifyEmailCard.svelte";
-	import { announceEmailVerified } from "$lib/components/settings/tabs/emailRecheck";
+	import { VerificationError, verifyEmailByToken } from "#lib/api/emails.ts";
+	import Logo from "#lib/components/ui/Logo.svelte";
+	import VerifyEmailCard from "#lib/components/settings/VerifyEmailCard.svelte";
+	import { announceEmailVerified } from "#lib/components/settings/tabs/emailRecheck.ts";
 
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 

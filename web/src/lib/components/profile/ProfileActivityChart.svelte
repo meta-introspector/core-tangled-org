@@ -9,14 +9,17 @@
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { formatCount, plural } from "$lib/format";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import { formatCount, plural } from "#lib/format.ts";
 	import {
 		ACTIVITY_METRICS,
 		layoutActivityChart,
 		type ActivityMetric
-	} from "$lib/components/profile/profileActivityChart";
-	import type { ProfileActivityData, ProfileActivityMonth } from "$lib/components/profile/types";
+	} from "#lib/components/profile/profileActivityChart.ts";
+	import type {
+		ProfileActivityData,
+		ProfileActivityMonth
+	} from "#lib/components/profile/types.ts";
 
 	type Icon = Component<SvelteHTMLElements["svg"]>;
 

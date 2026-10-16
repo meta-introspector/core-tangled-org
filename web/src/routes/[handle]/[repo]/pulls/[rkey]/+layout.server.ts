@@ -1,24 +1,24 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
-import { enrich, miniDocOf, target } from "$lib/api/enrich";
-import { INVALID_HANDLE } from "$lib/api/identity";
-import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
-import { getTicketView, listPatches } from "$lib/api/records";
-import { rkeyFromUri } from "$lib/api/uri";
-import { early, httpStatusFor, settle, stream, toHttpError } from "$lib/api/load";
-import type { MarkupContext } from "$lib/markup";
-import { renderMarkup } from "$lib/markup/render";
-import type { CommentListPage } from "$lib/api/comment";
-import type { ReactionListPage } from "$lib/api/reaction";
-import { buildReactions, type ReactionGroup } from "$lib/components/reaction/reactions";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { REACTION_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, miniDocOf, target } from "#lib/api/enrich.ts";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
+import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+import { getTicketView, listPatches } from "#lib/api/records.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
+import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
+import type { MarkupContext } from "#lib/markup/index.ts";
+import { renderMarkup } from "#lib/markup/render.ts";
+import type { CommentListPage } from "#lib/api/comment.ts";
+import type { ReactionListPage } from "#lib/api/reaction.ts";
+import { buildReactions, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
 import {
 	COMMENT_ENRICH,
 	commentModerationOf,
 	commentAuthorOf,
 	type CommentView
-} from "$lib/components/comment/comments";
+} from "#lib/components/comment/comments.ts";
 import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = async (event) => {
@@ -57,7 +57,8 @@ export const load: LayoutServerLoad = async (event) => {
 						page.output.items,
 						parent.auth?.did,
 						(did) =>
-							miniDocOf(page.data, did, REACTION_AUTHOR_DOCS)?.handle ?? INVALID_HANDLE
+							miniDocOf(page.data, did, REACTION_AUTHOR_DOCS)?.handle ??
+							INVALID_HANDLE
 					)
 				)
 				.catch(() => []);

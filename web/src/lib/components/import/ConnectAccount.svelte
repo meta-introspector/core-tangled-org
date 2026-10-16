@@ -2,8 +2,8 @@
 	import Check from "$icon/check";
 	import Github from "$icon/github";
 	import LogOut from "$icon/log-out";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
 		connected: boolean;

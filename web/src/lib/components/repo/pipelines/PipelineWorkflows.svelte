@@ -29,20 +29,20 @@
 </script>
 
 <script lang="ts">
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import { formatDuration } from "$lib/format";
-	import type { PipelineSummary } from "$lib/components/repo/types";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import { formatDuration } from "#lib/format.ts";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import {
 		longSummary,
 		shortSummary,
 		STATUS_LABELS
-	} from "$lib/components/repo/pipelines/pipeline";
-	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
-	import PipelineSymbol from "$lib/components/repo/pipelines/PipelineSymbol.svelte";
-	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import Button, { buttonIcon, type ButtonVariants } from "$lib/components/ui/Button.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
+	} from "#lib/components/repo/pipelines/pipeline.ts";
+	import PipelineStatusIcon from "#lib/components/repo/pipelines/PipelineStatusIcon.svelte";
+	import PipelineSymbol from "#lib/components/repo/pipelines/PipelineSymbol.svelte";
+	import ShimmerText from "#lib/components/ui/ShimmerText.svelte";
+	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import Link from "#lib/components/ui/Link.svelte";
 	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";

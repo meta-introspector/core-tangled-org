@@ -4,15 +4,15 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import X from "$icon/x";
-	import OrganizationFinishStep from "$lib/components/organization/welcome/OrganizationFinishStep.svelte";
-	import OrganizationMembersStep from "$lib/components/organization/welcome/OrganizationMembersStep.svelte";
+	import OrganizationFinishStep from "#lib/components/organization/welcome/OrganizationFinishStep.svelte";
+	import OrganizationMembersStep from "#lib/components/organization/welcome/OrganizationMembersStep.svelte";
 	import OrganizationProfileStep, {
 		type OrganizationProfileDraft
-	} from "$lib/components/organization/welcome/OrganizationProfileStep.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Logo from "$lib/components/ui/Logo.svelte";
-	import WelcomeCard from "$lib/components/welcome/WelcomeCard.svelte";
+	} from "#lib/components/organization/welcome/OrganizationProfileStep.svelte";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
+	import WelcomeCard from "#lib/components/welcome/WelcomeCard.svelte";
 
 	const ORGANIZATION_STEPS = [
 		{ key: "profile", label: "Profile" },

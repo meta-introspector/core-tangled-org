@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent } from "storybook/test";
-	import FileHistoryView from "$lib/components/repo/FileHistoryView.svelte";
-	import type { CommitSummary } from "$lib/components/repo/types";
+	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	const commit = (index: number, when: string): CommitSummary => ({
 		hash: `${String(index).padStart(8, "0")}56789abcdef0123456789abcdef01234567`.slice(0, 40),

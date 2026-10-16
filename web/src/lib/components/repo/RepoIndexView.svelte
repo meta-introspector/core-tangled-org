@@ -3,27 +3,27 @@
 	import Logs from "$icon/logs";
 	import Tags from "$icon/tags";
 	import TriangleAlert from "$icon/triangle-alert";
-	import BranchList from "$lib/components/repo/BranchList.svelte";
-	import CommitList from "$lib/components/repo/CommitList.svelte";
-	import EmptyRepo from "$lib/components/repo/EmptyRepo.svelte";
-	import FileTree from "$lib/components/repo/FileTree.svelte";
-	import LanguageBar from "$lib/components/repo/LanguageBar.svelte";
-	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
-	import Readme from "$lib/components/repo/Readme.svelte";
-	import RepoIndexPanelSkeleton from "$lib/components/repo/RepoIndexPanelSkeleton.svelte";
-	import RepoReadmeSkeleton from "$lib/components/repo/RepoReadmeSkeleton.svelte";
-	import TagList from "$lib/components/repo/TagList.svelte";
-	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import type { Settled } from "$lib/api/load";
-	import { hasGit } from "$lib/api/gitclient";
-	import { withImportAvailability } from "$lib/api/repoIndex";
-	import type { loadRepoIndex } from "$lib/server/repoIndex";
-	import type { ImportState } from "$lib/api/repo";
-	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import type { RepoInfo } from "$lib/components/repo/types";
+	import BranchList from "#lib/components/repo/BranchList.svelte";
+	import CommitList from "#lib/components/repo/CommitList.svelte";
+	import EmptyRepo from "#lib/components/repo/EmptyRepo.svelte";
+	import FileTree from "#lib/components/repo/FileTree.svelte";
+	import LanguageBar from "#lib/components/repo/LanguageBar.svelte";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
+	import Readme from "#lib/components/repo/Readme.svelte";
+	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
+	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
+	import TagList from "#lib/components/repo/TagList.svelte";
+	import RepoToolbar from "#lib/components/repo/RepoToolbar.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import type { Settled } from "#lib/api/load.ts";
+	import { hasGit } from "#lib/api/gitclient.ts";
+	import { withImportAvailability } from "#lib/api/repoIndex.ts";
+	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
+	import type { ImportState } from "#lib/api/repo.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		repo: RepoInfo;
@@ -52,7 +52,8 @@
 			</p>
 		{:else if availability === "not-synced"}
 			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-				This repository hasn't been mirrored yet. Its content will appear here once it syncs.
+				This repository hasn't been mirrored yet. Its content will appear here once it
+				syncs.
 			</p>
 		{:else if availability === "error"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">

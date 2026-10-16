@@ -1,12 +1,12 @@
 import { ok } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { spindleXrpc, type SpindleTarget } from "$lib/api/spindlewrite";
-import { mainSchema as addSecretSchema } from "$lib/api/lexicons/types/org/tangled/secret/addSecret";
+import { spindleXrpc, type SpindleTarget } from "#lib/api/spindlewrite.ts";
+import { mainSchema as addSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/addSecret.ts";
 import {
 	mainSchema as listSecretsSchema,
 	type Secret
-} from "$lib/api/lexicons/types/org/tangled/secret/listSecrets";
-import { mainSchema as removeSecretSchema } from "$lib/api/lexicons/types/org/tangled/secret/removeSecret";
+} from "#lib/api/lexicons/types/org/tangled/secret/listSecrets.ts";
+import { mainSchema as removeSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/removeSecret.ts";
 
 export type { Secret };
 

@@ -3,10 +3,10 @@
 	import Search from "$icon/search";
 	import Mail from "$icon/mail";
 	import Tag from "$icon/tag";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import type { InputTag } from "$lib/components/ui/inputField";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import type { InputTag } from "#lib/components/ui/inputField.ts";
 
 	const { Story } = defineMeta({
 		title: "UI/Input",

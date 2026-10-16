@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { buttonIcon, type ButtonIconVariants } from "$lib/components/ui/Button.svelte";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
+	import { buttonIcon, type ButtonIconVariants } from "#lib/components/ui/Button.svelte";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "#lib/motion/spring.ts";
 
 	interface Props {
 		on: boolean;

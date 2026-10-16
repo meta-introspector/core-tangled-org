@@ -38,12 +38,12 @@
 <script lang="ts">
 	import { untrack, type Snippet } from "svelte";
 	import { resolve } from "$app/paths";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import { formatDuration } from "$lib/format";
-	import type { WorkflowSummary } from "$lib/components/repo/types";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
-	import { isLive, STATUS_LABELS } from "$lib/components/repo/pipelines/pipeline";
-	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import { formatDuration } from "#lib/format.ts";
+	import type { WorkflowSummary } from "#lib/components/repo/types.ts";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "#lib/motion/spring.ts";
+	import { isLive, STATUS_LABELS } from "#lib/components/repo/pipelines/pipeline.ts";
+	import PipelineStatusIcon from "#lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 
 	interface Props {
 		ownerHandle: string;

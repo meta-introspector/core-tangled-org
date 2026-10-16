@@ -5,6 +5,10 @@ overrides:
   # @testing-library/dom pins 5.3.0, whose named exports the esm interop can't
   # see; 5.3.2 assigns them where the cjs lexer finds them
   aria-query: 5.3.2
+  # held to the storybook release the rest of the addons are on (10.6.2 is under the
+  # minimum release age)
+  "@storybook/svelte": 10.6.1
 patchedDependencies:
   "@pierre/diffs@1.4.1": patches/@pierre__diffs@1.4.1.patch
+  "@sveltejs/adapter-node@6.0.0": patches/@sveltejs__adapter-node@6.0.0.patch
   boneyard-js@1.9.0: patches/boneyard-js@1.9.0.patch

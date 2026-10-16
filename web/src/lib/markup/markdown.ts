@@ -4,10 +4,10 @@ import { tasklist } from "@mdit/plugin-tasklist";
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import { full as emoji } from "markdown-it-emoji";
-import { collapseCodeblocks } from "$lib/markup/collapse";
-import { highlightCodeblocks } from "$lib/markup/highlight";
-import { sanitizeMarkup } from "$lib/markup/sanitize";
-import type { MarkupContext } from "$lib/markup/paths";
+import { collapseCodeblocks } from "#lib/markup/collapse.ts";
+import { highlightCodeblocks } from "#lib/markup/highlight.ts";
+import { sanitizeMarkup } from "#lib/markup/sanitize.ts";
+import type { MarkupContext } from "#lib/markup/paths.ts";
 
 // past this a document renders as plain text, a readme this big is pathological
 export const SOURCE_LIMIT = 512 * 1024;

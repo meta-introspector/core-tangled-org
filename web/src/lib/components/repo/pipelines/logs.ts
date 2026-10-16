@@ -1,10 +1,10 @@
 // converts log frames into step cards and line rows
 
 import { AnsiUp } from "ansi_up";
-import type { LogFrame } from "$lib/api/spindleLogs";
-import type { PipelineStatus } from "$lib/components/repo/types";
-import { isLive, STATUS_LABELS } from "$lib/components/repo/pipelines/pipeline";
-import { plural } from "$lib/format";
+import type { LogFrame } from "#lib/api/spindleLogs.ts";
+import type { PipelineStatus } from "#lib/components/repo/types.ts";
+import { isLive, STATUS_LABELS } from "#lib/components/repo/pipelines/pipeline.ts";
+import { plural } from "#lib/format.ts";
 
 export interface LogStep {
 	id: number;

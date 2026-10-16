@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hostForKnot, tryHostForKnot } from "$lib/api/_request";
+import { hostForKnot, tryHostForKnot } from "#lib/api/_request.ts";
 
 describe("hostForKnot", () => {
 	it.each([

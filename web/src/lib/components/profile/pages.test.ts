@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "$lib/api/enrich";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "#lib/api/enrich.ts";
 import {
 	fetchPeoplePage,
 	fetchPinned,
 	fetchProfileActivity,
 	fetchReposPage,
 	fetchStarredPage
-} from "$lib/components/profile/pages";
+} from "#lib/components/profile/pages.ts";
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
 const requestBody = (fetchMock: ReturnType<typeof vi.fn>, index = 0) => {

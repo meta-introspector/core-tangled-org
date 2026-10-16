@@ -4,7 +4,7 @@ import {
 	discoveredPageCount,
 	pageCount,
 	pageRows
-} from "$lib/components/profile/pagination.svelte";
+} from "#lib/components/profile/pagination.svelte.ts";
 
 describe("profile pagination counts", () => {
 	it("uses the known total for profile lists", () => {

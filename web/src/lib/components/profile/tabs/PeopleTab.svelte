@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { getAuth } from "$lib/auth.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import FollowCard from "$lib/components/profile/FollowCard.svelte";
-	import PagedList from "$lib/components/profile/PagedList.svelte";
-	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "$lib/components/profile/pages";
-	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
-	import type { PersonData } from "$lib/components/profile/types";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import PagedList from "#lib/components/profile/PagedList.svelte";
+	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
+	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "#lib/components/profile/pages.ts";
+	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
+	import type { PersonData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		initial: PersonData[];

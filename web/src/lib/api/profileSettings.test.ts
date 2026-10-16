@@ -1,23 +1,23 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "$lib/api/client";
-import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import { putProfile, uploadProfileAvatar } from "$lib/api/profile";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 import {
 	formFromProfile,
 	loadProfile,
 	profileFromForm,
 	saveAvatar,
 	writeProfile
-} from "$lib/api/profileSettings";
-import type { ProfileRecord } from "$lib/api/records";
+} from "#lib/api/profileSettings.ts";
+import type { ProfileRecord } from "#lib/api/records.ts";
 
-vi.mock("$lib/api/profile", () => ({
+vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	putProfile: vi.fn(),
 	uploadProfileAvatar: vi.fn()
 }));
-vi.mock("$lib/api/awaitRecord", () => ({ awaitIndexedOrSaved: vi.fn() }));
+vi.mock("#lib/api/awaitRecord.ts", () => ({ awaitIndexedOrSaved: vi.fn() }));
 
 const agent = { sub: "did:plc:me" } as unknown as OAuthUserAgent;
 const bobbin = createBobbinClient({ serviceUrl: "https://bobbin.test" });

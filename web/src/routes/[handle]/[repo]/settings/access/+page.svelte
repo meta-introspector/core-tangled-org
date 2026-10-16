@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { invalidateAll } from "$app/navigation";
+	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import type { CollaboratorView } from "$lib/api/collaborators";
-	import { removeCollaborator } from "$lib/api/repoSettings";
-	import { getAuth } from "$lib/auth.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
-	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import type { CollaboratorView } from "#lib/api/collaborators.ts";
+	import { removeCollaborator } from "#lib/api/repoSettings.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
+	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
 
@@ -37,7 +37,7 @@
 		const agent = auth.agent;
 		if (!agent || !repo.repoDid) return;
 		await removeCollaborator(agent, repo.knot, repo.repoDid, subject);
-		await invalidateAll();
+		await refreshAll();
 	});
 </script>
 

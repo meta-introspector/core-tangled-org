@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import { holdErrorReset } from "$storybook/holdErrorReset";
+	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 
 	// the toggle (put/delete) goes through the mock agent's handler, so a story
 	// that needs a successful toggle passes `respond` on the auth parameter.

@@ -5,7 +5,7 @@ import {
 	mergeSpansWithTokens,
 	type Span,
 	type ThemedToken
-} from "$lib/components/search/chunks";
+} from "#lib/components/search/chunks.ts";
 
 /** compact view of a line: line number + its spans as "plain" / "[match]" */
 const shape = (chunk: Parameters<typeof chunkLines>[0], tokens?: ThemedToken[][]) =>

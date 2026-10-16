@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import VouchChat from "$lib/components/home/VouchChat.svelte";
-	import type { ChatScript } from "$lib/components/home/chat";
-	import { vouchChats } from "$lib/components/home/content";
+	import VouchChat from "#lib/components/home/VouchChat.svelte";
+	import type { ChatScript } from "#lib/components/home/chat.ts";
+	import { vouchChats } from "#lib/components/home/content.ts";
 
 	const { Story } = defineMeta({
 		title: "Home/VouchChat",

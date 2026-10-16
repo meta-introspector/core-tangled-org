@@ -7,7 +7,7 @@ import {
 	type DocDescriptor,
 	type RepoViewDescriptor,
 	type ViewerDescriptor
-} from "$lib/api/enrich";
+} from "#lib/api/enrich.ts";
 
 // author docs come back keyed by the author's did
 export const REPO_OWNER_DOCS: DocDescriptor = {

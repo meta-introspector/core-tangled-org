@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { stringHref } from "$lib/components/strings/urls";
+	import { stringHref } from "#lib/components/strings/urls.ts";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import Button from "$lib/components/ui/Button.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import OwnerTitle from "$lib/components/repo/OwnerTitle.svelte";
-	import StarButton from "$lib/components/repo/StarButton.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
+	import StarButton from "#lib/components/repo/StarButton.svelte";
 
 	interface Props {
 		ownerHandle: string;

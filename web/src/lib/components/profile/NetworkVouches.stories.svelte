@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
-	import type { NetworkVouch } from "$lib/components/profile/types";
+	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
+	import type { NetworkVouch } from "#lib/components/profile/types.ts";
 
 	const vouch = (n: number): NetworkVouch => ({
 		did: `did:plc:vouch00000000000000${n}`,

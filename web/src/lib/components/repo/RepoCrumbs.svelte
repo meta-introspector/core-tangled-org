@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import FilePathChip from "$lib/components/repo/FilePathChip.svelte";
-	import { encodePathSegments } from "$lib/components/repo/urls";
+	import FilePathChip from "#lib/components/repo/FilePathChip.svelte";
+	import { encodePathSegments } from "#lib/components/repo/urls.ts";
 
 	interface Props {
 		ownerHandle: string;

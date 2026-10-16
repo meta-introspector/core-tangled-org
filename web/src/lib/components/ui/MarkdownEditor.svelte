@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import { layerCard } from "$lib/components/ui/LayerCard.svelte";
-	import { layerCardPrimary } from "$lib/components/ui/LayerCardPrimary.svelte";
+	import { layerCard } from "#lib/components/ui/LayerCard.svelte";
+	import { layerCardPrimary } from "#lib/components/ui/LayerCardPrimary.svelte";
 
 	export const markdownEditor = tv({
 		slots: {
@@ -79,16 +79,16 @@
 	import SquareCode from "$icon/square-code";
 	import Strikethrough from "$icon/strikethrough";
 	import Table from "$icon/table";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import Kbd from "$lib/components/ui/Kbd.svelte";
-	import MarkdownTypeahead from "$lib/components/ui/MarkdownTypeahead.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import Tooltip from "$lib/components/ui/Tooltip.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import Kbd from "#lib/components/ui/Kbd.svelte";
+	import MarkdownTypeahead from "#lib/components/ui/MarkdownTypeahead.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
 		code,
@@ -102,15 +102,15 @@
 		type Edit,
 		type ListKind,
 		type Selection
-	} from "$lib/components/ui/markdownFormat";
+	} from "#lib/components/ui/markdownFormat.ts";
 	import {
 		editorLine,
 		previewLine,
 		scrollEditorToLine,
 		scrollPreviewToLine
-	} from "$lib/components/ui/markdownScroll";
-	import { loadMarkup, renderPreview, type MarkupContext } from "$lib/markup";
-	import { codeblockToolbars } from "$lib/components/ui/codeblockToolbars";
+	} from "#lib/components/ui/markdownScroll.ts";
+	import { loadMarkup, renderPreview, type MarkupContext } from "#lib/markup/index.ts";
+	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 
 	interface Tool {
 		label: string;

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import TicketCardContent from "$lib/components/repo/tickets/TicketCardContent.svelte";
-	import ModerationNotice from "$lib/components/moderation/ModerationNotice.svelte";
-	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
+	import Card, { type CardVariants } from "#lib/components/ui/Card.svelte";
+	import TicketCardContent from "#lib/components/repo/tickets/TicketCardContent.svelte";
+	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
+	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;

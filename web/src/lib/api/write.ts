@@ -4,9 +4,9 @@ import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRec
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
-import { clear } from "$lib/api/cache";
-import { atUriOf, cidOf, type AtUri, type Cid, type Nsid, type Rkey } from "$lib/api/syntax";
+import { createClient } from "#lib/auth/agent.ts";
+import { clear } from "#lib/api/cache.ts";
+import { atUriOf, cidOf, type AtUri, type Cid, type Nsid, type Rkey } from "#lib/api/syntax.ts";
 
 export interface WrittenRecord {
 	uri: AtUri;

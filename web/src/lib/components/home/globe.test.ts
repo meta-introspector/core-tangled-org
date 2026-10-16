@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { along, distanceKm, pingMs, project, unproject } from "$lib/components/home/globe";
+import { along, distanceKm, pingMs, project, unproject } from "#lib/components/home/globe.ts";
 
 describe("project", () => {
 	it("faces longitude -90 toward the viewer before any turn, as cobe does", () => {

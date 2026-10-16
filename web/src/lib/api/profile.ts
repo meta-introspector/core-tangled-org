@@ -2,15 +2,15 @@ import { ClientResponseError, ok } from "@atcute/client";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
-import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
-import { enrich, target } from "$lib/api/enrich";
-import { jsonGet } from "$lib/api/_request";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { nsidOf, recordKeyOf } from "$lib/api/syntax";
-import { putRecord, type WrittenRecord } from "$lib/api/write";
-import type * as OrgTangledActorGetTrending from "$lib/api/lexicons/types/org/tangled/actor/getTrending";
-import type { ProfileRecord } from "$lib/api/records";
+import { createClient } from "#lib/auth/agent.ts";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
+import { enrich, target } from "#lib/api/enrich.ts";
+import { jsonGet } from "#lib/api/_request.ts";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { putRecord, type WrittenRecord } from "#lib/api/write.ts";
+import type * as OrgTangledActorGetTrending from "#lib/api/lexicons/types/org/tangled/actor/getTrending.ts";
+import type { ProfileRecord } from "#lib/api/records.ts";
 
 export const PROFILE_COLLECTION = "org.tangled.actor.profile";
 

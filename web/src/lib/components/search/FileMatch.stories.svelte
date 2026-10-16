@@ -1,13 +1,13 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FileMatch from "$lib/components/search/FileMatch.svelte";
+	import FileMatch from "#lib/components/search/FileMatch.svelte";
 	import {
 		highLineNumberResult,
 		jumpSeparatorsResult,
 		manyMatchesResult,
 		pathMatchOnlyResult,
 		markdownResult
-	} from "$fixtures/search";
+	} from "#fixtures/search.ts";
 
 	const { Story } = defineMeta({
 		title: "Search/FileMatch",

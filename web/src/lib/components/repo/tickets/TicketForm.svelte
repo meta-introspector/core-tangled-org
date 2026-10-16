@@ -2,18 +2,18 @@
 	import { untrack } from "svelte";
 	import CirclePlus from "$icon/circle-plus";
 	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Field from "$lib/components/ui/Field.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import AssigneeField from "$lib/components/repo/tickets/AssigneeField.svelte";
-	import TargetBranchField from "$lib/components/repo/tickets/TargetBranchField.svelte";
-	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import { type MarkupContext } from "$lib/markup";
-	import { createAction } from "$lib/action.svelte";
-	import StaleReload from "$lib/components/ui/StaleReload.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import AssigneeField from "#lib/components/repo/tickets/AssigneeField.svelte";
+	import TargetBranchField from "#lib/components/repo/tickets/TargetBranchField.svelte";
+	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import { type MarkupContext } from "#lib/markup/index.ts";
+	import { createAction } from "#lib/action.svelte.ts";
+	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 
 	interface Props {
 		markup: MarkupContext;

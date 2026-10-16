@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { createAction } from "$lib/action.svelte";
-	import { type MarkupContext } from "$lib/markup";
-	import Button from "$lib/components/ui/Button.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { type MarkupContext } from "#lib/markup/index.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
 		body?: string;

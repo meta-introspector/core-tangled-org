@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import oauthMetadata from "$lib/oauth-client-metadata";
-import { missingPermissions } from "$lib/auth/scopes";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
 
-vi.mock("$lib/auth/agent", () => ({
+vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
 	mintServiceAuth: async () => "token",
 	serviceDidForHost: (host: string) => `did:web:${host}`,
@@ -10,9 +10,9 @@ vi.mock("$lib/auth/agent", () => ({
 }));
 
 const { sitesPermissions, getDeployHistory, loadSitePanel, branchChoices } =
-	await import("$lib/api/sites");
-const { createAppviewClient } = await import("$lib/api/appview");
-type AppviewContext = import("$lib/api/appview").AppviewContext;
+	await import("#lib/api/sites.ts");
+const { createAppviewClient } = await import("#lib/api/appview.ts");
+type AppviewContext = import("#lib/api/appview.ts").AppviewContext;
 
 const sites = new URL("https://sites.test");
 

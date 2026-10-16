@@ -1,8 +1,8 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { blameFor, hydrateBlameAuthors } from "$lib/api/blame";
-import { createBobbinClient } from "$lib/api/client";
-import { errorMessage } from "$lib/api/load";
-import type { Blame } from "$lib/components/repo/blame/types";
+import { blameFor, hydrateBlameAuthors } from "#lib/api/blame.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { errorMessage } from "#lib/api/load.ts";
+import type { Blame } from "#lib/components/repo/blame/types.ts";
 
 export interface BlameSource {
 	bobbinUrl: string;

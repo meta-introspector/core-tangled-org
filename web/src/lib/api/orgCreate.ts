@@ -1,10 +1,10 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { provisionDelegate, type DelegationService } from "$lib/api/delegation";
-import { ensureProfile, PROFILE_COLLECTION } from "$lib/api/profile";
-import type { ProfileRecord } from "$lib/api/records";
-import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "$lib/subdomain";
+import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { provisionDelegate, type DelegationService } from "#lib/api/delegation.ts";
+import { ensureProfile, PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import type { ProfileRecord } from "#lib/api/records.ts";
+import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "#lib/subdomain.ts";
 
 export const ORG_PROFILE_MARKER: ProfileRecord = {
 	$type: PROFILE_COLLECTION,

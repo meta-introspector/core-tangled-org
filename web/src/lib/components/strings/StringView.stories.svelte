@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StringView from "$lib/components/strings/StringView.svelte";
+	import StringView from "#lib/components/strings/StringView.svelte";
 
 	const textFile = (name: string, $link: string, size: number) => ({
 		$type: "org.tangled.snippet.string#textFile" as const,

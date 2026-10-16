@@ -9,7 +9,7 @@ describe("cache", () => {
 		vi.useRealTimers();
 	});
 	it("bypasses cache when not in browser", async () => {
-		vi.doMock("$app/environment", () => ({ browser: false }));
+		vi.doMock("$app/env", () => ({ browser: false }));
 		const { cached } = await import("./cache");
 
 		const fn = vi.fn().mockResolvedValue("result-1");
@@ -22,7 +22,7 @@ describe("cache", () => {
 	});
 
 	it("caches value in browser and serves from cache before ttl expires", async () => {
-		vi.doMock("$app/environment", () => ({ browser: true }));
+		vi.doMock("$app/env", () => ({ browser: true }));
 		const { cached } = await import("./cache");
 
 		const fn = vi.fn().mockResolvedValue({ hello: "world" });
@@ -36,7 +36,7 @@ describe("cache", () => {
 
 	it("refetches after ttl expires", async () => {
 		vi.useFakeTimers();
-		vi.doMock("$app/environment", () => ({ browser: true }));
+		vi.doMock("$app/env", () => ({ browser: true }));
 		const { cached } = await import("./cache");
 
 		let count = 0;
@@ -57,7 +57,7 @@ describe("cache", () => {
 	});
 
 	it("cleans up cache and rethrows when loader rejects", async () => {
-		vi.doMock("$app/environment", () => ({ browser: true }));
+		vi.doMock("$app/env", () => ({ browser: true }));
 		const { cached } = await import("./cache");
 
 		const err = new Error("network error");
@@ -71,7 +71,7 @@ describe("cache", () => {
 	});
 
 	it("clears every key", async () => {
-		vi.doMock("$app/environment", () => ({ browser: true }));
+		vi.doMock("$app/env", () => ({ browser: true }));
 		const { cached, clear } = await import("./cache");
 
 		const fnIssues = vi.fn().mockResolvedValue("issues-data");
@@ -90,7 +90,7 @@ describe("cache", () => {
 	});
 
 	it("invalidate drops one key so the next call reloads", async () => {
-		vi.doMock("$app/environment", () => ({ browser: true }));
+		vi.doMock("$app/env", () => ({ browser: true }));
 		const { cached, invalidate } = await import("./cache");
 
 		const fn = vi.fn().mockResolvedValueOnce("stale").mockResolvedValue("fresh");

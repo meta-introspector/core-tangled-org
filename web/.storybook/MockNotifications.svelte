@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { NotificationsPreview } from "$lib/notifications.svelte";
+	import type { NotificationsPreview } from "#lib/notifications.svelte.ts";
 
 	export interface MockNotificationsConfig {
 		// what `preview()` answers; null is a signed-out or unconfigured deliberi
@@ -16,7 +16,7 @@
 	// which a page story never renders, so a page reading it out of context would
 	// throw on every visit. opt in with `parameters.notifications`.
 	import { setContext, type Snippet } from "svelte";
-	import { NOTIFICATIONS_KEY, type Notifications } from "$lib/notifications.svelte";
+	import { NOTIFICATIONS_KEY, type Notifications } from "#lib/notifications.svelte.ts";
 
 	interface Props {
 		notifications?: MockNotificationsParam;

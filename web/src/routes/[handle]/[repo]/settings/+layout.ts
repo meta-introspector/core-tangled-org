@@ -1,8 +1,8 @@
 import { error, redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { settle } from "$lib/api/load";
-import { getRepo } from "$lib/api/records";
-import { loginWithReturn } from "$lib/auth/guards";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { settle } from "#lib/api/load.ts";
+import { getRepo } from "#lib/api/records.ts";
+import { loginWithReturn } from "#lib/auth/guards.ts";
 import type { LayoutLoad } from "./$types";
 
 export const load: LayoutLoad = async (event) => {

@@ -27,15 +27,15 @@
 <script lang="ts">
 	import { onDestroy, tick, untrack } from "svelte";
 	import type { Attachment } from "svelte/attachments";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import ChevronLeft from "$icon/chevron-left";
 	import ChevronRight from "$icon/chevron-right";
 	import X from "$icon/x";
 	import ZoomIn from "$icon/zoom-in";
 	import ZoomOut from "$icon/zoom-out";
-	import { CELL, HOME, Motion, VEIL } from "$lib/motion/value.svelte";
-	import type { LightboxImage } from "$lib/lightbox.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import { CELL, HOME, Motion, VEIL } from "#lib/motion/value.svelte.ts";
+	import type { LightboxImage } from "#lib/lightbox.svelte.ts";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 
 	interface Props {
 		open: boolean;

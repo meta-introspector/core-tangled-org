@@ -9,11 +9,11 @@
 	import { ElementSize, useIntersectionObserver } from "runed";
 	import { onMount, type Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { deg } from "$lib/components/home/globe";
-	import { litSphere } from "$lib/components/home/halftone";
-	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
-	import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
-	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
+	import { deg } from "#lib/components/home/globe.ts";
+	import { litSphere } from "#lib/components/home/halftone.ts";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
+	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	type Kind = "star" | "fork" | "create" | "follow";
 

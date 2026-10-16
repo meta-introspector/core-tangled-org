@@ -2,11 +2,11 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoIssuesIssueformCreate from "$lib/bones/repo-issues-issueform--create.bones.json";
-	import Card from "$lib/components/ui/Card.svelte";
+	import IssueForm from "#lib/components/repo/issues/IssueForm.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoIssuesIssueformCreate from "#lib/bones/repo-issues-issueform--create.bones.json";
+	import Card from "#lib/components/ui/Card.svelte";
 
 	let { data } = $props();
 

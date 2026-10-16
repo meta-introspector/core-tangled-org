@@ -1,18 +1,18 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "$lib/action.svelte";
-	import { validateRepoName } from "$lib/api/repoCreate";
-	import { renameRepo } from "$lib/api/repoSettings";
-	import { getAuth } from "$lib/auth.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import CopyButton from "$lib/components/ui/CopyButton.svelte";
-	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
-	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import SettingsList from "$lib/components/settings/SettingsList.svelte";
-	import FormRow from "$lib/components/settings/FormRow.svelte";
-	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import { createAction } from "#lib/action.svelte.ts";
+	import { validateRepoName } from "#lib/api/repoCreate.ts";
+	import { renameRepo } from "#lib/api/repoSettings.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Input from "#lib/components/ui/Input.svelte";
+	import DrillDown from "#lib/components/settings/DrillDown.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
+	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 
@@ -33,7 +33,7 @@
 		const next = validateRepoName(name.trim());
 		await renameRepo(agent, data.publicConfig.bobbinUrl, repo, next);
 		await goto(resolve(`/${repo.ownerHandle}/${next}/settings` as "/"), {
-			invalidateAll: true
+			refreshAll: true
 		});
 	});
 </script>

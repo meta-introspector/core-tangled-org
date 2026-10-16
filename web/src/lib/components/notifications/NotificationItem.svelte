@@ -37,18 +37,18 @@
 <script lang="ts">
 	import Mail from "$icon/mail";
 	import MailCheck from "$icon/mail-check";
-	import { buttonIcon } from "$lib/components/ui/Button.svelte";
-	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import User from "$lib/components/ui/User.svelte";
+	import { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import {
 		notificationHref,
 		notificationIcon,
 		notificationPhrase,
 		notificationTarget,
 		notificationTone
-	} from "$lib/components/notifications/notification";
-	import type { NotificationSummary } from "$lib/components/notifications/types";
+	} from "#lib/components/notifications/notification.ts";
+	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
 	interface Props {
 		notification: NotificationSummary;

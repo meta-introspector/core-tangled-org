@@ -1,4 +1,4 @@
-import type { SelectOption } from "$lib/components/ui/selectField";
+import type { SelectOption } from "#lib/components/ui/selectField.ts";
 
 export const branchOptions = (
 	branches: readonly string[],

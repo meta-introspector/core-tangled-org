@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TagList from "$lib/components/repo/TagList.svelte";
-	import TagCard from "$lib/components/repo/TagCard.svelte";
-	import type { TagSummary } from "$lib/components/repo/types";
+	import TagList from "#lib/components/repo/TagList.svelte";
+	import TagCard from "#lib/components/repo/TagCard.svelte";
+	import type { TagSummary } from "#lib/components/repo/types.ts";
 
 	const tags = [
 		{

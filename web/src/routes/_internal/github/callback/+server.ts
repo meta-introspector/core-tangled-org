@@ -15,8 +15,8 @@ import {
 	tokenFromCode,
 	type GitHubState,
 	type Landing
-} from "$lib/server/github";
-import { CURRENT_DID_KEY } from "$lib/auth/accounts";
+} from "#lib/server/github/index.ts";
+import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 
 const failure = (landing: Landing, message: string) => redirectTo(landingHref(landing, message));
 

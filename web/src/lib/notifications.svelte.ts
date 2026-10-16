@@ -1,7 +1,7 @@
 import { getContext } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
-import { createBobbinClient } from "$lib/api/client";
-import { createDeliberiClient, type DeliberiContext } from "$lib/api/deliberi";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { createDeliberiClient, type DeliberiContext } from "#lib/api/deliberi.ts";
 import {
 	getUnreadCount,
 	hydrateNotifications,
@@ -9,13 +9,13 @@ import {
 	markAllNotificationsRead,
 	markEntityNotificationsRead,
 	updateNotificationSeen
-} from "$lib/api/notifications";
+} from "#lib/api/notifications.ts";
 import type {
 	CategoryFilter,
 	NotificationSummary,
 	ReadFilter
-} from "$lib/components/notifications/types";
-import type { Auth } from "$lib/auth.svelte";
+} from "#lib/components/notifications/types.ts";
+import type { Auth } from "#lib/auth.svelte.ts";
 
 export const NOTIFICATIONS_KEY = Symbol("notifications");
 

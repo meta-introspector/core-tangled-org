@@ -7,7 +7,7 @@ import {
 	GitHubUpstreamError,
 	noStore,
 	sessionToken
-} from "$lib/server/github";
+} from "#lib/server/github/index.ts";
 
 const MAX_BYTES = 1_000_000;
 const ALLOWED_TYPES = ["image/png", "image/jpeg"];

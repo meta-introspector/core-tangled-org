@@ -1,6 +1,6 @@
-import type { MarkupContext } from "$lib/markup/paths";
+import type { MarkupContext } from "#lib/markup/paths.ts";
 
-export const loadMarkup = () => import("$lib/markup/render");
+export const loadMarkup = () => import("#lib/markup/render.ts");
 
 export const renderPreview = async (
 	contents: string,

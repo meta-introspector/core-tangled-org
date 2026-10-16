@@ -2,8 +2,8 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Plus from "$icon/plus";
-	import { formStep, type FormStepVariants } from "$lib/components/ui/FormStep.svelte";
-	import StepMarker from "$lib/components/ui/StepMarker.svelte";
+	import { formStep, type FormStepVariants } from "#lib/components/ui/FormStep.svelte";
+	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 
 	interface Props {
 		title: string;

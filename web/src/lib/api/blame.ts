@@ -1,11 +1,11 @@
 import { isDid, type Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { resolveEmailToDid } from "$lib/api/emailDid";
-import { getBlame } from "$lib/api/gitmirror";
-import { resolveMiniDoc } from "$lib/api/identity";
-import { didFromSignature, splitMessage } from "$lib/api/repo";
-import type * as GetBlame from "$lib/api/lexicons/types/sh/tangled/git/temp2/getBlame";
-import type { Blame, BlameCommit } from "$lib/components/repo/blame/types";
+import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
+import { resolveEmailToDid } from "#lib/api/emailDid.ts";
+import { getBlame } from "#lib/api/gitmirror.ts";
+import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { didFromSignature, splitMessage } from "#lib/api/repo.ts";
+import type * as GetBlame from "#lib/api/lexicons/types/sh/tangled/git/temp2/getBlame.ts";
+import type { Blame, BlameCommit } from "#lib/components/repo/blame/types.ts";
 
 type RunTable = { start: number; count: number; commit: string };
 

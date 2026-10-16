@@ -20,11 +20,11 @@
 	import CircleUserRound from "$icon/circle-user-round";
 	import RotateCcw from "$icon/rotate-ccw";
 	import UserKey from "$icon/user-key";
-	import { grantRefused, migrationRunning } from "$lib/api/migrator";
-	import Button from "$lib/components/ui/Button.svelte";
-	import FormStep from "$lib/components/ui/FormStep.svelte";
-	import MigrationRow, { stageLabel } from "$lib/components/import/MigrationRow.svelte";
-	import StartedBanner from "$lib/components/import/StartedBanner.svelte";
+	import { grantRefused, migrationRunning } from "#lib/api/migrator.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import FormStep from "#lib/components/ui/FormStep.svelte";
+	import MigrationRow, { stageLabel } from "#lib/components/import/MigrationRow.svelte";
+	import StartedBanner from "#lib/components/import/StartedBanner.svelte";
 
 	interface Props {
 		number: number;

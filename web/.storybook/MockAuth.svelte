@@ -27,8 +27,8 @@
 	// fake agent's fetch handler rejects unless the story passes `respond`, so putIssue/putComment
 	// land in the form's catch block by default.
 	import { setContext, type Snippet } from "svelte";
-	import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
-	import oauthMetadata from "$lib/oauth-client-metadata";
+	import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
+	import oauthMetadata from "#lib/oauth-client-metadata.ts";
 
 	interface Props {
 		auth?: MockAuthParam;

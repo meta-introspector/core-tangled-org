@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { atUriOf, capabilityOf, gitOidOf, knotOf, labelKeyOf, proxyPathOf } from "$lib/api/syntax";
+import {
+	atUriOf,
+	capabilityOf,
+	gitOidOf,
+	knotOf,
+	labelKeyOf,
+	proxyPathOf
+} from "#lib/api/syntax.ts";
 
 const rejects = (run: () => unknown, kind: string, value: string) =>
 	expect(run).toThrowError(new Error(`"${value}" is not a valid ${kind}.`));

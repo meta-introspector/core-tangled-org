@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoFilehistoryviewSkeletonFixture from "$lib/bones/repo-filehistoryview--skeleton-fixture.bones.json";
-	import FileHistoryView from "$lib/components/repo/FileHistoryView.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import { gotoPage } from "$lib/pagination.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoFilehistoryviewSkeletonFixture from "#lib/bones/repo-filehistoryview--skeleton-fixture.bones.json";
+	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
+	import { gotoPage } from "#lib/pagination.svelte.ts";
 
 	let { data } = $props();
 </script>

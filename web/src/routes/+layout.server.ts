@@ -1,6 +1,6 @@
-import { createBobbinClient } from "$lib/api/client";
-import { migrationPending } from "$lib/migration/status";
-import { getPublicConfig } from "$lib/server/config";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { migrationPending } from "#lib/migration/status.ts";
+import { getPublicConfig } from "#lib/server/config.ts";
 import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {

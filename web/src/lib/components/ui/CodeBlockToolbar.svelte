@@ -3,9 +3,9 @@
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import { MediaQuery } from "svelte/reactivity";
-	import Button from "$lib/components/ui/Button.svelte";
-	import CopyButton from "$lib/components/ui/CopyButton.svelte";
-	import { plural } from "$lib/format";
+	import Button from "#lib/components/ui/Button.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import { plural } from "#lib/format.ts";
 
 	interface Props {
 		block: HTMLElement;

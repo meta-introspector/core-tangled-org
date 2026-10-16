@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Card from "$lib/components/ui/Card.svelte";
-	import StarredByContent from "$lib/components/repo/StarredByContent.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import StarredByContent from "#lib/components/repo/StarredByContent.svelte";
 
 	interface Props {
 		did: string;
