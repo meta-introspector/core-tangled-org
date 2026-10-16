@@ -37,6 +37,10 @@ impl Syncers {
         }
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &Syncer> {
+        self.0.iter()
+    }
+
     pub fn get(&self, did: &AccountDid) -> Option<&Syncer> {
         self.0.iter().find(|syncer| syncer.did.is(did))
     }

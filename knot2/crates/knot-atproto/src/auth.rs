@@ -44,7 +44,7 @@ impl PointerAuthorizer for ServiceAuth<'_> {
         let mut bytes = [0u8; POINTER_NONCE_BYTES];
         self.entropy.fill(&mut bytes);
         let nonce = JwtNonce::new(knot_types::lowercase_hex(&bytes))?;
-        let token = jwt::mint(
+        let token = jwt::mint_knot_token(
             self.signer,
             ctx.issuer,
             ctx.audience,

@@ -6,6 +6,8 @@ use knot_types::did_doc::DidDocument;
 use knot_types::{AccountDid, Handle, HttpStatus, RepoDid, ServiceDid};
 use url::{Host, Url};
 
+const SYNCER_SERVICE_ID: &str = "#tangled_syncer";
+
 const LEGACY_K256_KIND: &str = "EcdsaSecp256k1VerificationKey2019";
 const LEGACY_P256_KIND: &str = "EcdsaSecp256r1VerificationKey2019";
 const SPINDLE_SERVICE_ID: &str = "#tangled_spindle";
@@ -158,6 +160,7 @@ pub struct Identity {
     pub signing_key: CryptoKey<'static>,
     // syncers publish a key and no pds and a jwt check only needs the key
     pds: Option<PdsEndpoint>,
+    pub(crate) syncer: Option<Url>,
 }
 
 impl Identity {
@@ -227,10 +230,7 @@ fn web_document_url(rest: &str) -> Option<Url> {
     Url::parse(&format!("https://{host}/{tail}")).ok()
 }
 
-pub(crate) fn identity_from_document(
-    did: &AccountDid,
-    body: &[u8],
-) -> Result<Identity, ResolveError> {
+fn account_document(did: &AccountDid, body: &[u8]) -> Result<DidDocument, ResolveError> {
     let document: DidDocument =
         serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
     if AccountDid::new(document.id.as_str()).ok().as_ref() != Some(did) {
@@ -239,6 +239,14 @@ pub(crate) fn identity_from_document(
             document: document.id.as_str().to_string(),
         });
     }
+    Ok(document)
+}
+
+pub(crate) fn identity_from_document(
+    did: &AccountDid,
+    body: &[u8],
+) -> Result<Identity, ResolveError> {
+    let document = account_document(did, body)?;
     let signing_key = atproto_signing_key(&document)?;
     let pds = document
         .pds_endpoint()
@@ -250,6 +258,18 @@ pub(crate) fn identity_from_document(
                 .and_then(PdsEndpoint::new)
         })
         .transpose()?;
+    let syncer = document
+        .service
+        .iter()
+        .flatten()
+        .find(|service| {
+            let id: &str = service.id.as_ref();
+            id.ends_with(SYNCER_SERVICE_ID)
+        })
+        .and_then(|service| service.service_endpoint.as_ref())
+        .and_then(|endpoint| serde_json::to_value(endpoint).ok())
+        .and_then(|endpoint| endpoint.as_str().and_then(|raw| Url::parse(raw).ok()))
+        .filter(http_base);
     let handles = document
         .handles()
         .iter()
@@ -260,6 +280,7 @@ pub(crate) fn identity_from_document(
         handles,
         signing_key,
         pds,
+        syncer,
     })
 }
 
@@ -727,5 +748,50 @@ mod tests {
             spindle_endpoint(&did, knot),
             Err(ResolveError::MissingSpindle)
         ));
+    }
+
+    #[test]
+    fn a_service_document_names_its_syncer_endpoint() {
+        const BOBBIN: &str = "did:web:bobbin.example";
+        let listed = |services: serde_json::Value| {
+            let document = body(serde_json::json!({
+                "id": BOBBIN,
+                "verificationMethod": [{
+                    "id": format!("{BOBBIN}#atproto"),
+                    "type": "Multikey",
+                    "controller": BOBBIN,
+                    "publicKeyMultibase": sample_key()
+                }],
+                "service": services
+            }));
+            identity_from_document(&did(BOBBIN), &document)
+                .unwrap()
+                .syncer
+        };
+        let service = |id: &str, endpoint: &str| serde_json::json!({ "id": id, "type": "TangledSyncer", "serviceEndpoint": endpoint });
+
+        let found = listed(serde_json::json!([service(
+            "#tangled_syncer",
+            "https://bobbin.example"
+        )]));
+        assert_eq!(found.unwrap().as_str(), "https://bobbin.example/");
+        let qualified = listed(serde_json::json!([service(
+            "did:web:bobbin.example#tangled_syncer",
+            "https://b.example"
+        )]));
+        assert!(qualified.is_some());
+        let absent = listed(serde_json::json!([service(
+            "#atproto_pds",
+            "https://pds.example"
+        )]));
+        assert!(absent.is_none());
+        let insecure = listed(serde_json::json!([service(
+            "#tangled_syncer",
+            "ftp://bobbin.example"
+        )]));
+        assert!(
+            insecure.is_none(),
+            "a syncer endpoint that isn't http(s) counts as none"
+        );
     }
 }

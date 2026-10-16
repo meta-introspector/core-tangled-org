@@ -137,7 +137,7 @@ fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
     ))
 }
 
-pub(crate) fn mint(
+pub fn mint_knot_token(
     signer: &dyn Signer,
     issuer: &KnotId,
     audience: &ServiceDid,
@@ -166,7 +166,7 @@ pub fn mint_service_jwt(
 ) -> ServiceJwt {
     let mut entropy = [0u8; 16];
     OsEntropy.fill(&mut entropy);
-    mint(
+    mint_knot_token(
         signer,
         issuer,
         audience,
@@ -581,7 +581,7 @@ mod tests {
         let knot_issuer = knot_did(KNOT);
         let audience = ServiceDid::new("did:web:pds.oyster.cafe").unwrap();
         let bound = Nsid::new_owned("com.atproto.repo.putRecord").unwrap();
-        let token = super::mint(
+        let token = super::mint_knot_token(
             &key,
             &knot_issuer,
             &audience,

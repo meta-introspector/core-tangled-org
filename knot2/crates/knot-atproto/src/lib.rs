@@ -14,7 +14,7 @@ pub use identity::{
 };
 pub use jwt::{
     JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_repo_token, mint_service_jwt, token_audience, token_method,
+    mint_knot_token, mint_repo_token, mint_service_jwt, token_audience, token_method,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
@@ -135,6 +135,13 @@ pub enum AtprotoError {
     ReplayShareExhausted { issuer: AccountDid },
     #[error(transparent)]
     Identity(#[from] IdentityError),
+    #[error("{did} publishes no #tangled_syncer service endpoint")]
+    SyncerNotListening { did: knot_types::ServiceDid },
+    #[error("{did} answered a notification with HTTP {status}")]
+    SyncerRefused {
+        did: knot_types::ServiceDid,
+        status: HttpStatus,
+    },
     #[error("PLC submission for {did} returned HTTP {status}")]
     PlcSubmit { did: RepoDid, status: HttpStatus },
     #[error("PLC log fetch for {did} returned HTTP {status}")]
@@ -171,6 +178,7 @@ impl AtprotoError {
             | AtprotoError::PlcSubmit { status, .. }
             | AtprotoError::PlcFetch { status, .. }
             | AtprotoError::PutRecord { status, .. }
+            | AtprotoError::SyncerRefused { status, .. }
             | AtprotoError::GetRecord { status, .. }
             | AtprotoError::NotifyEvent { status, .. } => status.is_transient(),
             _ => false,
@@ -193,6 +201,8 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
+            | AtprotoError::SyncerNotListening { .. }
+            | AtprotoError::SyncerRefused { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_)
             | AtprotoError::NotifyEvent { .. } => false,
@@ -516,6 +526,48 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             };
         }
         resolve::identity_from_document(did, &response.body)
+    }
+
+    pub async fn notify_syncer(
+        &self,
+        signer: &dyn knot_runtime::Signer,
+        entropy: &dyn knot_runtime::Entropy,
+        syncer: &knot_types::ServiceDid,
+        method: &Nsid,
+        body: &serde_json::Value,
+    ) -> Result<(), AtprotoError> {
+        let Some(base) = self
+            .resolve_identity(&AccountDid::from(syncer))
+            .await?
+            .syncer
+        else {
+            return Err(AtprotoError::SyncerNotListening {
+                did: syncer.clone(),
+            });
+        };
+        let url = xrpc_url_at(&base, method)?;
+        resolve::guard_fetch_url(&url)?;
+        let body = serde_json::to_vec(body)
+            .map_err(|error| AtprotoError::PointerEncode(error.to_string()))?;
+        let mut request = json_post(url, bytes::Bytes::from(body));
+        let now = self.now().seconds();
+        ServiceAuth::new(signer, entropy).authorize(
+            &mut request,
+            &PointerAuth {
+                issuer: &self.knot_did,
+                audience: syncer,
+                lxm: method,
+                now_unix: now,
+            },
+        )?;
+        let response = self.http.execute(request).await?;
+        if !response.status.is_success() {
+            return Err(AtprotoError::SyncerRefused {
+                did: syncer.clone(),
+                status: HttpStatus::from(response.status),
+            });
+        }
+        Ok(())
     }
 
     pub fn document_url(&self, did: &AccountDid) -> Result<Url, ResolveError> {
@@ -1026,10 +1078,14 @@ fn json_post(url: Url, body: bytes::Bytes) -> HttpRequest {
 }
 
 fn xrpc_url(pds: &PdsEndpoint, method: &Nsid) -> Result<Url, AtprotoError> {
-    let mut url = pds.url().clone();
+    xrpc_url_at(pds.url(), method)
+}
+
+fn xrpc_url_at(base: &Url, method: &Nsid) -> Result<Url, AtprotoError> {
+    let mut url = base.clone();
     url.path_segments_mut()
         .map_err(|_| AtprotoError::BadPdsEndpoint {
-            pds: pds.url().as_str().to_string(),
+            pds: base.as_str().to_string(),
         })?
         .pop_if_empty()
         .extend(["xrpc", method.as_str()]);
