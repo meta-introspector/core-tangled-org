@@ -275,7 +275,7 @@ pub(crate) struct RepoExportParams {
     pub(crate) since: Option<crate::query::Since>,
 }
 
-const EXPORT_FRAME_WINDOW: usize = 5_000;
+pub(crate) const EXPORT_FRAME_WINDOW: usize = 5_000;
 
 pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,

@@ -46,6 +46,13 @@ impl Viewer {
         }
     }
 
+    pub fn syncer_verified_at(&self) -> Option<UnixSeconds> {
+        match &self.0 {
+            Who::Syncer(_, verified_at) => Some(*verified_at),
+            Who::Anonymous | Who::Account(..) | Who::Key(..) => None,
+        }
+    }
+
     pub(crate) fn who(&self) -> &Who {
         &self.0
     }

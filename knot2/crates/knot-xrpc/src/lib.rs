@@ -35,6 +35,7 @@ mod repos;
 mod reservations;
 mod service;
 mod social;
+mod space;
 
 #[cfg(test)]
 mod tests;
@@ -498,6 +499,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     Router::new()
         .route(leases::RENEW_ROUTE, post(leases::renew_lease::<H, C>))
+        .route(
+            space::LIST_REPO_OPS_ROUTE,
+            get(space::list_repo_ops::<H, C>),
+        )
+        .route(space::LIST_SPACES_ROUTE, get(space::list_spaces::<H, C>))
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),

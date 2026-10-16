@@ -550,7 +550,7 @@ pub(crate) struct RepoOp {
     pub(crate) path: String,
     pub(crate) cid: Option<Cid>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    prev: Option<Cid>,
+    pub(crate) prev: Option<Cid>,
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct CommitMessage {
