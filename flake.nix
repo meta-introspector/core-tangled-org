@@ -528,10 +528,11 @@
             mkdir -p web/static
             rm -rf web/static/fonts web/static/logos
             cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
-            # the docs site serves the same fonts from its own public dir
-            rm -rf docs/public/fonts
-            mkdir -p docs/public
+            # the docs and blog sites serve the same fonts and logos from their own public dirs
+            rm -rf docs/public/fonts blog/public/fonts blog/public/logos
+            mkdir -p docs/public blog/public
             cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/fonts docs/public/fonts
+            cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/{fonts,logos} blog/public/
           )
           export TANGLED_OAUTH_CLIENT_KID="$(date +%s)"
           export TANGLED_OAUTH_CLIENT_SECRET="$(${packages'.goat}/bin/goat key generate -t P-256 | grep -A1 "Secret Key" | tail -n1 | awk '{print $1}')"
@@ -592,10 +593,10 @@
       watch-blog = {
         type = "app";
         program = toString (pkgs.writeShellScript "watch-blog" ''
-          echo "copying static files to appview/pages/static..."
-          mkdir -p appview/pages/static
-          ${pkgs.coreutils}/bin/cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
-          ${air-watcher "blog" "serve"}/bin/run
+          # astro reloads on post and component changes; drafts show up here only
+          cd blog
+          [ -d node_modules ] || ${pkgs.nodejs}/bin/npm install
+          exec ${pkgs.nodejs}/bin/npm run dev -- --host 0.0.0.0 --port 3001
         '');
       };
       watch-tailwind = {

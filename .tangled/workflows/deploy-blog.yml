@@ -3,7 +3,8 @@ when:
     branch: master
     paths:
       - blog/**
-      - cmd/blog/**
+      - web/src/**
+      - nix/pkgs/blog.nix
 
 engine: microvm
 image: nixos
@@ -14,8 +15,8 @@ dependencies:
 steps:
   - name: build blog
     command: |
-      nix build .#blog --impure
+      nix build .#blog
 
   - name: deploy
     command: |
-      npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result
+      npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result/

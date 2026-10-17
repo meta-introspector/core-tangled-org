@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+/* font files land in public/fonts from nix/pkgs/web-static-files.nix */
+@import "../../../web/src/theme.css";
+@import "../../../web/src/fonts.css";
+@import "../../../web/src/markup.css";
+
+@source "../../../web/src/lib/components/ui";
+@source "../../../web/src/lib/components/shell";
+@source "../../posts";
+
+html {
+	color-scheme: light;
+	@variant dark {
+		color-scheme: dark;
+	}
+}
+
+@theme {
+	/* the docs site's --sl-content-width */
+	--container-column: 36rem;
+}
+
+@layer base {
+	html {
+		font-size: 16px;
+	}
+
+	body {
+		@apply flex min-h-screen flex-col bg-background-default typography-paragraph-body text-foreground-default;
+	}
+
+	a {
+		@apply text-foreground-default no-underline;
+	}
+
+	::selection {
+		background-color: var(--color-background-info-subtle-hover);
+		color: var(--color-foreground-default);
+	}
+}
+
+@layer components {
+	.panel {
+		@apply rounded-lg border border-border-default;
+	}
+
+	/* superlogical's masthead: title and subtitle read as one block, the
+	   subtitle only greyed */
+	.title,
+	.lede {
+		@apply text-[1.875rem] leading-[1.15] font-medium tracking-[-0.02em] text-balance;
+	}
+
+	.lede {
+		@apply text-foreground-placeholder;
+	}
+
+	.meta {
+		@apply typography-paragraph-regular text-foreground-muted;
+	}
+
+	/* the docs site's prose colours. size and spacing follow superlogical's
+	   reading scale, a step up from the docs' 15px */
+	.post {
+		@apply text-[1.125rem] leading-[1.75rem] text-foreground-muted;
+	}
+
+	.post :is(p, blockquote, ul, ol, pre, table, details) {
+		@apply my-lg;
+	}
+
+	.post :is(h1, h2, h3, h4, h5, h6) {
+		@apply mt-3xl mb-md text-balance;
+	}
+
+	.post :is(h1, h2, h3, h4, h5, h6) + * {
+		@apply mt-none;
+	}
+
+	.post h2 {
+		@apply text-[1.375rem] leading-[1.75rem];
+	}
+
+	/* markup.css's h3 and h4 would otherwise sit at or below the body size */
+	.post :is(h3, h4, h5, h6) {
+		@apply text-[1.125rem] leading-[1.75rem];
+	}
+
+	.post pre {
+		@apply text-[0.9375rem];
+	}
+
+	.post > :first-child {
+		@apply mt-none;
+	}
+
+	.post :is(p, li, dd, blockquote) {
+		@apply text-pretty wrap-break-word;
+	}
+
+	.post a {
+		@apply text-foreground-default decoration-foreground-muted hover:decoration-foreground-default;
+	}
+
+	.post figure {
+		@apply my-xl;
+	}
+
+	.post figcaption {
+		@apply mt-xs typography-paragraph-regular text-foreground-subtle;
+	}
+
+	.post :is(pre, img, video) {
+		@apply rounded-md;
+	}
+
+	/* shiki emits both palettes as variables (defaultColor: false) */
+	.post pre.astro-code,
+	.post pre.astro-code span {
+		color: var(--shiki-light);
+
+		@variant dark {
+			color: var(--shiki-dark);
+		}
+	}
+}
