@@ -260,3 +260,75 @@ fn bitmap_single_pack_then_midx_round_trips_against_canonical_git_sha1() {
 fn bitmap_single_pack_then_midx_round_trips_against_canonical_git_sha256() {
     run_lifecycle("sha256");
 }
+
+fn bitmap_entries(bitmap: &Path) -> u32 {
+    let bytes = std::fs::read(bitmap).unwrap();
+    u32::from_be_bytes(bytes[8..12].try_into().unwrap())
+}
+
+#[test]
+fn bitmap_selection_samples_history_not_refs() {
+    use std::io::Write;
+    if !git_available() {
+        eprintln!("skipping bitmap selection: git unavailable");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    ok(path, &["init", "-q", "--initial-branch", "main"]);
+    let refs = 300;
+    let mut script = String::new();
+    for n in 0..refs {
+        let from = if n == 0 {
+            String::new()
+        } else {
+            format!("from :{n}\n")
+        };
+        script += &format!(
+            "commit refs/heads/b{n}\nmark :{}\ncommitter a <a@a> {} +0000\ndata 1\nx\n{from}M 644 inline f\ndata {}\n{n}\n\n",
+            n + 1,
+            1_000_000 + n,
+            n.to_string().len() + 1,
+        );
+    }
+    let mut child = std::process::Command::new("git")
+        .args(["fast-import", "--quiet"])
+        .current_dir(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    ok(
+        path,
+        &[
+            "update-ref",
+            "refs/heads/main",
+            &format!("refs/heads/b{}", refs - 1),
+        ],
+    );
+    ok(path, &["repack", "-adbq"]);
+
+    let idx = find_pack(path, ".idx");
+    let bitmap = idx.with_extension("bitmap");
+    let canonical = bitmap_entries(&bitmap);
+    std::fs::remove_file(&bitmap).unwrap();
+    let repo = Repo::open(path).unwrap();
+    assert!(write_bitmap(&repo, &idx, None).unwrap());
+    let ours = bitmap_entries(&bitmap);
+    assert_eq!(ours, canonical, "selection matches git's sampling");
+    assert!(ours < refs, "not every ref tip gets a bitmap");
+    test_bitmap(path);
+
+    let unsampled = rev_parse(path, "b150");
+    assert_eq!(
+        closure(&repo, &[unsampled], &[]),
+        rev_list(path, &["b150"]),
+        "a ref without its own bitmap walks down to one"
+    );
+}
