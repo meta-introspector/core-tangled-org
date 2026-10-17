@@ -192,10 +192,7 @@ pub(super) fn selected_entries<R: Order>(
         .map(|(bit, _)| rev.oid_at_bit(BitPosition::new(bit as u32)))
         .collect();
     let chosen = sample_history(repo, commits, &tips)?;
-    let mut tips: Vec<(UnixSeconds, IndexPosition, Oid)> = tips
-        .into_iter()
-        .chain(chosen)
-        .collect::<HashSet<Oid>>()
+    let mut tips: Vec<(UnixSeconds, IndexPosition, Oid)> = chosen
         .into_iter()
         .filter_map(|commit| rev.index_of(commit).map(|position| (position, commit)))
         .map(|(position, commit)| Ok((repo.commit_time(commit.object_id())?, position, commit)))
