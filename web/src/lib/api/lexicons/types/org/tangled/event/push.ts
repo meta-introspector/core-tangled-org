@@ -5,6 +5,10 @@ const _mainSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.event.push"),
   ),
+  new: /*#__PURE__*/ v.string(),
+  old: /*#__PURE__*/ v.string(),
+  ref: /*#__PURE__*/ v.string(),
+  repo: /*#__PURE__*/ v.didString(),
 });
 
 type main$schematype = typeof _mainSchema;

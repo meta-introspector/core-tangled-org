@@ -7,7 +7,27 @@
     "main": {
       "type": "object",
       "description": "When a repository ref is updated.",
-      "properties": {}
+      "required": [
+        "repo",
+        "ref",
+        "old",
+        "new"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "did"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "old": {
+          "type": "string"
+        },
+        "new": {
+          "type": "string"
+        }
+      }
     }
   }
 }

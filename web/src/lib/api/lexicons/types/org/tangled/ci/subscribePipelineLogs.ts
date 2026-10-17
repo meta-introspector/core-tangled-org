@@ -18,6 +18,12 @@ const _controlSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literalEnum(["system", "user"]),
   ),
   /**
+   * How the step ended, only set on end frames for steps that can fail
+   */
+  outcome: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literalEnum(["failed", "success"]),
+  ),
+  /**
    * Step status
    */
   status: /*#__PURE__*/ v.optional(
@@ -57,6 +63,10 @@ const _mainSchema = /*#__PURE__*/ v.subscription(
        * Pipeline ID
        */
       pipeline: /*#__PURE__*/ v.string(),
+      /**
+       * Repository DID
+       */
+      repo: /*#__PURE__*/ v.didString(),
       /**
        * filter logs by specific workflows
        */

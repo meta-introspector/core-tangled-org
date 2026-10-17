@@ -7,9 +7,15 @@
       "parameters": {
         "type": "params",
         "required": [
+          "repo",
           "pipeline"
         ],
         "properties": {
+          "repo": {
+            "type": "string",
+            "format": "did",
+            "description": "Repository DID"
+          },
           "pipeline": {
             "type": "string",
             "description": "Spindle-local pipeline id"

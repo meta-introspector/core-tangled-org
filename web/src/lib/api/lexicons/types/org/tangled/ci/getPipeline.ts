@@ -9,6 +9,10 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.getPipeline", {
      * Spindle-local pipeline id
      */
     pipeline: /*#__PURE__*/ v.string(),
+    /**
+     * Repository DID
+     */
+    repo: /*#__PURE__*/ v.didString(),
   }),
   output: {
     type: "lex",
