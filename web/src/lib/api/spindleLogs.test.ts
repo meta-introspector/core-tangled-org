@@ -74,14 +74,16 @@ describe("decodeLogFrame", () => {
 
 describe("pipelineLogsUrl", () => {
 	it("upgrades the spindle's scheme and repeats the workflow param", () => {
-		expect(pipelineLogsUrl("spindle.tangled.org", "3lz", ["build", "test"])).toBe(
-			"wss://spindle.tangled.org/xrpc/sh.tangled.ci.subscribePipelineLogs?pipeline=3lz&workflows=build&workflows=test"
+		expect(
+			pipelineLogsUrl("spindle.tangled.org", "did:plc:thisrepo", "3lz", ["build", "test"])
+		).toBe(
+			"wss://spindle.tangled.org/xrpc/org.tangled.ci.subscribePipelineLogs?repo=did%3Aplc%3Athisrepo&pipeline=3lz&workflows=build&workflows=test"
 		);
 	});
 
 	it("stays plaintext for a local spindle", () => {
-		expect(pipelineLogsUrl("localhost:6555", "3lz", ["build"])).toBe(
-			"ws://localhost:6555/xrpc/sh.tangled.ci.subscribePipelineLogs?pipeline=3lz&workflows=build"
+		expect(pipelineLogsUrl("localhost:6555", "did:plc:thisrepo", "3lz", ["build"])).toBe(
+			"ws://localhost:6555/xrpc/org.tangled.ci.subscribePipelineLogs?repo=did%3Aplc%3Athisrepo&pipeline=3lz&workflows=build"
 		);
 	});
 });

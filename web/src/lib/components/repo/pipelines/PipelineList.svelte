@@ -3,7 +3,12 @@
 	import PipelineCard from "$lib/components/repo/pipelines/PipelineCard.svelte";
 	import PipelineEmptyState from "$lib/components/repo/pipelines/PipelineEmptyState.svelte";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+	import {
+		createSpindleClient,
+		queryPipelines,
+		toPipelineSummary,
+		triggersOf
+	} from "$lib/api/spindle";
 	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
@@ -48,7 +53,7 @@
 					ctx,
 					{
 						repo: repoDid as Did,
-						kinds: filter === "all" ? undefined : [filter],
+						triggers: triggersOf(filter),
 						limit: 30
 					},
 					{ signal }

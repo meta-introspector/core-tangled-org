@@ -8,6 +8,7 @@
 	import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
 	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
+	import type { Did } from "@atcute/lexicons";
 
 	// the log stream's effects need a sync context, so the page awaits before rendering this
 	interface Props {
@@ -32,7 +33,11 @@
 		return pollPipelineCollection(
 			[pipeline],
 			async (_pipelines, signal) => {
-				const result = await getPipeline(ctx, { pipeline: pipeline.id }, { signal });
+				const result = await getPipeline(
+					ctx,
+					{ repo: repoDid as Did, pipeline: pipeline.id },
+					{ signal }
+				);
 				if (result.repo !== repoDid) throw new Error("pipeline belongs to another repo");
 				return [{ ...pipeline, workflows: toPipelineSummary(result, repoDid).workflows }];
 			},
@@ -43,6 +48,7 @@
 	const stream = $derived(
 		new LogStream({
 			host: spindle,
+			repo: repoDid,
 			pipeline: pipeline.id,
 			workflow: workflow.name,
 			live: isLive(workflow.status)

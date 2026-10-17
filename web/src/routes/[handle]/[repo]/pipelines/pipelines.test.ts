@@ -1,21 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
-import type * as Pipeline from "$lib/api/lexicons/types/sh/tangled/ci/pipeline";
+import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
 import type { PipelineSummary } from "$lib/components/repo/types";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
-const pushPipeline = (overrides: Partial<Pipeline.Main> = {}): Pipeline.Main =>
+// event.push and pullRequest are still empty in the lexicons, so triggers are loose
+const pushPipeline = (overrides: Record<string, unknown> = {}): Pipeline.Main =>
 	({
 		id: "3mrf4wqyxv22",
 		createdAt: "2026-08-04T09:00:00.000Z",
 		repo: REPO_DID,
 		commit: "6d78fffa9e429ff5a693fb0c275cd5cc2f84755d",
 		trigger: {
-			$type: "sh.tangled.ci.trigger#push",
-			newSha: "6d78fffa",
-			oldSha: "ebbd7e8d",
-			ref: "refs/heads/master"
+			$type: "org.tangled.event.push",
+			ref: "refs/heads/master",
+			new: "6d78fffa",
+			old: "ebbd7e8d"
 		},
 		workflows: [
 			{
@@ -27,7 +28,7 @@ const pushPipeline = (overrides: Partial<Pipeline.Main> = {}): Pipeline.Main =>
 			}
 		],
 		...overrides
-	}) as Pipeline.Main;
+	}) as unknown as Pipeline.Main;
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -146,7 +147,7 @@ describe("pipelines load", () => {
 					pipelines: [
 						pushPipeline({
 							trigger: {
-								$type: "sh.tangled.ci.trigger#pullRequest",
+								$type: "org.tangled.event.pullRequest",
 								targetBranch: "master",
 								sourceBranch: "fix",
 								sourceSha: "c".repeat(40),
@@ -195,7 +196,7 @@ describe("pipelines load", () => {
 				pipelines: [
 					pushPipeline({
 						trigger: {
-							$type: "sh.tangled.ci.trigger#pullRequest",
+							$type: "org.tangled.event.pullRequest",
 							targetBranch: "master",
 							sourceBranch: "fix",
 							sourceSha: "c".repeat(40),

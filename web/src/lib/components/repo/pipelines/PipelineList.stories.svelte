@@ -50,7 +50,7 @@
 			expect(canvas.getByRole("button", { name: "3/3 passed" })).toBeInTheDocument()
 		);
 		expect(refreshes).toHaveBeenCalledOnce();
-		expect(refreshes.mock.calls[0][0]).toContain("sh.tangled.ci.queryPipelines");
+		expect(refreshes.mock.calls[0][0]).toContain("org.tangled.ci.queryPipelines");
 		expect(refreshes.mock.calls[0][0]).toContain(`repo=${encodeURIComponent(repoDid)}`);
 	};
 

@@ -5,6 +5,7 @@ export type LogStreamStatus = "connecting" | "streaming" | "done" | "dropped";
 
 export interface LogStreamTarget {
 	host: string;
+	repo: string;
 	pipeline: string;
 	workflow: string;
 	live: boolean;
@@ -32,8 +33,8 @@ export class LogStream {
 	}
 
 	open(): void {
-		const { host, pipeline, workflow, live } = this.#target;
-		this.#close = subscribePipelineLogs(host, pipeline, [workflow], {
+		const { host, repo, pipeline, workflow, live } = this.#target;
+		this.#close = subscribePipelineLogs(host, repo, pipeline, [workflow], {
 			onFrame: (frame) => {
 				if (this.status === "connecting") this.status = "streaming";
 				if (frame.kind === "error") {

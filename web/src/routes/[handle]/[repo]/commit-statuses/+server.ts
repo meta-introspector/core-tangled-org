@@ -30,7 +30,9 @@ export const GET: RequestHandler = async (event) => {
 		// a spindle answering for another repo is misconfigured or lying
 		if (pipeline.repo !== repoDid) continue;
 		const summary = toPipelineSummary(pipeline, repoDid);
-		statuses[summary.sha] = summary;
+		// NOTE: a commit can have several runs; this keeps the first, which is the newest only
+		// because spindles return newest first. org.tangled.ci.queryPipelines doesn't promise that.
+		statuses[summary.sha] ??= summary;
 	}
 	return json(statuses);
 };

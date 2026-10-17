@@ -3,7 +3,7 @@
 
 import { decodeFirst } from "@atcute/cbor";
 import { spindleUrl } from "$lib/api/spindle";
-import type * as SubscribeLogs from "$lib/api/lexicons/types/sh/tangled/ci/subscribePipelineLogs";
+import type * as SubscribeLogs from "$lib/api/lexicons/types/org/tangled/ci/subscribePipelineLogs";
 
 export type LogControl = SubscribeLogs.Control;
 
@@ -46,11 +46,17 @@ export const decodeLogFrame = (bytes: Uint8Array): LogFrame | null => {
 	}
 };
 
-export const pipelineLogsUrl = (host: string, pipeline: string, workflows: string[]): string => {
+export const pipelineLogsUrl = (
+	host: string,
+	repo: string,
+	pipeline: string,
+	workflows: string[]
+): string => {
 	const url = new URL(
-		"/xrpc/sh.tangled.ci.subscribePipelineLogs",
+		"/xrpc/org.tangled.ci.subscribePipelineLogs",
 		`${spindleUrl(host).replace(/^http/, "ws")}/`
 	);
+	url.searchParams.set("repo", repo);
 	url.searchParams.set("pipeline", pipeline);
 	for (const workflow of workflows) url.searchParams.append("workflows", workflow);
 	return url.toString();
@@ -64,11 +70,12 @@ export interface LogStreamHandlers {
 // opens log subscription, returns teardown function
 export const subscribePipelineLogs = (
 	host: string,
+	repo: string,
 	pipeline: string,
 	workflows: string[],
 	handlers: LogStreamHandlers
 ): (() => void) => {
-	const socket = new WebSocket(pipelineLogsUrl(host, pipeline, workflows));
+	const socket = new WebSocket(pipelineLogsUrl(host, repo, pipeline, workflows));
 	socket.binaryType = "arraybuffer";
 	let live = true;
 

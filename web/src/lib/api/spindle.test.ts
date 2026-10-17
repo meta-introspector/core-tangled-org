@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { spindleUrl, toPipelineSummary } from "$lib/api/spindle";
-import type * as Pipeline from "$lib/api/lexicons/types/sh/tangled/ci/pipeline";
+import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
 
 describe("spindleUrl", () => {
 	it("gives bare hosts https and localhost plain http", () => {
@@ -13,31 +13,37 @@ describe("spindleUrl", () => {
 	});
 });
 
-const workflow = (over: Partial<Pipeline.Workflow> = {}): Pipeline.Workflow => ({
-	id: "build",
-	name: "build",
-	status: "success",
-	...over
-});
+const workflow = (over: Partial<Pipeline.Workflow> = {}): Pipeline.Workflow =>
+	({
+		id: "build",
+		name: "build",
+		status: "success",
+		...over
+	}) as Pipeline.Workflow;
 
-const pipeline = (over: Partial<Pipeline.Main>): Pipeline.Main =>
+// event.push and pullRequest are still empty in the lexicons, so triggers are loose
+const pipeline = (over: Record<string, unknown>): Pipeline.Main =>
 	({
 		id: "3lz",
 		commit: "9f2c1ab4d8e7350f6b1c2d9e4a5b6c7d8e9f0a1b",
-		trigger: { $type: "sh.tangled.ci.trigger#manual", sha: "9f2c1ab" },
+		trigger: {
+			$type: "org.tangled.ci.trigger.manual",
+			repo: "did:plc:thisrepo",
+			commit: "9f2c1ab4d8e7350f6b1c2d9e4a5b6c7d8e9f0a1b"
+		},
 		workflows: [workflow()],
 		...over
-	}) as Pipeline.Main;
+	}) as unknown as Pipeline.Main;
 
 describe("toPipelineSummary", () => {
 	it("strips the ref prefix off a push trigger", () => {
 		const summary = toPipelineSummary(
 			pipeline({
 				trigger: {
-					$type: "sh.tangled.ci.trigger#push",
+					$type: "org.tangled.event.push",
 					ref: "refs/heads/master",
-					newSha: "a".repeat(40),
-					oldSha: "b".repeat(40)
+					new: "a".repeat(40),
+					old: "b".repeat(40)
 				}
 			})
 		);
@@ -48,7 +54,7 @@ describe("toPipelineSummary", () => {
 		const summary = toPipelineSummary(
 			pipeline({
 				trigger: {
-					$type: "sh.tangled.ci.trigger#pullRequest",
+					$type: "org.tangled.event.pullRequest",
 					targetBranch: "master",
 					sourceBranch: "fix-timeout",
 					sourceSha: "c".repeat(40)
@@ -66,7 +72,7 @@ describe("toPipelineSummary", () => {
 		const summary = toPipelineSummary(
 			pipeline({
 				trigger: {
-					$type: "sh.tangled.ci.trigger#pullRequest",
+					$type: "org.tangled.event.pullRequest",
 					targetBranch: "master",
 					sourceBranch: "fix-timeout",
 					sourceSha: "c".repeat(40),
@@ -87,7 +93,7 @@ describe("toPipelineSummary", () => {
 		const summary = toPipelineSummary(
 			pipeline({
 				trigger: {
-					$type: "sh.tangled.ci.trigger#pullRequest",
+					$type: "org.tangled.event.pullRequest",
 					targetBranch: "master",
 					sourceBranch: "fix-timeout",
 					sourceSha: "c".repeat(40),

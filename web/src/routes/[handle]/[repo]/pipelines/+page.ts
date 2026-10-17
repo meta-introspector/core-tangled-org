@@ -1,4 +1,9 @@
-import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+import {
+	createSpindleClient,
+	queryPipelines,
+	toPipelineSummary,
+	triggersOf
+} from "$lib/api/spindle";
 import { createBobbinClient } from "$lib/api/client";
 import { resolveForkRepoLabels } from "$lib/api/repo";
 import { settle, stream } from "$lib/api/load";
@@ -32,7 +37,7 @@ export const load: PageLoad = async (event) => {
 		try {
 			const spindlePage = await queryPipelines(ctx, {
 				repo: repoDid as Did,
-				kinds: filter === "all" ? undefined : [filter],
+				triggers: triggersOf(filter),
 				limit: fetchLimit
 			});
 			return { page: spindlePage, spindleError: null };
