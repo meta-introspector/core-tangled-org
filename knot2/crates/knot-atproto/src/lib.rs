@@ -69,8 +69,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
-    UnixSeconds,
+    AccountDid, AtUri, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey,
+    Rkey, ServiceDid, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -136,6 +136,13 @@ pub enum AtprotoError {
     PointerEncode(String),
     #[error("putRecord response isn't a valid receipt: {0}")]
     MalformedReceipt(String),
+    #[error("notifyEvent to {spindle} returned HTTP {status}")]
+    NotifyEvent {
+        spindle: ServiceDid,
+        status: HttpStatus,
+    },
+    #[error("notifyEvent response isn't valid: {0}")]
+    MalformedNotify(String),
 }
 
 impl AtprotoError {
@@ -149,7 +156,8 @@ impl AtprotoError {
             | AtprotoError::PlcSubmit { status, .. }
             | AtprotoError::PlcFetch { status, .. }
             | AtprotoError::PutRecord { status, .. }
-            | AtprotoError::GetRecord { status, .. } => status.is_transient(),
+            | AtprotoError::GetRecord { status, .. }
+            | AtprotoError::NotifyEvent { status, .. } => status.is_transient(),
             _ => false,
         }
     }
@@ -171,7 +179,9 @@ impl AtprotoError {
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
             | AtprotoError::PointerEncode(_)
-            | AtprotoError::MalformedReceipt(_) => false,
+            | AtprotoError::MalformedReceipt(_)
+            | AtprotoError::NotifyEvent { .. }
+            | AtprotoError::MalformedNotify(_) => false,
         }
     }
 }
@@ -725,6 +735,78 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             });
         }
         pointer::receipt_from_response(&response.body)
+    }
+
+    /// Calls `org.tangled.event.notifyEvent` on `spindle` under this knot's
+    /// service auth, answering the pipeline the spindle scheduled, if any.
+    pub async fn notify_spindle(
+        &self,
+        authorizer: &dyn PointerAuthorizer,
+        spindle: &ServiceDid,
+        body: bytes::Bytes,
+    ) -> Result<Option<AtUri>, AtprotoError> {
+        let method =
+            Nsid::new_static("org.tangled.event.notifyEvent").expect("Literal NSID parses");
+        let url = self.spindle_xrpc_url(spindle, &method).await?;
+        let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
+        let mut request = json_post(url, body);
+        authorizer.authorize(
+            &mut request,
+            &PointerAuth {
+                issuer: &self.knot_did,
+                audience: spindle,
+                lxm: &method,
+                now_unix: now,
+            },
+        )?;
+        let response = self.http.execute(request).await?;
+        if !response.status.is_success() {
+            return Err(AtprotoError::NotifyEvent {
+                spindle: spindle.clone(),
+                status: HttpStatus::from(response.status),
+            });
+        }
+        #[derive(Deserialize)]
+        struct NotifyOutput {
+            pipeline: Option<String>,
+        }
+        let output: NotifyOutput = serde_json::from_slice(&response.body)
+            .map_err(|error| AtprotoError::MalformedNotify(error.to_string()))?;
+        output
+            .pipeline
+            .map(|uri| AtUri::new_owned(&uri))
+            .transpose()
+            .map_err(|error| AtprotoError::MalformedNotify(error.to_string()))
+    }
+
+    async fn spindle_xrpc_url(
+        &self,
+        spindle: &ServiceDid,
+        method: &Nsid,
+    ) -> Result<Url, AtprotoError> {
+        let did = AccountDid::new(spindle.as_str()).map_err(|_| ResolveError::Unresolvable {
+            value: spindle.as_str().to_string(),
+        })?;
+        let url = self.document_url(&did)?;
+        resolve::guard_fetch_url(&url)?;
+        let response = self
+            .http
+            .execute(HttpRequest::get(url))
+            .await
+            .map_err(ResolveError::from)?;
+        if !response.status.is_success() {
+            return Err(ResolveError::Status {
+                status: HttpStatus::from(response.status),
+            }
+            .into());
+        }
+        let endpoint = resolve::spindle_endpoint(spindle, &response.body)?;
+        let base = PdsEndpoint::new(endpoint.clone()).map_err(|_| ResolveError::BadSpindle {
+            value: endpoint.to_string(),
+        })?;
+        let url = xrpc_url(&base, method)?;
+        resolve::guard_fetch_url(&url)?;
+        Ok(url)
     }
 
     pub async fn verify_account_document(

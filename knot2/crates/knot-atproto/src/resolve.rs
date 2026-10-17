@@ -3,11 +3,13 @@ use std::borrow::Cow;
 use knot_runtime::PublicKeyBytes;
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::did_doc::DidDocument;
-use knot_types::{AccountDid, Handle, HttpStatus, RepoDid};
+use knot_types::{AccountDid, Handle, HttpStatus, RepoDid, ServiceDid};
 use url::{Host, Url};
 
 const LEGACY_K256_KIND: &str = "EcdsaSecp256k1VerificationKey2019";
 const LEGACY_P256_KIND: &str = "EcdsaSecp256r1VerificationKey2019";
+const SPINDLE_SERVICE_ID: &str = "#tangled_spindle";
+const SPINDLE_SERVICE_TYPE: &str = "TangledSpindle";
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum ResolveError {
@@ -35,6 +37,10 @@ pub enum ResolveError {
     MissingPds,
     #[error("atproto_pds endpoint {value:?} isn't valid URL")]
     BadPds { value: String },
+    #[error("DID document declares no tangled_spindle service endpoint")]
+    MissingSpindle,
+    #[error("tangled_spindle endpoint {value:?} isn't valid URL")]
+    BadSpindle { value: String },
     #[error("PLC directory {value:?} isn't valid http(s) base URL")]
     BadPlcDirectory { value: String },
     #[error("identity {did} recently failed to resolve and is negatively cached")]
@@ -82,6 +88,8 @@ impl ResolveError {
             | ResolveError::BadSigningKey(_)
             | ResolveError::MissingPds
             | ResolveError::BadPds { .. }
+            | ResolveError::MissingSpindle
+            | ResolveError::BadSpindle { .. }
             | ResolveError::BadPlcDirectory { .. }
             | ResolveError::RecentlyFailed { .. }
             | ResolveError::ExpectedKeyAbsent { .. }
@@ -235,6 +243,31 @@ pub(crate) fn identity_from_document(
         handles,
         signing_key,
         pds,
+    })
+}
+
+/// The `#tangled_spindle` service endpoint of a spindle's DID document.
+pub(crate) fn spindle_endpoint(did: &ServiceDid, body: &[u8]) -> Result<Url, ResolveError> {
+    let document: DidDocument =
+        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
+    if document.id.as_str() != did.as_str() {
+        return Err(ResolveError::IdMismatch {
+            requested: did.as_str().to_string(),
+            document: document.id.as_str().to_string(),
+        });
+    }
+    let endpoint = document
+        .service
+        .iter()
+        .flatten()
+        .find(|service| {
+            service.id.as_str().ends_with(SPINDLE_SERVICE_ID)
+                && service.r#type.as_str() == SPINDLE_SERVICE_TYPE
+        })
+        .and_then(|service| service.service_endpoint.as_ref()?.as_str())
+        .ok_or(ResolveError::MissingSpindle)?;
+    Url::parse(endpoint).map_err(|_| ResolveError::BadSpindle {
+        value: endpoint.to_string(),
     })
 }
 
@@ -633,5 +666,20 @@ mod tests {
             "the handle and pubkey fetches answer 404 too, so the knot can't read a bare 404 \
              as an account that stopped existing"
         );
+    }
+
+    #[test]
+    fn a_spindle_answers_at_its_tangled_spindle_service() {
+        let did = ServiceDid::new("did:web:crow.tngl.boltless.dev").unwrap();
+        let crow = br##"{"@context":["https://www.w3.org/ns/did/v1"],"id":"did:web:crow.tngl.boltless.dev","service":[{"id":"#tangled_spindle","serviceEndpoint":"https://crow.tngl.boltless.dev","type":"TangledSpindle"}]}"##;
+        assert_eq!(
+            spindle_endpoint(&did, crow).unwrap().as_str(),
+            "https://crow.tngl.boltless.dev/"
+        );
+        let knot = br##"{"id":"did:web:crow.tngl.boltless.dev","service":[{"id":"#tangled_knot","serviceEndpoint":"https://crow.tngl.boltless.dev","type":"TangledKnot"}]}"##;
+        assert!(matches!(
+            spindle_endpoint(&did, knot),
+            Err(ResolveError::MissingSpindle)
+        ));
     }
 }

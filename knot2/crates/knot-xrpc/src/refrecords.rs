@@ -1,10 +1,15 @@
 use std::sync::Arc;
 
-use knot_git::{RefUpdate, Repo};
+use jacquard_repo::storage::BlockStore;
+use knot_atproto::ServiceAuth;
+use knot_git::{RefClass, RefUpdate, Repo};
+use knot_postreceive::Ci;
+use knot_record::blocks::GitBlocks;
 use knot_record::chain;
 use knot_record::git_refs;
-use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, Oid, PushOptions, RefName, RepoDid};
+use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY};
+use knot_runtime::{Clock, HttpTransport, Signer};
+use knot_types::{AccountDid, ObjectFormat, Oid, PushOptions, RefName, RepoDid, ServiceDid};
 
 use crate::error::XrpcError;
 use crate::run_blocking;
@@ -168,15 +173,18 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
     ) {
         sync_refs(&self.state, repo, repo_did, applied);
         match self.state.secrets.signer(&self.state.knot_did) {
-            Ok(signer) => firehose::publish_push(
-                &self.state.firehose,
-                repo_did,
-                pusher,
-                applied,
-                options,
-                &signer,
-                self.state.now(),
-            ),
+            Ok(signer) => {
+                firehose::publish_push(
+                    &self.state.firehose,
+                    repo_did,
+                    pusher,
+                    applied,
+                    options,
+                    &signer,
+                    self.state.now(),
+                );
+                notify_spindle(&self.state, repo, repo_did, applied, options, &signer);
+            }
             Err(error) => tracing::error!(
                 repo = repo_did.as_str(),
                 %error,
@@ -184,4 +192,105 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
             ),
         }
     }
+}
+
+fn notify_spindle<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &Repo,
+    did: &RepoDid,
+    applied: &[RefUpdate],
+    options: &PushOptions,
+    signer: &dyn Signer,
+) {
+    if matches!(knot_receive::ci_from_push_options(options, None), Ci::Skip) {
+        return;
+    }
+    let spindle = match get_repo_spindle(repo) {
+        Ok(Some(spindle)) => spindle,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(repo = did.as_str(), %error, "the manifest wouldn't read, so the spindle doesn't hear of this push");
+            return;
+        }
+    };
+    let auth = ServiceAuth::new(signer, state.entropy.as_ref());
+    for update in applied
+        .iter()
+        .filter(|update| RefClass::of(update.name()) == RefClass::Public)
+    {
+        let body = push_event_body(repo.object_format(), did, update, options);
+        let sent = futures::executor::block_on(state.atproto.notify_spindle(
+            &auth,
+            &spindle,
+            body.to_string().into(),
+        ));
+        match sent {
+            // TODO: show spindle-provided friendly messsage about scheduled pipeline
+            Ok(pipeline) => tracing::info!(
+                repo = did.as_str(),
+                ref_name = update.name().as_str(),
+                spindle = spindle.as_str(),
+                pipeline = pipeline.as_ref().map(|uri| uri.as_str()),
+                "the spindle heard of the push"
+            ),
+            Err(error) => tracing::warn!(
+                repo = did.as_str(),
+                ref_name = update.name().as_str(),
+                spindle = spindle.as_str(),
+                %error,
+                "the spindle didn't take the push event"
+            ),
+        }
+    }
+}
+
+fn push_event_body(
+    format: ObjectFormat,
+    did: &RepoDid,
+    update: &RefUpdate,
+    _options: &PushOptions,
+) -> serde_json::Value {
+    let transition = update.transition();
+    let null = format.null_oid();
+    serde_json::json!({
+        "repo": did,
+        "event": {
+            "$type": "org.tangled.event.push",
+            "repo": did,
+            "ref": update.name(),
+            "old": transition.old_oid().unwrap_or(null).to_hex(),
+            "new": transition.new_oid().unwrap_or(null).to_hex(),
+            // TODO: include push options
+        },
+    })
+}
+
+fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        spindle: Option<ServiceDid>,
+    }
+    let Some(tip) = chain::tip(repo).map_err(|error| error.to_string())? else {
+        return Ok(None);
+    };
+    let key = format!("{MANIFEST_COLLECTION}/{MANIFEST_RKEY}");
+    futures::executor::block_on(async {
+        let Some(cid) = chain::load_tree(repo, &tip)
+            .get(&key)
+            .await
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        let Some(bytes) = GitBlocks::at(repo, tip.blocks)
+            .get(&cid)
+            .await
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        serde_ipld_dagcbor::from_slice::<Manifest>(&bytes)
+            .map(|manifest| manifest.spindle)
+            .map_err(|error| error.to_string())
+    })
 }
