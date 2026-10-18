@@ -1,5 +1,6 @@
 mod exec;
 mod identity;
+mod proxy;
 mod server;
 
 use std::borrow::Cow;
@@ -15,7 +16,9 @@ use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
-use knot_types::{AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname};
+use knot_types::{
+    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname, TrustedProxies,
+};
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
 use russh::server::{Config, Server as _};
@@ -74,6 +77,7 @@ pub struct SshState<H, C> {
     miss_pace: PeerPacer,
     key_ttl: KeyTtl,
     peer_slots: Arc<PreAuthLimiter>,
+    proxy_protocol_from: TrustedProxies,
     maintenance: MaintenanceHandle,
     lfs: Option<LfsRuntime>,
     catalog: Arc<knot_messages::Catalog>,
@@ -151,6 +155,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
                 PerPeerInflight::new(MAX_INFLIGHT_PER_PEER),
             ))),
+            proxy_protocol_from: TrustedProxies::default(),
             maintenance: MaintenanceHandle::disabled(),
             lfs: None,
             catalog: Arc::new(knot_messages::Catalog::defaults()),
@@ -175,6 +180,11 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_key_ttl(mut self, ttl: KeyTtl) -> Self {
         self.key_ttl = ttl;
+        self
+    }
+
+    pub fn with_proxy_protocol_from(mut self, proxies: TrustedProxies) -> Self {
+        self.proxy_protocol_from = proxies;
         self
     }
 
@@ -242,10 +252,6 @@ pub async fn serve_drained<H: HttpTransport, C: Clock>(
 ) -> Result<(), SshError> {
     let config = server_config(host_key);
     let tracker = TaskTracker::new();
-    let mut server = KnotSshServer {
-        state,
-        tracker: tracker.clone(),
-    };
     loop {
         let accepted = tokio::select! {
             () = shutdown.cancelled() => break,
@@ -263,9 +269,27 @@ pub async fn serve_drained<H: HttpTransport, C: Clock>(
                 continue;
             }
         };
-        let handler = server.new_client(Some(peer));
         let config = Arc::clone(&config);
+        let state = Arc::clone(&state);
+        let session_tracker = tracker.clone();
         tracker.spawn(async move {
+            let mut stream = stream;
+            let mut peer = peer;
+            if state.proxy_protocol_from.contains(peer.ip()) {
+                match proxy::read_v1(&mut stream).await {
+                    Ok(Some(client)) => peer.set_ip(client),
+                    Ok(None) => {}
+                    Err(proxy::Malformed) => {
+                        tracing::warn!(%peer, "ssh connection dropped, malformed PROXY header");
+                        return;
+                    }
+                }
+            }
+            let mut server = KnotSshServer {
+                state,
+                tracker: session_tracker,
+            };
+            let handler = server.new_client(Some(peer));
             if let Ok(session) = russh::server::run_stream(config, stream, handler).await {
                 let _ = session.await;
             }

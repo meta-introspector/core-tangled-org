@@ -63,6 +63,17 @@
 # Default value: 8589934592
 #ssh_max_pack_bytes = 8589934592
 
+# Addresses allowed to prefix an ssh connection with a PROXY protocol v1 header,
+# each a bare IP without a port or a CIDR block,
+# for ex the address of a TCP proxy such as nginx `stream` with `proxy_protocol on`.
+# The knot will rate-limit the connection by the source address in the header.
+# The knot never reads the header from any other address.
+#
+# Can also be specified via environment variable `KNOT_SSH_PROXY_PROTOCOL_FROM`.
+#
+# Default value: []
+#ssh_proxy_protocol_from = []
+
 # Can also be specified via environment variable `KNOT_APPVIEW_ENDPOINT`.
 # Default value: "https://tangled.org"
 #appview_endpoint = "https://tangled.org"
