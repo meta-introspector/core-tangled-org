@@ -1,5 +1,6 @@
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -7,9 +8,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
+use knot_index::LeaseTtl;
 use knot_types::{Did, RecordRkey, RefName, RepoDid, Syncers, UnixSeconds, Visibility};
 
-use common::{Sent, World, declared, nsid, owner, post_authed, squid};
+use common::{Sent, World, declared, fencer, kelp, nsid, owner, post_authed, squid};
 use knot_xrpc::notify::SweepMemory;
 
 const WRITE: &str = "org.tangled.space.notifyWrite";
@@ -25,7 +27,6 @@ fn deliberi() -> Did {
     Did::new_owned("did:web:deliberi.example").unwrap()
 }
 
-// every syncer publishes its endpoint at https://<host>, like did:web
 fn world_with(syncers: &[(&Did, &[&str])]) -> World {
     let declared = syncers
         .iter()
@@ -58,11 +59,82 @@ async fn settled(world: &World, count: usize) {
     .expect("the notifier settles");
 }
 
-// for asserting nothing got sent, there's no signal to wait on
-async fn quiet(world: &World) {
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(world.sent().is_empty(), "a notification went out");
+static FENCES: AtomicUsize = AtomicUsize::new(0);
+
+// notices go through one dispatcher and a queue per syncer so once the fence's notice reached
+// everyone anything queued before it was either sent or never will be
+async fn heard_until(world: &World, method: &str, is_fence: impl Fn(&Sent) -> bool) -> Vec<Sent> {
+    let listeners = world
+        .state
+        .syncers
+        .iter()
+        .filter(|syncer| syncer.allows(&nsid(method)))
+        .count();
+    let mut heard = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            heard.extend(world.sent());
+            if heard.iter().filter(|sent| is_fence(sent)).count() == listeners {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the fence reaches every syncer that listens for it");
+    heard.retain(|sent| !is_fence(sent));
+    heard
 }
+
+fn fence_repo(world: &World) -> RepoDid {
+    let name = format!("fence{}", FENCES.fetch_add(1, Ordering::SeqCst));
+    world.fixture_repo(&name, Visibility::Private)
+}
+
+// not the owner because an owner request would renew their lease and cover the repos under test
+async fn fence(world: &World) -> Vec<Sent> {
+    let repo = fence_repo(world);
+    world.add_collaborator(&repo, &fencer(), &owner(), UnixSeconds::new(1_000));
+    world.state.index.renew_lease(&fencer(), world.state.now());
+    write(world, &repo, &["fence"], 1_000);
+    let mut heard = heard_until(world, WRITE, |sent| sent.body["space"] == repo.as_str()).await;
+    // the fencer's lease expires along with everyone else's and fence repos lapsing isn't news
+    heard.retain_mut(|sent| {
+        match sent
+            .body
+            .get_mut("spaces")
+            .and_then(|spaces| spaces.as_array_mut())
+        {
+            Some(spaces) => {
+                spaces.retain(|space| !space.as_str().unwrap().starts_with("did:plc:fence"));
+                !spaces.is_empty()
+            }
+            None => true,
+        }
+    });
+    heard
+}
+
+// for worlds where nobody listens for writes
+async fn deletion_fence(world: &World) -> Vec<Sent> {
+    let repo = fence_repo(world);
+    delete(world, &repo).await;
+    heard_until(world, DELETED, |sent| {
+        sent.body == serde_json::json!({ "space": repo })
+    })
+    .await
+}
+
+fn bodies(heard: &[Sent]) -> Vec<serde_json::Value> {
+    heard.iter().map(|sent| sent.body.clone()).collect()
+}
+
+fn lapse(repos: &[&RepoDid]) -> serde_json::Value {
+    serde_json::json!({ "spaces": repos })
+}
+
+const TTL: Duration = LeaseTtl::DEFAULT.get();
+const DAY: Duration = Duration::from_secs(86_400);
 
 fn endpoint(method: &str, host: &str) -> String {
     format!("https://{host}/xrpc/{method}")
@@ -138,40 +210,61 @@ async fn a_delete_op_carries_no_value() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_with_no_covering_lease_is_not_sent() {
+async fn a_write_with_no_covering_lease_is_not_sent_and_not_kept_for_later() {
     let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[WRITE])]);
+    let world = world_with(&[(&bobbin, &[WRITE, DELETED])]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
 
     write(&world, &hidden, &["reef"], 1_000);
-    settled(&world, 1).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "an uncovered write went out"
+    );
 
-    quiet(&world).await;
+    covered_owner(&world);
+    write(&world, &hidden, &["reef", "tide"], 2_000);
+    let heard = fence(&world).await;
+    assert_eq!(heard.len(), 1, "only the write made under a lease goes out");
+    let ops = heard[0].body["ops"].as_array().unwrap();
+    assert!(ops.iter().any(|op| op["rkey"] == "tide"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_public_repo_write_is_not_sent() {
     let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[WRITE])]);
+    let world = world_with(&[(&bobbin, &[WRITE, DELETED])]);
     let open = world.fixture_repo("open", Visibility::Public);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
 
     write(&world, &open, &["reef"], 1_000);
+    assert!(fence(&world).await.is_empty(), "a public write went out");
+    settled(&world, 1).await;
+    assert_eq!(
+        world.state.notify.settled(),
+        1,
+        "only the fence, so nothing was even queued"
+    );
 
-    quiet(&world).await;
-    assert_eq!(world.state.notify.settled(), 0, "nothing was even queued");
+    write(&world, &hidden, &["reef"], 2_000);
+    let heard = fence(&world).await;
+    assert_eq!(heard.len(), 1, "the private write beside it goes out");
+    assert_eq!(heard[0].body["space"], hidden.as_str());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_nobody_listens_for_is_not_sent() {
     let deliberi = deliberi();
-    let world = world_with(&[(&deliberi, &[DESCRIBE])]);
+    let world = world_with(&[(&deliberi, &[DESCRIBE, DELETED])]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     covered_owner(&world);
 
     write(&world, &hidden, &["reef"], 1_000);
 
-    quiet(&world).await;
+    assert!(
+        deletion_fence(&world).await.is_empty(),
+        "a write nobody listens for went out"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -229,7 +322,10 @@ async fn deleting_a_public_repo_notifies_no_syncer() {
 
     delete(&world, &open).await;
 
-    quiet(&world).await;
+    assert!(
+        deletion_fence(&world).await.is_empty(),
+        "a public repo's deletion went out"
+    );
 }
 
 fn lease_for_a_collaborator(world: &World, hidden: &RepoDid) {
@@ -241,63 +337,237 @@ async fn sweep(world: &World, memory: &mut SweepMemory) {
     knot_xrpc::notify::sweep(&world.state, memory).await;
 }
 
+fn lapse_world() -> World {
+    world_with(&[(&bobbin(), &[LAPSED, WRITE, DELETED])])
+}
+
+fn lapsed_to_bobbin(heard: &[Sent], repos: &[&RepoDid]) {
+    assert_eq!(bodies(heard), vec![lapse(repos)]);
+    assert_eq!(heard[0].url.as_str(), endpoint(LAPSED, "bobbin.example"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lapsed_lease_is_reported_once() {
-    let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[LAPSED])]);
+    let world = lapse_world();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let mut last = SweepMemory::default();
 
     sweep(&world, &mut last).await;
-    quiet(&world).await;
+    assert!(fence(&world).await.is_empty(), "nothing lapsed yet");
 
     world.remove_collaborator(&hidden, &squid(), UnixSeconds::new(2_000));
     sweep(&world, &mut last).await;
-    settled(&world, 1).await;
-    let sent = world.sent();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].url.as_str(), endpoint(LAPSED, "bobbin.example"));
-    assert_eq!(sent[0].body, serde_json::json!({ "spaces": [hidden] }));
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 
     sweep(&world, &mut last).await;
-    quiet(&world).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "the lapse was reported twice"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lapse_while_the_knot_was_down_is_still_reported() {
-    let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[LAPSED])]);
+    let world = lapse_world();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
 
     world.remove_collaborator(&hidden, &squid(), UnixSeconds::new(2_000));
     sweep(&world, &mut SweepMemory::default()).await;
-    settled(&world, 1).await;
 
-    assert_eq!(
-        world.sent()[0].body,
-        serde_json::json!({ "spaces": [hidden] })
-    );
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_repo_is_not_reported_as_lapsed() {
-    let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[DELETED, LAPSED])]);
+    let world = lapse_world();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let mut last = SweepMemory::default();
     sweep(&world, &mut last).await;
 
     delete(&world, &hidden).await;
-    settled(&world, 1).await;
     sweep(&world, &mut last).await;
 
-    let sent = world.sent();
-    assert_eq!(sent.len(), 1, "{} sends", sent.len());
-    assert_eq!(sent[0].url.as_str(), endpoint(DELETED, "bobbin.example"));
+    let heard = fence(&world).await;
+    assert_eq!(bodies(&heard), vec![serde_json::json!({ "space": hidden })]);
+    assert_eq!(heard[0].url.as_str(), endpoint(DELETED, "bobbin.example"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_that_runs_out_is_reported_when_the_clock_passes_its_expiry() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.advance(TTL - Duration::from_secs(1));
+    sweep(&world, &mut last).await;
+    assert!(fence(&world).await.is_empty(), "reported a second early");
+
+    world.advance(Duration::from_secs(1));
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "the lapse was reported twice"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_lapse_is_reported_while_another_member_still_covers_the_repo() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.advance(DAY);
+    lease_for_a_collaborator(&world, &hidden);
+    sweep(&world, &mut last).await;
+
+    world.advance(TTL - DAY);
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "the owner's lease ran out but the collaborator's is live"
+    );
+
+    world.advance(DAY - Duration::from_secs(1));
+    sweep(&world, &mut last).await;
+    assert!(fence(&world).await.is_empty(), "reported a second early");
+
+    world.advance(Duration::from_secs(1));
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_renewed_before_it_runs_out_is_not_reported() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.advance(2 * DAY);
+    covered_owner(&world);
+    sweep(&world, &mut last).await;
+
+    world.advance(2 * DAY);
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "past the first expiry but the renewal holds"
+    );
+
+    world.advance(DAY);
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn blocking_the_only_leaseholder_reports_the_lapse_of_just_their_repos() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let other = world.fixture_repo("other", Visibility::Private);
+    lease_for_a_collaborator(&world, &hidden);
+    world.add_collaborator(&other, &kelp(), &owner(), UnixSeconds::new(1_000));
+    world.state.index.renew_lease(&kelp(), world.state.now());
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.ban(&squid(), UnixSeconds::new(2_000));
+    sweep(&world, &mut last).await;
+
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.advance(TTL);
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+
+    covered_owner(&world);
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "a repo that is covered again lapsed"
+    );
+
+    world.advance(TTL);
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+fn stored_covered(world: &World) -> Vec<String> {
+    let meta = Repo::open(&world.state.meta_path).unwrap();
+    let oid = meta
+        .find_ref(&covered_ref())
+        .unwrap()
+        .expect("a stored covered set");
+    let blob = meta.git().find_object(oid.object_id()).unwrap();
+    let stored: Vec<String> = serde_json::from_slice(&blob.detach().data).unwrap();
+    stored
+        .into_iter()
+        .filter(|repo| !repo.starts_with("did:plc:fence"))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_syncer_that_does_not_list_the_lapse_hears_nothing_but_the_covered_set_still_advances() {
+    let (bobbin, deliberi) = (bobbin(), deliberi());
+    let world = world_with(&[
+        (&bobbin, &[LAPSED, DELETED]),
+        (&deliberi, &[WRITE, DELETED]),
+    ]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+
+    world.advance(TTL);
+    sweep(&world, &mut last).await;
+
+    let heard = fence(&world).await;
+    lapsed_to_bobbin(&heard, &[&hidden]);
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lapse_nobody_listens_for_is_dropped_and_not_reported_again_later() {
+    let deliberi = deliberi();
+    let world = world_with(&[(&deliberi, &[WRITE])]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    covered_owner(&world);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+
+    world.advance(TTL);
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "deliberi never listed the lapse"
+    );
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+
+    covered_owner(&world);
+    sweep(&world, &mut last).await;
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+    assert!(fence(&world).await.is_empty());
 }
 
 const COVERED_REF: &str = "refs/knot/notify-covered";
@@ -306,10 +576,70 @@ fn covered_ref() -> RefName {
     RefName::new(COVERED_REF).unwrap()
 }
 
+// what a crash in the middle of a ref update leaves behind
+fn stale_lock(world: &World) -> std::path::PathBuf {
+    world.state.meta_path.join(format!("{COVERED_REF}.lock"))
+}
+
+async fn lapse_that_could_not_be_stored(world: &World, hidden: &RepoDid) -> SweepMemory {
+    lease_for_a_collaborator(world, hidden);
+    let mut memory = SweepMemory::default();
+    sweep(world, &mut memory).await;
+    assert_eq!(stored_covered(world), vec![hidden.to_string()]);
+
+    world.remove_collaborator(hidden, &squid(), UnixSeconds::new(2_000));
+    std::fs::write(stale_lock(world), b"").unwrap();
+    sweep(world, &mut memory).await;
+
+    lapsed_to_bobbin(&fence(world).await, &[hidden]);
+    assert_eq!(
+        stored_covered(world),
+        vec![hidden.to_string()],
+        "the lapse went out but the new covered set could not be stored"
+    );
+    std::fs::remove_file(stale_lock(world)).unwrap();
+    memory
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_between_sending_a_lapse_and_storing_it_reports_it_again() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    lapse_that_could_not_be_stored(&world, &hidden).await;
+
+    sweep(&world, &mut SweepMemory::default()).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+
+    sweep(&world, &mut SweepMemory::default()).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "it is reported at least once, not forever"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_store_without_a_restart_does_not_report_the_lapse_again() {
+    let world = lapse_world();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let mut memory = lapse_that_could_not_be_stored(&world, &hidden).await;
+
+    sweep(&world, &mut memory).await;
+
+    assert!(
+        fence(&world).await.is_empty(),
+        "the same process reported the lapse twice"
+    );
+    assert_eq!(
+        stored_covered(&world),
+        Vec::<String>::new(),
+        "the store caught up"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lapse() {
-    let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[LAPSED])]);
+    let world = lapse_world();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
@@ -328,7 +658,10 @@ async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lap
     world.remove_collaborator(&hidden, &squid(), UnixSeconds::new(2_000));
     let mut memory = SweepMemory::default();
     sweep(&world, &mut memory).await;
-    quiet(&world).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "reported against a set it could not read"
+    );
     assert_eq!(meta.find_ref(&covered_ref()).unwrap(), Some(junk));
 
     meta.update_ref(&RefUpdate::Update {
@@ -338,17 +671,12 @@ async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lap
     })
     .unwrap();
     sweep(&world, &mut memory).await;
-    settled(&world, 1).await;
-    assert_eq!(
-        world.sent()[0].body,
-        serde_json::json!({ "spaces": [hidden] })
-    );
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_retried_on_the_next_sweep() {
-    let bobbin = bobbin();
-    let world = world_with(&[(&bobbin, &[LAPSED])]);
+    let world = lapse_world();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     lease_for_a_collaborator(&world, &hidden);
     let meta = Repo::open(&world.state.meta_path).unwrap();
@@ -374,7 +702,7 @@ async fn a_failed_write_is_retried_on_the_next_sweep() {
 
     world.remove_collaborator(&hidden, &squid(), UnixSeconds::new(2_000));
     sweep(&world, &mut SweepMemory::default()).await;
-    settled(&world, 1).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
 
 fn claims_of(sent: &Sent) -> (serde_json::Value, String, Vec<u8>) {
