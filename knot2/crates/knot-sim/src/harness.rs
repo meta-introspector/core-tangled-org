@@ -25,7 +25,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, KnotServiceUrl, Oid,
-    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, Syncers, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -43,8 +43,10 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
 const STRANGER_SEED_BASE: u64 = 1_000;
+const SYNCER_SEED_BASE: u64 = 2_000;
 const PDS_ENDPOINT: &str = "https://pds.nel.pet";
-const START_MICROS: u64 = 1_000_000_000;
+pub(crate) const START_MICROS: u64 = 1_000_000_000;
+const CANARY_FLOOR_MICROS: u64 = 4_000_000_000_000_000;
 const NO_REFLOG_EXPIRY_FLOOR_SECS: i64 = i64::MAX / 4;
 const NO_PRUNE_EXPIRY_GRACE_SECS: u64 = (i64::MAX / 4) as u64;
 const MAINTAIN_ATTEMPTS: usize = 4;
@@ -150,15 +152,17 @@ pub(crate) struct Harness {
     boot_state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     pub admin: Actor,
     pub strangers: Vec<Actor>,
+    pub syncers: Vec<Actor>,
     pub subjects: Vec<AccountDid>,
     pub seed_repo: RepoDid,
     pub social: Mutex<HashMap<RepoDid, SocialProgress>>,
     options: knot_maintenance::Options,
     maintain_lock: Mutex<()>,
+    socket: tokio::sync::OnceCell<std::net::SocketAddr>,
 }
 
 impl Harness {
-    pub(crate) fn build(seed: u64, stranger_pool: usize) -> Self {
+    pub(crate) fn build(seed: u64, stranger_pool: usize, private: bool) -> Self {
         let dir = tempfile::tempdir().expect("sim tempdir");
         let knot = knot_host().knot_did();
         let layout = Layout::new(dir.path().join("repos"))
@@ -186,6 +190,14 @@ impl Harness {
                 actor(&host, STRANGER_SEED_BASE + index as u64)
             })
             .collect();
+        let syncers: Vec<Actor> = match private {
+            true => crate::private::SYNCER_HOSTS
+                .iter()
+                .enumerate()
+                .map(|(index, host)| actor(host, SYNCER_SEED_BASE + index as u64))
+                .collect(),
+            false => Vec::new(),
+        };
         let subjects: Vec<AccountDid> = subject_dids().into();
 
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
@@ -213,7 +225,7 @@ impl Harness {
             )
         };
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
-        let pubkeys = pubkey_map(&admin, &strangers);
+        let pubkeys = pubkey_map(&admin, strangers.iter().chain(&syncers));
         let faults = Arc::new(Faults::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
         let responder = build_responder(
@@ -243,6 +255,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
+            syncers: crate::private::declared_syncers(&syncers),
         });
         let options = maintenance_options();
 
@@ -257,11 +270,13 @@ impl Harness {
             boot_state,
             admin,
             strangers,
+            syncers,
             subjects,
             seed_repo,
             social: Mutex::new(HashMap::new()),
             options,
             maintain_lock: Mutex::new(()),
+            socket: tokio::sync::OnceCell::new(),
         }
     }
 
@@ -356,7 +371,7 @@ impl Harness {
         let faults = Arc::new(Faults::default());
         let responder = build_responder(
             Arc::clone(&faults),
-            pubkey_map(&admin, &strangers),
+            pubkey_map(&admin, strangers.iter()),
             did_overrides,
             plc.clone(),
             plc_signer().public_key(),
@@ -390,6 +405,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
+            syncers: Syncers::default(),
         });
 
         let social: Mutex<HashMap<RepoDid, SocialProgress>> = Mutex::new(
@@ -417,11 +433,13 @@ impl Harness {
             boot_state,
             admin,
             strangers,
+            syncers: Vec::new(),
             subjects,
             seed_repo,
             social,
             options: maintenance_options(),
             maintain_lock: Mutex::new(()),
+            socket: tokio::sync::OnceCell::new(),
         };
         Ok((harness, RealActors { owner_repos, seed }))
     }
@@ -437,6 +455,34 @@ impl Harness {
 
     pub(crate) fn router(&self) -> Router {
         self.router.clone()
+    }
+
+    pub(crate) async fn socket_addr(&self) -> std::net::SocketAddr {
+        *self
+            .socket
+            .get_or_init(|| async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind the sim socket");
+                let addr = listener.local_addr().expect("sim socket address");
+                let router = self.router();
+                tokio::spawn(async move {
+                    let _ = axum::serve(
+                        listener,
+                        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                    )
+                    .await;
+                });
+                addr
+            })
+            .await
+    }
+
+    // this comes after every frame the stream can replay so seeing it means the replay is done
+    pub(crate) fn publish_canary(&self, tag: &[u8]) {
+        let log = &self.boot_state.firehose;
+        log.raise_floor(UnixMicros::new(CANARY_FLOOR_MICROS));
+        log.reserve().fulfill_frame(Bytes::copy_from_slice(tag));
     }
 
     pub(crate) fn now_seconds(&self) -> UnixSeconds {
@@ -494,6 +540,18 @@ impl Harness {
             repos.sort();
             repos
         };
+        let private = repo_list
+            .iter()
+            .filter(|repo| {
+                self.index.visibility_of(repo)
+                    == Resolved::Ready(Some(knot_types::Visibility::Private))
+            })
+            .cloned()
+            .collect();
+        let covered = match self.index.covered_private_repos(self.now_seconds()) {
+            Resolved::Ready(covered) => covered.live,
+            Resolved::Warming => Vec::new(),
+        };
         Snapshot {
             round,
             clock_micros: self.clock.now_unix_micros(),
@@ -501,6 +559,8 @@ impl Harness {
             blocked: subjects(self.index.blocked()),
             repos: repo_list,
             collaborators,
+            private,
+            covered,
         }
     }
 }
@@ -513,13 +573,12 @@ fn actor(host: &str, seed: u64) -> Actor {
     }
 }
 
-fn pubkey_map(admin: &Actor, strangers: &[Actor]) -> HashMap<KnotHostname, PublicKeyBytes> {
+fn pubkey_map<'a>(
+    admin: &Actor,
+    others: impl Iterator<Item = &'a Actor>,
+) -> HashMap<KnotHostname, PublicKeyBytes> {
     std::iter::once((admin.host.clone(), admin.signer.public_key()))
-        .chain(
-            strangers
-                .iter()
-                .map(|actor| (actor.host.clone(), actor.signer.public_key())),
-        )
+        .chain(others.map(|actor| (actor.host.clone(), actor.signer.public_key())))
         .collect()
 }
 
@@ -795,6 +854,7 @@ struct StateParts {
     lfs: knot_xrpc::LfsWeb,
     plc: Url,
     did_document: serde_json::Value,
+    syncers: Syncers,
 }
 
 type FakeState = Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>;
@@ -818,6 +878,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         lfs,
         plc,
         did_document,
+        syncers,
     } = parts;
     let atproto = Arc::new(Atproto::new(
         FakeHttp::new(responder),
@@ -902,7 +963,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
-        syncers: Default::default(),
+        syncers,
         notify: knot_xrpc::notify::NotifyQueue::channel(&Default::default()).0,
     });
     let resolver = knot_pack::index_resolver(Arc::clone(&index));

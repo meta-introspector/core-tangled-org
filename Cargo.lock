@@ -5729,6 +5729,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "cid",
  "futures",
  "h3",
  "h3-quinn",

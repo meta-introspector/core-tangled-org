@@ -1,4 +1,4 @@
-use knot_types::{AccountDid, HttpStatus, RepoDid, UnixMicros};
+use knot_types::{AccountDid, HttpStatus, RepoDid, UnixMicros, UnixSeconds};
 use serde::Serialize;
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -66,6 +66,7 @@ pub struct Projection {
     pub members: Vec<AccountDid>,
     pub blocked: Vec<AccountDid>,
     pub collaborators: Vec<Vec<AccountDid>>,
+    pub private: Vec<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -76,6 +77,10 @@ pub struct Snapshot {
     pub blocked: Vec<AccountDid>,
     pub repos: Vec<RepoDid>,
     pub collaborators: Vec<RepoCollaborators>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub private: Vec<RepoDid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub covered: Vec<(RepoDid, UnixSeconds)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -89,4 +94,41 @@ impl Trace {
     pub fn digest(&self) -> u64 {
         fnv1a(&serde_json::to_vec(self).expect("trace is always serializable"))
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrivateAudit {
+    pub private_repos: usize,
+    pub stranger_observations: usize,
+    pub syncer_allowed: usize,
+    pub syncer_denied: usize,
+    pub member_reads: usize,
+    pub spaces_checked: usize,
+    pub listed_repos: usize,
+    pub drained_frames: usize,
+    pub private_cids: usize,
+    pub lapses: usize,
+    pub violations: Vec<String>,
+}
+
+impl PrivateAudit {
+    pub(crate) fn absorb(&mut self, other: PrivateAudit) {
+        self.private_repos += other.private_repos;
+        self.stranger_observations += other.stranger_observations;
+        self.syncer_allowed += other.syncer_allowed;
+        self.syncer_denied += other.syncer_denied;
+        self.member_reads += other.member_reads;
+        self.spaces_checked += other.spaces_checked;
+        self.listed_repos += other.listed_repos;
+        self.drained_frames += other.drained_frames;
+        self.private_cids += other.private_cids;
+        self.lapses += other.lapses;
+        self.violations.extend(other.violations);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivateRun {
+    pub trace: Trace,
+    pub audit: PrivateAudit,
 }
