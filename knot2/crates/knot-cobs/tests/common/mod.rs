@@ -58,18 +58,16 @@ where
 }
 
 pub fn registration(owner: &str, key: &str, repo_id: &str, ts: i64) -> Registration {
-    Registration {
-        owner: OwnerDid::new(format!("did:plc:{owner}")).unwrap(),
-        rkey: rkey(key),
-        name: RepoName::new(key).unwrap(),
-        repo: RepoDid::new(format!("did:plc:{repo_id}")).unwrap(),
-        created_at: at(ts),
-        policy: knot_types::ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility: knot_types::Visibility::default(),
-        spindle: None,
-    }
+    Registration::new(
+        OwnerDid::new(format!("did:plc:{owner}")).unwrap(),
+        rkey(key),
+        RepoName::new(key).unwrap(),
+        RepoDid::new(format!("did:plc:{repo_id}")).unwrap(),
+        at(ts),
+        knot_types::ContributionPolicy::default(),
+        knot_types::Visibility::default(),
+        None,
+    )
 }
 
 pub fn rename(owner_id: &str, key: &str, repo_id: &str) -> Rename {

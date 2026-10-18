@@ -1,5 +1,5 @@
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{BlocklistChange, CollaboratorsChange, Registration, RegistryChange};
+use knot_cobs::{BlocklistChange, CollaboratorsChange, RegistryChange};
 use knot_git::Repo;
 use knot_index::{Index, LeaseRecord, LeaseTtl, Resolved};
 use knot_types::{CobId, UnixSeconds, Visibility};
@@ -11,10 +11,9 @@ const DAY: i64 = 86_400;
 const TTL: i64 = 3 * DAY;
 
 fn private(owner: &str, key: &str, repo: &knot_types::RepoDid, seconds: i64) -> RegistryChange {
-    RegistryChange::Register(Registration {
-        visibility: Visibility::Private,
-        ..registration(owner, key, repo, seconds)
-    })
+    RegistryChange::Register(
+        registration(owner, key, repo, seconds).with_visibility(Visibility::Private),
+    )
 }
 
 struct Shore {

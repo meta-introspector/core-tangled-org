@@ -736,18 +736,16 @@ mod tests {
             repo_did: &knot_types::RepoDid,
             at: i64,
         ) -> Registration {
-            Registration {
-                owner: owner(owner_id),
-                rkey: RepoRkey::new(key).unwrap(),
-                name: RepoName::new(key).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(at),
-                policy: ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }
+            Registration::new(
+                owner(owner_id),
+                RepoRkey::new(key).unwrap(),
+                RepoName::new(key).unwrap(),
+                repo_did.clone(),
+                UnixSeconds::new(at),
+                ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )
         }
 
         fn world() -> (tempfile::TempDir, PathBuf, Layout, K256Signer) {
@@ -878,10 +876,10 @@ mod tests {
             let registry = store
                 .create(
                     &knot_home(),
-                    &RegistryChange::Register(Registration {
-                        visibility: knot_types::Visibility::Private,
-                        ..registration("nel", "anemone", &squid, 1)
-                    }),
+                    &RegistryChange::Register(
+                        registration("nel", "anemone", &squid, 1)
+                            .with_visibility(knot_types::Visibility::Private),
+                    ),
                     &signer,
                     at(1),
                 )

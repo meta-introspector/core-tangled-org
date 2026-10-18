@@ -13,22 +13,56 @@ use knot_types::{
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "WireRegistration")]
 pub struct Registration {
     pub owner: OwnerDid,
     pub rkey: RepoRkey,
     pub name: RepoName,
     pub repo: RepoDid,
     pub created_at: UnixSeconds,
-    #[serde(default)]
-    pub policy: ContributionPolicy,
-    #[serde(default)]
+    policy: ContributionPolicy,
     pub fostered: bool,
-    #[serde(default)]
     pub retired_at: Option<UnixSeconds>,
-    #[serde(default)]
-    pub visibility: Visibility,
-    #[serde(default)]
+    visibility: Visibility,
     pub spindle: Option<ServiceDid>,
+}
+
+#[derive(Deserialize)]
+struct WireRegistration {
+    owner: OwnerDid,
+    rkey: RepoRkey,
+    name: RepoName,
+    repo: RepoDid,
+    created_at: UnixSeconds,
+    #[serde(default)]
+    policy: ContributionPolicy,
+    #[serde(default)]
+    fostered: bool,
+    #[serde(default)]
+    retired_at: Option<UnixSeconds>,
+    #[serde(default)]
+    visibility: Visibility,
+    #[serde(default)]
+    spindle: Option<ServiceDid>,
+}
+
+impl From<WireRegistration> for Registration {
+    fn from(wire: WireRegistration) -> Self {
+        Self {
+            fostered: wire.fostered,
+            retired_at: wire.retired_at,
+            ..Self::new(
+                wire.owner,
+                wire.rkey,
+                wire.name,
+                wire.repo,
+                wire.created_at,
+                wire.policy,
+                wire.visibility,
+                wire.spindle,
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +91,61 @@ impl fmt::Display for RegistrationField {
 }
 
 impl Registration {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        owner: OwnerDid,
+        rkey: RepoRkey,
+        name: RepoName,
+        repo: RepoDid,
+        created_at: UnixSeconds,
+        policy: ContributionPolicy,
+        visibility: Visibility,
+        spindle: Option<ServiceDid>,
+    ) -> Self {
+        // private is collaborators-only whatever policy says
+        let policy = match visibility {
+            Visibility::Private => ContributionPolicy::Collaborators,
+            Visibility::Public => policy,
+        };
+        Self {
+            owner,
+            rkey,
+            name,
+            repo,
+            created_at,
+            policy,
+            fostered: false,
+            retired_at: None,
+            visibility,
+            spindle,
+        }
+    }
+
+    pub fn policy(&self) -> ContributionPolicy {
+        self.policy
+    }
+
+    pub fn visibility(&self) -> Visibility {
+        self.visibility
+    }
+
+    pub fn with_visibility(self, visibility: Visibility) -> Self {
+        Self {
+            fostered: self.fostered,
+            retired_at: self.retired_at,
+            ..Self::new(
+                self.owner,
+                self.rkey,
+                self.name,
+                self.repo,
+                self.created_at,
+                self.policy,
+                visibility,
+                self.spindle,
+            )
+        }
+    }
+
     fn diverges_from(&self, record: &RepoRecord) -> Option<RegistrationField> {
         [
             (record.owner != self.owner, RegistrationField::Owner),
@@ -253,7 +342,10 @@ impl Registry {
     }
 
     fn set_policy(mut self, change: Policy) -> Self {
-        if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
+        if let Some(record) = self
+            .owned_record_mut(&change.repo, &change.owner)
+            .filter(|record| record.visibility == Visibility::Public)
+        {
             record.policy = change.policy;
         }
         self
@@ -374,6 +466,8 @@ pub enum RegistryError {
     },
     #[error("repo {repo} isn't hosted on this knot")]
     NotHosted { repo: RepoDid },
+    #[error("repo {repo} is private, so only collaborators contribute")]
+    PrivatePolicy { repo: RepoDid },
     #[error("repo {repo} is no longer registered to {expected}")]
     OwnerMoved { repo: RepoDid, expected: OwnerDid },
 }
@@ -516,6 +610,11 @@ pub fn set_repo_policy(
         timestamp,
         |registry| {
             let record = owned_record(registry, &change.repo, &change.owner)?;
+            if record.visibility == Visibility::Private {
+                return Err(RegistryError::PrivatePolicy {
+                    repo: change.repo.clone(),
+                });
+            }
             Ok((record.policy != change.policy).then(|| RegistryChange::SetPolicy(change.clone())))
         },
     )
@@ -831,25 +930,59 @@ mod tests {
 
     #[test]
     fn a_private_registration_sticks_and_a_public_repeat_conflicts() {
-        let private = Registration {
-            visibility: Visibility::Private,
-            ..match register("nel", "anemone", "squid", 5) {
-                RegistryChange::Register(registration) => registration,
-                _ => unreachable!(),
-            }
+        let RegistryChange::Register(plain) = register("nel", "anemone", "squid", 5) else {
+            unreachable!()
         };
+        let private = plain.with_visibility(Visibility::Private);
         let state = fold(vec![RegistryChange::Register(private.clone())]);
         assert_eq!(
             state.record_of(&repo("squid")).unwrap().visibility,
             Visibility::Private
         );
-        let public = Registration {
-            visibility: Visibility::Public,
-            ..private
-        };
+        let public = private.with_visibility(Visibility::Public);
         assert_eq!(
             public.diverges_from(state.record_of(&repo("squid")).unwrap()),
             Some(RegistrationField::Visibility)
+        );
+    }
+
+    #[test]
+    fn a_private_repo_is_collaborators_only_however_it_is_built_or_decoded() {
+        let RegistryChange::Register(plain) = register("nel", "anemone", "squid", 5) else {
+            unreachable!()
+        };
+        let open = Registration::new(
+            plain.owner.clone(),
+            plain.rkey.clone(),
+            plain.name.clone(),
+            plain.repo.clone(),
+            plain.created_at,
+            ContributionPolicy::Anyone,
+            Visibility::Private,
+            None,
+        );
+        assert_eq!(open.policy(), ContributionPolicy::Collaborators);
+        let bytes = serde_ipld_dagcbor::to_vec(&RegistryChange::Register(Registration {
+            policy: ContributionPolicy::Anyone,
+            visibility: Visibility::Private,
+            ..plain
+        }))
+        .unwrap();
+        let Ok(RegistryChange::Register(decoded)) = RegistryChange::decode(&bytes) else {
+            panic!("a registration decodes")
+        };
+        assert_eq!(decoded.policy(), ContributionPolicy::Collaborators);
+        let state = fold(vec![
+            RegistryChange::Register(decoded),
+            RegistryChange::SetPolicy(Policy {
+                owner: owner("nel"),
+                repo: repo("squid"),
+                policy: ContributionPolicy::Anyone,
+            }),
+        ]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().policy,
+            ContributionPolicy::Collaborators
         );
     }
 

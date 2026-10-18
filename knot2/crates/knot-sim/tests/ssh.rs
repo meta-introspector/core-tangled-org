@@ -123,18 +123,16 @@ async fn spawn(published_line: String) -> Server {
     CobStore::new(&meta)
         .create(
             &CobHome::from(&knot_id()),
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )

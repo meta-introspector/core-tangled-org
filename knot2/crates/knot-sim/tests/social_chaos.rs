@@ -57,18 +57,16 @@ fn build_target(root: &Path) {
     store
         .create(
             &CobHome::from(&knot()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: did(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::new(OWNER_DID).unwrap(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                did(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )

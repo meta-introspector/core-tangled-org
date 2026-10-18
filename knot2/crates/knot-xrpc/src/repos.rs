@@ -298,18 +298,17 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         Seeding::Fostered { manifest, .. } => manifest.clone(),
         _ => ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?,
     };
-    let registration = Registration {
+    let mut registration = Registration::new(
         owner,
         rkey,
         name,
-        repo: repo_did.clone(),
-        created_at: now,
+        repo_did.clone(),
+        now,
         policy,
-        fostered: matches!(seeding, Seeding::Fostered { .. }),
-        retired_at: None,
         visibility,
         spindle,
-    };
+    );
+    registration.fostered = matches!(seeding, Seeding::Fostered { .. });
 
     let lfs_store = state.lfs.store().clone();
     let object_format = match (&seeding, &fork) {

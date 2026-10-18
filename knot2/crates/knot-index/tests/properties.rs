@@ -69,18 +69,16 @@ fn collaborator_change(op: u8, subject: u8, t: i64) -> CollaboratorsChange {
 
 fn registry_change(op: u8, who: u8, rkey: u8, repo: u8, t: i64) -> RegistryChange {
     match op {
-        0 => RegistryChange::Register(Registration {
-            owner: owner(who),
-            rkey: repo_rkey(rkey),
-            name: RepoName::new(format!("r{rkey}")).unwrap(),
-            repo: repo_did(repo),
-            created_at: UnixSeconds::new(t),
-            policy: knot_types::ContributionPolicy::default(),
-            fostered: false,
-            retired_at: None,
-            visibility: knot_types::Visibility::default(),
-            spindle: None,
-        }),
+        0 => RegistryChange::Register(Registration::new(
+            owner(who),
+            repo_rkey(rkey),
+            RepoName::new(format!("r{rkey}")).unwrap(),
+            repo_did(repo),
+            UnixSeconds::new(t),
+            knot_types::ContributionPolicy::default(),
+            knot_types::Visibility::default(),
+            None,
+        )),
         1 => RegistryChange::Rename(Rename {
             owner: owner(who),
             rkey: repo_rkey(rkey),

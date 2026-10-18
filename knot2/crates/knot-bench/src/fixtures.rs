@@ -244,18 +244,16 @@ fn knot_home() -> CobHome {
 
 fn registration(index: RepoIndex) -> Registration {
     let rkey = format!("repo{:012}", index.get());
-    Registration {
-        owner: registry_owner(),
-        rkey: RepoRkey::new(&rkey).expect("rkey"),
-        name: RepoName::new(&rkey).expect("repo name"),
-        repo: synthetic_repo_did(index),
-        created_at: UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
-        policy: knot_types::ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility: knot_types::Visibility::default(),
-        spindle: None,
-    }
+    Registration::new(
+        registry_owner(),
+        RepoRkey::new(&rkey).expect("rkey"),
+        RepoName::new(&rkey).expect("repo name"),
+        synthetic_repo_did(index),
+        UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
+        knot_types::ContributionPolicy::default(),
+        knot_types::Visibility::default(),
+        None,
+    )
 }
 
 fn grant(seed: u64) -> Grant {

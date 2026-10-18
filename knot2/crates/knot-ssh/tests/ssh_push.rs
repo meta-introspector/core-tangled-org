@@ -161,18 +161,16 @@ async fn spawn_server_core(
     let registry = store
         .create(
             &home,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: repo_name(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                repo_name(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -185,18 +183,16 @@ async fn spawn_server_core(
         .update(
             &home,
             registry,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: tid_rkey(),
-                name: tid_repo_name(),
-                repo: tid_repo_did,
-                created_at: UnixSeconds::new(2),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                tid_rkey(),
+                tid_repo_name(),
+                tid_repo_did,
+                UnixSeconds::new(2),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(2),
         )
@@ -1299,18 +1295,16 @@ fn registered_index(
     CobStore::new(&meta)
         .create(
             &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: repo_name(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                repo_name(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -1447,18 +1441,16 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     let reg = store
         .create(
             &knot_home,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new("anemone").unwrap(),
-                name: RepoName::new("anemone").unwrap(),
-                repo: repo_a.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new("anemone").unwrap(),
+                RepoName::new("anemone").unwrap(),
+                repo_a.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -1467,18 +1459,16 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
         .update(
             &knot_home,
             reg.object,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new("barnacle").unwrap(),
-                name: RepoName::new("barnacle").unwrap(),
-                repo: repo_b.clone(),
-                created_at: UnixSeconds::new(2),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new("barnacle").unwrap(),
+                RepoName::new("barnacle").unwrap(),
+                repo_b.clone(),
+                UnixSeconds::new(2),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(2),
         )
@@ -2189,17 +2179,17 @@ async fn reefs() -> Reefs {
     let meta = Repo::open(&meta_path).unwrap();
     let store = CobStore::new(&meta);
     let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let registration = |rkey: &str, repo: &RepoDid, visibility| Registration {
-        owner: owner_did(),
-        rkey: RepoRkey::new(rkey).unwrap(),
-        name: RepoName::new(rkey).unwrap(),
-        repo: repo.clone(),
-        created_at: UnixSeconds::new(1),
-        policy: knot_types::ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility,
-        spindle: None,
+    let registration = |rkey: &str, repo: &RepoDid, visibility| {
+        Registration::new(
+            owner_did(),
+            RepoRkey::new(rkey).unwrap(),
+            RepoName::new(rkey).unwrap(),
+            repo.clone(),
+            UnixSeconds::new(1),
+            knot_types::ContributionPolicy::default(),
+            visibility,
+            None,
+        )
     };
     let registry = store
         .create(

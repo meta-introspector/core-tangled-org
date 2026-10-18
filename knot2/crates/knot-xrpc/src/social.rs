@@ -44,8 +44,8 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
     ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoPolicy, RepoRkey, ServiceDid,
-    SubjectNumber, Tid, TypeName, UnixSeconds, Visibility,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
+    TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -660,11 +660,6 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
 ) -> Result<ContributionPermission, XrpcError> {
     let policy = ready(state.index.contribution_policy(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
-    let private = ready(state.index.visibility_of(repo), "registry")? == Some(Visibility::Private);
-    let policy = match private {
-        true => RepoPolicy::new(repo.clone(), ContributionPolicy::Collaborators),
-        false => policy,
-    };
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
     let membership = state.index.member_status(actor);
@@ -2934,6 +2929,17 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                     ));
                 }
             };
+            if let Some(policy) = policy {
+                crate::repos::set_policy_in_registry(
+                    &meta,
+                    &home,
+                    owner.clone(),
+                    &repo,
+                    policy,
+                    &signer,
+                    now,
+                )?;
+            }
             if let Some((rkey, name)) = rename {
                 crate::repos::rename_in_registry(
                     &meta,
@@ -2948,18 +2954,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
             }
             if let Some(spindle) = spindle {
                 crate::repos::set_spindle_in_registry(
-                    &meta,
-                    &home,
-                    owner.clone(),
-                    &repo,
-                    spindle,
-                    &signer,
-                    now,
-                )?;
-            }
-            if let Some(policy) = policy {
-                crate::repos::set_policy_in_registry(
-                    &meta, &home, owner, &repo, policy, &signer, now,
+                    &meta, &home, owner, &repo, spindle, &signer, now,
                 )?;
             }
         }

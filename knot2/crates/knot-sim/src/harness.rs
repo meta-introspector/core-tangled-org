@@ -791,18 +791,16 @@ fn register_seed_repo(
     store
         .create(
             &CobHome::from(knot),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::from(owner.clone()),
-                rkey: RepoRkey::new("anemone").expect("rkey"),
-                name: RepoName::new("anemone").expect("name"),
-                repo: repo.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-                visibility: knot_types::Visibility::default(),
-                spindle: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::from(owner.clone()),
+                RepoRkey::new("anemone").expect("rkey"),
+                RepoName::new("anemone").expect("name"),
+                repo.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )

@@ -314,18 +314,16 @@ where
 }
 
 fn registration(repo: &AdoptRepo) -> Registration {
-    Registration {
-        owner: repo.owner.clone(),
-        rkey: repo.rkey.clone(),
-        name: repo.name.clone(),
-        repo: repo.did.clone(),
-        created_at: repo.created_at,
-        policy: knot_types::ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility: knot_types::Visibility::default(),
-        spindle: None,
-    }
+    Registration::new(
+        repo.owner.clone(),
+        repo.rkey.clone(),
+        repo.name.clone(),
+        repo.did.clone(),
+        repo.created_at,
+        knot_types::ContributionPolicy::default(),
+        knot_types::Visibility::default(),
+        None,
+    )
 }
 
 fn to_grant(grant: &MappedGrant) -> Grant {

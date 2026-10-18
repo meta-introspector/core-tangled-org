@@ -979,18 +979,16 @@ impl World {
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let registration = Registration {
-            owner: owner_did(),
-            rkey: rkey.clone(),
-            name: name.clone(),
-            repo: did.clone(),
-            created_at: UnixSeconds::new(1_000),
-            policy: self.state.contribution_policy,
-            fostered: false,
-            retired_at: None,
+        let registration = Registration::new(
+            owner_did(),
+            rkey.clone(),
+            name.clone(),
+            did.clone(),
+            UnixSeconds::new(1_000),
+            self.state.contribution_policy,
             visibility,
-            spindle: None,
-        };
+            None,
+        );
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {
                 store

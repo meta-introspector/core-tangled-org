@@ -2,9 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored, Record};
-use knot_cobs::{
-    CollaboratorsChange, MembersChange, Registration, RegistryChange, Removal, Rename, RepoRef,
-};
+use knot_cobs::{CollaboratorsChange, MembersChange, RegistryChange, Removal, Rename, RepoRef};
 use knot_git::{RefUpdate, Repo};
 use knot_index::{
     Coverage, HostedCoverage, IndexError, KeptAccounts, KeyBudget, KeyRecord, KeyReprieve,
@@ -1244,10 +1242,9 @@ fn a_private_repo_is_hosted_but_not_public() {
         .update(
             &meta_home(),
             object,
-            &RegistryChange::Register(Registration {
-                visibility: Visibility::Private,
-                ..registration("nel", "mussel", &hidden, 2)
-            }),
+            &RegistryChange::Register(
+                registration("nel", "mussel", &hidden, 2).with_visibility(Visibility::Private),
+            ),
             &world.signer,
             at(2),
         )

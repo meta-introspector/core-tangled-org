@@ -160,17 +160,17 @@ async fn cove() -> Cove {
     let at = UnixSeconds::new;
     let meta = Repo::open(&meta_path).unwrap();
     let store = CobStore::new(&meta);
-    let registration = |name: &str, repo: &RepoDid, visibility| Registration {
-        owner: OwnerDid::new(OWNER).unwrap(),
-        rkey: RepoRkey::new(name).unwrap(),
-        name: RepoName::new(name).unwrap(),
-        repo: repo.clone(),
-        created_at: at(1),
-        policy: knot_types::ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility,
-        spindle: None,
+    let registration = |name: &str, repo: &RepoDid, visibility| {
+        Registration::new(
+            OwnerDid::new(OWNER).unwrap(),
+            RepoRkey::new(name).unwrap(),
+            RepoName::new(name).unwrap(),
+            repo.clone(),
+            at(1),
+            knot_types::ContributionPolicy::default(),
+            visibility,
+            None,
+        )
     };
     let registry = store
         .create(

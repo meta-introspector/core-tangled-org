@@ -73,18 +73,16 @@ pub fn grant(subject: &str, added_by: &str, seconds: i64) -> Grant {
 }
 
 pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(key).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility: Visibility::default(),
-        spindle: None,
-    }
+    Registration::new(
+        own(owner_id),
+        rkey(key),
+        RepoName::new(key).unwrap(),
+        repo.clone(),
+        at(seconds),
+        ContributionPolicy::default(),
+        Visibility::default(),
+        None,
+    )
 }
 
 pub fn registration_with_name(
@@ -94,18 +92,16 @@ pub fn registration_with_name(
     repo: &RepoDid,
     seconds: i64,
 ) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(display).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-        visibility: Visibility::default(),
-        spindle: None,
-    }
+    Registration::new(
+        own(owner_id),
+        rkey(key),
+        RepoName::new(display).unwrap(),
+        repo.clone(),
+        at(seconds),
+        ContributionPolicy::default(),
+        Visibility::default(),
+        None,
+    )
 }
 
 pub struct World {

@@ -76,18 +76,16 @@ fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> 
     let signer = K256Signer::generate(&SeededEntropy::new(3));
     let registration = |hosted: &Hosted| {
         layout.create(&hosted.repo).unwrap();
-        RegistryChange::Register(Registration {
-            owner: hosted.owner.clone(),
-            rkey: RepoRkey::new(hosted.name.as_str()).unwrap(),
-            name: hosted.name.clone(),
-            repo: hosted.repo.clone(),
-            created_at: UnixSeconds::new(1),
-            policy: knot_types::ContributionPolicy::default(),
-            fostered: false,
-            retired_at: None,
-            visibility: knot_types::Visibility::default(),
-            spindle: None,
-        })
+        RegistryChange::Register(Registration::new(
+            hosted.owner.clone(),
+            RepoRkey::new(hosted.name.as_str()).unwrap(),
+            hosted.name.clone(),
+            hosted.repo.clone(),
+            UnixSeconds::new(1),
+            knot_types::ContributionPolicy::default(),
+            knot_types::Visibility::default(),
+            None,
+        ))
     };
     let (first, rest) = repos.split_first().expect("a knot under test hosts a repo");
     let registry = store

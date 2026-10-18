@@ -756,7 +756,11 @@ impl RegistryProjection {
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
                 let registered = decoded.iter().filter_map(|change| match change {
                     RegistryChange::Register(registration) => Some(registration.repo.clone()),
-                    _ => None,
+                    RegistryChange::Rename(_)
+                    | RegistryChange::Deregister(_)
+                    | RegistryChange::SetPolicy(_)
+                    | RegistryChange::Retired(_)
+                    | RegistryChange::SetSpindle(_) => None,
                 });
                 let mut touched: Vec<RepoDid> = registered.collect();
                 let displaced = self.apply_delta(interner, decoded);
@@ -871,9 +875,9 @@ impl RegistryProjection {
                 rkey,
                 name,
                 created_at: registration.created_at,
-                policy: registration.policy,
+                policy: registration.policy(),
                 fostered: registration.fostered,
-                visibility: registration.visibility,
+                visibility: registration.visibility(),
             },
         );
         self.upsert_alias(owner, rkey, repo);
@@ -942,7 +946,7 @@ impl RegistryProjection {
             .records
             .update_sync(&repo, |_, slot| {
                 let owner_match = slot.owner == owner;
-                if owner_match {
+                if owner_match && slot.visibility == Visibility::Public {
                     slot.policy = change.policy;
                 }
                 owner_match

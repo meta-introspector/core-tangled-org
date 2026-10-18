@@ -45,18 +45,16 @@ fn build_target(root: &Path) {
     let home = CobHome::from(&knot());
     let registration = |index: usize| {
         layout.create(&repo(index)).unwrap();
-        RegistryChange::Register(Registration {
-            owner: OwnerDid::new(account(index).as_str()).unwrap(),
-            rkey: RepoRkey::new(format!("repo{index}")).unwrap(),
-            name: RepoName::new(format!("repo{index}")).unwrap(),
-            repo: repo(index),
-            created_at: UnixSeconds::new(1),
-            policy: knot_types::ContributionPolicy::default(),
-            fostered: false,
-            retired_at: None,
-            visibility: Visibility::Private,
-            spindle: None,
-        })
+        RegistryChange::Register(Registration::new(
+            OwnerDid::new(account(index).as_str()).unwrap(),
+            RepoRkey::new(format!("repo{index}")).unwrap(),
+            RepoName::new(format!("repo{index}")).unwrap(),
+            repo(index),
+            UnixSeconds::new(1),
+            knot_types::ContributionPolicy::default(),
+            Visibility::Private,
+            None,
+        ))
     };
     let registry = store
         .create(&home, &registration(0), &signer, UnixSeconds::new(1))
