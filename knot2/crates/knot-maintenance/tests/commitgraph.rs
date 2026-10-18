@@ -297,3 +297,21 @@ fn later_passes_write_layers_and_the_full_repack_collapses_them() {
     let (ok, stderr) = graph_verify(root);
     assert!(ok, "verify after the full repack: {stderr}");
 }
+
+#[test]
+fn gate_skips_graphed_refs_and_annotated_tags() {
+    if skip() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_history(root, "sha1");
+    let misses = || Repo::open(root).unwrap().commit_graph_misses_a_tip().unwrap();
+    assert!(misses(), "no graph yet");
+    git(root, &["commit-graph", "write", "--reachable"]);
+    assert!(!misses(), "every tip is graphed");
+    git(root, &["tag", "-a", "-m", "annotated", "v1-annotated", "v1"]);
+    assert!(!misses(), "an annotated tag peels to a graphed commit");
+    commit(root, "c.txt", "c3", "ungraphed");
+    assert!(misses(), "a new tip is missing from the graph");
+}

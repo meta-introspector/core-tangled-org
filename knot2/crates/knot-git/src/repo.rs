@@ -697,15 +697,18 @@ impl Repo {
     }
 
     pub fn commit_graph_misses_a_tip(&self) -> Result<bool, GitError> {
-        let graph = self.git.commit_graph().ok();
+        let Ok(graph) = self.git.commit_graph() else {
+            return Ok(true);
+        };
+        let in_graph = |oid: Oid| graph.lookup(oid.object_id()).is_some();
         Ok(self
             .references()?
             .into_iter()
-            .filter_map(|record| self.peel_to_commit(record.target).ok())
-            .any(|tip| {
-                graph
-                    .as_ref()
-                    .is_none_or(|graph| graph.lookup(tip.object_id()).is_none())
+            .any(|record| {
+                !in_graph(record.target)
+                    && self
+                        .peel_to_commit(record.target)
+                        .is_ok_and(|tip| !in_graph(tip))
             }))
     }
 
