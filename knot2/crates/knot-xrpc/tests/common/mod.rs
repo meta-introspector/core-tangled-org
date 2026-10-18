@@ -268,10 +268,19 @@ pub fn world_declaring(lxm: &[&str]) -> World {
 }
 
 pub fn bearer_headers(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> HeaderMap {
+    bearer_headers_at(method, actor, audience, UnixSeconds::new(1_000))
+}
+
+pub fn bearer_headers_at(
+    method: &Nsid,
+    actor: &AccountDid,
+    audience: &ServiceDid,
+    now: UnixSeconds,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::AUTHORIZATION,
-        format!("Bearer {}", service_jwt_for(method, actor, audience))
+        format!("Bearer {}", service_jwt_at(method, actor, audience, now))
             .parse()
             .unwrap(),
     );
@@ -1231,13 +1240,23 @@ pub fn service_jwt(method: &Nsid, actor: &AccountDid) -> String {
 }
 
 pub fn service_jwt_for(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> String {
+    service_jwt_at(method, actor, audience, UnixSeconds::new(1_000))
+}
+
+// the fixed tokens expire a second after the world starts so tests that move the clock need these
+pub fn service_jwt_at(
+    method: &Nsid,
+    actor: &AccountDid,
+    audience: &ServiceDid,
+    now: UnixSeconds,
+) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
         "iss": actor.as_str(),
         "aud": audience.as_str(),
-        "exp": 1_001,
-        "iat": 999,
+        "exp": now.get() + 1,
+        "iat": now.get() - 1,
         "jti": format!("nonce-{nonce}"),
         "lxm": method.as_str(),
     });
