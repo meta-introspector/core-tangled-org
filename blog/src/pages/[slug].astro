@@ -2,6 +2,7 @@
 import { render } from "astro:content";
 import Base from "../layouts/Base.astro";
 import Avatar from "$lib/components/ui/Avatar.svelte";
+import MarkupLightbox from "../components/MarkupLightbox.svelte";
 import { avatarSrc, formatDate, getPosts, profileUrl, type Post } from "../lib/posts";
 
 export const getStaticPaths = async () =>
@@ -38,4 +39,6 @@ const { title, subtitle, date, authors, image, draft } = post.data;
 			<Content />
 		</div>
 	</article>
+
+	<MarkupLightbox client:load />
 </Base>
