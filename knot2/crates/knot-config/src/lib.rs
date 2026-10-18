@@ -145,6 +145,18 @@ pub struct ServerConfig {
     #[config(env = "KNOT_SSH_MAX_PACK_BYTES", default = 8_589_934_592u64)]
     pub ssh_max_pack_bytes: u64,
 
+    /// Addresses allowed to prefix an ssh connection with a PROXY protocol v1 header,
+    /// each a bare IP without a port or a CIDR block,
+    /// for ex the address of a TCP proxy such as nginx `stream` with `proxy_protocol on`.
+    /// The knot will rate-limit the connection by the source address in the header.
+    /// The knot never reads the header from any other address.
+    #[config(
+        env = "KNOT_SSH_PROXY_PROTOCOL_FROM",
+        parse_env = comma_separated,
+        default = []
+    )]
+    pub ssh_proxy_protocol_from: Vec<String>,
+
     #[config(env = "KNOT_APPVIEW_ENDPOINT", default = "https://tangled.org")]
     pub appview_endpoint: AppviewEndpoint,
 }
@@ -481,6 +493,15 @@ impl KnotConfig {
 
     pub fn trusted_proxies(&self) -> Result<TrustedProxies, ProxyNetError> {
         TrustedProxies::parse(self.xrpc.trusted_proxies.iter().map(String::as_str))
+    }
+
+    pub fn ssh_proxy_protocol_from(&self) -> Result<TrustedProxies, ProxyNetError> {
+        TrustedProxies::parse(
+            self.server
+                .ssh_proxy_protocol_from
+                .iter()
+                .map(String::as_str),
+        )
     }
 
     pub fn tls_enabled(&self) -> bool {
@@ -888,6 +909,9 @@ impl KnotConfig {
             self.trusted_proxies()
                 .err()
                 .map(|error| format!("xrpc.trusted_proxies: {error}")),
+            self.ssh_proxy_protocol_from()
+                .err()
+                .map(|error| format!("server.ssh_proxy_protocol_from: {error}")),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -1217,6 +1241,7 @@ mod tests {
                 ssh_listen_addr: "[::]:2222".parse().unwrap(),
                 ssh_host_key_file: PathBuf::from("/var/lib/knot/ssh_host_key"),
                 ssh_max_pack_bytes: 8_589_934_592,
+                ssh_proxy_protocol_from: vec![],
                 appview_endpoint: AppviewEndpoint::new("https://tangled.org").unwrap(),
             },
             tls: TlsConfig {

@@ -510,6 +510,7 @@ async fn main() -> anyhow::Result<()> {
         knot_messages::Catalog::parse(&config.messages).context("parse message templates")?,
     );
     let legacy_admin = legacy_admin_secret(&config);
+    let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from()?;
 
     knot_config::init(config);
 
@@ -560,6 +561,7 @@ async fn main() -> anyhow::Result<()> {
     .with_limits(pack_limits)
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
+    .with_proxy_protocol_from(ssh_proxy_protocol_from)
     .with_catalog(Arc::clone(&catalog));
     let ssh_state = Arc::new(match &lfs_handle {
         Some(handle) => ssh_base.with_lfs(handle.clone(), lfs_max_ssh_transfers),
