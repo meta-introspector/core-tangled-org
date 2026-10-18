@@ -3,7 +3,7 @@ atroot: true
 template:
 slug: stacking
 title: Jujutsu on Tangled
-subtitle: Tangled now supports jujutsu change-ids!
+subtitle: Tangled now supports Jujutsu change-ids!
 date: 2025-06-02
 image: https://assets.tangled.network/blog/interdiff_difference.jpeg
 authors:

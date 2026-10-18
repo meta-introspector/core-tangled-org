@@ -3,7 +3,7 @@ atroot: true
 template:
 slug: intro
 title: Introducing Tangled
-subtitle: A git collaboration platform, built on AT Protocol
+subtitle: A Git collaboration platform, built on AT Protocol
 date: 2025-03-02
 authors:
   - name: Anirudh
