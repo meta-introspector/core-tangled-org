@@ -52,7 +52,7 @@ pub const REMINT_ROUTE: &str = "/xrpc/org.tangled.temp.server.reMintShadow";
 pub(crate) const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
 
 const MAX_RECORDS_PER_REQUEST: usize = 200;
-const LIAR_UNMARK_ROUTE: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
+const LIAR_UNMARK_PATH: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_LXM: &str = "org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -83,7 +83,7 @@ impl LiarHydrant {
         let mut url = self.url.clone();
         url.path_segments_mut()
             .expect("an http url always has segments")
-            .extend(LIAR_UNMARK_ROUTE.trim_start_matches('/').split('/'));
+            .extend(LIAR_UNMARK_PATH.trim_start_matches('/').split('/'));
         url
     }
 
