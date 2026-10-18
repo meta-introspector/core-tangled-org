@@ -15,6 +15,7 @@ const { title, subtitle, date, authors, image, draft } = post.data;
 <Base title={`${title} · The Tangled Blog`} description={subtitle} {image} type="article">
 	<article>
 		<header class="mb-2xl">
+			{image && <img src={image} alt="" width="1200" height="630" class="mb-xl h-auto w-full rounded-md border border-border-default" />}
 			<h1 class="title">{title}</h1>
 			{subtitle && <p class="mt-xs lede">{subtitle}</p>}
 			<p class="meta mt-xl flex flex-wrap items-center gap-x-sm gap-y-2xs">

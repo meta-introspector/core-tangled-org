@@ -12,11 +12,6 @@ authors:
     handle: oppi.li
 ---
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://assets.tangled.network/blog/federation/Dark.png">
-  <img class="h-auto max-w-full" src="https://assets.tangled.network/blog/federation/Light.png">
-</picture>
-
 GitHub seems to be crumbling the past couple of weeks.
 Whatever the reason, ultimately its not great for 90% of the
 world's OSS to depend on one provider. Centralized systems

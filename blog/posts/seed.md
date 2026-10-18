@@ -12,8 +12,6 @@ authors:
     handle: anirudh.fi
 ---
 
-![seed](https://assets.tangled.network/seed.png)
-
 Today, we're announcing our €3,8M ($4.5M) financing round led by
 [byFounders](https://byfounders.vc), with participation from [Bain
 Capital Crypto](https://baincapitalcrypto.com/),
