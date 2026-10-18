@@ -15,7 +15,7 @@ use knot_types::{AccountDid, RepoDid, UnixMicros, UnixSeconds};
 use common::{
     Answer, NO_DATE_OR_LENGTH, World, bearer_headers, collaborator_collection, commit_file,
     create_ticket, get_answer, ghost, grant_body, http_push, knot_service_did, nsid, owner,
-    post_as, post_authed, serve_pushes, sh_git, stranger, ticket_collection,
+    post_as, post_authed, repo_dids, serve_pushes, sh_git, stranger, ticket_collection,
 };
 
 const PRIVATE_NAME: &str = "vault-kelp";
@@ -446,4 +446,89 @@ async fn a_private_repo_answers_the_sync_reads_like_a_missing_did() {
 
 fn headers_of(method: &str, actor: &AccountDid) -> HeaderMap {
     bearer_headers(&nsid(method), actor, &knot_service_did())
+}
+
+async fn list_pages(world: &World, limit: usize) -> Vec<Vec<String>> {
+    let mut pages = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let query = match &cursor {
+            Some(cursor) => format!("limit={limit}&cursor={cursor}"),
+            None => format!("limit={limit}"),
+        };
+        let path = format!("/xrpc/com.atproto.sync.listRepos?{query}");
+        let page = common::get_json(world, &path).await;
+        pages.push(repo_dids(&page));
+        match page["cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_owned()),
+            None => return pages,
+        }
+        assert!(pages.len() < 100, "paging never ends at limit {limit}");
+    }
+}
+
+#[tokio::test]
+async fn listing_repos_hides_private_ones_on_every_page_boundary_without_skipping_public_ones() {
+    let world = World::unshed();
+    let layout = [
+        ("a", true),
+        ("b", false),
+        ("c", false),
+        ("d", true),
+        ("e", true),
+        ("f", false),
+        ("g", true),
+        ("h", false),
+        ("i", false),
+        ("j", true),
+        ("k", false),
+    ];
+    let (mut public, mut private) = (BTreeSet::new(), BTreeSet::new());
+    for (name, hidden) in layout {
+        let visibility = match hidden {
+            true => knot_types::Visibility::Private,
+            false => knot_types::Visibility::Public,
+        };
+        let did = world.fixture_repo(&format!("page{name}"), visibility);
+        common::enable_chain(&world, &did);
+        match hidden {
+            true => private.insert(did.as_str().to_owned()),
+            false => public.insert(did.as_str().to_owned()),
+        };
+    }
+    let everything = list_pages(&world, 500).await;
+    assert_eq!(everything.len(), 1);
+    let knot = world.state.knot_repo.as_str();
+    let listed_public: BTreeSet<String> = everything[0]
+        .iter()
+        .filter(|did| did.as_str() != knot)
+        .cloned()
+        .collect();
+    assert_eq!(listed_public, public);
+    let total = everything[0].len();
+    // the knot's own repo takes a slot but has no chain here so it shows up as a hole
+    let slots = public.len() + 1;
+
+    for limit in 1..=slots + 1 {
+        let pages = list_pages(&world, limit).await;
+        let listed: Vec<String> = pages.concat();
+        assert!(
+            pages.iter().all(|page| page.len() <= limit),
+            "limit {limit}: a page overflowed"
+        );
+        assert_eq!(
+            listed, everything[0],
+            "limit {limit}: pages concatenate to the whole listing"
+        );
+        assert_eq!(
+            pages.len(),
+            slots.div_ceil(limit),
+            "limit {limit}: private repos take no page slot ({total} listed: {pages:?})"
+        );
+        assert!(
+            listed.iter().all(|did| !private.contains(did)),
+            "limit {limit}: a private repo was listed"
+        );
+    }
+    assert_eq!(private.len(), 5);
 }
