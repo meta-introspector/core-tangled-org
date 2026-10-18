@@ -142,6 +142,11 @@ async fn serve_connection(
                 quic.close(0u32.into(), b"drain timeout");
                 break;
             }
+            // accept goes after this because the select is biased and quinn treats every connection
+            // as 0-rtt until it's confirmed. a full handshake's first request would get a 425
+            () = &mut confirmation, if !confirmed => {
+                confirmed = true;
+            }
             resolved = h3_conn.accept() => match resolved {
                 Ok(Some(resolver)) => {
                     // checked here and not in the select, because when both were ready accept won
