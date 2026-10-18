@@ -344,6 +344,10 @@
 # Default value: 21600
 #interval_secs = 21600
 
+# Can also be specified via environment variable `KNOT_MAINTENANCE_SWEEP_ON_START`.
+# Default value: false
+#sweep_on_start = false
+
 # Can also be specified via environment variable `KNOT_MAINTENANCE_REPACK_MAX_OBJECTS`.
 # Default value: 16000000
 #repack_max_objects = 16000000

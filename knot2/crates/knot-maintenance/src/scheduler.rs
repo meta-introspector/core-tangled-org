@@ -60,6 +60,7 @@ pub struct Scheduler<C> {
     interval: Duration,
     triggers: mpsc::Receiver<RepoDid>,
     lfs: Option<LfsGc>,
+    sweep_on_start: bool,
 }
 
 impl<C: Clock> Scheduler<C> {
@@ -84,6 +85,7 @@ impl<C: Clock> Scheduler<C> {
             interval,
             triggers,
             lfs: None,
+            sweep_on_start: false,
         };
         (scheduler, handle)
     }
@@ -99,6 +101,11 @@ impl<C: Clock> Scheduler<C> {
             grace,
             interval,
         });
+        self
+    }
+
+    pub fn with_sweep_on_start(mut self) -> Self {
+        self.sweep_on_start = true;
         self
     }
 
@@ -182,7 +189,9 @@ impl<C: Clock> Scheduler<C> {
     pub async fn run(mut self, mut shutdown: watch::Receiver<bool>) {
         let mut tick = tokio::time::interval(self.interval);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        tick.tick().await;
+        if !self.sweep_on_start {
+            tick.tick().await;
+        }
         let mut lfs_tick = self.lfs.as_ref().map(|lfs| {
             let mut lfs_tick = tokio::time::interval(lfs.interval.get());
             lfs_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

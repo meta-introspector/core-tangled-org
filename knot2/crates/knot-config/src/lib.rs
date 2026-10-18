@@ -378,6 +378,9 @@ pub struct MaintenanceConfig {
     #[config(env = "KNOT_MAINTENANCE_INTERVAL_SECS", default = 21_600)]
     pub interval_secs: u64,
 
+    #[config(env = "KNOT_MAINTENANCE_SWEEP_ON_START", default = false)]
+    pub sweep_on_start: bool,
+
     #[config(env = "KNOT_MAINTENANCE_REPACK_MAX_OBJECTS", default = 16_000_000)]
     pub repack_max_objects: u64,
 
@@ -1314,6 +1317,7 @@ mod tests {
                 multi_pack_index: true,
                 bitmap: true,
                 interval_secs: 21_600,
+                sweep_on_start: false,
                 repack_max_objects: 16_000_000,
                 repack_geometric_factor: 2,
                 repack_loose_threshold: 6700,

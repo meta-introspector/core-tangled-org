@@ -453,6 +453,7 @@ async fn main() -> anyhow::Result<()> {
     ));
 
     let maintenance_enabled = config.maintenance.enabled;
+    let maintenance_sweep_on_start = config.maintenance.sweep_on_start;
     let maintenance_options = knot_maintenance::Options::from_config(&config.maintenance);
     let maintenance_interval = Duration::from_secs(config.maintenance.interval_secs);
     let maintenance_large_push =
@@ -528,6 +529,11 @@ async fn main() -> anyhow::Result<()> {
                 scheduler.with_lfs_gc(Arc::clone(&lfs.store), lfs_gc_grace, lfs_gc_interval)
             }
             None => scheduler,
+        };
+        let scheduler = if maintenance_sweep_on_start {
+            scheduler.with_sweep_on_start()
+        } else {
+            scheduler
         };
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(scheduler.run(shutdown_rx));
