@@ -4,6 +4,7 @@ import { defineConfig } from "astro/config";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { tangledDark, tangledLight } from "./src/tangled.theme.mjs";
 
 // the ui components are shared with the web app, imported straight from its
 // source rather than published as a package
@@ -16,10 +17,8 @@ export default defineConfig({
 	// it floats over the page being tested, and the blog has no islands to inspect
 	devToolbar: { enabled: false },
 	markdown: {
-		// same palettes as the web app's syntax tokens; global.css switches
-		// between them with the web app's dark variant
 		shikiConfig: {
-			themes: { light: "catppuccin-latte", dark: "catppuccin-macchiato" },
+			themes: { light: tangledLight, dark: tangledDark },
 			defaultColor: false,
 		},
 	},
