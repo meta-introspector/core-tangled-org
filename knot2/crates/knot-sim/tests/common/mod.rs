@@ -330,6 +330,171 @@ pub fn spawn_worker(test: &str, envs: &[(&str, &str)]) -> std::process::Child {
     command.spawn().expect("spawn chaos worker")
 }
 
+pub type H3Answer = (StatusCode, Vec<(String, String)>, Vec<u8>);
+
+pub struct H3Session {
+    sender: h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>,
+    quic: quinn::Connection,
+    drive: JoinHandle<()>,
+}
+
+impl H3Session {
+    async fn over(connection: quinn::Connection) -> Self {
+        let quic = connection.clone();
+        let (mut driver, sender) = h3::client::new(h3_quinn::Connection::new(connection))
+            .await
+            .unwrap();
+        let drive = tokio::spawn(async move {
+            let _ = std::future::poll_fn(|cx| driver.poll_close(cx)).await;
+        });
+        Self {
+            sender,
+            quic,
+            drive,
+        }
+    }
+
+    pub async fn full_handshake(edge: &Edge) -> Self {
+        let connection = edge
+            .client
+            .connect(edge.addr, "localhost")
+            .unwrap()
+            .await
+            .unwrap();
+        Self::over(connection).await
+    }
+
+    pub async fn send(
+        &mut self,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<Bytes>,
+    ) -> H3Answer {
+        let request = headers
+            .iter()
+            .fold(
+                http::Request::builder().method(method).uri(uri),
+                |builder, (name, value)| builder.header(*name, *value),
+            )
+            .body(())
+            .unwrap();
+        let mut stream = self.sender.send_request(request).await.unwrap();
+        if let Some(body) = body {
+            stream.send_data(body).await.unwrap();
+        }
+        finish_request(&mut stream).await;
+        let response = stream.recv_response().await.unwrap();
+        let status = response.status();
+        let mut answer_headers: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .filter(|(name, _)| *name != http::header::DATE)
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+            .collect();
+        answer_headers.sort();
+        (status, answer_headers, drain(&mut stream).await)
+    }
+
+    pub fn close(self) {
+        self.quic.close(0u32.into(), b"done");
+        self.drive.abort();
+    }
+}
+
+// rustls's memory cache never returns the tickets quinn stores in it
+#[derive(Debug, Default)]
+pub struct TicketStore {
+    tickets: std::sync::Mutex<Vec<rustls::client::Tls13ClientSessionValue>>,
+}
+
+impl rustls::client::ClientSessionStore for TicketStore {
+    fn set_kx_hint(&self, _: ServerName<'static>, _: rustls::NamedGroup) {}
+
+    fn kx_hint(&self, _: &ServerName<'_>) -> Option<rustls::NamedGroup> {
+        None
+    }
+
+    fn set_tls12_session(
+        &self,
+        _: ServerName<'static>,
+        _: rustls::client::Tls12ClientSessionValue,
+    ) {
+    }
+
+    fn tls12_session(&self, _: &ServerName<'_>) -> Option<rustls::client::Tls12ClientSessionValue> {
+        None
+    }
+
+    fn remove_tls12_session(&self, _: &ServerName<'static>) {}
+
+    fn insert_tls13_ticket(
+        &self,
+        _: ServerName<'static>,
+        value: rustls::client::Tls13ClientSessionValue,
+    ) {
+        self.tickets.lock().unwrap().push(value);
+    }
+
+    fn take_tls13_ticket(
+        &self,
+        _: &ServerName<'static>,
+    ) -> Option<rustls::client::Tls13ClientSessionValue> {
+        self.tickets.lock().unwrap().pop()
+    }
+}
+
+pub struct ZeroRttClient {
+    endpoint: quinn::Endpoint,
+}
+
+impl ZeroRttClient {
+    pub fn new() -> Self {
+        let mut crypto =
+            rustls::ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AcceptAnyServerCert))
+                .with_no_client_auth();
+        crypto.alpn_protocols = vec![b"h3".to_vec()];
+        crypto.resumption = rustls::client::Resumption::store(Arc::new(TicketStore::default()));
+        crypto.enable_early_data = true;
+        let quic = quinn::crypto::rustls::QuicClientConfig::try_from(crypto).unwrap();
+        let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(quic)));
+        Self { endpoint }
+    }
+
+    pub async fn learn_a_ticket(&self, edge: &Edge, uri: &str) {
+        let connection = self
+            .endpoint
+            .connect(edge.addr, "localhost")
+            .unwrap()
+            .await
+            .unwrap();
+        let mut session = H3Session::over(connection).await;
+        let (status, _, _) = session.send(Method::GET, uri, &[], None).await;
+        assert!(status.is_success(), "the ticket connection is served");
+        session.close();
+    }
+
+    // a connection that couldn't start early still gets a fresh ticket for the retry
+    pub async fn resume(&self, edge: &Edge) -> (H3Session, quinn::ZeroRttAccepted) {
+        for _ in 0..4 {
+            let connecting = self.endpoint.connect(edge.addr, "localhost").unwrap();
+            match connecting.into_0rtt() {
+                Ok((connection, accepted)) => return (H3Session::over(connection).await, accepted),
+                Err(connecting) => {
+                    let connection = connecting.await.unwrap();
+                    connection.close(0u32.into(), b"no ticket yet");
+                }
+            }
+        }
+        panic!("four connections in a row left no ticket that allows early data");
+    }
+}
+
 pub const PINNED_DATE: &str = "2026-06-20T12:00:00+00:00";
 
 pub fn git(cwd: &Path, args: &[&str]) -> String {
