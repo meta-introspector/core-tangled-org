@@ -1,0 +1,376 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use knot_cob::{CobHome, CobStore};
+use knot_cobs::{
+    BlocklistChange, CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange,
+};
+use knot_git::{Layout, Repo};
+use knot_index::Index;
+use knot_runtime::{K256Signer, SeededEntropy};
+use knot_types::{AccountDid, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use tempfile::TempDir;
+
+mod common;
+
+use common::{
+    Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, forever, git, git_ssh, keygen, launch, push,
+    seed_work, ssh_exec, url,
+};
+
+const PUBLIC_DID: &str = "did:plc:squid";
+const PRIVATE_NAME: &str = "barnacle";
+const MEMBER: &str = "did:plc:olaren";
+const BLOCKED: &str = "did:plc:teq";
+const BYSTANDER: &str = "did:plc:bailey";
+
+fn account(did: &str) -> AccountDid {
+    AccountDid::new(did).unwrap()
+}
+
+fn offered(line: &str) -> knot_types::OfferedKey {
+    knot_types::OfferedKey::from_bytes(
+        russh::keys::ssh_key::PublicKey::from_openssh(line)
+            .unwrap()
+            .to_bytes()
+            .unwrap(),
+    )
+}
+
+struct Cove {
+    scratch: TempDir,
+    port: u16,
+    owner_key: String,
+    member_key: String,
+    blocked_key: String,
+    stranger_key: String,
+    ghost_key: String,
+}
+
+async fn cove() -> Cove {
+    let scratch = tempfile::tempdir().unwrap();
+    let (owner_key, owner_line) = keygen(scratch.path(), "owner");
+    let (member_key, member_line) = keygen(scratch.path(), "member");
+    let (blocked_key, blocked_line) = keygen(scratch.path(), "blocked");
+    let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
+    let (ghost_key, _) = keygen(scratch.path(), "ghost");
+
+    let meta_path = scratch.path().join("meta");
+    Repo::create(&meta_path).unwrap();
+    let layout = Layout::new(scratch.path().join("repos"));
+    let public = RepoDid::new(PUBLIC_DID).unwrap();
+    let private = RepoDid::new(PRIVATE_DID).unwrap();
+    layout.create(&public).unwrap();
+    let git_private = layout.create(&private).unwrap();
+
+    let signer = K256Signer::generate(&SeededEntropy::new(2));
+    let meta = Repo::open(&meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
+    let at = UnixSeconds::new;
+    let registration = |name: &str, repo: &RepoDid, visibility| Registration {
+        owner: OwnerDid::new(OWNER_DID).unwrap(),
+        rkey: RepoRkey::new(name).unwrap(),
+        name: RepoName::new(name).unwrap(),
+        repo: repo.clone(),
+        created_at: at(1),
+        policy: knot_types::ContributionPolicy::default(),
+        fostered: false,
+        retired_at: None,
+        visibility,
+        spindle: None,
+    };
+    let registry = store
+        .create(
+            &knot_home,
+            &RegistryChange::Register(registration(
+                "anemone",
+                &public,
+                knot_types::Visibility::Public,
+            )),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    store
+        .update(
+            &knot_home,
+            registry.object,
+            &RegistryChange::Register(registration(
+                PRIVATE_NAME,
+                &private,
+                knot_types::Visibility::Private,
+            )),
+            &signer,
+            at(2),
+        )
+        .unwrap();
+    let grant = |subject: &str| Grant {
+        subject: account(subject),
+        added_by: account(OWNER_DID),
+        created_at: at(1),
+    };
+    store
+        .create(
+            &knot_home,
+            &MembersChange::Add(grant(MEMBER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    store
+        .create(
+            &knot_home,
+            &BlocklistChange::Add(grant(BLOCKED)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    let roster = CobStore::new(&git_private);
+    let created = roster
+        .create(
+            &CobHome::from(&private),
+            &CollaboratorsChange::Add(grant(MEMBER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    roster
+        .update(
+            &CobHome::from(&private),
+            created.object,
+            &CollaboratorsChange::Add(grant(BLOCKED)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+
+    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    index.rebuild().unwrap();
+    index.warm_collaborators();
+    let keys = index.keys();
+    keys.record(&account(OWNER_DID), vec![offered(&owner_line)], forever());
+    keys.record(&account(MEMBER), vec![offered(&member_line)], forever());
+    keys.record(&account(BLOCKED), vec![offered(&blocked_line)], forever());
+    keys.record(
+        &account(BYSTANDER),
+        vec![offered(&stranger_line), offered(&owner_line)],
+        forever(),
+    );
+    keys.mark_ready(index.grant_generation());
+
+    let published = Accounts::publishing(HashMap::from([
+        (account(OWNER_DID), vec![owner_line.clone()]),
+        (account(MEMBER), vec![member_line]),
+        (account(BLOCKED), vec![blocked_line]),
+        (account(BYSTANDER), vec![stranger_line, owner_line]),
+    ]));
+    let port = launch(&scratch.path().join("hostkey"), layout, index, published).await;
+    Cove {
+        scratch,
+        port,
+        owner_key,
+        member_key,
+        blocked_key,
+        stranger_key,
+        ghost_key,
+    }
+}
+
+impl Cove {
+    fn url(&self, repo: &str) -> String {
+        url(self.port, repo)
+    }
+
+    async fn seed(&self) -> String {
+        let work = self.scratch.path().join("work");
+        let head = seed_work(&work);
+        let (ok, out) = push(&work, &self.url(PRIVATE_DID), &self.owner_key, &["main"]).await;
+        assert!(ok, "the owner seeds the private repo:\n{out}");
+        head
+    }
+
+    fn refused_keys(&self) -> [(&'static str, &str); 3] {
+        [
+            ("stranger", &self.stranger_key),
+            ("unpublished key", &self.ghost_key),
+            ("blocked collaborator", &self.blocked_key),
+        ]
+    }
+
+    async fn ask(&self, key: &str, service: &str, path: &str) -> (Option<i32>, String, String) {
+        let suffix = match service {
+            "git-lfs-transfer-download" => " download",
+            "git-lfs-transfer-upload" => " upload",
+            _ => "",
+        };
+        let program = service
+            .trim_end_matches("-download")
+            .trim_end_matches("-upload");
+        let (code, stdout, stderr) =
+            ssh_exec(key, self.port, format!("{program} '/{path}'{suffix}")).await;
+        (
+            code,
+            stdout.replace(path, "<repo>"),
+            without_host_warning(&stderr).replace(path, "<repo>"),
+        )
+    }
+}
+
+async fn clone_over_ssh(key: String, url: String, to: std::path::PathBuf) -> (bool, String) {
+    let (ok, out) = git_ssh(
+        Path::new("/tmp"),
+        &key,
+        &["clone", "-q", &url, to.to_str().unwrap()],
+    )
+    .await;
+    (ok, without_host_warning(&out).replace(&url, "<url>"))
+}
+
+// ssh prints a known-hosts line with the random port on every first connect
+fn without_host_warning(stderr: &str) -> String {
+    stderr
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("Permanently added"))
+        .collect()
+}
+
+const NOT_FOUND: &str = "knot: repository not found\n";
+const NO_KEY: &str = "git@127.0.0.1: Permission denied (publickey).\r\n";
+
+// what a missing repo answers each kind of key. an unpublished key never gets past the handshake
+fn missing_for(who: &str) -> (Option<i32>, String, String) {
+    match who {
+        "unpublished key" => (Some(255), String::new(), NO_KEY.into()),
+        _ => (Some(1), String::new(), NOT_FOUND.into()),
+    }
+}
+
+fn address_forms() -> Vec<(String, String)> {
+    let named = |owner: &str, name: &str| format!("{owner}/{name}");
+    vec![
+        (PRIVATE_DID.into(), "did:plc:nope".into()),
+        (named(OWNER_DID, PRIVATE_NAME), named(OWNER_DID, "nope")),
+        (
+            named(OWNER_DID, &format!("{PRIVATE_NAME}.git")),
+            named(OWNER_DID, "nope.git"),
+        ),
+        (
+            named(OWNER_HANDLE, PRIVATE_NAME),
+            named(OWNER_HANDLE, "nope"),
+        ),
+        (
+            named(OWNER_HANDLE, &format!("{PRIVATE_NAME}.git")),
+            named(OWNER_HANDLE, "nope.git"),
+        ),
+    ]
+}
+
+const SERVICES: [&str; 5] = [
+    "git-upload-pack",
+    "git-upload-archive",
+    "git-receive-pack",
+    "git-lfs-transfer-download",
+    "git-lfs-transfer-upload",
+];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_private_repo_over_ssh_answers_everyone_not_allowed_like_a_missing_repo_in_every_address_form()
+ {
+    let cove = cove().await;
+    cove.seed().await;
+
+    let mut compared = 0;
+    for (hidden, ghost) in address_forms() {
+        for service in SERVICES {
+            for (who, key) in cove.refused_keys() {
+                let missing = cove.ask(key, service, &ghost).await;
+                assert_eq!(
+                    missing,
+                    missing_for(who),
+                    "{who} on a missing repo {ghost} via {service}"
+                );
+                assert_eq!(
+                    cove.ask(key, service, &hidden).await,
+                    missing,
+                    "{who} on {service} {hidden} vs a missing repo"
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, address_forms().len() * SERVICES.len() * 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clone_of_a_private_repo_over_ssh_fails_like_a_clone_of_a_missing_one_for_everyone_not_allowed()
+ {
+    let cove = cove().await;
+    let head = cove.seed().await;
+    let scratch = cove.scratch.path();
+    let clone = |key: &str, url: &str, label: &str| {
+        clone_over_ssh(key.to_string(), url.to_string(), scratch.join(label))
+    };
+
+    let mut refused = 0;
+    let mut cloned = 0;
+    for (hidden, ghost) in address_forms() {
+        let (url, ghost_url) = (cove.url(&hidden), cove.url(&ghost));
+        for (who, key) in cove.refused_keys() {
+            let (ok, missing) = clone(key, &ghost_url, "gone").await;
+            assert!(!ok, "{who} can't clone a missing repo");
+            let (ok, out) = clone(key, &url, "gone").await;
+            assert!(!ok, "{who} must not clone {hidden}");
+            assert_eq!(
+                out.replace(&hidden, "<repo>"),
+                missing.replace(&ghost, "<repo>"),
+                "{who} cloning {hidden} vs a missing repo"
+            );
+            let wanted = match who {
+                "unpublished key" => "Permission denied (publickey)",
+                _ => "knot: repository not found",
+            };
+            assert!(out.contains(wanted), "{who}'s clone says:\n{out}");
+            refused += 1;
+        }
+        for (who, key) in [("owner", &cove.owner_key), ("member", &cove.member_key)] {
+            let (ok, out) = clone(key, &url, &format!("clone_{who}_{cloned}")).await;
+            assert!(ok, "the {who} clones {hidden}:\n{out}");
+            let cloned_to = scratch.join(format!("clone_{who}_{cloned}"));
+            let (_, tip) = git(&cloned_to, &[], &["rev-parse", "HEAD"]);
+            assert_eq!(tip.trim(), head);
+            cloned += 1;
+        }
+    }
+    assert_eq!(refused, address_forms().len() * 3);
+    assert_eq!(cloned, address_forms().len() * 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_member_key_gets_a_real_answer_from_every_ssh_service_on_a_private_repo() {
+    let cove = cove().await;
+    let head = cove.seed().await;
+
+    let mut answered = 0;
+    for (hidden, _) in address_forms() {
+        for service in SERVICES {
+            let missing = missing_for("stranger");
+            for (who, key) in [("owner", &cove.owner_key), ("member", &cove.member_key)] {
+                let answer = cove.ask(key, service, &hidden).await;
+                assert_ne!(
+                    answer, missing,
+                    "{who} on {service} {hidden} is not turned away"
+                );
+                if service == "git-upload-pack" || service == "git-receive-pack" {
+                    assert!(
+                        answer.1.contains(&head) && answer.1.contains("refs/heads/main"),
+                        "{who} sees the refs of {hidden} on {service}:\n{answer:?}"
+                    );
+                }
+                answered += 1;
+            }
+        }
+    }
+    assert!(answered > 0);
+}
