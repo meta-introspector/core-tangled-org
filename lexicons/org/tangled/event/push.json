@@ -10,8 +10,8 @@
       "required": [
         "repo",
         "ref",
-        "old",
-        "new"
+        "oldSha",
+        "newSha"
       ],
       "properties": {
         "repo": {
@@ -21,10 +21,10 @@
         "ref": {
           "type": "string"
         },
-        "old": {
+        "oldSha": {
           "type": "string"
         },
-        "new": {
+        "newSha": {
           "type": "string"
         }
       }

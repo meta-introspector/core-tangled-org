@@ -15,8 +15,8 @@ const pushPipeline = (overrides: Record<string, unknown> = {}): Pipeline.Main =>
 		trigger: {
 			$type: "org.tangled.event.push",
 			ref: "refs/heads/master",
-			new: "6d78fffa",
-			old: "ebbd7e8d"
+			newSha: "6d78fffa",
+			oldSha: "ebbd7e8d"
 		},
 		workflows: [
 			{

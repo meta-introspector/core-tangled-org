@@ -42,8 +42,8 @@ describe("toPipelineSummary", () => {
 				trigger: {
 					$type: "org.tangled.event.push",
 					ref: "refs/heads/master",
-					new: "a".repeat(40),
-					old: "b".repeat(40)
+					newSha: "a".repeat(40),
+					oldSha: "b".repeat(40)
 				}
 			})
 		);

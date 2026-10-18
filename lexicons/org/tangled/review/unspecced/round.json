@@ -27,7 +27,7 @@
           },
           "state": {
             "type": "ref",
-            "ref": "org.tangled.review.unspecced.defs",
+            "ref": "org.tangled.review.unspecced.defs#reviewState",
             "description": "The reviewed state of that commit. This is one and only meaningful content of this record."
           },
           "labels": {

@@ -258,8 +258,8 @@ fn push_event_body(
             "$type": "org.tangled.event.push",
             "repo": did,
             "ref": update.name(),
-            "old": transition.old_oid().unwrap_or(null).to_hex(),
-            "new": transition.new_oid().unwrap_or(null).to_hex(),
+            "oldSha": transition.old_oid().unwrap_or(null).to_hex(),
+            "newSha": transition.new_oid().unwrap_or(null).to_hex(),
             // TODO: include push options
         },
     })
