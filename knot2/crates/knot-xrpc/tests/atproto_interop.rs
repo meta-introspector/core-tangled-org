@@ -114,6 +114,30 @@ async fn an_indigo_client_consumes_the_firehose() {
 }
 
 #[tokio::test]
+async fn an_indigo_client_never_sees_a_private_repo_on_the_firehose() {
+    let world = World::administered();
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let addr = common::serve(&world).await;
+    let create = || common::service_jwt(&nsid("org.tangled.repo.createRepo"), &owner());
+
+    go_test(
+        "TestKnotFirehoseNeverShowsAPrivateRepoToAClient",
+        &[
+            ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
+            (
+                "KNOT_TEST_CREATE_TOKENS",
+                [create(), create(), create()].join(","),
+            ),
+            (
+                "KNOT_TEST_DELETE_TOKEN",
+                common::service_jwt(&nsid("org.tangled.repo.deleteRepo"), &owner()),
+            ),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_knotfeed_consumer_reads_the_ref_records() {
     let world = World::new();
     let (did, _bare, work) = empty_repo(&world, &RepoName::new("conch").unwrap());
