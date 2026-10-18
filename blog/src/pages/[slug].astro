@@ -16,7 +16,7 @@ const { title, subtitle, date, authors, image, draft } = post.data;
 	<article>
 		<header class="mb-2xl">
 			<h1 class="title">{title}</h1>
-			{subtitle && <p class="lede">{subtitle}</p>}
+			{subtitle && <p class="mt-xs lede">{subtitle}</p>}
 			<p class="meta mt-xl flex flex-wrap items-center gap-x-sm gap-y-2xs">
 				{
 					authors.map((author) => (

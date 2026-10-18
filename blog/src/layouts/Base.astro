@@ -47,8 +47,10 @@ const ogImage = image ?? "https://assets.tangled.network/tangled_og.png";
 			</a>
 		</header>
 
-		<main class="mx-auto box-content w-auto max-w-column flex-1 px-lg pt-4xl pb-5xl md:pt-5xl">
-			<slot />
+		<main class="flex-1 px-lg pt-4xl pb-5xl md:pt-5xl">
+			<div class="mx-auto max-w-column">
+				<slot />
+			</div>
 		</main>
 
 		<Footer variant="minimal" />
