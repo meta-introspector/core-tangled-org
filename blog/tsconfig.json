@@ -5,7 +5,8 @@
   "compilerOptions": {
     "types": ["unplugin-icons/types/svelte"],
     "paths": {
-      "$lib/*": ["../web/src/lib/*"]
+      "$lib/*": ["../web/src/lib/*"],
+      "$app/paths": ["./src/stubs/app-paths.ts"]
     }
   }
 }
