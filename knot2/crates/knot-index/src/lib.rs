@@ -373,6 +373,23 @@ fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
     subjects
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct IndexConfig {
+    pub key_budget: KeyBudget,
+    pub social_residency: SocialResidencyBytes,
+    pub lease_ttl: LeaseTtl,
+}
+
+impl Default for IndexConfig {
+    fn default() -> Self {
+        Self {
+            key_budget: KeyBudget::DEFAULT,
+            social_residency: SocialResidencyBytes::DEFAULT,
+            lease_ttl: LeaseTtl::DEFAULT,
+        }
+    }
+}
+
 pub struct Index {
     meta_path: PathBuf,
     layout: Layout,
@@ -390,14 +407,10 @@ pub struct Index {
 
 impl Index {
     pub fn new(meta_path: impl Into<PathBuf>, layout: Layout) -> Self {
-        Self::with_key_budget(meta_path, layout, KeyBudget::DEFAULT)
+        Self::with_config(meta_path, layout, IndexConfig::default())
     }
 
-    pub fn with_key_budget(
-        meta_path: impl Into<PathBuf>,
-        layout: Layout,
-        budget: KeyBudget,
-    ) -> Self {
+    pub fn with_config(meta_path: impl Into<PathBuf>, layout: Layout, config: IndexConfig) -> Self {
         Self {
             meta_path: meta_path.into(),
             layout,
@@ -406,22 +419,12 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
-            social: Arc::new(social::SocialProjection::new(SocialResidencyBytes::DEFAULT)),
-            keys: KeyProjection::new(budget),
-            leases: ReadLeases::new(LeaseTtl::DEFAULT),
+            social: Arc::new(social::SocialProjection::new(config.social_residency)),
+            keys: KeyProjection::new(config.key_budget),
+            leases: ReadLeases::new(config.lease_ttl),
             unreadable: scc::HashSet::new(),
             generations: Arc::new(Generations::new()),
         }
-    }
-
-    pub fn with_social_residency(mut self, residency: SocialResidencyBytes) -> Self {
-        self.social = Arc::new(social::SocialProjection::new(residency));
-        self
-    }
-
-    pub fn with_lease_ttl(mut self, ttl: LeaseTtl) -> Self {
-        self.leases = ReadLeases::new(ttl);
-        self
     }
 
     // takes self so nothing holding an `Arc<Index>` can split off the social half
@@ -926,8 +929,12 @@ impl KeySet<'_> {
         self.0.keys.coverage(self.0.grant_generation())
     }
 
-    pub fn mark_ready(&self, generation: GrantGeneration) {
-        self.0.keys.mark_ready(generation);
+    pub fn claim_ready(&self, work: &KeyWork, now: UnixSeconds) -> bool {
+        let settled = work.hosted == HostedCoverage::Whole && self.all_live(&work.pushers, now);
+        if settled {
+            self.0.keys.mark_ready(work.generation);
+        }
+        settled
     }
 
     pub fn mark_warming(&self) {
@@ -1031,7 +1038,7 @@ impl KeySet<'_> {
         })
     }
 
-    pub fn all_live(&self, pushers: &Pushers, now: UnixSeconds) -> bool {
+    fn all_live(&self, pushers: &Pushers, now: UnixSeconds) -> bool {
         self.0
             .keys
             .all_live(&self.0.interner, pushers.as_slice(), now)

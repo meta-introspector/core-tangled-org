@@ -9,7 +9,7 @@ use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
 use knot_fixtures::UNSHARED_SSH;
 use knot_git::{ArchiveLimit, Layout, Repo};
-use knot_index::{Index, Resolved};
+use knot_index::{Index, IndexConfig, Resolved};
 use knot_pack::MaxWireBytes;
 use knot_runtime::{FakeHttp, K256Signer, ManualClock, SeededEntropy, UnixMicros};
 use knot_types::{
@@ -23,8 +23,8 @@ use url::Url;
 mod common;
 
 use common::{
-    Accounts, OWNER_DID, PRIVATE_DID, actor_for_seed, did_document, fake_dns, forever, git,
-    git_ssh, keygen, launch, list_records_body, not_found, ok_body, owner, push, seed_work,
+    Accounts, OWNER_DID, PRIVATE_DID, actor_for_seed, claim_ready, did_document, fake_dns, forever,
+    git, git_ssh, keygen, launch, list_records_body, not_found, ok_body, owner, push, seed_work,
     ssh_command, ssh_exec, url,
 };
 
@@ -940,7 +940,13 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
     let head = seed_work(&fx.work);
     let head_oid = Oid::from_hex(&head).unwrap();
 
-    fx.index.keys().mark_ready(fx.index.grant_generation());
+    fx.index.warm_collaborators();
+    fx.index.keys().record(
+        &owner(),
+        vec![knot_types::OfferedKey::from_bytes(registered_blob(&fx))],
+        forever(),
+    );
+    claim_ready(&fx.index);
     fx.index.refresh_members().unwrap();
     let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
     assert!(
@@ -953,12 +959,7 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
         Some(head_oid)
     );
 
-    fx.index.keys().record(
-        &owner(),
-        vec![knot_types::OfferedKey::from_bytes(registered_blob(&fx))],
-        forever(),
-    );
-    fx.index.keys().mark_ready(fx.index.grant_generation());
+    claim_ready(&fx.index);
 
     let (unregistered_path, _unregistered_line) = keygen(fx.scratch.path(), "unregistered");
     let two_ids = format!(
@@ -1196,7 +1197,7 @@ async fn drained_peer() -> Drained {
         vec![knot_types::OfferedKey::from_bytes(other_blob)],
         forever(),
     );
-    index.keys().mark_ready(index.grant_generation());
+    claim_ready(&index);
 
     let accounts = Accounts::publishing(HashMap::from([
         (owner(), vec![owner_line]),
@@ -1310,7 +1311,14 @@ fn registered_index(
         )
         .unwrap();
 
-    let index = Arc::new(Index::with_key_budget(meta_path, layout.clone(), budget));
+    let index = Arc::new(Index::with_config(
+        meta_path,
+        layout.clone(),
+        IndexConfig {
+            key_budget: budget,
+            ..IndexConfig::default()
+        },
+    ));
     index.rebuild().unwrap();
     index.warm_collaborators();
     (layout, repo_did, index)
@@ -1395,7 +1403,7 @@ async fn an_account_the_budget_couldnt_fit_still_clears_the_handshake_and_pushes
         knot_index::KeyRecord::Unheld,
         "a 200-byte budget records the read without keeping the key"
     );
-    index.keys().mark_ready(index.grant_generation());
+    claim_ready(&index);
 
     let port = launch(
         &scratch.path().join("hostkey"),
@@ -2261,7 +2269,7 @@ async fn reefs() -> Reefs {
         vec![offered(&stranger_line), offered(&owner_line)],
         forever(),
     );
-    index.keys().mark_ready(index.grant_generation());
+    claim_ready(&index);
 
     let accounts = Accounts::publishing(HashMap::from([
         (owner(), vec![owner_line.clone()]),

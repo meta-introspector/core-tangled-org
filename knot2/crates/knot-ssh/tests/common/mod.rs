@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use knot_atproto::Atproto;
 use knot_fixtures::UNSHARED_SSH;
 use knot_git::{ArchiveLimit, Layout};
-use knot_index::Index;
+use knot_index::{Index, Resolved};
 use knot_pack::MaxWireBytes;
 use knot_runtime::{
     FakeDns, FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
@@ -146,6 +146,17 @@ pub fn fake_dns() -> impl knot_runtime::DnsTxtResolver {
             _ => Vec::new(),
         })
     })
+}
+
+pub fn claim_ready(index: &Index) {
+    let now = UnixSeconds::new(0);
+    let Resolved::Ready(work) = index.keys().work(now, knot_index::SweepInterval::DEFAULT) else {
+        panic!("the registry is read");
+    };
+    assert!(
+        index.keys().claim_ready(&work, now),
+        "every pusher's keys are on file"
+    );
 }
 
 pub fn forever() -> knot_index::KeyLease {

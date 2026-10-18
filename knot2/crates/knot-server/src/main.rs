@@ -278,11 +278,14 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .map(|rkey| knot_types::RepoDid::from(&rkey))?;
 
     let key_pace = keyfill_pace(&config.keyfill);
-    let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
+    let index_config = knot_index::IndexConfig {
+        key_budget: knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize),
+        lease_ttl: knot_index::LeaseTtl::from_days(config.leases.ttl_days),
+        ..knot_index::IndexConfig::default()
+    };
     let repos = knot_acl::Repos::new(layout.clone());
-    let (index, social) = Index::with_key_budget(meta_path.clone(), layout.clone(), budget)
-        .with_lease_ttl(knot_index::LeaseTtl::from_days(config.leases.ttl_days))
-        .split_social();
+    let (index, social) =
+        Index::with_config(meta_path.clone(), layout.clone(), index_config).split_social();
     let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");

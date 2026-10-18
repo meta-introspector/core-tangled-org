@@ -1,7 +1,7 @@
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{BlocklistChange, CollaboratorsChange, RegistryChange};
 use knot_git::Repo;
-use knot_index::{Index, LeaseRecord, LeaseTtl, Resolved};
+use knot_index::{Index, IndexConfig, LeaseRecord, LeaseTtl, Resolved};
 use knot_types::{CobId, UnixSeconds, Visibility};
 
 mod common;
@@ -106,7 +106,10 @@ fn a_members_lease_covers_until_it_expires() {
 #[test]
 fn the_ttl_comes_from_the_constructor() {
     let shore = shore();
-    let index = shore.world.index().with_lease_ttl(LeaseTtl::from_days(2));
+    let index = shore.world.index_with(IndexConfig {
+        lease_ttl: LeaseTtl::from_days(2),
+        ..IndexConfig::default()
+    });
     index.rebuild().unwrap();
     index.warm_collaborators();
 
@@ -516,7 +519,10 @@ fn a_renewal_never_shortens_a_longer_lease() {
     long.renew_lease(&acc("nel"), at(1_000));
     let granted = long.take_unsaved_leases(at(1_000)).unwrap();
 
-    let short = shore.world.index().with_lease_ttl(LeaseTtl::from_days(1));
+    let short = shore.world.index_with(IndexConfig {
+        lease_ttl: LeaseTtl::from_days(1),
+        ..IndexConfig::default()
+    });
     short.rebuild().unwrap();
     short.warm_collaborators();
     short.load_leases(granted, at(1_000));

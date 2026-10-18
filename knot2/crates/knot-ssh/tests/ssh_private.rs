@@ -15,8 +15,8 @@ use tempfile::TempDir;
 mod common;
 
 use common::{
-    Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, forever, git, git_ssh, keygen, launch, push,
-    seed_work, ssh_exec, url,
+    Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, forever, git, git_ssh, keygen,
+    launch, push, seed_work, ssh_exec, url,
 };
 
 const PUBLIC_DID: &str = "did:plc:squid";
@@ -158,7 +158,7 @@ async fn cove() -> Cove {
         vec![offered(&stranger_line), offered(&owner_line)],
         forever(),
     );
-    keys.mark_ready(index.grant_generation());
+    claim_ready(&index);
 
     let published = Accounts::publishing(HashMap::from([
         (account(OWNER_DID), vec![owner_line.clone()]),

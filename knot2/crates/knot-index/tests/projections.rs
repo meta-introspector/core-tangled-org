@@ -5,8 +5,9 @@ use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored, Record};
 use knot_cobs::{CollaboratorsChange, MembersChange, RegistryChange, Removal, Rename, RepoRef};
 use knot_git::{RefUpdate, Repo};
 use knot_index::{
-    Coverage, HostedCoverage, IndexError, KeptAccounts, KeyBudget, KeyRecord, KeyReprieve,
-    KeyReprieved, KeyTtl, Resolved, SocialEntryState, SocialResidencyBytes, SweepInterval,
+    Coverage, HostedCoverage, IndexConfig, IndexError, KeptAccounts, KeyBudget, KeyRecord,
+    KeyReprieve, KeyReprieved, KeyTtl, Resolved, SocialEntryState, SocialResidencyBytes,
+    SweepInterval,
 };
 use knot_types::{
     ClonePath, CobId, OfferedKey, RecordAddress, RecordCid, RefName, RepoDid, RepoName,
@@ -830,7 +831,7 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
         panic!("The registry is materialized, so the knot knows who may push");
     };
     assert!(work.complete, "The one pusher's keys are on file");
-    index.keys().mark_ready(work.generation);
+    assert!(index.keys().claim_ready(&work, at(0)));
     assert_eq!(index.keys().coverage(), Coverage::Ready);
 
     let members = world.seed_members();
@@ -847,7 +848,7 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
     };
     world.add_member(members, "teq", 5);
     index.refresh_members().unwrap();
-    index.keys().mark_ready(rereading.generation);
+    assert!(index.keys().claim_ready(&rereading, at(0)));
     assert_eq!(
         index.keys().coverage(),
         Coverage::Warming,
@@ -859,8 +860,14 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
 #[test]
 fn a_social_refresh_leaves_the_key_set_covered() {
     let (world, repo, _) = kelp_ticket();
+    world.seed_registry(&repo);
     let (index, social) = world.index().split_social();
-    index.keys().mark_ready(index.grant_generation());
+    index.refresh_registry().unwrap();
+    index.warm_collaborators();
+    index
+        .keys()
+        .record(&acc("nel"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
+    claim_ready(&index);
     let before = index.generation();
     social.for_repo(&repo).refresh().unwrap();
     social.for_repo(&repo).ensure().unwrap();
@@ -1164,6 +1171,16 @@ fn hour(from: i64) -> knot_index::KeyLease {
 
 fn sweep() -> SweepInterval {
     SweepInterval::from_secs(60)
+}
+
+fn claim_ready(index: &knot_index::Index) {
+    let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
+        panic!("The registry is materialized, so the knot knows who may push");
+    };
+    assert!(
+        index.keys().claim_ready(&work, at(0)),
+        "every pusher's keys are on file"
+    );
 }
 
 fn pushers_complete(index: &knot_index::Index, now: knot_types::UnixSeconds) -> bool {
@@ -2592,8 +2609,10 @@ fn resident(multiple: u64) -> (World, Vec<RepoDid>, knot_index::SocialIndex) {
         panic!("Projection oughtta be built");
     };
     let index = world
-        .index()
-        .with_social_residency(SocialResidencyBytes::new(one.get() * multiple))
+        .index_with(IndexConfig {
+            social_residency: SocialResidencyBytes::new(one.get() * multiple),
+            ..IndexConfig::default()
+        })
         .split_social()
         .1;
     (world, repos, index)

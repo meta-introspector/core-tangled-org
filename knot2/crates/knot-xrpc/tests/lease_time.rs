@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use http::StatusCode;
-use knot_index::{Index, LeaseTtl, Resolved};
+use knot_index::{Index, IndexConfig, LeaseTtl, Resolved};
 use knot_types::{AccountDid, RepoDid, UnixSeconds, Visibility};
 
 use common::{
@@ -258,7 +258,11 @@ fn persist(world: &World, index: &Index, at: UnixSeconds) {
 }
 
 fn restarted(world: &World, ttl: LeaseTtl, at: UnixSeconds) -> Index {
-    let index = Index::new(&world.state.meta_path, world.layout.clone()).with_lease_ttl(ttl);
+    let config = IndexConfig {
+        lease_ttl: ttl,
+        ..IndexConfig::default()
+    };
+    let index = Index::with_config(&world.state.meta_path, world.layout.clone(), config);
     index.rebuild().unwrap();
     index.warm_collaborators();
     knot_xrpc::load_leases(&index, &world.state.repos, &world.state.knot_did, at);

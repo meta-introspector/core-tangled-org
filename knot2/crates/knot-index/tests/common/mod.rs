@@ -11,7 +11,7 @@ use knot_cobs::{
     RegistryChange, Removal, TicketChange, TicketCob,
 };
 use knot_git::{Layout, Repo};
-use knot_index::{Index, KeyBudget, SocialIndex};
+use knot_index::{Index, IndexConfig, KeyBudget, SocialIndex};
 use knot_record::comment::CommentRef;
 use knot_record::pull::PatchRecord;
 use knot_record::reaction::ReactionRecord;
@@ -138,8 +138,15 @@ impl World {
         self.index().split_social().1
     }
 
-    pub fn index_within(&self, budget: KeyBudget) -> Index {
-        Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
+    pub fn index_with(&self, config: IndexConfig) -> Index {
+        Index::with_config(&self.meta_path, self.layout.clone(), config)
+    }
+
+    pub fn index_within(&self, key_budget: KeyBudget) -> Index {
+        self.index_with(IndexConfig {
+            key_budget,
+            ..IndexConfig::default()
+        })
     }
 
     pub fn on_meta<P: KnotAuthored>(&self, object: CobId, change: &P, t: i64) {
