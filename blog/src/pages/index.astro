@@ -25,7 +25,7 @@ const byline = ({ data }: Post) => data.authors.map((author) => author.name).joi
 	{
 		latest && (
 			<LayerCard as="a" href={`/${latest.data.slug}`} class="mb-xl bg-background-default hover:bg-background-subtle transition-colors">
-				<LayerCardSecondary class="flex-col items-stretch gap-xs p-xs">
+				<LayerCardSecondary class="flex-col items-stretch gap-xs p-xs!">
 					<span class="meta flex items-center justify-between gap-md">
 						<span class="flex items-center gap-xs">
 							<span class="flex -space-x-1.5">
