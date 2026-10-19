@@ -23,7 +23,7 @@ import {
 
 export const ATTESTATION_COLLECTION = nsidOf("org.tangled.graph.attestation");
 
-const LIST_COB_VERSIONS = nsidOf("sh.tangled.repo.listCobVersions");
+const LIST_RECORD_VERSIONS = nsidOf("org.tangled.repo.listRecordVersions");
 const STORAGE_PREFIX = "tangled:attestations:";
 const SETTLED_PREFIX = "tangled:attestations:settled:";
 const SETTLED_LIMIT = 200;
@@ -168,7 +168,7 @@ const changeIdOf = async (
 	const deadline = Date.now() + ENRICHMENT_DEADLINE_MS;
 	let found: string | undefined;
 	for (let offset = 0; Date.now() < deadline;) {
-		const url = new URL(`https://${knot}/xrpc/${LIST_COB_VERSIONS}`);
+		const url = new URL(`https://${knot}/xrpc/${LIST_RECORD_VERSIONS}`);
 		url.searchParams.set("uri", subject.uri);
 		url.searchParams.set("limit", String(PAGE_SIZE));
 		url.searchParams.set("cursor", String(offset));

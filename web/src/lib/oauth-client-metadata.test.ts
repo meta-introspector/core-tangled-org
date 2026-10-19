@@ -10,7 +10,8 @@ const KNOT_WRITE_LXMS = [
 	"com.atproto.repo.putRecord",
 	"com.atproto.repo.deleteRecord",
 	"com.atproto.repo.uploadBlob",
-	"sh.tangled.repo.pull.merge"
+	"org.tangled.repo.deleteRepo",
+	"org.tangled.review.mergePatch"
 ] as const;
 
 describe("oauth client scope", () => {

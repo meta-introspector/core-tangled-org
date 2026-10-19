@@ -42,13 +42,13 @@ describe("pull writes on the knot", () => {
 
 		await pull.mergePull(agent, knot, patchUri);
 
-		expect(calls[0].url).toBe(`https://${knot}/xrpc/sh.tangled.repo.pull.merge`);
-		expect(calls[0].body).toEqual({ repo, rkey: "bafypatch" });
-		expect(minted).toEqual(["sh.tangled.repo.pull.merge"]);
+		expect(calls[0].url).toBe(`https://${knot}/xrpc/org.tangled.review.mergePatch`);
+		expect(calls[0].body).toEqual({ repo, patch: "bafypatch" });
+		expect(minted).toEqual(["org.tangled.review.mergePatch"]);
 		const wanted = [
 			{
 				resource: "rpc",
-				lxm: nsidOf("sh.tangled.repo.pull.merge"),
+				lxm: nsidOf("org.tangled.review.mergePatch"),
 				aud: repo
 			}
 		] as const;

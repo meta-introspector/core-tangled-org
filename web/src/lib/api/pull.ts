@@ -60,7 +60,7 @@ export const openPull = async (
 	return ticket;
 };
 
-const PULL_MERGE_NSID = nsidOf("sh.tangled.repo.pull.merge");
+const MERGE_PATCH_NSID = nsidOf("org.tangled.review.mergePatch");
 
 export const mergePull = async (
 	agent: OAuthUserAgent,
@@ -68,7 +68,7 @@ export const mergePull = async (
 	patch: AtUri
 ): Promise<void> => {
 	const { repo, rkey } = parseCanonicalResourceUri(patch);
-	await knotProcedure(agent, knot, didOf(repo), PULL_MERGE_NSID, { rkey });
+	await knotProcedure(agent, knot, didOf(repo), MERGE_PATCH_NSID, { patch: rkey });
 };
 
 const DELETE_BRANCH_NSID = nsidOf("org.tangled.temp.git.deleteBranch");
