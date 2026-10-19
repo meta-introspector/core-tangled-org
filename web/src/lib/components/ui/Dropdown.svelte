@@ -154,6 +154,14 @@
 		if (!open) menuElement?.showPopover();
 	};
 
+	export function showMenu() {
+		show();
+	}
+
+	export function hideMenu() {
+		close();
+	}
+
 	const toggleMenu = () => {
 		if (open && !closing) close();
 		else show();
