@@ -42,7 +42,8 @@
 		if (!current || !usable) return;
 		await redeemInviteCode(current, knot, code);
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent: current });
-		await editSavedServices(ctx, "knots", (hosts) =>
+		// joined reads this action's data, so it has to answer with something
+		return editSavedServices(ctx, "knots", (hosts) =>
 			hosts.includes(knot) ? hosts : [...hosts, knot]
 		);
 	});
