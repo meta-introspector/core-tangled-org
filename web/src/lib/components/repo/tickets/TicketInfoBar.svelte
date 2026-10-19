@@ -44,9 +44,7 @@
 		extraInfo
 	}: Props = $props();
 
-	const row = $derived(
-		stacked ? "contents" : "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents"
-	);
+	const row = "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents";
 	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
 </script>
 
@@ -70,26 +68,26 @@
 	{/if}
 {/snippet}
 
+{#if stacked}
+	<div class="flex min-w-0 items-center gap-xs sm:hidden">
+		<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
+		<ProfilePopover identifier={authorDid} class="min-w-0">
+			<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
+		</ProfilePopover>
+		<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
+	</div>
+{/if}
+
 <div
-	class="flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm"
+	class={[
+		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+		stacked && "max-sm:hidden"
+	]}
 >
 	<span class={row}>
-		{#if stacked}
-			<span class="flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents">
-				<TicketStatePill {isPull} {state} />
-				<span class="ml-2xs flex flex-wrap items-center gap-x-xs sm:hidden">
-					{#if targetBranch}
-						{@render branch(targetBranch)}
-						<Separator variant="dot" />
-					{/if}
-					<TimeAgo value={createdAt} />
-				</span>
-			</span>
-		{:else}
-			<TicketStatePill {isPull} {state} />
-		{/if}
+		<TicketStatePill {isPull} {state} />
 
-		<span class={["ml-2xs flex flex-wrap items-center gap-1.5", stacked && "max-sm:ml-0"]}>
+		<span class="ml-2xs flex flex-wrap items-center gap-1.5">
 			{#if openedBy}
 				<span class="whitespace-nowrap">
 					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
@@ -113,11 +111,11 @@
 
 	<span class={row}>
 		<Separator variant="dot" class="max-sm:hidden" />
-		<TimeAgo value={createdAt} class={stacked ? "max-sm:hidden" : undefined} />
+		<TimeAgo value={createdAt} />
 
 		{#if targetBranch}
-			<Separator variant="dot" class={stacked ? "max-sm:hidden" : undefined} />
-			<span class={["ml-2xs", stacked && "max-sm:hidden"]}>
+			<Separator variant="dot" />
+			<span class="ml-2xs">
 				targeting
 				{@render branch(targetBranch)}
 			</span>
