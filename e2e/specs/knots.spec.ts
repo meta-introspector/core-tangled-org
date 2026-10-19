@@ -10,6 +10,7 @@ import {
 	newSpindle,
 	not,
 	page,
+	refusal,
 	spindles,
 	target,
 	testid,
@@ -102,13 +103,16 @@ flow("adding a knot keeps the saved spindles when the saved list cannot be read"
 	.at(spindles)
 	.sees(text(savedSpindle))
 
+	// saving without reading would wipe the spindles, so the add is refused until the read works
 	.open(newKnot)
 	.step("the saved list can't be read", failSavedList)
 	.fill(testid("address"), addedKnot)
 	.click(testid("submit"))
-	.at(knots)
+	.sees(refusal("the e2e flow cut this read"))
+	.at(newKnot)
 	.step("the saved list can be read again", restoreSavedList)
-	.reload()
+	.click(testid("submit"))
+	.at(knots)
 	.sees(text(addedKnot))
 
 	.open(spindles)
