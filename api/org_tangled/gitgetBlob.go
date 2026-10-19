@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.git.getBlob
+// schema: org.tangled.git.getBlob
 
 import (
 	"bytes"
@@ -12,15 +12,15 @@ import (
 )
 
 const (
-	TempGitGetBlobNSID = "org.tangled.temp.git.getBlob"
+	GitGetBlobNSID = "org.tangled.git.getBlob"
 )
 
-// TempGitGetBlob calls the XRPC method "org.tangled.temp.git.getBlob".
+// GitGetBlob calls the XRPC method "org.tangled.git.getBlob".
 //
 // path: Path within the repository tree
 // ref: Git reference (branch, tag, or commit SHA)
 // repo: DID of the repository
-func TempGitGetBlob(ctx context.Context, c util.LexClient, path string, ref string, repo string) ([]byte, error) {
+func GitGetBlob(ctx context.Context, c util.LexClient, path string, ref string, repo string) ([]byte, error) {
 	buf := new(bytes.Buffer)
 
 	params := map[string]interface{}{}
@@ -29,7 +29,7 @@ func TempGitGetBlob(ctx context.Context, c util.LexClient, path string, ref stri
 		params["ref"] = ref
 	}
 	params["repo"] = repo
-	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.git.getBlob", params, nil, buf); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.git.getBlob", params, nil, buf); err != nil {
 		return nil, err
 	}
 

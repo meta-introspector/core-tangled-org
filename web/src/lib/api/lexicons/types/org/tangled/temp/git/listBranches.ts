@@ -1,17 +1,17 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitDefs from "../../../../sh/tangled/git/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _branchInfoSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.temp.git.listBranches#branchInfo"),
   ),
   get author() {
-    return ShTangledGitDefs.signatureSchema;
+    return OrgTangledGitDefs.signatureSchema;
   },
   get committer() {
-    return ShTangledGitDefs.signatureSchema;
+    return OrgTangledGitDefs.signatureSchema;
   },
   /**
    * Latest commit message

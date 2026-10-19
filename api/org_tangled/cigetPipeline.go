@@ -17,11 +17,13 @@ const (
 // CiGetPipeline calls the XRPC method "org.tangled.ci.getPipeline".
 //
 // pipeline: Spindle-local pipeline id
-func CiGetPipeline(ctx context.Context, c util.LexClient, pipeline string) (*CiPipeline, error) {
+// repo: Repository DID
+func CiGetPipeline(ctx context.Context, c util.LexClient, pipeline string, repo string) (*CiPipeline, error) {
 	var out CiPipeline
 
 	params := map[string]interface{}{}
 	params["pipeline"] = pipeline
+	params["repo"] = repo
 	if err := c.LexDo(ctx, util.Query, "", "org.tangled.ci.getPipeline", params, nil, &out); err != nil {
 		return nil, err
 	}

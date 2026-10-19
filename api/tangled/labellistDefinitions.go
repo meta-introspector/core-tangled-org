@@ -18,7 +18,7 @@ const (
 type LabelListDefinitions_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	Uri string  `json:"uri" cborgen:"uri"`
-	// value: Embedded sh.tangled.label.definition record
+	// value: Embedded org.tangled.label.definition record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
 
@@ -35,7 +35,7 @@ type LabelListDefinitions_Output struct {
 // cursor: Pagination cursor
 // offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
-// subject: Scope identifier whose label definitions to list.
+// subject: DID of the repo whose label definitions to list.
 func LabelListDefinitions(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*LabelListDefinitions_Output, error) {
 	var out LabelListDefinitions_Output
 

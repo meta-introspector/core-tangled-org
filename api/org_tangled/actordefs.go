@@ -2,22 +2,22 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.actor.defs
+// schema: org.tangled.actor.defs
 
 const ()
 
-// TempActorDefs_SavedKnotPref is a "savedKnotPref" in the org.tangled.temp.actor.defs schema.
-type TempActorDefs_SavedKnotPref struct {
-	Items []*TempActorDefs_SavedService `json:"items" cborgen:"items"`
+// ActorDefs_ProfileViewBasic is a "profileViewBasic" in the org.tangled.actor.defs schema.
+type ActorDefs_ProfileViewBasic struct {
+	Avatar *string                `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
+	Did    string                 `json:"did" cborgen:"did"`
+	Handle string                 `json:"handle" cborgen:"handle"`
+	Viewer *ActorDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
-// TempActorDefs_SavedService is a "savedService" in the org.tangled.temp.actor.defs schema.
-type TempActorDefs_SavedService struct {
-	Id    string `json:"id" cborgen:"id"`
-	Value string `json:"value" cborgen:"value"`
-}
-
-// TempActorDefs_SavedSpindlePref is a "savedSpindlePref" in the org.tangled.temp.actor.defs schema.
-type TempActorDefs_SavedSpindlePref struct {
-	Items []*TempActorDefs_SavedService `json:"items" cborgen:"items"`
+// ActorDefs_ViewerState is a "viewerState" in the org.tangled.actor.defs schema.
+//
+// Metadata about the requesting account's relationship with the subject account. Only has meaningful content for authed requests.
+type ActorDefs_ViewerState struct {
+	FollowedBy *string `json:"followedBy,omitempty" cborgen:"followedBy,omitempty"`
+	Following  *string `json:"following,omitempty" cborgen:"following,omitempty"`
 }

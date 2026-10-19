@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitTempDefs from "../../../../sh/tangled/git/temp/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getTree", {
   params: /*#__PURE__*/ v.object({
@@ -27,7 +27,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getTree", {
         return /*#__PURE__*/ v.array(treeEntrySchema);
       },
       get lastCommit() {
-        return /*#__PURE__*/ v.optional(ShTangledGitTempDefs.commitSchema);
+        return /*#__PURE__*/ v.optional(OrgTangledGitDefs.commitSchema);
       },
     }),
   },
@@ -37,7 +37,7 @@ const _treeEntrySchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.temp.git.getTree#treeEntry"),
   ),
   get lastCommit() {
-    return /*#__PURE__*/ v.optional(ShTangledGitTempDefs.commitSchema);
+    return /*#__PURE__*/ v.optional(OrgTangledGitDefs.commitSchema);
   },
   /**
    * File mode

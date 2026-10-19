@@ -7,6 +7,7 @@ package tangled
 import (
 	"context"
 
+	comatprototypes "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/lex/util"
 )
 
@@ -24,6 +25,13 @@ type QueryEnrichResponse_Input struct {
 	Viewer *string `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 	// xrpc: NSID of the inner query to run, e.g. sh.tangled.repo.listRepos.
 	Xrpc string `json:"xrpc" cborgen:"xrpc"`
+}
+
+// QueryEnrichResponse_Labels is a "labels" in the sh.tangled.query.enrichResponse schema.
+//
+// Moderation labels the configured labeler applied. Only !hide and !warn are served, takedowns leave subjects out instead. Use collection:. for labels on the record, collection:.repo for labels on its author's account. Absent when there are none.
+type QueryEnrichResponse_Labels struct {
+	Labels []*comatprototypes.LabelDefs_Label `json:"labels" cborgen:"labels"`
 }
 
 // QueryEnrichResponse_LinkDescriptor is a "linkDescriptor" in the sh.tangled.query.enrichResponse schema.

@@ -8,7 +8,6 @@ import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
-	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
@@ -36,8 +35,8 @@ type TempSearchSearchCode_FileResult struct {
 	// path: File path relative to repository root.
 	Path string `json:"path" cborgen:"path"`
 	// ranges: set for a filename match
-	Ranges []*TempSearchSearchCode_Highlight      `json:"ranges,omitempty" cborgen:"ranges,omitempty"`
-	Repo   *shtangledtypes.RepoDefs_RepoViewBasic `json:"repo" cborgen:"repo"`
+	Ranges []*TempSearchSearchCode_Highlight `json:"ranges,omitempty" cborgen:"ranges,omitempty"`
+	Repo   *RepoDefs_RepoViewBasic           `json:"repo" cborgen:"repo"`
 }
 
 // TempSearchSearchCode_Highlight is a "highlight" in the org.tangled.temp.search.searchCode schema.

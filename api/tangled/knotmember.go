@@ -15,7 +15,7 @@ const (
 func init() {
 	util.RegisterType("sh.tangled.knot.member", &KnotMember{})
 } //
-// DEPRECATED: knot member list is not published any more.
+// DEPRECATED: replaced by org.tangled.knot.member.
 //
 // RECORDTYPE: KnotMember
 type KnotMember struct {

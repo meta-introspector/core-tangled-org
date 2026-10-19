@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitDefs from "../../../../sh/tangled/git/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _annotationSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -12,7 +12,7 @@ const _annotationSchema = /*#__PURE__*/ v.object({
    */
   message: /*#__PURE__*/ v.string(),
   get tagger() {
-    return /*#__PURE__*/ v.optional(ShTangledGitDefs.signatureSchema);
+    return /*#__PURE__*/ v.optional(OrgTangledGitDefs.signatureSchema);
   },
 });
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.listTags", {
@@ -63,7 +63,7 @@ const _tagInfoSchema = /*#__PURE__*/ v.object({
     return /*#__PURE__*/ v.optional(annotationSchema);
   },
   get author() {
-    return ShTangledGitDefs.signatureSchema;
+    return OrgTangledGitDefs.signatureSchema;
   },
   /**
    * Latest commit message

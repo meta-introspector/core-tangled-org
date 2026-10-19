@@ -20,7 +20,7 @@ const (
 type FeedListComments_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	Uri string  `json:"uri" cborgen:"uri"`
-	// value: Embedded sh.tangled.feed.comment record
+	// value: Embedded org.tangled.feed.comment record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
 

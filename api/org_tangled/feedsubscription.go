@@ -23,9 +23,11 @@ func init() {
 } //
 // RECORDTYPE: FeedSubscription
 type FeedSubscription struct {
-	LexiconTypeID string                    `json:"$type,const=org.tangled.feed.subscription" cborgen:"$type,const=org.tangled.feed.subscription"`
-	CreatedAt     string                    `json:"createdAt" cborgen:"createdAt"`
-	Subject       *FeedSubscription_Subject `json:"subject" cborgen:"subject"`
+	LexiconTypeID string `json:"$type,const=org.tangled.feed.subscription" cborgen:"$type,const=org.tangled.feed.subscription"`
+	CreatedAt     string `json:"createdAt" cborgen:"createdAt"`
+	// ignore: mute this thread
+	Ignore  *bool                     `json:"ignore,omitempty" cborgen:"ignore,omitempty"`
+	Subject *FeedSubscription_Subject `json:"subject" cborgen:"subject"`
 }
 
 // FeedSubscription_Record is a "record" in the org.tangled.feed.subscription schema.

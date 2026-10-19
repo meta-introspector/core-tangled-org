@@ -1,9 +1,9 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
+import * as OrgTangledActorDefs from "../actor/defs.js";
 import * as OrgTangledLabelDefs from "../label/defs.js";
 import * as OrgTangledMarkupMarkdown from "../markup/markdown.js";
-import * as ShTangledActorDefs from "../../../sh/tangled/actor/defs.js";
-import * as ShTangledRepoDefs from "../../../sh/tangled/repo/defs.js";
+import * as OrgTangledRepoDefs from "../repo/defs.js";
 
 const _ticketStateSchema = /*#__PURE__*/ v.literalEnum([
   "closed",
@@ -18,7 +18,7 @@ const _ticketViewDetailedSchema = /*#__PURE__*/ v.object({
    * Last editor of the ticket record (`x-tngl-editor`).
    */
   get author() {
-    return ShTangledActorDefs.profileViewBasicSchema;
+    return OrgTangledActorDefs.profileViewBasicSchema;
   },
   get body() {
     return /*#__PURE__*/ v.optional(
@@ -28,7 +28,7 @@ const _ticketViewDetailedSchema = /*#__PURE__*/ v.object({
   cid: /*#__PURE__*/ v.cidString(),
   createdAt: /*#__PURE__*/ v.datetimeString(),
   get repo() {
-    return ShTangledRepoDefs.repoViewBasicSchema;
+    return OrgTangledRepoDefs.repoViewBasicSchema;
   },
   get state() {
     return ticketStateSchema;

@@ -10,28 +10,31 @@ import (
 
 	comatprototypes "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/lex/util"
+	orgtangledtypes "tangled.org/core/api/org_tangled"
 )
 
 const ()
 
 // FeedDefs_CommentView is a "commentView" in the sh.tangled.feed.defs schema.
 type FeedDefs_CommentView struct {
-	Body      *FeedDefs_CommentView_Body     `json:"body" cborgen:"body"`
-	Cid       string                         `json:"cid" cborgen:"cid"`
-	CreatedAt string                         `json:"createdAt" cborgen:"createdAt"`
-	Embed     *FeedDefs_CommentView_Embed    `json:"embed,omitempty" cborgen:"embed,omitempty"`
-	ReplyTo   *comatprototypes.RepoStrongRef `json:"replyTo,omitempty" cborgen:"replyTo,omitempty"`
-	Subject   *comatprototypes.RepoStrongRef `json:"subject" cborgen:"subject"`
-	Uri       string                         `json:"uri" cborgen:"uri"`
+	Body      *FeedDefs_CommentView_Body `json:"body" cborgen:"body"`
+	Cid       string                     `json:"cid" cborgen:"cid"`
+	CreatedAt string                     `json:"createdAt" cborgen:"createdAt"`
+	// editor: Who wrote this version (`x-tngl-editor`). A knot-hosted comment's uri names the repo, not the writer.
+	Editor  *string                        `json:"editor,omitempty" cborgen:"editor,omitempty"`
+	Embed   *FeedDefs_CommentView_Embed    `json:"embed,omitempty" cborgen:"embed,omitempty"`
+	ReplyTo *comatprototypes.RepoStrongRef `json:"replyTo,omitempty" cborgen:"replyTo,omitempty"`
+	Subject *comatprototypes.RepoStrongRef `json:"subject" cborgen:"subject"`
+	Uri     string                         `json:"uri" cborgen:"uri"`
 }
 
 type FeedDefs_CommentView_Body struct {
-	MarkupMarkdown *MarkupMarkdown
+	MarkupMarkdown *orgtangledtypes.MarkupMarkdown
 }
 
 func (t *FeedDefs_CommentView_Body) MarshalJSON() ([]byte, error) {
 	if t.MarkupMarkdown != nil {
-		t.MarkupMarkdown.LexiconTypeID = "sh.tangled.markup.markdown"
+		t.MarkupMarkdown.LexiconTypeID = "org.tangled.markup.markdown"
 		return json.Marshal(t.MarkupMarkdown)
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
@@ -43,8 +46,8 @@ func (t *FeedDefs_CommentView_Body) UnmarshalJSON(b []byte) error {
 	}
 
 	switch typ {
-	case "sh.tangled.markup.markdown":
-		t.MarkupMarkdown = new(MarkupMarkdown)
+	case "org.tangled.markup.markdown":
+		t.MarkupMarkdown = new(orgtangledtypes.MarkupMarkdown)
 		return json.Unmarshal(b, t.MarkupMarkdown)
 
 	default:

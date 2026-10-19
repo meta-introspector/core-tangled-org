@@ -20,7 +20,7 @@ type RepoCreate_Input struct {
 	DefaultBranch *string `json:"defaultBranch,omitempty" cborgen:"defaultBranch,omitempty"`
 	// name: Name of the repository
 	Name string `json:"name" cborgen:"name"`
-	// repoDid: Optional user-provided did:web to use as the repo identity instead of minting a did:plc.
+	// repoDid: Optional user-provided DID to use as the repo identity instead of minting one.
 	RepoDid *string `json:"repoDid,omitempty" cborgen:"repoDid,omitempty"`
 	// rkey: Rkey of the repository record
 	Rkey string `json:"rkey" cborgen:"rkey"`

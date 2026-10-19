@@ -2,7 +2,7 @@ import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
 import { nsidOf } from "$lib/api/syntax";
 import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
-import type * as GitDefs from "$lib/api/lexicons/types/sh/tangled/git/temp/defs";
+import type * as GitDefs from "$lib/api/lexicons/types/org/tangled/git/defs";
 import type * as MirrorGetRef from "$lib/api/lexicons/types/org/tangled/temp/git/getRef";
 import type * as MirrorEntry from "$lib/api/lexicons/types/org/tangled/temp/git/getEntry";
 import type * as MirrorListBranches from "$lib/api/lexicons/types/org/tangled/temp/git/listBranches";

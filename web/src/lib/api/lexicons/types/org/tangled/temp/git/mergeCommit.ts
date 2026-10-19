@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitDefs from "../../../../sh/tangled/git/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.procedure(
   "org.tangled.temp.git.mergeCommit",
@@ -42,7 +42,7 @@ const _mergeCommitContentSchema = /*#__PURE__*/ v.object({
     ),
   ),
   get author() {
-    return /*#__PURE__*/ v.optional(ShTangledGitDefs.signatureSchema);
+    return /*#__PURE__*/ v.optional(OrgTangledGitDefs.signatureSchema);
   },
   /**
    * @maxLength 1000000

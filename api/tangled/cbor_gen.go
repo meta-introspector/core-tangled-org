@@ -3469,7 +3469,7 @@ func (t *EmbedCommit) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 
-	// t.Commit (tangled.EmbedCommit_Commit) (struct)
+	// t.Commit (tangled.GitOid) (struct)
 	if len("commit") > 1000000 {
 		return xerrors.Errorf("Value in field \"commit\" was too long")
 	}
@@ -3550,7 +3550,7 @@ func (t *EmbedCommit) UnmarshalCBOR(r io.Reader) (err error) {
 
 				t.LexiconTypeID = string(sval)
 			}
-			// t.Commit (tangled.EmbedCommit_Commit) (struct)
+			// t.Commit (tangled.GitOid) (struct)
 		case "commit":
 
 			{
@@ -3563,7 +3563,7 @@ func (t *EmbedCommit) UnmarshalCBOR(r io.Reader) (err error) {
 					if err := cr.UnreadByte(); err != nil {
 						return err
 					}
-					t.Commit = new(EmbedCommit_Commit)
+					t.Commit = new(GitOid)
 					if err := t.Commit.UnmarshalCBOR(cr); err != nil {
 						return xerrors.Errorf("unmarshaling t.Commit pointer: %w", err)
 					}
@@ -4772,7 +4772,7 @@ func (t *GitOid) MarshalCBOR(w io.Writer) error {
 
 	cw := cbg.NewCborWriter(w)
 
-	if _, err := cw.Write([]byte{162}); err != nil {
+	if _, err := cw.Write([]byte{161}); err != nil {
 		return err
 	}
 
@@ -4796,25 +4796,6 @@ func (t *GitOid) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 	if _, err := cw.WriteString(string(t.Oid)); err != nil {
-		return err
-	}
-
-	// t.LexiconTypeID (string) (string)
-	if len("$type") > 1000000 {
-		return xerrors.Errorf("Value in field \"$type\" was too long")
-	}
-
-	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("$type"))); err != nil {
-		return err
-	}
-	if _, err := cw.WriteString(string("$type")); err != nil {
-		return err
-	}
-
-	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sh.tangled.git.oid"))); err != nil {
-		return err
-	}
-	if _, err := cw.WriteString(string("sh.tangled.git.oid")); err != nil {
 		return err
 	}
 	return nil
@@ -4845,7 +4826,7 @@ func (t *GitOid) UnmarshalCBOR(r io.Reader) (err error) {
 
 	n := extra
 
-	nameBuf := make([]byte, 5)
+	nameBuf := make([]byte, 3)
 	for i := uint64(0); i < n; i++ {
 		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
 		if err != nil {
@@ -4871,17 +4852,6 @@ func (t *GitOid) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.Oid = string(sval)
-			}
-			// t.LexiconTypeID (string) (string)
-		case "$type":
-
-			{
-				sval, err := cbg.ReadStringWithMax(cr, 1000000)
-				if err != nil {
-					return err
-				}
-
-				t.LexiconTypeID = string(sval)
 			}
 
 		default:

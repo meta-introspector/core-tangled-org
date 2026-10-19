@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.webhook.listWebhooks
+// schema: org.tangled.webhook.listWebhooks
 
 import (
 	"context"
@@ -11,37 +11,37 @@ import (
 )
 
 const (
-	TempWebhookListWebhooksNSID = "org.tangled.temp.webhook.listWebhooks"
+	WebhookListWebhooksNSID = "org.tangled.webhook.listWebhooks"
 )
 
-// TempWebhookListWebhooks_Output is the output of a org.tangled.temp.webhook.listWebhooks call.
-type TempWebhookListWebhooks_Output struct {
-	Webhooks []*TempWebhookListWebhooks_Webhook `json:"webhooks" cborgen:"webhooks"`
+// WebhookListWebhooks_Output is the output of a org.tangled.webhook.listWebhooks call.
+type WebhookListWebhooks_Output struct {
+	Webhooks []*WebhookListWebhooks_Webhook `json:"webhooks" cborgen:"webhooks"`
 }
 
-// TempWebhookListWebhooks_Webhook is a "webhook" in the org.tangled.temp.webhook.listWebhooks schema.
-type TempWebhookListWebhooks_Webhook struct {
+// WebhookListWebhooks_Webhook is a "webhook" in the org.tangled.webhook.listWebhooks schema.
+type WebhookListWebhooks_Webhook struct {
 	// active: Whether the webhook is currently enabled.
 	Active    bool   `json:"active" cborgen:"active"`
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
-	// events: Event types this webhook is subscribed to (e.g. 'push', 'repository:renamed').
-	Events []string `json:"events" cborgen:"events"`
+	// events: Event types this webhook is subscribed to.
+	Events []*string `json:"events" cborgen:"events"`
 	// id: Webhook identifier.
-	Id        int64   `json:"id" cborgen:"id"`
+	Id        string  `json:"id" cborgen:"id"`
 	UpdatedAt *string `json:"updatedAt,omitempty" cborgen:"updatedAt,omitempty"`
 	// url: Endpoint URL that receives webhook payloads.
 	Url string `json:"url" cborgen:"url"`
 }
 
-// TempWebhookListWebhooks calls the XRPC method "org.tangled.temp.webhook.listWebhooks".
+// WebhookListWebhooks calls the XRPC method "org.tangled.webhook.listWebhooks".
 //
-// repoDid: DID of the repository as minted by the knot.
-func TempWebhookListWebhooks(ctx context.Context, c util.LexClient, repoDid string) (*TempWebhookListWebhooks_Output, error) {
-	var out TempWebhookListWebhooks_Output
+// repo: DID of the repository as minted by the knot.
+func WebhookListWebhooks(ctx context.Context, c util.LexClient, repo string) (*WebhookListWebhooks_Output, error) {
+	var out WebhookListWebhooks_Output
 
 	params := map[string]interface{}{}
-	params["repoDid"] = repoDid
-	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.webhook.listWebhooks", params, nil, &out); err != nil {
+	params["repo"] = repo
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.webhook.listWebhooks", params, nil, &out); err != nil {
 		return nil, err
 	}
 

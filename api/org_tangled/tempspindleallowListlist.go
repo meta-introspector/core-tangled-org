@@ -16,7 +16,7 @@ const (
 
 // TempSpindleAllowListList_Output is the output of a org.tangled.temp.spindle.allowList.list call.
 type TempSpindleAllowListList_Output struct {
-	// dids: Allow-list entries ordered lexically.
+	// dids: Allow-list entries.
 	Dids []string `json:"dids" cborgen:"dids"`
 }
 

@@ -24,7 +24,7 @@ type LabelCountDefinitions_Output struct {
 
 // LabelCountDefinitions calls the XRPC method "sh.tangled.label.countDefinitions".
 //
-// subject: Scope identifier whose label definitions to list.
+// subject: DID of the repo whose label definitions to count.
 func LabelCountDefinitions(ctx context.Context, c util.LexClient, subject string) (*LabelCountDefinitions_Output, error) {
 	var out LabelCountDefinitions_Output
 

@@ -16,7 +16,7 @@ const (
 
 // RepoSetContributionPolicy_Input is the input argument to a sh.tangled.repo.setContributionPolicy call.
 type RepoSetContributionPolicy_Input struct {
-	// contributionPolicy: anyone: any account with a DID can contribute. Members: accounts on this knot's member roll. Collaborators: the owner and the repository's collaborators.
+	// contributionPolicy: anyone: any account with a DID can contribute. Members: accounts on this knot's member grant list. Collaborators: the owner and the repository's collaborators.
 	ContributionPolicy string `json:"contributionPolicy" cborgen:"contributionPolicy"`
 	// repo: DID of the repository this policy change is for
 	Repo string `json:"repo" cborgen:"repo"`

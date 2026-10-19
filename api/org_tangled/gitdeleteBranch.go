@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.git.deleteBranch
+// schema: org.tangled.git.deleteBranch
 
 import (
 	"context"
@@ -11,19 +11,19 @@ import (
 )
 
 const (
-	TempGitDeleteBranchNSID = "org.tangled.temp.git.deleteBranch"
+	GitDeleteBranchNSID = "org.tangled.git.deleteBranch"
 )
 
-// TempGitDeleteBranch_Input is the input argument to a org.tangled.temp.git.deleteBranch call.
-type TempGitDeleteBranch_Input struct {
+// GitDeleteBranch_Input is the input argument to a org.tangled.git.deleteBranch call.
+type GitDeleteBranch_Input struct {
 	Branch string `json:"branch" cborgen:"branch"`
 	// repo: DID of the repository
 	Repo string `json:"repo" cborgen:"repo"`
 }
 
-// TempGitDeleteBranch calls the XRPC method "org.tangled.temp.git.deleteBranch".
-func TempGitDeleteBranch(ctx context.Context, c util.LexClient, input *TempGitDeleteBranch_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.git.deleteBranch", nil, input, nil); err != nil {
+// GitDeleteBranch calls the XRPC method "org.tangled.git.deleteBranch".
+func GitDeleteBranch(ctx context.Context, c util.LexClient, input *GitDeleteBranch_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.git.deleteBranch", nil, input, nil); err != nil {
 		return err
 	}
 

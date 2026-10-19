@@ -16,13 +16,13 @@ const (
 
 // RepoReserveKey_Input is the input argument to a sh.tangled.repo.reserveKey call.
 type RepoReserveKey_Input struct {
-	// repoDid: The did:web identity the repository will use.
+	// repoDid: The DID this repository will use.
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`
 }
 
 // RepoReserveKey_Output is the output of a sh.tangled.repo.reserveKey call.
 type RepoReserveKey_Output struct {
-	// key: Multibase-encoded public key to publish in the did:web document.
+	// key: Multibase-encoded public key to publish in the DID document.
 	Key     string `json:"key" cborgen:"key"`
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`
 }

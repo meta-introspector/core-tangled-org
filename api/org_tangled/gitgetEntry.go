@@ -2,39 +2,38 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.git.getEntry
+// schema: org.tangled.git.getEntry
 
 import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
-	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
-	TempGitGetEntryNSID = "org.tangled.temp.git.getEntry"
+	GitGetEntryNSID = "org.tangled.git.getEntry"
 )
 
-// TempGitGetEntry_Output is the output of a org.tangled.temp.git.getEntry call.
-type TempGitGetEntry_Output struct {
-	LastCommit *shtangledtypes.GitTempDefs_Commit `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
-	Mode       string                             `json:"mode" cborgen:"mode"`
+// GitGetEntry_Output is the output of a org.tangled.git.getEntry call.
+type GitGetEntry_Output struct {
+	LastCommit *GitDefs_Commit `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
+	Mode       string          `json:"mode" cborgen:"mode"`
 	// name: The file name
 	Name string `json:"name" cborgen:"name"`
 	Oid  string `json:"oid" cborgen:"oid"`
 	// size: Blob size
 	Size int64 `json:"size" cborgen:"size"`
 	// submodule: Submodule information if path is a submodule
-	Submodule *shtangledtypes.GitTempDefs_Submodule `json:"submodule,omitempty" cborgen:"submodule,omitempty"`
+	Submodule *GitDefs_Submodule `json:"submodule,omitempty" cborgen:"submodule,omitempty"`
 }
 
-// TempGitGetEntry calls the XRPC method "org.tangled.temp.git.getEntry".
+// GitGetEntry calls the XRPC method "org.tangled.git.getEntry".
 //
 // path: path of the entity
-// ref: Git revision (branch, tag, or commit id)
+// ref: Git revision (branch, tag, or commit Object ID)
 // repo: DID of the repository
-func TempGitGetEntry(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*TempGitGetEntry_Output, error) {
-	var out TempGitGetEntry_Output
+func GitGetEntry(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*GitGetEntry_Output, error) {
+	var out GitGetEntry_Output
 
 	params := map[string]interface{}{}
 	params["path"] = path
@@ -42,7 +41,7 @@ func TempGitGetEntry(ctx context.Context, c util.LexClient, path string, ref str
 		params["ref"] = ref
 	}
 	params["repo"] = repo
-	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.git.getEntry", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.git.getEntry", params, nil, &out); err != nil {
 		return nil, err
 	}
 

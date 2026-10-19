@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitTempDefs from "../../../../sh/tangled/git/temp/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getEntry", {
   params: /*#__PURE__*/ v.object({
@@ -23,7 +23,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getEntry", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       get lastCommit() {
-        return /*#__PURE__*/ v.optional(ShTangledGitTempDefs.commitSchema);
+        return /*#__PURE__*/ v.optional(OrgTangledGitDefs.commitSchema);
       },
       mode: /*#__PURE__*/ v.literalEnum([
         "0040000",
@@ -46,7 +46,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getEntry", {
        * Submodule information if path is a submodule
        */
       get submodule() {
-        return /*#__PURE__*/ v.optional(ShTangledGitTempDefs.submoduleSchema);
+        return /*#__PURE__*/ v.optional(OrgTangledGitDefs.submoduleSchema);
       },
     }),
   },

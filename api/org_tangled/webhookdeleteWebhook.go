@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.webhook.deleteWebhook
+// schema: org.tangled.webhook.deleteWebhook
 
 import (
 	"context"
@@ -11,20 +11,20 @@ import (
 )
 
 const (
-	TempWebhookDeleteWebhookNSID = "org.tangled.temp.webhook.deleteWebhook"
+	WebhookDeleteWebhookNSID = "org.tangled.webhook.deleteWebhook"
 )
 
-// TempWebhookDeleteWebhook_Input is the input argument to a org.tangled.temp.webhook.deleteWebhook call.
-type TempWebhookDeleteWebhook_Input struct {
-	// id: Webhook ID to delete.
-	Id int64 `json:"id" cborgen:"id"`
-	// repoDid: DID of the repository as minted by the knot.
-	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+// WebhookDeleteWebhook_Input is the input argument to a org.tangled.webhook.deleteWebhook call.
+type WebhookDeleteWebhook_Input struct {
+	// repo: DID of the repository as minted by the knot.
+	Repo string `json:"repo" cborgen:"repo"`
+	// webhook: Webhook ID to delete.
+	Webhook string `json:"webhook" cborgen:"webhook"`
 }
 
-// TempWebhookDeleteWebhook calls the XRPC method "org.tangled.temp.webhook.deleteWebhook".
-func TempWebhookDeleteWebhook(ctx context.Context, c util.LexClient, input *TempWebhookDeleteWebhook_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.webhook.deleteWebhook", nil, input, nil); err != nil {
+// WebhookDeleteWebhook calls the XRPC method "org.tangled.webhook.deleteWebhook".
+func WebhookDeleteWebhook(ctx context.Context, c util.LexClient, input *WebhookDeleteWebhook_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.webhook.deleteWebhook", nil, input, nil); err != nil {
 		return err
 	}
 

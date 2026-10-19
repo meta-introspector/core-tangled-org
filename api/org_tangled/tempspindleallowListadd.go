@@ -16,7 +16,7 @@ const (
 
 // TempSpindleAllowListAdd_Input is the input argument to a org.tangled.temp.spindle.allowList.add call.
 type TempSpindleAllowListAdd_Input struct {
-	// did: DID of the account allowed to enroll repos on this spindle.
+	// did: DID of account that should be allowed to enroll repos on this here spindle.
 	Did string `json:"did" cborgen:"did"`
 }
 

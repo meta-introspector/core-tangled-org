@@ -2,28 +2,27 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.git.getTree
+// schema: org.tangled.git.getTree
 
 import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
-	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
-	TempGitGetTreeNSID = "org.tangled.temp.git.getTree"
+	GitGetTreeNSID = "org.tangled.git.getTree"
 )
 
-// TempGitGetTree_Output is the output of a org.tangled.temp.git.getTree call.
-type TempGitGetTree_Output struct {
-	Entries    []*TempGitGetTree_TreeEntry        `json:"entries" cborgen:"entries"`
-	LastCommit *shtangledtypes.GitTempDefs_Commit `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
+// GitGetTree_Output is the output of a org.tangled.git.getTree call.
+type GitGetTree_Output struct {
+	Entries    []*GitGetTree_TreeEntry `json:"entries" cborgen:"entries"`
+	LastCommit *GitDefs_Commit         `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
 }
 
-// TempGitGetTree_TreeEntry is a "treeEntry" in the org.tangled.temp.git.getTree schema.
-type TempGitGetTree_TreeEntry struct {
-	LastCommit *shtangledtypes.GitTempDefs_Commit `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
+// GitGetTree_TreeEntry is a "treeEntry" in the org.tangled.git.getTree schema.
+type GitGetTree_TreeEntry struct {
+	LastCommit *GitDefs_Commit `json:"lastCommit,omitempty" cborgen:"lastCommit,omitempty"`
 	// mode: File mode
 	Mode string `json:"mode" cborgen:"mode"`
 	// name: Relative file or directory name
@@ -32,13 +31,13 @@ type TempGitGetTree_TreeEntry struct {
 	Size int64 `json:"size" cborgen:"size"`
 }
 
-// TempGitGetTree calls the XRPC method "org.tangled.temp.git.getTree".
+// GitGetTree calls the XRPC method "org.tangled.git.getTree".
 //
 // path: Path within the repository tree
-// ref: Git revision (branch, tag, or commit id)
+// ref: Git revision (branch, tag, or commit Object ID)
 // repo: DID of the repository
-func TempGitGetTree(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*TempGitGetTree_Output, error) {
-	var out TempGitGetTree_Output
+func GitGetTree(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*GitGetTree_Output, error) {
+	var out GitGetTree_Output
 
 	params := map[string]interface{}{}
 	if path != "" {
@@ -48,7 +47,7 @@ func TempGitGetTree(ctx context.Context, c util.LexClient, path string, ref stri
 		params["ref"] = ref
 	}
 	params["repo"] = repo
-	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.git.getTree", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.git.getTree", params, nil, &out); err != nil {
 		return nil, err
 	}
 

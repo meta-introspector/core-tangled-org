@@ -8,19 +8,19 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.mintToken", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * Audience of the minted token: a DID service reference for the service the token is addressed to. The knot checks only well-formedness, as a PDS does.
+       * Audience of the minted token, a DID service ref for the service, that the token is addressed to.
        */
       aud: /*#__PURE__*/ v.didString(),
       /**
-       * Unix seconds. Must be in the future and at most 60 seconds past the minting.
+       * Unix seconds. Must be in the future, and at most 60s after mint time.
        */
       exp: /*#__PURE__*/ v.integer(),
       /**
-       * Lexicon method the minted token binds to.
+       * Lexicon method to which minted token binds.
        */
       lxm: /*#__PURE__*/ v.nsidString(),
       /**
-       * DID of the repo that becomes the token's issuer. Must equal the audience of the calling session.
+       * DID of the repo that becomes the token's issuer. Must be the audience of a given calling session.
        */
       repo: /*#__PURE__*/ v.didString(),
     }),

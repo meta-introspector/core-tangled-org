@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.webhook.createWebhook
+// schema: org.tangled.webhook.createWebhook
 
 import (
 	"context"
@@ -11,33 +11,33 @@ import (
 )
 
 const (
-	TempWebhookCreateWebhookNSID = "org.tangled.temp.webhook.createWebhook"
+	WebhookCreateWebhookNSID = "org.tangled.webhook.createWebhook"
 )
 
-// TempWebhookCreateWebhook_Input is the input argument to a org.tangled.temp.webhook.createWebhook call.
-type TempWebhookCreateWebhook_Input struct {
-	// active: Whether the webhook should be active immediately. Defaults to true.
+// WebhookCreateWebhook_Input is the input argument to a org.tangled.webhook.createWebhook call.
+type WebhookCreateWebhook_Input struct {
+	// active: Whether the webhook should be active immediately.
 	Active *bool `json:"active,omitempty" cborgen:"active,omitempty"`
-	// events: Event types to subscribe to (e.g. 'push', 'repository:renamed').
-	Events []string `json:"events" cborgen:"events"`
-	// repoDid: DID of the repository as minted by the knot.
-	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+	// events: Event types to subscribe to.
+	Events []*string `json:"events" cborgen:"events"`
+	// repo: DID of the repository as minted by the knot.
+	Repo string `json:"repo" cborgen:"repo"`
 	// secret: Optional HMAC secret used to sign payloads. If omitted, payloads are not signed.
 	Secret *string `json:"secret,omitempty" cborgen:"secret,omitempty"`
 	// url: Endpoint URL that will receive webhook payloads.
 	Url string `json:"url" cborgen:"url"`
 }
 
-// TempWebhookCreateWebhook_Output is the output of a org.tangled.temp.webhook.createWebhook call.
-type TempWebhookCreateWebhook_Output struct {
+// WebhookCreateWebhook_Output is the output of a org.tangled.webhook.createWebhook call.
+type WebhookCreateWebhook_Output struct {
 	// id: ID of the newly created webhook.
-	Id int64 `json:"id" cborgen:"id"`
+	Id string `json:"id" cborgen:"id"`
 }
 
-// TempWebhookCreateWebhook calls the XRPC method "org.tangled.temp.webhook.createWebhook".
-func TempWebhookCreateWebhook(ctx context.Context, c util.LexClient, input *TempWebhookCreateWebhook_Input) (*TempWebhookCreateWebhook_Output, error) {
-	var out TempWebhookCreateWebhook_Output
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.webhook.createWebhook", nil, input, &out); err != nil {
+// WebhookCreateWebhook calls the XRPC method "org.tangled.webhook.createWebhook".
+func WebhookCreateWebhook(ctx context.Context, c util.LexClient, input *WebhookCreateWebhook_Input) (*WebhookCreateWebhook_Output, error) {
+	var out WebhookCreateWebhook_Output
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.webhook.createWebhook", nil, input, &out); err != nil {
 		return nil, err
 	}
 

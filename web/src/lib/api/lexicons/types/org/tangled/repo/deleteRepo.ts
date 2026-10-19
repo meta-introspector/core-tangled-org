@@ -7,6 +7,10 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.deleteRepo", {
   input: {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
+      /**
+       * Skip the check for a declaration record on the owner's PDS. Knot admins only.
+       */
+      force: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
       repo: /*#__PURE__*/ v.didString(),
     }),
   },

@@ -16,7 +16,7 @@ const (
 
 // TempSpindleAllowListRemove_Input is the input argument to a org.tangled.temp.spindle.allowList.remove call.
 type TempSpindleAllowListRemove_Input struct {
-	// did: DID to remove from the allow-list.
+	// did: DID to remove from allow-list.
 	Did string `json:"did" cborgen:"did"`
 }
 

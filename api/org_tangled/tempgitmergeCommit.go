@@ -8,7 +8,6 @@ import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
-	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
@@ -28,8 +27,8 @@ type TempGitMergeCommit_Input struct {
 //
 // Merge commit content. Used when merge commit is created.
 type TempGitMergeCommit_MergeCommitContent struct {
-	Author  *shtangledtypes.GitDefs_Signature `json:"author,omitempty" cborgen:"author,omitempty"`
-	Message *string                           `json:"message,omitempty" cborgen:"message,omitempty"`
+	Author  *GitDefs_Signature `json:"author,omitempty" cborgen:"author,omitempty"`
+	Message *string            `json:"message,omitempty" cborgen:"message,omitempty"`
 }
 
 // TempGitMergeCommit_Source is a "source" in the org.tangled.temp.git.mergeCommit schema.

@@ -2,7 +2,7 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.webhook.updateWebhook
+// schema: org.tangled.webhook.updateWebhook
 
 import (
 	"context"
@@ -11,24 +11,24 @@ import (
 )
 
 const (
-	TempWebhookUpdateWebhookNSID = "org.tangled.temp.webhook.updateWebhook"
+	WebhookUpdateWebhookNSID = "org.tangled.webhook.updateWebhook"
 )
 
-// TempWebhookUpdateWebhook_Input is the input argument to a org.tangled.temp.webhook.updateWebhook call.
-type TempWebhookUpdateWebhook_Input struct {
-	Active *bool    `json:"active,omitempty" cborgen:"active,omitempty"`
-	Events []string `json:"events,omitempty" cborgen:"events,omitempty"`
-	// id: Webhook ID to update.
-	Id int64 `json:"id" cborgen:"id"`
-	// repoDid: DID of the repository as minted by the knot.
-	RepoDid string  `json:"repoDid" cborgen:"repoDid"`
-	Secret  *string `json:"secret,omitempty" cborgen:"secret,omitempty"`
-	Url     *string `json:"url,omitempty" cborgen:"url,omitempty"`
+// WebhookUpdateWebhook_Input is the input argument to a org.tangled.webhook.updateWebhook call.
+type WebhookUpdateWebhook_Input struct {
+	Active *bool     `json:"active,omitempty" cborgen:"active,omitempty"`
+	Events []*string `json:"events,omitempty" cborgen:"events,omitempty"`
+	// repo: DID of the repository as minted by the knot.
+	Repo   string  `json:"repo" cborgen:"repo"`
+	Secret *string `json:"secret,omitempty" cborgen:"secret,omitempty"`
+	Url    *string `json:"url,omitempty" cborgen:"url,omitempty"`
+	// webhook: Webhook ID to update.
+	Webhook string `json:"webhook" cborgen:"webhook"`
 }
 
-// TempWebhookUpdateWebhook calls the XRPC method "org.tangled.temp.webhook.updateWebhook".
-func TempWebhookUpdateWebhook(ctx context.Context, c util.LexClient, input *TempWebhookUpdateWebhook_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.webhook.updateWebhook", nil, input, nil); err != nil {
+// WebhookUpdateWebhook calls the XRPC method "org.tangled.webhook.updateWebhook".
+func WebhookUpdateWebhook(ctx context.Context, c util.LexClient, input *WebhookUpdateWebhook_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.webhook.updateWebhook", nil, input, nil); err != nil {
 		return err
 	}
 

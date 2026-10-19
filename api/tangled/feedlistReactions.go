@@ -18,7 +18,7 @@ const (
 type FeedListReactions_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	Uri string  `json:"uri" cborgen:"uri"`
-	// value: Embedded sh.tangled.feed.reaction record
+	// value: Embedded org.tangled.feed.reaction record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
 

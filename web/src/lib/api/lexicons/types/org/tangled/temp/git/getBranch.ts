@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledGitDefs from "../../../../sh/tangled/git/defs.js";
+import * as OrgTangledGitDefs from "../../git/defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getBranch", {
   params: /*#__PURE__*/ v.object({
@@ -18,7 +18,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getBranch", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       get author() {
-        return ShTangledGitDefs.signatureSchema;
+        return OrgTangledGitDefs.signatureSchema;
       },
       /**
        * Latest commit hash on this branch

@@ -20,4 +20,8 @@ func init() {
 // RECORDTYPE: EventPush
 type EventPush struct {
 	LexiconTypeID string `json:"$type,const=org.tangled.event.push" cborgen:"$type,const=org.tangled.event.push"`
+	NewSha        string `json:"newSha" cborgen:"newSha"`
+	OldSha        string `json:"oldSha" cborgen:"oldSha"`
+	Ref           string `json:"ref" cborgen:"ref"`
+	Repo          string `json:"repo" cborgen:"repo"`
 }

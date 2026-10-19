@@ -17,10 +17,27 @@ const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.literal("self"),
   /*#__PURE__*/ v.object({
     $type: /*#__PURE__*/ v.literal("org.tangled.repo.manifest"),
+    /**
+     * Who may open tickets and patches on this repo. anyone = any DID, members = the knot's member roll, collaborators = the owner plus repo collaborators. Absent means the knot-wide default.
+     */
+    contributionPolicy: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.string<
+        "anyone" | "collaborators" | "members" | (string & {})
+      >(),
+    ),
     createdAt: /*#__PURE__*/ v.datetimeString(),
     get declaration() {
       return declarationSchema;
     },
+    /**
+     * Default branch name without the refs/heads/ prefix. The knot will move HEAD to match when this field changes.
+     * @maxLength 244
+     */
+    defaultBranch: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+        /*#__PURE__*/ v.stringLength(0, 244),
+      ]),
+    ),
     /**
      * @minGraphemes 1
      * @maxGraphemes 140

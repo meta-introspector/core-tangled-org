@@ -2,41 +2,42 @@
 
 package org_tangled
 
-// schema: org.tangled.temp.git.getBranch
+// schema: org.tangled.git.getBranch
 
 import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
-	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
-	TempGitGetBranchNSID = "org.tangled.temp.git.getBranch"
+	GitGetBranchNSID = "org.tangled.git.getBranch"
 )
 
-// TempGitGetBranch_Output is the output of a org.tangled.temp.git.getBranch call.
-type TempGitGetBranch_Output struct {
-	Author *shtangledtypes.GitDefs_Signature `json:"author" cborgen:"author"`
+// GitGetBranch_Output is the output of a org.tangled.git.getBranch call.
+type GitGetBranch_Output struct {
+	Author *GitDefs_Signature `json:"author" cborgen:"author"`
 	// hash: Latest commit hash on this branch
 	Hash string `json:"hash" cborgen:"hash"`
 	// message: Latest commit message
 	Message string `json:"message" cborgen:"message"`
 	// name: Branch name
 	Name string `json:"name" cborgen:"name"`
+	// totalCommits: Number of commits reachable from this branch
+	TotalCommits int64 `json:"totalCommits" cborgen:"totalCommits"`
 }
 
-// TempGitGetBranch calls the XRPC method "org.tangled.temp.git.getBranch".
+// GitGetBranch calls the XRPC method "org.tangled.git.getBranch".
 //
 // name: Branch name to get information for
 // repo: DID of the repository
-func TempGitGetBranch(ctx context.Context, c util.LexClient, name string, repo string) (*TempGitGetBranch_Output, error) {
-	var out TempGitGetBranch_Output
+func GitGetBranch(ctx context.Context, c util.LexClient, name string, repo string) (*GitGetBranch_Output, error) {
+	var out GitGetBranch_Output
 
 	params := map[string]interface{}{}
 	params["name"] = name
 	params["repo"] = repo
-	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.git.getBranch", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.git.getBranch", params, nil, &out); err != nil {
 		return nil, err
 	}
 

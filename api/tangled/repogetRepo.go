@@ -17,7 +17,9 @@ const (
 // RepoGetRepo_Output is the output of a sh.tangled.repo.getRepo call.
 type RepoGetRepo_Output struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
-	Uri string  `json:"uri" cborgen:"uri"`
+	// knot: Host of the knot named by the #tangled_knot service in the repo's DID document. Absent when it names none.
+	Knot *string `json:"knot,omitempty" cborgen:"knot,omitempty"`
+	Uri  string  `json:"uri" cborgen:"uri"`
 	// value: Embedded sh.tangled.repo record.
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }

@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledRepoDefs from "../../../../sh/tangled/repo/defs.js";
+import * as OrgTangledRepoDefs from "../../repo/defs.js";
 
 const _chunkSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -51,7 +51,7 @@ const _fileResultSchema = /*#__PURE__*/ v.object({
     return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(highlightSchema));
   },
   get repo() {
-    return ShTangledRepoDefs.repoViewBasicSchema;
+    return OrgTangledRepoDefs.repoViewBasicSchema;
   },
 });
 const _highlightSchema = /*#__PURE__*/ v.object({
