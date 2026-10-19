@@ -100,7 +100,7 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
-	tangled.org/ptr.pet/hydrant v0.0.0-20261012172414-b6130856d4e8
+	tangled.org/ptr.pet/hydrant v0.0.0-20261019152747-7075bc6ce82c
 )
 
 require (

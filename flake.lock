@@ -149,11 +149,11 @@
     "hydrant": {
       "flake": false,
       "locked": {
-        "lastModified": 1791825854,
-        "narHash": "sha256-OiuTTWElFVPMKV8SgU3AvCdcXivcwD93DDa9JQLf/Lk=",
+        "lastModified": 1792423667,
+        "narHash": "sha256-r4iQqAxGY/mij9+PfeuiLxVXa0Q9ynt6qIov9cpyaSs=",
         "ref": "refs/heads/main",
-        "rev": "b6130856d4e8ce474e135403726d33a7f4b2f110",
-        "revCount": 803,
+        "rev": "7075bc6ce82cc18a795738310f0e347fb11d073b",
+        "revCount": 807,
         "type": "git",
         "url": "https://tangled.org/ptr.pet/hydrant"
       },
@@ -165,11 +165,11 @@
     "hydrant-dev": {
       "flake": false,
       "locked": {
-        "lastModified": 1791825854,
-        "narHash": "sha256-OiuTTWElFVPMKV8SgU3AvCdcXivcwD93DDa9JQLf/Lk=",
+        "lastModified": 1792423667,
+        "narHash": "sha256-r4iQqAxGY/mij9+PfeuiLxVXa0Q9ynt6qIov9cpyaSs=",
         "ref": "refs/heads/main",
-        "rev": "b6130856d4e8ce474e135403726d33a7f4b2f110",
-        "revCount": 803,
+        "rev": "7075bc6ce82cc18a795738310f0e347fb11d073b",
+        "revCount": 807,
         "type": "git",
         "url": "https://tangled.org/ptr.pet/hydrant"
       },

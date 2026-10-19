@@ -970,5 +970,5 @@ schema = 3
     version = "v1.4.1"
     hash = "sha256-HaZGo9L44ptPsgxIhvKy3+0KZZm1+xt+cZC1rDQA9Yc="
   [mod."tangled.org/ptr.pet/hydrant"]
-    version = "v0.0.0-20261012172414-b6130856d4e8"
-    hash = "sha256-q3KLe+6Bh6axpiIr5ns3f//5Z9l+xmhBfvWc59/XE+s="
+    version = "v0.0.0-20261019152747-7075bc6ce82c"
+    hash = "sha256-2zvhu8L4Pk/m8R1xcSld7lFIT9a0mh+RI7yJoRiX118="
