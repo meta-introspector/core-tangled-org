@@ -39,7 +39,7 @@
             },
             "author": {
               "type": "ref",
-              "ref": "sh.tangled.git.defs#signature"
+              "ref": "org.tangled.git.defs#signature"
             },
             "totalCommits": {
               "type": "integer",

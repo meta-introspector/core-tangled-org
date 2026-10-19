@@ -48,11 +48,11 @@
             },
             "lastCommit": {
               "type": "ref",
-              "ref": "sh.tangled.git.temp.defs#commit"
+              "ref": "org.tangled.git.defs#commit"
             },
             "submodule": {
               "type": "ref",
-              "ref": "sh.tangled.git.temp.defs#submodule",
+              "ref": "org.tangled.git.defs#submodule",
               "description": "Submodule information if path is a submodule"
             }
           }

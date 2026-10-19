@@ -42,7 +42,7 @@
             },
             "lastCommit": {
               "type": "ref",
-              "ref": "sh.tangled.git.temp.defs#commit"
+              "ref": "org.tangled.git.defs#commit"
             }
           }
         }
@@ -89,7 +89,7 @@
         },
         "lastCommit": {
           "type": "ref",
-          "ref": "sh.tangled.git.temp.defs#commit"
+          "ref": "org.tangled.git.defs#commit"
         }
       }
     }

@@ -54,7 +54,7 @@
       "properties": {
         "repo": {
           "type": "ref",
-          "ref": "sh.tangled.repo.defs#repoViewBasic"
+          "ref": "org.tangled.repo.defs#repoViewBasic"
         },
         "path": {
           "type": "string",

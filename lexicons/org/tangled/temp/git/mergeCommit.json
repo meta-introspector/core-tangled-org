@@ -77,7 +77,7 @@
       "type": "object",
       "description": "Merge commit content. Used when merge commit is created.",
       "properties": {
-        "author": { "type": "ref", "ref": "sh.tangled.git.defs#signature" },
+        "author": { "type": "ref", "ref": "org.tangled.git.defs#signature" },
         "message": { "type": "string", "maxLength": 1000000 }
       }
     }

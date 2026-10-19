@@ -76,7 +76,7 @@
         },
         "author": {
           "type": "ref",
-          "ref": "sh.tangled.git.defs#signature"
+          "ref": "org.tangled.git.defs#signature"
         },
         "annotation": {
           "type": "ref",
@@ -91,7 +91,7 @@
       "properties": {
         "tagger": {
           "type": "ref",
-          "ref": "sh.tangled.git.defs#signature"
+          "ref": "org.tangled.git.defs#signature"
         },
         "message": {
           "type": "string",
