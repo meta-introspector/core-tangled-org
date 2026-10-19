@@ -28,7 +28,7 @@ const makeEvent = ({ canAdminister = true }: { canAdminister?: boolean } = {}) =
 					knotMirrorUrl: "https://knot.test"
 				},
 				repo: {
-					uri: `at://did:plc:alice/sh.tangled.repo/${REPO_DID}`,
+					uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 					repoDid: REPO_DID,
 					ownerHandle: "alice",
 					name: "site"
