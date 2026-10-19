@@ -5941,7 +5941,6 @@ dependencies = [
  "knot-maintenance",
  "knot-messages",
  "knot-pack",
- "knot-postreceive",
  "knot-receive",
  "knot-record",
  "knot-resource",

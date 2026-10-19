@@ -29,7 +29,6 @@ knot-secrets = { workspace = true }
 knot-runtime = { workspace = true }
 knot-events = { workspace = true }
 knot-langs = { workspace = true }
-knot-postreceive = { workspace = true }
 knot-messages = { workspace = true }
 knot-receive = { workspace = true }
 knot-maintenance = { workspace = true }

@@ -21873,10 +21873,6 @@ rec {
             packageId = "knot-pack";
           }
           {
-            name = "knot-postreceive";
-            packageId = "knot-postreceive";
-          }
-          {
             name = "knot-receive";
             packageId = "knot-receive";
           }

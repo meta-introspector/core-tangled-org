@@ -3,7 +3,6 @@ use std::sync::Arc;
 use jacquard_repo::storage::BlockStore;
 use knot_atproto::ServiceAuth;
 use knot_git::{RefClass, RefUpdate, Repo};
-use knot_postreceive::Ci;
 use knot_record::blocks::GitBlocks;
 use knot_record::chain;
 use knot_record::git_refs;
@@ -101,7 +100,7 @@ pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
     refname: RefName,
     old: Option<Oid>,
     new: Oid,
-    _actor: AccountDid,
+    actor: AccountDid,
 ) -> Result<(), XrpcError> {
     let layout = state.layout.clone();
     let state = Arc::clone(state);
@@ -115,7 +114,25 @@ pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
             },
             None => RefUpdate::Create { name: refname, new },
         };
-        sync_refs(&state, &repo, &did, std::slice::from_ref(&update));
+        let applied = std::slice::from_ref(&update);
+        sync_refs(&state, &repo, &did, applied);
+        // a merge skips the push, so tell the spindle here
+        match state.secrets.signer(&state.knot_did) {
+            Ok(signer) => notify_spindle(
+                &state,
+                &repo,
+                &did,
+                applied,
+                &actor,
+                &PushOptions::default(),
+                &signer,
+            ),
+            Err(error) => tracing::error!(
+                repo = did.as_str(),
+                %error,
+                "the signing key wouldn't load, so the spindle doesn't hear of this branch move"
+            ),
+        }
         Ok(())
     })
     .await
@@ -165,7 +182,15 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
                     &signer,
                     self.state.now(),
                 );
-                notify_spindle(&self.state, repo, repo_did, applied, options, &signer);
+                notify_spindle(
+                    &self.state,
+                    repo,
+                    repo_did,
+                    applied,
+                    pusher,
+                    options,
+                    &signer,
+                );
             }
             Err(error) => tracing::error!(
                 repo = repo_did.as_str(),
@@ -181,12 +206,10 @@ fn notify_spindle<H: HttpTransport, C: Clock>(
     repo: &Repo,
     did: &RepoDid,
     applied: &[RefUpdate],
+    pusher: &AccountDid,
     options: &PushOptions,
     signer: &dyn Signer,
 ) {
-    if matches!(knot_receive::ci_from_push_options(options, None), Ci::Skip) {
-        return;
-    }
     let spindle = match get_repo_spindle(repo) {
         Ok(Some(spindle)) => spindle,
         Ok(None) => return,
@@ -200,7 +223,7 @@ fn notify_spindle<H: HttpTransport, C: Clock>(
         .iter()
         .filter(|update| RefClass::of(update.name()) == RefClass::Public)
     {
-        let body = push_event_body(repo.object_format(), did, update, options);
+        let body = push_event_body(repo.object_format(), did, update, pusher, options);
         let sent = futures::executor::block_on(state.atproto.notify_spindle(
             &auth,
             &spindle,
@@ -230,21 +253,23 @@ fn push_event_body(
     format: ObjectFormat,
     did: &RepoDid,
     update: &RefUpdate,
-    _options: &PushOptions,
+    pusher: &AccountDid,
+    options: &PushOptions,
 ) -> serde_json::Value {
     let transition = update.transition();
     let null = format.null_oid();
-    serde_json::json!({
+    let mut event = serde_json::json!({
+        "$type": "org.tangled.event.push",
         "repo": did,
-        "event": {
-            "$type": "org.tangled.event.push",
-            "repo": did,
-            "ref": update.name(),
-            "oldSha": transition.old_oid().unwrap_or(null).to_hex(),
-            "newSha": transition.new_oid().unwrap_or(null).to_hex(),
-            // TODO: include push options
-        },
-    })
+        "ref": update.name(),
+        "oldSha": transition.old_oid().unwrap_or(null).to_hex(),
+        "newSha": transition.new_oid().unwrap_or(null).to_hex(),
+        "actor": pusher,
+    });
+    if !options.is_empty() {
+        event["pushOptions"] = serde_json::json!(options);
+    }
+    serde_json::json!({ "repo": did, "event": event })
 }
 
 fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
@@ -275,4 +300,47 @@ fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
             .map(|manifest| manifest.spindle)
             .map_err(|error| error.to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use knot_types::PushOption;
+
+    use super::*;
+
+    fn body(options: &[&str]) -> serde_json::Value {
+        let update = RefUpdate::Create {
+            name: RefName::new("refs/heads/main").unwrap(),
+            new: Oid::from_hex(&"ab".repeat(20)).unwrap(),
+        };
+        let options = PushOptions::new(options.iter().map(|o| PushOption::new(*o).unwrap()));
+        push_event_body(
+            ObjectFormat::SHA1,
+            &RepoDid::new("did:plc:squid").unwrap(),
+            &update,
+            &AccountDid::new("did:plc:pusher").unwrap(),
+            &options,
+        )
+    }
+
+    #[test]
+    fn push_event_names_the_pusher() {
+        let event = &body(&[])["event"];
+        assert_eq!(event["actor"], "did:plc:pusher");
+        assert_eq!(event["ref"], "refs/heads/main");
+    }
+
+    #[test]
+    fn push_event_omits_empty_push_options() {
+        assert!(body(&[])["event"].get("pushOptions").is_none());
+    }
+
+    #[test]
+    fn push_event_carries_push_options_in_order() {
+        let event = &body(&["ci-skip", "foo=bar"])["event"];
+        assert_eq!(
+            event["pushOptions"],
+            serde_json::json!(["ci-skip", "foo=bar"])
+        );
+    }
 }
