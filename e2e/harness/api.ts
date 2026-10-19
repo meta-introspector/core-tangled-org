@@ -166,23 +166,17 @@ export const accounts = {
 	}
 };
 
-const deleteKnotRepo = (who: Account, repo: { did: string; name: string }) =>
-	serviceCall(who, config.knotDid, "sh.tangled.repo.delete", {
-		repo: repo.did,
-		did: who.did,
-		name: repo.name,
-		rkey: repo.name
-	});
+// the knot answers ok for a repo it doesn't know, so a half-made one is safe to delete
+const deleteKnotRepo = (who: Account, repo: { did: string }) =>
+	serviceCall(who, config.knotDid, "org.tangled.repo.deleteRepo", { repo: repo.did });
 
-// a knot repo already gone must not stop the declaration from being deleted
+// the knot refuses to delete a repo while its declaration is still on the owner's pds, so that goes first
 const removeRepo = async (who: Account, repo: { did: string; name: string }) => {
-	await deleteKnotRepo(who, repo).catch((cause) => {
-		if (!alreadyGone(cause)) throw cause;
-	});
 	await pdsCall(who, "com.atproto.repo.deleteRecord", {
 		collection: "org.tangled.repo.declaration",
 		rkey: repo.name
 	});
+	await deleteKnotRepo(who, repo);
 };
 
 export const repos = {
@@ -206,7 +200,7 @@ export const repos = {
 			} satisfies Declaration
 		}).catch(async (cause) => {
 			// the caller never gets this repo, so nothing else would remove the knot's half
-			await deleteKnotRepo(who, { did: made.did, name: repoName }).catch(() => {});
+			await deleteKnotRepo(who, { did: made.did }).catch(() => {});
 			throw cause;
 		});
 		return {
