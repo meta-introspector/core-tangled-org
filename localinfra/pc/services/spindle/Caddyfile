@@ -1,4 +1,5 @@
+# spindle sends its own cors headers, and a second set from caddy makes browsers drop the response
 spindle.tngl.boltless.dev {
 	tls internal
-	import cors 127.0.0.1:{$TNGL_SPINDLE_PORT}
+	reverse_proxy 127.0.0.1:{$TNGL_SPINDLE_PORT}
 }

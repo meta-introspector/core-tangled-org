@@ -74,14 +74,14 @@ knot2.tngl.boltless.dev, knot2-alt.tngl.boltless.dev {
     reverse_proxy knot2:5555
 }
 
-# spindle
+# spindle sends its own cors headers, and a second set from caddy makes browsers drop the response
 http://spindle.tngl.boltless.dev {
-    import cors spindle:6555
+    reverse_proxy spindle:6555
 }
 
 spindle.tngl.boltless.dev {
     tls internal
-    import cors spindle:6555
+    reverse_proxy spindle:6555
 }
 
 # knotmirror
