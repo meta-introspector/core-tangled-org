@@ -27,7 +27,8 @@ export interface ActivityChartLayout {
 	segments: Record<ActivityMetric, ActivityChartSegment[]>;
 }
 
-const MIN_WIDTH = 988;
+const DESIGN_WIDTH = 988;
+const MIN_WIDTH = 720;
 const HEIGHT = 256;
 const PLOT_TOP = 20;
 const PLOT_BOTTOM = 196;
@@ -88,7 +89,7 @@ export const layoutActivityChart = (
 	availableWidth: number
 ): ActivityChartLayout => {
 	const width = Math.max(MIN_WIDTH, availableWidth);
-	const scale = width / MIN_WIDTH;
+	const scale = width / DESIGN_WIDTH;
 	const columns: ActivityChartColumn[] = [];
 	let left = 0;
 	for (const [index, weight] of COLUMN_WEIGHTS.entries()) {

@@ -63,7 +63,8 @@
 		) as Record<ActivityMetric, number[]>
 	);
 
-	let availableWidth = $state(988);
+	let availableWidth = $state(982);
+	let measured = $state(false);
 	const layout = $derived(layoutActivityChart(values, availableWidth));
 	const viewport: Action<HTMLDivElement> = (node) => {
 		let followsCurrent = true;
@@ -77,8 +78,9 @@
 		const onScroll = () => {
 			followsCurrent = node.scrollWidth - node.clientWidth - node.scrollLeft <= 1;
 		};
-		const observer = new ResizeObserver(() => {
-			availableWidth = node.clientWidth;
+		const observer = new ResizeObserver(([entry]) => {
+			availableWidth = Math.floor(entry.contentRect.width);
+			measured = true;
 			alignCurrent();
 		});
 		observer.observe(node);
@@ -99,7 +101,12 @@
 	{#if activity.months.length === 0}
 		<EmptyState message="This user does not have any activity yet." />
 	{:else}
-		<div use:viewport class="overflow-x-auto rounded-md border border-border-default">
+		<div
+			use:viewport
+			class="rounded-md border border-border-default {measured
+				? 'overflow-x-auto'
+				: 'overflow-hidden'}"
+		>
 			<div
 				class="relative bg-background-default"
 				style={`width:${layout.width}px;height:${layout.height}px`}
