@@ -109,3 +109,29 @@ func TestLastSeenAdvancesAfterProcessing(t *testing.T) {
 		t.Fatalf("cursor must advance once processing returns: got %d, want 501", got)
 	}
 }
+
+func TestShutdownLeavesTheCursorBeforeTheCutEvent(t *testing.T) {
+	j := &JetstreamClient{wantedDids: make(Set[string])}
+	ctx, cancel := context.WithCancel(context.Background())
+	wrapped := j.withDidFilter(func(ctx context.Context, _ *models.Event) error {
+		cancel()
+		return ctx.Err()
+	})
+
+	_ = wrapped(ctx, &models.Event{Did: "did:plc:boltless", TimeUS: 700})
+	if got := j.lastSeenUs.Load(); got != 0 {
+		t.Fatalf("cursor moved past an event shutdown cut short: got %d, want it untouched", got)
+	}
+}
+
+func TestAFailingEventStillAdvancesTheCursor(t *testing.T) {
+	j := &JetstreamClient{wantedDids: make(Set[string])}
+	wrapped := j.withDidFilter(func(context.Context, *models.Event) error {
+		return errors.New("bad record")
+	})
+
+	_ = wrapped(context.Background(), &models.Event{Did: "did:plc:boltless", TimeUS: 800})
+	if got := j.lastSeenUs.Load(); got != 801 {
+		t.Fatalf("a record that fails on its own must not stall the cursor: got %d, want 801", got)
+	}
+}

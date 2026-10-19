@@ -4,11 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/signal"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/bluesky-social/jetstream/pkg/client"
@@ -100,6 +97,10 @@ func (j *JetstreamClient) withDidFilter(processFunc processor) processor {
 		if matches {
 			err = processFunc(ctx, evt)
 		}
+		if err != nil && ctx.Err() != nil {
+			// shutdown cut this event short, so the cursor stays before it and the next start replays it
+			return err
+		}
 
 		j.lastSeenUs.Store(evt.TimeUS + 1)
 		return err
@@ -157,7 +158,6 @@ func (j *JetstreamClient) StartJetstream(ctx context.Context, processFunc func(c
 		logger.Info("done waiting for did")
 
 		go j.periodicLastTimeSave(ctx)
-		j.saveIfKilled(ctx)
 
 		j.connectAndRead(ctx)
 	}()
@@ -200,13 +200,10 @@ func (j *JetstreamClient) periodicLastTimeSave(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			j.saveLastSeen(ctx)
 			return
 		case <-ticker.C:
-			if seen := j.lastSeenUs.Load(); seen != 0 {
-				if err := j.db.SaveLastTimeUs(seen); err != nil {
-					log.FromContext(ctx).Error("failed to save cursor", "error", err)
-				}
-			}
+			j.saveLastSeen(ctx)
 		}
 	}
 }
@@ -233,41 +230,10 @@ func (j *JetstreamClient) getLastTimeUs(ctx context.Context) *int64 {
 	return &lastTimeUs
 }
 
-func (j *JetstreamClient) saveIfKilled(ctx context.Context) context.Context {
-	ctxWithCancel, cancel := context.WithCancel(ctx)
-
-	sigChan := make(chan os.Signal, 1)
-
-	signal.Notify(sigChan,
-		syscall.SIGINT,
-		syscall.SIGTERM,
-		syscall.SIGQUIT,
-		syscall.SIGHUP,
-		syscall.SIGKILL,
-		syscall.SIGSTOP,
-	)
-
-	go func() {
-		sig := <-sigChan
-		j.l.Info("Received signal, initiating graceful shutdown", "signal", sig)
-
-		if seen := j.lastSeenUs.Load(); seen != 0 {
-			if err := j.db.SaveLastTimeUs(seen); err != nil {
-				j.l.Error("Failed to save last time during shutdown", "error", err)
-			}
-			j.l.Info("Saved lastTimeUs before shutdown", "lastTimeUs", seen)
+func (j *JetstreamClient) saveLastSeen(ctx context.Context) {
+	if seen := j.lastSeenUs.Load(); seen != 0 {
+		if err := j.db.SaveLastTimeUs(seen); err != nil {
+			log.FromContext(ctx).Error("failed to save cursor", "error", err)
 		}
-
-		j.cancelMu.Lock()
-		if j.cancel != nil {
-			j.cancel()
-		}
-		j.cancelMu.Unlock()
-
-		cancel()
-
-		os.Exit(0)
-	}()
-
-	return ctxWithCancel
+	}
 }
