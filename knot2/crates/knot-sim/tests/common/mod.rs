@@ -1,8 +1,11 @@
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
+use std::io::Write;
 use std::net::SocketAddr;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +16,10 @@ use knot_edge::{
     IdleTimeout, ListenLimits, MaxInflightRequests, RequestTimeout, RequestsPerSecond,
     RequiresFullHandshake, StaticCertPaths, TlsSetup, WriteRequestTimeout, ZeroRttRoutes,
 };
+use knot_git::Layout;
+use knot_runtime::{K256Signer, OsEntropy, Signer};
+use knot_secrets::{MasterKey, SealedStore};
+use knot_types::{ActorId, Did, KnotId, ObjectFormat};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -321,4 +328,150 @@ pub fn spawn_worker(test: &str, envs: &[(&str, &str)]) -> std::process::Child {
         command.env(key, value);
     }
     command.spawn().expect("spawn chaos worker")
+}
+
+pub const PINNED_DATE: &str = "2026-06-20T12:00:00+00:00";
+
+pub fn git(cwd: &Path, args: &[&str]) -> String {
+    let out = knot_fixtures::command_at(cwd, PINNED_DATE)
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+pub fn object_set(dir: &Path) -> BTreeSet<String> {
+    git(
+        dir,
+        &[
+            "cat-file",
+            "--batch-all-objects",
+            "--batch-check=%(objectname)",
+        ],
+    )
+    .lines()
+    .map(|line| line.trim().to_string())
+    .filter(|line| !line.is_empty())
+    .collect()
+}
+
+pub fn index_pack(repo: &Path, pack: &[u8]) {
+    let mut child = knot_fixtures::command(repo)
+        .args(["index-pack", "--stdin", "--fix-thin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn index-pack");
+    child.stdin.take().unwrap().write_all(pack).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "index-pack failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+pub fn extract_pack(response: &[u8]) -> Vec<u8> {
+    let mut channel = Vec::new();
+    let mut pos = 0usize;
+    while pos + 4 <= response.len() {
+        let len = std::str::from_utf8(&response[pos..pos + 4])
+            .ok()
+            .and_then(|hex| usize::from_str_radix(hex, 16).ok())
+            .unwrap_or(0);
+        pos += 4;
+        if len < 4 {
+            continue;
+        }
+        let end = (pos + len - 4).min(response.len());
+        let payload = &response[pos..end];
+        pos = end;
+        if payload.first() == Some(&1) {
+            channel.extend_from_slice(&payload[1..]);
+        }
+    }
+    match channel.windows(4).position(|window| window == b"PACK") {
+        Some(start) => channel.split_off(start),
+        None => channel,
+    }
+}
+
+pub fn fetch_body(tip: &str) -> Bytes {
+    let mut body = Vec::new();
+    body.extend_from_slice(&pkt(b"command=fetch\n"));
+    body.extend_from_slice(&pkt(b"agent=knot/0\n"));
+    body.extend_from_slice(b"0001");
+    body.extend_from_slice(&pkt(b"no-progress\n"));
+    body.extend_from_slice(&pkt(b"ofs-delta\n"));
+    body.extend_from_slice(&pkt(format!("want {tip}\n").as_bytes()));
+    body.extend_from_slice(&pkt(b"done\n"));
+    body.extend_from_slice(b"0000");
+    Bytes::from(body)
+}
+
+pub fn did_document(signer: &K256Signer, did: &Did, pds: &str) -> Vec<u8> {
+    let multikey = ActorId::new(knot_types::crypto::multikey(
+        0xe7,
+        signer.public_key().as_bytes(),
+    ))
+    .unwrap();
+    serde_json::to_vec(&serde_json::json!({
+        "id": did.as_str(),
+        "alsoKnownAs": ["at://nel.pet"],
+        "verificationMethod": [{
+            "id": format!("{}#atproto", did.as_str()),
+            "type": "Multikey",
+            "controller": did.as_str(),
+            "publicKeyMultibase": multikey.as_str()
+        }],
+        "service": [{
+            "id": "#atproto_pds",
+            "type": "AtprotoPersonalDataServer",
+            "serviceEndpoint": pds
+        }]
+    }))
+    .unwrap()
+}
+
+pub fn keygen(dir: &Path) -> (String, String) {
+    let path = dir.join("client");
+    let out = Command::new("ssh-keygen")
+        .args([
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "nel@oyster.cafe",
+            "-f",
+            path.to_str().unwrap(),
+        ])
+        .output()
+        .expect("ssh-keygen runs");
+    assert!(out.status.success());
+    let public_line = std::fs::read_to_string(dir.join("client.pub"))
+        .unwrap()
+        .trim()
+        .to_string();
+    (path.to_str().unwrap().to_string(), public_line)
+}
+
+pub fn bootstrap_target(root: &Path, knot: &KnotId, master: &MasterKey) -> (Layout, K256Signer) {
+    let repos = root.join("repos");
+    std::fs::create_dir_all(&repos).unwrap();
+    let layout = Layout::new(&repos)
+        .with_object_format(ObjectFormat::SHA1)
+        .reserving_meta(knot)
+        .unwrap();
+    layout.bootstrap_meta(knot).unwrap();
+    let secrets = SealedStore::open(root.join("sealed-keys"), master, Box::new(OsEntropy)).unwrap();
+    secrets.ensure(knot).unwrap();
+    let signer = secrets.signer(knot).unwrap();
+    (layout, signer)
 }

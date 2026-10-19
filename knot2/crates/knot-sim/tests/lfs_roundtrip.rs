@@ -9,6 +9,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
+use common::keygen;
 use http::Method;
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
@@ -21,8 +22,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid,
-    OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid,
+    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -121,55 +122,8 @@ fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> (bool, String) {
     )
 }
 
-fn keygen(dir: &Path) -> (String, String) {
-    let path = dir.join("client");
-    let out = Command::new("ssh-keygen")
-        .args([
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-C",
-            "nel@oyster.cafe",
-            "-f",
-            path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("ssh-keygen runs");
-    assert!(out.status.success());
-    let public_line = std::fs::read_to_string(dir.join("client.pub"))
-        .unwrap()
-        .trim()
-        .to_string();
-    (path.to_str().unwrap().to_string(), public_line)
-}
-
 fn actor_signer() -> K256Signer {
     K256Signer::from_slice(&[9u8; 32]).unwrap()
-}
-
-fn did_document(did: &Did, pds: &KnotServiceUrl) -> Vec<u8> {
-    let multikey = ActorId::new(knot_types::crypto::multikey(
-        0xe7,
-        actor_signer().public_key().as_bytes(),
-    ))
-    .unwrap();
-    serde_json::to_vec(&serde_json::json!({
-        "id": did.as_str(),
-        "alsoKnownAs": ["at://nel.pet"],
-        "verificationMethod": [{
-            "id": format!("{}#atproto", did.as_str()),
-            "type": "Multikey",
-            "controller": did.as_str(),
-            "publicKeyMultibase": multikey.as_str()
-        }],
-        "service": [{
-            "id": "#atproto_pds",
-            "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": pds.as_str()
-        }]
-    }))
-    .unwrap()
 }
 
 fn list_records_body(public_line: &str) -> Vec<u8> {
@@ -209,7 +163,7 @@ fn fake_http(
                 true => &knot_pds,
                 false => &foreign_pds,
             };
-            did_document(&did, pds)
+            common::did_document(&actor_signer(), &did, pds.as_str())
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,

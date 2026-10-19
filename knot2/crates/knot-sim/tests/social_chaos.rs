@@ -11,12 +11,9 @@ use knot_cobs::{Registration, RegistryChange};
 use knot_git::{Layout, Repo};
 use knot_index::{Coverage, Index, Resolved, SocialIndex};
 use knot_record::chain;
-use knot_runtime::OsEntropy;
-use knot_secrets::{MasterKey, SealedStore};
+use knot_secrets::MasterKey;
 use knot_sim::write_pull;
-use knot_types::{
-    KnotId, ObjectFormat, OwnerDid, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds,
-};
+use knot_types::{KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds};
 
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_DID: &str = "did:web:admin.nel.pet";
@@ -40,19 +37,8 @@ fn master() -> MasterKey {
 }
 
 fn build_target(root: &Path) {
-    let repos = root.join("repos");
-    std::fs::create_dir_all(&repos).unwrap();
-    let layout = Layout::new(&repos)
-        .with_object_format(ObjectFormat::SHA1)
-        .reserving_meta(&knot())
-        .unwrap();
-    layout.bootstrap_meta(&knot()).unwrap();
+    let (layout, signer) = common::bootstrap_target(root, &knot(), &master());
     let meta_path = layout.meta_path(&knot()).unwrap();
-
-    let secrets =
-        SealedStore::open(root.join("sealed-keys"), &master(), Box::new(OsEntropy)).unwrap();
-    secrets.ensure(&knot()).unwrap();
-    let signer = secrets.signer(&knot()).unwrap();
 
     let repo = layout.create(&did()).unwrap();
     write_pull(&repo, &did());
