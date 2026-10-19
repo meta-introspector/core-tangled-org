@@ -158,7 +158,20 @@
     nixpkgsFor = forAllSystems (system:
       import nixpkgs {
         inherit system;
-        overlays = [fetch-tangled.overlays.default];
+        overlays = [
+          fetch-tangled.overlays.default
+          (final: prev:
+            prev.lib.optionalAttrs prev.stdenv.hostPlatform.isDarwin {
+              # tsup's dts worker races the cjs build on darwin (EBADF)
+              wrangler = prev.wrangler.overrideAttrs (old: {
+                preBuild =
+                  (old.preBuild or "")
+                  + ''
+                    substituteInPlace packages/wrangler/tsup.config.ts --replace-fail "dts: true" "dts: false"
+                  '';
+              });
+            })
+        ];
       });
 
     mkPackageSet = pkgs:
