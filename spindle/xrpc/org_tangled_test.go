@@ -493,3 +493,28 @@ func TestOrgPipelineTriggerUnion(t *testing.T) {
 		})
 	}
 }
+
+func TestOrgPipelineTriggerCarriesThePush(t *testing.T) {
+	actor := "did:plc:pusher"
+	record := &models.PipelineRecord{
+		RepoDID: "did:plc:repo",
+		Trigger: models.PipelineTrigger{Kind: "push", Push: &models.PipelinePushTrigger{
+			Ref: "refs/heads/main", OldCommit: strings.Repeat("1", 40), NewCommit: strings.Repeat("2", 40), Actor: &actor,
+		}},
+	}
+	trigger, err := orgPipelineTrigger(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := trigger.EventPush
+	if push == nil || push.Repo != "did:plc:repo" || push.Ref != "refs/heads/main" ||
+		push.OldSha != strings.Repeat("1", 40) || push.NewSha != strings.Repeat("2", 40) ||
+		push.Actor == nil || *push.Actor != actor {
+		t.Fatalf("push trigger = %+v, want the recorded push", push)
+	}
+
+	record.Trigger.Push.Actor = nil
+	if trigger, err = orgPipelineTrigger(record); err != nil || trigger.EventPush.Actor != nil {
+		t.Fatalf("a record from before actors were kept gave %+v (err %v), want no actor", trigger.EventPush, err)
+	}
+}

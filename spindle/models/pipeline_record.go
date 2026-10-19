@@ -25,9 +25,10 @@ type PipelineScheduleTrigger struct {
 }
 
 type PipelinePushTrigger struct {
-	Ref       string `json:"ref"`
-	NewCommit string `json:"newCommit"`
-	OldCommit string `json:"oldCommit"`
+	Ref       string  `json:"ref"`
+	NewCommit string  `json:"newCommit"`
+	OldCommit string  `json:"oldCommit"`
+	Actor     *string `json:"actor,omitempty"`
 }
 
 type PipelinePullRequestTrigger struct {

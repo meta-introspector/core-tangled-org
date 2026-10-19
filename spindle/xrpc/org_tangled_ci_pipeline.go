@@ -116,7 +116,10 @@ func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangle
 func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiPipeline_Trigger, error) {
 	switch {
 	case record.Trigger.Push != nil:
-		return &org_tangled.CiPipeline_Trigger{EventPush: &org_tangled.EventPush{}}, nil
+		push := record.Trigger.Push
+		return &org_tangled.CiPipeline_Trigger{EventPush: &org_tangled.EventPush{
+			Repo: record.RepoDID, Ref: push.Ref, OldSha: push.OldCommit, NewSha: push.NewCommit, Actor: push.Actor,
+		}}, nil
 	case record.Trigger.PullRequest != nil:
 		return &org_tangled.CiPipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{}}, nil
 	case record.Trigger.Manual != nil:

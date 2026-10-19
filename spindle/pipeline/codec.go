@@ -51,6 +51,7 @@ func FromTangled(id models.PipelineId, createdAt time.Time, raw tangled.Pipeline
 			Ref:       metadata.Push.Ref,
 			NewCommit: metadata.Push.NewSha,
 			OldCommit: metadata.Push.OldSha,
+			Actor:     metadata.Actor,
 		}
 	case workflow.TriggerKindPullRequest:
 		if metadata.PullRequest == nil {
