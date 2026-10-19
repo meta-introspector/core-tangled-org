@@ -12,7 +12,7 @@ WORKDIR /src
 COPY sites/Cargo.toml sites/Cargo.lock ./
 # manifest-only layer: src edits reuse it
 RUN rustup target add wasm32-unknown-unknown \
-    && cargo install worker-build --version 0.7.4 --locked
+    && cargo install worker-build --version 0.8.3 --locked
 COPY sites/src ./src
 RUN worker-build --release
 RUN mkdir -p /out && cp -r build /out/build

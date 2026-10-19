@@ -1,4 +1,4 @@
 if [ -z "${SITES_CMD:-}" ]; then
 	need "$SITES_BIN"
-	[ -x "$TNGL_STATE/bin/worker-build" ] || need cargo
+	need worker-build
 fi
