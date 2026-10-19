@@ -10,10 +10,10 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import Reaction from "$lib/components/reaction/Reaction.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
+	import ReactionSummary from "$lib/components/reaction/ReactionSummary.svelte";
 	import ReactorList from "$lib/components/reaction/ReactorList.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import {
-		withViewerReaction,
 		withoutViewerReaction,
 		upsertViewerReaction,
 		viewerReactions,
@@ -31,6 +31,7 @@
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
 		alwaysShow?: boolean;
+		summarize?: "phone" | "always";
 	}
 
 	let {
@@ -41,7 +42,8 @@
 		class: className = "",
 		onchange,
 		showPicker = true,
-		alwaysShow = false
+		alwaysShow = false,
+		summarize
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -60,17 +62,18 @@
 		else pending.delete(kind);
 	};
 
-	const toggle = async (group: ReactionGroup) => {
+	const toggle = async (kind: ReactionKind) => {
 		const agent = auth.agent;
 		const viewer = auth.currentUser;
-		if (!agent || !viewer || pending.has(group.kind)) return;
+		if (!agent || !viewer || pending.has(kind)) return;
 
 		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
 		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
+		const group = groups.find((g) => g.kind === kind);
 
-		setPending(group.kind, true);
+		setPending(kind, true);
 		try {
-			if (group.isReacted) {
+			if (group?.isReacted) {
 				const mine = group.viewerReaction;
 				if (mine) {
 					await unreact(agent, knot, mine);
@@ -82,9 +85,7 @@
 				}
 				commit(
 					groups
-						.map((g) =>
-							g.kind === group.kind ? withoutViewerReaction(g, viewer.did) : g
-						)
+						.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
 						.filter((g) => g.count > 0)
 				);
 			} else {
@@ -92,7 +93,7 @@
 					agent,
 					knot,
 					cobRefOf({ uri: subjectUri, cid: subjectCid }),
-					group.kind
+					kind
 				);
 				if (ctx) {
 					// todo: needs a design pass for surfacing index wait failures
@@ -100,16 +101,12 @@
 						console.error("failed to wait for reaction index", cause)
 					);
 				}
-				commit(
-					groups.map((g) =>
-						g.kind === group.kind ? withViewerReaction(g, viewer, mine) : g
-					)
-				);
+				commit(upsertViewerReaction(groups, kind, viewer, mine));
 			}
 		} catch {
 			// leave the rendered state untouched on failure; a reload reconciles it
 		} finally {
-			setPending(group.kind, false);
+			setPending(kind, false);
 		}
 	};
 
@@ -136,20 +133,43 @@
 	const pickerAlways = $derived(alwaysShow && canReact && showPicker);
 </script>
 
+{#snippet picker()}
+	<ReactionPicker {subjectUri} {subjectCid} {knot} {reacted} {onreacted} {onunreacted} />
+{/snippet}
+
 {#if groups.length || pickerAlways}
-	<div class={`flex flex-wrap items-center gap-2xs ${className}`}>
-		{#each groups as reaction (reaction.kind)}
-			<Reaction
-				{reaction}
-				ontoggle={canReact ? () => toggle(reaction) : undefined}
-				pending={pending.has(reaction.kind)}
-				onhold={() => (viewing = true)}
-			/>
-		{/each}
-		{#if canReact && showPicker}
-			<ReactionPicker {subjectUri} {subjectCid} {knot} {reacted} {onreacted} {onunreacted} />
-		{/if}
-	</div>
+	{#if summarize !== "always"}
+		<div
+			class={["flex flex-wrap items-center gap-2xs", summarize && "max-sm:hidden", className]}
+		>
+			{#each groups as reaction (reaction.kind)}
+				<Reaction
+					{reaction}
+					ontoggle={canReact ? () => toggle(reaction.kind) : undefined}
+					pending={pending.has(reaction.kind)}
+					onhold={() => (viewing = true)}
+				/>
+			{/each}
+			{#if canReact && showPicker}
+				{@render picker()}
+			{/if}
+		</div>
+	{/if}
+	{#if summarize}
+		<div class={["flex", summarize !== "always" && "sm:hidden", className]}>
+			{#if groups.length}
+				<ReactionSummary
+					reactions={groups}
+					viewerDid={auth.currentUser?.did}
+					ontoggle={canReact ? toggle : undefined}
+					{pending}
+					canAdd={canReact && showPicker}
+				/>
+			{:else if canReact && showPicker}
+				{@render picker()}
+			{/if}
+		</div>
+	{/if}
 	<Modal bind:open={viewing} title="Reactions">
 		<ReactorList reactions={groups} />
 	</Modal>

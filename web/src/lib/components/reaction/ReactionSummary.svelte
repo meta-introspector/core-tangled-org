@@ -1,0 +1,178 @@
+<script lang="ts">
+	import { resolve } from "$app/paths";
+	import SmilePlus from "$icon/smile-plus";
+	import { formatCount, pluralize } from "$lib/format";
+	import Reaction from "$lib/components/reaction/Reaction.svelte";
+	import {
+		ORDERED_REACTION_KINDS,
+		type ReactionGroup,
+		type ReactionKind
+	} from "$lib/components/reaction/reactions";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
+
+	interface Props {
+		reactions: ReactionGroup[];
+		viewerDid?: string;
+		ontoggle?: (kind: ReactionKind) => void;
+		pending: ReadonlySet<ReactionKind>;
+		canAdd?: boolean;
+	}
+
+	let { reactions, viewerDid, ontoggle, pending, canAdd = false }: Props = $props();
+
+	let dropdown = $state<ReturnType<typeof Dropdown>>();
+	let mode = $state<"list" | "pick">("list");
+	let switching = false;
+
+	const row =
+		"flex w-full items-center gap-sm rounded-md px-xs py-xs text-left text-foreground-default hover:bg-background-subtle";
+
+	const total = $derived(reactions.reduce((sum, group) => sum + group.count, 0));
+
+	const reactors = $derived(
+		reactions
+			.flatMap((group) =>
+				group.users.map((user, index) => ({
+					key: `${group.kind}-${user.did}-${index}`,
+					kind: group.kind,
+					user,
+					mine: user.did === viewerDid
+				}))
+			)
+			.toSorted((a, b) => Number(b.mine) - Number(a.mine))
+	);
+
+	const reactedKinds = $derived(
+		new Set(reactions.filter((group) => group.isReacted).map((group) => group.kind))
+	);
+
+	const startPicking = () => {
+		switching = true;
+		dropdown?.hideMenu();
+	};
+
+	const pick = (kind: ReactionKind) => {
+		ontoggle?.(kind);
+		dropdown?.hideMenu();
+	};
+
+	const onOpenChange = (open: boolean) => {
+		if (open) return;
+		if (switching) {
+			switching = false;
+			mode = "pick";
+			dropdown?.showMenu();
+			return;
+		}
+		mode = "list";
+	};
+</script>
+
+<Dropdown
+	bind:this={dropdown}
+	variant="button"
+	size="small"
+	label={pluralize(total, "reaction", "reactions")}
+	triggerClass="shadow-none"
+	menuClass={mode === "pick" ? "w-fit" : "w-80 p-none"}
+	{onOpenChange}
+>
+	{#snippet trigger()}
+		<span class="flex items-center gap-1 typography-paragraph-large leading-none">
+			{#each reactions as reaction (reaction.kind)}
+				<span>{reaction.kind}</span>
+			{/each}
+		</span>
+		<span class="typography-paragraph-small leading-none">{formatCount(total)}</span>
+	{/snippet}
+
+	{#if mode === "pick"}
+		<div class="grid grid-cols-4">
+			{#each ORDERED_REACTION_KINDS as kind (kind)}
+				<Button
+					data-kind={kind}
+					variant="ghost"
+					class="[--btn-radius:0.25rem]"
+					aria-label={`React with ${kind}`}
+					aria-pressed={reactedKinds.has(kind)}
+					disabled={pending.has(kind)}
+					onclick={() => pick(kind)}
+				>
+					<span class="typography-paragraph-regular leading-none">{kind}</span>
+				</Button>
+			{/each}
+		</div>
+	{:else}
+		<div class="flex flex-col">
+			<div class="flex flex-col gap-sm p-sm">
+				<p class="typography-paragraph-small font-medium text-foreground-muted">
+					{pluralize(total, "reaction", "reactions")}
+				</p>
+				<div class="flex flex-wrap items-center gap-2xs">
+					{#if canAdd && ontoggle}
+						<Button
+							size="small"
+							square
+							icon={SmilePlus}
+							class="shadow-none"
+							aria-label="Add reaction"
+							onclick={startPicking}
+						/>
+					{/if}
+					{#each reactions as reaction (reaction.kind)}
+						<Reaction
+							{reaction}
+							ontoggle={ontoggle ? () => ontoggle(reaction.kind) : undefined}
+							pending={pending.has(reaction.kind)}
+						/>
+					{/each}
+				</div>
+			</div>
+			<Separator />
+			<ul class="flex max-h-72 flex-col overflow-y-auto p-2xs">
+				{#each reactors as reactor (reactor.key)}
+					<li>
+						{#if reactor.mine && ontoggle}
+							<button
+								type="button"
+								class="{row} cursor-pointer disabled:cursor-default"
+								disabled={pending.has(reactor.kind)}
+								onclick={() => ontoggle(reactor.kind)}
+							>
+								<Avatar
+									did={reactor.user.did}
+									handle={reactor.user.handle}
+									size="large"
+								/>
+								<span class="flex min-w-0 flex-1 flex-col">
+									<span class="typography-paragraph-regular">You</span>
+									<span class="typography-paragraph-small text-foreground-muted">
+										Tap to remove
+									</span>
+								</span>
+								<span class="typography-heading-4 leading-none">{reactor.kind}</span
+								>
+							</button>
+						{:else}
+							<a href={resolve(`/${reactor.user.handle}` as "/")} class={row}>
+								<Avatar
+									did={reactor.user.did}
+									handle={reactor.user.handle}
+									size="large"
+								/>
+								<span class="min-w-0 flex-1 truncate typography-paragraph-regular">
+									{reactor.user.handle}
+								</span>
+								<span class="typography-heading-4 leading-none">{reactor.kind}</span
+								>
+							</a>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+</Dropdown>
