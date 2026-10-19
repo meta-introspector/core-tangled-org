@@ -13,11 +13,11 @@ use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
+use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
     get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree, list_branches, list_tags,
 };
 use lexicons::sh_tangled::git::temp::list_languages;
-use lexicons::sh_tangled::git::{self as sh_git, temp};
 use sha2::{Digest as _, Sha256};
 use tracing::warn;
 
@@ -111,11 +111,11 @@ fn blob_size(repo: &gix::Repository, oid: ObjectId) -> Result<u64, XrpcError> {
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
-fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<temp::Commit, XrpcError> {
+fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<org_tangled::git::Commit, XrpcError> {
     let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
     let commit = repo.find_commit(oid).map_err(|e| internal(&e))?;
     let decoded = commit.decode().map_err(|e| internal(&e))?;
-    Ok(temp::Commit {
+    Ok(org_tangled::git::Commit {
         hash: oid.to_smolstr(),
         tree: decoded.tree.to_smolstr(),
         author: GixSignature(decoded.author().map_err(|e| internal(&e))?)
@@ -132,8 +132,8 @@ fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<temp::Commit, XrpcEr
 fn hydrate_all(
     repo: &gix::Repository,
     found: &HashMap<String, ObjectId>,
-) -> HashMap<String, temp::Commit> {
-    let mut commits: HashMap<ObjectId, temp::Commit> = HashMap::new();
+) -> HashMap<String, org_tangled::git::Commit> {
+    let mut commits: HashMap<ObjectId, org_tangled::git::Commit> = HashMap::new();
     found
         .iter()
         .filter_map(|(name, oid)| {
@@ -158,7 +158,7 @@ async fn last_commits(
     head: ObjectId,
     tree_path: String,
     names: Vec<String>,
-) -> Result<HashMap<String, temp::Commit>, XrpcError> {
+) -> Result<HashMap<String, org_tangled::git::Commit>, XrpcError> {
     let pool = state.redis.clone();
     let cached = last_commit::load(pool.as_ref(), &head, &tree_path, &names).await;
     let missing: Vec<String> = names
@@ -232,7 +232,7 @@ fn submodule_at(
     repo: &gix::Repository,
     commit: ObjectId,
     path: &str,
-) -> Result<Option<temp::Submodule>, XrpcError> {
+) -> Result<Option<org_tangled::git::Submodule>, XrpcError> {
     let Some(entry) = repo
         .find_commit(commit)
         .ok()
@@ -270,7 +270,7 @@ fn submodule_at(
             Some(gix::submodule::config::Branch::CurrentInSuperproject) => None,
             None => None,
         };
-        return Ok(Some(temp::Submodule {
+        return Ok(Some(org_tangled::git::Submodule {
             name: name.to_str_lossy().as_ref().into(),
             url: url.to_bstring().to_str_lossy().as_ref().into(),
             branch,
@@ -589,7 +589,7 @@ fn paginate<T>(
 
 fn summarize(
     commit: &gix::Commit<'_>,
-) -> Result<(ObjectId, SmolStr, sh_git::Signature), XrpcError> {
+) -> Result<(ObjectId, SmolStr, org_tangled::git::Signature), XrpcError> {
     let decoded = commit.decode().map_err(internal)?;
     let author = GixSignature(decoded.author().map_err(internal)?)
         .try_into()

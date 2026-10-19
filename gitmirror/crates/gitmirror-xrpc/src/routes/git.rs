@@ -16,7 +16,7 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
 use lexicons::org_tangled::temp::git::delete_branch;
-use lexicons::sh_tangled;
+use lexicons::{org_tangled, sh_tangled};
 use lexicons::sh_tangled::git::{
     merge_commit,
     temp2::{get_blame, get_diff, get_interdiff, list_commits, merge_check},
@@ -82,7 +82,7 @@ impl TryFrom<GixSignature<'_>> for sh_tangled::git::Signature {
     }
 }
 
-impl TryFrom<GixSignature<'_>> for sh_tangled::git::temp::Signature {
+impl TryFrom<GixSignature<'_>> for org_tangled::git::Signature {
     type Error = anyhow::Error;
 
     fn try_from(sig: GixSignature) -> Result<Self, Self::Error> {
