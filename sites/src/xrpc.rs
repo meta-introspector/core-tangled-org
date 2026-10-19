@@ -890,16 +890,28 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
     };
 
     let mut url = Url::parse(&format!(
-        "https://{}/xrpc/sh.tangled.repo.describeRepo",
+        "https://{}/xrpc/com.atproto.repo.getRecord",
         knot
     ))
     .map_err(|e| XrpcError::internal(format!("bad knot url: {}", e)))?;
-    url.query_pairs_mut().append_pair("repoDid", repo_did);
+    url.query_pairs_mut()
+        .append_pair("repo", repo_did)
+        .append_pair("collection", MANIFEST_COLLECTION)
+        .append_pair("rkey", "self");
     let mut resp = authoritative_get(url.as_str()).await.map_err(|e| {
         unverifiable(&format!("the knot {} could not be asked: {}", knot, e))
     })?;
     let status = resp.status_code();
     if status == 404 {
+        return Ok(None);
+    }
+    let answer = bounded_json(&mut resp, &format!("the answer from the knot {}", knot)).await?;
+    if status == 400
+        && matches!(
+            answer.get("error").and_then(|e| e.as_str()),
+            Some("RecordNotFound" | "RepoNotFound")
+        )
+    {
         return Ok(None);
     }
     if !(200..300).contains(&status) {
@@ -908,38 +920,42 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
             knot, status
         )));
     }
-    let answer = bounded_json(&mut resp, &format!("the answer from the knot {}", knot)).await?;
     Ok(Some(repo_proof_from_answer(repo_did, &knot, &answer)?))
 }
 
+const MANIFEST_COLLECTION: &str = "org.tangled.repo.manifest";
+
+// the manifest lives in the repo did's own repo on its knot, so only that knot can say who owns it
 fn repo_proof_from_answer(
     repo_did: &str,
     knot: &str,
     answer: &serde_json::Value,
 ) -> Result<RepoProof, XrpcError> {
-    let field = |name: &str| {
-        answer
-            .get(name)
-            .and_then(|value| value.as_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-    };
-    match field("repoDid") {
-        Some(answered) if answered == repo_did => {}
-        Some(answered) => {
+    let expected_uri = format!("at://{}/{}/self", repo_did, MANIFEST_COLLECTION);
+    match answer.get("uri").and_then(|value| value.as_str()) {
+        Some(uri) if uri == expected_uri => {}
+        Some(uri) => {
             return Err(unverifiable(&format!(
-                "the knot {} answered for repoDid {}",
-                knot, answered
+                "the knot {} answered with {} instead of the manifest of {}",
+                knot, uri, repo_did
             )))
         }
         None => {
             return Err(unverifiable(&format!(
-                "the knot {} answered without a repoDid",
+                "the knot {} answered without a record uri",
                 knot
             )))
         }
     }
-    let owner = field("ownerDid")
+    let declaration = answer.pointer("/value/declaration");
+    let field = |name: &str| {
+        declaration
+            .and_then(|declaration| declaration.get(name))
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    let owner = field("owner")
         .filter(|owner| serviceauth::is_account_did(owner))
         .ok_or_else(|| {
             unverifiable(&format!(
@@ -947,12 +963,16 @@ fn repo_proof_from_answer(
                 knot
             ))
         })?;
-    let rkey = field("rkey").filter(|rkey| is_record_key(rkey)).ok_or_else(|| {
-        unverifiable(&format!("the knot {} answered without a usable rkey", knot))
-    })?;
+    // the slug, which is the declaration's rkey, is the lowercased name
+    let rkey = field("name")
+        .map(str::to_ascii_lowercase)
+        .filter(|rkey| is_record_key(rkey))
+        .ok_or_else(|| {
+            unverifiable(&format!("the knot {} answered without a usable name", knot))
+        })?;
     Ok(RepoProof {
         owner: owner.to_string(),
-        rkey: rkey.to_string(),
+        rkey,
         knot: knot.to_string(),
     })
 }
@@ -1394,13 +1414,24 @@ mod tests {
         assert_eq!((err.status, err.name), (status, name));
     }
 
+    fn manifest(uri: &str, declaration: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "uri": uri,
+            "cid": "bafyrei",
+            "value": {
+                "$type": "org.tangled.repo.manifest",
+                "createdAt": "2026-10-01T00:00:00Z",
+                "declaration": declaration
+            }
+        })
+    }
+
     #[test]
     fn a_knot_answer_is_a_proof_only_for_the_repo_it_was_asked_about() {
         let repo = "did:plc:repo";
         let knot = "knot1.tangled.sh";
-        let answer = serde_json::json!({
-            "repoDid": repo, "ownerDid": "did:plc:owner", "rkey": "site"
-        });
+        let uri = "at://did:plc:repo/org.tangled.repo.manifest/self";
+        let answer = manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": "Site"}));
         assert_eq!(
             repo_proof_from_answer(repo, knot, &answer).unwrap(),
             RepoProof {
@@ -1411,16 +1442,27 @@ mod tests {
         );
 
         for malformed in [
-            serde_json::json!({"ownerDid": "did:plc:owner", "rkey": "site"}),
-            serde_json::json!({"repoDid": "did:plc:other", "ownerDid": "did:plc:owner", "rkey": "site"}),
-            serde_json::json!({"repoDid": repo, "rkey": "site"}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "", "rkey": "site"}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme", "rkey": "site"}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:plc:owner"}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:plc:owner", "rkey": ""}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:plc:owner", "rkey": "a/b"}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:plc:owner", "rkey": ".."}),
-            serde_json::json!({"repoDid": repo, "ownerDid": "did:plc:owner", "rkey": 7}),
+            serde_json::json!({"value": {"declaration": {"owner": "did:plc:owner", "name": "site"}}}),
+            manifest(
+                "at://did:plc:other/org.tangled.repo.manifest/self",
+                serde_json::json!({"owner": "did:plc:owner", "name": "site"}),
+            ),
+            manifest(
+                "at://did:plc:repo/org.tangled.repo.manifest/other",
+                serde_json::json!({"owner": "did:plc:owner", "name": "site"}),
+            ),
+            manifest(uri, serde_json::json!({"name": "site"})),
+            manifest(uri, serde_json::json!({"owner": "", "name": "site"})),
+            manifest(
+                uri,
+                serde_json::json!({"owner": "did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme", "name": "site"}),
+            ),
+            manifest(uri, serde_json::json!({"owner": "did:plc:owner"})),
+            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": ""})),
+            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": "a/b"})),
+            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": ".."})),
+            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": 7})),
+            manifest(uri, serde_json::json!("site")),
             serde_json::json!([repo, "did:plc:owner", "site"]),
             serde_json::json!("site"),
         ] {
@@ -1435,20 +1477,22 @@ mod tests {
     }
 
     #[test]
-    fn a_mirror_binding_is_not_a_proof() {
+    fn a_record_from_an_owners_pds_is_not_a_proof() {
         for forged in [
             serde_json::json!({
                 "cid": "bafyrei",
-                "uri": "at://did:plc:attacker/sh.tangled.repo/evil",
+                "uri": "at://did:plc:attacker/org.tangled.repo.declaration/evil",
                 "value": {
-                    "$type": "sh.tangled.repo",
+                    "$type": "org.tangled.repo.declaration",
                     "createdAt": "9999-01-01T00:00:00Z",
-                    "repoDid": "did:plc:victim-repo",
-                    "knot": "evil.example",
-                    "name": "evil"
+                    "repo": "did:plc:victim-repo"
                 }
             }),
-            serde_json::json!({"uri": "at://did:plc:attacker/sh.tangled.repo/evil"}),
+            serde_json::json!({
+                "cid": "bafyrei",
+                "uri": "at://did:plc:attacker/org.tangled.repo.manifest/self",
+                "value": {"declaration": {"owner": "did:plc:attacker", "name": "evil"}}
+            }),
         ] {
             let err = repo_proof_from_answer("did:plc:victim-repo", "knot1.tangled.sh", &forged)
                 .unwrap_err();
