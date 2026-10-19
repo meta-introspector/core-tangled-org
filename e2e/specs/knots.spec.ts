@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { getOk } from "../harness/api";
+import { knotRecord } from "../harness/api";
 import { config } from "../harness/config";
 import {
 	type Ctx,
@@ -16,7 +16,7 @@ import {
 	text,
 	where
 } from "../harness/flow";
-import { request, stamp, until, xrpc } from "../harness/net";
+import { request, stamp, until } from "../harness/net";
 import { type Saved, savedBy, saveFor } from "../harness/services";
 import { answerWith } from "../harness/shared";
 
@@ -38,20 +38,8 @@ const mintInviteCode = async (ctx: Ctx) => {
 };
 const codeOf = (ctx: Ctx) => codes.get(ctx)!;
 
-const isMember = async (did: string) => {
-	for (let cursor = ""; ;) {
-		const page = await getOk(
-			xrpc(config.knotUrl, "sh.tangled.knot.listMembers", {
-				subject: config.knotDid,
-				limit: "1000",
-				...(cursor ? { cursor } : {})
-			})
-		);
-		if (page.items.some((item: { subject: string }) => item.subject === did)) return true;
-		if (!page.cursor) return false;
-		cursor = page.cursor;
-	}
-};
+const isMember = async (did: string) =>
+	(await knotRecord(`at://${config.knotDid}/org.tangled.knot.member/${did}`)) !== undefined;
 
 // the save is a pocket.putPreferences, not a record, and leaving before it's sent loses the knot
 const saves = new WeakMap<Ctx, Promise<unknown>>();

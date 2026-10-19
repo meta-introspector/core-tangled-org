@@ -260,7 +260,14 @@ class Flow {
 
 	refused(slot: Slot, status: number) {
 		return this.add(`${slot.nsid} is refused with ${status}`, async (run) => {
-			await run.refuse(slot, await run.hold(slot), status);
+			await run.answer(slot, await run.hold(slot), status);
+		});
+	}
+
+	// a grant write answers with an empty body, so there's no record to trace
+	accepted(slot: Slot) {
+		return this.add(`${slot.nsid} is accepted`, async (run) => {
+			await run.answer(slot, await run.hold(slot), 200);
 		});
 	}
 

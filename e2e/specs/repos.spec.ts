@@ -143,8 +143,12 @@ flow("deleting a repo")
 	.click(confirm)
 	.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
 	.trace(declarationId, through(pds, hydrant, bobbin))
-	.step("the knot has dropped the repo", async (ctx) =>
-		expect(await knotRecord(selfUri(ctx.repo.did, manifestId.nsid))).toBeUndefined()
+	// the page only asks the knot once the declaration is gone everywhere
+	.step("the knot has dropped the repo", (ctx) =>
+		until(`the knot should have dropped ${ctx.repo.did}`, 10_000, async () => [
+			(await knotRecord(selfUri(ctx.repo.did, manifestId.nsid))) === undefined,
+			"it still has the manifest"
+		])
 	)
 	.at(page.profile);
 

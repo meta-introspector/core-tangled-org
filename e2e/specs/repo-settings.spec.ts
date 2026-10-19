@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 
-import { pdsCall, sites as sitesApi } from "../harness/api";
-import { type Account, config } from "../harness/config";
+import { editCob, sites as sitesApi } from "../harness/api";
+import { config } from "../harness/config";
 import {
 	alerts,
 	bobbin,
@@ -11,6 +11,8 @@ import {
 	exactLink,
 	flow,
 	hydrant,
+	knot,
+	manifestId,
 	not,
 	page,
 	pds,
@@ -21,6 +23,7 @@ import {
 	target,
 	text,
 	testid,
+	through,
 	topic,
 	topicChip,
 	unique,
@@ -29,9 +32,8 @@ import {
 	within
 } from "../harness/flow";
 import { headOf } from "../harness/git";
-import { get, until, xrpc } from "../harness/net";
+import { get, selfUri, until, xrpc } from "../harness/net";
 import { base, finished, manifestOf, saveFinishes, topicsOnKnot } from "../harness/shared";
-import { type LegacyRepo } from "../harness/lexicons";
 
 let renamedTo = "";
 const renamedPath = (ctx: Ctx) => `/${ctx.actor.handle}/${renamedTo}`;
@@ -39,6 +41,9 @@ const repoName = (name: () => string) =>
 	target("the repo's name in its header", (tab) =>
 		tab.getByRole("link", { name: name(), exact: true }).first()
 	);
+
+// a rename writes the new declaration before deleting the old one, so the new one needs its own slot
+const movedDeclarationId = record("org.tangled.repo.declaration");
 
 flow("renaming a repo made today moves it to the new name")
 	.actor("owner")
@@ -50,6 +55,11 @@ flow("renaming a repo made today moves it to the new name")
 	.open(renameForm)
 	.fill(testid("name"), () => renamedTo)
 	.click(testid("rename"))
+	.sends(movedDeclarationId, pds, () => ({ rkey: renamedTo }), "create")
+	.trace(movedDeclarationId, through(pds, hydrant, bobbin))
+	.trace(manifestId, through(knot, hydrant, bobbin))
+	.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
+	.trace(declarationId, through(pds, hydrant, bobbin))
 	.step("the rename finishes on the new settings page", async (ctx) =>
 		finished(
 			ctx,
@@ -65,10 +75,6 @@ flow("renaming a repo made today moves it to the new name")
 	})
 	.step("the knot's manifest names the new repo", async (ctx) => {
 		expect((await manifestOf(ctx)).declaration).toMatchObject({ name: renamedTo });
-	})
-	.step("no service keeps the old declaration", async (ctx) => {
-		const old = ctx.get(declarationId);
-		await Promise.all([pds, hydrant, bobbin].map((hop) => hop.absent(old)));
 	});
 
 const blurb = unique("does one thing well");
@@ -80,6 +86,7 @@ flow("saving a description in the repo settings shows it on the repo page")
 	.open(page.settings)
 	.fill(testid("formDescription"), blurb)
 	.click(saveButton)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.step("the save finishes, which leaves nothing to save", saveFinishes)
 	.step("the knot's manifest carries it", async (ctx) => {
 		expect((await manifestOf(ctx)).description).toBe(blurb);
@@ -106,16 +113,6 @@ flow("a branch pushed over git is offered in the default branch picker")
 	.sees(branchOption("main"))
 	.sees(branchOption("feature/picker"));
 
-// the page makes the knot call itself, so the request is watched, not made
-let defaultBranchCall: Promise<{ postDataJSON: () => any }> | undefined;
-const watchDefaultBranchCall = async (ctx: Ctx) => {
-	defaultBranchCall = ctx.page.waitForRequest(
-		(request) =>
-			request.method() === "POST" &&
-			request.url().includes("sh.tangled.repo.setDefaultBranch")
-	);
-};
-
 flow("changing the default branch in the repo settings moves the knot's head")
 	.actor("owner")
 	.repo()
@@ -126,14 +123,14 @@ flow("changing the default branch in the repo settings moves the knot's head")
 	.open(page.settings)
 	.click(branchPicker)
 	.click(branchOption("develop"))
-	.step("listen for the knot call", watchDefaultBranchCall)
 	.click(saveButton)
-	.step("the page asked the knot to make develop the default", async (ctx) => {
-		expect((await defaultBranchCall!).postDataJSON()).toMatchObject({
-			repo: ctx.repo.did,
-			defaultBranch: "develop"
-		});
-	})
+	.sends(
+		manifestId,
+		knot,
+		(ctx) => ({ repo: ctx.repo.did, record: { defaultBranch: "develop" } }),
+		"put"
+	)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	// save stays lit until the mirror catches up, so only check for an error
 	.step("the page shows no error", async (ctx) => {
 		await expect(alerts.locate(ctx.page, ctx)).toHaveCount(0);
@@ -267,32 +264,17 @@ flow("renaming a repo to a name the owner already has is refused")
 	)
 	.at(renameForm);
 
-// the knot won't delete a repo while this record exists, so afterEach clears it
-const legacyRecords: { who: Account; name: string }[] = [];
-test.afterEach(async () => {
-	for (const { who, name } of legacyRecords.splice(0)) {
-		await pdsCall(who, "com.atproto.repo.deleteRecord", {
-			collection: "sh.tangled.repo",
-			rkey: name
-		}).catch(() => {});
-	}
-});
-
 const noTopics = async (ctx: Ctx) => expect(await topicsOnKnot(ctx)).toEqual([]);
 
 const savedTopic = async (ctx: Ctx) => {
-	legacyRecords.push({ who: ctx.actor, name: ctx.repo.name });
-	await pdsCall(ctx.actor, "com.atproto.repo.putRecord", {
-		collection: "sh.tangled.repo",
-		rkey: ctx.repo.name,
-		record: {
-			$type: "sh.tangled.repo",
-			name: ctx.repo.name,
-			knot: new URL(config.knotUrl).host,
-			topics: [topic],
-			createdAt: new Date().toISOString()
-		} satisfies LegacyRepo
-	});
+	const reply = await editCob(
+		ctx.actor,
+		selfUri(ctx.repo.did, manifestId.nsid),
+		"save a topic on",
+		(manifest) => ({ ...manifest, topics: [topic] })
+	);
+	expect(reply.status, `saving the topic answered ${JSON.stringify(reply.body)}`).toBe(200);
+	ctx.set(manifestId, reply.body);
 };
 
 flow("removing a topic that was already saved")
@@ -304,6 +286,7 @@ flow("removing a topic that was already saved")
 	.sees(topicChip)
 	.click(testid("removeAt"))
 	.click(saveButton)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.sees(not(unsaved))
 	.step("the knot's manifest has no topics", noTopics)
 	.reload()
@@ -320,6 +303,7 @@ flow("adding a topic in the settings and removing it again")
 	.press("Enter")
 	.sees(topicChip)
 	.click(saveButton)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.sees(not(unsaved))
 	.step("the knot's manifest lists the topic", async (ctx) =>
 		expect(await topicsOnKnot(ctx)).toEqual([topic])
@@ -329,12 +313,11 @@ flow("adding a topic in the settings and removing it again")
 
 	.click(testid("removeAt"))
 	.click(saveButton)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.sees(not(unsaved))
 	.step("the knot's manifest has no topics", noTopics)
 	.reload()
 	.sees(not(topicChip));
-
-const legacyRepo = record("sh.tangled.repo");
 
 flow("resetting an unsaved topic in the settings writes nothing")
 	.actor("owner")
@@ -346,7 +329,7 @@ flow("resetting an unsaved topic in the settings writes nothing")
 	.sees(topicChip)
 	.sees(unsaved)
 	.click(resetSettings)
-	.sendsNothing(legacyRepo)
+	.sendsNothing(manifestId)
 	.sees(not(topicChip))
 	.sees(not(unsaved))
 	.reload()

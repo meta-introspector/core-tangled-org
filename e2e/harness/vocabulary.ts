@@ -17,6 +17,8 @@ export const declarationId = record("org.tangled.repo.declaration");
 
 export const manifestId = record("org.tangled.repo.manifest");
 
+export const collaboratorId = record("org.tangled.graph.collaborator");
+
 // a push changes this, the page never writes it
 export const refsId = record("org.tangled.git.refs");
 

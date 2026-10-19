@@ -149,8 +149,8 @@ const conflictsSummary = testid("conflictsSummary");
 const conflictedFile = testid("conflictedFile", { filename: "e2e/conflict.txt" });
 
 const rejectMerge = (ctx: Ctx) =>
-	knotReply(ctx.actor, ctx.repo.did, "sh.tangled.repo.pull.merge", {
-		rkey: rkeyOf(ctx, patchId)
+	knotReply(ctx.actor, ctx.repo.did, "org.tangled.review.mergePatch", {
+		patch: rkeyOf(ctx, patchId)
 	});
 
 flow("a pull whose branches conflict can't be merged and the page says which file")
@@ -273,7 +273,7 @@ const closedInAnotherWindow = (name: string) =>
 		.click(mergeButton);
 
 const alreadyMerged = refusal("is already merged");
-const closedPull = refusal("a closed pull isn't merged");
+const closedPull = refusal("is on a closed ticket");
 
 mergedInAnotherWindow("a second merge from a stale window is refused and the page says why")
 	.sees(alreadyMerged)

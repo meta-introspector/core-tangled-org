@@ -4,6 +4,7 @@ import { asKnot, editCob, getOk, knotRecord, knotReply } from "../harness/api";
 import { config, seeded } from "../harness/config";
 import {
 	bobbin,
+	collaboratorId,
 	type Ctx,
 	type Flow,
 	flow,
@@ -31,7 +32,7 @@ import {
 	within
 } from "../harness/flow";
 import { lsRemote, push } from "../harness/git";
-import { selfUri, until, xrpc } from "../harness/net";
+import { partsOf, selfUri, until, xrpc } from "../harness/net";
 import {
 	base,
 	branches,
@@ -42,8 +43,9 @@ import {
 	targetIsAt
 } from "../harness/shared";
 
-const ADD = "sh.tangled.repo.addCollaborator";
-const REMOVE = "sh.tangled.repo.removeCollaborator";
+const COLLABORATOR = collaboratorId.nsid;
+const ADD = "com.atproto.repo.createRecord";
+const REMOVE = "com.atproto.repo.deleteRecord";
 
 const access = where("the access settings", (ctx) => `${ctx.repo.path}/settings/access`);
 const addCollaboratorForm = where(
@@ -52,7 +54,13 @@ const addCollaboratorForm = where(
 );
 
 const collaboration = (nsid: string, subject: (ctx: Ctx) => string) => (ctx: Ctx) =>
-	asKnot(ctx.actor, nsid, { repo: ctx.repo.did, subject: subject(ctx) });
+	knotReply(ctx.actor, ctx.repo.did, nsid, {
+		collection: COLLABORATOR,
+		rkey: subject(ctx),
+		...(nsid === ADD
+			? { record: { $type: COLLABORATOR, createdAt: new Date().toISOString() } }
+			: {})
+	});
 
 const collaborate = (nsid: string, label: string) => async (ctx: Ctx) => {
 	const reply = await collaboration(nsid, (c) => recall(c, label).did)(ctx);
@@ -66,17 +74,27 @@ const withHelper = (flow: Flow) =>
 		.actor("owner")
 		.step("the owner adds the helper", collaborate(ADD, "helper"));
 
-const subjectsOf = async (base: string, repoDid: string): Promise<string[]> => {
+const bobbinSubjects = async (repoDid: string): Promise<string[]> => {
 	const { items } = await getOk(
-		xrpc(base, "sh.tangled.repo.listCollaborators", { subject: repoDid })
+		xrpc(config.bobbinUrl, "sh.tangled.repo.listCollaborators", { subject: repoDid })
 	);
 	return items.map((item: { subject: string }) => item.subject);
+};
+
+const knotSubjects = async (repoDid: string): Promise<string[]> => {
+	const { records } = await getOk(
+		xrpc(config.knotUrl, "com.atproto.repo.listRecords", {
+			repo: repoDid,
+			collection: COLLABORATOR
+		})
+	);
+	return records.map((record: { uri: string }) => partsOf(record.uri).rkey);
 };
 
 // the pages read bobbin, so a collaborator must show in bobbin's list too
 const listing = (
 	service: string,
-	url: string,
+	subjectsOf: (repoDid: string) => Promise<string[]>,
 	label: string,
 	wanted: boolean
 ): [string, (ctx: Ctx) => Promise<unknown>] => [
@@ -87,16 +105,16 @@ const listing = (
 			`${service} should ${wanted ? "list" : "drop"} ${label} on ${ctx.repo.did}`,
 			20_000,
 			async () => {
-				const now = await subjectsOf(url, ctx.repo.did);
+				const now = await subjectsOf(ctx.repo.did);
 				return [now.includes(who.did) === wanted, `it lists ${JSON.stringify(now)}`];
 			}
 		);
 	}
 ];
 const knotListing = (label: string, wanted: boolean) =>
-	listing("the knot", config.knotUrl, label, wanted);
+	listing("the knot", knotSubjects, label, wanted);
 const bobbinListing = (label: string, wanted: boolean) =>
-	listing("bobbin", config.bobbinUrl, label, wanted);
+	listing("bobbin", bobbinSubjects, label, wanted);
 
 const helperHandle = target("the helper's handle", (page, ctx) =>
 	testid("collaboratorHandle", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
@@ -105,12 +123,14 @@ const suggestion = target("the helper in the suggestions", (page, ctx) =>
 	testid("selectActor", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
 );
 
-// only the knot's "aren't authorized" stderr counts, any other push failure does not
+// only the knot's own refusals count, and it words them two ways depending on whether it knows whose key it is
 const pushRefused = (label: string, branch: string) => async (ctx: Ctx) => {
 	const who = recall(ctx, label);
 	await expect(
 		push(who, ctx.repo.did, { [`e2e/${label}.txt`]: `${label}\n` }, { branch, base: "main" })
-	).rejects.toThrow(/you aren't authorized to push to this repository/);
+	).rejects.toThrow(
+		/you aren't authorized to push to this repository|doesn't match any key published by the accounts that may push here/
+	);
 };
 
 const branchIsAt =
@@ -133,6 +153,13 @@ flow("the owner adds a collaborator from the access page")
 	.fill(testid("collaborator"), (ctx) => recall(ctx, "helper").handle)
 	.click(suggestion)
 	.click(testid("invite"))
+	.sends(
+		collaboratorId,
+		knot,
+		(ctx) => ({ repo: ctx.repo.did, rkey: recall(ctx, "helper").did }),
+		"create"
+	)
+	.accepted(collaboratorId)
 	.at(access)
 	.step(...knotListing("helper", true))
 	.step(...bobbinListing("helper", true))
@@ -150,6 +177,13 @@ flow("the owner removes a collaborator from the access page")
 	.open(access)
 	.sees(helperHandle)
 	.click(testid("remove", { standing: "collaborator" }))
+	.sends(
+		collaboratorId,
+		knot,
+		(ctx) => ({ repo: ctx.repo.did, rkey: recall(ctx, "helper").did }),
+		"delete"
+	)
+	.accepted(collaboratorId)
 	.step(...knotListing("helper", false))
 	.step(...bobbinListing("helper", false))
 	.reload()
@@ -300,8 +334,8 @@ onBranches("a stranger sees no close, merge or label controls on a pull and the 
 	.rejects(
 		"charlie merging the pull",
 		(ctx) =>
-			knotReply(ctx.actor, ctx.repo.did, "sh.tangled.repo.pull.merge", {
-				rkey: rkeyOf(ctx, patchId)
+			knotReply(ctx.actor, ctx.repo.did, "org.tangled.review.mergePatch", {
+				patch: rkeyOf(ctx, patchId)
 			}),
 		403
 	)
@@ -325,8 +359,12 @@ flow("only the owner is offered the delete button in the repo settings")
 	.sees(testid("errorMessage"))
 	.sees(not(testid("setConfirmDelete")));
 
+// the owner's declaration is still up, which only an admin's force gets past
 const aliceDeletes = async (ctx: Ctx) => {
-	const reply = await asKnot(ctx.actor, "sh.tangled.repo.delete", { repo: ctx.repo.did });
+	const reply = await asKnot(ctx.actor, "org.tangled.repo.deleteRepo", {
+		repo: ctx.repo.did,
+		force: true
+	});
 	expect(reply.status, `the delete answered ${JSON.stringify(reply.body)}`).toBe(200);
 };
 
@@ -373,7 +411,7 @@ flow("a collaborator can't add or remove collaborators")
 		403
 	)
 	.step("the knot still lists only the helper", async (ctx) => {
-		expect(await subjectsOf(config.knotUrl, ctx.repo.did)).toEqual([recall(ctx, "helper").did]);
+		expect(await knotSubjects(ctx.repo.did)).toEqual([recall(ctx, "helper").did]);
 	})
 	.open(access)
 	.sees(testid("errorMessage"))

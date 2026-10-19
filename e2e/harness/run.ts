@@ -205,8 +205,8 @@ export class Run implements Ctx {
 		return this.tabs.hold(this.actor, slot, matching);
 	}
 
-	// a refused write is never recorded, so the slot keeps what it had
-	refuse(slot: Slot, held: Held, status: number) {
+	// a write let through here is never recorded, so the slot keeps what it had
+	answer(slot: Slot, held: Held, status: number) {
 		return this.tabs.release(this.actor, slot, held, status);
 	}
 
