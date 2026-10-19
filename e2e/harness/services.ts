@@ -361,7 +361,7 @@ export const bobbin = {
 	}
 };
 
-// the trigger $type namespace differs, so match on the .event.<name> suffix
+// triggers look like org.tangled.event.push, so match on the suffix
 export const spindle = {
 	hasPipeline: (repoDid: string, sha: string, event: "push" | "pullRequest") =>
 		until(
@@ -369,7 +369,7 @@ export const spindle = {
 			30_000,
 			async () => {
 				const { status, body } = await get(
-					xrpc(config.spindleUrl, "sh.tangled.ci.queryPipelines", {
+					xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
 						repo: repoDid,
 						commits: sha
 					})

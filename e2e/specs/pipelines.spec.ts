@@ -4,10 +4,16 @@ import { serviceDo } from "../harness/api";
 import { type Account, config } from "../harness/config";
 import {
 	type Ctx,
+	type Target,
+	bobbin,
 	flow,
+	hydrant,
+	knot,
+	manifestId,
 	not,
 	saveButton,
 	settingsAt,
+	through,
 	target,
 	testid,
 	text,
@@ -61,8 +67,11 @@ const pickHook = async () => {
 };
 const deleteHook = testid("confirmDelete");
 const newHookLink = testid("newWebhook");
-const hookRow = testid("webhookRow", { url: hookUrl });
-const hookSwitch = testid("webhookSwitch", { url: hookUrl });
+// hookUrl gets picked per run, so the selector can't be built at load time
+const lazily = (label: string, make: () => Target): Target =>
+	target(label, (page, ctx) => make().locate(page, ctx));
+const hookRow = lazily("webhook row", () => testid("webhookRow", { url: hookUrl }));
+const hookSwitch = lazily("webhook switch", () => testid("webhookSwitch", { url: hookUrl }));
 
 interface Hook {
 	id: number;
@@ -188,7 +197,7 @@ const pickSecret = async () => {
 };
 const deleteSecret = testid("drop");
 const addSecretLink = testid("addSecret");
-const secretRow = testid("secretName", { key: secretKey });
+const secretRow = lazily("secret row", () => testid("secretName", { key: secretKey }));
 const secretsOnSpindle =
 	(what: string, ok: (keys: string[], who: string[]) => boolean) => async (ctx: Ctx) => {
 		await until(`spindle should list ${what}`, 10_000, async () => {
@@ -283,9 +292,10 @@ flow("choosing a spindle in the pipeline settings keeps it after a reload")
 	.click(spindlePicker)
 	.click(spindleOption(spindleHost))
 	.click(saveButton)
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.step("the save finishes, which leaves nothing to save", saveFinishes)
 	.step("the manifest names the spindle", async (ctx) => {
-		expect(await manifestSpindle(ctx)).toContain(spindleHost);
+		expect(await manifestSpindle(ctx)).toBe(config.spindleDid);
 	})
 	.reload()
 	.sees(within(testid("chosenSpindle"), text(spindleHost)));
@@ -295,10 +305,12 @@ flow("removing a repo's spindle in the pipeline settings keeps it removed after 
 	.repo({ spindle: config.spindleDid })
 
 	.open(pipelines)
+	.sees(within(testid("chosenSpindle"), text(spindleHost)))
 	.click(spindlePicker)
 	.click(spindleOption("No spindle"))
 	.click(saveButton)
 	.click(within(testid("confirming"), testid("confirm")))
+	.trace(manifestId, through(knot, hydrant, bobbin))
 	.step("the save finishes, which leaves nothing to save", saveFinishes)
 	.step("the manifest names no spindle", async (ctx) => {
 		expect(await manifestSpindle(ctx)).toBeUndefined();
