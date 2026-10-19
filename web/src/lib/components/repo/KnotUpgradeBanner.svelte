@@ -1,5 +1,7 @@
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import type { KnotInfo } from "$lib/components/repo/types";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		reason: NonNullable<KnotInfo["needsUpgrade"]>;
@@ -15,9 +17,8 @@
 >
 	{#if reason === "liar-knot"}
 		<span class="typography-paragraph-small text-foreground-default">
-			This repository's knot (<a
-				class="typography-paragraph-small text-foreground-link-default hover:text-foreground-link-hover hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-				href={`https://${knot}`}>{knot}</a
+			This repository's knot (<Link size="small" href={`https://${knot}` as ResolvedPathname}
+				>{knot}</Link
 			>) needs an upgrade.
 		</span>
 	{/if}
