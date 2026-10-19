@@ -1,7 +1,7 @@
 import { config } from "./config";
 import { get, partsOf, until, xrpc } from "./net";
 
-// listCobVersions 400s on anything outside knot_cobs::social_collections
+// listRecordVersions 400s on anything outside knot_cobs::social_collections
 const COBS = new Set([
 	"org.tangled.track.ticket",
 	"org.tangled.feed.comment",
@@ -19,10 +19,9 @@ export interface Version {
 	editor: string;
 }
 
-// knot2 only serves this as sh.tangled, org.tangled gets a 404
 export const versionsOf = async (uri: string) => {
 	const { status, body } = await get(
-		xrpc(config.knotUrl, "sh.tangled.repo.listCobVersions", { uri, limit: "500" })
+		xrpc(config.knotUrl, "org.tangled.repo.listRecordVersions", { uri, limit: "500" })
 	);
 	return { status, body, versions: (status === 200 ? body.versions : []) as Version[] };
 };
