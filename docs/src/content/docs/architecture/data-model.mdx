@@ -134,7 +134,9 @@ A knot has no database. Each record in a repo account is a collaborative
 object: a signed change graph under `refs/cobs/<nsid>/<id>` in the
 repository itself, with snapshots under `refs/cob-checkpoints`. The
 atproto commit chain at `refs/atproto/commit` is derived from them.
-These refs are hidden from clones and the knot refuses pushes to them.
+`refs/cobs/*` graphs are fetchable read-only by opting specifically in to
+`refs/cobs/` ref-prefix. The rest aren't cloneable,
+and knots won't allow any pushing to them.
 Each repo may hold up to 1 GiB of live record text
 (`social.repo_budget_bytes`); writes past that get HTTP 429.
 

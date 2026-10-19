@@ -145,8 +145,8 @@ by a credential helper.
 
 ## Reserved refs
 
-The knot refuses pushes to these namespaces. They are hidden from ref
-advertisement.
+Knots don't allow pushes to these namespaces. All of these are also not under ref advertisement, other than `refs/cobs/*` which can be
+fetched with an explicit `refs/cobs/` ref-prefix, read only.
 
 | Ref prefix               | Holds                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------- |

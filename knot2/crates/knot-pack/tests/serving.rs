@@ -143,8 +143,8 @@ fn the_v2_advertisement_offers_server_option_and_a_fetch_using_it_is_served() {
 }
 
 #[test]
-fn upload_pack_refuses_malformed_unreachable_and_hidden_wants() {
-    let (_dir, layout, did, tip) = seed(ObjectFormat::SHA1);
+fn upload_pack_serves_cob_tips_and_doesnt_allow_malformed_unreachable_hidden_or_checkpoint_wants() {
+    let (dir, layout, did, tip) = seed(ObjectFormat::SHA1);
     let repo = layout.open(&did).unwrap();
 
     let dangling = commit_blob(&repo, "dangle.txt", b"dangling\n", Vec::new());
@@ -189,6 +189,79 @@ fn upload_pack_refuses_malformed_unreachable_and_hidden_wants() {
     assert!(
         refused(knot_pack::upload_pack(&repo, &v2_fetch_body(secret, false))),
         "upload-hidden ref by oid"
+    );
+
+    let writer = layout.open(&did).unwrap();
+    let cob_tip = commit_blob(&writer, "cob.txt", b"grumble\n", vec![tip]);
+    create_ref(
+        &writer,
+        "refs/cobs/org.tangled.graph.collaborator/x",
+        cob_tip,
+    );
+    let checkpoint = commit_blob(&writer, "checkpoint.txt", b"checkpoint\n", vec![tip]);
+    create_ref(
+        &writer,
+        "refs/cob-checkpoints/org.tangled.knot.member/x",
+        checkpoint,
+    );
+
+    let repo = layout.open(&did).unwrap();
+    let served = knot_pack::upload_pack(&repo, &v2_fetch_body(cob_tip, false)).unwrap();
+
+    let fork = Repo::create(dir.path().join("fork.git")).unwrap();
+    ingest_pack(
+        &fork.objects_dir(),
+        &common::unsideband(&served),
+        &PackLimits::default(),
+        fork.object_format().kind(),
+    )
+    .unwrap();
+    assert!(
+        fork.contains(cob_tip),
+        "pack contains the COB tip"
+    );
+    assert!(
+        fork.contains(tip),
+        "pack contains the COB tip's mama"
+    );
+
+    assert!(
+        refused(knot_pack::upload_pack(
+            &repo,
+            &v2_fetch_body(checkpoint, false)
+        )),
+        "checkpoint want"
+    );
+}
+
+#[test]
+fn upload_pack_v0_serves_a_known_cob_tip() {
+    let (dir, layout, did, tip) = seed(ObjectFormat::SHA1);
+    let writer = layout.open(&did).unwrap();
+    let cob_tip = commit_blob(&writer, "cob.txt", b"grumble\n", vec![tip]);
+    create_ref(
+        &writer,
+        "refs/cobs/org.tangled.graph.collaborator/x",
+        cob_tip,
+    );
+    let repo = layout.open(&did).unwrap();
+
+    let mut body = pkt(format!("want {cob_tip} side-band-64k\n").as_bytes());
+    body.extend(pkt(b"done\n"));
+    body.extend_from_slice(b"0000");
+    let served = knot_pack::upload_pack(&repo, &body).unwrap();
+
+    let fork = Repo::create(dir.path().join("fork.git")).unwrap();
+    ingest_pack(
+        &fork.objects_dir(),
+        &common::unsideband(&served),
+        &PackLimits::default(),
+        fork.object_format().kind(),
+    )
+    .unwrap();
+    assert!(
+        fork.contains(cob_tip),
+        "v0 pack contains the COB tip"
     );
 }
 

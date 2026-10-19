@@ -171,11 +171,23 @@ fn ls_refs_prefix_and_cob_hiding() {
         heads.contains("refs/heads/main"),
         "heads ref-prefix must keep heads:\n{heads}"
     );
+    assert!(
+        !heads.contains("refs/cobs"),
+        "heads ref-prefix must exclude COBs:\n{heads}"
+    );
 
     let cobs = ls(Some("refs/cobs/"));
     assert!(
-        !cobs.contains("refs/cobs"),
-        "explicit ref-prefix refs/cobs/ must still return nothing:\n{cobs}"
+        cobs.contains(&format!(
+            "{c1} refs/cobs/org.tangled.graph.collaborator/secret"
+        )),
+        "explicitly sending ref-prefix `refs/cobs/` must hand out COB ref:\n{cobs}"
+    );
+
+    let broad = ls(Some("refs/"));
+    assert!(
+        !broad.contains("refs/cobs"),
+        "a normal `refs/` ref-prefix mustn't show COBs:\n{broad}"
     );
 
     let all = ls(None);

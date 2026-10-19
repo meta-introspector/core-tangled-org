@@ -4,7 +4,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use knot_git::{
-    CommitDepth, Deepen, Filter, Haves, PackBudget, PackfileUri, Repo, ShallowCommits, Wants,
+    CommitDepth, Deepen, Filter, Haves, PackBudget, PackfileUri, RefClass, Repo, ShallowCommits,
+    Wants,
 };
 use knot_messages::{CountKey, FetchMessages, KnotKey};
 use knot_types::{KnotHostname, ObjectCount, ObjectFormat, Oid, UnixSeconds};
@@ -258,6 +259,13 @@ pub(crate) fn matches_prefix<S: AsRef<str>>(name: &str, prefixes: &[S]) -> bool 
             .iter()
             .any(|prefix| name.starts_with(prefix.as_ref()))
 }
+fn cob_refs(repo: &Repo) -> Result<Vec<knot_git::RefRecord>, PackError> {
+    Ok(repo
+        .references()?
+        .into_iter()
+        .filter(|record| RefClass::of(&record.name) == RefClass::Cob)
+        .collect())
+}
 
 fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
     let args = parse_ls_refs_args(lines);
@@ -272,8 +280,15 @@ fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
         line.push('\n');
         pkt::write_data(&mut buf, line.as_bytes())?;
     }
-    repo.advertised_refs_for(knot_git::AdvertScope::Upload)?
+    let mut refs = repo.advertised_refs_for(knot_git::AdvertScope::Upload)?;
+    if args
+        .prefixes
         .iter()
+        .any(|prefix| prefix.starts_with("refs/cobs"))
+    {
+        refs.extend(cob_refs(repo)?);
+    }
+    refs.iter()
         .filter(|record| matches_prefix(record.name.as_str(), &args.prefixes))
         .try_fold(&mut buf, |buf, record| {
             let mut line = format!("{} {}", record.target, record.name);
@@ -904,7 +919,7 @@ pub fn selection_budget() -> PackBudget {
 }
 
 fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
-    let tips: Vec<Oid> = repo
+    let mut tips: Vec<Oid> = repo
         .advertised_refs_for(knot_git::AdvertScope::Upload)?
         .iter()
         .map(|record| record.target)
@@ -922,6 +937,7 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
     if unresolved.is_empty() {
         return Ok(());
     }
+    tips.extend(cob_refs(repo)?.into_iter().map(|record| record.target));
     let reachable: HashSet<Oid> = repo
         .select_pack_objects_filtered(
             Wants::new(&tips),
@@ -934,7 +950,7 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
         .collect();
     match unresolved.iter().find(|want| !reachable.contains(want)) {
         Some(hidden) => Err(PackError::Protocol(format!(
-            "want {hidden} isn't reachable from public ref"
+            "want {hidden} isn't reachable from any public or COB ref"
         ))),
         None => Ok(()),
     }

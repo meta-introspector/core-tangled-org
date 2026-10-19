@@ -193,7 +193,6 @@ pub fn receive_request(refname: &str, old: &str, new: &str, pack: &[u8]) -> Vec<
 pub fn unsideband(resp: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut pos = 0usize;
-    let mut in_pack = false;
     while pos + 4 <= resp.len() {
         let len = std::str::from_utf8(&resp[pos..pos + 4])
             .ok()
@@ -206,9 +205,7 @@ pub fn unsideband(resp: &[u8]) -> Vec<u8> {
         let end = (pos + len - 4).min(resp.len());
         let payload = &resp[pos..end];
         pos = end;
-        if payload == b"packfile\n" {
-            in_pack = true;
-        } else if in_pack && payload.first() == Some(&1) {
+        if payload.first() == Some(&1) {
             out.extend_from_slice(&payload[1..]);
         }
     }

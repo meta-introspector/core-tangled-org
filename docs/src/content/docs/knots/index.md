@@ -105,8 +105,8 @@ pull request" link for new branches, workflow compile diagnostics, and a
 CI-logs SSH hint when `[ci] logs_addr` is set. The text comes from
 `[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push.
 
-Pushes to reserved refs are refused: `refs/cobs/*`,
-`refs/cob-checkpoints/*`, `refs/hidden/*` and `refs/atproto/*`. There
+A Knot won't allow any pushes to the following reserved refs: `refs/cobs/*`,
+`refs/cob-checkpoints/*`, `refs/hidden/*` and `refs/atproto/*`. On the flip-side, `refs/cobs/*` will be fetchable read-only when using an explicit ref-prefix. There
 are no server-side hooks.
 
 ## How it talks to the rest
