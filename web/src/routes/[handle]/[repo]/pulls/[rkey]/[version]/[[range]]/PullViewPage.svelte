@@ -386,7 +386,6 @@
 		{ id: "files", label: "Files", icon: FileDiff }
 	] as const;
 	let tab = $state<(typeof tabs)[number]["id"]>("comments");
-	let detailsOpen = $state(true);
 	let versionSheetOpen = $state(false);
 
 	const versionLabel = $derived(
@@ -636,16 +635,27 @@
 	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
 />
 
-{#snippet labelPanel()}
-	<SubjectLabelPanel
-		subject={data.uri}
-		repoUri={data.repo.uri}
-		knot={data.repo.knot ? knot : undefined}
-		{labels}
-		listHref={pullsBase}
-		settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
-		canEdit={canPush}
-		onwritten={(cid) => (pull = { ...pull, cid })}
+{#snippet labelTrail()}
+	{#if canPush || hasLabels}
+		<SubjectLabelPanel
+			summarize
+			subject={data.uri}
+			repoUri={data.repo.uri}
+			knot={data.repo.knot ? knot : undefined}
+			{labels}
+			listHref={pullsBase}
+			settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
+			canEdit={canPush}
+			onwritten={(cid) => (pull = { ...pull, cid })}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet subscribeItem()}
+	<EntitySubscribeButton
+		{entityUri}
+		bobbinUrl={data.publicConfig?.bobbinUrl}
+		variant="menuitem"
 	/>
 {/snippet}
 
@@ -813,14 +823,13 @@
 					onAssigneeChange={(person) => (mockAssignee = person)}
 					onedit={updatePull}
 					ondelete={removePull}
-					collapsed={narrow.current && !detailsOpen}
-					footer={canPush || hasLabels ? labelPanel : undefined}
+					reactions={pull.reactions}
+					reactionsAlwaysShow
+					reactionsSummary="always"
+					actionTrail={labelTrail}
+					menuItems={subscribeItem}
 				>
 					{#snippet extraActions()}
-						<EntitySubscribeButton
-							{entityUri}
-							bobbinUrl={data.publicConfig?.bobbinUrl}
-						/>
 						{#if !discussionOpen}
 							<Button
 								variant="ghost"
@@ -831,17 +840,6 @@
 						{/if}
 					{/snippet}
 				</Ticket>
-				<div class="flex flex-col items-end gap-sm sm:hidden">
-					<Separator />
-					<Button
-						variant="ghost"
-						icon={detailsOpen ? ChevronUp : ChevronDown}
-						iconSide="right"
-						onclick={() => (detailsOpen = !detailsOpen)}
-					>
-						{detailsOpen ? "Collapse details" : "Expand details"}
-					</Button>
-				</div>
 			</Card>
 		</div>
 		<SegmentedControl bind:value={tab} label="Section" class="flex w-full sm:hidden">

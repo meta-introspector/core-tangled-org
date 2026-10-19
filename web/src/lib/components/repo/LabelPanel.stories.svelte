@@ -136,28 +136,27 @@
 	{/snippet}
 </Story>
 
-<Story name="Vertical">
+<Story name="Narrow">
 	{#snippet template(args)}
 		<div class="w-64 bg-background-default p-md">
-			<LabelPanel {...args} direction="vertical" labels={linked} />
+			<LabelPanel {...args} labels={linked} />
 		</div>
 	{/snippet}
 </Story>
 
-<Story name="Vertical empty">
+<Story name="Narrow empty">
 	{#snippet template(args)}
 		<div class="w-64 bg-background-default p-md">
-			<LabelPanel {...args} direction="vertical" />
+			<LabelPanel {...args} />
 		</div>
 	{/snippet}
 </Story>
 
-<Story name="Vertical editable">
+<Story name="Narrow editable">
 	{#snippet template(args)}
 		<div class="w-64 bg-background-default p-md">
 			<LabelPanel
 				{...args}
-				direction="vertical"
 				canEdit
 				labels={linked.filter((label) => pickedNames.includes(label.name))}
 				allLabels={linked}

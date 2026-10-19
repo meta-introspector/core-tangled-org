@@ -104,7 +104,7 @@
 
 	const knot = $derived(knotFor(props.repo.knot));
 
-	const narrow = new MediaQuery("width < 40rem");
+	const narrow = new MediaQuery("width <= 45rem");
 	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
 	const hasLabels = $derived(
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
@@ -135,6 +135,9 @@
 		}
 		issue = { ...issue, state: next, cid: written.cid };
 	});
+
+	const baseId = $props.id();
+	const actionsHeadingId = `${baseId}-actions`;
 
 	let closeConfirmOpen = $state(false);
 
@@ -167,9 +170,9 @@
 	>
 </svelte:head>
 
-{#snippet labelPanel(direction: "horizontal" | "vertical")}
+{#snippet labelPanel(summarize: boolean)}
 	<SubjectLabelPanel
-		{direction}
+		{summarize}
 		subject={issue.uri}
 		repoUri={props.repo.uri}
 		knot={props.repo.knot ? knot : undefined}
@@ -181,11 +184,39 @@
 	/>
 {/snippet}
 
-{#snippet footer()}
-	{@render labelPanel("horizontal")}
+{#snippet stateChange(full: boolean)}
+	{#if canChangeState}
+		<Button
+			icon={changeState.loading ? Spinner : issue.state === "open" ? Ban : CircleDot}
+			disabled={changeState.loading}
+			onclick={requestStateChange}
+			data-state={issue.state}
+			class={full ? "w-full" : "shrink-0"}
+		>
+			{issue.state === "open" ? "Close issue" : "Reopen issue"}
+		</Button>
+		{#if changeState.error}
+			<span
+				data-testid="stateChangeError"
+				role="status"
+				class="typography-paragraph-small text-foreground-danger">{changeState.error}</span
+			>
+		{/if}
+	{/if}
 {/snippet}
 
-<div class="flex flex-col gap-md lg:flex-row lg:items-start">
+{#snippet subscribeItem()}
+	<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} variant="menuitem" />
+{/snippet}
+
+{#snippet trail()}
+	{#if props.canPush || hasLabels}
+		{@render labelPanel(true)}
+	{/if}
+	<div class="ml-auto flex shrink-0 items-center gap-xs">{@render stateChange(false)}</div>
+{/snippet}
+
+<div class="flex flex-col gap-md min-[45.0625rem]:flex-row min-[45.0625rem]:items-start">
 	<div class="min-w-0 flex-1">
 		{#if gate.masked}
 			<Card>
@@ -212,35 +243,9 @@
 					reactionsAlwaysShow
 					onedit={updateIssue}
 					ondelete={removeIssue}
-					footer={narrow.current && (props.canPush || hasLabels) ? footer : undefined}
-				>
-					{#snippet extraActions()}
-						{#if canChangeState}
-							<Button
-								icon={changeState.loading
-									? Spinner
-									: issue.state === "open"
-										? Ban
-										: CircleDot}
-								disabled={changeState.loading}
-								hideLabelOnMobile
-								onclick={requestStateChange}
-								data-state={issue.state}
-							>
-								{issue.state === "open" ? "Close issue" : "Reopen issue"}
-							</Button>
-							{#if changeState.error}
-								<span
-									data-testid="stateChangeError"
-									role="status"
-									class="typography-paragraph-small text-foreground-danger"
-									>{changeState.error}</span
-								>
-							{/if}
-						{/if}
-						<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} />
-					{/snippet}
-				</Ticket>
+					actionTrail={narrow.current ? trail : undefined}
+					menuItems={narrow.current ? subscribeItem : undefined}
+				/>
 			</Card>
 		{/if}
 		<ConfirmModal
@@ -260,7 +265,21 @@
 			class="mt-md"
 		/>
 	</div>
-	<aside class="pt-xs max-sm:hidden lg:w-48 lg:shrink-0">
-		{@render labelPanel("vertical")}
+	<aside
+		class="flex flex-col gap-lg pt-xs max-[45.0625rem]:hidden min-[45.0625rem]:sticky min-[45.0625rem]:top-md min-[45.0625rem]:w-60 min-[45.0625rem]:shrink-0"
+	>
+		{@render labelPanel(false)}
+		{#if canChangeState || auth.currentDid}
+			<section aria-labelledby={actionsHeadingId} class="flex w-full flex-col gap-xs">
+				<h3
+					id={actionsHeadingId}
+					class="pr-xs typography-paragraph-small font-medium text-foreground-muted"
+				>
+					Actions
+				</h3>
+				<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} variant="block" />
+				{@render stateChange(true)}
+			</section>
+		{/if}
 	</aside>
 </div>

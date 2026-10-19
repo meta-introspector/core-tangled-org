@@ -20,6 +20,7 @@
 </script>
 
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Pencil from "$icon/pencil";
@@ -29,27 +30,30 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 	import Combobox from "$lib/components/ui/Combobox.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import LabelSummary, { labelChip } from "$lib/components/repo/LabelSummary.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import { plural } from "$lib/format";
 
 	interface Props {
-		direction?: "horizontal" | "vertical";
 		labels?: Label[];
 		canEdit?: boolean;
 		allLabels?: Label[];
 		onLabelsChange?: (keys: string[]) => void;
 		onCreateLabel?: (name: string, color: string) => void;
 		settingsHref?: string;
+		summarize?: boolean;
 	}
 
 	let {
-		direction = "horizontal",
 		labels = [],
 		canEdit = false,
 		allLabels = [],
 		onLabelsChange,
 		onCreateLabel,
-		settingsHref
+		settingsHref,
+		summarize = false
 	}: Props = $props();
 
 	let expanded = $state(false);
@@ -95,8 +99,6 @@
 
 	const labelColors = $derived(new Map(allLabels.map((label) => [label.key, label.color])));
 
-	const vertical = $derived(direction === "vertical");
-
 	const baseId = $props.id();
 	const labelsHeadingId = `${baseId}-labels`;
 </script>
@@ -112,11 +114,12 @@
 	<span class="truncate typography-paragraph-regular">{label.name}</span>
 {/snippet}
 
-{#snippet editLabels()}
+{#snippet editLabels(face?: Snippet)}
 	<Combobox
 		multiple
+		checkboxes
 		freezePosition
-		align="right"
+		align="left"
 		options={labelOptions}
 		values={pickedLabels}
 		onSearch={(value) => (search = value)}
@@ -142,9 +145,18 @@
 		class="w-auto"
 	>
 		{#snippet trigger({ props })}
-			<div
-				class="opacity-0 group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100"
-			>
+			{#if face}
+				<button
+					{...props}
+					type="button"
+					class="group/labels flex max-w-full min-w-0 cursor-pointer rounded-md text-left text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+					aria-label={`Edit labels: ${labels.map((label) => label.name).join(", ")}`}
+				>
+					{@render face()}
+				</button>
+			{:else if labels.length === 0}
+				<Button {...props} variant="ghost" size="small" icon={TagPlus}>Add label</Button>
+			{:else}
 				<Button
 					{...props}
 					variant="ghost"
@@ -152,7 +164,7 @@
 					icon={TagPlus}
 					aria-label="Edit labels"
 				/>
-			</div>
+			{/if}
 		{/snippet}
 		{#snippet option(choice)}
 			{#if choice.value.startsWith(CREATE_PREFIX)}
@@ -169,60 +181,81 @@
 	</Combobox>
 {/snippet}
 
-<div class="flex w-full flex-col items-start gap-md">
-	<section class="group flex w-full flex-col items-start gap-xs">
-		<div class="flex w-full items-center justify-between">
+{#snippet chip(label: Label)}
+	{#if label.href}
+		<Link href={label.href} variant="inherit" class={labelChip({ link: true })}>
+			{@render labelBall(label)}
+		</Link>
+	{:else}
+		<span class={labelChip()}>{@render labelBall(label)}</span>
+	{/if}
+{/snippet}
+
+{#if summarize}
+	<div class="@container flex min-w-0 flex-1 items-center">
+		{#if canEdit && labels.length > 0}
+			<LabelSummary {labels} addable>
+				{#snippet trigger(face)}
+					{@render editLabels(face)}
+				{/snippet}
+			</LabelSummary>
+		{:else if canEdit}
+			{@render editLabels()}
+		{:else if labels.length > 0}
+			<LabelSummary {labels}>
+				{#snippet trigger(face)}
+					<span data-fit="dots" class="flex min-w-0">
+						<Dropdown
+							label="Labels"
+							class="max-w-full min-w-0"
+							triggerClass="group/labels max-w-full min-w-0 text-foreground-default"
+						>
+							{#snippet trigger()}
+								{@render face()}
+							{/snippet}
+							{#each labels as label (label.key)}
+								<DropdownItem href={label.href}>
+									<ColorBall color={label.color} />
+									<span class="min-w-0 truncate">{label.name}</span>
+								</DropdownItem>
+							{/each}
+						</Dropdown>
+					</span>
+				{/snippet}
+			</LabelSummary>
+		{/if}
+	</div>
+{:else}
+	<div class="flex w-full flex-col items-start gap-md">
+		<section class="flex w-full flex-col items-start gap-xs">
 			{@render sectionHeading(labelsHeadingId, "Labels")}
-			{#if canEdit && vertical}
-				{@render editLabels()}
-			{/if}
-		</div>
-		<ul
-			aria-labelledby={labelsHeadingId}
-			class={[
-				"flex w-full gap-xs",
-				vertical ? "flex-col items-start" : "flex-wrap items-center"
-			]}
-		>
-			{#each shownLabels as label (label.key)}
-				<li class={["flex", vertical && "max-w-full"]}>
-					{#if label.href}
-						<Link
-							href={label.href}
-							variant="inherit"
-							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75 hover:bg-background-subtle hover:no-underline"
-						>
-							{@render labelBall(label)}
-						</Link>
-					{:else}
-						<span
-							class="flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75"
-						>
-							{@render labelBall(label)}
-						</span>
+			<ul aria-labelledby={labelsHeadingId} class="flex w-full flex-wrap items-center gap-xs">
+				{#each shownLabels as label (label.key)}
+					<li class="flex max-w-full">{@render chip(label)}</li>
+				{:else}
+					{#if !canEdit}
+						<li class="flex py-0.75 typography-paragraph-small text-foreground-muted">
+							No labels
+						</li>
 					{/if}
-				</li>
-			{:else}
-				<li class="flex py-0.75 typography-paragraph-small text-foreground-muted">
-					No labels
-				</li>
-			{/each}
-			{#if hiddenCount > 0 && !expanded}
-				<li class="flex">
-					<Button
-						variant="ghost"
-						size="small"
-						onclick={() => (expanded = true)}
-						icon={TagPlus}
-					>
-						Display all {labels.length}
-						{plural(labels.length, "label", "labels")}
-					</Button>
-				</li>
-			{/if}
-			{#if canEdit && !vertical}
-				{@render editLabels()}
-			{/if}
-		</ul>
-	</section>
-</div>
+				{/each}
+				{#if hiddenCount > 0 && !expanded}
+					<li class="flex">
+						<Button
+							variant="ghost"
+							size="small"
+							onclick={() => (expanded = true)}
+							icon={TagPlus}
+						>
+							Display all {labels.length}
+							{plural(labels.length, "label", "labels")}
+						</Button>
+					</li>
+				{/if}
+				{#if canEdit}
+					<li class="flex">{@render editLabels()}</li>
+				{/if}
+			</ul>
+		</section>
+	</div>
+{/if}

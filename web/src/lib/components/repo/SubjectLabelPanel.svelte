@@ -21,7 +21,7 @@
 		listHref: string;
 		settingsHref: string;
 		canEdit?: boolean;
-		direction?: "horizontal" | "vertical";
+		summarize?: boolean;
 		onwritten?: (cid: string) => void;
 	}
 
@@ -33,7 +33,7 @@
 		listHref,
 		settingsHref,
 		canEdit = false,
-		direction,
+		summarize = false,
 		onwritten
 	}: Props = $props();
 
@@ -96,11 +96,11 @@
 </script>
 
 <LabelPanel
-	{direction}
 	labels={picked}
 	{allLabels}
 	canEdit={canEdit && !!auth.agent}
 	onLabelsChange={change}
 	onCreateLabel={canEdit && isOwner ? createLabel : undefined}
 	settingsHref={canEdit && isOwner ? settingsHref : undefined}
+	{summarize}
 />

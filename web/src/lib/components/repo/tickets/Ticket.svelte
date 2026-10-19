@@ -21,7 +21,6 @@
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { ResolvedPathname } from "$app/types";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
 
 	interface Props {
 		// ticketView
@@ -45,6 +44,7 @@
 		reactions?: ReactionGroup[];
 		knot?: KnotOrigin;
 		reactionsAlwaysShow?: boolean;
+		reactionsSummary?: "phone" | "always";
 		targetBranchHref?: ResolvedPathname;
 		branches?: string[];
 		defaultBranch?: string;
@@ -56,8 +56,8 @@
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
 		extraInfo?: Snippet;
-		footer?: Snippet;
-		collapsed?: boolean;
+		actionTrail?: Snippet;
+		menuItems?: Snippet;
 	}
 
 	let {
@@ -66,6 +66,7 @@
 		reactions = [],
 		knot,
 		reactionsAlwaysShow = false,
+		reactionsSummary = "phone",
 		targetBranchHref,
 		branches,
 		defaultBranch,
@@ -77,8 +78,8 @@
 		ondelete,
 		extraActions,
 		extraInfo,
-		footer,
-		collapsed = false
+		actionTrail,
+		menuItems
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -141,6 +142,7 @@
 				{#if isAuthor && (onedit || ondelete)}
 					<Separator />
 				{/if}
+				{@render menuItems?.()}
 				<DropdownItem
 					icon={Globe}
 					onclick={() => navigator.clipboard.writeText(ticket.uri)}
@@ -160,66 +162,61 @@
 			</MoreMenu>
 		</div>
 	</header>
-	<div
-		class="fold"
-		data-collapsed={collapsed && !editing ? "" : undefined}
-		inert={collapsed && !editing}
-		style:--fold-duration="{CROSSFADE_DURATION}ms"
-		style:--fold-easing={CROSSFADE_EASING}
-	>
-		<div class="min-h-0 overflow-hidden">
-			<div class={["flex flex-col gap-xl", editing ? "pt-xl" : "pt-sm"]}>
-				{#if !editing}
-					<TicketInfoBar
-						{isPull}
-						state={ticket.state}
-						authorHandle={ticket.author.handle}
-						authorDid={ticket.author.did}
-						createdAt={ticket.createdAt}
-						targetBranch={ticket.targetBranch}
-						{targetBranchHref}
-						{assignee}
-						openedBy
-						stacked
-						{extraInfo}
-					/>
-				{/if}
-				{#if editing && onedit}
-					<TicketForm
-						{markup}
-						mode="edit"
-						title={ticket.title}
-						body={ticket.body}
-						targetBranch={ticket.targetBranch}
-						{branches}
-						{defaultBranch}
-						{assignee}
-						{assigneeOptions}
-						{canEditAssignee}
-						onsubmit={async ({ assignee: picked, ...input }) => {
-							await onedit(input);
-							if (picked?.did && picked.did !== assignee?.did)
-								onAssigneeChange?.(picked);
-							editing = false;
-						}}
-						oncancel={() => (editing = false)}
-					/>
-				{:else if ticket.body}
-					<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
-				{/if}
-				{@render footer?.()}
-				{#if !editing && showActionRow}
+	<div class={["flex flex-col gap-xl", editing ? "pt-xl" : "pt-sm"]}>
+		{#if !editing}
+			<TicketInfoBar
+				{isPull}
+				state={ticket.state}
+				authorHandle={ticket.author.handle}
+				authorDid={ticket.author.did}
+				createdAt={ticket.createdAt}
+				targetBranch={ticket.targetBranch}
+				{targetBranchHref}
+				{assignee}
+				openedBy
+				stacked
+				{extraInfo}
+			/>
+		{/if}
+		{#if editing && onedit}
+			<TicketForm
+				{markup}
+				mode="edit"
+				title={ticket.title}
+				body={ticket.body}
+				targetBranch={ticket.targetBranch}
+				{branches}
+				{defaultBranch}
+				{assignee}
+				{assigneeOptions}
+				{canEditAssignee}
+				onsubmit={async ({ assignee: picked, ...input }) => {
+					await onedit(input);
+					if (picked?.did && picked.did !== assignee?.did) onAssigneeChange?.(picked);
+					editing = false;
+				}}
+				oncancel={() => (editing = false)}
+			/>
+		{:else if ticket.body}
+			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
+		{/if}
+		{#if !editing && (showActionRow || actionTrail)}
+			<div class="flex items-center gap-xs">
+				{#if showActionRow}
 					<Reactions
 						{reactions}
 						subjectUri={ticket.uri}
 						subjectCid={ticket.cid}
 						{knot}
 						alwaysShow={reactionsAlwaysShow}
+						summarize={reactionsSummary}
+						class="shrink-0"
 					/>
 				{/if}
-				<ErrorAlert label={remove.error} />
+				{@render actionTrail?.()}
 			</div>
-		</div>
+		{/if}
+		<ErrorAlert label={remove.error} />
 	</div>
 </div>
 <ConfirmModal
@@ -230,21 +227,3 @@
 	loading={remove.loading}
 	onconfirm={confirmRemove}
 />
-
-<style>
-	.fold {
-		display: grid;
-		grid-template-rows: 1fr;
-		transition: grid-template-rows var(--fold-duration) var(--fold-easing);
-	}
-
-	.fold[data-collapsed] {
-		grid-template-rows: 0fr;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.fold {
-			transition: none;
-		}
-	}
-</style>
