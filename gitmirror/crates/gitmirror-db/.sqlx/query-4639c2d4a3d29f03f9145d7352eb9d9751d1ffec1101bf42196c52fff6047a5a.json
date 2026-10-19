@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos set retry_after_us = $3, updated_at = now()\n             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $4\n               and deleted_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4639c2d4a3d29f03f9145d7352eb9d9751d1ffec1101bf42196c52fff6047a5a"
+}

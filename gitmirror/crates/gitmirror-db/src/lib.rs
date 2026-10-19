@@ -80,6 +80,7 @@ pub struct RepoRow {
     pub did: Did,
     pub refs_cid: String,
     pub refs: GitRefs,
+    pub atproto_rev: Option<String>,
     pub retry_count: i32,
 }
 
@@ -155,6 +156,23 @@ impl Db {
         Ok(done.rows_affected() > 0)
     }
 
+    /// Records a newer atproto commit rev for the account, queueing a resync. Returns whether
+    /// the rev moved forward; repos with no refs record yet are left alone.
+    pub async fn bump_rev(&self, did: &Did, rev: &str) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "update repos
+             set atproto_rev = $2, state = 'pending', error_msg = null,
+                 retry_count = 0, retry_after_us = null, updated_at = now()
+             where did = $1 and deleted_at is null
+               and (atproto_rev is null or atproto_rev < $2)",
+            did.as_str(),
+            rev,
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
     pub async fn mark_deleted(&self, did: &Did) -> Result<(), DbError> {
         sqlx::query!(
             "update repos set deleted_at = now(), updated_at = now()
@@ -169,7 +187,7 @@ impl Db {
     /// Repos due for a git resync, longest-waiting first.
     pub async fn pending_repos(&self, now_us: i64, limit: i64) -> Result<Vec<RepoRow>, DbError> {
         let rows = sqlx::query!(
-            "select did, refs_cid, default_branch, refs, retry_count
+            "select did, refs_cid, default_branch, refs, atproto_rev, retry_count
              from repos
              where deleted_at is null
                and state <> 'active'
@@ -194,6 +212,7 @@ impl Db {
                         default_branch: r.default_branch.into(),
                         refs: Bytes::from(r.refs),
                     },
+                    atproto_rev: r.atproto_rev,
                     retry_count: r.retry_count,
                 })
             })
@@ -229,59 +248,59 @@ impl Db {
 
     pub async fn mark_synced(
         &self,
-        did: &Did,
-        refs_cid: &str,
+        row: &RepoRow,
         default_branch_commit: Option<&str>,
     ) -> Result<(), DbError> {
+        let (did, refs_cid) = (&row.did, &row.refs_cid);
         let done = sqlx::query!(
             "update repos
              set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,
                  default_branch_commit = $3, updated_at = now()
-             where did = $1 and refs_cid = $2 and deleted_at is null",
+             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $4
+               and deleted_at is null",
             did.as_str(),
             refs_cid,
             default_branch_commit,
+            row.atproto_rev,
         )
         .execute(&self.0)
         .await?;
         if done.rows_affected() > 0 {
             debug!(%did, refs_cid, "synced");
         } else {
-            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale success");
+            debug!(%did, refs_cid, "refs or rev changed mid-sync, dropped the stale success");
         }
         Ok(())
     }
 
-    pub async fn mark_deferred(
-        &self,
-        did: &Did,
-        refs_cid: &str,
-        retry_after_us: i64,
-    ) -> Result<(), DbError> {
+    pub async fn mark_deferred(&self, row: &RepoRow, retry_after_us: i64) -> Result<(), DbError> {
+        let (did, refs_cid) = (&row.did, &row.refs_cid);
         let done = sqlx::query!(
             "update repos set retry_after_us = $3, updated_at = now()
-             where did = $1 and refs_cid = $2 and deleted_at is null",
+             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $4
+               and deleted_at is null",
             did.as_str(),
             refs_cid,
             retry_after_us,
+            row.atproto_rev,
         )
         .execute(&self.0)
         .await?;
         if done.rows_affected() > 0 {
             debug!(%did, refs_cid, retry_after_us, "knot busy, deferred");
         } else {
-            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale defer");
+            debug!(%did, refs_cid, "refs or rev changed mid-sync, dropped the stale defer");
         }
         Ok(())
     }
 
     pub async fn mark_sync_failed(
         &self,
-        did: &Did,
-        refs_cid: &str,
+        row: &RepoRow,
         error: &str,
         retry_after_us: i64,
     ) -> Result<(), DbError> {
+        let (did, refs_cid) = (&row.did, &row.refs_cid);
         // postgres `text` rejects NUL
         let error = if error.contains('\0') {
             Cow::Owned(error.replace('\0', ""))
@@ -292,18 +311,20 @@ impl Db {
             "update repos
              set state = 'error', error_msg = $3, retry_count = retry_count + 1,
                  retry_after_us = $4, updated_at = now()
-             where did = $1 and refs_cid = $2 and deleted_at is null",
+             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $5
+               and deleted_at is null",
             did.as_str(),
             refs_cid,
             &*error,
             retry_after_us,
+            row.atproto_rev,
         )
         .execute(&self.0)
         .await?;
         if done.rows_affected() > 0 {
             warn!(%did, refs_cid, retry_after_us, error = %error, "sync failed, backing off");
         } else {
-            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale failure");
+            debug!(%did, refs_cid, "refs or rev changed mid-sync, dropped the stale failure");
         }
         Ok(())
     }

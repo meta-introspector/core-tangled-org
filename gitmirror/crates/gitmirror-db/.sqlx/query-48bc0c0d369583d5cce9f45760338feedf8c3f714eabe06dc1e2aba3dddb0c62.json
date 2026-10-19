@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set state = 'error', error_msg = $3, retry_count = retry_count + 1,\n                 retry_after_us = $4, updated_at = now()\n             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $5\n               and deleted_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "48bc0c0d369583d5cce9f45760338feedf8c3f714eabe06dc1e2aba3dddb0c62"
+}

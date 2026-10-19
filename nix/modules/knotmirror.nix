@@ -40,7 +40,7 @@ in
         hydrantUrl = mkOption {
           type = types.str;
           example = "http://127.0.0.1:3000";
-          description = "Base URL of the hydrant whose /stream feeds gitmirror. It must include org.tangled.git.refs in its collections and signals";
+          description = "Base URL of the hydrant whose /stream feeds gitmirror. It must include org.tangled.* in its collections and org.tangled.git.refs in its signals";
         };
 
         logging = {

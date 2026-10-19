@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,\n                 default_branch_commit = $3, updated_at = now()\n             where did = $1 and refs_cid = $2 and atproto_rev is not distinct from $4\n               and deleted_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2e6317ee0c6d9ef282e9d02c5b6b42d7b656676e2465608ff0618b702735270"
+}

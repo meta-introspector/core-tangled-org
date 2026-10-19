@@ -7,6 +7,7 @@ use bobbin_runtime::{Clock, WsConn, WsMessage, WsTransport};
 use gitmirror_db::{Db, DbError, GitRefs, RefsUpsert};
 use jacquard_common::types::collection::Collection as _;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::tid::Tid;
 use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -17,6 +18,7 @@ use url::Url;
 
 const REFS_COLLECTION: &str = RefsRecord::NSID;
 const REFS_RKEY: &str = "self";
+const TANGLED_PREFIX: &str = "org.tangled.";
 
 pub const DEFAULT_CHECKPOINT_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -83,6 +85,10 @@ struct RecordFrame {
     record: Option<Box<RawValue>>,
     #[serde(default)]
     cid: Option<String>,
+    /// The account's atproto commit rev. Kept as a string so a malformed one skips this
+    /// record instead of failing the whole frame.
+    #[serde(default)]
+    rev: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,56 +239,24 @@ async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
     let cursor = frame.id;
 
     if let Some(record) = frame.record {
-        if record.collection != REFS_COLLECTION || record.rkey != REFS_RKEY {
+        if !record.collection.starts_with(TANGLED_PREFIX) {
             return Ok(());
         }
-        let did = &record.did;
-        match record.action.as_str() {
-            "create" | "update" => {
-                let Some(raw) = record.record.as_ref() else {
-                    warn!(%did, cursor, "refs create/update with no body, skipping");
-                    return Ok(());
-                };
-                let Some(cid) = record.cid.as_ref() else {
-                    warn!(%did, cursor, "refs create/update with no cid, skipping");
-                    return Ok(());
-                };
-                let refs: Refs = match serde_json::from_str(raw.get()) {
-                    Ok(refs) => refs,
-                    Err(e) => {
-                        warn!(%did, cursor, error = %e, "undecodable refs record, skipping");
-                        return Ok(());
-                    }
-                };
-                let git_refs = GitRefs {
-                    default_branch: (&*refs.default_branch).into(),
-                    refs: refs.refs,
-                };
-                let changed = rt
-                    .db
-                    .upsert_refs(RefsUpsert {
-                        did,
-                        refs_cid: cid,
-                        refs: &git_refs,
-                    })
-                    .await?;
-                if changed {
-                    debug!(%did, cursor, "stored refs");
-                } else {
-                    debug!(%did, cursor, "refs unchanged, skipped write");
-                }
-                Ok(())
-            }
-            "delete" => {
-                rt.db.mark_deleted(did).await?;
-                info!(%did, cursor, "refs record deleted, tombstoned row");
-                Ok(())
-            }
-            other => {
-                debug!(%did, cursor, action = other, "ignoring unknown record action");
-                Ok(())
-            }
+        if record.collection == REFS_COLLECTION && record.rkey == REFS_RKEY {
+            handle_refs(&record, cursor, rt).await?;
         }
+        let did = &record.did;
+        let Some(rev) = record.rev.as_deref() else {
+            return Ok(());
+        };
+        if Tid::new(rev).is_err() {
+            warn!(%did, cursor, rev, "malformed rev, skipping");
+            return Ok(());
+        }
+        if rt.db.bump_rev(did, rev).await? {
+            debug!(%did, cursor, rev, "atproto rev moved, queued resync");
+        }
+        Ok(())
     } else if let Some(account) = frame.account
         && !account.active
     {
@@ -292,5 +266,59 @@ async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
         Ok(())
     } else {
         Ok(())
+    }
+}
+
+async fn handle_refs(
+    record: &RecordFrame,
+    cursor: u64,
+    rt: &IngestRuntime,
+) -> Result<(), IngestError> {
+    let did = &record.did;
+    match record.action.as_str() {
+        "create" | "update" => {
+            let Some(raw) = record.record.as_ref() else {
+                warn!(%did, cursor, "refs create/update with no body, skipping");
+                return Ok(());
+            };
+            let Some(cid) = record.cid.as_ref() else {
+                warn!(%did, cursor, "refs create/update with no cid, skipping");
+                return Ok(());
+            };
+            let refs: Refs = match serde_json::from_str(raw.get()) {
+                Ok(refs) => refs,
+                Err(e) => {
+                    warn!(%did, cursor, error = %e, "undecodable refs record, skipping");
+                    return Ok(());
+                }
+            };
+            let git_refs = GitRefs {
+                default_branch: (&*refs.default_branch).into(),
+                refs: refs.refs,
+            };
+            let changed = rt
+                .db
+                .upsert_refs(RefsUpsert {
+                    did,
+                    refs_cid: cid,
+                    refs: &git_refs,
+                })
+                .await?;
+            if changed {
+                debug!(%did, cursor, "stored refs");
+            } else {
+                debug!(%did, cursor, "refs unchanged, skipped write");
+            }
+            Ok(())
+        }
+        "delete" => {
+            rt.db.mark_deleted(did).await?;
+            info!(%did, cursor, "refs record deleted, tombstoned row");
+            Ok(())
+        }
+        other => {
+            debug!(%did, cursor, action = other, "ignoring unknown record action");
+            Ok(())
+        }
     }
 }

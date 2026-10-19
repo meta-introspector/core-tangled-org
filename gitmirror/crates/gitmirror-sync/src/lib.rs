@@ -199,26 +199,19 @@ impl BackfillWorker {
                                 default_branch_commit,
                             }) => {
                                 let commit = default_branch_commit.map(|oid| oid.to_string());
-                                let res = db
-                                    .mark_synced(&row.did, &row.refs_cid, commit.as_deref())
-                                    .await;
+                                let res = db.mark_synced(&row, commit.as_deref()).await;
                                 if res.is_ok() {
                                     index_notify.notify_one();
                                 }
                                 res
                             }
                             Ok(task::TaskDisposition::Deferred) => {
-                                db.mark_deferred(
-                                    &row.did,
-                                    &row.refs_cid,
-                                    now_us(&*clock) + DEFER_HOLD_US,
-                                )
-                                .await
+                                db.mark_deferred(&row, now_us(&*clock) + DEFER_HOLD_US)
+                                    .await
                             }
                             Err(e) => {
                                 db.mark_sync_failed(
-                                    &row.did,
-                                    &row.refs_cid,
+                                    &row,
                                     &e.to_string(),
                                     now_us(&*clock) + backoff_us(row.retry_count),
                                 )

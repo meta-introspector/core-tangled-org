@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select did, refs_cid, default_branch, refs, retry_count\n             from repos\n             where deleted_at is null\n               and state <> 'active'\n               and (retry_after_us is null or retry_after_us <= $1)\n             order by retry_after_us nulls first, updated_at\n             limit $2",
+  "query": "select did, refs_cid, default_branch, refs, atproto_rev, retry_count\n             from repos\n             where deleted_at is null\n               and state <> 'active'\n               and (retry_after_us is null or retry_after_us <= $1)\n             order by retry_after_us nulls first, updated_at\n             limit $2",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "atproto_rev",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "atproto_rev"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "retry_count",
         "type_info": "Int4",
         "origin": {
@@ -70,8 +81,9 @@
       false,
       false,
       false,
+      true,
       false
     ]
   },
-  "hash": "b36c6631c70015f445c255ca16d81fad68f90fa21d062351661d2ab5d9c91e8e"
+  "hash": "c467065187d676ef4fb8e9d3bdbb6b0a7a33ecf56143fa25e76b2e27df7de3c2"
 }

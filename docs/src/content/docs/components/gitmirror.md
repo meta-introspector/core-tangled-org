@@ -16,8 +16,12 @@ infrastructure behind [bobbin](/components/bobbin/).
 1. A knot writes an `org.tangled.git.refs/self` record after every push.
 2. Hydrant collects it; gitmirror reads it from hydrant's `/stream` and
    stores the ref set in Postgres.
-3. A sync worker resolves the repo DID's knot from its DID document and
-   fetches the new objects into a bare repo under `GITMIRROR_SCAN_PATH`.
+3. Any other `org.tangled.*` record event whose atproto commit `rev` is
+   newer than the stored one also queues a resync, so record-only writes
+   (issues, comments) reach the mirror without a push.
+4. A sync worker resolves the repo DID's knot from its DID document and
+   fetches the new objects into a bare repo under `GITMIRROR_SCAN_PATH`:
+   the branches and tags from the refs record, plus `refs/cobs/*`.
 
 Sync runs with a global limit (`GITMIRROR_SYNC_CONCURRENCY`, default 8),
 a per-knot limit (`GITMIRROR_SYNC_PER_KNOT_CONCURRENCY`, default 4) and
@@ -25,8 +29,8 @@ backoff, so one slow knot doesn't stall the rest. The knot stays
 authoritative: if the mirror is behind or down, the repo itself is
 unaffected, but browsing shows stale data or errors.
 
-The hydrant gitmirror reads from must include `org.tangled.git.refs` in
-both its collections and its signals.
+The hydrant gitmirror reads from must include `org.tangled.*` in its
+collections and `org.tangled.git.refs` in its signals.
 
 ## API
 
