@@ -3,6 +3,9 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
+	import type { Component } from "svelte";
+	import type { SvelteHTMLElements } from "svelte/elements";
 	import Copy from "$icon/copy";
 	import X from "$icon/x";
 	import {
@@ -16,6 +19,8 @@
 
 	interface Props {
 		value: string;
+		href?: ResolvedPathname;
+		icon?: Component<SvelteHTMLElements["svg"]>;
 		label?: string;
 		copiedLabel?: string;
 		errorLabel?: string;
@@ -33,6 +38,8 @@
 
 	let {
 		value,
+		href,
+		icon: Icon = Copy,
 		label = "Copy",
 		copiedLabel = "Copied",
 		errorLabel = "Failed",
@@ -49,6 +56,7 @@
 	}: Props = $props();
 
 	let status = $state<CopyStatus>("idle");
+	let labelWidths = $state<Partial<Record<CopyStatus, number>>>({});
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	$effect(() => () => clearTimeout(timer));
@@ -78,17 +86,21 @@
 </script>
 
 <Button
+	{href}
 	{variant}
 	{size}
 	{disabled}
 	class={className}
 	{title}
 	aria-label={ariaLabel ?? label}
-	onclick={() => void copy()}
+	onclick={(event) => {
+		event.preventDefault();
+		void copy();
+	}}
 	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
 >
 	<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
-		<Copy class={layer("idle")} />
+		<Icon class={layer("idle")} />
 		<!-- lucide's check reversed, so the stroke draws from the short leg up to the
 		     tip the way a hand would write it. pathLength normalises the dash to 1. -->
 		<svg
@@ -105,10 +117,18 @@
 		<X class={layer("error")} />
 	</span>
 	{#if showLabel}
-		<span class="grid" aria-hidden="true">
+		<span
+			class="relative grid justify-items-center transition-[width] duration-(--swap-duration) ease-(--swap-easing)"
+			style:width={labelWidths[status] === undefined ? undefined : `${labelWidths[status]}px`}
+			aria-hidden="true"
+		>
 			{#each labels as [key, text] (key)}
-				<span class={["whitespace-nowrap swap-layer", key !== status && "swap-label-out"]}
-					>{text}</span
+				<span
+					class={[
+						"whitespace-nowrap swap-layer",
+						key !== status && "absolute inset-x-0 mx-auto w-max swap-label-out"
+					]}
+					bind:offsetWidth={labelWidths[key]}>{text}</span
 				>
 			{/each}
 		</span>
