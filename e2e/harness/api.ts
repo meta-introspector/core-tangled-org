@@ -111,6 +111,9 @@ const admin = async (nsid: string, json: object) => {
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // no other test shares an account's stars, tickets or rate limits
+// membership is a record in the knot's own repo, keyed by the member's did
+const KNOT_MEMBER = "org.tangled.knot.member";
+
 export const accounts = {
 	create: async (label: string): Promise<Account> => {
 		const name = `${slug(label)}-${stamp()}`;
@@ -145,12 +148,17 @@ export const accounts = {
 	},
 	// the knot is closed to anyone it hasn't been told about
 	makeMember: (who: Account) =>
-		serviceCall(seeded.alice, config.knotDid, "sh.tangled.knot.addMember", {
-			subject: who.did
+		serviceCall(seeded.alice, config.knotDid, "com.atproto.repo.createRecord", {
+			repo: config.knotDid,
+			collection: KNOT_MEMBER,
+			rkey: who.did,
+			record: { $type: KNOT_MEMBER, createdAt: new Date().toISOString() }
 		}),
 	removeMember: (who: Account) =>
-		serviceCall(seeded.alice, config.knotDid, "sh.tangled.knot.removeMember", {
-			subject: who.did
+		serviceCall(seeded.alice, config.knotDid, "com.atproto.repo.deleteRecord", {
+			repo: config.knotDid,
+			collection: KNOT_MEMBER,
+			rkey: who.did
 		}),
 	remove: async (who: Account) => {
 		await admin("com.atproto.admin.deleteAccount", { did: who.did });
