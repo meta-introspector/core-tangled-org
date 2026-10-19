@@ -1,5 +1,6 @@
 import { json } from "@sveltejs/kit";
 import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+import { tryHostForKnot } from "$lib/api/_request";
 import { didOf } from "$lib/api/syntax";
 import { resolveRepoFromParams } from "$lib/server/repo";
 import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -9,7 +10,7 @@ import { didFromUri } from "$lib/api";
 export const GET: RequestHandler = async (event) => {
 	const { view } = await resolveRepoFromParams(event);
 	const repoDid = didFromUri(view.uri);
-	const spindle = view.value.spindle;
+	const spindle = tryHostForKnot(view.value.spindle);
 
 	const shas = [...new Set(event.url.searchParams.getAll("sha"))].slice(0, 250);
 	if (!spindle || !repoDid || shas.length === 0) return json({});

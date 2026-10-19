@@ -1,5 +1,6 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
+import { tryHostForKnot } from "$lib/api/_request";
 import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
@@ -75,7 +76,8 @@ export const load: LayoutServerLoad = async (event) => {
 			ownerHandle: doc.handle,
 			repoDid,
 			knot,
-			spindle: record.spindle,
+			spindle: tryHostForKnot(record.spindle),
+			spindleNamed: record.spindle,
 			description: record.description,
 			createdAt: record.createdAt,
 			website: record.website,

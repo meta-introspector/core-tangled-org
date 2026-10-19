@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostForKnot } from "$lib/api/_request";
+import { hostForKnot, tryHostForKnot } from "$lib/api/_request";
 
 describe("hostForKnot", () => {
 	it.each([
@@ -35,5 +35,24 @@ describe("hostForKnot", () => {
 		"foo@bar.com"
 	])("rejects garbage %j", (input) => {
 		expect(() => hostForKnot(input)).toThrow();
+	});
+});
+
+describe("tryHostForKnot", () => {
+	it.each([
+		["did:web:spindle.example.com", "spindle.example.com"],
+		["did:web:localhost%3A6555", "localhost:6555"],
+		["spindle.example.com", "spindle.example.com"],
+		["did:plc:abcdefghijklmnopqrstuvwx", undefined],
+		["did:web:bad%zz", undefined],
+		["did:web:a%3A1:path", undefined],
+		["evil.com/x", undefined],
+		["a@b", undefined],
+		["http://x", undefined],
+		["a b", undefined],
+		["", undefined],
+		[undefined, undefined]
+	])("%s -> %s", (input, expected) => {
+		expect(tryHostForKnot(input)).toBe(expected);
 	});
 });

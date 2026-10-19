@@ -41,6 +41,16 @@ export const hostForKnot = (knot: string): string => {
 	throw new Error(`invalid knot identifier: ${knot}`);
 };
 
+// manifest values are untrusted, so junk returns undefined instead of throwing
+export const tryHostForKnot = (knot: string | undefined): string | undefined => {
+	if (!knot) return undefined;
+	try {
+		return hostForKnot(knot);
+	} catch {
+		return undefined;
+	}
+};
+
 export const buildUrl = (
 	origin: string,
 	path: XrpcPath,

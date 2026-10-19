@@ -12,7 +12,10 @@ export interface RepoInfo {
 	ownerHandle: string;
 	repoDid?: string;
 	knot: string;
+	// undefined for a did:plc, since there's no host to fetch from
 	spindle?: string;
+	// raw manifest value, shown when spindle is undefined
+	spindleNamed?: string;
 	description?: string;
 	website?: string;
 	topics?: string[];

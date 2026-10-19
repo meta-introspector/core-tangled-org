@@ -43,7 +43,7 @@
 	const path = (p: string) => resolve(p as "/");
 
 	const NO_SPINDLE = "";
-	const current = $derived(repo.spindle ?? NO_SPINDLE);
+	const current = $derived(repo.spindle ?? repo.spindleNamed ?? NO_SPINDLE);
 	let picked = $state<string>();
 	const chosen = $derived(picked ?? current);
 	const dirty = $derived(chosen !== current);
@@ -52,7 +52,7 @@
 
 	let confirming = $state(false);
 	const requestSave = () => {
-		if (repo.spindle) confirming = true;
+		if (current) confirming = true;
 		else void save.run();
 	};
 	const confirmSave = async () => {
@@ -65,10 +65,11 @@
 		if (!agent) return;
 		// the manifest names the spindle by did, the picker by host
 		await editManifest(agent, data.publicConfig.bobbinUrl, repo, {
-			spindle:
-				!chosen || chosen.startsWith("did:")
-					? chosen || undefined
+			spindle: chosen
+				? chosen.startsWith("did:")
+					? chosen
 					: serviceDidForHost(chosen)
+				: undefined
 		});
 		await invalidateAll();
 	});
@@ -133,8 +134,8 @@
 		<SettingsList>
 			<SettingsRow title="Spindle" stack>
 				{#if owner}
-					{@const options = [...new Set([repo.spindle, ...(spindles.data ?? [])])].filter(
-						(option) => option !== undefined
+					{@const options = [...new Set([current, ...(spindles.data ?? [])])].filter(
+						Boolean
 					)}
 					<Dropdown
 						variant="button"
@@ -163,7 +164,7 @@
 					</Dropdown>
 				{:else}
 					<span class="typography-monospace-regular font-normal text-foreground-default">
-						{repo.spindle ?? "No spindle"}
+						{current || "No spindle"}
 					</span>
 				{/if}
 			</SettingsRow>
@@ -243,7 +244,7 @@
 <ConfirmModal
 	bind:open={confirming}
 	title={chosen ? "Change spindle?" : "Remove spindle?"}
-	description={`Existing CI statuses and logs for this repository will be lost. They live on ${repo.spindle}${chosen ? ` and won't move to ${chosen}` : ""}.`}
+	description={`Existing CI statuses and logs for this repository will be lost. They live on ${current}${chosen ? ` and won't move to ${chosen}` : ""}.`}
 	confirmLabel={chosen ? "Change spindle" : "Remove spindle"}
 	loading={save.loading}
 	onconfirm={confirmSave}
