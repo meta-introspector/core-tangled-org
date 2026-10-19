@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import CirclePlus from "$icon/circle-plus";
-	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -59,7 +58,7 @@
 	let targetBranch = $state(untrack(() => initialTargetBranch));
 	let assignee = $state(untrack(() => initialAssignee));
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
-	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
+	const editing = $derived(mode === "edit");
 
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
@@ -125,14 +124,22 @@
 
 	<ErrorAlert label={save.error} />
 
-	<div class="flex items-center justify-end gap-xs">
-		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
+	<div class={["flex items-center justify-end", editing ? "gap-1" : "gap-xs"]}>
+		<Button
+			type="button"
+			variant={editing ? "ghost" : "default"}
+			size={editing ? "small" : "regular"}
+			icon={editing ? undefined : X}
+			disabled={save.loading}
+			onclick={oncancel}
+		>
 			Cancel
 		</Button>
 		<Button
 			type="submit"
-			variant="primary"
-			icon={save.loading ? Spinner : submitIcon}
+			variant={editing ? "default" : "primary"}
+			size={editing ? "small" : "regular"}
+			icon={save.loading ? Spinner : editing ? undefined : CirclePlus}
 			disabled={!canSubmit}
 		>
 			{submitText}
