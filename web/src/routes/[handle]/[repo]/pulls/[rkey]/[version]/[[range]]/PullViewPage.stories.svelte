@@ -100,6 +100,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		comments?: CommentView[];
 		viewerCanPush?: boolean;
 		ci?: PullCiApproval;
+		versionsFailed?: boolean;
+		commitsFailed?: boolean;
+		commentsFailed?: boolean;
 	}
 
 	const pageData = ({
@@ -107,7 +110,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		view = latest,
 		comments = pullComments,
 		viewerCanPush = false,
-		ci
+		ci,
+		versionsFailed = false,
+		commitsFailed = versionsFailed,
+		commentsFailed = false
 	}: Overrides = {}) => {
 		const loaded = {
 			publicConfig: { bobbinUrl },
@@ -119,10 +125,13 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			sourceRepoDid,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			pull: { ...pull, ...pullOver },
-			commits: pullCommits,
+			commits: commitsFailed ? [] : pullCommits,
 			comments,
 			view,
-			ci
+			ci,
+			versionsFailed,
+			commitsFailed,
+			commentsFailed
 		};
 		return { ...loaded, page: Promise.resolve(loaded) } as unknown as PullViewRouteData;
 	};
@@ -457,6 +466,35 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="Versions failed"
+	args={{
+		data: pageData({
+			pull: { versions: [] },
+			view: { mode: "diff", version: 0, base: "", head: "" },
+			versionsFailed: true
+		})
+	}}
+	parameters={{ auth: asReviewer }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText("Could not load versions.")).toBeVisible();
+		await expect(
+			canvas.queryByText("This pull request has no versions submitted yet.")
+		).toBeNull();
+		await expect(canvas.queryByText("/notifications.svelte.ts")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Commits failed"
+	args={{ data: pageData({ commitsFailed: true }) }}
+	parameters={{ auth: asReviewer }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText("Could not load commits.")).toBeVisible();
+		await expect(canvas.queryByText("/notifications.svelte.ts")).toBeNull();
+	}}
+/>
+
+<Story
 	name="Diff loading"
 	parameters={{ auth: asReviewer, pullFetch: { diff: "pending" } }}
 	play={async ({ canvas }) => {
@@ -470,6 +508,19 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
 		await expect(canvas.getByText("No comments yet.")).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Comments failed"
+	args={{ data: pageData({ comments: [], commentsFailed: true }) }}
+	parameters={{ auth: asReviewer }}
+	play={async (context) => {
+		const { canvas } = context;
+		await expect(canvas.getByText("Could not load comments.")).toBeVisible();
+		await expect(canvas.queryByText("No comments yet.")).toBeNull();
+		await expect(canvas.getByTestId("reviewComment")).toBeDisabled();
+		await diffRendered(context);
 	}}
 />
 

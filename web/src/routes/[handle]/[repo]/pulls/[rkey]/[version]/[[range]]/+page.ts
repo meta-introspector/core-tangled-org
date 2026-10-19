@@ -17,9 +17,11 @@ export const load: PageLoad = async (event) => {
 			if ("redirectTo" in versionPage) return versionPage;
 			const { pull } = pullPage;
 			const { commits } = versionPage;
-			const route = event.params.version.includes("..")
-				? parseInterdiffRoute(pull.versions, event.params.version, event.params.range)
-				: parseDiffRoute(pull.versions, event.params.version, event.params.range);
+			const route = pullPage.versionsFailed
+				? parseDiffRoute([], "latest")
+				: event.params.version.includes("..")
+					? parseInterdiffRoute(pull.versions, event.params.version, event.params.range)
+					: parseDiffRoute(pull.versions, event.params.version, event.params.range);
 			if (isRedirect(route)) {
 				// the layout already vetted the version against the same parser, so the range is
 				// the only thing left that can be bad -- drop it and keep the version
@@ -53,6 +55,7 @@ export const load: PageLoad = async (event) => {
 			// reachable by no ref, so only a plain version diff has a patch to stream
 			if (
 				browser &&
+				!versionPage.commitsFailed &&
 				route.mode === "diff" &&
 				route.base &&
 				route.head &&

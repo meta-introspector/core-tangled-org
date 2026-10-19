@@ -1,7 +1,7 @@
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { listLog } from "$lib/api/gitmirror";
-import { early, settle, stream } from "$lib/api/load";
+import { early, orNull, settle, stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
@@ -13,9 +13,11 @@ export const load: LayoutServerLoad = async (event) => {
 
 	const versionPage = Promise.resolve(parent.pullPage).then(async (pullPage) => {
 		const { pull, sourceRepoDid } = pullPage;
-		const route = event.params.version.includes("..")
-			? parseInterdiffRoute(pull.versions, event.params.version)
-			: parseDiffRoute(pull.versions, event.params.version);
+		const route = pullPage.versionsFailed
+			? parseDiffRoute([], "latest")
+			: event.params.version.includes("..")
+				? parseInterdiffRoute(pull.versions, event.params.version)
+				: parseDiffRoute(pull.versions, event.params.version);
 		if (isRedirect(route)) {
 			const { handle, repo, rkey } = event.params;
 			const redirectTo = `/${handle}/${repo}/pulls/${rkey}/latest`;
@@ -31,19 +33,22 @@ export const load: LayoutServerLoad = async (event) => {
 		// TODO: bobbin should hydrate the commit list with backlinked comment counts
 		const version = pull.versions[route.version];
 		const commits = version
-			? await withAuthorHandles(
-					await listLog(ctx, sourceRepoDid as Did, version, route.mode !== "interdiff"),
-					parent.publicConfig.bobbinUrl,
-					event.fetch
+			? await orNull(
+					listLog(ctx, sourceRepoDid as Did, version, route.mode !== "interdiff").then(
+						(log) => withAuthorHandles(log, parent.publicConfig.bobbinUrl, event.fetch)
+					)
 				)
-			: [];
+			: pullPage.versionsFailed
+				? null
+				: [];
 		const commentCounts = countCommentsByCommit(pullPage.comments);
 
 		return {
-			commits: commits.map((commit) => ({
+			commits: (commits ?? []).map((commit) => ({
 				...commit,
 				commentCount: commentCounts.get(commit.hash) ?? 0
-			}))
+			})),
+			commitsFailed: commits === null
 		};
 	});
 

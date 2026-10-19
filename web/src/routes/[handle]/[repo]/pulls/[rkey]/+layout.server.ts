@@ -5,7 +5,7 @@ import { enrich } from "$lib/api/enrich";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
-import { early, settle, stream } from "$lib/api/load";
+import { early, httpStatusFor, settle, stream, toHttpError } from "$lib/api/load";
 import type { MarkupContext } from "$lib/markup";
 import { renderMarkup } from "$lib/markup/render";
 import type { CommentListPage } from "$lib/api/comment";
@@ -41,7 +41,11 @@ export const load: LayoutServerLoad = async (event) => {
 		};
 
 		const [ticket, patches, page] = await Promise.all([
-			getTicketView(ctx, uri).catch(() => null),
+			getTicketView(ctx, uri).catch((cause) =>
+				httpStatusFor(cause) === 404
+					? null
+					: toHttpError(cause, "Could not load pull request")
+			),
 			listPatches(ctx, uri).catch(() => null),
 			enrich<CommentListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listComments",
@@ -80,6 +84,9 @@ export const load: LayoutServerLoad = async (event) => {
 			tangledLabels: ticket.tangledLabels ?? [],
 			pullPage: {
 				comments,
+				// TODO: set `comments: null` instead of extra flags
+				commentsFailed: page === null,
+				versionsFailed: patches === null,
 				markup,
 				sourceRepoDid: repoDid,
 				pull: {

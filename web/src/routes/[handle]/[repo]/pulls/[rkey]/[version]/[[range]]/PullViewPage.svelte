@@ -337,11 +337,13 @@
 		)
 	});
 
-	const diff = createLoad(() => loadDiff(diffDeps, diffSpec));
+	const diff = createLoad(async () =>
+		data.commitsFailed ? undefined : loadDiff(diffDeps, diffSpec)
+	);
 
 	// Interdiff left trees exist only in mirror memory; format-patch requires a ref.
 	const patchUrl = $derived(
-		diffSpec.kind === "diff"
+		!data.commitsFailed && diffSpec.kind === "diff"
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: data.sourceRepoDid,
 					from: diffSpec.version.base,
@@ -767,7 +769,7 @@
 		{currentCommit}
 		allowPinToCommit={false}
 		onsubmit={insertComment}
-		disabled={!auth.currentUser}
+		disabled={!auth.currentUser || data.commentsFailed}
 	/>
 
 	<PullActions
@@ -849,7 +851,17 @@
 				</Segment>
 			{/each}
 		</SegmentedControl>
-		{#if pull.versions.length}
+		{#if data.commitsFailed}
+			{#if !narrow.current || tab === "commits"}
+				<Card padding="small" class={tab === "commits" ? "" : "max-sm:hidden"}>
+					<ErrorAlert
+						label={data.versionsFailed
+							? "Could not load versions."
+							: "Could not load commits."}
+					/>
+				</Card>
+			{/if}
+		{:else if pull.versions.length}
 			<!-- PR Commits -->
 			{#if !narrow.current || tab === "commits"}
 				<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
@@ -930,7 +942,7 @@
 			</Card>
 		{/if}
 		<!-- PR Diff -->
-		{#if pull.versions.length && (!narrow.current || tab === "files")}
+		{#if !data.commitsFailed && pull.versions.length && (!narrow.current || tab === "files")}
 			<div class={[tab !== "files" && "max-sm:hidden"]}>
 				<DiffView
 					deps={diffDeps}
@@ -1003,17 +1015,21 @@
 								class="min-h-0 flex-1 overflow-y-auto max-sm:overflow-visible sm:flex sm:flex-col-reverse"
 							>
 								<div aria-hidden="true" class="hidden sm:block sm:flex-1"></div>
-								<PullDiscussion
-									markup={data.markup}
-									currentVersion={view.version}
-									versions={pull.versions}
-									{comments}
-									{commits}
-									filter={commentFilter}
-									knot={data.repo.knot ? knot : undefined}
-									onUpdateComment={updateComment}
-									onDeleteComment={removeComment}
-								/>
+								{#if data.commentsFailed}
+									<ErrorAlert label="Could not load comments." class="m-xs" />
+								{:else}
+									<PullDiscussion
+										markup={data.markup}
+										currentVersion={view.version}
+										versions={pull.versions}
+										{comments}
+										{commits}
+										filter={commentFilter}
+										knot={data.repo.knot ? knot : undefined}
+										onUpdateComment={updateComment}
+										onDeleteComment={removeComment}
+									/>
+								{/if}
 								<div
 									aria-hidden="true"
 									class="sm:hidden"
