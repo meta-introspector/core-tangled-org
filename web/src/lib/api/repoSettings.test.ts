@@ -144,6 +144,10 @@ describe("renameRepo", () => {
 		await api.renameRepo(agent, bobbin, repo, "Forge");
 
 		expect(order).toEqual(["new declaration", "manifest", "old declaration"]);
+		expect(awaitIndexedRecord).toHaveBeenCalledWith(expect.anything(), {
+			uri: "at://did:plc:owner/org.tangled.repo.declaration/forge",
+			cid: "bafynew"
+		});
 		expect(createRecord).toHaveBeenCalledWith(
 			agent,
 			"org.tangled.repo.declaration",

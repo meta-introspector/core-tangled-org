@@ -3,6 +3,8 @@
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createPubKey } from "$lib/api/settings";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
@@ -23,7 +25,8 @@
 
 	const save = createAction(async () => {
 		if (!auth.agent || !valid) return;
-		await createPubKey(auth.agent, name.trim(), key.trim());
+		const written = await createPubKey(auth.agent, name.trim(), key.trim());
+		await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: auth.bobbinUrl }), written);
 		await goto(resolve("/settings/keys"));
 	});
 	const submit = save.run;

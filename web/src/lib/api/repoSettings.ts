@@ -102,6 +102,7 @@ export const renameRepo = async (
 		await deleteRecord(agent, DECLARATION_COLLECTION, to, moved.cid).catch(() => {});
 		throw cause;
 	}
+	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), moved);
 	await deleteRecord(agent, DECLARATION_COLLECTION, from, current.written?.cid);
 };
 
