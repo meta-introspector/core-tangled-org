@@ -238,6 +238,8 @@ flow("disabling a site takes it off the air and stays off after a reload")
 	.step("the site is up", served("index.html", 200, "on air\n"))
 	.click(disableButton)
 	.click(disableForGood)
+	// the disable only goes out after a token mint, so reloading straight away can cancel it
+	.sees(not(liveTag))
 	.reload()
 	.sees(not(liveTag))
 	.step("the site is gone", served("index.html", 404));
