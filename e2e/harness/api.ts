@@ -231,6 +231,20 @@ export const repos = {
 
 const TICKET = "org.tangled.track.ticket";
 
+// the sites worker keeps claims and site configs itself, behind service auth
+const sitesDo = async (
+	who: Account,
+	nsid: string,
+	input: { json?: object; params?: Record<string, string> }
+) => ok(`sites ${nsid}`, await serviceDo(who, config.sitesUrl, config.sitesDid, nsid, input));
+
+export const sites = {
+	claim: (who: Account, domain: string) =>
+		sitesDo(who, "org.tangled.temp.site.claimDomain", { json: { domain } }),
+	config: async (who: Account, repoDid: string) =>
+		(await sitesDo(who, "org.tangled.temp.repo.getSiteConfig", { params: { repoDid } })).config
+};
+
 export const decodeRefs = (value: { refs: { $bytes: string } }) =>
 	Buffer.from(value.refs.$bytes, "base64")
 		.toString()

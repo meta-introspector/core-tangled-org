@@ -299,6 +299,7 @@
 					stack
 				>
 					<Input
+						data-testid="formDirectory"
 						bind:value={() => form.directory, (value) => pick({ directory: value })}
 						placeholder="/"
 						disabled={busy}
@@ -413,6 +414,7 @@
 			Cancel
 		</Button>
 		<Button
+			data-testid="disableSite"
 			variant="danger"
 			icon={Unlink}
 			class="flex-1"

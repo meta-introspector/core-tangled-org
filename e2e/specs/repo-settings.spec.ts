@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { pdsCall } from "../harness/api";
+import { pdsCall, sites as sitesApi } from "../harness/api";
 import { type Account, config } from "../harness/config";
 import {
 	alerts,
@@ -173,7 +173,24 @@ const directory = testid("formDirectory");
 const directoryIs = (want: string) => async (ctx: Ctx) => {
 	await expect(directory.locate(ctx.page, ctx)).toHaveValue(want);
 };
-const disableSwitch = testid("formDisabled");
+const disableButton = testid("confirmDisable");
+const disableForGood = testid("disableSite");
+
+// a site needs a claimed domain before the panel offers anything to save
+const siteDomain = (ctx: Ctx) => `${ctx.actor.name}.${config.sitesDomain}`;
+const claimDomain = (ctx: Ctx) => sitesApi.claim(ctx.actor, siteDomain(ctx));
+const served = (path: string, want: number, body?: string) => async (ctx: Ctx) => {
+	const url = `https://${siteDomain(ctx)}/${ctx.repo.name}/${path}`;
+	await until(
+		`${url} should answer ${want}${body ? ` with ${JSON.stringify(body)}` : ""}`,
+		90_000,
+		async () => {
+			const reply = await get(url);
+			const done = reply.status === want && (body === undefined || reply.body === body);
+			return [done, `it said ${reply.status} ${JSON.stringify(reply.body).slice(0, 80)}`];
+		}
+	);
+};
 
 flow("a repo that never published a site doesn't say it is live")
 	.actor("owner")
@@ -183,31 +200,50 @@ flow("a repo that never published a site doesn't say it is live")
 	.sees(not(liveTag))
 	.sees(testid("settingsEmpty"));
 
-flow("publishing a site from a directory keeps the directory after a reload")
+flow("publishing a site from a directory serves that directory and keeps it after a reload")
 	.actor("owner")
 	.repo()
-	.push(base)
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "the root\n", "docs/index.html": "the docs\n" })
 	.open(sites)
 	.fill(directory, "/docs")
 	.click(saveButton)
 	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the site serves the docs index.html", served("index.html", 200, "the docs\n"))
 	.reload()
-	.step("the directory is still /docs", directoryIs("/docs"));
+	.step("the directory is still /docs", directoryIs("/docs"))
+	.sees(liveTag)
+	.step("the sites worker keeps /docs", async (ctx) => {
+		expect(await sitesApi.config(ctx.actor, ctx.repo.did)).toMatchObject({ dir: "/docs" });
+	});
+
+flow("a published site serves what was pushed and follows the next push")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "first\n" })
+	.open(sites)
+	// an unconfigured repo can save its prefilled branch, which is what publishes it
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the site serves the first index.html", served("index.html", 200, "first\n"))
+	.push({ "index.html": "second\n" })
+	.step("the push redeploys the site", served("index.html", 200, "second\n"));
 
 flow("disabling a site takes it off the air and stays off after a reload")
 	.actor("owner")
 	.repo()
-	.push(base)
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "on air\n" })
 	.open(sites)
-	.sees(disableSwitch)
-	.click(disableSwitch)
 	.click(saveButton)
 	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the site is up", served("index.html", 200, "on air\n"))
+	.click(disableButton)
+	.click(disableForGood)
 	.reload()
-	.step("the switch is still on", async (ctx) => {
-		await expect(disableSwitch.locate(ctx.page, ctx)).toBeChecked();
-	})
-	.sees(not(liveTag));
+	.sees(not(liveTag))
+	.step("the site is gone", served("index.html", 404));
 
 let firstName = "";
 

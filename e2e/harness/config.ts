@@ -34,12 +34,15 @@ export const config = {
 	hydrantUrl: process.env.E2E_HYDRANT_URL ?? host("hydrant"),
 	bobbinUrl: process.env.E2E_BOBBIN_URL ?? host("bobbin"),
 	spindleUrl: process.env.E2E_SPINDLE_URL ?? host("spindle"),
+	sitesUrl: process.env.E2E_SITES_URL ?? host("sites"),
 	// deliberi follows the bobbin url, so a run pointed at another bobbin gets its own deliberi
 	deliberiUrl:
 		process.env.E2E_DELIBERI_URL ??
 		(process.env.E2E_BOBBIN_URL ?? host("bobbin")).replace("bobbin", "deliberi"),
 	knotDid: "did:web:knot2.tngl.boltless.dev",
 	spindleDid: "did:web:spindle.tngl.boltless.dev",
+	sitesDid: "did:web:sites.tngl.boltless.dev",
+	sitesDomain: process.env.E2E_SITES_DOMAIN ?? "sites.tngl.boltless.dev",
 	// ssh isn't behind caddy, it's the port the compose file publishes
 	knotSsh: process.env.E2E_KNOT_SSH ?? "127.0.0.1:2223",
 	password: process.env.E2E_PASSWORD ?? "password",
