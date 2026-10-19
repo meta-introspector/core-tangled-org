@@ -5,8 +5,8 @@
 	import { serviceUrlFor } from "$lib/api/_request";
 	import { createBobbinClient } from "$lib/api/client";
 	import { getPreferences } from "$lib/api/preferences";
-	import { saveRepoRecord } from "$lib/api/repoSettings";
-	import { recordKeyOf } from "$lib/api/syntax";
+	import { editManifest } from "$lib/api/repoSettings";
+	import { serviceDidForHost } from "$lib/auth/agent";
 	import { spindleTargetOf } from "$lib/api/spindlewrite";
 	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
 	import { getAuth } from "$lib/auth.svelte";
@@ -63,8 +63,12 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, recordKeyOf(repo.rkey), {
-			spindle: chosen || undefined
+		// the manifest names the spindle by did, the picker by host
+		await editManifest(agent, data.publicConfig.bobbinUrl, repo, {
+			spindle:
+				!chosen || chosen.startsWith("did:")
+					? chosen || undefined
+					: serviceDidForHost(chosen)
 		});
 		await invalidateAll();
 	});

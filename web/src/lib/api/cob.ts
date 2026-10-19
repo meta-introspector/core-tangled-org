@@ -167,6 +167,31 @@ export const eraseCob = async (
 	});
 };
 
+// a grant write answers with an empty body, so unlike a cob there's no uri to attest
+export const createGrant = async (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	repo: Did,
+	collection: Nsid,
+	subject: Did
+): Promise<void> => {
+	await knotProcedure(agent, knot, repo, CREATE_NSID, {
+		collection,
+		rkey: subject,
+		record: { $type: collection, createdAt: new Date().toISOString() }
+	});
+};
+
+export const eraseGrant = async (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	repo: Did,
+	collection: Nsid,
+	subject: Did
+): Promise<void> => {
+	await knotProcedure(agent, knot, repo, DELETE_NSID, { collection, rkey: subject });
+};
+
 export const readCob = async <T>(knot: KnotOrigin, uri: AtUri): Promise<CobRecord<T>> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(uri);
 	const response = await fetch(

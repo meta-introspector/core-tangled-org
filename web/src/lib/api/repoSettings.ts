@@ -1,148 +1,169 @@
 import { ClientResponseError, ok } from "@atcute/client";
-import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
+import { createGrant, eraseGrant, updateCob, type CobRef } from "$lib/api/cob";
 import { pingIndexNow } from "$lib/api/indexnow";
-import { mainSchema as addCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/addCollaborator";
-import { cidOf, didOf, nsidOf, recordKeyOf, type Rkey } from "$lib/api/syntax";
-import {
-	mainSchema as deleteRepoSchema,
-	type $input as DeleteRepoInput
-} from "$lib/api/lexicons/types/sh/tangled/repo/delete";
-import { mainSchema as removeCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/removeCollaborator";
-import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh/tangled/repo/setDefaultBranch";
-import type { LegacyRepoRecord as RepoRecord } from "$lib/api/records";
-import { rkeyFromUri } from "$lib/api/uri";
-import { deleteRecord, putRecord, readRecord, type WrittenRecord } from "$lib/api/write";
+import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/deleteRepo";
+import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
+import type { RepoRecord } from "$lib/api/records";
+import { knotFor } from "$lib/api/repo";
+import { atUriOf, didOf, nsidOf, recordKeyOf } from "$lib/api/syntax";
+import { createRecord, deleteRecord, readRecord } from "$lib/api/write";
 
-const REPO_COLLECTION = nsidOf("sh.tangled.repo");
+const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
+const COLLABORATOR_COLLECTION = nsidOf("org.tangled.graph.collaborator");
 
-export interface RepoRecordEdit {
-	name?: string;
+export interface ManifestEdit {
 	description?: string;
 	website?: string;
 	topics?: readonly string[];
 	spindle?: string;
-	labels?: readonly string[];
+	defaultBranch?: string;
 }
 
 const empty = (value: unknown): boolean =>
 	value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
 
-export const editedRepoRecord = (record: RepoRecord, edit: RepoRecordEdit): RepoRecord =>
+// the knot refuses to clear the default branch once it's set, so an empty one keeps what's there
+export const editedManifest = (manifest: RepoRecord, edit: ManifestEdit): RepoRecord =>
 	Object.fromEntries(
-		Object.entries({ ...record, ...edit, $type: "sh.tangled.repo" }).filter(
-			([, value]) => !empty(value)
-		)
+		Object.entries({
+			...manifest,
+			...edit,
+			defaultBranch: edit.defaultBranch || manifest.defaultBranch,
+			$type: "org.tangled.repo.manifest"
+		}).filter(([, value]) => !empty(value))
 	) as RepoRecord;
 
-export const saveRepoRecord = async (
+export interface RepoHome {
+	uri: string;
+	knot: string;
+}
+
+const saveManifest = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	rkey: Rkey,
-	edit: RepoRecordEdit
-): Promise<WrittenRecord> => {
-	const current = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
-	if (!current) throw new Error("This repository has no record in your account to edit.");
-	const written = await putRecord(
+	repo: RepoHome,
+	mutate: (manifest: RepoRecord) => RepoRecord
+): Promise<CobRef> => {
+	const written = await updateCob<RepoRecord>(
 		agent,
-		REPO_COLLECTION,
-		rkey,
-		editedRepoRecord(current.value, edit),
-		current.written?.cid
+		knotFor(repo.knot),
+		atUriOf(repo.uri),
+		mutate
 	);
 	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	return written;
 };
 
-export const setDefaultBranch = async (
+// the knot moves HEAD itself when the default branch changes
+export const editManifest = (
 	agent: OAuthUserAgent,
-	knot: string,
-	repoDid: string,
-	defaultBranch: string
+	bobbinUrl: string,
+	repo: RepoHome,
+	edit: ManifestEdit
+): Promise<CobRef> =>
+	saveManifest(agent, bobbinUrl, repo, (manifest) => editedManifest(manifest, edit));
+
+export interface RenamedRepo extends RepoHome {
+	rkey: string;
+}
+
+// the declaration lives at the lowercased name, so it moves. new one up first, old one down last,
+// so a rename that dies halfway never leaves the repo without a declaration
+export const renameRepo = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string,
+	repo: RenamedRepo,
+	name: string
 ): Promise<void> => {
-	await ok(
-		serviceClient(agent, knot).xrpc.call(setDefaultBranchSchema, {
-			input: { repo: didOf(repoDid), defaultBranch }
-		})
-	);
+	const from = recordKeyOf(repo.rkey);
+	const to = recordKeyOf(name.toLowerCase());
+	const rename = (manifest: RepoRecord): RepoRecord => ({
+		...manifest,
+		declaration: { ...manifest.declaration, name }
+	});
+	if (from === to) {
+		await saveManifest(agent, bobbinUrl, repo, rename);
+		return;
+	}
+	if (await readRecord<DeclarationRecord>(agent, DECLARATION_COLLECTION, to)) {
+		throw new Error(`A repository named "${name}" already exists in your account.`);
+	}
+	const current = await readRecord<DeclarationRecord>(agent, DECLARATION_COLLECTION, from);
+	if (!current) throw new Error("This repository has no declaration in your account to move.");
+	const moved = await createRecord(agent, DECLARATION_COLLECTION, current.value, to);
+	try {
+		await saveManifest(agent, bobbinUrl, repo, rename);
+	} catch (cause) {
+		await deleteRecord(agent, DECLARATION_COLLECTION, to, moved.cid).catch(() => {});
+		throw cause;
+	}
+	await deleteRecord(agent, DECLARATION_COLLECTION, from, current.written?.cid);
 };
 
-export const addCollaborator = async (
+export const addCollaborator = (
 	agent: OAuthUserAgent,
 	knot: string,
 	repoDid: string,
 	subject: string
-): Promise<void> => {
-	await ok(
-		serviceClient(agent, knot).xrpc.call(addCollaboratorSchema, {
-			input: { repo: didOf(repoDid), subject: didOf(subject) }
-		})
-	);
-};
+): Promise<void> =>
+	createGrant(agent, knotFor(knot), didOf(repoDid), COLLABORATOR_COLLECTION, didOf(subject));
 
-export const removeCollaborator = async (
+export const removeCollaborator = (
 	agent: OAuthUserAgent,
 	knot: string,
 	repoDid: string,
 	subject: string
-): Promise<void> => {
-	await ok(
-		serviceClient(agent, knot).xrpc.call(removeCollaboratorSchema, {
-			input: { repo: didOf(repoDid), subject: didOf(subject) }
-		})
-	);
-};
+): Promise<void> =>
+	eraseGrant(agent, knotFor(knot), didOf(repoDid), COLLABORATOR_COLLECTION, didOf(subject));
 
 const isRecordGone = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError &&
 	(cause.status === 404 || cause.error === "RecordNotFound");
 
 export interface RepoLocation {
-	uri: string;
+	rkey: string;
 	knot: string;
 	name: string;
-	ownerHandle: string;
 	ownerDid: string;
+	ownerHandle: string;
 	repoDid?: string;
-	cid?: Cid;
 }
 
+// the knot refuses to delete a repo while its declaration is still on the owner's pds, so that goes first
 export const deleteRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	repo: RepoLocation
 ): Promise<void> => {
-	const rkey = rkeyFromUri(repo.uri);
+	if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 	try {
-		await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid ? cidOf(repo.cid) : undefined);
+		await deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(repo.rkey));
 	} catch (cause) {
 		if (!isRecordGone(cause)) throw cause;
 	}
 	try {
 		await ok(
-			serviceClient(agent, repo.knot).xrpc.post(deleteRepoSchema.nsid, {
-				as: null,
-				input: {
-					did: didOf(repo.ownerDid),
-					name: repo.name,
-					rkey: recordKeyOf(rkey),
-					...(repo.repoDid ? { repo: didOf(repo.repoDid) } : {})
-				} as DeleteRepoInput
+			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
+				input: { repo: didOf(repo.repoDid) }
 			})
 		);
 	} catch (cause) {
 		const detail = cause instanceof Error ? cause.message : String(cause);
 		throw new Error(
-			`The record is gone, but ${repo.knot} did not delete ${repo.name}: ${detail}`,
+			`The declaration is gone, but ${repo.knot} did not delete ${repo.name}: ${detail}`,
 			{ cause }
 		);
 	}
+	// bobbin keeps the manifest of a repo the knot dropped, but it lists repos by their declaration
+	const declaration = `at://${repo.ownerDid}/${DECLARATION_COLLECTION}/${repo.rkey}`;
 	const confirmed = await awaitDeletedRecord(
 		createBobbinClient({ serviceUrl: bobbinUrl }),
-		repo.uri as ResourceUri
+		declaration as ResourceUri
 	);
 	if (!confirmed) {
 		throw new Error("Deleted, but the appview has not caught up yet.");

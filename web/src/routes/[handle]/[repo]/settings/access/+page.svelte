@@ -55,8 +55,7 @@
 		title="Collaborators"
 		description={[
 			"Any user added as a collaborator will be able to push commits and tags to this repository,",
-			"upload releases, and workflows.",
-			"An invited user holds no access until they accept the offer."
+			"upload releases, and workflows."
 		]}
 		separator
 	>

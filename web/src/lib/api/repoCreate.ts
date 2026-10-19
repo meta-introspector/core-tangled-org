@@ -7,7 +7,7 @@ import { hostForKnot, serviceUrlFor } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
 import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/createRepo";
 import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
-import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
+import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/deleteRepo";
 import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "$lib/api/write";
 import { pingIndexNow } from "$lib/api/indexnow";
 import { serviceDidForHost } from "$lib/auth/agent";
@@ -77,7 +77,6 @@ const deleteDeclaration = async (
 const deleteKnotRepo = async (
 	agent: OAuthUserAgent,
 	input: RepoCreationInput,
-	rkey: string,
 	repoDid: Did
 ): Promise<string | null> => {
 	const knotHost = hostForKnot(input.knot);
@@ -89,16 +88,7 @@ const deleteKnotRepo = async (
 	for (const delay of [0, 2_000, 5_000]) {
 		if (delay > 0) await sleep(delay);
 		try {
-			await ok(
-				ctx.xrpc.call(deleteRepoSchema, {
-					input: {
-						repo: repoDid,
-						did: input.ownerDid,
-						name: rkey,
-						rkey: recordKeyOf(rkey)
-					}
-				})
-			);
+			await ok(ctx.xrpc.call(deleteRepoSchema, { input: { repo: repoDid } }));
 			return null;
 		} catch (cause) {
 			lastError = messageOf(cause);
@@ -167,9 +157,7 @@ export const createRepo = async (
 		await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	} catch (cause) {
 		const recordRollback = written ? await deleteDeclaration(agent, rkey, written.cid) : null;
-		const knotRollback = recordRollback
-			? null
-			: await deleteKnotRepo(agent, input, rkey, repoDid);
+		const knotRollback = recordRollback ? null : await deleteKnotRepo(agent, input, repoDid);
 		const rollback = [recordRollback, knotRollback].filter(Boolean).join("; ");
 		throw new Error(
 			`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,

@@ -2,70 +2,85 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "$lib/api/client";
-import type { RecordView, LegacyRepoRecord as RepoRecord } from "$lib/api/records";
-import { recordKeyOf } from "$lib/api/syntax";
+import type { RepoRecord } from "$lib/api/records";
 
-const putRecord = vi.fn(async () => ({
-	uri: "at://did:plc:owner/sh.tangled.repo/core",
+const manifest: RepoRecord = {
+	$type: "org.tangled.repo.manifest",
+	declaration: { owner: "did:plc:owner", name: "core" },
+	createdAt: "2026-01-01T00:00:00Z" as never,
+	description: "a forge",
+	website: "https://tangled.org"
+};
+const manifestUri = "at://did:plc:repo/org.tangled.repo.manifest/self";
+const written = {
+	uri: manifestUri,
 	cid: "bafyreihkszkjxz4fuml3wol5lujacnrlfhwutc2o7yj2hdsc3kr6usccyu"
+};
+
+const updateCob = vi.fn(
+	async (
+		_agent: unknown,
+		_knot: unknown,
+		_uri: unknown,
+		mutate: (m: RepoRecord) => RepoRecord
+	) => ({
+		...written,
+		value: mutate(manifest)
+	})
+);
+const createGrant = vi.fn(async () => undefined);
+const eraseGrant = vi.fn(async () => undefined);
+vi.mock("./cob", () => ({ updateCob, createGrant, eraseGrant }));
+
+const declaration = {
+	value: {
+		$type: "org.tangled.repo.declaration",
+		repo: "did:plc:repo",
+		createdAt: "2026-01-01T00:00:00Z"
+	},
+	written: { uri: "at://did:plc:owner/org.tangled.repo.declaration/core", cid: "bafyold" }
+};
+const readRecord = vi.fn(async (_agent: unknown, _collection: unknown, rkey: string) =>
+	rkey === "core" ? declaration : null
+);
+const createRecord = vi.fn(async () => ({
+	uri: "at://did:plc:owner/org.tangled.repo.declaration/forge",
+	cid: "bafynew"
 }));
 const deleteRecord = vi.fn(async () => undefined);
-const createRecord = vi.fn(async () => ({
-	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	cid: "bafyreihkszkjxz4fuml3wol5lujacnrlfhwutc2o7yj2hdsc3kr6usccyu"
-}));
+vi.mock("./write", () => ({ createRecord, deleteRecord, readRecord }));
+
 const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
-const pingIndexNow = vi.fn();
-
-const readRecord = vi.fn(async () => ({
-	value: view.value,
-	written: { uri: view.uri, cid: view.cid }
-}));
-
-vi.mock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
+const pingIndexNow = vi.fn();
 vi.mock("$lib/api/indexnow", () => ({ pingIndexNow }));
 
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
-const post = vi.fn(
-	async (_name: unknown, _options: { as: null; input: Record<string, unknown> }) => ({
-		ok: true,
-		data: undefined
-	})
-);
 vi.mock("./client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./client")>()),
 	createBobbinClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
 }));
 vi.mock("./_request", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./_request")>()),
-	serviceClient: () => ({ xrpc: { call, post } }) as unknown as BobbinContext
+	serviceClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
 }));
 
 const api = await import("./repoSettings");
 
 const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
-const view: RecordView<RepoRecord> = {
-	uri: "at://did:plc:owner/sh.tangled.repo/core",
-	cid: "bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti",
-	value: {
-		$type: "sh.tangled.repo",
-		knot: "knot.test",
-		createdAt: "2026-01-01T00:00:00Z" as never,
-		description: "a forge",
-		website: "https://tangled.org"
-	}
-};
+const repo = { uri: manifestUri, knot: "knot.test", rkey: "core" };
 
-describe("editedRepoRecord", () => {
+beforeEach(() => vi.clearAllMocks());
+
+describe("editedManifest", () => {
 	it("keeps untouched fields and drops the ones an edit clears", () => {
 		expect(
-			api.editedRepoRecord(view.value, { description: undefined, topics: ["svelte"] })
+			api.editedManifest(manifest, { description: undefined, topics: ["svelte"] })
 		).toEqual({
-			$type: "sh.tangled.repo",
-			knot: "knot.test",
+			$type: "org.tangled.repo.manifest",
+			declaration: { owner: "did:plc:owner", name: "core" },
 			createdAt: "2026-01-01T00:00:00Z",
 			website: "https://tangled.org",
 			topics: ["svelte"]
@@ -73,97 +88,163 @@ describe("editedRepoRecord", () => {
 	});
 
 	it("drops an empty list rather than writing it", () => {
-		expect(api.editedRepoRecord(view.value, { topics: [] })).not.toHaveProperty("topics");
+		expect(api.editedManifest(manifest, { topics: [] })).not.toHaveProperty("topics");
+	});
+
+	it("keeps the default branch when the edit has none", () => {
+		const onMain = { ...manifest, defaultBranch: "main" };
+		expect(api.editedManifest(onMain, { defaultBranch: undefined }).defaultBranch).toBe("main");
+		expect(api.editedManifest(onMain, { defaultBranch: "trunk" }).defaultBranch).toBe("trunk");
 	});
 });
 
-describe("saveRepoRecord", () => {
-	it("swaps on the cid it read and waits for the appview", async () => {
-		await api.saveRepoRecord(agent, bobbin, recordKeyOf("core"), {
-			description: "a forge for git"
-		});
+describe("editManifest", () => {
+	it("edits the manifest on the knot and waits for the appview", async () => {
+		await api.editManifest(agent, bobbin, repo, { defaultBranch: "trunk" });
 
-		expect(putRecord).toHaveBeenCalledWith(
+		expect(updateCob).toHaveBeenCalledWith(
 			agent,
-			"sh.tangled.repo",
-			"core",
-			expect.objectContaining({ description: "a forge for git" }),
-			"bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti"
+			"knot.test",
+			manifestUri,
+			expect.any(Function)
 		);
-		expect(awaitIndexedRecord).toHaveBeenCalled();
+		expect((await updateCob.mock.results[0].value).value).toMatchObject({
+			defaultBranch: "trunk"
+		});
+		expect(awaitIndexedRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining(written)
+		);
 	});
 });
 
-describe("knot procedures", () => {
-	it("names the repo by DID", async () => {
-		await api.setDefaultBranch(agent, "knot.test", "did:plc:repo", "trunk");
-		expect(call.mock.calls.at(-1)?.[1]).toEqual({
-			input: { repo: "did:plc:repo", defaultBranch: "trunk" }
+describe("renameRepo", () => {
+	it("only edits the manifest when the record key stays the same", async () => {
+		await api.renameRepo(agent, bobbin, repo, "Core");
+
+		expect((await updateCob.mock.results[0].value).value.declaration.name).toBe("Core");
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(deleteRecord).not.toHaveBeenCalled();
+	});
+
+	it("moves the declaration around the manifest edit", async () => {
+		const order: string[] = [];
+		createRecord.mockImplementationOnce(async () => {
+			order.push("new declaration");
+			return { uri: "at://did:plc:owner/org.tangled.repo.declaration/forge", cid: "bafynew" };
+		});
+		updateCob.mockImplementationOnce(async (_a, _k, _u, mutate) => {
+			order.push("manifest");
+			return { ...written, value: mutate(manifest) };
+		});
+		deleteRecord.mockImplementationOnce(async () => {
+			order.push("old declaration");
 		});
 
+		await api.renameRepo(agent, bobbin, repo, "Forge");
+
+		expect(order).toEqual(["new declaration", "manifest", "old declaration"]);
+		expect(createRecord).toHaveBeenCalledWith(
+			agent,
+			"org.tangled.repo.declaration",
+			declaration.value,
+			"forge"
+		);
+		expect(deleteRecord).toHaveBeenCalledWith(
+			agent,
+			"org.tangled.repo.declaration",
+			"core",
+			"bafyold"
+		);
+	});
+
+	it("takes the new declaration back down when the knot refuses the rename", async () => {
+		updateCob.mockRejectedValueOnce(
+			new Error("the record key forge already belongs to another repository")
+		);
+
+		await expect(api.renameRepo(agent, bobbin, repo, "Forge")).rejects.toThrow(
+			/another repository/
+		);
+
+		expect(deleteRecord).toHaveBeenCalledTimes(1);
+		expect(deleteRecord).toHaveBeenCalledWith(
+			agent,
+			"org.tangled.repo.declaration",
+			"forge",
+			"bafynew"
+		);
+	});
+
+	it("refuses a name the account already has without writing anything", async () => {
+		readRecord.mockImplementation(async () => declaration);
+
+		await expect(api.renameRepo(agent, bobbin, repo, "Taken")).rejects.toThrow(
+			/already exists/
+		);
+
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(updateCob).not.toHaveBeenCalled();
+		readRecord.mockImplementation(async (_a, _c, rkey: string) =>
+			rkey === "core" ? declaration : null
+		);
+	});
+});
+
+describe("collaborators", () => {
+	it("are grant records on the repo, keyed by the collaborator", async () => {
 		await api.addCollaborator(agent, "knot.test", "did:plc:repo", "did:plc:friend");
-		expect(call.mock.calls.at(-1)?.[1]).toEqual({
-			input: { repo: "did:plc:repo", subject: "did:plc:friend" }
-		});
+		expect(createGrant).toHaveBeenCalledWith(
+			agent,
+			"knot.test",
+			"did:plc:repo",
+			"org.tangled.graph.collaborator",
+			"did:plc:friend"
+		);
+
+		await api.removeCollaborator(agent, "knot.test", "did:plc:repo", "did:plc:friend");
+		expect(eraseGrant).toHaveBeenCalledWith(
+			agent,
+			"knot.test",
+			"did:plc:repo",
+			"org.tangled.graph.collaborator",
+			"did:plc:friend"
+		);
 	});
 });
 
 describe("deleteRepo", () => {
-	beforeEach(() => vi.clearAllMocks());
-
 	const location = {
-		uri: view.uri,
+		rkey: "core",
+		ownerDid: "did:plc:owner",
 		knot: "knot.test",
 		name: "core",
 		ownerHandle: "alice",
-		ownerDid: "did:plc:owner",
-		repoDid: "did:plc:repo",
-		cid: view.cid
+		repoDid: "did:plc:repo"
 	};
-	it("drops the record before the knot repository", async () => {
+
+	it("drops the declaration before asking the knot", async () => {
 		const order: string[] = [];
 		deleteRecord.mockImplementationOnce(async () => {
-			order.push("record");
-			return undefined;
+			order.push("declaration");
 		});
-		post.mockImplementationOnce(async () => {
+		call.mockImplementationOnce(async () => {
 			order.push("knot");
 			return { ok: true, data: undefined };
 		});
 
 		await api.deleteRepo(agent, bobbin, location);
 
-		expect(order).toEqual(["record", "knot"]);
-		expect(deleteRecord).toHaveBeenCalledWith(
-			agent,
-			"sh.tangled.repo",
-			"core",
-			"bafyreihajxafvvlkhv3bpuanc7ol7yuyhiq43katensu647j2x4pqsswti"
+		expect(order).toEqual(["declaration", "knot"]);
+		expect(deleteRecord).toHaveBeenCalledWith(agent, "org.tangled.repo.declaration", "core");
+		expect(call.mock.calls[0][1]).toEqual({ input: { repo: "did:plc:repo" } });
+		expect(awaitDeletedRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"at://did:plc:owner/org.tangled.repo.declaration/core"
 		);
-		expect(post.mock.calls.at(-1)?.[0]).toBe("sh.tangled.repo.delete");
-		expect(post.mock.calls.at(-1)?.[1]).toEqual({
-			as: null,
-			input: {
-				repo: "did:plc:repo",
-				did: "did:plc:owner",
-				name: "core",
-				rkey: "core"
-			}
-		});
-		expect(awaitDeletedRecord).toHaveBeenCalled();
 	});
 
-	it("names a repository whose record predates repo DIDs", async () => {
-		await api.deleteRepo(agent, bobbin, { ...location, repoDid: undefined });
-
-		expect(post.mock.calls.at(-1)?.[1]?.input).toEqual({
-			did: "did:plc:owner",
-			name: "core",
-			rkey: "core"
-		});
-	});
-
-	it("carries on when the record is already gone", async () => {
+	it("carries on when the declaration is already gone", async () => {
 		deleteRecord.mockRejectedValueOnce(
 			new ClientResponseError({
 				status: 400,
@@ -173,23 +254,24 @@ describe("deleteRepo", () => {
 
 		await api.deleteRepo(agent, bobbin, location);
 
-		expect(post).toHaveBeenCalled();
+		expect(call).toHaveBeenCalled();
 	});
 
-	it("stops when the record moved under a concurrent edit", async () => {
+	it("stops when the pds refuses for another reason", async () => {
 		deleteRecord.mockRejectedValueOnce(
-			new ClientResponseError({
-				status: 400,
-				data: { error: "InvalidSwap", message: "record moved" }
-			})
+			new ClientResponseError({ status: 500, data: { error: "InternalServerError" } })
 		);
 
-		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/InvalidSwap/);
-		expect(post).not.toHaveBeenCalled();
+		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(
+			/InternalServerError/
+		);
+		expect(call).not.toHaveBeenCalled();
 	});
 
-	it("reports a knot that refuses after the record is gone", async () => {
-		post.mockRejectedValueOnce(new Error("repo already exists: core"));
+	it("reports a knot that refuses after the declaration is gone", async () => {
+		call.mockRejectedValueOnce(
+			new Error("only repository owner or a knot admin may delete it")
+		);
 
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(
 			/did not delete core/

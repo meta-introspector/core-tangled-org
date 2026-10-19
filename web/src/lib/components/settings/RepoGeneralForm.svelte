@@ -3,10 +3,9 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
 	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
-	import { recordKeyOf } from "$lib/api/syntax";
 	import { knotFor } from "$lib/api/repo";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
-	import { deleteRepo, saveRepoRecord, setDefaultBranch } from "$lib/api/repoSettings";
+	import { deleteRepo, editManifest } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
 	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import type { RepoInfo } from "$lib/components/repo/types";
@@ -65,13 +64,12 @@
 	const topicList = $derived(form.topics.map((tag) => tag.value));
 	const sameList = (a: readonly string[], b: readonly string[]) =>
 		a.length === b.length && a.every((value, index) => value === b[index]);
-	const recordChanged = $derived(
+	const dirty = $derived(
 		form.description !== saved.description ||
 			form.website !== saved.website ||
-			!sameList(topicList, saved.topics)
+			!sameList(topicList, saved.topics) ||
+			form.defaultBranch !== saved.defaultBranch
 	);
-	const branchChanged = $derived(form.defaultBranch !== saved.defaultBranch);
-	const dirty = $derived(recordChanged || branchChanged);
 
 	const branchOptions = $derived(
 		branches.length > 0 ? branches : [saved.defaultBranch].filter(Boolean)
@@ -81,17 +79,12 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		try {
-			if (recordChanged) {
-				await saveRepoRecord(agent, bobbinUrl, recordKeyOf(repo.rkey), {
-					description: form.description.trim() || undefined,
-					website: form.website.trim() || undefined,
-					topics: topicList
-				});
-			}
-			if (branchChanged) {
-				if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
-				await setDefaultBranch(agent, repo.knot, repo.repoDid, form.defaultBranch);
-			}
+			await editManifest(agent, bobbinUrl, repo, {
+				description: form.description.trim() || undefined,
+				website: form.website.trim() || undefined,
+				topics: topicList,
+				defaultBranch: form.defaultBranch || undefined
+			});
 		} finally {
 			await invalidateAll();
 		}
@@ -120,10 +113,13 @@
 
 	let confirmDelete = $state(false);
 	let confirmName = $state("");
+	$effect(() => {
+		if (!confirmDelete) confirmName = "";
+	});
 	const destroy = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await deleteRepo(agent, bobbinUrl, { ...repo, cid: record.cid });
+		await deleteRepo(agent, bobbinUrl, repo);
 		confirmDelete = false;
 		await goto(resolve(`/${repo.ownerHandle}` as "/"), { invalidateAll: true });
 	});

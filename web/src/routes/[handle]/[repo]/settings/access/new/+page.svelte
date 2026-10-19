@@ -36,7 +36,7 @@
 	backLabel="Access"
 	backHref={back}
 	title="Add collaborator"
-	description="Collaborators can push to this repository once they accept the invite."
+	description="Collaborators can push to this repository as soon as you add them."
 >
 	<ErrorAlert label={invite.error} />
 
