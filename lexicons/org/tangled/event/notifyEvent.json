@@ -1,0 +1,52 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.event.notifyEvent",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "notify an event from external source",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["repo", "event"],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "format": "did",
+              "description": "Repository DID"
+            },
+            "event": {
+              "type": "union",
+              "refs": [
+                "org.tangled.event.push",
+                "org.tangled.event.pullRequest"
+              ],
+              "description": "Tangled event object"
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {
+            "pipeline": {
+              "type": "string",
+              "format": "at-uri",
+              "description": "AT-URI of the scheduled pipeline"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "Invalid request parameters"
+        }
+      ]
+    }
+  }
+}
