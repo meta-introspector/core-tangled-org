@@ -10,9 +10,9 @@
 </script>
 
 <script lang="ts">
-	import Circle from "$icon/circle";
 	import Trash2 from "$icon/trash-2";
 	import GitMerge from "$icon/git-merge";
+	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -78,9 +78,9 @@
 <div class="flex gap-1.5">
 	{#if pullState === "open"}
 		{#if canChangeState}
-			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}>
-				Close
-			</Button>
+			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}
+				>Close</Button
+			>
 		{/if}
 		{#if canMerge}
 			<SplitButton
@@ -94,7 +94,12 @@
 		{/if}
 	{:else}
 		{#if pullState === "closed" && canChangeState}
-			<Button icon={Circle} disabled={loading} onclick={() => onChangeState?.("open")}>
+			<Button
+				class="flex-1"
+				icon={GitPullRequest}
+				disabled={loading}
+				onclick={() => onChangeState?.("open")}
+			>
 				Reopen
 			</Button>
 		{/if}
