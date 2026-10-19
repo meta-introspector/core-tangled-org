@@ -5,19 +5,18 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"tangled.org/core/spindle/pemkey/pemkeytest"
 )
 
 const (
@@ -25,40 +24,12 @@ const (
 	testAudience = "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/tangled/providers/spindle"
 )
 
-func testKeyPath(t *testing.T, key *ecdsa.PrivateKey, pkcs8 bool) string {
-	t.Helper()
-	var (
-		der     []byte
-		blockTy string
-		err     error
-	)
-	if pkcs8 {
-		der, err = x509.MarshalPKCS8PrivateKey(key)
-		blockTy = "PRIVATE KEY"
-	} else {
-		der, err = x509.MarshalECPrivateKey(key)
-		blockTy = "EC PRIVATE KEY"
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "oidc-key.pem")
-	pemBytes := pem.EncodeToMemory(&pem.Block{Type: blockTy, Bytes: der})
-	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 func newTestIssuer(t *testing.T, keyID string) (*Issuer, *ecdsa.PrivateKey) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	path, key := pemkeytest.WriteP256(t)
 	issuer, err := New(Options{
 		Issuer:  testIssuer,
-		KeyPath: testKeyPath(t, key, false),
+		KeyPath: path,
 		KeyID:   keyID,
 	})
 	if err != nil {
@@ -72,7 +43,7 @@ func TestNewRejectsBadConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p256 := testKeyPath(t, key, true)
+	p256 := pemkeytest.Write(t, key, true)
 	secp256k1, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +59,7 @@ func TestNewRejectsBadConfiguration(t *testing.T) {
 		{"issuer with a path", Options{Issuer: "https://tokens.spindle.tangled.sh/issuer", KeyPath: p256}},
 		{"issuer with a query", Options{Issuer: "https://tokens.spindle.tangled.sh?x=1", KeyPath: p256}},
 		{"missing key file", Options{Issuer: testIssuer, KeyPath: filepath.Join(t.TempDir(), "absent.pem")}},
-		{"wrong curve", Options{Issuer: testIssuer, KeyPath: testKeyPath(t, secp256k1, false)}},
+		{"wrong curve", Options{Issuer: testIssuer, KeyPath: pemkeytest.Write(t, secp256k1, false)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

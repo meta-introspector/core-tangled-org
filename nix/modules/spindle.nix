@@ -597,6 +597,17 @@ in
             description = "How the main spindle runs.";
           };
 
+          keyPath = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "/var/lib/secrets/spindle-key.pem";
+            description = ''
+              PEM file holding the EC P-256 key behind the spindle's did:web document.
+              Required unless the role is executor. The spindle never generates it, make one with
+              {command}`openssl ecparam -name prime256v1 -genkey -noout -out spindle-key.pem`.
+            '';
+          };
+
           executor = mkOption {
             type = with types; nullOr dedicatedExecutorType;
             default = null;
@@ -773,6 +784,7 @@ in
           "SPINDLE_MILL_DEBUG_EXECUTOR_PORT=${toString cfg.mill.debugExecutorPort}"
           "SPINDLE_MILL_MAX_JUMP_CONNECTIONS=${toString cfg.mill.maxJumpConnections}"
         ]
+        ++ optionals (cfg.role != "executor") ["SPINDLE_SERVER_KEY_PATH=${toString cfg.keyPath}"]
         # only the mill mints tokens; the key must not reach executor environments
         ++ optionals (cfg.role == "mill") [
           "SPINDLE_OIDC_ISSUER=${cfg.oidc.issuer}"
@@ -907,6 +919,10 @@ in
           })
           cfg.mill.executors
           ++ [
+            {
+              assertion = cfg.role == "executor" || (cfg.keyPath != null && hasPrefix "/" cfg.keyPath && !hasPrefix "/nix/store/" cfg.keyPath);
+              message = "services.tangled.spindle.keyPath must be an absolute path outside the Nix store unless role is executor";
+            }
             {
               assertion = (cfg.role == "executor") == (cfg.executor != null);
               message = "services.tangled.spindle.executor must be set exactly when role is executor";

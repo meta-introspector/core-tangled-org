@@ -157,8 +157,8 @@ There are two separate caches:
 
 Spindle's identity is `did:web:<SPINDLE_SERVER_HOSTNAME>`, the audience
 for service-auth calls. It listens on `SPINDLE_SERVER_LISTEN_ADDR`
-(default `0.0.0.0:6555`) for `/`, `/_health`, `/xrpc/*`, `/mill` (mill
-role) and OIDC discovery, and serves Prometheus metrics on
+(default `0.0.0.0:6555`) for `/`, `/_health`, `/.well-known/did.json`,
+`/xrpc/*`, `/mill` (mill role) and OIDC discovery, and serves Prometheus metrics on
 `127.0.0.1:9091`.
 
 [Spindle configuration](/reference/spindle-config/) lists every

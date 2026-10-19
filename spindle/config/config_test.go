@@ -2,15 +2,22 @@ package config
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"tangled.org/core/spindle/quota"
 )
 
-func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
+func standaloneEnv(t *testing.T) {
+	t.Helper()
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_KEY_PATH", "/keys/spindle.pem")
+}
+
+func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_MICROVM_PIPELINES_IMAGE_DIR", "")
 
 	cfg, err := Load(context.Background())
@@ -40,8 +47,7 @@ func TestLoadRequiresOwnerForCoordinatorRoles(t *testing.T) {
 }
 
 func TestLoadRequiresTheOIDCFieldsTogether(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 
 	t.Setenv("SPINDLE_OIDC_KEY_PATH", "")
 	t.Setenv("SPINDLE_OIDC_KEY_ID", "spindle-oidc")
@@ -81,8 +87,7 @@ func TestLoadAllowsExecutorWithoutOwner(t *testing.T) {
 }
 
 func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 
 	for _, timeout := range []string{"0s", "-1s"} {
 		t.Run(timeout, func(t *testing.T) {
@@ -95,8 +100,7 @@ func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	for _, tc := range []struct{ name, key, value string }{
 		{"disabled interval", "SPINDLE_SCHEDULE_MINIMUM_INTERVAL", "0s"},
 		{"sub-minute interval", "SPINDLE_SCHEDULE_MINIMUM_INTERVAL", "30s"},
@@ -114,8 +118,7 @@ func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
 }
 
 func TestLoadRequiresJumpHostKey(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_ROLE", "mill")
 	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
 
@@ -125,8 +128,7 @@ func TestLoadRequiresJumpHostKey(t *testing.T) {
 }
 
 func TestLoadRejectsJumpListenerOutsideMill(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_ROLE", "standalone")
 	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
 	t.Setenv("SPINDLE_MILL_JUMP_HOST_KEY_PATH", "/tmp/jump-host-key")
@@ -137,8 +139,7 @@ func TestLoadRejectsJumpListenerOutsideMill(t *testing.T) {
 }
 
 func TestLoadValidatesMaxJumpConnections(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_ROLE", "mill")
 	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
 	t.Setenv("SPINDLE_MILL_JUMP_HOST_KEY_PATH", "/tmp/jump-host-key")
@@ -159,8 +160,7 @@ func TestLoadValidatesMaxJumpConnections(t *testing.T) {
 }
 
 func TestLoadMetricsListenAddr(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 
 	cfg, err := Load(context.Background())
 	if err != nil {
@@ -181,8 +181,7 @@ func TestLoadMetricsListenAddr(t *testing.T) {
 }
 
 func TestLoadTracingConfig(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_TRACING_ENDPOINT", "tempo:4318")
 	t.Setenv("SPINDLE_TRACING_SERVICE_NAME", "spindle-test")
 	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "0.5")
@@ -208,8 +207,7 @@ func TestLoadTracingConfig(t *testing.T) {
 }
 
 func TestLoadTracingConfigValidation(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 
 	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.5")
 	if _, err := Load(context.Background()); err == nil {
@@ -361,6 +359,7 @@ func TestLoadQuotaLimitsValidation(t *testing.T) {
 
 			t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 			t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+			t.Setenv("SPINDLE_SERVER_KEY_PATH", "/keys/spindle.pem")
 			t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.0")
 
 			for k, v := range tt.envs {
@@ -376,8 +375,7 @@ func TestLoadQuotaLimitsValidation(t *testing.T) {
 }
 
 func TestLoadLoggingConfig(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_LOGGING_ENDPOINT", "loki:4318")
 	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "spindle-log-test")
 	t.Setenv("SPINDLE_LOGGING_INSECURE", "true")
@@ -399,8 +397,7 @@ func TestLoadLoggingConfig(t *testing.T) {
 }
 
 func TestLoadLoggingConfigValidation(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_LOGGING_ENDPOINT", "loki:4318")
 	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "")
 
@@ -428,8 +425,7 @@ func TestLoadQuotaDefaultsRejectsNegativeLimits(t *testing.T) {
 }
 
 func TestLoadCacheStoreID(t *testing.T) {
-	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	standaloneEnv(t)
 	t.Setenv("SPINDLE_CACHE_STORE_ID", "shared-cache")
 
 	cfg, err := Load(context.Background())
@@ -438,5 +434,21 @@ func TestLoadCacheStoreID(t *testing.T) {
 	}
 	if cfg.Cache.StoreID != "shared-cache" {
 		t.Fatalf("cache store ID = %q, want shared-cache", cfg.Cache.StoreID)
+	}
+}
+
+func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_KEY_PATH", "")
+
+	for _, role := range []string{"standalone", "mill"} {
+		t.Run(role, func(t *testing.T) {
+			t.Setenv("SPINDLE_ROLE", role)
+			_, err := Load(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "SPINDLE_SERVER_KEY_PATH") {
+				t.Fatalf("Load without a signing key under SPINDLE_ROLE=%s = %v, want a SPINDLE_SERVER_KEY_PATH error", role, err)
+			}
+		})
 	}
 }

@@ -10,18 +10,23 @@ at startup by `spindle run` (the default command). There is no config
 file. The NixOS module (`services.tangled.spindle`) sets these variables
 from its options.
 
-A minimal standalone spindle needs two variables:
+A minimal standalone spindle needs three variables:
 
 ```sh
+openssl ecparam -name prime256v1 -genkey -noout -out /var/lib/spindle/key.pem
 export SPINDLE_SERVER_HOSTNAME=spindle.example.com
 export SPINDLE_SERVER_OWNER=did:plc:yourdid
+export SPINDLE_SERVER_KEY_PATH=/var/lib/spindle/key.pem
 spindle
 ```
 
-The spindle's identity is `did:web:<SPINDLE_SERVER_HOSTNAME>`. Startup
-fails with a message naming the variable when a required value is
-missing or two settings conflict (for example `SPINDLE_OIDC_ISSUER`
-without `SPINDLE_OIDC_KEY_PATH`).
+The spindle's identity is `did:web:<SPINDLE_SERVER_HOSTNAME>`, and it
+serves the matching DID document at `/.well-known/did.json`. The
+document's signing key is the one in `SPINDLE_SERVER_KEY_PATH`. Spindle
+never generates it, so back it up and keep it. Startup fails with a
+message naming the variable when a required value is missing or two
+settings conflict (for example `SPINDLE_OIDC_ISSUER` without
+`SPINDLE_OIDC_KEY_PATH`).
 
 Durations use Go syntax (`5m`, `720h`). Lists are comma-separated.
 
@@ -32,9 +37,10 @@ Durations use Go syntax (`5m`, `720h`). Lists are comma-separated.
 | `SPINDLE_ROLE`       | `standalone` | `standalone` ingests events and runs jobs. `mill` ingests and places jobs on executors but runs nothing. `executor` dials a mill and runs jobs, and ingests nothing. |
 | `SPINDLE_LOG_FORMAT` | `text`       | Log format on stderr: `text` or `json`.                                                                                                                              |
 
-`standalone` and `mill` require `SPINDLE_SERVER_OWNER`. `executor`
-requires `SPINDLE_MILL_URL` and `SPINDLE_MILL_SHARED_SECRET`, and
-rejects `SPINDLE_MILL_URL` in the other roles.
+`standalone` and `mill` require `SPINDLE_SERVER_OWNER` and
+`SPINDLE_SERVER_KEY_PATH`. `executor` requires `SPINDLE_MILL_URL` and
+`SPINDLE_MILL_SHARED_SECRET`, and rejects `SPINDLE_MILL_URL` in the other
+roles.
 
 ## Server
 
@@ -42,7 +48,8 @@ rejects `SPINDLE_MILL_URL` in the other roles.
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `SPINDLE_SERVER_HOSTNAME`            | required                                          | Public hostname. Repos select this spindle by hostname.                                                             |
 | `SPINDLE_SERVER_OWNER`               | required (standalone, mill)                       | DID of the spindle owner. The owner manages members, quotas and bans.                                               |
-| `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP listener for XRPC, `/_health`, `/mill` and OIDC discovery.                                                     |
+| `SPINDLE_SERVER_KEY_PATH`            | required (standalone, mill)                       | PEM file with the EC P-256 private key behind `/.well-known/did.json`. Spindle never generates it.                  |
+| `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP listener for XRPC, `/_health`, `/mill`, `/.well-known/did.json` and OIDC discovery.                            |
 | `SPINDLE_SERVER_METRICS_LISTEN_ADDR` | `127.0.0.1:9091`                                  | Prometheus metrics listener.                                                                                        |
 | `SPINDLE_SERVER_DB_PATH`             | `spindle.db`                                      | SQLite database: repos, members, pipelines, secrets (sqlite provider), cache metadata, quotas.                      |
 | `SPINDLE_SERVER_REPO_DIR`            | `repos`                                           | Where `.tangled/workflows` is sparse-checked-out for each repo.                                                     |

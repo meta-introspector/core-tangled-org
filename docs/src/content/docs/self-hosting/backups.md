@@ -55,6 +55,7 @@ DID's service endpoint.
 | `hydrant/`         | `SPINDLE_SERVER_HYDRANT_DIR`                           | Hydrant's backfill database and cursor; spindle backfills every owner again on the next start                       |
 | `repos/`           | `SPINDLE_SERVER_REPO_DIR`                              | Sparse clones, refetched on demand                                                                                  |
 | Logs and artifacts | artifact store (disk dir or S3)                        | Old logs                                                                                                            |
+| Identity key       | `SPINDLE_SERVER_KEY_PATH`                              | A new key changes the spindle's `#atproto` key; services that cached the old one reject it until they refetch |
 | OIDC key           | `SPINDLE_OIDC_KEY_PATH`                                | A new key gets a new key ID; trust policies that pinned the old one need updating                                   |
 | CI cache           | `SPINDLE_CACHE_*`                                      | Workflows run uncached until it refills                                                                             |
 

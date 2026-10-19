@@ -148,6 +148,7 @@ in
         };
         services.tangled.spindle = {
           enable = true;
+          keyPath = "/var/lib/spindle/key.pem";
           server = {
             owner = envVar "TANGLED_VM_SPINDLE_OWNER";
             hostname = envVarOr "TANGLED_VM_SPINDLE_HOST" "localhost:6555";
@@ -235,7 +236,18 @@ in
           };
         in {
           knot = mkDataSyncScripts "/mnt/knot-data" config.services.tangled.knot.stateDir;
-          spindle = mkDataSyncScripts "/mnt/spindle-data" (dirOf config.services.tangled.spindle.server.dbPath);
+          spindle = lib.mkMerge [
+            (mkDataSyncScripts "/mnt/spindle-data" (dirOf config.services.tangled.spindle.server.dbPath))
+            {
+              # runs after the data sync, so a key that survived an earlier run is kept
+              preStart = lib.mkAfter ''
+                if [ ! -f ${config.services.tangled.spindle.keyPath} ]; then
+                  ${lib.getExe pkgs.openssl} ecparam -name prime256v1 -genkey -noout -out ${config.services.tangled.spindle.keyPath}
+                  chmod 600 ${config.services.tangled.spindle.keyPath}
+                fi
+              '';
+            }
+          ];
           knotmirror.after = ["postgresql.target"];
           tap-knotmirror.after = ["postgresql.target"];
           gitmirror.after = ["postgresql.target"];

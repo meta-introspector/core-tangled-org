@@ -28,6 +28,7 @@ The smallest working setup on NixOS:
       hostname = "spindle.example.com";
       owner = "did:plc:yourdid";
     };
+    keyPath = "/var/lib/secrets/spindle-key.pem";   # see "Signing key" below
     artifactStores.s3.bucket = "";   # keep logs on local disk only
   };
 
@@ -40,6 +41,25 @@ The smallest working setup on NixOS:
 Put the spindle behind an HTTPS reverse proxy that forwards
 `https://spindle.example.com` to port 6555, including websocket upgrades
 (live logs use them).
+
+## Signing key
+
+A spindle is `did:web:<hostname>`, and other services check what it
+signs against the DID document it serves at `/.well-known/did.json`.
+That document carries a signing key you provide, so spindle never
+generates one: a missing or unreadable file stops startup. Make an EC
+P-256 key once, keep it out of the Nix store, and point
+`SPINDLE_SERVER_KEY_PATH` (NixOS: `keyPath`) at it:
+
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out /var/lib/secrets/spindle-key.pem
+chmod 600 /var/lib/secrets/spindle-key.pem
+chown spindle /var/lib/secrets/spindle-key.pem   # whichever user spindle runs as
+```
+
+This is a separate file from the OIDC key. Losing it means a new
+identity key: services that cached the old document stop trusting the
+spindle until they refetch. Executors don't need one.
 
 ## Requirements
 
@@ -287,6 +307,7 @@ reference; the settings most operators touch:
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
 | `SPINDLE_SERVER_HOSTNAME`            | required                                          | Public hostname; identity is `did:web:<hostname>` |
 | `SPINDLE_SERVER_OWNER`               | required for standalone and mill                  | Owner DID                                         |
+| `SPINDLE_SERVER_KEY_PATH`            | required for standalone and mill                  | PEM EC P-256 key behind `/.well-known/did.json`   |
 | `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP and XRPC                                     |
 | `SPINDLE_SERVER_METRICS_LISTEN_ADDR` | `127.0.0.1:9091`                                  | Prometheus metrics                                |
 | `SPINDLE_SERVER_DB_PATH`             | `spindle.db`                                      | SQLite database                                   |

@@ -290,6 +290,7 @@ services:
     environment:
       SPINDLE_SERVER_HOSTNAME: spindle.tngl.boltless.dev
       SPINDLE_SERVER_OWNER: did:plc:igzuueb63dytyy3tpaweofuu
+      SPINDLE_SERVER_KEY_PATH: /var/lib/spindle/key.pem
       SPINDLE_SERVER_LISTEN_ADDR: 0.0.0.0:6555
       SPINDLE_SERVER_METRICS_LISTEN_ADDR: 0.0.0.0:9091
       SPINDLE_SERVER_DB_PATH: /var/lib/spindle/spindle.db

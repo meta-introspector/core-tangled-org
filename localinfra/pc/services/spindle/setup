@@ -8,6 +8,14 @@ if [ -z "${SPINDLE_CMD:-}" ] && [ "$SPINDLE_BIN" = "$SPINDLE_BUILT" ]; then
 	ln -sf "$out/bin/spindle" "$SPINDLE_BUILT"
 fi
 
+# spindle never makes this key, that's the operator's job
+key=$TNGL_STATE/data/spindle/key.pem
+if [ ! -f "$key" ]; then
+	mkdir -p "$(dirname "$key")"
+	openssl ecparam -name prime256v1 -genkey -noout -out "$key"
+	chmod 600 "$key"
+fi
+
 if profile-on microvm; then
 	arch=$(uname -m)
 	mkdir -p "$SPINDLE_IMAGE_DIR"

@@ -5,6 +5,7 @@ mkdir -p "$data/hydrant" "$data/repos" "$data/logs"
 
 export SPINDLE_SERVER_HOSTNAME=spindle.tngl.boltless.dev
 export SPINDLE_SERVER_OWNER=did:plc:igzuueb63dytyy3tpaweofuu
+export SPINDLE_SERVER_KEY_PATH=$data/key.pem
 export SPINDLE_SERVER_LISTEN_ADDR=127.0.0.1:$TNGL_SPINDLE_PORT
 export SPINDLE_SERVER_METRICS_LISTEN_ADDR=127.0.0.1:$TNGL_SPINDLE_METRICS_PORT
 export SPINDLE_SERVER_DB_PATH=$data/spindle.db

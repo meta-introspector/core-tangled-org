@@ -5,26 +5,23 @@ package oidc
 
 import (
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/pemkey"
 )
 
 // the only two endpoints an issuer serves
@@ -111,7 +108,7 @@ func New(opts Options) (*Issuer, error) {
 		return nil, fmt.Errorf("OIDC issuer %q must carry no path, query, or fragment: the endpoints are served from its origin", opts.Issuer)
 	}
 
-	key, err := loadPrivateKey(opts.KeyPath)
+	key, err := pemkey.Load(opts.KeyPath, "OIDC signing key")
 	if err != nil {
 		return nil, err
 	}
@@ -284,33 +281,6 @@ func joseSignature(der []byte) ([]byte, error) {
 	sig.R.FillBytes(out[:32])
 	sig.S.FillBytes(out[32:])
 	return out, nil
-}
-
-func loadPrivateKey(path string) (*ecdsa.PrivateKey, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("reading OIDC signing key: %w", err)
-	}
-	block, _ := pem.Decode(data)
-	if block == nil {
-		return nil, fmt.Errorf("OIDC signing key %s holds no PEM block", path)
-	}
-
-	key, err := x509.ParseECPrivateKey(block.Bytes)
-	if err != nil {
-		parsed, pkcs8Err := x509.ParsePKCS8PrivateKey(block.Bytes)
-		if pkcs8Err != nil {
-			return nil, fmt.Errorf("parsing OIDC signing key %s: %w", path, err)
-		}
-		var ok bool
-		if key, ok = parsed.(*ecdsa.PrivateKey); !ok {
-			return nil, fmt.Errorf("OIDC signing key %s is not an EC key", path)
-		}
-	}
-	if key.Curve != elliptic.P256() {
-		return nil, fmt.Errorf("OIDC signing key %s is on %s, want P-256", path, key.Curve.Params().Name)
-	}
-	return key, nil
 }
 
 func encode(b []byte) string {

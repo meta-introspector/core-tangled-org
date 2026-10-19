@@ -115,8 +115,11 @@ signing key under `#atproto` and two services, `#tangled_knot` and
 hostname changes the knot's DID.
 
 A spindle's DID is `did:web:` plus `SPINDLE_SERVER_HOSTNAME`. Clients
-use it as the audience of service-auth tokens. The spindle's admin is
-the DID in `SPINDLE_SERVER_OWNER`.
+use it as the audience of service-auth tokens. The spindle serves its
+own document at `https://<hostname>/.well-known/did.json`, with the key
+from `SPINDLE_SERVER_KEY_PATH` under `#atproto` and a `#tangled_spindle`
+service pointing at `https://<hostname>`. The spindle's admin is the DID
+in `SPINDLE_SERVER_OWNER`.
 
 A repository names its spindle by DID in its manifest
 (`spindle: "did:web:spindle.example.com"`).

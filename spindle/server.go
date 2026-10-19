@@ -42,6 +42,7 @@ import (
 	"tangled.org/core/spindle/engines/dummy"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/feed"
+	"tangled.org/core/spindle/identity"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
@@ -110,6 +111,7 @@ type Spindle struct {
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill              *mill.Mill
 	oidc              *oidc.Issuer
+	identity          http.HandlerFunc
 	exec              executorClient
 	listCollaborators func(ctx context.Context, knot string, repoDid syntax.DID) ([]syntax.DID, error)
 	listRefRecords    func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error)
@@ -174,6 +176,15 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		logger.Info("minting CI ID tokens", "issuer", cfg.OIDC.Issuer, "kid", issuer.KeyID())
 	}
 
+	var id http.HandlerFunc
+	if cfg.Role != config.RoleExecutor && cfg.Server.KeyPath != "" {
+		id, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load spindle identity: %w", err)
+		}
+		logger.Info("serving did document", "did", cfg.Server.Did())
+	}
+
 	spindle := &Spindle{
 		db:         d,
 		l:          logger,
@@ -189,6 +200,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		jobWake:    make(chan struct{}, 1),
 		qm:         qm,
 		oidc:       issuer,
+		identity:   id,
 	}
 	metrics.AttachDB(ctx, d)
 	diskFallback := ""
@@ -786,6 +798,10 @@ func (s *Spindle) Router() http.Handler {
 		}
 
 		mux.Mount("/xrpc", s.XrpcRouter())
+	}
+
+	if s.identity != nil {
+		mux.Get(identity.DocumentPath, s.identity)
 	}
 
 	if s.oidc != nil {

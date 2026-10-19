@@ -49,6 +49,7 @@ RUN apk add --no-cache \
     e2fsprogs \
     git \
     iproute2 \
+    openssl \
     qemu-system-x86_64 \
     shadow \
     slirp4netns \
@@ -68,6 +69,13 @@ set -eu
 [ -z "${SPINDLE_SERVER_OWNER:-}" ] && [ -r /shared/owner-did ] && \
     export SPINDLE_SERVER_OWNER="$(cat /shared/owner-did)"
 : "${SPINDLE_SERVER_OWNER:?set via env or /shared/owner-did}"
+
+# spindle won't make a key, so only dev gets one generated here
+if [ "${SPINDLE_SERVER_DEV:-}" = "true" ] && [ -n "${SPINDLE_SERVER_KEY_PATH:-}" ] && [ ! -f "${SPINDLE_SERVER_KEY_PATH}" ]; then
+    mkdir -p "$(dirname "${SPINDLE_SERVER_KEY_PATH}")"
+    openssl ecparam -name prime256v1 -genkey -noout -out "${SPINDLE_SERVER_KEY_PATH}"
+    chmod 600 "${SPINDLE_SERVER_KEY_PATH}"
+fi
 
 # executors read their mill token from a file seeded by the mill-tokens
 # service (command substitution strips the trailing newline)

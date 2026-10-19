@@ -24,6 +24,7 @@ type Server struct {
 	Dev               bool     `env:"DEV, default=false"`
 	DevExtraHosts     []string `env:"DEV_EXTRA_HOSTS"`
 	Owner             string   `env:"OWNER"`
+	KeyPath           string   `env:"KEY_PATH"` // PEM holding the EC P-256 key behind the spindle's did document
 	Secrets           Secrets  `env:",prefix=SECRETS_"`
 	LogDir            string   `env:"LOG_DIR, default=/var/log/spindle"`
 	MaxJobCount       int      `env:"MAX_JOB_COUNT, default=2"` // max number of pipelines that run at a time
@@ -240,6 +241,9 @@ func (c *Config) validate() error {
 		}
 		if c.Mill.URL != "" {
 			return fmt.Errorf("SPINDLE_MILL_URL is set but SPINDLE_ROLE=%s; only an executor dials a mill", c.Role)
+		}
+		if c.Server.KeyPath == "" {
+			return fmt.Errorf("SPINDLE_SERVER_KEY_PATH is required when SPINDLE_ROLE=%s (the signing key behind /.well-known/did.json, spindle never generates it: openssl ecparam -name prime256v1 -genkey -noout -out spindle-key.pem)", c.Role)
 		}
 	case RoleExecutor:
 		if c.Mill.URL == "" {
