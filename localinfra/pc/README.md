@@ -30,6 +30,7 @@ some services only run under a profile:
   `ncps`. wants `/dev/kvm`, `/dev/vhost-vsock` and `/dev/net/tun` writable
 - `observability`: prometheus, loki, tempo, otlp gateway and grafana
 - `pdsls`: pds browser, needs bun and a cpu with avx2
+- `sites`: the sites worker under wrangler with its local r2 bridge, and sitesd
 
 pass `--profile <name>` to `bin/up`, or set `TNGL_PROFILES=a,b`.
 

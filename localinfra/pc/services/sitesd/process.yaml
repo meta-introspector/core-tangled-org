@@ -1,0 +1,19 @@
+version: "0.5"
+processes:
+  sitesd:
+    command: offline ${TNGL_PC}/services/sitesd/run
+    depends_on:
+      redis:
+        condition: process_healthy
+      knot2:
+        condition: process_healthy
+      sites:
+        condition: process_healthy
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        scheme: http
+        path: /healthz
+        port: ${TNGL_SITESD_PORT}
+      period_seconds: 1
+      failure_threshold: 60

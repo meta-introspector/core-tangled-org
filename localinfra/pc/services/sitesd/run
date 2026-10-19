@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+export SITESD_DEV=true
+export SITESD_LISTEN=127.0.0.1:$TNGL_SITESD_PORT
+export SITESD_INTERNAL_ADDR=127.0.0.1:$TNGL_SITESD_INTERNAL_PORT
+export SITESD_WORKER_URL=http://127.0.0.1:$TNGL_SITES_PORT
+export SITESD_AUDIENCE=did:web:sites.tngl.boltless.dev
+export SITESD_ISSUER=did:key:zDnaeg9UkMwsCRgMWXhSc6cn2VUfBLoypo3sRx4GovnUUA6e8
+export SITESD_PRIVATE_KEY=${SITESD_PRIVATE_KEY:-708539e1ad16e9f26329b470f51d328de0977982e8d63da6238c76f134224e68}
+export SITESD_KNOTS=knot2.tngl.boltless.dev
+export SITESD_REDIS=127.0.0.1:$TNGL_REDIS_PORT
+export SITESD_R2_BRIDGE_URL=http://127.0.0.1:$TNGL_SITES_PORT/__tangled_r2/tangled-sites
+export SITESD_R2_BRIDGE_TOKEN=$SITES_LOCAL_R2_TOKEN
+export CLOUDFLARE_R2_BUCKET=tangled-sites
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+
+default='exec "$SITESD_BIN"'
+exec sh -c "${SITESD_CMD:-$default}"

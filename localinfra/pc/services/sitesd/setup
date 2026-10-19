@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# go build is incremental, so it runs every start and a changed sitesd never runs stale
+if [ -z "${SITESD_CMD:-}" ] && [ "$SITESD_BIN" = "$SITESD_BUILT" ]; then
+	(cd "$TNGL_ROOT" && go build -tags libsqlite3 -o "$TNGL_STATE/bin/sitesd" ./cmd/sitesd)
+fi

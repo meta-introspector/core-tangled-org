@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+[ -z "${SITES_CMD:-}" ] || exit 0
+# nixpkgs' worker-build refuses the worker 0.7 crate, so pin the one sites.Dockerfile uses
+wb=$TNGL_STATE/bin/worker-build
+if [ ! -x "$wb" ] || ! "$wb" --version | grep -q '0\.7\.4$'; then
+	cargo install worker-build --version 0.7.4 --locked --root "$TNGL_STATE"
+fi
+# worker-build is the slow part, so only rerun it when the worker's sources moved
+cd "$TNGL_ROOT/sites"
+if [ ! -e build/index.js ] || [ -n "$(find src Cargo.toml Cargo.lock -newer build/index.js | head -n 1)" ]; then
+	"$wb" --release
+fi

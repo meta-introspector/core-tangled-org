@@ -63,11 +63,13 @@ if [ "$stack" = pc ]; then
 		fi
 	else
 		mkdir -p "$state"
-		# pipeline specs need a spindle, and compose always runs one
-		case ",${TNGL_PROFILES:-}," in
-		*,spindle,*) ;;
-		*) TNGL_PROFILES=${TNGL_PROFILES:+$TNGL_PROFILES,}spindle ;;
-		esac
+		# pipeline specs need a spindle, and compose always runs one. the sites specs need the worker and sitesd
+		for profile in spindle sites; do
+			case ",${TNGL_PROFILES:-}," in
+			*,"$profile",*) ;;
+			*) TNGL_PROFILES=${TNGL_PROFILES:+$TNGL_PROFILES,}$profile ;;
+			esac
+		done
 		export TNGL_PROFILES
 		# not -D, linux port forwarders and slirp die with the foreground process
 		# own session, so a caller killing its process group doesn't take the stack down

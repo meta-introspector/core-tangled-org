@@ -1,0 +1,3 @@
+if [ -z "${SITESD_CMD:-}" ]; then
+	if [ "$SITESD_BIN" = "$SITESD_BUILT" ]; then need go; else need "$SITESD_BIN"; fi
+fi

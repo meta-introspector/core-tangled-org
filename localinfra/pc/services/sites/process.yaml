@@ -1,0 +1,16 @@
+version: "0.5"
+processes:
+  sites:
+    command: offline ${TNGL_PC}/services/sites/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      plc:
+        condition: process_healthy
+    readiness_probe:
+      exec:
+        command: tcp-up 127.0.0.1 ${TNGL_SITES_PORT}
+      period_seconds: 1
+      failure_threshold: 120

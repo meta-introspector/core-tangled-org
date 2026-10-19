@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+export WRANGLER_SEND_METRICS=false
+export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
+export SITES_STATE=$TNGL_STATE/data/sites
+mkdir -p "$SITES_STATE"
+
+# wrangler.dev.toml names the compose hosts, and --var only reaches the first config's worker,
+# so the sites worker gets a copy pointed at loopback
+sites=$TNGL_ROOT/sites
+sed -e "s|^main = .*|main = \"$sites/build/index.js\"|" \
+	-e "s|^migrations_dir = .*|migrations_dir = \"$sites/migrations\"|" \
+	-e "s|^SITES_PLC_URL = .*|SITES_PLC_URL = \"http://127.0.0.1:$TNGL_PLC_PORT\"|" \
+	-e "s|^SITES_SD_URL = .*|SITES_SD_URL = \"http://127.0.0.1:$TNGL_SITESD_INTERNAL_PORT\"|" \
+	"$sites/wrangler.dev.toml" > "$SITES_STATE/wrangler.toml"
+
+# the r2 bridge config goes first so it owns the port, and both share one state dir
+default='"$SITES_BIN" d1 migrations apply tangled-sites --local --config "$SITES_STATE/wrangler.toml" --persist-to "$SITES_STATE" \
+	&& exec "$SITES_BIN" dev --local \
+		--config "$TNGL_ROOT/localinfra/sites-r2-bridge/wrangler.toml" --config "$SITES_STATE/wrangler.toml" \
+		--persist-to "$SITES_STATE" --ip 127.0.0.1 --port "$TNGL_SITES_PORT" \
+		--var "SITES_LOCAL_R2_TOKEN:$SITES_LOCAL_R2_TOKEN"'
+exec sh -c "${SITES_CMD:-$default}"
