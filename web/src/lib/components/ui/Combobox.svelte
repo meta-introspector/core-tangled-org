@@ -12,6 +12,8 @@
 			groupHeading: "px-xs pt-xs pb-2xs font-semibold text-foreground-muted first:pt-2xs",
 			option: "flex w-full cursor-pointer items-center gap-xs rounded-sm bg-transparent px-xs py-1.5 text-left aria-disabled:cursor-not-allowed aria-disabled:text-foreground-disabled data-active:bg-background-subtle dark:data-active:bg-background-subtle",
 			check: "size-3.5 shrink-0 text-foreground-default",
+			checkbox:
+				"flex size-4 shrink-0 items-center justify-center rounded-sm border border-border-default bg-background-default",
 			optionLabel: "min-w-0 flex-1 truncate",
 			hint: "shrink-0 text-foreground-subtle",
 			empty: "px-xs py-xl text-center text-foreground-muted",
@@ -20,6 +22,12 @@
 		variants: {
 			placeholder: {
 				true: { value: "text-foreground-placeholder" }
+			},
+			checked: {
+				true: {
+					checkbox:
+						"border-foreground-default bg-foreground-default text-background-default"
+				}
 			}
 		}
 	});
@@ -73,6 +81,7 @@
 		filter?: boolean;
 		origin?: PopoverOrigin;
 		freezePosition?: boolean;
+		checkboxes?: boolean;
 	}
 
 	let {
@@ -102,7 +111,8 @@
 		option,
 		filter = true,
 		origin,
-		freezePosition = false
+		freezePosition = false,
+		checkboxes = false
 	}: Props = $props();
 
 	const panelId = $props.id();
@@ -418,7 +428,16 @@
 						if (!item.disabled && index !== activeIndex) setActive(index, false);
 					}}
 				>
-					{#if isSelected(item)}
+					{#if checkboxes && multiple && !item.icon}
+						<span
+							class={classes.checkbox({ checked: isSelected(item) })}
+							aria-hidden="true"
+						>
+							{#if isSelected(item)}
+								<Check class="size-3.5" />
+							{/if}
+						</span>
+					{:else if isSelected(item)}
 						<Check class={classes.check()} aria-hidden="true" />
 					{:else if item.icon}
 						<item.icon class={classes.check()} aria-hidden="true" />
