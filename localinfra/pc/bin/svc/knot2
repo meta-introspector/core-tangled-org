@@ -30,6 +30,7 @@ export KNOT_XRPC_EVENTS_MAX_PER_PEER=64
 export KNOT_LISTEN_REQUEST_TIMEOUT_MS=600000
 export KNOT_TLS_HTTP3=false
 export KNOT_CONTRIBUTION_POLICY=anyone
+export KNOT_ADMISSION=open
 export RUST_LOG=${RUST_LOG:-info}
 
 default='exec "$KNOT2_BIN"'

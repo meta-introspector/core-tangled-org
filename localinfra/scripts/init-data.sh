@@ -209,13 +209,6 @@ wait_import() {
 
 # --- knot2 fixtures ---
 
-curl -fsS -o /dev/null \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(service_token "$(login did:plc:igzuueb63dytyy3tpaweofuu)" com.atproto.repo.createRecord did:web:knot2.tngl.boltless.dev)" \
-  -d '{"repo":"did:web:knot2.tngl.boltless.dev","collection":"org.tangled.knot.member","rkey":"did:plc:xbserj4jfuhzkbl3mszkvvrb","record":{"$type":"org.tangled.knot.member","createdAt":"2026-01-01T00:00:00Z"}}' \
-  "${KNOT_URL}/xrpc/com.atproto.repo.createRecord"
-printf '[knot2] member did:plc:xbserj4jfuhzkbl3mszkvvrb\n' >&2
-
 create_repo did:plc:igzuueb63dytyy3tpaweofuu eab5nhp7li3ul6pnyltb4eri44 did:plc:2pt74ankjflp6tryyp7aloqe '{"name":"core","defaultBranch":"master","did":"did:plc:2pt74ankjflp6tryyp7aloqe","source":{"$type":"org.tangled.repo.defs#sourceExternal","uri":"https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia"}}'
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb u6rcitsebxtvqt2ghf2dcdvmeu did:plc:35vbwlqbtciobm5emdvgg7by '{"name":"empty-repo","defaultBranch":"master","did":"did:plc:35vbwlqbtciobm5emdvgg7by"}'
 # org-core is created before the wait so both imports run at once
