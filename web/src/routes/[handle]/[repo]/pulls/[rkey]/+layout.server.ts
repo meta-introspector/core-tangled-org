@@ -1,7 +1,9 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { enrich } from "$lib/api/enrich";
+import { REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { enrich, miniDocOf, target } from "$lib/api/enrich";
+import { INVALID_HANDLE } from "$lib/api/identity";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "$lib/api/labels";
 import { getTicketView, listPatches } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -9,6 +11,8 @@ import { early, httpStatusFor, settle, stream, toHttpError } from "$lib/api/load
 import type { MarkupContext } from "$lib/markup";
 import { renderMarkup } from "$lib/markup/render";
 import type { CommentListPage } from "$lib/api/comment";
+import type { ReactionListPage } from "$lib/api/reaction";
+import { buildReactions } from "$lib/components/reaction/reactions";
 import {
 	COMMENT_ENRICH,
 	commentModerationOf,
@@ -40,7 +44,7 @@ export const load: LayoutServerLoad = async (event) => {
 			camo: parent.publicConfig.camoEnabled
 		};
 
-		const [ticket, patches, page] = await Promise.all([
+		const [ticket, patches, page, reactionPage] = await Promise.all([
 			getTicketView(ctx, uri).catch((cause) =>
 				httpStatusFor(cause) === 404
 					? null
@@ -51,12 +55,27 @@ export const load: LayoutServerLoad = async (event) => {
 				xrpc: "sh.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
 				enrich: COMMENT_ENRICH
+			}).catch(() => null),
+			enrich<ReactionListPage>(ctx, {
+				xrpc: "sh.tangled.feed.listReactions",
+				params: { subject: uri, order: "asc", limit: 100 },
+				enrich: [
+					target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
+				]
 			}).catch(() => null)
 		]);
 
 		// a ticket without a target branch is an issue
 		// TODO: redirect to issue page
 		if (!ticket?.targetBranch) error(404, "Pull request not found");
+
+		const reactions = buildReactions(
+			reactionPage?.output.items ?? [],
+			parent.auth?.did,
+			(did) =>
+				(reactionPage && miniDocOf(reactionPage.data, did, REACTION_AUTHOR_DOCS)?.handle) ??
+				INVALID_HANDLE
+		);
 
 		const body = ticket.body?.text ?? "";
 		const bodyHtml = body ? await renderMarkup(body, markup).catch(() => null) : null;
@@ -106,7 +125,8 @@ export const load: LayoutServerLoad = async (event) => {
 						createdAt: value.createdAt
 					})),
 					body,
-					bodyHtml
+					bodyHtml,
+					reactions
 				}
 			}
 		};
