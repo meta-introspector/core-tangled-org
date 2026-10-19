@@ -5,9 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,19 +18,34 @@ import (
 	indigooauth "github.com/bluesky-social/indigo/atproto/auth/oauth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	tangled "tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/migrator/config"
 )
+
+const testOwner = "did:plc:alice"
 
 type serviceTokenCall struct {
 	aud string
 	lxm string
 }
 
-func TestCreateUsesUserServiceTokenAndDescribeUsesMigratorToken(t *testing.T) {
+// stands in for the owner's pds and the knot, which share one server
+type fakeNetwork struct {
+	mu          sync.Mutex
+	tokenCalls  []serviceTokenCall
+	knotClaims  map[string]map[string]any
+	createInput org_tangled.RepoCreateRepo_Input
+	createCode  int
+	refs        int
+	declaration string
+	writes      []map[string]any
+}
+
+func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
+	t.Helper()
 	store, database := testStore(t)
-	userDID := syntax.DID("did:plc:alice")
+	userDID := syntax.DID(testOwner)
 	userKey, err := atcrypto.GeneratePrivateKeyP256()
 	if err != nil {
 		t.Fatal(err)
@@ -39,264 +54,11 @@ func TestCreateUsesUserServiceTokenAndDescribeUsesMigratorToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	var mu sync.Mutex
-	var pdsCalls []serviceTokenCall
-	var knotClaims []map[string]any
-	var server *httptest.Server
-	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/oauth/token":
-			if r.Header.Get("DPoP") == "" {
-				t.Error("refresh omitted DPoP proof")
-			}
-			if err := r.ParseForm(); err != nil {
-				t.Error(err)
-			}
-			if r.Form.Get("grant_type") != "refresh_token" {
-				t.Errorf("refresh grant_type = %q", r.Form.Get("grant_type"))
-			}
-			_ = json.NewEncoder(w).Encode(indigooauth.TokenResponse{
-				Subject: userDID.String(), Scope: strings.Join(scopes, " "),
-				AccessToken: "pds-oauth-refreshed", RefreshToken: "refresh-next",
-			})
-
-		case "/xrpc/com.atproto.server.getServiceAuth":
-			if r.Header.Get("Authorization") != "DPoP pds-oauth-old" || r.Header.Get("DPoP") == "" {
-				t.Errorf("PDS auth headers = Authorization %q, DPoP present %t", r.Header.Get("Authorization"), r.Header.Get("DPoP") != "")
-			}
-			aud, lxm := r.URL.Query().Get("aud"), r.URL.Query().Get("lxm")
-			parsed, err := syntax.ParseNSID(lxm)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			token, err := auth.SignServiceAuth(userDID, aud, time.Minute, &parsed, userKey)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			mu.Lock()
-			pdsCalls = append(pdsCalls, serviceTokenCall{aud: aud, lxm: lxm})
-			mu.Unlock()
-			_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
-
-		case "/xrpc/sh.tangled.repo.create":
-			claims, ok := bearerClaims(r.Header.Get("Authorization"))
-			if !ok {
-				t.Errorf("create knot authorization = %q", r.Header.Get("Authorization"))
-			}
-			mu.Lock()
-			knotClaims = append(knotClaims, claims)
-			mu.Unlock()
-			repoDID := "did:plc:created"
-			_ = json.NewEncoder(w).Encode(tangled.RepoCreate_Output{RepoDid: &repoDID})
-
-		case "/xrpc/sh.tangled.repo.describeRepo":
-			claims, ok := bearerClaims(r.Header.Get("Authorization"))
-			if !ok {
-				t.Errorf("describe knot authorization = %q", r.Header.Get("Authorization"))
-			}
-			mu.Lock()
-			knotClaims = append(knotClaims, claims)
-			mu.Unlock()
-			content := "present"
-			_ = json.NewEncoder(w).Encode(tangled.RepoDescribeRepo_Output{
-				Content: &content, OwnerDid: userDID.String(), RepoDid: "did:plc:created", Rkey: "repo",
-			})
-
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	rawKey := make([]byte, 32)
-	_, _ = rand.Read(rawKey)
-	serviceKey, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg := &config.Config{
-		Hostname: "migrator.example.com", PrivateKey: serviceKey.Multibase(),
-		MasterKey: base64.StdEncoding.EncodeToString(rawKey), WorkDir: t.TempDir(),
-	}
-	if err := cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	client, err := NewClient(cfg, database, identity.NewMockDirectory(), log.New("oauth-knot-test"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client.app.Client = server.Client()
-	client.http = server.Client()
-	client.store = store
-	client.app.Store = store
-	if err := store.SaveSession(context.Background(), indigooauth.ClientSessionData{
-		AccountDID: userDID, SessionID: "session", HostURL: server.URL, AuthServerURL: server.URL,
-		AuthServerTokenEndpoint: server.URL + "/oauth/token", Scopes: scopes,
-		AccessToken: "pds-oauth-old", RefreshToken: "refresh-old", DPoPPrivateKeyMultibase: dpopKey.Multibase(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	host := strings.TrimPrefix(server.URL, "https://")
-	knotDID := "did:web:" + strings.ReplaceAll(host, ":", "%3A")
-	repoDID, err := client.CreateRepo(context.Background(), userDID.String(), knotDID, "repo", "repo", "https://migrator.example/git/cap/repo.git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if repoDID != "did:plc:created" {
-		t.Fatalf("created repo = %q", repoDID)
-	}
-	content, _, err := client.DescribeRepo(context.Background(), userDID.String(), knotDID, repoDID)
-	if err != nil || content != "present" {
-		t.Fatalf("describe content = %q, err=%v", content, err)
-	}
-	polled, err := client.Content(context.Background(), knotDID, repoDID)
-	if err != nil || polled != "present" {
-		t.Fatalf("polled content = %q, err=%v", polled, err)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	wantCalls := []serviceTokenCall{
-		{aud: knotDID, lxm: tangled.RepoCreateNSID},
-		{aud: knotDID, lxm: tangled.RepoDescribeRepoNSID},
-	}
-	if !reflect.DeepEqual(pdsCalls, wantCalls) {
-		t.Fatalf("getServiceAuth calls = %+v, want %+v", pdsCalls, wantCalls)
-	}
-	if len(knotClaims) != 3 {
-		t.Fatalf("knot claims = %+v", knotClaims)
-	}
-	if knotClaims[2]["iss"] != cfg.ServiceDid.String() || knotClaims[2]["aud"] != knotDID || knotClaims[2]["lxm"] != tangled.RepoDescribeRepoNSID {
-		t.Fatalf("poll knot claims = %+v, want the migrator speaking for itself", knotClaims[2])
-	}
-	if knotClaims[0]["iss"] != userDID.String() || knotClaims[0]["aud"] != knotDID || knotClaims[0]["lxm"] != tangled.RepoCreateNSID {
-		t.Fatalf("create knot claims = %+v", knotClaims[0])
-	}
-	if knotClaims[1]["iss"] != userDID.String() || knotClaims[1]["aud"] != knotDID || knotClaims[1]["lxm"] != tangled.RepoDescribeRepoNSID {
-		t.Fatalf("describe knot claims = %+v", knotClaims[1])
-	}
-}
-
-func bearerClaims(header string) (map[string]any, bool) {
-	if !strings.HasPrefix(header, "Bearer ") {
-		return nil, false
-	}
-	parts := strings.Split(strings.TrimPrefix(header, "Bearer "), ".")
-	if len(parts) != 3 {
-		return nil, false
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return nil, false
-	}
-	var claims map[string]any
-	if err := json.Unmarshal(raw, &claims); err != nil {
-		return nil, false
-	}
-	return claims, true
-}
-
-func TestKnotHostIsTheDIDsHost(t *testing.T) {
-	cases := []struct {
-		did  string
-		want string
-		ok   bool
-	}{
-		{"did:web:knot.example", "knot.example", true},
-		{"did:web:knot.tngl.boltless.dev", "knot.tngl.boltless.dev", true},
-		// a port is percent-escaped in a did:web host
-		{"did:web:knot.example%3A8443", "knot.example:8443", true},
-		{"did:plc:abcdef", "", false},
-		{"knot.example", "", false},
-	}
-	for _, tc := range cases {
-		got, err := knotHost(tc.did)
-		if tc.ok && (err != nil || got != tc.want) {
-			t.Fatalf("knotHost(%q) = %q, %v; want %q", tc.did, got, err, tc.want)
-		}
-		if !tc.ok && err == nil {
-			t.Fatalf("knotHost(%q) = %q, want an error", tc.did, got)
-		}
-	}
-}
-
-func TestRepoRecordMatchesTheAppShape(t *testing.T) {
-	now := time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
-
-	decode := func(record *tangled.Repo) map[string]any {
-		t.Helper()
-		raw, err := json.Marshal(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var decoded map[string]any
-		if err := json.Unmarshal(raw, &decoded); err != nil {
-			t.Fatal(err)
-		}
-		return decoded
-	}
-
-	plain := decode(repoRecord("hello", "hello", "  ", "knot.example", "did:plc:repo", now))
-	if plain["$type"] != tangled.RepoNSID || plain["createdAt"] != "2026-09-15T12:00:00Z" {
-		t.Fatalf("record = %v", plain)
-	}
-	if plain["knot"] != "knot.example" || plain["repoDid"] != "did:plc:repo" {
-		t.Fatalf("record = %v", plain)
-	}
-	if _, present := plain["name"]; present {
-		t.Fatalf("record = %v, want no cosmetic name when it repeats the rkey", plain)
-	}
-	if _, present := plain["description"]; present {
-		t.Fatalf("record = %v, want an empty description omitted", plain)
-	}
-
-	named := decode(repoRecord("myrepo", "MyRepo", "a tool", "knot.example", "did:plc:repo", now))
-	if named["name"] != "MyRepo" || named["description"] != "a tool" {
-		t.Fatalf("record = %v, want the cosmetic name and description", named)
-	}
-
-	labels, ok := plain["labels"].([]any)
-	if !ok || len(labels) != 5 {
-		t.Fatalf("labels = %v, want the app's five default definitions", plain["labels"])
-	}
-	if labels[0] != "at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/wontfix" {
-		t.Fatalf("labels[0] = %v, want the app's first default label", labels[0])
-	}
-}
-
-type mockPdsRecord struct {
-	cid     string
-	repoDid *string
-	name    string
-}
-
-func setupPutRecordTest(t *testing.T, initial *mockPdsRecord) (*Client, func() *mockPdsRecord, *[]string) {
-	t.Helper()
-	return setupPutRecordTestWithSwaps(t, initial, 0)
-}
-
-func setupPutRecordTestWithSwaps(t *testing.T, initial *mockPdsRecord, rejectSwaps int) (*Client, func() *mockPdsRecord, *[]string) {
-	t.Helper()
-	store, database := testStore(t)
-	userDID := syntax.DID("did:plc:alice")
-	userKey, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dpopKey, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var mu sync.Mutex
-	currentRecord := initial
-	var putCalls []string
+	network.knotClaims = map[string]map[string]any{}
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		network.mu.Lock()
+		defer network.mu.Unlock()
 		switch r.URL.Path {
 		case "/oauth/token":
 			_ = json.NewEncoder(w).Encode(indigooauth.TokenResponse{
@@ -305,12 +67,16 @@ func setupPutRecordTestWithSwaps(t *testing.T, initial *mockPdsRecord, rejectSwa
 			})
 
 		case "/xrpc/com.atproto.server.getServiceAuth":
+			if r.Header.Get("DPoP") == "" {
+				t.Error("PDS call omitted the DPoP proof")
+			}
 			aud, lxm := r.URL.Query().Get("aud"), r.URL.Query().Get("lxm")
 			parsed, err := syntax.ParseNSID(lxm)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+			network.tokenCalls = append(network.tokenCalls, serviceTokenCall{aud: aud, lxm: lxm})
 			token, err := auth.SignServiceAuth(userDID, aud, time.Minute, &parsed, userKey)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -318,99 +84,44 @@ func setupPutRecordTestWithSwaps(t *testing.T, initial *mockPdsRecord, rejectSwa
 			}
 			_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
 
-		case "/xrpc/com.atproto.repo.createRecord":
-			mu.Lock()
-			defer mu.Unlock()
-			if currentRecord != nil {
-				w.WriteHeader(http.StatusConflict)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"error":   "InvalidRequest",
-					"message": "record already exists",
-				})
+		case "/xrpc/" + org_tangled.RepoCreateRepoNSID:
+			claims, ok := bearerClaims(r.Header.Get("Authorization"))
+			if !ok {
+				t.Errorf("createRepo authorization = %q", r.Header.Get("Authorization"))
+			}
+			network.knotClaims[org_tangled.RepoCreateRepoNSID] = claims
+			if network.createCode != 0 {
+				w.WriteHeader(network.createCode)
+				_, _ = w.Write([]byte("no"))
 				return
 			}
-			var body struct {
-				Record map[string]any `json:"record"`
+			_ = json.NewDecoder(r.Body).Decode(&network.createInput)
+			did := "did:plc:created"
+			_ = json.NewEncoder(w).Encode(org_tangled.RepoCreateRepo_Output{Did: &did})
+
+		case "/xrpc/" + org_tangled.GitListRefsNSID:
+			if r.URL.Query().Get("repo") != "did:plc:created" {
+				http.NotFound(w, r)
+				return
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			var did *string
-			if d, ok := body.Record["repoDid"].(string); ok {
-				did = &d
+			out := org_tangled.GitListRefs_Output{Refs: []*org_tangled.GitListRefs_Ref{}}
+			for range network.refs {
+				out.Refs = append(out.Refs, &org_tangled.GitListRefs_Ref{})
 			}
-			currentRecord = &mockPdsRecord{
-				cid:     "bafy-created",
-				repoDid: did,
-			}
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"uri": "at://did:plc:alice/sh.tangled.repo/repo",
-				"cid": "bafy-created",
-			})
+			_ = json.NewEncoder(w).Encode(out)
 
 		case "/xrpc/com.atproto.repo.getRecord":
-			mu.Lock()
-			defer mu.Unlock()
-			if currentRecord == nil {
+			if network.declaration == "" {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			val := map[string]any{
-				"$type":     tangled.RepoNSID,
-				"knot":      "knot.example",
-				"name":      currentRecord.name,
-				"createdAt": "2026-09-15T12:00:00Z",
-			}
-			if currentRecord.repoDid != nil {
-				val["repoDid"] = *currentRecord.repoDid
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"uri":   "at://did:plc:alice/sh.tangled.repo/repo",
-				"cid":   currentRecord.cid,
-				"value": val,
-			})
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": map[string]any{"repo": network.declaration}})
 
-		case "/xrpc/com.atproto.repo.putRecord":
-			mu.Lock()
-			defer mu.Unlock()
-			var body struct {
-				Repo       string         `json:"repo"`
-				Collection string         `json:"collection"`
-				Rkey       string         `json:"rkey"`
-				SwapRecord *string        `json:"swapRecord"`
-				Record     map[string]any `json:"record"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			putCalls = append(putCalls, body.Rkey)
-			if rejectSwaps > 0 {
-				rejectSwaps--
-				currentRecord = &mockPdsRecord{
-					cid:     "bafy-moved",
-					repoDid: currentRecord.repoDid,
-					name:    currentRecord.name,
-				}
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"error":   "InvalidSwap",
-					"message": "record has changed since it was read",
-				})
-				return
-			}
-			var did *string
-			if d, ok := body.Record["repoDid"].(string); ok {
-				did = &d
-			}
-			currentRecord = &mockPdsRecord{
-				cid:     "bafy-updated",
-				repoDid: did,
-			}
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"uri": "at://did:plc:alice/sh.tangled.repo/repo",
-				"cid": "bafy-updated",
-			})
+		case "/xrpc/com.atproto.repo.createRecord":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			network.writes = append(network.writes, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"uri": "at://x", "cid": "bafy"})
 
 		default:
 			http.NotFound(w, r)
@@ -438,7 +149,7 @@ func setupPutRecordTestWithSwaps(t *testing.T, initial *mockPdsRecord, rejectSwa
 			"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: server.URL},
 		},
 	})
-	client, err := NewClient(cfg, database, dir, log.New("oauth-put-test"))
+	client, err := NewClient(cfg, database, dir, log.New("oauth-client-test"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,80 +164,134 @@ func setupPutRecordTestWithSwaps(t *testing.T, initial *mockPdsRecord, rejectSwa
 	}); err != nil {
 		t.Fatal(err)
 	}
-	getRecord := func() *mockPdsRecord {
-		mu.Lock()
-		defer mu.Unlock()
-		return currentRecord
-	}
-	return client, getRecord, &putCalls
+	host := strings.TrimPrefix(server.URL, "https://")
+	return client, "did:web:" + strings.ReplaceAll(host, ":", "%3A")
 }
 
-func TestPutRepoRecordOptimisticRecordWithoutRepoDidSucceeds(t *testing.T) {
-	// existing record without repoDid succeeds and ends up naming the new repoDid
-	client, getRecord, putCalls := setupPutRecordTest(t, &mockPdsRecord{cid: "bafy-initial", repoDid: nil, name: "repo"})
-	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new-repo")
+func bearerClaims(header string) (map[string]any, bool) {
+	if !strings.HasPrefix(header, "Bearer ") {
+		return nil, false
+	}
+	parts := strings.Split(strings.TrimPrefix(header, "Bearer "), ".")
+	if len(parts) != 3 {
+		return nil, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		t.Fatalf("PutRepoRecord error = %v, want success updating optimistic record", err)
+		return nil, false
 	}
-	current := getRecord()
-	if current == nil || current.repoDid == nil || *current.repoDid != "did:plc:new-repo" {
-		t.Fatalf("current record repoDid = %v, want did:plc:new-repo", current)
+	var claims map[string]any
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		return nil, false
 	}
-	if len(*putCalls) != 1 {
-		t.Fatalf("putRecord calls = %d, want 1", len(*putCalls))
+	return claims, true
+}
+
+func TestCreateRepoSpeaksAsTheOwnerToTheKnot(t *testing.T) {
+	network := &fakeNetwork{}
+	client, knotDID := newKnotTestClient(t, network)
+
+	long := strings.Repeat("é", 200)
+	repoDID, err := client.CreateRepo(context.Background(), testOwner, knotDID, "MyRepo", long, "https://github.com/alice/repo.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repoDID != "did:plc:created" {
+		t.Fatalf("created repo = %q", repoDID)
+	}
+
+	if want := []serviceTokenCall{{aud: knotDID, lxm: org_tangled.RepoCreateRepoNSID}}; len(network.tokenCalls) != 1 || network.tokenCalls[0] != want[0] {
+		t.Fatalf("getServiceAuth calls = %+v, want %+v", network.tokenCalls, want)
+	}
+	claims := network.knotClaims[org_tangled.RepoCreateRepoNSID]
+	if claims["iss"] != testOwner || claims["aud"] != knotDID || claims["lxm"] != org_tangled.RepoCreateRepoNSID {
+		t.Fatalf("knot claims = %+v", claims)
+	}
+	in := network.createInput
+	if in.Name != "MyRepo" {
+		t.Fatalf("createRepo input = %+v", in)
+	}
+	if in.Description == nil || len([]rune(*in.Description)) != 140 {
+		t.Fatalf("description = %v, want it cut to the knot's 140", in.Description)
+	}
+	if in.Source == nil || in.Source.RepoDefs_SourceExternal == nil || in.Source.RepoDefs_SourceExternal.Uri != "https://github.com/alice/repo.git" {
+		t.Fatalf("source = %+v, want the knot told to import the url", in.Source)
+	}
+}
+
+func TestCreateRepoOmitsABlankDescription(t *testing.T) {
+	network := &fakeNetwork{}
+	client, knotDID := newKnotTestClient(t, network)
+	if _, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "  ", "https://github.com/alice/repo.git"); err != nil {
+		t.Fatal(err)
+	}
+	if in := network.createInput; in.Description != nil {
+		t.Fatalf("createRepo input = %+v, want no description", in)
+	}
+}
+
+func TestCreateRepoConflictIsErrRepoExists(t *testing.T) {
+	network := &fakeNetwork{createCode: http.StatusConflict}
+	client, knotDID := newKnotTestClient(t, network)
+	_, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "", "https://github.com/alice/repo.git")
+	if !errors.Is(err, ErrRepoExists) {
+		t.Fatalf("error = %v, want ErrRepoExists", err)
+	}
+}
+
+func TestContentIsPresentOnceTheKnotListsRefs(t *testing.T) {
+	network := &fakeNetwork{}
+	client, knotDID := newKnotTestClient(t, network)
+	for refs, want := range map[int]string{0: "pending", 2: "present"} {
+		network.refs = refs
+		got, err := client.Content(context.Background(), knotDID, "did:plc:created")
+		if err != nil || got != want {
+			t.Fatalf("content with %d refs = %q, %v; want %q", refs, got, err, want)
+		}
+	}
+	if _, err := client.Content(context.Background(), knotDID, "did:plc:missing"); err == nil {
+		t.Fatal("an unknown repo answered without an error")
+	}
+}
+
+func TestPutRepoRecordWritesTheDeclarationUnderTheLowercasedName(t *testing.T) {
+	network := &fakeNetwork{}
+	client, _ := newKnotTestClient(t, network)
+	if err := client.PutRepoRecord(context.Background(), testOwner, "MyRepo", "did:plc:new"); err != nil {
+		t.Fatal(err)
+	}
+	if len(network.writes) != 1 {
+		t.Fatalf("record writes = %v, want one", network.writes)
+	}
+	write := network.writes[0]
+	record, _ := write["record"].(map[string]any)
+	if write["collection"] != org_tangled.RepoDeclarationNSID || write["rkey"] != "myrepo" || write["repo"] != testOwner {
+		t.Fatalf("write = %v", write)
+	}
+	if record["$type"] != org_tangled.RepoDeclarationNSID || record["repo"] != "did:plc:new" || record["createdAt"] == "" {
+		t.Fatalf("record = %v", record)
 	}
 }
 
 func TestPutRepoRecordSameRepoDidIsIdempotent(t *testing.T) {
-	// existing record naming the same repoDid succeeds without a second write
-	sameDid := "did:plc:same"
-	client, _, putCalls := setupPutRecordTest(t, &mockPdsRecord{cid: "bafy-initial", repoDid: &sameDid, name: "repo"})
-	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:same")
-	if err != nil {
+	network := &fakeNetwork{declaration: "did:plc:same"}
+	client, _ := newKnotTestClient(t, network)
+	if err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:same"); err != nil {
 		t.Fatalf("PutRepoRecord error = %v, want idempotent success", err)
 	}
-	if len(*putCalls) != 0 {
-		t.Fatalf("putRecord calls = %d, want 0 (no duplicate write)", len(*putCalls))
+	if len(network.writes) != 0 {
+		t.Fatalf("record writes = %v, want no duplicate", network.writes)
 	}
 }
 
 func TestPutRepoRecordDifferentRepoDidIsError(t *testing.T) {
-	// existing record naming a different repoDid is still an error
-	otherDid := "did:plc:other"
-	client, _, _ := setupPutRecordTest(t, &mockPdsRecord{cid: "bafy-initial", repoDid: &otherDid, name: "repo"})
-	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new")
+	network := &fakeNetwork{declaration: "did:plc:other"}
+	client, _ := newKnotTestClient(t, network)
+	err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:new")
 	if err == nil || !strings.Contains(err.Error(), "already names repository did:plc:other") {
-		t.Fatalf("PutRepoRecord error = %v, want error naming different repo", err)
+		t.Fatalf("PutRepoRecord error = %v, want error naming the other repo", err)
 	}
-}
-
-func TestPutRepoRecordWithoutARecordCreatesOne(t *testing.T) {
-	client, getRecord, putCalls := setupPutRecordTest(t, nil)
-	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new-repo")
-	if err != nil {
-		t.Fatalf("PutRepoRecord error = %v, want the record created", err)
-	}
-	current := getRecord()
-	if current == nil || current.repoDid == nil || *current.repoDid != "did:plc:new-repo" {
-		t.Fatalf("record = %v, want it to name did:plc:new-repo", current)
-	}
-	if len(*putCalls) != 0 {
-		t.Fatalf("putRecord calls = %d, want 0", len(*putCalls))
-	}
-}
-
-func TestPutRepoRecordLostSwapIsError(t *testing.T) {
-	// a record changed under us is left alone, the job's own retry reads it again
-	client, getRecord, putCalls := setupPutRecordTestWithSwaps(
-		t, &mockPdsRecord{cid: "bafy-initial", repoDid: nil, name: "repo"}, 1)
-	err := client.PutRepoRecord(context.Background(), "did:plc:alice", "repo", "repo", "desc", "did:web:knot.example", "did:plc:new-repo")
-	if err == nil {
-		t.Fatal("PutRepoRecord error = nil, want the lost swap reported")
-	}
-	if current := getRecord(); current.repoDid != nil {
-		t.Fatalf("record repoDid = %v, want it untouched", *current.repoDid)
-	}
-	if len(*putCalls) != 1 {
-		t.Fatalf("putRecord attempts = %d, want 1", len(*putCalls))
+	if len(network.writes) != 0 {
+		t.Fatalf("record writes = %v, want the declaration left alone", network.writes)
 	}
 }

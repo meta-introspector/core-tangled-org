@@ -149,14 +149,16 @@ not move repos between knots.
    50 jobs (`{name, knotDid, sourceUrl, description, private}`) and a
    `requestId` for idempotent retries.
 3. **Public source:** the migrator probes it (`git ls-remote`, pack size
-   on GitHub) and asks the knot to create the repo from the source URL;
-   the knot fetches it.
+   on GitHub) and asks the knot to create the repo with the source URL
+   as an external source (`org.tangled.repo.createRepo`). The knot
+   fetches it itself.
 4. **Private source:** the migrator clones it with the user's GitHub
    token, including LFS, and gives the knot a capability URL on its own
    git server (`<migrator>/git/<capability>/<name>.git`). The GitHub
    token never reaches the knot.
-5. It polls the knot's `describeRepo` until the content lands, then
-   writes the repo record to the user's PDS.
+5. It polls the knot's `org.tangled.git.listRefs` until the import has
+   landed refs, then writes the `org.tangled.repo.declaration` record
+   to the user's PDS, which is what makes the repo show up under them.
 
 Jobs go `queued` → `cloning` → `importing` → `completed`, `failed` or
 `authorization_required`; `retryJob` retries. Two active jobs per owner;
@@ -164,9 +166,8 @@ stored GitHub credentials are deleted after an hour. OAuth scopes:
 
 ```text
 atproto
-rpc:sh.tangled.repo.create?aud=*
-rpc:sh.tangled.repo.describeRepo?aud=*
-repo:sh.tangled.repo?action=create
+rpc:org.tangled.repo.createRepo?aud=*
+repo:org.tangled.repo.declaration?action=create
 ```
 
 | Variable                                                                     | Purpose                                                                                       |

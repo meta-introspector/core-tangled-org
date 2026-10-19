@@ -344,7 +344,7 @@ func TestARegrantReplacesADeadCachedSession(t *testing.T) {
 }
 
 func TestAScopeThePdsRefusesAsksForANewGrant(t *testing.T) {
-	refused := errors.New(`repo record write returned HTTP 403: {"error":"ScopeMissingError","message":"Missing required scope \"repo:sh.tangled.repo?action=update\""}`)
+	refused := errors.New(`repo record write returned HTTP 403: {"error":"ScopeMissingError","message":"Missing required scope \"repo:org.tangled.repo.declaration?action=create\""}`)
 	if err := grantErr(refused); !errors.Is(err, ErrGrantRequired) {
 		t.Fatalf("err = %v, want ErrGrantRequired", err)
 	}

@@ -16,13 +16,11 @@ import (
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/bluesky-social/indigo/atproto/auth"
 	indigooauth "github.com/bluesky-social/indigo/atproto/auth/oauth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
-	tangled "tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/migrator/config"
 	"tangled.org/core/migrator/db"
 	"tangled.org/core/netutil"
@@ -35,17 +33,14 @@ var (
 
 var scopes = []string{
 	"atproto",
-	"rpc:sh.tangled.repo.create?aud=*",
-	"rpc:sh.tangled.repo.describeRepo?aud=*",
-	"repo:sh.tangled.repo?action=create",
-	"repo:sh.tangled.repo?action=update",
+	"rpc:" + org_tangled.RepoCreateRepoNSID + "?aud=*",
+	"repo:" + org_tangled.RepoDeclarationNSID + "?action=create",
 }
 
 type Client struct {
 	app        *indigooauth.ClientApp
 	store      *Store
 	cfg        *config.Config
-	privateKey atcrypto.PrivateKey
 	http       *http.Client
 	logger     *slog.Logger
 	ownerLocks sync.Map
@@ -53,10 +48,6 @@ type Client struct {
 }
 
 func NewClient(cfg *config.Config, database *db.DB, directory identity.Directory, logger *slog.Logger) (*Client, error) {
-	privateKey, err := atcrypto.ParsePrivateMultibase(cfg.PrivateKey)
-	if err != nil {
-		return nil, fmt.Errorf("parsing service key: %w", err)
-	}
 	store := NewStore(database, cfg.ParsedMasterKey)
 	clientID := strings.TrimSuffix(cfg.ServiceURL(), "/") + "/oauth-client-metadata.json"
 	callback := strings.TrimSuffix(cfg.ServiceURL(), "/") + "/oauth/callback"
@@ -68,12 +59,11 @@ func NewClient(cfg *config.Config, database *db.DB, directory identity.Directory
 		app.Resolver.Client.Transport = netutil.SSRFTransport(true)
 	}
 	return &Client{
-		app:        app,
-		store:      store,
-		cfg:        cfg,
-		privateKey: privateKey,
-		http:       &http.Client{Timeout: 30 * time.Second},
-		logger:     logger,
+		app:    app,
+		store:  store,
+		cfg:    cfg,
+		http:   &http.Client{Timeout: 30 * time.Second},
+		logger: logger,
 	}, nil
 }
 
@@ -259,7 +249,7 @@ func (c *Client) session(ctx context.Context, ownerDid string) (*indigooauth.Cli
 
 func (c *Client) UsableGrant(ctx context.Context, ownerDid string) error {
 	return c.withOwnerSession(ctx, ownerDid, func(session *indigooauth.ClientSession) error {
-		if _, err := comatproto.ServerGetServiceAuth(ctx, session.APIClient(), c.cfg.ServiceDid.String(), time.Now().Add(time.Minute).Unix(), tangled.RepoDescribeRepoNSID); err != nil {
+		if _, err := comatproto.ServerGetServiceAuth(ctx, session.APIClient(), c.cfg.ServiceDid.String(), time.Now().Add(time.Minute).Unix(), org_tangled.RepoCreateRepoNSID); err != nil {
 			return fmt.Errorf("minting user service token: %w", err)
 		}
 		return nil
@@ -291,23 +281,26 @@ func (c *Client) userKnotToken(ctx context.Context, ownerDid, knotDid, lxm strin
 	return token, err
 }
 
-func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, rkey, name, sourceURL string) (string, error) {
-	token, err := c.userKnotToken(ctx, ownerDid, knotDid, tangled.RepoCreateNSID)
+const maxDescriptionRunes = 140
+
+func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string) (string, error) {
+	token, err := c.userKnotToken(ctx, ownerDid, knotDid, org_tangled.RepoCreateRepoNSID)
 	if err != nil {
 		return "", err
 	}
-	endpoint, err := knotEndpoint(knotDid, tangled.RepoCreateNSID)
+	endpoint, err := knotEndpoint(knotDid, org_tangled.RepoCreateRepoNSID)
 	if err != nil {
 		return "", err
 	}
-	body, err := json.Marshal(&tangled.RepoCreate_Input{
-		Rkey: rkey,
-		Name: name,
-		Source: &tangled.RepoCreate_Source{
-			Url:  sourceURL,
-			Kind: "import",
-		},
-	})
+	input := &org_tangled.RepoCreateRepo_Input{Name: name}
+	if runes := []rune(strings.TrimSpace(description)); len(runes) > 0 {
+		trimmed := string(runes[:min(len(runes), maxDescriptionRunes)])
+		input.Description = &trimmed
+	}
+	input.Source = &org_tangled.RepoCreateRepo_Input_Source{
+		RepoDefs_SourceExternal: &org_tangled.RepoDefs_SourceExternal{Uri: sourceURL},
+	}
+	body, err := json.Marshal(input)
 	if err != nil {
 		return "", err
 	}
@@ -319,95 +312,68 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, rkey, name, 
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("calling knot create: %w", err)
+		return "", fmt.Errorf("calling knot createRepo: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict {
-		return "", fmt.Errorf("%w: %s", ErrRepoExists, responseError("knot create", resp))
+		return "", fmt.Errorf("%w: %s", ErrRepoExists, responseError("knot createRepo", resp))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", responseError("knot create", resp)
+		return "", responseError("knot createRepo", resp)
 	}
-	var out tangled.RepoCreate_Output
+	var out org_tangled.RepoCreateRepo_Output
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return "", fmt.Errorf("decoding knot create response: %w", err)
+		return "", fmt.Errorf("decoding knot createRepo response: %w", err)
 	}
-	if out.RepoDid == nil || *out.RepoDid == "" {
-		return "", errors.New("knot create response omitted repoDid")
+	if out.Did == nil || *out.Did == "" {
+		return "", errors.New("knot createRepo response omitted did")
 	}
-	return *out.RepoDid, nil
+	return *out.Did, nil
 }
 
+// the knot has no import status to read, but it only lands refs once the whole pack is in
 func (c *Client) Content(ctx context.Context, knotDid, repoDid string) (string, error) {
-	lxm, _ := syntax.ParseNSID(tangled.RepoDescribeRepoNSID)
-	token, err := auth.SignServiceAuth(c.cfg.ServiceDid, knotDid, time.Minute, &lxm, c.privateKey)
+	endpoint, err := knotEndpoint(knotDid, org_tangled.GitListRefsNSID)
 	if err != nil {
-		return "", fmt.Errorf("minting describeRepo service token: %w", err)
-	}
-	var out tangled.RepoDescribeRepo_Output
-	if err := c.describeRepo(ctx, token, knotDid, repoDid, &out); err != nil {
 		return "", err
 	}
-	if out.Content == nil {
-		return "", nil
-	}
-	return *out.Content, nil
-}
-
-func (c *Client) DescribeRepo(ctx context.Context, ownerDid, knotDid, repoDid string) (string, *string, error) {
-	token, err := c.userKnotToken(ctx, ownerDid, knotDid, tangled.RepoDescribeRepoNSID)
+	query := url.Values{}
+	query.Set("repo", repoDid)
+	query.Set("limit", "1")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
 	if err != nil {
-		return "", nil, fmt.Errorf("minting describeRepo service token: %w", err)
+		return "", err
 	}
-	var out tangled.RepoDescribeRepo_Output
-	if err := c.describeRepo(ctx, token, knotDid, repoDid, &out); err != nil {
-		return "", nil, err
-	}
-	if out.Content == nil {
-		return "", out.Reason, nil
-	}
-	return *out.Content, out.Reason, nil
-}
-
-func (c *Client) describeRepo(ctx context.Context, token, knotDid, repoDid string, out *tangled.RepoDescribeRepo_Output) error {
-	endpoint, err := knotEndpoint(knotDid, tangled.RepoDescribeRepoNSID)
-	if err != nil {
-		return err
-	}
-	u, _ := url.Parse(endpoint)
-	query := u.Query()
-	query.Set("repoDid", repoDid)
-	u.RawQuery = query.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("calling knot describeRepo: %w", err)
+		return "", fmt.Errorf("calling knot listRefs: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return responseError("knot describeRepo", resp)
+		return "", responseError("knot listRefs", resp)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out); err != nil {
-		return fmt.Errorf("decoding knot describeRepo response: %w", err)
+	var out org_tangled.GitListRefs_Output
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("decoding knot listRefs response: %w", err)
 	}
-	return nil
+	if len(out.Refs) == 0 {
+		return "pending", nil
+	}
+	return "present", nil
 }
 
-func (c *Client) PutRepoRecord(ctx context.Context, ownerDid, rkey, name, description, knotDid, repoDid string) error {
+// the declaration is what makes the knot's repo show up under the owner, so it goes last
+func (c *Client) PutRepoRecord(ctx context.Context, ownerDid, name, repoDid string) error {
 	did, err := syntax.ParseDID(ownerDid)
 	if err != nil {
 		return fmt.Errorf("parsing owner did: %w", err)
 	}
 	return c.withOwnerSession(ctx, ownerDid, func(session *indigooauth.ClientSession) error {
-		return c.putRepoRecord(ctx, session, did, ownerDid, rkey, name, description, knotDid, repoDid)
+		return c.putRepoRecord(ctx, session, did, ownerDid, name, repoDid)
 	})
 }
 
-func (c *Client) putRepoRecord(ctx context.Context, session *indigooauth.ClientSession, did syntax.DID, ownerDid, rkey, name, description, knotDid, repoDid string) error {
+func (c *Client) putRepoRecord(ctx context.Context, session *indigooauth.ClientSession, did syntax.DID, ownerDid, name, repoDid string) error {
 	doc, err := c.app.Dir.LookupDID(ctx, did)
 	if err != nil {
 		return fmt.Errorf("resolving owner did %q: %w", ownerDid, err)
@@ -417,40 +383,23 @@ func (c *Client) putRepoRecord(ctx context.Context, session *indigooauth.ClientS
 		return fmt.Errorf("owner did %q publishes no pds", ownerDid)
 	}
 
-	host, err := knotHost(knotDid)
-	if err != nil {
-		return err
-	}
-
-	// the app writes a record without repoDid before the import starts, keeping fields
-	// the migrator never sees (spindle, source), so fill that in rather than replace it
-	existing, found := c.existingRepoRecord(ctx, session, pds, ownerDid, rkey)
-	if !found {
-		return c.writeRecord(ctx, session, pds, "com.atproto.repo.createRecord", map[string]any{
-			"repo":       ownerDid,
-			"collection": tangled.RepoNSID,
-			"rkey":       rkey,
-			"record":     repoRecord(rkey, name, description, host, repoDid, time.Now().UTC()),
-		})
-	}
-	if existing.repoDid == repoDid {
-		c.logger.Info("repo record was already written by an earlier attempt", "rkey", rkey, "repoDid", repoDid)
+	rkey := strings.ToLower(strings.TrimSpace(name))
+	if existing, found := c.existingRepoRecord(ctx, session, pds, ownerDid, rkey); found {
+		if existing != repoDid {
+			return fmt.Errorf("a declaration for %q already names repository %s", rkey, existing)
+		}
+		c.logger.Info("repo declaration was already written by an earlier attempt", "rkey", rkey, "repoDid", repoDid)
 		return nil
 	}
-	if existing.repoDid != "" {
-		return fmt.Errorf("a record for %q already names repository %s", rkey, existing.repoDid)
-	}
-	record := existing.value
-	if record == nil {
-		record = make(map[string]any)
-	}
-	record["repoDid"] = repoDid
-	return c.writeRecord(ctx, session, pds, "com.atproto.repo.putRecord", map[string]any{
+	return c.writeRecord(ctx, session, pds, "com.atproto.repo.createRecord", map[string]any{
 		"repo":       ownerDid,
-		"collection": tangled.RepoNSID,
+		"collection": org_tangled.RepoDeclarationNSID,
 		"rkey":       rkey,
-		"record":     record,
-		"swapRecord": existing.cid,
+		"record": &org_tangled.RepoDeclaration{
+			LexiconTypeID: org_tangled.RepoDeclarationNSID,
+			CreatedAt:     time.Now().UTC().Format(time.RFC3339),
+			Repo:          repoDid,
+		},
 	})
 }
 
@@ -481,93 +430,37 @@ func (c *Client) writeRecord(ctx context.Context, session *indigooauth.ClientSes
 	return nil
 }
 
-// knot field stores the knot's host, not its DID; a DID breaks knot and mirror reads
-func knotHost(knotDid string) (string, error) {
-	const prefix = "did:web:"
-	if !strings.HasPrefix(knotDid, prefix) {
-		return "", fmt.Errorf("knot %q is not a did:web DID", knotDid)
-	}
-	// ports are percent-escaped in did:web hosts
-	host, err := url.PathUnescape(strings.TrimPrefix(knotDid, prefix))
-	if err != nil {
-		return "", fmt.Errorf("decoding host from knot %q: %w", knotDid, err)
-	}
-	return host, nil
-}
-
-// Match the label definitions subscribed by the app for new repos.
-const defaultLabelOwner = "did:plc:wshs7t2adsemcrrd4snkeqli"
-
-var defaultLabels = []string{
-	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/wontfix",
-	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/good-first-issue",
-	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/duplicate",
-	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/documentation",
-	"at://" + defaultLabelOwner + "/sh.tangled.label.definition/assignee",
-}
-
-func repoRecord(rkey, name, description, knotHost, repoDid string, now time.Time) *tangled.Repo {
-	record := &tangled.Repo{
-		LexiconTypeID: tangled.RepoNSID,
-		CreatedAt:     now.UTC().Format(time.RFC3339),
-		Knot:          knotHost,
-		RepoDid:       &repoDid,
-		Labels:        defaultLabels,
-	}
-	// Omit name when identical to rkey to match the app's record shape.
-	if trimmed := strings.TrimSpace(name); trimmed != "" && trimmed != strings.ToLower(strings.TrimSpace(rkey)) {
-		record.Name = &trimmed
-	}
-	if trimmed := strings.TrimSpace(description); trimmed != "" {
-		record.Description = &trimmed
-	}
-	return record
-}
-
-type existingRepoRecord struct {
-	cid     string
-	repoDid string
-	value   map[string]any
-}
-
-func (c *Client) existingRepoRecord(ctx context.Context, session *indigooauth.ClientSession, pds, ownerDid, rkey string) (*existingRepoRecord, bool) {
+func (c *Client) existingRepoRecord(ctx context.Context, session *indigooauth.ClientSession, pds, ownerDid, rkey string) (string, bool) {
 	query := url.Values{}
 	query.Set("repo", ownerDid)
-	query.Set("collection", tangled.RepoNSID)
+	query.Set("collection", org_tangled.RepoDeclarationNSID)
 	query.Set("rkey", rkey)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		strings.TrimSuffix(pds, "/")+"/xrpc/com.atproto.repo.getRecord?"+query.Encode(), nil)
 	if err != nil {
-		return nil, false
+		return "", false
 	}
 	lxm, err := syntax.ParseNSID("com.atproto.repo.getRecord")
 	if err != nil {
-		return nil, false
+		return "", false
 	}
 	resp, err := session.DoWithAuth(c.http, req, lxm)
 	if err != nil {
-		return nil, false
+		return "", false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, false
+		return "", false
 	}
 	var out struct {
-		Cid   string         `json:"cid"`
-		Value map[string]any `json:"value"`
+		Value struct {
+			Repo string `json:"repo"`
+		} `json:"value"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
-		return nil, false
+		return "", false
 	}
-	var repoDid string
-	if d, ok := out.Value["repoDid"].(string); ok {
-		repoDid = d
-	}
-	return &existingRepoRecord{
-		cid:     out.Cid,
-		repoDid: repoDid,
-		value:   out.Value,
-	}, true
+	return out.Value.Repo, true
 }
 
 func knotEndpoint(did, nsid string) (string, error) {

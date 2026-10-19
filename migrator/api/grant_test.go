@@ -156,10 +156,8 @@ func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 		AuthServerTokenEndpoint: g.server.URL + "/oauth/token",
 		Scopes: []string{
 			"atproto",
-			"rpc:sh.tangled.repo.create?aud=*",
-			"rpc:sh.tangled.repo.describeRepo?aud=*",
-			"repo:sh.tangled.repo?action=create",
-			"repo:sh.tangled.repo?action=update",
+			"rpc:org.tangled.repo.createRepo?aud=*",
+			"repo:org.tangled.repo.declaration?action=create",
 		},
 		AccessToken: "pds-oauth-old", RefreshToken: "refresh-old", DPoPPrivateKeyMultibase: dpopKey.Multibase(),
 	}); err != nil {
@@ -262,7 +260,7 @@ func TestCreateTaskWithAHealthyGrantStillCreatesTheTask(t *testing.T) {
 	if g.refreshes != 1 {
 		t.Fatalf("token refreshes = %d, want exactly the one the probe needed", g.refreshes)
 	}
-	if len(g.mintCalls) != 1 || g.mintCalls[0] != "sh.tangled.repo.describeRepo aud="+serviceDid {
-		t.Fatalf("probe mint calls = %v, want one describeRepo mint for the migrator's own did", g.mintCalls)
+	if len(g.mintCalls) != 1 || g.mintCalls[0] != "org.tangled.repo.createRepo aud="+serviceDid {
+		t.Fatalf("probe mint calls = %v, want one createRepo mint for the migrator's own did", g.mintCalls)
 	}
 }

@@ -316,7 +316,9 @@
 <ErrorAlert label={urlError} class="mt-xs" />
 {#if grantUrl}
 	<div class="mt-xs">
-		<Button size="small" icon={UserKey} onclick={grant}>Authorize the migrator</Button>
+		<Button data-testid="authorizeMigrator" size="small" icon={UserKey} onclick={grant}
+			>Authorize the migrator</Button
+		>
 	</div>
 {/if}
 {#if needsSignIn}

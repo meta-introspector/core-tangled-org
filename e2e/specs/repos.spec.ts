@@ -267,6 +267,8 @@ const grantTheMigrator = async (ctx: Ctx) => {
 };
 
 const fetched = testid("remoteBranchNotice");
+// without a grant the git url form asks for one with this button instead of redirecting
+const authorizeInline = testid("authorizeMigrator");
 
 flow("coming back from the migrator grant shows the git url form again")
 	.actor("owner")
@@ -278,7 +280,9 @@ flow("coming back from the migrator grant shows the git url form again")
 	.click(fetchDetails)
 	.sees(fetched)
 	.click(startMigration)
+	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
+	.click(gitUrlMethod)
 	.sees(gitUrlField);
 
 const mirrorHas = (branch: string) => mirrorLists("Branches", branch, true);
@@ -308,10 +312,7 @@ const migrationFinishes = async (ctx: Ctx) => {
 			.replace(/\s+/g, " ");
 		if (/Failed/.test(said))
 			throw new Error(`the migration of ${imported} failed, the page said: ${said}`);
-		return [
-			(await exactLink(imported).locate(ctx.page, ctx).count()) > 0,
-			`the page said: ${said}`
-		];
+		return [/\bDone\b/.test(said), `the page said: ${said}`];
 	});
 };
 
@@ -327,6 +328,7 @@ flow("importing a repo from a git url brings its files over")
 	.sees(fetched)
 	.fill(importName, () => imported)
 	.click(startMigration)
+	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
 	.click(gitUrlMethod)
 	.sees(startMigration)

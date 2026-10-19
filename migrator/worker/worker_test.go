@@ -90,33 +90,28 @@ func (f *fakeKnot) CreateRepo(_ context.Context, _, _, _, _, sourceURL string) (
 	return f.repoDid, f.createErr
 }
 
-func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, rkey, name, description, knotDid, repoDid string) error {
+func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, name, repoDid string) error {
 	if f.recordErr != nil {
 		return f.recordErr
 	}
-	// tracks describe count to verify content was held before record creation
-	f.records = append(f.records, fmt.Sprintf("%s/%s %s desc=%q %s %s describes=%d", ownerDid, rkey, name, description, knotDid, repoDid, f.describes))
+	// counts polls so the test can tell the content landed before the declaration
+	f.records = append(f.records, fmt.Sprintf("%s/%s %s describes=%d", ownerDid, name, repoDid, f.describes))
 	return nil
 }
 
 func (f *fakeKnot) Content(_ context.Context, _, _ string) (string, error) {
-	content, _, err := f.DescribeRepo(context.Background(), "", "", "")
-	return content, err
-}
-
-func (f *fakeKnot) DescribeRepo(_ context.Context, _, _, _ string) (string, *string, error) {
 	if len(f.describeErrs) > 0 {
 		err := f.describeErrs[0]
 		f.describeErrs = f.describeErrs[1:]
 		f.describes++
-		return "", nil, err
+		return "", err
 	}
 	if len(f.contents) == 0 {
-		return "present", nil, nil
+		return "present", nil
 	}
 	index := min(f.describes, len(f.contents)-1)
 	f.describes++
-	return f.contents[index], nil, nil
+	return f.contents[index], nil
 }
 
 func setupTestWorker(t *testing.T, runner git.CommandRunner, knot KnotClient) (*WorkerPool, *db.DB, *config.Config) {
@@ -235,34 +230,12 @@ func TestJobPublishesCapabilityWaitsAndCleansUp(t *testing.T) {
 	if !strings.Contains(knot.records[0], "did:plc:alice/repo ") {
 		t.Fatalf("record written for the wrong owner or rkey: %s", knot.records[0])
 	}
-	if !strings.Contains(knot.records[0], `desc="a small tool"`) {
-		t.Fatalf("the record lost the description: %s", knot.records[0])
-	}
 	if strings.Contains(knot.records[0], "describes=0") {
 		t.Fatalf("the record was written before the knot held the content: %s", knot.records[0])
 	}
 
 	if knot.describes != 2 {
 		t.Fatalf("describeRepo calls = %d, want 2", knot.describes)
-	}
-}
-
-func TestAFailedMigrationWritesNoRepoRecord(t *testing.T) {
-	knot := &fakeKnot{contents: []string{"failed"}}
-	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
-	job, batch := createAndClaim(t, database)
-
-	pool.executeJob(context.Background(), job, batch)
-
-	reloaded, _, err := database.GetJob(context.Background(), job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Status != db.StatusQueued {
-		t.Fatalf("job status = %s, want it requeued for another attempt", reloaded.Status)
-	}
-	if len(knot.records) != 0 {
-		t.Fatalf("an attempt that never landed wrote a record: %v", knot.records)
 	}
 }
 
@@ -365,76 +338,6 @@ func TestFetchingRepoRetryKeepsPollingWithoutRecreating(t *testing.T) {
 	if creates != 0 || len(runner.runs) != 0 || len(knot.records) != 1 {
 		t.Fatalf("fetching resume did extra work: creates=%d commands=%v records=%v", creates, runner.runs, knot.records)
 	}
-}
-
-func TestFailedRepoRetryRestagesTheExistingIdentity(t *testing.T) {
-	runner := &fakeRunner{}
-	knot := &fakeKnot{contents: []string{"failed", "present"}, repoDid: "did:plc:created"}
-	creates := 0
-	knot.onCreate = func(string) { creates++ }
-	pool, database, _ := setupTestWorker(t, runner, knot)
-	job, batch := existingRepoRetry(t, database, "did:plc:created")
-
-	pool.executeJob(context.Background(), job, batch)
-
-	if creates != 1 || len(runner.runs) != 1 || len(knot.records) != 1 {
-		t.Fatalf("failed resume did not re-stage once: creates=%d commands=%v records=%v", creates, runner.runs, knot.records)
-	}
-}
-
-func TestWaitUntilPresentStopsOnFailedContent(t *testing.T) {
-	reason := "source rejected"
-	knot := &reasonKnot{reason: &reason}
-	pool, _, _ := setupTestWorker(t, &fakeRunner{}, knot)
-	err := pool.waitUntilPresent(context.Background(), "did:plc:alice", "did:web:knot.example", "did:plc:repo")
-	if err == nil || !strings.Contains(err.Error(), reason) {
-		t.Fatalf("error = %v, want knot reason", err)
-	}
-}
-
-type describeOnly struct{}
-
-func (describeOnly) CreateRepo(context.Context, string, string, string, string, string) (string, error) {
-	return "", nil
-}
-
-func (describeOnly) PutRepoRecord(context.Context, string, string, string, string, string, string) error {
-	return nil
-}
-
-type reasonKnot struct {
-	describeOnly
-	reason *string
-}
-
-func (r *reasonKnot) Content(context.Context, string, string) (string, error) {
-	return "failed", nil
-}
-
-func (r *reasonKnot) DescribeRepo(context.Context, string, string, string) (string, *string, error) {
-	return "failed", r.reason, nil
-}
-
-func TestWaitUntilPresentStopsOnPartialContent(t *testing.T) {
-	reason := "one ref failed"
-	pool, _, _ := setupTestWorker(t, &fakeRunner{}, &partialKnot{reason: &reason})
-	err := pool.waitUntilPresent(context.Background(), "did:plc:alice", "did:web:knot.example", "did:plc:repo")
-	if err == nil || !strings.Contains(err.Error(), "partial") || !strings.Contains(err.Error(), reason) {
-		t.Fatalf("error = %v, want partial reason", err)
-	}
-}
-
-type partialKnot struct {
-	describeOnly
-	reason *string
-}
-
-func (r *partialKnot) Content(context.Context, string, string) (string, error) {
-	return "partial", nil
-}
-
-func (r *partialKnot) DescribeRepo(context.Context, string, string, string) (string, *string, error) {
-	return "partial", r.reason, nil
 }
 
 func TestCloneRejectsPackAboveKnotLimitBeforeLFS(t *testing.T) {
@@ -588,7 +491,7 @@ func TestWaitUntilPresentHonorsContext(t *testing.T) {
 	pool, _, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
-	err := pool.waitUntilPresent(ctx, "did:plc:alice", "did:web:knot.example", "did:plc:repo")
+	err := pool.waitUntilPresent(ctx, "did:web:knot.example", "did:plc:repo")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want deadline exceeded", err)
 	}
@@ -622,27 +525,22 @@ func (k *conflictKnot) CreateRepo(context.Context, string, string, string, strin
 	return "", k.createErr
 }
 
-func (conflictKnot) PutRepoRecord(context.Context, string, string, string, string, string, string) error {
+func (conflictKnot) PutRepoRecord(context.Context, string, string, string) error {
 	return nil
 }
 
 func (k *conflictKnot) Content(_ context.Context, _, _ string) (string, error) {
-	content, _, err := k.DescribeRepo(context.Background(), "", "", "")
-	return content, err
-}
-
-func (k *conflictKnot) DescribeRepo(_ context.Context, _, _, _ string) (string, *string, error) {
 	if len(k.describeErr) > 0 {
 		err := k.describeErr[0]
 		k.describeErr = k.describeErr[1:]
-		return "", nil, err
+		return "", err
 	}
 	if len(k.contents) == 0 {
-		return "present", nil, nil
+		return "present", nil
 	}
 	content := k.contents[0]
 	k.contents = k.contents[1:]
-	return content, nil, nil
+	return content, nil
 }
 
 func seedEarlierAttempt(t *testing.T, database *db.DB, repoDid string) {
@@ -708,26 +606,6 @@ func TestAConflictWithAContentBearingRepoCompletesTheJob(t *testing.T) {
 	}
 	if knot.creates != 0 {
 		t.Fatalf("knot creates = %d, want existing repository resolved without knot create", knot.creates)
-	}
-}
-
-func TestAConflictWithAnEmptyRepoIsADistinctFailure(t *testing.T) {
-	knot := &conflictKnot{createErr: conflictErr(), contents: []string{""}}
-	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
-	seedEarlierAttempt(t, database, "did:plc:candidate")
-	job, batch := conflictBatch(t, database)
-
-	pool.executeJob(context.Background(), job, batch)
-
-	reloaded, _, err := database.GetJob(context.Background(), job.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Status != db.StatusFailed || reloaded.Error == nil || !strings.Contains(*reloaded.Error, "holds no import") {
-		t.Fatalf("job = %+v, want the distinct empty-target failure", reloaded)
-	}
-	if reloaded.Attempts != 1 {
-		t.Fatalf("attempts = %d, want no retry burn on a conflict", reloaded.Attempts)
 	}
 }
 
@@ -853,12 +731,7 @@ func (s *strictKnot) Content(_ context.Context, _, _ string) (string, error) {
 	return s.contents[0], nil
 }
 
-func (s *strictKnot) DescribeRepo(ctx context.Context, _, _, _ string) (string, *string, error) {
-	c, err := s.Content(ctx, "", "")
-	return c, nil, err
-}
-
-func (s *strictKnot) PutRepoRecord(_ context.Context, ownerDid, rkey, name, description, knotDid, repoDid string) error {
+func (s *strictKnot) PutRepoRecord(_ context.Context, _, _, repoDid string) error {
 	s.records = append(s.records, repoDid)
 	return nil
 }
