@@ -26,6 +26,19 @@
         },
         "newSha": {
           "type": "string"
+        },
+        "actor": {
+          "type": "string",
+          "format": "did",
+          "description": "The account that pushed."
+        },
+        "pushOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxLength": 50,
+          "description": "The push options sent with the push, omitted when there were none."
         }
       }
     }

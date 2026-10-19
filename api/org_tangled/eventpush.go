@@ -20,8 +20,12 @@ func init() {
 // RECORDTYPE: EventPush
 type EventPush struct {
 	LexiconTypeID string `json:"$type,const=org.tangled.event.push" cborgen:"$type,const=org.tangled.event.push"`
-	NewSha        string `json:"newSha" cborgen:"newSha"`
-	OldSha        string `json:"oldSha" cborgen:"oldSha"`
-	Ref           string `json:"ref" cborgen:"ref"`
-	Repo          string `json:"repo" cborgen:"repo"`
+	// actor: The account that pushed.
+	Actor  *string `json:"actor,omitempty" cborgen:"actor,omitempty"`
+	NewSha string  `json:"newSha" cborgen:"newSha"`
+	OldSha string  `json:"oldSha" cborgen:"oldSha"`
+	// pushOptions: The push options sent with the push, omitted when there were none.
+	PushOptions []string `json:"pushOptions,omitempty" cborgen:"pushOptions,omitempty"`
+	Ref         string   `json:"ref" cborgen:"ref"`
+	Repo        string   `json:"repo" cborgen:"repo"`
 }

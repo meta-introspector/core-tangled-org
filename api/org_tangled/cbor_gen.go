@@ -2135,8 +2135,17 @@ func (t *EventPush) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
+	fieldCount := 7
 
-	if _, err := cw.Write([]byte{165}); err != nil {
+	if t.Actor == nil {
+		fieldCount--
+	}
+
+	if t.PushOptions == nil {
+		fieldCount--
+	}
+
+	if _, err := cw.Write(cbg.CborEncodeMajorType(cbg.MajMap, uint64(fieldCount))); err != nil {
 		return err
 	}
 
@@ -2205,6 +2214,38 @@ func (t *EventPush) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 
+	// t.Actor (string) (string)
+	if t.Actor != nil {
+
+		if len("actor") > 1000000 {
+			return xerrors.Errorf("Value in field \"actor\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("actor"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("actor")); err != nil {
+			return err
+		}
+
+		if t.Actor == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Actor) > 1000000 {
+				return xerrors.Errorf("Value in field t.Actor was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Actor))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Actor)); err != nil {
+				return err
+			}
+		}
+	}
+
 	// t.NewSha (string) (string)
 	if len("newSha") > 1000000 {
 		return xerrors.Errorf("Value in field \"newSha\" was too long")
@@ -2250,6 +2291,42 @@ func (t *EventPush) MarshalCBOR(w io.Writer) error {
 	if _, err := cw.WriteString(string(t.OldSha)); err != nil {
 		return err
 	}
+
+	// t.PushOptions ([]string) (slice)
+	if t.PushOptions != nil {
+
+		if len("pushOptions") > 1000000 {
+			return xerrors.Errorf("Value in field \"pushOptions\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("pushOptions"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("pushOptions")); err != nil {
+			return err
+		}
+
+		if len(t.PushOptions) > 8192 {
+			return xerrors.Errorf("Slice value in field t.PushOptions was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajArray, uint64(len(t.PushOptions))); err != nil {
+			return err
+		}
+		for _, v := range t.PushOptions {
+			if len(v) > 1000000 {
+				return xerrors.Errorf("Value in field v was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(v))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(v)); err != nil {
+				return err
+			}
+
+		}
+	}
 	return nil
 }
 
@@ -2278,7 +2355,7 @@ func (t *EventPush) UnmarshalCBOR(r io.Reader) (err error) {
 
 	n := extra
 
-	nameBuf := make([]byte, 6)
+	nameBuf := make([]byte, 11)
 	for i := uint64(0); i < n; i++ {
 		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
 		if err != nil {
@@ -2327,6 +2404,27 @@ func (t *EventPush) UnmarshalCBOR(r io.Reader) (err error) {
 
 				t.LexiconTypeID = string(sval)
 			}
+			// t.Actor (string) (string)
+		case "actor":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Actor = (*string)(&sval)
+				}
+			}
 			// t.NewSha (string) (string)
 		case "newSha":
 
@@ -2348,6 +2446,46 @@ func (t *EventPush) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.OldSha = string(sval)
+			}
+			// t.PushOptions ([]string) (slice)
+		case "pushOptions":
+
+			maj, extra, err = cr.ReadHeader()
+			if err != nil {
+				return err
+			}
+
+			if extra > 8192 {
+				return fmt.Errorf("t.PushOptions: array too large (%d)", extra)
+			}
+
+			if maj != cbg.MajArray {
+				return fmt.Errorf("expected cbor array")
+			}
+
+			if extra > 0 {
+				t.PushOptions = make([]string, extra)
+			}
+
+			for i := 0; i < int(extra); i++ {
+				{
+					var maj byte
+					var extra uint64
+					var err error
+					_ = maj
+					_ = extra
+					_ = err
+
+					{
+						sval, err := cbg.ReadStringWithMax(cr, 1000000)
+						if err != nil {
+							return err
+						}
+
+						t.PushOptions[i] = string(sval)
+					}
+
+				}
 			}
 
 		default:
