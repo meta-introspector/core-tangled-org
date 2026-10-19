@@ -17,7 +17,7 @@ import (
 
 const testSparseDir = "/.tangled/workflows"
 
-func newGitRepo(t *testing.T) (string, func(args ...string) string) {
+func newGitRepo(t *testing.T, initArgs ...string) (string, func(args ...string) string) {
 	t.Helper()
 	// ignore the developer's git config
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -38,13 +38,12 @@ func newGitRepo(t *testing.T) (string, func(args ...string) string) {
 		return strings.TrimSpace(string(out))
 	}
 
-	run("init", "-b", "main")
+	run(append([]string{"init", "-b", "main"}, initArgs...)...)
 	return src, run
 }
 
-func TestSparseSync(t *testing.T) {
-	src, run := newGitRepo(t)
-
+func commitWorkflow(t *testing.T, src string, run func(args ...string) string) string {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Join(src, ".tangled", "workflows"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +52,13 @@ func TestSparseSync(t *testing.T) {
 	}
 	run("add", ".")
 	run("commit", "-m", "workflows")
-	rev := run("rev-parse", "HEAD")
+	return run("rev-parse", "HEAD")
+}
+
+func TestSparseSync(t *testing.T) {
+	src, run := newGitRepo(t)
+
+	rev := commitWorkflow(t, src, run)
 
 	path := filepath.Join(t.TempDir(), "repo")
 	for _, stage := range []string{"clone", "fetch"} {
@@ -69,15 +74,7 @@ func TestSparseSync(t *testing.T) {
 func TestSparseSync_DanglingRemoteHead(t *testing.T) {
 	src, run := newGitRepo(t)
 
-	if err := os.MkdirAll(filepath.Join(src, ".tangled", "workflows"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, ".tangled", "workflows", "ci.yml"), []byte("when: []\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run("add", ".")
-	run("commit", "-m", "workflows")
-	sha := run("rev-parse", "HEAD")
+	sha := commitWorkflow(t, src, run)
 
 	// switch branch to master and point HEAD to unborn main
 	run("branch", "-m", "main", "master")
@@ -96,6 +93,36 @@ func TestSparseSync_DanglingRemoteHead(t *testing.T) {
 	path2 := filepath.Join(t.TempDir(), "repo2")
 	if err := SparseSync(context.Background(), src, path2, "refs/heads/master", testSparseDir); err != nil {
 		t.Fatalf("sync by ref failed on dangling HEAD remote: %v", err)
+	}
+}
+
+func TestSparseSync_Sha256Remote(t *testing.T) {
+	src, run := newGitRepo(t, "--object-format=sha256")
+	sha := commitWorkflow(t, src, run)
+	if len(sha) != sha256HexLen {
+		t.Fatalf("fixture commit %q is not a sha256 id", sha)
+	}
+
+	for name, rev := range map[string]string{"by sha": sha, "by HEAD": ""} {
+		path := filepath.Join(t.TempDir(), "repo")
+		if err := SparseSync(context.Background(), src, path, rev, testSparseDir); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(path, ".tangled", "workflows", "ci.yml")); err != nil {
+			t.Fatalf("%s: sparse file missing: %v", name, err)
+		}
+	}
+}
+
+func TestSparseSync_Sha256DanglingHeadByRef(t *testing.T) {
+	src, run := newGitRepo(t, "--object-format=sha256")
+	commitWorkflow(t, src, run)
+	run("branch", "-m", "main", "master")
+	run("symbolic-ref", "HEAD", "refs/heads/main")
+
+	path := filepath.Join(t.TempDir(), "repo")
+	if err := SparseSync(context.Background(), src, path, "refs/heads/master", testSparseDir); err != nil {
+		t.Fatalf("sync by ref failed on a sha256 remote with a dangling HEAD: %v", err)
 	}
 }
 

@@ -82,7 +82,7 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			return fmt.Errorf("mkdir repo dir: %w", err)
 		}
-		if err := Run(ctx, "init", "-q", path); err != nil {
+		if err := Run(ctx, "init", "-q", "--object-format="+objectFormat(ctx, cloneUri, rev), path); err != nil {
 			return fmt.Errorf("git init: %w", err)
 		}
 		if err := Run(ctx, "-C", path, "remote", "add", "origin", cloneUri); err != nil {
@@ -127,6 +127,22 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 		return fmt.Errorf("git checkout: %w", err)
 	}
 	return nil
+}
+
+// a clone can't fetch objects of the other hash, so match the remote's format
+// if ls-remote fails we guess sha1 and let the fetch report the real error
+func objectFormat(ctx context.Context, cloneUri, rev string) string {
+	if !Rev(rev).IsObjectID() {
+		out, err := Output(ctx, "ls-remote", cloneUri, rev)
+		if err != nil {
+			return "sha1"
+		}
+		rev, _, _ = strings.Cut(string(out), "\t")
+	}
+	if len(rev) == sha256HexLen {
+		return "sha256"
+	}
+	return "sha1"
 }
 
 const maxAncestryDepth = 100
