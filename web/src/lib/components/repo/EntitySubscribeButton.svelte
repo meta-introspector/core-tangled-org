@@ -10,16 +10,17 @@
 		getSubscriptionRkey
 	} from "$lib/api/graph";
 	import Button from "$lib/components/ui/Button.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 
 	interface Props {
 		entityUri: string;
 		bobbinUrl?: string;
-		class?: string;
+		variant?: "button" | "block" | "menuitem";
 	}
 
-	let { entityUri, bobbinUrl, class: className }: Props = $props();
+	let { entityUri, bobbinUrl, variant = "button" }: Props = $props();
 
 	const auth = getAuth();
 
@@ -94,11 +95,27 @@
 	};
 </script>
 
-{#if auth.currentDid}
-	<Tooltip content={error ?? ""} disabled={!error} class={className}>
+{#if auth.currentDid && variant === "menuitem"}
+	<DropdownItem
+		icon={error ? TriangleAlert : subscribed ? BellMinus : BellPlus}
+		danger={Boolean(error)}
+		disabled={!known || toggling}
+		onclick={toggle}
+		data-testid="toggleSubscription"
+		data-subscribed={subscribed}
+		data-pending={toggling}
+	>
+		{error ?? (subscribed ? "Unsubscribe" : "Subscribe")}
+	</DropdownItem>
+{:else if auth.currentDid}
+	<Tooltip
+		content={error ?? ""}
+		disabled={!error}
+		class={variant === "block" ? "w-full" : undefined}
+	>
 		<Button
 			variant={error ? "danger" : "default"}
-			class="max-sm:w-8 max-sm:px-0 sm:min-w-30"
+			class={variant === "block" ? "w-full" : "max-sm:w-8 max-sm:px-0 sm:min-w-30"}
 			disabled={!known}
 			aria-busy={toggling}
 			onclick={toggle}
