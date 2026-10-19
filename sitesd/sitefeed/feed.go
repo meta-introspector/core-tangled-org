@@ -2,16 +2,21 @@ package sitefeed
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/appview/cache"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/hostutil"
-	"tangled.org/core/knotfeed"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
@@ -20,18 +25,19 @@ import (
 	"tangled.org/core/sitesd/worker"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/go-git/go-git/v5/plumbing"
+	jsmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/redis/go-redis/v9"
 )
 
 const (
-	registrationRetry = 30 * time.Second
-	deployTimeout     = 10 * time.Minute
-)
+	deployTimeout = 10 * time.Minute
+	// the worker being down stalls the stream rather than skipping pushes, since jetstream moves its cursor past a failed event
+	workerRetry = 5 * time.Second
 
-type feedSource struct {
-	cancel context.CancelFunc
-}
+	refsCollection = org_tangled.GitRefsNSID
+	refsRkey       = "self"
+	cursorKey      = "sitefeed:jetstream:cursor"
+)
 
 type Feed struct {
 	rdb       *cache.Cache
@@ -41,6 +47,9 @@ type Feed struct {
 	locks     *reposync.Registry
 	deployCtx context.Context
 	logger    *slog.Logger
+	// only repos on these knots deploy, the stream itself carries every knot
+	knots map[string]bool
+	retry time.Duration
 
 	fetchCtx func(context.Context, string) (*worker.DeployContext, error)
 	deploy   func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
@@ -48,12 +57,15 @@ type Feed struct {
 
 	pendingSha   sync.Map
 	lastDeployed sync.Map
-
-	mu      sync.Mutex
-	sources map[string]*feedSource
 }
 
-func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worker.Client, locks *reposync.Registry, deployCtx context.Context, logger *slog.Logger) *Feed {
+func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worker.Client, locks *reposync.Registry, deployCtx context.Context, knots []string, logger *slog.Logger) *Feed {
+	allowed := make(map[string]bool, len(knots))
+	for _, knot := range knots {
+		if host, _, err := hostutil.ParseHostname(knot); err == nil {
+			allowed[host] = true
+		}
+	}
 	return &Feed{
 		rdb:       rdb,
 		cfg:       cfg,
@@ -62,10 +74,11 @@ func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worke
 		locks:     locks,
 		deployCtx: deployCtx,
 		logger:    log.SubLogger(logger, "sitefeed"),
+		knots:     allowed,
+		retry:     workerRetry,
 		fetchCtx:  wrk.GetDeployContext,
 		deploy:    sites.Deploy,
 		record:    recordDeploy,
-		sources:   make(map[string]*feedSource),
 	}
 }
 
@@ -81,169 +94,123 @@ func recordDeploy(ctx context.Context, wrk *worker.Client, deploy *models.SiteDe
 	return wrk.RecordDeploy(ctx, dc, deploy.CommitSHA, string(deploy.Status), string(deploy.Trigger), deploy.Error)
 }
 
-func (f *Feed) Subscribe(ctx context.Context, domain string) {
-	host, noTLS, err := hostutil.ParseHostname(domain)
+// Run follows every repo's refs snapshot on the jetstream at endpoint until ctx ends
+func (f *Feed) Run(ctx context.Context, endpoint string) error {
+	jc, err := jetstream.NewJetstreamClient(endpoint, "sitesd", []string{refsCollection}, nil, f.logger, cursorDB{f.rdb}, false, false)
 	if err != nil {
-		f.logger.Warn("unparseable knot domain, not subscribing", "domain", domain, "err", err)
-		return
+		return fmt.Errorf("setting up the jetstream client: %w", err)
 	}
-
-	f.mu.Lock()
-	if _, ok := f.sources[host]; ok {
-		f.mu.Unlock()
-		return
-	}
-	srcCtx, cancel := context.WithCancel(ctx)
-	src := &feedSource{cancel: cancel}
-	f.sources[host] = src
-	f.mu.Unlock()
-
-	go func() {
-		defer f.forget(host, src)
-		f.consumer(host, noTLS).Run(srcCtx)
-	}()
+	return jc.StartJetstream(ctx, f.handle)
 }
 
-func (f *Feed) Unsubscribe(domain string) {
-	host, _, err := hostutil.ParseHostname(domain)
+// without redis every restart starts from now, so pushes made while sitesd was down never deploy
+type cursorDB struct{ rdb *cache.Cache }
+
+func (c cursorDB) GetLastTimeUs() (int64, error) {
+	if c.rdb == nil {
+		return 0, errors.New("no redis to keep the cursor in")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	raw, err := c.rdb.Get(ctx, cursorKey).Result()
+	if errors.Is(err, redis.Nil) {
+		return 0, errors.New("no cursor saved yet")
+	}
 	if err != nil {
-		f.logger.Warn("unparseable knot domain, not unsubscribing", "domain", domain, "err", err)
-		return
+		return 0, err
 	}
-
-	f.mu.Lock()
-	src, ok := f.sources[host]
-	delete(f.sources, host)
-	f.mu.Unlock()
-	if ok {
-		f.logger.Info("unsubscribed from knot firehose", "host", host)
-		src.cancel()
-	}
+	return strconv.ParseInt(raw, 10, 64)
 }
 
-func (f *Feed) forget(host string, src *feedSource) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.sources[host] == src {
-		delete(f.sources, host)
+// the run ctx is already gone by the last save, so this takes its own
+func (c cursorDB) SaveLastTimeUs(us int64) error {
+	if c.rdb == nil {
+		return nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.rdb.Set(ctx, cursorKey, strconv.FormatInt(us, 10), 0).Err()
 }
 
-func (f *Feed) consumer(host string, noTLS bool) *knotfeed.Consumer {
-	return &knotfeed.Consumer{
-		Host:   host,
-		NoTLS:  noTLS,
-		Logger: f.logger,
-
-		LoadCursor:  f.loadCursor(host),
-		StoreCursor: f.storeCursor(host),
-		Handle:      f.handle(host),
-		OutdatedReplay: func(_ context.Context, feed knotfeed.Feed) knotfeed.Cursor {
-			f.logger.Warn("site feed cursor is behind the knot, resuming live", "host", host, "feed", feed)
-			return feed.Live(time.Now())
-		},
+func (f *Feed) handle(ctx context.Context, evt *jsmodels.Event) error {
+	c := evt.Commit
+	if evt.Kind != jsmodels.EventKindCommit || c == nil || c.Collection != refsCollection || c.RKey != refsRkey {
+		return nil
 	}
-}
-
-func (f *Feed) loadCursor(host string) func(context.Context) (knotfeed.Cursor, error) {
-	return func(ctx context.Context) (knotfeed.Cursor, error) {
-		if f.rdb == nil {
-			return knotfeed.Cursor{}, nil
-		}
-		raw, err := f.rdb.Get(ctx, f.cursorKey(host)).Result()
-		if errors.Is(err, redis.Nil) {
-			return knotfeed.Cursor{}, nil
-		}
-		if err != nil {
-			return knotfeed.Cursor{}, fmt.Errorf("loading site feed cursor: %w", err)
-		}
-		cursor, err := knotfeed.ParseCursor(raw)
-		if err != nil {
-			f.logger.Warn("unreadable site feed cursor, resuming live", "host", host, "err", err)
-			if err := f.rdb.Del(ctx, f.cursorKey(host)).Err(); err != nil {
-				return knotfeed.Cursor{}, fmt.Errorf("clearing unreadable site feed cursor: %w", err)
-			}
-			return knotfeed.Cursor{}, nil
-		}
-		return cursor, nil
+	if c.Operation != jsmodels.CommitOperationCreate && c.Operation != jsmodels.CommitOperationUpdate {
+		return nil
 	}
-}
-
-func (f *Feed) storeCursor(host string) func(context.Context, knotfeed.Cursor) error {
-	return func(ctx context.Context, cursor knotfeed.Cursor) error {
-		if f.rdb == nil {
-			return nil
-		}
-		return f.rdb.Set(ctx, f.cursorKey(host), cursor.Encode(), 0).Err()
+	logger := f.logger.With("repo_did", evt.Did)
+	heads, err := branchHeads(c.Record)
+	if err != nil {
+		logger.Warn("undecodable refs record", "err", err)
+		return nil
 	}
-}
-
-func (f *Feed) cursorKey(host string) string {
-	return "sitefeed:cursor:" + host
-}
-
-func (f *Feed) handle(host string) func(context.Context, knotfeed.Message) error {
-	return func(ctx context.Context, msg knotfeed.Message) error {
-		if msg.Type != knotfeed.TypeCommit || msg.Commit == nil {
-			return nil
-		}
-		var errs []error
-		for _, op := range msg.Commit.Records {
-			if op.Collection != knotfeed.GitRefCollection {
-				continue
-			}
-			errs = append(errs, f.refOp(ctx, host, msg.Commit.Repo, op))
-		}
-		return errors.Join(errs...)
-	}
-}
-
-func (f *Feed) refOp(ctx context.Context, host string, repoDid syntax.DID, op knotfeed.RecordOp) error {
-	logger := f.logger.With("knot", host, "repo_did", repoDid)
-
-	refname, ok := knotfeed.UnescapeRkey(op.Rkey)
-	if !ok {
-		logger.Warn("undecodable git ref rkey", "rkey", op.Rkey)
+	if len(heads) == 0 {
 		return nil
 	}
 
-	if op.Deleted() {
-		return nil
+	ctxInfo, err := f.deployContext(ctx, evt.Did)
+	if err != nil || ctxInfo == nil {
+		return err
 	}
-
-	record, err := knotfeed.DecodeRefRecord(op.Bytes)
-	if err != nil {
-		logger.Warn("undecodable git ref record", "ref", refname, "err", err)
-		return nil
-	}
-
-	ctxInfo, err := f.fetchCtx(ctx, repoDid.String())
-	if err != nil {
-		if perRepoRefusal(err) {
-			logger.Warn("repo is not authorized for site deploys, skipping its ref", "err", err)
-			return nil
-		}
-		return fmt.Errorf("fetching deploy context for %s: %w", repoDid, err)
-	}
-	if ctxInfo == nil {
-		return nil
-	}
-
 	repoKnot, _, err := hostutil.ParseHostname(ctxInfo.Knot)
-	if err != nil {
-		logger.Warn("repo names an unparseable knot, dropping the record", "repo_knot", ctxInfo.Knot)
+	if err != nil || !f.knots[repoKnot] {
+		logger.Info("repo is on a knot sitesd doesn't deploy from, skipping it", "repo_knot", ctxInfo.Knot)
 		return nil
 	}
-	if repoKnot != host {
-		logger.Info("dropping a ref record from a knot that doesn't host the repo", "repo_knot", ctxInfo.Knot)
+	sha, ok := heads[ctxInfo.Branch]
+	if !ok {
 		return nil
 	}
+	return f.maybeDeploy(ctx, ctxInfo, ctxInfo.Branch, sha)
+}
 
-	ref := plumbing.ReferenceName(refname)
-	if ref.IsBranch() {
-		return f.maybeDeploy(ctx, ctxInfo, ref.Short(), record.Sha)
+// deployContext keeps asking the worker until it answers, a repo it refuses for good just gets no deploy
+func (f *Feed) deployContext(ctx context.Context, repoDid string) (*worker.DeployContext, error) {
+	for {
+		ctxInfo, err := f.fetchCtx(ctx, repoDid)
+		if err == nil {
+			return ctxInfo, nil
+		}
+		if perRepoRefusal(err) {
+			f.logger.Warn("repo is not authorized for site deploys, skipping its push", "repo_did", repoDid, "err", err)
+			return nil, nil
+		}
+		f.logger.Error("couldn't fetch the deploy context, retrying", "repo_did", repoDid, "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(f.retry):
+		}
 	}
-	return nil
+}
+
+// branchHeads reads the "<sha> <refname>" lines the knot packs into the snapshot, keyed by branch name
+func branchHeads(raw json.RawMessage) (map[string]string, error) {
+	var record org_tangled.GitRefs
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return nil, err
+	}
+	heads := make(map[string]string)
+	for _, line := range strings.Split(string(record.Refs), "\n") {
+		sha, name, ok := strings.Cut(line, " ")
+		branch, isHead := strings.CutPrefix(name, "refs/heads/")
+		if !ok || !isHead || branch == "" || !objectID(sha) {
+			continue
+		}
+		heads[branch] = sha
+	}
+	return heads, nil
+}
+
+// sha1 or sha256, the knot serves both object formats
+func objectID(sha string) bool {
+	if len(sha) != 40 && len(sha) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(sha)
+	return err == nil && strings.ToLower(sha) == sha
 }
 
 func perRepoRefusal(err error) bool {
@@ -259,7 +226,7 @@ func perRepoRefusal(err error) bool {
 	}
 }
 
-func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, branch string, sha knotfeed.ObjectID) error {
+func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, branch, sha string) error {
 	if f.cf == nil || !f.cf.Enabled() {
 		return nil
 	}
@@ -274,7 +241,7 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 	if !ok {
 		defer done()
 		f.logger.Warn("deploy ceiling reached, dropping the deploy", "repo", ctxInfo.RepoDid, "branch", branch)
-		f.recordDroppedDeploy(ctxInfo, sha.String(), "deploy ceiling reached")
+		f.recordDroppedDeploy(ctxInfo, sha, "deploy ceiling reached")
 		return nil
 	}
 	f.pendingSha.Store(ctxInfo.RepoDid, sha)
@@ -286,19 +253,19 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 		unlock, err := f.locks.Lock(deployCtx, ctxInfo.RepoDid)
 		if err != nil {
 			f.logger.Info("repo lock abandoned", "repo", ctxInfo.RepoDid, "branch", branch, "sha", sha, "err", err)
-			f.recordDroppedDeploy(ctxInfo, sha.String(), "repo lock abandoned: "+err.Error())
+			f.recordDroppedDeploy(ctxInfo, sha, "repo lock abandoned: "+err.Error())
 			return
 		}
 		defer unlock()
-		if latest, ok := f.pendingSha.Load(ctxInfo.RepoDid); !ok || latest.(knotfeed.ObjectID) != sha {
+		if latest, ok := f.pendingSha.Load(ctxInfo.RepoDid); !ok || latest.(string) != sha {
 			f.logger.Info("superseded push deploy skipped", "repo", ctxInfo.RepoDid, "branch", branch, "sha", sha)
 			return
 		}
-		if done, ok := f.lastDeployed.Load(ctxInfo.RepoDid); ok && done.(knotfeed.ObjectID) == sha {
+		if done, ok := f.lastDeployed.Load(ctxInfo.RepoDid); ok && done.(string) == sha {
 			f.logger.Info("duplicate push deploy skipped", "repo", ctxInfo.RepoDid, "sha", sha)
 			return
 		}
-		if f.triggerDeploy(deployCtx, ctxInfo, sha.String()) {
+		if f.triggerDeploy(deployCtx, ctxInfo, sha) {
 			f.lastDeployed.Store(ctxInfo.RepoDid, sha)
 		}
 	}()

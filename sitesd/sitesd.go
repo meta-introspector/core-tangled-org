@@ -46,22 +46,26 @@ type Options struct {
 	Issuer         string
 	KeyHex         string
 	Knots          string
+	Jetstream      string
 	RedisAddr      string
 	Dev            bool
 }
 
-// Serve runs the sitesd daemon until ctx is canceled: knot feed subscriptions,
+// Serve runs the sitesd daemon until ctx is canceled: the push feed,
 // the deploy HTTP surface (internal /deploy when InternalListen is set), did
 // document, health.
 func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
-	var subscribed int
+	var knots []string
 	for _, knot := range strings.Split(opts.Knots, ",") {
-		if strings.TrimSpace(knot) != "" {
-			subscribed++
+		if knot = strings.TrimSpace(knot); knot != "" {
+			knots = append(knots, knot)
 		}
 	}
-	if subscribed == 0 {
-		return fmt.Errorf("no knot feeds configured (SITESD_KNOTS); push-triggered deploys would never run")
+	if len(knots) == 0 {
+		return fmt.Errorf("no knots configured (SITESD_KNOTS); push-triggered deploys would never run")
+	}
+	if opts.Jetstream == "" {
+		return fmt.Errorf("no jetstream configured (SITESD_JETSTREAM_ENDPOINT); push-triggered deploys would never run")
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -107,20 +111,17 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 	if opts.RedisAddr != "" {
 		rdb = cache.New(opts.RedisAddr)
 	} else {
-		logger.Warn("no redis address (SITESD_REDIS): the knot feed cursor is not persisted, so a restart resumes live and the pushes it missed never deploy")
+		logger.Warn("no redis address (SITESD_REDIS): the jetstream cursor is not persisted, so a restart resumes live and the pushes it missed never deploy")
 	}
 
 	deployCtx, stopDeploys := context.WithCancel(context.Background())
 	defer stopDeploys()
 
 	locks := reposync.New()
-	feed := sitefeed.New(rdb, cfg, cf, wrk, locks, deployCtx, logger)
+	feed := sitefeed.New(rdb, cfg, cf, wrk, locks, deployCtx, knots, logger)
 	if cf.Enabled() {
-		for _, knot := range strings.Split(opts.Knots, ",") {
-			knot = strings.TrimSpace(knot)
-			if knot != "" {
-				feed.Subscribe(runCtx, knot)
-			}
+		if err := feed.Run(runCtx, opts.Jetstream); err != nil {
+			return err
 		}
 	}
 

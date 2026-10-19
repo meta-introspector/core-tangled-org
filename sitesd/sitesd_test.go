@@ -42,7 +42,7 @@ func TestServeRequiresR2OutsideDev(t *testing.T) {
 			t.Setenv("CLOUDFLARE_R2_BUCKET", tc.bucket)
 			t.Setenv("CLOUDFLARE_R2_ACCESS_KEY_ID", tc.access)
 			t.Setenv("CLOUDFLARE_R2_SECRET_ACCESS_KEY", tc.secret)
-			opts := Options{Knots: testKnot, KeyHex: strings.Repeat("0", 63) + "1"}
+			opts := Options{Knots: testKnot, Jetstream: "wss://jetstream.invalid/subscribe", KeyHex: strings.Repeat("0", 63) + "1"}
 			err := Serve(context.Background(), slog.New(slog.NewTextHandler(io.Discard, nil)), opts)
 			if err == nil || !strings.Contains(err.Error(), "cloudflare R2 requires") {
 				t.Fatalf("Serve with missing %s: %v", tc.name, err)

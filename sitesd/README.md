@@ -1,16 +1,19 @@
 # sitesd cutover
 
 `sitesd` takes over site pushes after appview stops. do not restart appview
-while sitesd is subscribed: its old sitefeed would also deploy pushes. sitesd
-continues from the existing `sitefeed:cursor:*` Redis key; it does not call
-appview or maintain a second cursor. start the optional sites worker with
+while sitesd is running: its old sitefeed would also deploy pushes. sitesd
+follows `org.tangled.git.refs` on a jetstream and keeps its own cursor in the
+`sitefeed:jetstream:cursor` Redis key, so it doesn't pick up appview's
+`sitefeed:cursor:*` keys and starts live the first time. start the optional sites worker with
 `docker compose --profile sites-worker up`; without it, local site pushes
 have no active deploy executor. compose sets `SITESD_DEV=true` so sitesd starts
 without R2 credentials; the feed remains inactive until they are supplied.
 production starts fail if any R2 credential is missing.
 
 for production, configure sitesd, the sites worker, Redis, and R2 before
-stopping appview. start sitesd only after appview is down. set `SITESD_KNOTS`,
+stopping appview. start sitesd only after appview is down. set
+`SITESD_JETSTREAM_ENDPOINT` (a jetstream that carries knot-hosted repos, like
+hydrant's `/subscribe`), `SITESD_KNOTS` (the knots whose repos may deploy),
 `SITESD_REDIS`, Cloudflare R2 credentials and bucket, and a private
 `SITESD_INTERNAL_ADDR`.
 Expose that private `/deploy` listener only to the sites worker. Set the
@@ -27,5 +30,5 @@ import, and do not rerun the one-shot migration on a live D1. The standalone
 count-parity check is for the initial import, before later claims and deploys
 make the two databases intentionally different. Verify the new worker has the
 site configs, then trigger initial deployments explicitly. sitesd resumes from
-any saved sitefeed cursor; a fresh knot with no cursor starts live and does not
-replay old pushes.
+its saved jetstream cursor; with none it starts live and does not replay old
+pushes.

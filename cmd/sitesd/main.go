@@ -39,6 +39,7 @@ func main() {
 		Issuer:         envOr("SITESD_ISSUER", "did:web:sitesd.tangled.network"),
 		KeyHex:         envOr("SITESD_PRIVATE_KEY", ""),
 		Knots:          os.Getenv("SITESD_KNOTS"),
+		Jetstream:      os.Getenv("SITESD_JETSTREAM_ENDPOINT"),
 		RedisAddr:      os.Getenv("SITESD_REDIS"),
 		Dev:            envBool("SITESD_DEV"),
 	}

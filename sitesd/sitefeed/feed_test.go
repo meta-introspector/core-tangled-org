@@ -1,23 +1,23 @@
 package sitefeed
 
 import (
-	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"tangled.org/core/appview/models"
-	"tangled.org/core/knotfeed"
 	"tangled.org/core/log"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
 	"tangled.org/core/sitesd/reposync"
 	"tangled.org/core/sitesd/worker"
-	"tangled.org/core/tapc"
 
-	cbg "github.com/whyrusleeping/cbor-gen"
+	jsmodels "github.com/bluesky-social/jetstream/pkg/models"
 )
 
 const (
@@ -26,6 +26,7 @@ const (
 	feedTestRepoDid   = "did:plc:limpet"
 	feedTestOwner     = "did:plc:akshay"
 	feedTestSha       = "bcfa6359b037bc411e9626260cc3dd9a28408d2c"
+	feedTestSha256    = "ff499e37d7c8387c9f7b140f1aa349a65d57efdb1184101c2b027d504a2577ca"
 	feedTestOtherSha  = "9eab6c4f29bc9e609ec52888cd6a4ef716b567c9"
 )
 
@@ -106,41 +107,23 @@ func (r *recordRecorder) got() []*models.SiteDeploy {
 	return append([]*models.SiteDeploy(nil), r.rows...)
 }
 
-func writeText(w *bytes.Buffer, s string) {
-	if err := cbg.CborWriteHeader(w, cbg.MajTextString, uint64(len(s))); err != nil {
-		w.Reset()
-	}
-	w.WriteString(s)
-}
-
-func encodeRefRecord(t *testing.T, sha string) []byte {
+// snapshot is the org.tangled.git.refs/self record as jetstream hands it over
+func snapshot(t *testing.T, op string, lines ...string) *jsmodels.Event {
 	t.Helper()
-	var out bytes.Buffer
-	if err := cbg.CborWriteHeader(&out, cbg.MajMap, 1); err != nil {
-		t.Fatalf("map header: %v", err)
+	record, err := json.Marshal(map[string]any{
+		"$type":         refsCollection,
+		"defaultBranch": "main",
+		"refs":          map[string]string{"$bytes": base64.RawStdEncoding.EncodeToString([]byte(strings.Join(lines, "\n") + "\n"))},
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	writeText(&out, "sha")
-	writeText(&out, sha)
-	return out.Bytes()
-}
-
-func refOpFor(t *testing.T, refname string, action tapc.RecordAction, sha string) knotfeed.RecordOp {
-	t.Helper()
-	rkey, _ := knotfeed.EscapeRefname(refname)
-	op := knotfeed.RecordOp{Action: action, Collection: knotfeed.GitRefCollection, Rkey: rkey}
-	if sha != "" {
-		op.Bytes = encodeRefRecord(t, sha)
-	}
-	return op
-}
-
-func object(t *testing.T, hex string) knotfeed.ObjectID {
-	t.Helper()
-	sha, ok := knotfeed.ParseObjectID(hex)
-	if !ok {
-		t.Fatalf("ParseObjectID(%q)", hex)
-	}
-	return sha
+	return &jsmodels.Event{Did: feedTestRepoDid, Kind: jsmodels.EventKindCommit, Commit: &jsmodels.Commit{
+		Operation:  op,
+		Collection: refsCollection,
+		RKey:       refsRkey,
+		Record:     record,
+	}}
 }
 
 func pollFor(t *testing.T, what string, ready func() bool) {
@@ -159,33 +142,28 @@ func feedFor(t *testing.T, deployErr error) (*Feed, *deployRecorder, *recordReco
 	t.Helper()
 	d := &deployRecorder{}
 	r := &recordRecorder{}
-	f := New(nil, &config.Config{}, enabledCf(t), &worker.Client{}, reposync.New(), context.Background(), log.New("test"))
+	f := New(nil, &config.Config{}, enabledCf(t), &worker.Client{}, reposync.New(), context.Background(), []string{feedTestHost}, log.New("test"))
 	f.deploy = d.hook(deployErr)
 	f.record = r.hook()
-	t.Cleanup(func() {
-		f.Unsubscribe(feedTestHost)
-		f.Unsubscribe(feedTestOtherHost)
-	})
+	f.retry = time.Millisecond
 	return f, d, r
 }
 
-func TestSitefeedCursorContinuesAppviewKey(t *testing.T) {
-	f, _, _ := feedFor(t, nil)
-	if got := f.cursorKey(feedTestHost); got != "sitefeed:cursor:"+feedTestHost {
-		t.Fatalf("sitefeed cursor = %q", got)
-	}
-}
-
-func TestFeedRefOp_BranchMatchTriggersDeploy(t *testing.T) {
+func TestFeedSnapshotDeploysTheSiteBranch(t *testing.T) {
 	f, d, r := feedFor(t, nil)
-	f.fetchCtx = func(_ context.Context, repoDid string) (*worker.DeployContext, error) {
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
 		return ctxFor(), nil
 	}
 
-	f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
+	evt := snapshot(t, jsmodels.CommitOperationUpdate,
+		feedTestOtherSha+" refs/heads/other",
+		feedTestSha+" refs/heads/main",
+		feedTestOtherSha+" refs/tags/v1")
+	if err := f.handle(context.Background(), evt); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
 	pollFor(t, "the deploy call", func() bool { return len(d.got()) == 1 })
-	calls := d.got()
-	if calls[0] != (deployCall{repoDid: feedTestRepoDid, branch: "main", dir: "/"}) {
+	if calls := d.got(); calls[0] != (deployCall{repoDid: feedTestRepoDid, branch: "main", dir: "/"}) {
 		t.Fatalf("deploys = %+v, want one push on main", calls)
 	}
 
@@ -198,106 +176,171 @@ func TestFeedRefOp_BranchMatchTriggersDeploy(t *testing.T) {
 		}
 		return false
 	})
-	if deploy.Status != models.SiteDeployStatusSuccess {
-		t.Errorf("status = %q, want success", deploy.Status)
-	}
-	if deploy.Trigger != models.SiteDeployTriggerPush {
-		t.Errorf("trigger = %q, want push", deploy.Trigger)
+	if deploy.Status != models.SiteDeployStatusSuccess || deploy.Trigger != models.SiteDeployTriggerPush {
+		t.Errorf("deploy row = %+v, want a successful push", deploy)
 	}
 	if deploy.CommitSHA != feedTestSha || deploy.Branch != "main" || deploy.Dir != "/" {
-		t.Errorf("deploy row = %+v, want the pushed sha, branch and dir", deploy)
+		t.Errorf("deploy row = %+v, want main's sha, branch and dir", deploy)
 	}
 }
 
-func TestFeedSkipsNonDeployingOps(t *testing.T) {
+func TestFeedSkipsSnapshotsThatDontDeploy(t *testing.T) {
+	foreign := func(mutate func(*jsmodels.Event)) func(*testing.T) *jsmodels.Event {
+		return func(t *testing.T) *jsmodels.Event {
+			evt := snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
+			mutate(evt)
+			return evt
+		}
+	}
 	for _, tc := range []struct {
 		name string
 		ctx  *worker.DeployContext
-		op   func(*testing.T, *Feed, *deployRecorder)
+		evt  func(*testing.T) *jsmodels.Event
 	}{
 		{
-			name: "push to a branch other than the site branch",
+			name: "the site branch isn't in the snapshot",
 			ctx:  ctxFor(),
-			op: func(_ *testing.T, f *Feed, _ *deployRecorder) {
-				f.maybeDeploy(context.Background(), ctxFor(), "other", object(t, feedTestSha))
+			evt: func(t *testing.T) *jsmodels.Event {
+				return snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/other", feedTestSha+" refs/tags/main")
 			},
 		},
 		{
-			name: "push without a site config",
-			ctx:  nil,
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
+			name: "no site config",
+			evt: func(t *testing.T) *jsmodels.Event {
+				return snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
 			},
 		},
 		{
-			name: "tag push",
-			ctx:  ctxFor(),
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/tags/v1", tapc.RecordCreateAction, feedTestSha))
-			},
-		},
-		{
-			name: "deleted ref",
-			ctx:  ctxFor(),
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordDeleteAction, ""))
-			},
-		},
-		{
-			name: "record from a knot that doesn't host the repo",
+			name: "repo on a knot sitesd doesn't deploy from",
 			ctx:  ctxFor(func(dc *worker.DeployContext) { dc.Knot = feedTestOtherHost }),
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
+			evt: func(t *testing.T) *jsmodels.Event {
+				return snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
 			},
 		},
 		{
-			name: "repo missing",
-			ctx:  nil,
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, "did:plc:unknown", refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
-			},
-		},
-		{
-			name: "garbage rkey",
+			name: "deleted snapshot",
 			ctx:  ctxFor(),
-			op: func(_ *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: "~zz", Bytes: []byte{0xff}})
-			},
+			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Operation = jsmodels.CommitOperationDelete; e.Commit.Record = nil }),
 		},
 		{
-			name: "garbage record bytes",
+			name: "another collection",
 			ctx:  ctxFor(),
-			op: func(_ *testing.T, f *Feed, _ *deployRecorder) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: "refs~2fheads~2fmain", Bytes: []byte{0xff}})
-			},
+			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Collection = "org.tangled.repo.manifest" }),
 		},
 		{
-			name: "commit with only foreign collections",
+			name: "another rkey",
 			ctx:  ctxFor(),
-			op: func(t *testing.T, f *Feed, _ *deployRecorder) {
-				msg := knotfeed.Message{Type: knotfeed.TypeCommit, Commit: &knotfeed.Commit{
-					Repo: feedTestRepoDid,
-					Seq:  7,
-					Records: []knotfeed.RecordOp{
-						{Action: tapc.RecordCreateAction, Collection: "sh.tangled.repo", Rkey: "abc", Bytes: []byte("x")},
-					},
-				}}
-				if err := f.handle(feedTestHost)(context.Background(), msg); err != nil {
-					t.Errorf("handle: %v", err)
-				}
+			evt:  foreign(func(e *jsmodels.Event) { e.Commit.RKey = "other" }),
+		},
+		{
+			name: "account event",
+			ctx:  ctxFor(),
+			evt:  foreign(func(e *jsmodels.Event) { e.Kind = jsmodels.EventKindAccount; e.Commit = nil }),
+		},
+		{
+			name: "garbage record",
+			ctx:  ctxFor(),
+			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Record = json.RawMessage(`{"refs":{"$bytes":"!!"}}`) }),
+		},
+		{
+			name: "a sha that isn't an object id",
+			ctx:  ctxFor(),
+			evt: func(t *testing.T) *jsmodels.Event {
+				return snapshot(t, jsmodels.CommitOperationCreate, "nothex refs/heads/main")
 			},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, d, _ := feedFor(t, nil)
-			f.fetchCtx = func(_ context.Context, repoDid string) (*worker.DeployContext, error) {
+			f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
 				return tc.ctx, nil
 			}
-			tc.op(t, f, d)
+			if err := f.handle(context.Background(), tc.evt(t)); err != nil {
+				t.Errorf("handle: %v", err)
+			}
 			if calls := d.got(); len(calls) != 0 {
 				t.Errorf("deploys = %v, want none", calls)
 			}
 		})
+	}
+}
+
+func TestFeedWaitsOutAWorkerOutage(t *testing.T) {
+	f, d, _ := feedFor(t, nil)
+	var asked int
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		asked++
+		if asked < 3 {
+			return nil, errBoom
+		}
+		return ctxFor(), nil
+	}
+	if err := f.handle(context.Background(), snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	pollFor(t, "the deploy after the worker came back", func() bool { return len(d.got()) == 1 })
+}
+
+func TestFeedOutageEndsWithTheStream(t *testing.T) {
+	f, d, _ := feedFor(t, nil)
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		return nil, errBoom
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := f.handle(ctx, snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err == nil {
+		t.Fatal("handle returned cleanly while the worker was down, so the cursor would move past the push")
+	}
+	if calls := d.got(); len(calls) != 0 {
+		t.Errorf("deploys = %v, want none while the worker is down", calls)
+	}
+}
+
+func TestFeedSkipsARefusedRepoWithoutStalling(t *testing.T) {
+	f, d, _ := feedFor(t, nil)
+	var asked int
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		asked++
+		return nil, &worker.Error{StatusCode: 403, Name: "NotOwner", NSID: "org.tangled.temp.repo.getDeployContext"}
+	}
+	if err := f.handle(context.Background(), snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
+		t.Fatalf("one repo's refusal stalled the stream: %v", err)
+	}
+	if asked != 1 {
+		t.Errorf("worker asked %d times, want once for a refusal that won't change", asked)
+	}
+	if calls := d.got(); len(calls) != 0 {
+		t.Fatalf("unauthorized repo was deployed: %v", calls)
+	}
+}
+
+func TestBranchHeads(t *testing.T) {
+	blob := strings.Join([]string{
+		feedTestSha + " refs/heads/main",
+		feedTestSha256 + " refs/heads/sha256",
+		strings.ToUpper(feedTestOtherSha) + " refs/heads/shouting",
+		feedTestOtherSha + " refs/tags/v1",
+		feedTestOtherSha + " refs/heads/",
+		"",
+	}, "\n")
+	raw, _ := json.Marshal(map[string]any{"refs": map[string]string{"$bytes": base64.RawStdEncoding.EncodeToString([]byte(blob))}})
+	heads, err := branchHeads(raw)
+	if err != nil {
+		t.Fatalf("branchHeads: %v", err)
+	}
+	want := map[string]string{"main": feedTestSha, "sha256": feedTestSha256}
+	if len(heads) != len(want) || heads["main"] != want["main"] || heads["sha256"] != want["sha256"] {
+		t.Errorf("heads = %v, want %v", heads, want)
+	}
+}
+
+func TestCursorWithoutRedisStartsFromNow(t *testing.T) {
+	db := cursorDB{}
+	if _, err := db.GetLastTimeUs(); err == nil {
+		t.Error("a cursor came back with no redis to keep it in")
+	}
+	if err := db.SaveLastTimeUs(1); err != nil {
+		t.Errorf("save without redis: %v", err)
 	}
 }
 
@@ -307,7 +350,7 @@ func TestFeedTrigger_RecordsDeployFailure(t *testing.T) {
 		return ctxFor(), nil
 	}
 
-	f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha))
+	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha)
 
 	pollFor(t, "the deploy call", func() bool { return len(d.got()) == 1 })
 	var deploy *models.SiteDeploy
@@ -327,93 +370,14 @@ func TestFeedTrigger_RecordsDeployFailure(t *testing.T) {
 	}
 }
 
-func TestFeedHandleFailsTheCommitWhenTheWorkerIsDown(t *testing.T) {
-	f, d, _ := feedFor(t, nil)
-	f.fetchCtx = func(_ context.Context, repoDid string) (*worker.DeployContext, error) {
-		return nil, errBoom
-	}
-
-	msg := knotfeed.Message{Type: knotfeed.TypeCommit, Commit: &knotfeed.Commit{
-		Repo: feedTestRepoDid,
-		Seq:  9,
-		Records: []knotfeed.RecordOp{
-			refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha),
-		},
-	}}
-	if err := f.handle(feedTestHost)(context.Background(), msg); err == nil {
-		t.Fatal("handle accepted a commit while the worker was unreachable; the cursor would advance past a dropped deploy")
-	}
-	if calls := d.got(); len(calls) != 0 {
-		t.Errorf("deploys = %v, want none while the worker is down", calls)
-	}
-}
-
-func TestFeedSkipsOneRepoRefusalWithoutStallingKnot(t *testing.T) {
-	f, d, _ := feedFor(t, nil)
-	msg := knotfeed.Message{Type: knotfeed.TypeCommit, Commit: &knotfeed.Commit{
-		Repo: feedTestRepoDid,
-		Seq:  9,
-		Records: []knotfeed.RecordOp{
-			refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha),
-		},
-	}}
-	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
-		return nil, &worker.Error{StatusCode: 403, Name: "NotOwner", NSID: "org.tangled.temp.repo.getDeployContext"}
-	}
-	if err := f.handle(feedTestHost)(context.Background(), msg); err != nil {
-		t.Fatalf("one repo's permanent refusal stalled the knot feed: %v", err)
-	}
-	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
-		return nil, &worker.Error{StatusCode: 503, Name: "OwnershipUnverifiable", NSID: "org.tangled.temp.repo.getDeployContext"}
-	}
-	if err := f.handle(feedTestHost)(context.Background(), msg); err == nil {
-		t.Fatal("transient resolver failure advanced the cursor")
-	}
-	if calls := d.got(); len(calls) != 0 {
-		t.Fatalf("unauthorized repo was deployed: %v", calls)
-	}
-}
-
-func TestFeedSubscribeDeduplicatesAndUnsubscribes(t *testing.T) {
-	f := New(nil, &config.Config{}, nil, &worker.Client{}, reposync.New(), context.Background(), log.New("test"))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	f.Subscribe(ctx, feedTestHost)
-	f.Subscribe(ctx, feedTestHost)
-
-	f.mu.Lock()
-	count := len(f.sources)
-	f.mu.Unlock()
-	if count != 1 {
-		t.Fatalf("sources = %d, want 1 after a duplicate subscribe", count)
-	}
-
-	f.Unsubscribe(feedTestHost)
-	f.mu.Lock()
-	count = len(f.sources)
-	f.mu.Unlock()
-	if count != 0 {
-		t.Fatalf("sources = %d, want 0 after unsubscribe", count)
-	}
-
-	f.Unsubscribe(feedTestOtherHost)
-	f.mu.Lock()
-	count = len(f.sources)
-	f.mu.Unlock()
-	if count != 0 {
-		t.Fatalf("sources = %d, want 0 after unsubscribing a host with no source", count)
-	}
-}
-
 func TestFeedTrigger_LastPushWinsOverARacingDeploy(t *testing.T) {
 	f, _, r := feedFor(t, nil)
 	f.fetchCtx = func(_ context.Context, repoDid string) (*worker.DeployContext, error) {
 		return ctxFor(), nil
 	}
 
-	f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha))
-	f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestOtherSha))
+	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha)
+	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestOtherSha)
 
 	var winner *models.SiteDeploy
 	pollFor(t, "a successful deploy record for the later push", func() bool {
@@ -436,8 +400,8 @@ func TestFeedTrigger_DuplicateSameShaDeploysOnce(t *testing.T) {
 		return ctxFor(), nil
 	}
 
-	f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha))
-	f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha))
+	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha)
+	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha)
 
 	pollFor(t, "a deploy record for the push", func() bool {
 		return len(r.got()) > 0
@@ -450,7 +414,7 @@ func TestFeedTrigger_DuplicateSameShaDeploysOnce(t *testing.T) {
 
 func TestFailedPushCanRetrySameCommit(t *testing.T) {
 	f, d, r := feedFor(t, errBoom)
-	sha := object(t, feedTestSha)
+	sha := feedTestSha
 	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +440,7 @@ func TestFailedPushCanRetrySameCommit(t *testing.T) {
 func TestUnrecordedPushCanRetrySameCommit(t *testing.T) {
 	f, d, r := feedFor(t, nil)
 	r.error = errBoom
-	sha := object(t, feedTestSha)
+	sha := feedTestSha
 	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +466,7 @@ func TestFeedShutdownCancelsPushAndKeepsItsFailureRecord(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); err != nil {
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -527,7 +491,7 @@ func TestFeedShutdownCancelsPushAndKeepsItsFailureRecord(t *testing.T) {
 func TestFeedDrainDoesNotAdvanceCursorPastPush(t *testing.T) {
 	f, _, _ := feedFor(t, nil)
 	f.locks.Drain()
-	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); !errors.Is(err, context.Canceled) {
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha); !errors.Is(err, context.Canceled) {
 		t.Fatalf("push during drain = %v, want retryable cancellation", err)
 	}
 }
@@ -541,7 +505,7 @@ func TestFeedDrainWaitsForPushDeploy(t *testing.T) {
 		<-release
 		return nil
 	}
-	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); err != nil {
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha); err != nil {
 		t.Fatalf("maybeDeploy: %v", err)
 	}
 	select {
