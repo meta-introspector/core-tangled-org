@@ -215,6 +215,7 @@
         knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {};
         deliberi = self.callPackage ./nix/pkgs/deliberi.nix {};
         migrator = self.callPackage ./nix/pkgs/migrator.nix {};
+        sitesd = self.callPackage ./nix/pkgs/sitesd.nix {};
         gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
@@ -309,6 +310,7 @@
         knotmirror
         deliberi
         migrator
+        sitesd
         gitmirror
         bobbin
         tranquil-gate
@@ -357,6 +359,7 @@
         knotmirror
         deliberi
         migrator
+        sitesd
         gitmirror
         bobbin
         tranquil-gate
@@ -796,6 +799,15 @@
       imports = [./nix/modules/migrator.nix];
 
       services.tangled.migrator.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.migrator;
+    };
+    nixosModules.sitesd = {
+      lib,
+      pkgs,
+      ...
+    }: {
+      imports = [./nix/modules/sitesd.nix];
+
+      services.tangled.sitesd.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.sitesd;
     };
     nixosModules.knotmirror = {
       lib,
