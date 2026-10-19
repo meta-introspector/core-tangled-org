@@ -12,6 +12,7 @@ pub(crate) struct ErrorKind(pub(crate) &'static str);
 #[derive(Debug)]
 pub(crate) enum XrpcError {
     InvalidRequest(String),
+    NotFound(String),
     RepoNotFound { detail: String },
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
@@ -34,6 +35,7 @@ impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error, message) = match self {
             Self::InvalidRequest(m) => (StatusCode::BAD_REQUEST, "InvalidRequest", m),
+            Self::NotFound(m) => (StatusCode::NOT_FOUND, "NotFound", m),
             Self::RepoNotFound { detail } => {
                 error!(error = %detail, "repo not found");
                 (

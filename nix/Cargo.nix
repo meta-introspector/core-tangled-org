@@ -10351,6 +10351,10 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "knot-pack";
+            packageId = "knot-pack";
+          }
+          {
             name = "opentelemetry";
             packageId = "opentelemetry";
             usesDefaultFeatures = false;
@@ -10698,6 +10702,14 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-resource";
+            packageId = "knot-resource";
+          }
+          {
             name = "metrics";
             packageId = "metrics";
           }
@@ -10857,6 +10869,14 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "knot-cob";
+            packageId = "knot-cob";
+          }
+          {
+            name = "knot-cobs";
+            packageId = "knot-cobs";
+          }
+          {
             name = "knot-git";
             packageId = "knot-git";
           }
@@ -10931,6 +10951,18 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
           {
             name = "tokio";
             packageId = "tokio";
@@ -20960,6 +20992,10 @@ rec {
           {
             name = "knot-postreceive";
             packageId = "knot-postreceive";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "knot-resource";

@@ -11,6 +11,8 @@ bobbin-runtime = { workspace = true }
 gitmirror-db = { workspace = true }
 gitmirror-git = { workspace = true }
 gix-receive-pack = { workspace = true }
+knot-cob = { workspace = true }
+knot-cobs = { workspace = true }
 knot-git = { workspace = true }
 knot-langs = { workspace = true }
 knot-types = { workspace = true }
@@ -44,6 +46,9 @@ tempfile = "3"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "io-util"] }
+knot-record = { workspace = true }
+knot-runtime = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 
 [lints]
 workspace = true
