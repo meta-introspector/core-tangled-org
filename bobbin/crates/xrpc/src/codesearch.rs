@@ -11,7 +11,9 @@ use lexicons::org_tangled::temp::search::search_code::{
     self, Chunk, FileResult, Highlight, SearchCodeOutput,
 };
 
-use crate::{AppState, FETCH_CONCURRENCY, XrpcError, view::build_repo_view_basic};
+use crate::{
+    AppState, FETCH_CONCURRENCY, XrpcError, repo::org_repo_view, view::build_repo_view_basic,
+};
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 100;
@@ -127,7 +129,7 @@ async fn hydrate_repos(
     state: &AppState,
     viewer: Option<&Did>,
     matches: &[(Did, FileMatch)],
-) -> HashMap<Did, lexicons::sh_tangled::repo::RepoViewBasic> {
+) -> HashMap<Did, lexicons::org_tangled::repo::RepoViewBasic> {
     let mut seen = HashSet::new();
     let dids: Vec<Did> = matches
         .iter()
@@ -137,7 +139,7 @@ async fn hydrate_repos(
 
     stream::iter(dids.into_iter().map(|did| async move {
         match build_repo_view_basic(state, viewer, &did).await {
-            Ok(view) => Some((did, view)),
+            Ok(view) => Some((did, org_repo_view(view))),
             Err(err) => {
                 tracing::warn!(%did, error = %err, "skipping code search result, repo hydration failed");
                 None

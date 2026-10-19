@@ -109,7 +109,7 @@ fn org_actor_viewer(value: sh_actor::ViewerState) -> org_actor::ViewerState {
     }
 }
 
-fn org_repo_view(value: sh_repo::RepoViewBasic) -> org_repo::RepoViewBasic {
+pub(crate) fn org_repo_view(value: sh_repo::RepoViewBasic) -> org_repo::RepoViewBasic {
     org_repo::RepoViewBasic {
         created_at: value.created_at,
         description: value.description,
