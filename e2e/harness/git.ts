@@ -68,8 +68,9 @@ export const forgetKey = async (who: Account) => {
 };
 
 // BatchMode and ConnectTimeout make a dead host fail fast instead of prompting
+// -F /dev/null so that a personal ssh config isn't used
 const sshFor = (key: string) =>
-	`ssh -i ${key} -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR`;
+	`ssh -F /dev/null -i ${key} -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR`;
 
 // as the ssh user the knot reads keys on the spot, plain "git" only sees the ones gathered so far
 const remoteOf = (who: Account, repoDid: string) => {
