@@ -1429,6 +1429,127 @@ async fn a_handle_in_the_url_identifies_a_visitor_and_lets_a_multi_key_client_fi
     );
 }
 
+// every miss spends a lookup token, and with the clock frozen the budget never refills
+const LOOKUP_BURST: usize = 8;
+
+struct Drained {
+    scratch: TempDir,
+    layout: Layout,
+    repo_did: RepoDid,
+    accounts: Accounts,
+    port: u16,
+    owner_key: String,
+    late_key: String,
+}
+
+// git mangles a did's colons in an ssh url, so the user goes in through -l instead
+async fn push_as(work: &Path, fx: &Drained, user: &AccountDid, key: &str) -> (bool, String) {
+    let ssh = format!("ssh -i {key} -l {user} {UNSHARED_SSH}");
+    let url = format!("ssh://127.0.0.1:{}/{}", fx.port, fx.repo_did);
+    let work = work.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        git(&work, &[("GIT_SSH_COMMAND", &ssh)], &["push", &url, "main"])
+    })
+    .await
+    .unwrap()
+}
+
+fn late_did() -> AccountDid {
+    AccountDid::new("did:plc:late").unwrap()
+}
+
+// the owner's keys get cached, then other accounts use up the peer's budget. the key set
+// doesn't have either published key, so a push can only get in through its claim
+async fn drained_peer() -> Drained {
+    let scratch = tempfile::tempdir().unwrap();
+    let (owner_key, owner_line) = keygen(scratch.path(), "owner");
+    let (late_key, late_line) = keygen(scratch.path(), "late");
+    let (_, other_line) = keygen(scratch.path(), "other");
+    let (layout, repo_did, index) = registered_index(&scratch, knot_index::KeyBudget::DEFAULT);
+    let other_blob = russh::keys::ssh_key::PublicKey::from_openssh(&other_line)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    index.keys().record(
+        &owner(),
+        vec![knot_types::OfferedKey::from_bytes(other_blob)],
+        forever(),
+    );
+    index.keys().mark_ready(index.generation());
+
+    let accounts = Accounts::publishing(HashMap::from([
+        (owner(), vec![owner_line]),
+        (late_did(), vec![late_line]),
+    ]));
+    let port = launch(
+        &scratch.path().join("hostkey"),
+        layout.clone(),
+        Arc::clone(&index),
+        accounts.clone(),
+    )
+    .await;
+    let mut users = vec![owner().to_string()];
+    users.extend((0..LOOKUP_BURST).map(|n| format!("did:plc:stranger{n}")));
+    for user in users {
+        let key = owner_key.clone();
+        tokio::task::spawn_blocking(move || ssh_bare_as(&key, &user, port))
+            .await
+            .unwrap();
+    }
+    Drained {
+        scratch,
+        layout,
+        repo_did,
+        accounts,
+        port,
+        owner_key,
+        late_key,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cached_claim_still_pushes_when_the_lookup_budget_is_empty() {
+    let fx = drained_peer().await;
+    let before = fx.accounts.listings();
+
+    let work = fx.scratch.path().join("work");
+    let head = seed_work(&work);
+    let (ok, out) = push_as(&work, &fx, &owner(), &fx.owner_key).await;
+    assert!(
+        ok,
+        "the owner's keys are cached, so the claim needs no lookup and no token, and an empty \
+         budget mustn't refuse a key the key set hasn't indexed yet:\n{out}"
+    );
+    assert_eq!(
+        main_tip(&fx.layout, &fx.repo_did),
+        Some(Oid::from_hex(&head).unwrap())
+    );
+    assert_eq!(
+        fx.accounts.listings(),
+        before,
+        "a cache hit must not reach the pds"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_uncached_claim_over_budget_is_refused_without_a_lookup() {
+    let fx = drained_peer().await;
+    let before = fx.accounts.listings();
+
+    let work = fx.scratch.path().join("work");
+    seed_work(&work);
+    let (ok, out) = push_as(&work, &fx, &late_did(), &fx.late_key).await;
+    assert!(
+        !ok,
+        "a claim that would need a lookup the budget can't pay for mustn't be answered:\n{out}"
+    );
+    assert_eq!(
+        fx.accounts.listings(),
+        before,
+        "an over-budget peer must not get a lookup"
+    );
+}
+
 fn registered_blob(fx: &Fixture) -> Vec<u8> {
     russh::keys::ssh_key::PublicKey::from_openssh(
         &std::fs::read_to_string(fx.scratch.path().join("client.pub")).unwrap(),

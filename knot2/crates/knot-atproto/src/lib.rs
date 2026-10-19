@@ -487,6 +487,23 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         filled.value.resolution
     }
 
+    // what `claimed_pubkeys` has cached, without fetching anything
+    pub async fn cached_claimed_pubkeys(&self, did: &AccountDid) -> Option<ClaimedKeys> {
+        let now = self.clock.now_unix_micros();
+        let cached = self.claimed.get(did).await?;
+        (cached.expires_at > now).then_some(cached.resolution)
+    }
+
+    // what `resolve_handle_to_did` has cached, without fetching anything
+    pub async fn cached_handle_did(&self, handle: &Handle) -> Option<AccountDid> {
+        let now = self.clock.now_unix_micros();
+        let cached = self.handles.get(handle).await?;
+        match cached.resolution {
+            HandleResolution::Bound(did) if cached.expires_at > now => Some(did),
+            _ => None,
+        }
+    }
+
     async fn fill_claimed(&self, did: &AccountDid, now: UnixMicros) -> Cached<ClaimedKeys> {
         match self.resolve_pubkeys(did).await {
             Ok(keys) => Cached {

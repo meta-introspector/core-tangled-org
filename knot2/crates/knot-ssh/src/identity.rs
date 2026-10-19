@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use knot_atproto::ClaimedKeys;
 use knot_index::{Coverage, Resolved};
+use knot_resource::AdmitGuard;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, OfferedKey, OwnerRef};
 
@@ -119,26 +120,41 @@ async fn resolve_claim<H: HttpTransport, C: Clock>(
     claim: &OwnerRef,
     peer: Option<IpAddr>,
 ) -> Claimed {
-    let Ok(_peer_guard) = state.lookup_peers.admit(peer, state.atproto.now()) else {
-        tracing::debug!(?peer, "ssh auth couldn't check a claim, peer budget spent");
-        return Claimed::Unreadable;
-    };
+    // if it's already cached, just reuse it from the cache instead of spending lookup budget
+    let mut guard = None;
     let did = match claim {
         OwnerRef::Did(did) => AccountDid::from(did.clone()),
-        OwnerRef::Handle(handle) => match state.atproto.resolve_handle_to_did(handle).await {
-            Ok(did) => did,
-            Err(error) => {
-                tracing::warn!(
-                    ?peer,
-                    handle = handle.as_str(),
-                    %error,
-                    "ssh auth couldn't resolve the handle in the login name"
-                );
-                return Claimed::Unreadable;
+        OwnerRef::Handle(handle) => match state.atproto.cached_handle_did(handle).await {
+            Some(did) => did,
+            None => {
+                if !admit_lookup(state, peer, &mut guard) {
+                    return Claimed::Unreadable;
+                }
+                match state.atproto.resolve_handle_to_did(handle).await {
+                    Ok(did) => did,
+                    Err(error) => {
+                        tracing::warn!(
+                            ?peer,
+                            handle = handle.as_str(),
+                            %error,
+                            "ssh auth couldn't resolve the handle in the login name"
+                        );
+                        return Claimed::Unreadable;
+                    }
+                }
             }
         },
     };
-    match state.atproto.claimed_pubkeys(&did).await {
+    let keys = match state.atproto.cached_claimed_pubkeys(&did).await {
+        Some(keys) => keys,
+        None => {
+            if !admit_lookup(state, peer, &mut guard) {
+                return Claimed::Unreadable;
+            }
+            state.atproto.claimed_pubkeys(&did).await
+        }
+    };
+    match keys {
         ClaimedKeys::Published(keys) => Claimed::Publishes { did, keys },
         ClaimedKeys::Unread(error) => {
             tracing::warn!(
@@ -150,4 +166,22 @@ async fn resolve_claim<H: HttpTransport, C: Clock>(
             Claimed::Unreadable
         }
     }
+}
+
+// a claim only pays once, even when both its handle and its keys need looking up
+fn admit_lookup<H: HttpTransport, C: Clock>(
+    state: &Arc<SshState<H, C>>,
+    peer: Option<IpAddr>,
+    guard: &mut Option<AdmitGuard>,
+) -> bool {
+    if guard.is_some() {
+        return true;
+    }
+    match state.lookup_peers.admit(peer, state.atproto.now()) {
+        Ok(admitted) => *guard = Some(admitted),
+        Err(_) => {
+            tracing::debug!(?peer, "ssh auth couldn't check a claim, peer budget spent");
+        }
+    }
+    guard.is_some()
 }
