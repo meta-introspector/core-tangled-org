@@ -58,7 +58,7 @@
 
 {#snippet codeBlock(lines: string[])}
 	<pre
-		class="overflow-x-auto rounded-md bg-background-inset p-sm typography-monospace-small">{lines.join(
+		class="overflow-x-auto rounded-md bg-background-inset p-sm typography-monospace">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -69,7 +69,7 @@
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
 			<div
-				class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl typography-paragraph-small"
+				class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl"
 			>
 				<p data-testid="emptyRepoNote">This is an empty repository.</p>
 				<div class="flex flex-col gap-xs">
@@ -101,7 +101,7 @@
 	{:else}
 		<div class="flex w-full place-content-center">
 			<div
-				class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl typography-paragraph-small"
+				class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl"
 			>
 				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
 				<p>

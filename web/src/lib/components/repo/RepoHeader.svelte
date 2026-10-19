@@ -95,7 +95,7 @@
 
 	<div class="flex flex-col gap-2xs">
 		<div
-			class="flex flex-wrap items-center gap-x-md gap-y-2xs typography-paragraph-small text-foreground-muted"
+			class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted"
 		>
 			{#if repo.description}
 				<span data-testid="repoDescription">{repo.description}</span>
