@@ -16,6 +16,7 @@ use crate::Directory;
 use crate::admission::BackfillAdmission;
 
 const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
+const COBS_PREFIX: &str = "refs/cobs/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskDisposition {
@@ -57,6 +58,8 @@ pub enum BackfillGitError {
     Connect(#[from] gix_transport::client::blocking_io::connect::Error),
     #[error("handshake host: {0}")]
     Handshake(#[from] gix_protocol::handshake::Error),
+    #[error("list cob refs: {0}")]
+    LsRefs(#[from] gix_protocol::ls_refs::Error),
     #[error("fetch repo: {0}")]
     Fetch(#[from] gix_protocol::fetch::Error),
     #[error("unsupported object format: {0}")]
@@ -202,7 +205,29 @@ fn fetch_into(
         None => gix_hash::Kind::Sha1,
     };
 
-    let refs = parse_refs(refs, object_hash)?;
+    let mut refs = parse_refs(refs, object_hash)?;
+    // cob refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
+    let mut prefixes = gix_protocol::ls_refs::RefPrefixes::new();
+    prefixes.extend([COBS_PREFIX.into()]);
+    let ls_refs = gix_protocol::LsRefsCommand::new(
+        Some(prefixes),
+        &handshake.capabilities,
+        ("agent", Some(AGENT.into())),
+    )
+    .invoke_blocking(&mut transport, &mut progress, false)
+    .map_err(BackfillGitError::from)?;
+    for remote_ref in &ls_refs {
+        let (name, Some(oid), _) = remote_ref.unpack() else {
+            continue;
+        };
+        if !name.starts_with(COBS_PREFIX.as_bytes()) {
+            continue;
+        }
+        let name = FullName::try_from(name.to_owned())
+            .map_err(|e| BackfillError::MalformedRefs(e.to_string()))?;
+        refs.push((oid.to_owned(), name));
+    }
+    refs.sort_by(|(_, a), (_, b)| a.cmp(b));
     let default_branch_commit = refs
         .iter()
         .find(|(_, name)| *name == default_branch)
