@@ -49,27 +49,31 @@ func (d *defaultDialer) DialContext(ctx context.Context, network, address string
 }
 
 type SafeConnectProxy struct {
-	resolver IPResolver
-	dialer   OutboundDialer
-	server   *http.Server
-	listener net.Listener
-	addr     string
-	mu       sync.Mutex
-	closed   bool
-	active   map[net.Conn]struct{}
+	resolver     IPResolver
+	dialer       OutboundDialer
+	allowPrivate bool
+	server       *http.Server
+	listener     net.Listener
+	addr         string
+	mu           sync.Mutex
+	closed       bool
+	active       map[net.Conn]struct{}
 }
 
-func NewSafeConnectProxy(resolver IPResolver, dialer OutboundDialer) *SafeConnectProxy {
+// allowPrivate lets it reach private and loopback addresses, which only a dev stack
+// whose names all resolve to loopback wants
+func NewSafeConnectProxy(resolver IPResolver, dialer OutboundDialer, allowPrivate bool) *SafeConnectProxy {
 	if resolver == nil {
 		resolver = defaultResolver{}
 	}
 	if dialer == nil {
-		dialer = SSRFDialer(false)
+		dialer = SSRFDialer(allowPrivate)
 	}
 	p := &SafeConnectProxy{
-		resolver: resolver,
-		dialer:   dialer,
-		active:   make(map[net.Conn]struct{}),
+		resolver:     resolver,
+		dialer:       dialer,
+		allowPrivate: allowPrivate,
+		active:       make(map[net.Conn]struct{}),
 	}
 	return p
 }
@@ -244,7 +248,7 @@ func halfClose(conn net.Conn) {
 func (p *SafeConnectProxy) resolveAndVerify(ctx context.Context, host string) ([]netip.Addr, error) {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		addr = addr.Unmap()
-		if !ssrf.IsPublicIPAddress(net.IP(addr.Unmap().AsSlice())) {
+		if !p.safe(addr) {
 			return nil, fmt.Errorf("direct IP %s is not a safe public address", addr)
 		}
 		return []netip.Addr{addr}, nil
@@ -261,10 +265,14 @@ func (p *SafeConnectProxy) resolveAndVerify(ctx context.Context, host string) ([
 	addrs := make([]netip.Addr, 0, len(resolved))
 	for _, addr := range resolved {
 		addr = addr.Unmap()
-		if !ssrf.IsPublicIPAddress(net.IP(addr.Unmap().AsSlice())) {
+		if !p.safe(addr) {
 			return nil, fmt.Errorf("host %q resolved to unsafe IP %s (all answers must be safe)", host, addr)
 		}
 		addrs = append(addrs, addr)
 	}
 	return addrs, nil
+}
+
+func (p *SafeConnectProxy) safe(addr netip.Addr) bool {
+	return p.allowPrivate || ssrf.IsPublicIPAddress(net.IP(addr.AsSlice()))
 }

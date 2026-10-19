@@ -25,6 +25,7 @@ import (
 	tangled "tangled.org/core/api/tangled"
 	"tangled.org/core/migrator/config"
 	"tangled.org/core/migrator/db"
+	"tangled.org/core/netutil"
 )
 
 var (
@@ -62,6 +63,10 @@ func NewClient(cfg *config.Config, database *db.DB, directory identity.Directory
 	oauthConfig := indigooauth.NewPublicConfig(clientID, callback, scopes)
 	app := indigooauth.NewClientApp(&oauthConfig, store)
 	app.Dir = directory
+	if cfg.AllowPrivateNetworks {
+		app.Client.Transport = netutil.SSRFTransport(true)
+		app.Resolver.Client.Transport = netutil.SSRFTransport(true)
+	}
 	return &Client{
 		app:        app,
 		store:      store,

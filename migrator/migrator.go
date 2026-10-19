@@ -32,7 +32,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	defer database.Close()
 	database.MaxActivePerOwner = cfg.MaxActivePerOwner
 
-	connectProxy := netutil.NewSafeConnectProxy(nil, nil)
+	connectProxy := netutil.NewSafeConnectProxy(nil, nil, cfg.AllowPrivateNetworks)
 	proxyAddr, err := connectProxy.Start()
 	if err != nil {
 		return fmt.Errorf("starting connect proxy: %w", err)

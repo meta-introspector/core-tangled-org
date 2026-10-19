@@ -20,6 +20,8 @@ export MIGRATOR_HOSTNAME=migrator.tngl.boltless.dev
 export MIGRATOR_APP_URL=https://web.tngl.boltless.dev
 export MIGRATOR_PLC_URL=https://plc.tngl.boltless.dev
 export MIGRATOR_GITHUB_HOST=github.tngl.boltless.dev
+# the github stub resolves to loopback here, which the import proxy refuses otherwise
+export MIGRATOR_ALLOW_PRIVATE_NETWORKS=true
 export MIGRATOR_DB_PATH=$data/migrator.db
 export MIGRATOR_WORK_DIR=$data/scratch
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt

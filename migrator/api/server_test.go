@@ -90,8 +90,6 @@ func (ts *testServer) do(t *testing.T, method, path, token string, body any) *ht
 
 func setupTestServer(t *testing.T) *testServer {
 	t.Helper()
-	// the local test pds dials on loopback, which the oauth client's ssrf guard refuses
-	t.Setenv("ATPROTO_OAUTH_DEV", "1")
 	dir := t.TempDir()
 	database, err := db.Make(context.Background(), filepath.Join(dir, "api_test.db"))
 	if err != nil {
@@ -107,6 +105,8 @@ func setupTestServer(t *testing.T) *testServer {
 		PrivateKey: "private-multibase",
 		MasterKey:  base64.StdEncoding.EncodeToString(rawKey),
 		WorkDir:    filepath.Join(dir, "work"),
+		// the local test pds listens on loopback
+		AllowPrivateNetworks: true,
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

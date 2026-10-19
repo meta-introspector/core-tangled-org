@@ -118,8 +118,6 @@ func (g *grantStub) serviceAuth(w http.ResponseWriter, r *http.Request) {
 
 func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 	t.Helper()
-	// the stub pds dials on loopback, which the oauth client's ssrf guard refuses
-	t.Setenv("ATPROTO_OAUTH_DEV", "1")
 	dir := t.TempDir()
 	database, err := db.Make(context.Background(), filepath.Join(dir, "api_grant.db"))
 	if err != nil {
@@ -136,6 +134,8 @@ func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 	cfg := &config.Config{
 		Hostname: "migrator.example.com", PrivateKey: serviceKey.Multibase(),
 		MasterKey: base64.StdEncoding.EncodeToString(rawKey), WorkDir: dir,
+		// the stub pds listens on loopback
+		AllowPrivateNetworks: true,
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

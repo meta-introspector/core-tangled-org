@@ -31,6 +31,9 @@ type Config struct {
 
 	GitHubHost string `env:"MIGRATOR_GITHUB_HOST, default=github.com"`
 
+	// lets imports reach private and loopback addresses, for dev stacks whose names resolve there
+	AllowPrivateNetworks bool `env:"MIGRATOR_ALLOW_PRIVATE_NETWORKS, default=false"`
+
 	Concurrency int    `env:"MIGRATOR_CONCURRENCY, default=4"`
 	WorkDir     string `env:"MIGRATOR_WORK_DIR, default=/tmp/migrator"`
 

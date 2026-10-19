@@ -48,7 +48,7 @@ func (m *mockDialer) DialContext(_ context.Context, _, address string) (net.Conn
 }
 
 func TestProxyRejectsNonConnect(t *testing.T) {
-	p := NewSafeConnectProxy(nil, nil)
+	p := NewSafeConnectProxy(nil, nil, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestProxyRejectsNonConnect(t *testing.T) {
 }
 
 func TestProxyRejectsBadPort(t *testing.T) {
-	p := NewSafeConnectProxy(nil, nil)
+	p := NewSafeConnectProxy(nil, nil, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestProxyRejectsBadPort(t *testing.T) {
 }
 
 func TestProxyRejectsDirectPrivateIP(t *testing.T) {
-	p := NewSafeConnectProxy(nil, nil)
+	p := NewSafeConnectProxy(nil, nil, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestProxyRejectsMixedDNSAnswer(t *testing.T) {
 			},
 		},
 	}
-	p := NewSafeConnectProxy(res, nil)
+	p := NewSafeConnectProxy(res, nil, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestProxyPermitsSafeDestinationAndDialsPinnedIP(t *testing.T) {
 		},
 	}
 	dialer := &mockDialer{}
-	p := NewSafeConnectProxy(res, dialer)
+	p := NewSafeConnectProxy(res, dialer, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +184,46 @@ func TestProxyPermitsSafeDestinationAndDialsPinnedIP(t *testing.T) {
 	}
 }
 
+func TestProxyReachesLoopbackOnlyWhenAllowed(t *testing.T) {
+	loopback := netip.MustParseAddr("127.0.0.1")
+	res := &mockResolver{
+		ips: map[string][]netip.Addr{
+			"github.tngl.boltless.dev": {loopback},
+		},
+	}
+	for _, allow := range []bool{false, true} {
+		dialer := &mockDialer{}
+		p := NewSafeConnectProxy(res, dialer, allow)
+		addr, err := p.Start()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "CONNECT github.tngl.boltless.dev:443 HTTP/1.1\r\nHost: github.tngl.boltless.dev:443\r\n\r\n")
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		conn.Close()
+		p.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := http.StatusForbidden
+		if allow {
+			want = http.StatusOK
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("allowPrivate=%v: status = %d, want %d", allow, resp.StatusCode, want)
+		}
+		if allow != (dialer.dialedAddr == "127.0.0.1:443") {
+			t.Fatalf("allowPrivate=%v: dialed %q", allow, dialer.dialedAddr)
+		}
+	}
+}
+
 func TestProxyTriesEveryResolvedAddress(t *testing.T) {
 	unreachable := netip.MustParseAddr("140.82.112.4")
 	reachable := netip.MustParseAddr("140.82.113.4")
@@ -193,7 +233,7 @@ func TestProxyTriesEveryResolvedAddress(t *testing.T) {
 	dialer := &mockDialer{
 		failOn: map[string]error{unreachable.String() + ":443": errors.New("network is unreachable")},
 	}
-	p := NewSafeConnectProxy(res, dialer)
+	p := NewSafeConnectProxy(res, dialer, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +272,7 @@ func TestProxyReleasesATunnelThatStopsTalking(t *testing.T) {
 	defer peerConn.Close()
 	dialer := &pipeDialer{conn: serverConn}
 
-	p := NewSafeConnectProxy(res, dialer)
+	p := NewSafeConnectProxy(res, dialer, false)
 	addr, err := p.Start()
 	if err != nil {
 		t.Fatal(err)

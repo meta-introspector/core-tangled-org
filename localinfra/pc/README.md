@@ -82,9 +82,9 @@ the knot already has.
   ```
 - linux ports: `sysctl net.ipv4.ip_unprivileged_port_start=443` lets the forwarder bind
   443 without root, and `doctor` says so when it can't.
-- loopback alias: if using `TNGL_IP=11.0.0.253` (for older hydrant or the migrator github
-  stub flow), macos needs `sudo ifconfig lo0 alias 11.0.0.253/32` (lost on reboot) and
-  `--online`.
+- loopback alias: if using `TNGL_IP=11.0.0.253` (for a hydrant older than
+  `HYDRANT_ALLOW_PRIVATE_NETWORKS`), macos needs `sudo ifconfig lo0 alias 11.0.0.253/32`
+  (lost on reboot) and `--online`.
 - caddy binds 443. if colima or podman holds it, set `TNGL_HTTPS_PORT` in
   `localinfra/pc/.env`.
 
