@@ -11,6 +11,15 @@ if [ ! -s "$TNGL_CERTS/github.env" ]; then
 	printf 'GITHUB_CLIENT_ID=ghstub-client-id\nGITHUB_CLIENT_SECRET=ghstub-client-secret\nGITHUB_SESSION_SECRET=%s\nGITHUB_APP_SLUG=tangled-dev-stub\n' "$secret" > "$TNGL_CERTS/github.env"
 fi
 
+# fonts and logos only exist as a nix package, and web-hash covers web/static so a change rebuilds
+static=$(cd "$TNGL_ROOT" && nix build .#web-static-files --no-link --print-out-paths)
+if [ "$(cat "$data/static" 2>/dev/null || true)" != "$static" ] || [ ! -d "$web/static/fonts" ]; then
+	mkdir -p "$web/static"
+	rm -rf "$web/static/fonts" "$web/static/logos"
+	cp -fr --no-preserve=ownership,mode "$static"/* "$web/static"
+	echo "$static" > "$data/static"
+fi
+
 want="$(node "$TNGL_ROOT/e2e/harness/web-hash.ts") $(cksum < "$TNGL_PC/services/web/web.env" | cut -d ' ' -f 1)"
 [ "$(cat "$data/built" 2>/dev/null || true)" != "$want" ] || { patch-workerd "$web"; exit 0; }
 
