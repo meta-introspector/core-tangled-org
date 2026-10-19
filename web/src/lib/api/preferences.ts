@@ -1,4 +1,4 @@
-import { ok } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
 import type { BobbinContext } from "$lib/api/client";
 import { mainSchema as getPreferencesSchema } from "$lib/api/lexicons/types/com/bad-example/pocket/getPreferences";
 import { mainSchema as putPreferencesSchema } from "$lib/api/lexicons/types/com/bad-example/pocket/putPreferences";
@@ -22,9 +22,15 @@ export const hostOf = (input: string): string =>
 
 type StoredPreferences = Awaited<ReturnType<typeof readStored>>;
 
+// pocket answers NotFound for an account that never saved anything, which is just an empty list
 const readStored = async (ctx: BobbinContext) => {
-	const { preferences } = await ok(ctx.xrpc.call(getPreferencesSchema, { params: {} }));
-	return preferences;
+	try {
+		const { preferences } = await ok(ctx.xrpc.call(getPreferencesSchema, { params: {} }));
+		return preferences;
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && cause.error === "NotFound") return [];
+		throw cause;
+	}
 };
 
 const itemsOf = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
