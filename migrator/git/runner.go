@@ -261,6 +261,11 @@ func HardenedGitEnv(proxyAddr, askpassBin, homeDir string, askpassHost, askpassT
 		)
 	}
 
+	// git gets none of our env, but a trust store set for the whole process is the operator's
+	if ca := os.Getenv("SSL_CERT_FILE"); ca != "" {
+		env = append(env, "GIT_SSL_CAINFO="+ca)
+	}
+
 	if askpassBin != "" {
 		env = append(env,
 			"GIT_ASKPASS="+askpassBin,

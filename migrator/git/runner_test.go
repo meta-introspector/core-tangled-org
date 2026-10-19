@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,5 +124,20 @@ func TestClassifyGitErrorKeepsRepoNotFoundRetryable(t *testing.T) {
 	err = ClassifyGitError("fatal: Authentication failed for 'https://github.com/alice/repo.git/'", nil)
 	if !errors.Is(err, ErrAuthRequired) || errors.Is(err, ErrRepoNotFound) {
 		t.Fatalf("error = %v, want ErrAuthRequired only", err)
+	}
+}
+
+func TestHardenedGitEnvTrustsTheProcessCertFile(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "")
+	for _, kv := range HardenedGitEnv("", "", t.TempDir(), "", "") {
+		if strings.HasPrefix(kv, "GIT_SSL_CAINFO=") {
+			t.Fatalf("set %s with no SSL_CERT_FILE", kv)
+		}
+	}
+
+	t.Setenv("SSL_CERT_FILE", "/etc/local-root.crt")
+	env := HardenedGitEnv("", "", t.TempDir(), "", "")
+	if !slices.Contains(env, "GIT_SSL_CAINFO=/etc/local-root.crt") {
+		t.Fatalf("env %q doesn't point git at SSL_CERT_FILE", env)
 	}
 }
