@@ -1,15 +1,15 @@
 mod common;
 
 use axum::Router;
-use axum::body::{Body, Bytes};
-use http::{Request, StatusCode, header};
-use tower::ServiceExt;
+use axum::body::Body;
+use http::{Request, StatusCode};
 
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
-use knot_types::{AccountDid, RepoDid, RepoName, RepoRkey, Syncers, Visibility};
+use knot_types::{AccountDid, RepoDid, Syncers, Visibility};
 
 use common::{
-    World, commit_file, declared, git_router, nsid, owner, service_jwt, sh_git, tag_early,
+    Answer, World, answer_from, commit_file, committed_repo, declared, git_router, nsid, owner,
+    request, service_jwt, stranger, tag_early,
 };
 
 const PUSH: &str = "org.tangled.git.receivePack";
@@ -26,10 +26,6 @@ struct Stand {
     head: String,
 }
 
-fn stranger() -> AccountDid {
-    AccountDid::new("did:plc:stranger").unwrap()
-}
-
 fn bearer(actor: &AccountDid) -> String {
     bearer_for(PUSH, actor)
 }
@@ -38,40 +34,13 @@ fn bearer_for(lxm: &str, actor: &AccountDid) -> String {
     format!("Bearer {}", service_jwt(&nsid(lxm), actor))
 }
 
-fn repo(world: &World, name: &str, visibility: Visibility) -> (RepoDid, tempfile::TempDir, String) {
-    let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
-    world.layout.create(&did).unwrap();
-    world.register_as(
-        &did,
-        &RepoName::new(name).unwrap(),
-        &RepoRkey::new(name).unwrap(),
-        visibility,
-    );
-    let work = tempfile::tempdir().unwrap();
-    sh_git(work.path(), &["init", "-q", "-b", "main"]);
-    commit_file(
-        work.path(),
-        "README.md",
-        name.as_bytes(),
-        "first",
-        "2026-06-01T12:30:00+02:00",
-    );
-    let bare = world.layout.repo_path(&did).unwrap();
-    sh_git(work.path(), &["push", "-q", bare.to_str().unwrap(), "main"]);
-    sh_git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
-    let head = sh_git(work.path(), &["rev-parse", "HEAD"])
-        .trim()
-        .to_string();
-    (did, work, head)
-}
-
 fn stand() -> Stand {
     stand_in(World::new())
 }
 
 fn stand_in(world: World) -> Stand {
-    let (hidden, work, head) = repo(&world, "hidden", Visibility::Private);
-    let (open, _open_work, _) = repo(&world, "open", Visibility::Public);
+    let (hidden, work, head) = committed_repo(&world, "hidden", Visibility::Private);
+    let (open, _open_work, _) = committed_repo(&world, "open", Visibility::Public);
     let router = git_router(&world);
     Stand {
         world,
@@ -84,43 +53,17 @@ fn stand_in(world: World) -> Stand {
     }
 }
 
-type Answer = (StatusCode, Vec<(String, String)>, Bytes);
-
 async fn send(router: &Router, request: Request<Body>) -> Answer {
-    let response = router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let mut headers: Vec<(String, String)> = response
-        .headers()
-        .iter()
-        .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
-        .collect();
-    headers.sort();
-    (
-        status,
-        headers,
-        axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap(),
-    )
+    answer_from(router, request, &[], &[]).await
 }
 
 fn ask(method: &str, uri: &str, auth: Option<&str>, body: Vec<u8>) -> Request<Body> {
-    let mut builder = Request::builder().method(method).uri(uri);
-    if let Some(auth) = auth {
-        builder = builder.header(header::AUTHORIZATION, auth);
-    }
-    builder.body(Body::from(body)).unwrap()
+    request(method, uri, auth, None, body)
 }
 
 fn lfs_ask(method: &str, uri: &str, auth: Option<&str>, body: Vec<u8>) -> Request<Body> {
-    let mut request = ask(method, uri, auth, body);
-    if method == "POST" {
-        request.headers_mut().insert(
-            header::CONTENT_TYPE,
-            "application/vnd.git-lfs+json".parse().unwrap(),
-        );
-    }
-    request
+    let content_type = (method == "POST").then_some("application/vnd.git-lfs+json");
+    request(method, uri, auth, content_type, body)
 }
 
 async fn hidden_and_missing(

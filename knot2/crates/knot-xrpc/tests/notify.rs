@@ -7,9 +7,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
-use knot_types::{AccountDid, Did, RecordRkey, RefName, RepoDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{Did, RecordRkey, RefName, RepoDid, Syncers, UnixSeconds, Visibility};
 
-use common::{Sent, World, declared, nsid, owner, post_authed};
+use common::{Sent, World, declared, nsid, owner, post_authed, squid};
 use knot_xrpc::notify::SweepMemory;
 
 const WRITE: &str = "org.tangled.space.notifyWrite";
@@ -23,10 +23,6 @@ fn bobbin() -> Did {
 
 fn deliberi() -> Did {
     Did::new_owned("did:web:deliberi.example").unwrap()
-}
-
-fn squid() -> AccountDid {
-    AccountDid::new("did:plc:squid").unwrap()
 }
 
 // every syncer publishes its endpoint at https://<host>, like did:web

@@ -4,26 +4,24 @@ use http::StatusCode;
 use knot_types::{AccountDid, RepoDid, Visibility};
 
 use common::{
-    World, bearer_headers, bobbin, get_with_headers, ghost, knot_service_did, nsid, owner, post_as,
-    world_declaring,
+    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, bobbin, get_answer,
+    knot_service_did, nsid, owner, post_as, world_declaring,
 };
 
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const CREATE: &str = "com.atproto.repo.createRecord";
 
-async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> (StatusCode, String) {
+async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> Answer {
     let headers = bearer_headers(&nsid(DESCRIBE), actor, &knot_service_did());
     let path = format!("/xrpc/{DESCRIBE}?repo={did}");
-    let (status, _, body) = get_with_headers(world, &path, headers).await;
-    let body = String::from_utf8_lossy(&body).replace(did.as_str(), "<repo>");
-    (status, body)
+    get_answer(world, &path, headers, did, NO_DATE_OR_LENGTH).await
 }
 
 #[tokio::test]
 async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
     let world = world_declaring(&[DESCRIBE]);
     let open = world.fixture_repo("open", Visibility::Public);
-    let (status, body) = describe_as(&world, &open, &bobbin()).await;
+    let (status, _, body) = describe_as(&world, &open, &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
@@ -31,20 +29,22 @@ async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
 async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let ghost = ghost();
 
-    let private = describe_as(&world, &hidden, &bobbin()).await;
-    let missing = describe_as(&world, &ghost, &bobbin()).await;
+    let private = asked_as_missing(
+        &hidden,
+        async |did| describe_as(&world, did, &bobbin()).await,
+        "nobody holds a lease yet",
+    )
+    .await;
     assert_ne!(private.0, StatusCode::OK);
-    assert_eq!(private, missing, "nobody holds a lease yet");
 
-    let (member, _) = describe_as(&world, &hidden, &owner()).await;
+    let (member, _, _) = describe_as(&world, &hidden, &owner()).await;
     assert_eq!(
         member,
         StatusCode::OK,
         "the owner's read renews their lease"
     );
-    let (covered, body) = describe_as(&world, &hidden, &bobbin()).await;
+    let (covered, _, body) = describe_as(&world, &hidden, &bobbin()).await;
     assert_eq!(covered, StatusCode::OK, "{body}");
 }
 
@@ -52,7 +52,7 @@ async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_leas
 async fn a_declared_syncer_is_refused_a_method_outside_its_list() {
     let world = world_declaring(&["com.atproto.sync.getRepo"]);
     let open = world.fixture_repo("open", Visibility::Public);
-    let (status, body) = describe_as(&world, &open, &bobbin()).await;
+    let (status, _, body) = describe_as(&world, &open, &bobbin()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
 
@@ -61,13 +61,16 @@ async fn an_undeclared_service_did_is_a_stranger() {
     let world = world_declaring(&[DESCRIBE]);
     let open = world.fixture_repo("open", Visibility::Public);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let ghost = ghost();
     let deliberi = AccountDid::new("did:web:deliberi.example").unwrap();
 
-    let (status, body) = describe_as(&world, &open, &deliberi).await;
+    let (status, _, body) = describe_as(&world, &open, &deliberi).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let private = describe_as(&world, &hidden, &deliberi).await;
-    assert_eq!(private, describe_as(&world, &ghost, &deliberi).await);
+    let private = asked_as_missing(
+        &hidden,
+        async |did| describe_as(&world, did, &deliberi).await,
+        "an undeclared service",
+    )
+    .await;
     assert_ne!(private.0, StatusCode::OK);
 }
 

@@ -3,15 +3,12 @@ mod common;
 use axum::Router;
 use axum::body::Body;
 use http::{HeaderMap, Request, StatusCode};
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{RepoRegistryCob, Spindle, set_repo_spindle};
-use knot_git::Repo;
-use knot_types::{AccountDid, OwnerDid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
 use tower::ServiceExt;
 
 use common::{
-    World, bearer_headers, declared, get_with_headers, ghost, git_router, knot_service_did, nsid,
-    owner, post_as,
+    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, declared, get_answer,
+    git_router, knot_service_did, name_spindle, nsid, owner, post_as,
 };
 
 const LIST_REFS: &str = "org.tangled.git.listRefs";
@@ -27,40 +24,20 @@ fn other_ci() -> AccountDid {
     AccountDid::new("did:web:elsewhere.example").unwrap()
 }
 
-fn service(did: &AccountDid) -> ServiceDid {
-    ServiceDid::new(did.as_str()).unwrap()
-}
-
-fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
-    let meta = Repo::open(&world.state.meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let object = store.list::<RepoRegistryCob>().unwrap()[0];
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    set_repo_spindle(
-        &store,
-        &CobHome::from(&world.state.knot_did),
-        object,
-        Spindle {
-            owner: OwnerDid::from(owner()),
-            repo: repo.clone(),
-            spindle: spindle.map(service),
-        },
-        &signer,
-        UnixSeconds::new(1_000),
-    )
-    .unwrap();
-    world.state.index.refresh_registry().unwrap();
-}
-
 fn bearer(lxm: &str, actor: &AccountDid) -> HeaderMap {
     bearer_headers(&nsid(lxm), actor, &knot_service_did())
 }
 
-async fn list_refs_as(world: &World, repo: &RepoDid, actor: &AccountDid) -> (StatusCode, String) {
+async fn list_refs_as(world: &World, repo: &RepoDid, actor: &AccountDid) -> Answer {
     let path = format!("/xrpc/{LIST_REFS}?repo={repo}");
-    let (status, _, body) = get_with_headers(world, &path, bearer(LIST_REFS, actor)).await;
-    let body = String::from_utf8_lossy(&body).replace(repo.as_str(), "<repo>");
-    (status, body)
+    get_answer(
+        world,
+        &path,
+        bearer(LIST_REFS, actor),
+        repo,
+        NO_DATE_OR_LENGTH,
+    )
+    .await
 }
 
 async fn git_as(
@@ -90,7 +67,7 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
     let router = git_router(&world);
     name_spindle(&world, &hidden, Some(&ci()));
 
-    let (status, body) = list_refs_as(&world, &hidden, &ci()).await;
+    let (status, _, body) = list_refs_as(&world, &hidden, &ci()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         fetch_as(&router, &hidden, &ci()).await,
@@ -111,21 +88,23 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
 async fn another_service_gets_the_missing_repo_answer() {
     let world = World::new();
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let ghost = ghost();
     let router = git_router(&world);
     name_spindle(&world, &hidden, Some(&ci()));
 
-    let private = list_refs_as(&world, &hidden, &other_ci()).await;
+    let private = asked_as_missing(
+        &hidden,
+        async |did| list_refs_as(&world, did, &other_ci()).await,
+        "another service",
+    )
+    .await;
     assert_ne!(private.0, StatusCode::OK);
-    assert_eq!(private, list_refs_as(&world, &ghost, &other_ci()).await);
-    assert_eq!(
-        fetch_as(&router, &hidden, &other_ci()).await,
-        fetch_as(&router, &ghost, &other_ci()).await
-    );
-    assert_ne!(
-        fetch_as(&router, &hidden, &other_ci()).await,
-        StatusCode::OK
-    );
+    let fetched = asked_as_missing(
+        &hidden,
+        async |did| fetch_as(&router, did, &other_ci()).await,
+        "another service's fetch",
+    )
+    .await;
+    assert_ne!(fetched, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -138,9 +117,12 @@ async fn a_spindle_reads_only_the_repo_that_names_it() {
     name_spindle(&world, &theirs, Some(&other_ci()));
 
     assert_eq!(list_refs_as(&world, &ours, &ci()).await.0, StatusCode::OK);
-    let refused = list_refs_as(&world, &theirs, &ci()).await;
-    let ghost = ghost();
-    assert_eq!(refused, list_refs_as(&world, &ghost, &ci()).await);
+    asked_as_missing(
+        &theirs,
+        async |did| list_refs_as(&world, did, &ci()).await,
+        "a spindle the repo doesn't name",
+    )
+    .await;
     assert_ne!(fetch_as(&router, &theirs, &ci()).await, StatusCode::OK);
 }
 

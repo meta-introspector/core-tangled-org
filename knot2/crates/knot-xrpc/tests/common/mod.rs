@@ -201,8 +201,8 @@ use knot_atproto::Atproto;
 use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
 use knot_cobs::{
     BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
-    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
-    set_repo_policy,
+    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, Spindle,
+    register_repo, set_repo_policy, set_repo_spindle,
 };
 use knot_git::{Layout, Repo};
 use knot_index::Index;
@@ -256,6 +256,18 @@ pub fn bobbin() -> AccountDid {
 
 pub fn stranger() -> AccountDid {
     AccountDid::new("did:plc:urchin").unwrap()
+}
+
+pub fn squid() -> AccountDid {
+    AccountDid::new("did:plc:squid").unwrap()
+}
+
+pub fn kelp() -> AccountDid {
+    AccountDid::new("did:plc:kelp").unwrap()
+}
+
+pub fn fencer() -> AccountDid {
+    AccountDid::new("did:plc:fencer").unwrap()
 }
 
 pub fn ghost() -> RepoDid {
@@ -1432,6 +1444,51 @@ fn init_args(object_format: ObjectFormat) -> Vec<&'static str> {
     }
 }
 
+pub fn committed_repo(
+    world: &World,
+    name: &str,
+    visibility: knot_types::Visibility,
+) -> (RepoDid, tempfile::TempDir, String) {
+    let did = world.fixture_repo(name, visibility);
+    let work = tempfile::tempdir().unwrap();
+    sh_git(work.path(), &["init", "-q", "-b", "main"]);
+    commit_file(
+        work.path(),
+        "README.md",
+        name.as_bytes(),
+        "first",
+        "2026-06-01T12:30:00+02:00",
+    );
+    let bare = world.layout.repo_path(&did).unwrap();
+    sh_git(work.path(), &["push", "-q", bare.to_str().unwrap(), "main"]);
+    sh_git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    let head = sh_git(work.path(), &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
+    (did, work, head)
+}
+
+pub fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
+    let meta = Repo::open(&world.state.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let object = store.list::<RepoRegistryCob>().unwrap()[0];
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    set_repo_spindle(
+        &store,
+        &CobHome::from(&world.state.knot_did),
+        object,
+        Spindle {
+            owner: OwnerDid::from(owner()),
+            repo: repo.clone(),
+            spindle: spindle.map(|did| ServiceDid::new(did.as_str()).unwrap()),
+        },
+        &signer,
+        UnixSeconds::new(1_000),
+    )
+    .unwrap();
+    world.state.index.refresh_registry().unwrap();
+}
+
 pub fn empty_repo(world: &World, name: &RepoName) -> (RepoDid, String, tempfile::TempDir) {
     let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
     let object_format = world.layout.create(&did).unwrap().object_format();
@@ -1542,6 +1599,14 @@ pub fn seeded_feature_branch(world: &World, name: &RepoName) -> (RepoDid, Oid, O
     (did, tip("main"), tip("feature"))
 }
 
+pub async fn oneshot(router: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Bytes) {
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, headers, body)
+}
+
 pub async fn get_with_headers(
     world: &World,
     path_and_query: &str,
@@ -1553,11 +1618,88 @@ pub async fn get_with_headers(
         .body(Body::empty())
         .unwrap();
     request.headers_mut().extend(headers);
-    let response = world.router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let response_headers = response.headers().clone();
-    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, response_headers, body)
+    oneshot(&world.router, request).await
+}
+
+pub fn request(
+    method: &str,
+    uri: &str,
+    auth: Option<&str>,
+    content_type: Option<&str>,
+    body: impl Into<Body>,
+) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(auth) = auth {
+        builder = builder.header(header::AUTHORIZATION, auth);
+    }
+    if let Some(content_type) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    builder.body(body.into()).unwrap()
+}
+
+pub type Answer = (StatusCode, Vec<(String, String)>, String);
+
+pub const NO_DATE: &[&str] = &["date"];
+pub const NO_DATE_OR_LENGTH: &[&str] = &["date", "content-length"];
+
+// swaps blank out what names the repo so a hidden repo's answer can be compared with a missing one
+pub fn answer_of(
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: &[u8],
+    swaps: &[(&str, &str)],
+    skip: &[&str],
+) -> Answer {
+    let scrub = |text: &str| {
+        swaps
+            .iter()
+            .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
+    };
+    let mut headers: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(name, _)| !skip.contains(&name.as_str()))
+        .map(|(name, value)| {
+            let value = String::from_utf8_lossy(value.as_bytes());
+            (name.to_string(), scrub(&value))
+        })
+        .collect();
+    headers.sort();
+    let body = String::from_utf8(body.to_vec()).unwrap_or_else(|_| format!("<binary {body:02x?}>"));
+    (status, headers, scrub(&body))
+}
+
+pub async fn answer_from(
+    router: &Router,
+    request: Request<Body>,
+    swaps: &[(&str, &str)],
+    skip: &[&str],
+) -> Answer {
+    let (status, headers, body) = oneshot(router, request).await;
+    answer_of(status, &headers, &body, swaps, skip)
+}
+
+pub async fn get_answer(
+    world: &World,
+    path_and_query: &str,
+    headers: HeaderMap,
+    did: &RepoDid,
+    skip: &[&str],
+) -> Answer {
+    let (status, headers, body) = get_with_headers(world, path_and_query, headers).await;
+    answer_of(status, &headers, &body, &[(did.as_str(), "<repo>")], skip)
+}
+
+// the answer for the hidden repo has to be the one a missing repo gets, and it is handed back for further checks
+pub async fn asked_as_missing<T: PartialEq + std::fmt::Debug>(
+    hidden: &RepoDid,
+    ask: impl AsyncFn(&RepoDid) -> T,
+    what: &str,
+) -> T {
+    let private = ask(hidden).await;
+    let missing = ask(&ghost()).await;
+    assert_eq!(private, missing, "{what} vs a missing repo");
+    private
 }
 
 pub async fn get(world: &World, path_and_query: &str) -> (StatusCode, HeaderMap, Bytes) {
