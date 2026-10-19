@@ -108,7 +108,7 @@ pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
             ),
         })
     };
-    let (_, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
+    let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
         ..knot_pack::EdgeConfig::serving(
             world.layout.clone(),
@@ -116,7 +116,10 @@ pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
             Arc::new(knot_runtime::SystemClock),
         )
     });
-    let router = advertisement.into_router().merge(world.router.clone());
+    let router = advertisement
+        .into_router()
+        .merge(write)
+        .merge(world.router.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -438,6 +441,24 @@ pub struct World {
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
 }
 
+struct WorldSetup {
+    admins: BTreeSet<AccountDid>,
+    lfs_enabled: bool,
+    policy: knot_types::ContributionPolicy,
+    legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
+}
+
+impl Default for WorldSetup {
+    fn default() -> Self {
+        Self {
+            admins: BTreeSet::new(),
+            lfs_enabled: true,
+            policy: knot_types::ContributionPolicy::Anyone,
+            legacy_admin_secret: None,
+        }
+    }
+}
+
 impl World {
     pub fn publish_plc_pds(&self, did: &Did, pds: &KnotServiceUrl) {
         self.plc_pds
@@ -495,9 +516,25 @@ impl World {
             ByteLimits::default(),
             ObjectFormat::SHA1,
             LimitConfig::default(),
-            BTreeSet::from([AccountDid::new(OWNER).unwrap()]),
+            WorldSetup {
+                admins: BTreeSet::from([AccountDid::new(OWNER).unwrap()]),
+                ..WorldSetup::default()
+            },
+        )
+    }
+
+    pub fn fostering(secret: &str) -> Self {
+        Self::assemble(
             true,
-            knot_types::ContributionPolicy::Anyone,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::default(),
+            WorldSetup {
+                legacy_admin_secret: Some(
+                    knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).unwrap(),
+                ),
+                ..WorldSetup::default()
+            },
         )
     }
 
@@ -507,9 +544,10 @@ impl World {
             ByteLimits::default(),
             ObjectFormat::SHA1,
             LimitConfig::default(),
-            BTreeSet::new(),
-            true,
-            policy,
+            WorldSetup {
+                policy,
+                ..WorldSetup::default()
+            },
         )
     }
 
@@ -523,9 +561,10 @@ impl World {
             ByteLimits::default(),
             ObjectFormat::SHA1,
             LimitConfig::default(),
-            BTreeSet::new(),
-            false,
-            knot_types::ContributionPolicy::Anyone,
+            WorldSetup {
+                lfs_enabled: false,
+                ..WorldSetup::default()
+            },
         )
     }
 
@@ -540,9 +579,7 @@ impl World {
             byte_limits,
             object_format,
             limits,
-            BTreeSet::new(),
-            true,
-            knot_types::ContributionPolicy::Anyone,
+            WorldSetup::default(),
         )
     }
 
@@ -551,10 +588,14 @@ impl World {
         byte_limits: ByteLimits,
         object_format: ObjectFormat,
         limits: LimitConfig,
-        admins: BTreeSet<AccountDid>,
-        lfs_enabled: bool,
-        policy: knot_types::ContributionPolicy,
+        setup: WorldSetup,
     ) -> Self {
+        let WorldSetup {
+            admins,
+            lfs_enabled,
+            policy,
+            legacy_admin_secret,
+        } = setup;
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
         std::fs::create_dir_all(&scan_path).unwrap();
@@ -633,6 +674,14 @@ impl World {
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
+        let fostering = legacy_admin_secret.is_some();
+        let firehose = Arc::new(knot_events::EventLog::new(
+            ManualClock::new(UnixMicros::new(1_000_000_000)),
+            knot_events::ReplayBounds::new(
+                knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
+                knot_events::ReplayBytes::new(16 << 20).unwrap(),
+            ),
+        ));
         let state = Arc::new(XrpcState {
             imports,
             layout: layout.clone(),
@@ -679,7 +728,7 @@ impl World {
             })),
             pack_limits: knot_pack::PackLimits::default(),
             service_owner: AccountDid::new(OWNER).unwrap(),
-            legacy_admin_secret: None,
+            legacy_admin_secret,
             subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),
@@ -690,13 +739,7 @@ impl World {
             lfs,
             blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
-            firehose: Arc::new(knot_events::EventLog::new(
-                ManualClock::new(UnixMicros::new(1_000_000_000)),
-                knot_events::ReplayBounds::new(
-                    knot_events::ReplayEvents::new(8).unwrap(),
-                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
-                ),
-            )),
+            firehose,
             rkeys: Default::default(),
         });
         // the runner lives like it does in the server, so wakes from tests are processed
@@ -710,7 +753,12 @@ impl World {
             &knot_runtime::Signer::public_key(&state.secrets.signer(&state.knot_did).unwrap()),
             &state.knot_service_url,
         );
-        let router = knot_xrpc::router(Arc::clone(&state)).route(
+        let router = match fostering {
+            true => knot_xrpc::router(Arc::clone(&state))
+                .merge(knot_xrpc::foster::router(Arc::clone(&state))),
+            false => knot_xrpc::router(Arc::clone(&state)),
+        }
+        .route(
             "/.well-known/did.json",
             axum::routing::get(move || {
                 let document = did_document.clone();
@@ -1142,6 +1190,33 @@ pub fn empty_repo(world: &World, name: &RepoName) -> (RepoDid, String, tempfile:
     (did, bare, work_dir)
 }
 
+pub fn staged_source() -> (tempfile::TempDir, String) {
+    let work_dir = tempfile::tempdir().unwrap();
+    let work = work_dir.path();
+    sh_git(work, &init_args(ObjectFormat::SHA1));
+    commit_file(
+        work,
+        "README.md",
+        b"# boltfulboy\n\nhello\n",
+        "first",
+        "2026-06-01T12:30:00+02:00",
+    );
+    commit_file(
+        work,
+        "src/main.rs",
+        b"fn main() {\n    println!(\"reef\");\n}\n",
+        "add main",
+        "2026-06-01T12:31:00+02:00",
+    );
+    sh_git_at(
+        work,
+        "2026-06-01T12:32:30+02:00",
+        &["tag", "-a", "v1.0.0", "-m", "release one"],
+    );
+    let tip = sh_git(work, &["rev-parse", "HEAD"]);
+    (work_dir, tip)
+}
+
 fn shell_bytes(seed: u8) -> Vec<u8> {
     let stream = std::iter::successors(Some(seed as u32), |state| {
         Some(state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223))
@@ -1229,6 +1304,37 @@ pub async fn get_with_headers(
 
 pub async fn get(world: &World, path_and_query: &str) -> (StatusCode, HeaderMap, Bytes) {
     get_with_headers(world, path_and_query, HeaderMap::new()).await
+}
+
+pub async fn post_raw(
+    world: &World,
+    path: &str,
+    headers: HeaderMap,
+    body: serde_json::Value,
+) -> (StatusCode, Bytes) {
+    let mut request = http::Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap();
+    request.headers_mut().extend(headers);
+    let response = world.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    (
+        status,
+        to_bytes(response.into_body(), usize::MAX).await.unwrap(),
+    )
+}
+
+pub fn basic_auth(user: &str, secret: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{secret}"));
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Basic {encoded}").parse().unwrap(),
+    );
+    headers
 }
 
 pub async fn get_json(world: &World, path_and_query: &str) -> serde_json::Value {

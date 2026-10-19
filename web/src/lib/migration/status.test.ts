@@ -3,7 +3,7 @@ import type { BobbinContext } from "$lib/api/client";
 import type { MiniDoc } from "$lib/api/identity";
 import { mockHydrantDoc, mockLiarFetch } from "$lib/migration/mock";
 import { readLiarRecords } from "$lib/migration/liar";
-import { migrationPending, pointsAtLiar, waitForMigration } from "$lib/migration/status";
+import { migrationPending, sameOrigin, waitForMigration } from "$lib/migration/status";
 
 const liarPdsUrl = "https://liar.test";
 const did = "did:plc:alice";
@@ -18,16 +18,16 @@ const bobbinWith = (pds: () => string | undefined) => {
 	return { fetch, ctx: { serviceUrl: "https://bobbin.test", fetch } as unknown as BobbinContext };
 };
 
-describe("pointsAtLiar", () => {
+describe("sameOrigin", () => {
 	it("compares origins, so a trailing slash or a path doesn't matter", () => {
-		expect(pointsAtLiar("https://liar.test/", liarPdsUrl)).toBe(true);
-		expect(pointsAtLiar("https://liar.test/xrpc", liarPdsUrl)).toBe(true);
-		expect(pointsAtLiar("https://pds.test", liarPdsUrl)).toBe(false);
-		expect(pointsAtLiar(undefined, liarPdsUrl)).toBe(false);
+		expect(sameOrigin("https://liar.test/", liarPdsUrl)).toBe(true);
+		expect(sameOrigin("https://liar.test/xrpc", liarPdsUrl)).toBe(true);
+		expect(sameOrigin("https://pds.test", liarPdsUrl)).toBe(false);
+		expect(sameOrigin(undefined, liarPdsUrl)).toBe(false);
 	});
 
 	it("never matches when no liar pds is configured", () => {
-		expect(pointsAtLiar("https://pds.test", "")).toBe(false);
+		expect(sameOrigin("https://pds.test", "")).toBe(false);
 	});
 });
 

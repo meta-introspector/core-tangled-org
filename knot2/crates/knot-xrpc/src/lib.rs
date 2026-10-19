@@ -8,6 +8,7 @@ mod collaborators;
 mod error;
 mod firehose;
 mod forks;
+pub mod foster;
 mod git;
 pub mod grants;
 pub mod imports;
@@ -578,7 +579,8 @@ pub(crate) struct BasicUser(String);
 
 impl BasicUser {
     pub(crate) fn matches(&self, expected: &str) -> bool {
-        self.0 == expected
+        use subtle::ConstantTimeEq as _;
+        bool::from(self.0.as_bytes().ct_eq(expected.as_bytes()))
     }
 }
 

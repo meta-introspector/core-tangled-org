@@ -9,7 +9,7 @@ import { early, hold, orNull, parallel, settle, stream, toHttpError } from "$lib
 import type { RepoRecord } from "$lib/api/records";
 import { resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { didFromUri } from "$lib/api/uri";
-import { pointsAtLiar } from "$lib/migration/status";
+import { sameOrigin } from "$lib/migration/status";
 import { getConfig } from "$lib/server/config";
 import type { BobbinContext } from "$lib/api/client";
 import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
@@ -139,17 +139,17 @@ export const load: LayoutServerLoad = async (event) => {
 		)
 	);
 
-	const { liarKnotUrl } = getConfig(event.platform);
+	const { fosterKnotUrl } = getConfig(event.platform);
 	const knotInfoPromise = stream(
 		resolved.then(async ({ repo }): Promise<KnotInfo> => {
 			// TODO(pre-1.0): drop once every repo has a did
 			if (!repo.repoDid) {
 				return { needsUpgrade: null };
 			}
-			if (liarKnotUrl) {
+			if (fosterKnotUrl) {
 				const doc = await resolveMiniDoc(ctx, repo.repoDid).catch(() => null);
-				if (doc && pointsAtLiar(doc.pds, liarKnotUrl)) {
-					return { needsUpgrade: "liar-knot" };
+				if (doc && sameOrigin(doc.pds, fosterKnotUrl)) {
+					return { needsUpgrade: "foster-knot" };
 				}
 			}
 			// TODO: call `org.tangled.knot.describeKnot` to fetch capabilities

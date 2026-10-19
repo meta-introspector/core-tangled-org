@@ -335,6 +335,22 @@ impl<'r> CobStore<'r> {
             home, object, &type_name, expected, payload, signer, timestamp,
         )
     }
+    pub fn update_materialized<P: KnotAuthored>(
+        &self,
+        home: &CobHome,
+        object: CobId,
+        payload: &Materialized<P>,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+    ) -> Result<ChangeId, CobError> {
+        let type_name = P::type_name();
+        let expected = backend::resolve_tip(self.repo, &type_name, object)?
+            .map(ChangeId::new)
+            .ok_or(CobError::NoSuchObject(object))?;
+        self.append_materialized(
+            home, object, &type_name, expected, payload, signer, timestamp,
+        )
+    }
 
     pub fn extend<'p, P: KnotAuthored + 'p>(
         &self,
@@ -457,7 +473,7 @@ impl<'r> CobStore<'r> {
         }
     }
 
-    fn root_address<P: ChangePayload>(
+    pub fn root_address<P: ChangePayload>(
         &self,
         object: CobId,
     ) -> Result<Option<RecordAddress>, CobError> {

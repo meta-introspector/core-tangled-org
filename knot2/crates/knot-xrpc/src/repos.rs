@@ -159,9 +159,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         .default_branch
         .as_ref()
         .map(|branch| branch.head_ref());
-    RepoRkey::new(input.name.as_str())
-        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-    let rkey = RepoRkey::new(input.name.as_str().to_lowercase())
+    let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let source = match &input.source {
         Some(source) => Some(source_of(&state, source).await?),
@@ -218,38 +216,70 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         )),
         None => None,
     };
-    let object_format = fork.as_ref().map(|(fork, _)| fork.refs.object_format);
-    let queued_import = fork.is_some();
 
     let (repo_did, provisioning) = provision_repo_did(&state, &actor, &rkey, input.did).await?;
     let now = state.now();
+    let genesis = match provisioning {
+        Provisioned::Minted(prepared) => Some(crate::plc::PendingGenesis {
+            did: repo_did.as_str().to_owned(),
+            operation: prepared.operation().clone(),
+        }),
+        Provisioned::Reserved => None,
+    };
+    let (repo_did, key) = seed_repo(
+        &state, actor, owner, input.name, meta, rkey, repo_did, genesis, fork, head, now,
+    )
+    .await?;
+
+    Ok((
+        http::StatusCode::OK,
+        Json(CreateOutput { did: repo_did, key }),
+    )
+        .into_response())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: AccountDid,
+    owner: OwnerDid,
+    name: RepoName,
+    meta: ManifestMeta,
+    rkey: RepoRkey,
+    repo_did: RepoDid,
+    genesis: Option<crate::plc::PendingGenesis>,
+    fork: Option<(crate::forks::ForkSource, crate::forks::SourceKind)>,
+    head: Option<RefName>,
+    now: UnixSeconds,
+) -> Result<(RepoDid, ActorId), XrpcError> {
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
     let manifest =
-        ManifestRecord::new(owner.clone(), input.name.clone(), meta, now, actor.clone())?.body()?;
+        ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?;
     let registration = Registration {
         owner,
         rkey,
-        name: input.name,
+        name,
         repo: repo_did.clone(),
         created_at: now,
         policy: state.contribution_policy,
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));
+    let object_format = fork.as_ref().map(|(fork, _)| fork.refs.object_format);
     let layout = state.layout.clone();
     let placed = repo_did.clone();
     let lfs = lfs_store.clone();
-    let provisioning = run_blocking(move || {
+    run_blocking(move || {
         let repo = match object_format {
             Some(format) => layout.create_with_format(&placed, format),
             None => layout.create(&placed),
         }
         .map_err(|error| match error {
-            GitError::AlreadyExists(_) => XrpcError::conflict("repository already exists on disk"),
+            GitError::AlreadyExists(_) => XrpcError::conflict("Repo already exists on disk silly"),
             GitError::ReservedDid(_) => {
-                XrpcError::invalid_request("repoDid mustn't be knot's own identity")
+                XrpcError::invalid_request("Repo DID mustn't be knot's own DID")
             }
             other => XrpcError::internal(other.to_string()),
         })?;
@@ -257,12 +287,12 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         if outcome.is_err() {
             rollback_local(&layout, lfs.as_deref(), &placed);
         }
-        outcome.map(|()| provisioning)
+        outcome
     })
     .await?;
 
-    if let (Some((fork, kind)), Some(source)) = (&fork, &source)
-        && let Err(error) = crate::imports::stage(&state, &repo_did, &source.url, *kind, &fork.refs)
+    if let Some((fork, kind)) = &fork
+        && let Err(error) = crate::imports::stage(state, &repo_did, &fork.origin, *kind, &fork.refs)
     {
         let layout = state.layout.clone();
         let placed = repo_did.clone();
@@ -275,15 +305,9 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         return Err(error);
     }
 
-    let reserved = matches!(provisioning, Provisioned::Reserved);
-    let genesis = match &provisioning {
-        Provisioned::Minted(prepared) => Some(crate::plc::PendingGenesis {
-            did: repo_did.as_str().to_owned(),
-            operation: prepared.operation().clone(),
-        }),
-        Provisioned::Reserved => None,
-    };
+    let reserved = genesis.is_none();
     let genesis_op = genesis.as_ref().map(|entry| entry.operation.clone());
+    let queued_import = fork.is_some();
     let layout = state.layout.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let meta_path = state.meta_path.clone();
@@ -316,7 +340,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                     tracing::warn!(
                         repo = %placed,
                         %cleanup,
-                        "a dead genesis row stays queued beside the rolled back repository"
+                        "DoA genesis rows remain queued along with the rolled back git repo"
                     );
                 }
                 registered
@@ -330,7 +354,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
             tracing::error!(
                 repo = %placed,
                 %error,
-                "repository registration failed; the minted repository was rolled back"
+                "Git repo registration failed; the newly minted repo was rolled back"
             );
         }
         outcome
@@ -411,7 +435,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         })
         .await?;
         crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
-        crate::social::open_manifest(&state, actor, repo_did.clone(), manifest, now).await
+        crate::social::open_manifest(state, actor, repo_did.clone(), manifest, now).await
     }
     .await;
     if queued_import {
@@ -419,11 +443,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     }
     outcome?;
 
-    Ok((
-        http::StatusCode::OK,
-        Json(CreateOutput { did: repo_did, key }),
-    )
-        .into_response())
+    Ok((repo_did, key))
 }
 
 async fn source_of<H: HttpTransport, C: Clock>(
@@ -757,6 +777,7 @@ fn deregister(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rename_in_registry(
     meta: &Repo,
     home: &CobHome,

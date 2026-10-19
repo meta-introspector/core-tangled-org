@@ -129,9 +129,7 @@ fn restage(
                     Some(oid) => {
                         let kind = repo
                             .entry_at(commit, &path)?
-                            .ok_or_else(|| ReplayError::Vanished {
-                                path: path.clone(),
-                            })?
+                            .ok_or_else(|| ReplayError::Vanished { path: path.clone() })?
                             .kind;
                         StagedChange {
                             action: StagedAction::PutBlob { oid, kind },

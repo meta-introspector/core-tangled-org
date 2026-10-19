@@ -737,12 +737,19 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         archive_limit: byte_limits.archive,
         ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
     });
-    let legacy_admin_routes = legacy_admin.map(|_| {
+    let legacy_admin_routes = legacy_admin.as_ref().map(|_| {
         tracing::warn!(
             route = knot_xrpc::legacy_admin::CREATE_INVITE_CODE_ROUTE,
             "serving the legacy basic-auth admin route"
         );
         knot_xrpc::legacy_admin::router(Arc::clone(&xrpc_state))
+    });
+    let foster_routes = legacy_admin.as_ref().map(|_| {
+        tracing::warn!(
+            route = knot_xrpc::foster::SEED_ROUTE,
+            "serving the foster basic-auth seed route"
+        );
+        knot_xrpc::foster::router(Arc::clone(&xrpc_state))
     });
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
@@ -754,6 +761,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             }),
         );
     let base_router = match legacy_admin_routes {
+        Some(routes) => base_router.merge(routes),
+        None => base_router,
+    };
+    let base_router = match foster_routes {
         Some(routes) => base_router.merge(routes),
         None => base_router,
     };

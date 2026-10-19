@@ -1,0 +1,115 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.server.seedRepo",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Seed a git repo TEMPORARILY for an owner from outside the knot and write given records on this knot, without lex validation. This endpoint is possible only when legacy admin secret is in use.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["name", "ownerDid", "records"],
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Name of the repository: mustn't contain '/', '\\', '..', control/whitespace characters, and mustn't be just '.' or '..'. The knot will force lowercase it into the repo rkey."
+            },
+            "ownerDid": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of the git repo owner, who doesn't have to necessarily be a member of this particular knot."
+            },
+            "defaultBranch": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "format": "uri",
+              "description": "https URL of git repo to import content from."
+            },
+            "records": {
+              "type": "array",
+              "maxLength": 200,
+              "description": "Records to write. Max 200 per req.",
+              "items": {
+                "type": "ref",
+                "ref": "#seedRecord"
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["did", "key", "results"],
+          "properties": {
+            "did": {
+              "type": "string",
+              "format": "did"
+            },
+            "key": {
+              "type": "string",
+              "description": "Multibase-encoded public signing key that the knot has for this repo."
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#recordResult"
+              }
+            }
+          }
+        }
+      }
+    },
+    "seedRecord": {
+      "type": "object",
+      "required": ["collection", "rkey", "author", "createdAt", "record"],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "author": {
+          "type": "string",
+          "format": "did",
+          "description": "DID which will be attributed to the record as the author."
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Creation time in Unix seconds."
+        },
+        "record": {
+          "type": "unknown",
+          "description": "Record body, DAG-CBOR w/o lex validation. Max 1,000,000 bytes post-encode."
+        }
+      }
+    },
+    "recordResult": {
+      "type": "object",
+      "required": ["collection", "rkey"],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "error": {
+          "type": "string",
+          "description": "Reason that a record wasn't written."
+        }
+      }
+    }
+  }
+}

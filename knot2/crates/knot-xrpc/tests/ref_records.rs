@@ -165,7 +165,11 @@ async fn a_push_stores_the_refs_snapshot_the_knot_serves_over_com_atproto() {
 
     http_push(work.path(), addr, &did, &owner(), &[":feature"]).await;
     let lines = packed_lines(&snapshot(&world, &did).await);
-    assert_eq!(lines.len(), 2, "the snapshot no longer lists the deleted branch");
+    assert_eq!(
+        lines.len(),
+        2,
+        "the snapshot no longer lists the deleted branch"
+    );
     assert!(
         lines
             .iter()

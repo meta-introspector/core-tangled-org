@@ -32,9 +32,11 @@ export interface RepoSource {
 	name: string;
 }
 
+export type KnotUpgradeReason = "foster-knot";
+
 export interface KnotInfo {
-	/** liar-knot: the repo did still points at the liar knot */
-	needsUpgrade: "liar-knot" | null;
+	/** foster-knot: the repo still points at the foster knot */
+	needsUpgrade: KnotUpgradeReason | null;
 }
 
 export interface RepoCounts {

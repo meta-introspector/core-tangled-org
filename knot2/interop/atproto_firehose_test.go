@@ -132,7 +132,7 @@ func authedPost(t *testing.T, path, token string, body any) map[string]any {
 
 func TestKnotServesSubscribeRepos(t *testing.T) {
 	base := os.Getenv("KNOT_TEST_BASE_URL")
-	require.NotEmpty(t, base, "KNOT_TEST_BASE_URL names the knot under test")
+	require.NotEmpty(t, base, "KNOT_TEST_BASE_URL is the knot under test")
 	createToken := os.Getenv("KNOT_TEST_CREATE_TOKEN")
 	require.NotEmpty(t, createToken, "KNOT_TEST_CREATE_TOKEN holds the create-scope token")
 	deleteToken := os.Getenv("KNOT_TEST_DELETE_TOKEN")

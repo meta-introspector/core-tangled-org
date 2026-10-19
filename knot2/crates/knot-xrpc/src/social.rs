@@ -5,6 +5,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
+use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
 use jacquard_repo::storage::BlockStore;
@@ -902,22 +903,50 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
 pub(crate) struct Reconciled {
     pub(crate) commits: usize,
 }
+fn collection_type(collection: &RecordCollection) -> knot_types::TypeName {
+    knot_types::TypeName::new(collection.as_str()).expect("Record collection is a valid type name")
+}
 
 fn tree_body(
     store: &CobStore,
-    collection: &RecordCollection,
+    type_name: &knot_types::TypeName,
     object: CobId,
     version: RecordCid,
 ) -> Result<Option<RecordBody>, XrpcError> {
-    let type_name = knot_types::TypeName::new(collection.as_str())
-        .expect("Record collection is a valid type name");
-    let delta = store.changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?;
+    let delta = store.changes_of(type_name, object, knot_cob::HistoryModel::Convergent, None)?;
     Ok(delta
         .changes
         .into_iter()
         .rev()
         .filter_map(|change| change.record.into_body())
         .find(|body| body.cid() == version))
+}
+
+fn resolve_due(
+    store: &CobStore,
+    type_name: &knot_types::TypeName,
+    object: CobId,
+    version: RecordCid,
+    leaf: Option<Cid>,
+    context: Option<(&RepoDid, &RecordAddress)>,
+) -> Result<Option<chain::Due>, XrpcError> {
+    if leaf == Some(version.cid()) {
+        return Ok(Some(chain::Due::Keep(version)));
+    }
+    match tree_body(store, type_name, object, version)? {
+        Some(body) => Ok(Some(chain::Due::Write(body))),
+        None => {
+            if let Some((repo, address)) = context {
+                tracing::error!(
+                    repo = %repo,
+                    uri = %address.at_uri(repo),
+                    %version,
+                    "A live social record is missing body in the literal actual change tree; the chain will keep the live leaf and leave body out"
+                );
+            }
+            Ok(leaf.and_then(RecordCid::new).map(chain::Due::Keep))
+        }
+    }
 }
 
 #[derive(Default)]
@@ -952,35 +981,30 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
         .collect();
     let store = CobStore::new(git);
     let standing = futures::executor::block_on(chain::leaves(git))?;
-    let records = serving
+    let collections = knot_cobs::social_collections();
+    let mut records = serving
         .iter()
         .try_fold(Kept::default(), |kept, (entry, version)| {
             let key = entry.address.mst_key();
             let leaf = standing.get(&key).copied();
-            let stale = leaf != Some(version.cid());
-            let body = if stale {
-                tree_body(&store, entry.address.collection(), entry.object, *version)?
-            } else {
-                None
-            };
-            let due = match (stale, body) {
-                (false, _) => Some(chain::Due::Keep(*version)),
-                (true, Some(body)) => Some(chain::Due::Write(body)),
-                (true, None) => {
-                    tracing::error!(
-                        repo = %repo,
-                        uri = %entry.address.at_uri(repo),
-                        %version,
-                        "A live social record is missing its body in the change tree; the chain keeps its served leaf and leaves the body out"
-                    );
-                    leaf.and_then(RecordCid::new).map(chain::Due::Keep)
-                }
-            };
+            let due = resolve_due(
+                &store,
+                &collection_type(entry.address.collection()),
+                entry.object,
+                *version,
+                leaf,
+                Some((repo, &entry.address)),
+            )?;
             Ok::<Kept, XrpcError>(match due {
                 Some(due) => kept.taking(key, due),
                 None => kept,
             })
         })?;
+    for (key, due) in fostered_versions(&store, &standing, &collections)? {
+        if !records.due.contains_key(&key) {
+            records = records.taking(key, due);
+        }
+    }
     if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
         return Ok(Reconciled { commits: 0 });
     }
@@ -988,7 +1012,7 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     let chunks = futures::executor::block_on(chain::settle(
         git,
         repo,
-        &knot_cobs::social_collections(),
+        &collections,
         &records,
         signer,
         &mut emit,
@@ -998,6 +1022,43 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     Ok(Reconciled {
         commits: chunks.len(),
     })
+}
+
+fn fostered_versions(
+    store: &CobStore,
+    leaves: &BTreeMap<MstKey, Cid>,
+    collections: &[RecordCollection],
+) -> Result<Vec<(MstKey, chain::Due)>, XrpcError> {
+    let seed_type = knot_types::TypeName::new(crate::foster::Seeded::TYPE)
+        .expect("The seed type is a valid type name");
+    let mut keeps = Vec::new();
+    for (address, object) in crate::foster::fostered_objects(store)? {
+        if !collections.contains(address.collection()) {
+            continue;
+        }
+        let changes = store
+            .changes_of(&seed_type, object, knot_cob::HistoryModel::Convergent, None)?
+            .changes;
+        let Some(change) = changes.last() else {
+            continue;
+        };
+        let seeded = crate::foster::Seeded::decode(change.payload())
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let Some(produces) = seeded.emits().version() else {
+            continue;
+        };
+        let key = address.mst_key();
+        let due = resolve_due(
+            store,
+            &seed_type,
+            object,
+            produces,
+            leaves.get(&key).copied(),
+            None,
+        )?;
+        keeps.extend(due.map(|due| (key, due)));
+    }
+    Ok(keeps)
 }
 
 enum Doing<'a> {
@@ -2204,7 +2265,7 @@ fn stored_manifest_of<H: HttpTransport, C: Clock>(
         .ok_or_else(|| XrpcError::internal("A live manifest is missing its version"))?;
     let body = tree_body(
         &CobStore::new(ledger.git),
-        address.collection(),
+        &collection_type(address.collection()),
         object,
         version,
     )?
@@ -2477,7 +2538,7 @@ fn pinned<H: HttpTransport, C: Clock>(
     [range.base, range.head]
         .into_iter()
         .try_for_each(|commit| {
-            let name = crate::git::keep_ref(&ledger.repo, address, commit)?;
+            let name = crate::git::keep_ref(ledger.repo, address, commit)?;
             if ledger
                 .git
                 .find_ref(&name)?
@@ -2845,7 +2906,7 @@ fn stored_ticket_of(git: &Repo, ticket: &LiveTicket) -> Result<StoredTicket, Xrp
         .ok_or_else(|| XrpcError::internal("A live ticket is missing its version"))?;
     let body = tree_body(
         &CobStore::new(git),
-        ticket.address.collection(),
+        &collection_type(ticket.address.collection()),
         ticket.object,
         version,
     )?

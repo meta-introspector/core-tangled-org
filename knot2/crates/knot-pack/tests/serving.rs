@@ -216,14 +216,8 @@ fn upload_pack_serves_cob_tips_and_doesnt_allow_malformed_unreachable_hidden_or_
         fork.object_format().kind(),
     )
     .unwrap();
-    assert!(
-        fork.contains(cob_tip),
-        "pack contains the COB tip"
-    );
-    assert!(
-        fork.contains(tip),
-        "pack contains the COB tip's mama"
-    );
+    assert!(fork.contains(cob_tip), "pack contains the COB tip");
+    assert!(fork.contains(tip), "pack contains the COB tip's mama");
 
     assert!(
         refused(knot_pack::upload_pack(
@@ -259,10 +253,7 @@ fn upload_pack_v0_serves_a_known_cob_tip() {
         fork.object_format().kind(),
     )
     .unwrap();
-    assert!(
-        fork.contains(cob_tip),
-        "v0 pack contains the COB tip"
-    );
+    assert!(fork.contains(cob_tip), "v0 pack contains the COB tip");
 }
 
 #[tokio::test]

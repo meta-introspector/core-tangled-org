@@ -9,4 +9,4 @@
 	});
 </script>
 
-<Story name="Liar knot" args={{ reason: "liar-knot", knot: "knot1.tangled.sh" }} />
+<Story name="Foster knot" args={{ reason: "foster-knot", knot: "knot1.tangled.sh" }} />

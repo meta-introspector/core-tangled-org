@@ -8,7 +8,7 @@ import type { Nsid, Rkey } from "$lib/api/syntax";
 import { createClient } from "$lib/auth/agent";
 import { missingPermissions, type Permission } from "$lib/auth/scopes";
 import { fetchLiarRepo, readLiarRecords, type LiarRecord } from "$lib/migration/liar";
-import { pointsAtLiar } from "$lib/migration/status";
+import { sameOrigin } from "$lib/migration/status";
 import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY, tombstoneRecord } from "$lib/migration/tombstone";
 
 // xrpc-server's default json body limit is 100 kb
@@ -140,7 +140,7 @@ export const importFromLiar = async (
 		onProgress?: (progress: ImportProgress) => void;
 	}
 ): Promise<{ written: number; skipped: number }> => {
-	if (pointsAtLiar(agent.session.info.aud, liarPdsUrl)) {
+	if (sameOrigin(agent.session.info.aud, liarPdsUrl)) {
 		throw new Error(
 			"Your account's PDS is the migration source, so there is nowhere to move your data."
 		);

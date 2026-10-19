@@ -96,12 +96,13 @@ impl Prose {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn dag_cbor<T: Serialize>(value: &T) -> Vec<u8> {
     serde_ipld_dagcbor::to_vec(value).expect("Record text fields and lists encode as dag-cbor")
 }
 
 pub(crate) fn encoded<T: Serialize>(value: &T) -> Result<RecordBody, RecordBodyError> {
-    RecordBody::new(dag_cbor(value))
+    RecordBody::from_cbor(value)
 }
 
 #[cfg(test)]

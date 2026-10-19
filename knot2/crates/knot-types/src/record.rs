@@ -340,6 +340,12 @@ impl RecordBody {
         }
     }
 
+    pub fn from_cbor<T: Serialize>(value: &T) -> Result<Self, RecordBodyError> {
+        let bytes = serde_ipld_dagcbor::to_vec(value)
+            .map_err(|error| RecordBodyError::NotDagCbor(error.to_string()))?;
+        Self::new(bytes)
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }

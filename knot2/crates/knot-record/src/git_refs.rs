@@ -37,12 +37,8 @@ impl RefsRecord {
         }
     }
 
-    pub fn bytes(&self) -> Vec<u8> {
-        serde_ipld_dagcbor::to_vec(self).expect("a name and a ref blob always encode as dag-cbor")
-    }
-
     pub fn body(&self) -> Result<RecordBody, RecordBodyError> {
-        RecordBody::new(self.bytes())
+        RecordBody::from_cbor(self)
     }
 }
 

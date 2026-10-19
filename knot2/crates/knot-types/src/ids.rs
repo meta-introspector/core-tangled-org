@@ -410,6 +410,12 @@ string_id!(AccountDid, "account DID", via parse_did => Did);
 string_id!(ServiceDid, "service DID", via parse_did => Did);
 string_id!(RepoName, "repo name", parse_repo_name);
 string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey<String>);
+impl RepoRkey {
+    pub fn from_repo_name(name: &RepoName) -> Result<Self, ParseError> {
+        Self::new(name.as_str())?;
+        Self::new(name.as_str().to_lowercase())
+    }
+}
 string_id!(DidRkey, "DID record key", via parse_did_rkey => Did);
 string_id!(UriRkey, "at-uri record key", via parse_rkey => Rkey<String>);
 string_id!(RefName, "ref name", parse_ref_name);

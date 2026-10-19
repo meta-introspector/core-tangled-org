@@ -57,8 +57,10 @@ impl Ewah {
             .and_then(|size| data.split_at_checked(size))
             .ok_or_else(truncated)?;
         let words = body
-            .chunks_exact(8)
-            .map(|word| u64::from_be_bytes(word.try_into().unwrap()))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_be_bytes(*word))
             .collect();
         let (rlw, data) = take_u32(data)?;
         Ok((

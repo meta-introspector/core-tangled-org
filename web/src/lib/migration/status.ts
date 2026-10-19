@@ -14,9 +14,9 @@ const originOf = (url: string): string | null => {
 	}
 };
 
-export const pointsAtLiar = (pds: string | undefined, liarPdsUrl: string): boolean => {
-	const liar = originOf(liarPdsUrl);
-	return liar !== null && pds !== undefined && originOf(pds) === liar;
+export const sameOrigin = (candidate: string | undefined, expectedUrl: string): boolean => {
+	const expected = originOf(expectedUrl);
+	return expected !== null && candidate !== undefined && originOf(candidate) === expected;
 };
 
 // not cached, it has to flip as soon as hydrant sees the tombstone
@@ -31,7 +31,7 @@ export const migrationPending = async (
 		const { mockHydrantDoc } = await import("$lib/migration/mock");
 		doc = await mockHydrantDoc(doc, config.liarPdsUrl, ctx.fetch);
 	}
-	return pointsAtLiar(doc.pds, config.liarPdsUrl);
+	return sameOrigin(doc.pds, config.liarPdsUrl);
 };
 
 const sleep = (ms: number, signal?: AbortSignal) =>

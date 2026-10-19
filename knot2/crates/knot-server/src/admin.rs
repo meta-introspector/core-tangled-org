@@ -2,8 +2,8 @@ use anyhow::Context;
 use clap::Subcommand;
 use knot_record::grant::GrantCollection;
 use knot_types::AccountDid;
-use knot_xrpc::legacy_admin;
 use knot_xrpc::RepoMethod;
+use knot_xrpc::legacy_admin;
 use serde_json::json;
 
 #[derive(Subcommand)]
