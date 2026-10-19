@@ -2,7 +2,18 @@ import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 
 import { config, handleOf, seeded, type Account } from "./config";
 import type { Comment, Declaration, LabelDefinition, Patch, Profile, Ticket } from "./lexicons";
-import { get, ok, partsOf, recordUrl, request, retry429, stamp, xrpc, type Written } from "./net";
+import {
+	get,
+	ok,
+	partsOf,
+	recordUrl,
+	request,
+	retry429,
+	selfUri,
+	stamp,
+	xrpc,
+	type Written
+} from "./net";
 
 export interface RepoOptions {
 	spindle?: string;
@@ -76,10 +87,16 @@ export const knotReply = (who: Account, repo: string, nsid: string, input: objec
 	serviceReply(who, repo, nsid, { repo, ...input });
 
 export type Policy = "anyone" | "collaborators" | "members";
+const MANIFEST = "org.tangled.repo.manifest";
+// the policy has no endpoint of its own because it lives on the manifest
 export const setPolicy = async (who: Account, repo: string, policy: Policy) => {
-	await serviceCall(who, config.knotDid, "sh.tangled.repo.setContributionPolicy", {
-		repo,
-		contributionPolicy: policy
+	const manifest = await knotRecord(selfUri(repo, MANIFEST));
+	if (!manifest) throw new Error(`the knot has no manifest for ${repo}`);
+	await knotCall(who, repo, "com.atproto.repo.putRecord", {
+		collection: MANIFEST,
+		rkey: "self",
+		record: { ...manifest.value, contributionPolicy: policy },
+		swapRecord: manifest.cid
 	});
 };
 
