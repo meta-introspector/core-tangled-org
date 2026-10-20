@@ -7,6 +7,7 @@ import type * as OrgTangledLabelDefs from "$lib/api/lexicons/types/org/tangled/l
 import { collect } from "$lib/api/pagination";
 import type { ResolvedPathname } from "$app/types";
 import type { Label } from "$lib/components/repo/LabelPanel.svelte";
+import { labelHref } from "$lib/ticketQuery";
 import {
 	atUriOf,
 	datetimeOf,
@@ -148,7 +149,7 @@ export const labelsOfTokens = (
 				key: definition.uri,
 				name: definition.value.name,
 				color: definition.value.color ?? "",
-				href: `${listHref}?label=${encodeURIComponent(definition.value.name)}` as ResolvedPathname
+				href: labelHref(listHref, definition.value.name) as ResolvedPathname
 			}
 		];
 	});

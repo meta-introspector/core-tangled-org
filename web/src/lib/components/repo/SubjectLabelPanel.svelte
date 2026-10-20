@@ -12,6 +12,7 @@
 	import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 	import { getAuth } from "$lib/auth.svelte";
 	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
+	import { labelHref } from "$lib/ticketQuery";
 
 	interface Props {
 		subject: string;
@@ -50,7 +51,7 @@
 			key: definition.uri,
 			name: definition.value.name,
 			color: definition.value.color ?? "",
-			href: `${listHref}?label=${encodeURIComponent(definition.value.name)}` as ResolvedPathname
+			href: labelHref(listHref, definition.value.name) as ResolvedPathname
 		}))
 	);
 
