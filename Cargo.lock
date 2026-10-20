@@ -957,6 +957,7 @@ name = "bobbin-search"
 version = "0.0.1"
 dependencies = [
  "base32",
+ "bobbin-query",
  "bobbin-runtime",
  "bobbin-types",
  "jacquard-common",

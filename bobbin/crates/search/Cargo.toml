@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bobbin-query = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
 jacquard-common = { workspace = true }

@@ -1,7 +1,11 @@
 mod actor;
+mod cursor;
 
 pub use actor::{ActorIndex, ActorIndexError, ActorIndexStats, ActorSuggestion};
+pub use bobbin_query::{Sort, TicketKind, TicketState};
+pub use cursor::{SearchCursor, SearchKey, SearchOffset, SearchOffsetError};
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::ops::Bound;
 use std::pin::Pin;
@@ -13,78 +17,36 @@ use bobbin_types::search::{SearchDoc, SearchSink};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtUri, Did};
-use tantivy::collector::TopDocs;
+use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
+use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    BooleanQuery, Occur, Query, QueryParser, QueryParserError, RangeQuery, TermQuery,
+    AllQuery, BooleanQuery, BoostQuery, EmptyQuery, Occur, PhraseQuery, Query, RangeQuery,
+    TermQuery,
 };
 use tantivy::schema::{
     FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
     TextOptions, Value,
 };
-use tantivy::{Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, TantivyError, Term};
+use tantivy::tokenizer::TextAnalyzer;
+use tantivy::{
+    DocAddress, Index, IndexReader, IndexWriter, Order, ReloadPolicy, Searcher, TantivyDocument,
+    TantivyError, Term,
+};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
+/// the maximum of offset plus limit
+pub const MAX_WINDOW: usize = 10_000;
 const BATCH_SIZE: usize = 200;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
 const TITLE_BOOST: f32 = 4.0;
-const OFFSET_TOKEN_LEN: usize = 8;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct SearchOffset(u32);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
-pub enum SearchOffsetError {
-    #[error("offset token must be {OFFSET_TOKEN_LEN} hex characters")]
-    Malformed,
-}
-
-impl SearchOffset {
-    pub const fn new(value: u32) -> Self {
-        Self(value)
-    }
-
-    pub const fn raw(self) -> u32 {
-        self.0
-    }
-
-    pub fn encode_token(self) -> String {
-        format!("{:0width$x}", self.0, width = OFFSET_TOKEN_LEN)
-    }
-
-    pub fn decode_token(token: &str) -> Result<Self, SearchOffsetError> {
-        if token.len() != OFFSET_TOKEN_LEN || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(SearchOffsetError::Malformed);
-        }
-        u32::from_str_radix(token, 16)
-            .map(Self)
-            .map_err(|_| SearchOffsetError::Malformed)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SearchCursor {
-    Start,
-    At(SearchOffset),
-}
-
-impl SearchCursor {
-    pub fn from_token(raw: Option<&str>) -> Result<Self, SearchOffsetError> {
-        raw.map_or(Ok(Self::Start), |t| {
-            SearchOffset::decode_token(t).map(Self::At)
-        })
-    }
-
-    fn offset(self) -> u32 {
-        match self {
-            Self::Start => 0,
-            Self::At(o) => o.raw(),
-        }
-    }
-}
+const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
+const MAX_LABEL_DEFINITIONS: usize = 1_000;
+const CREATED_AT: &str = "created_at";
+const URI: &str = "uri";
 
 #[derive(Debug)]
 pub struct SearchHit {
@@ -96,15 +58,49 @@ pub struct SearchHit {
 #[derive(Debug)]
 pub struct SearchPage {
     pub hits: Vec<SearchHit>,
-    pub next: Option<SearchOffset>,
+    pub next: Option<SearchCursor>,
+    /// the number of matches on all pages
+    pub total: u64,
+    pub state_counts: Option<StateCounts>,
+}
+
+impl SearchPage {
+    fn empty(state_counts: bool) -> Self {
+        Self {
+            hits: Vec::new(),
+            next: None,
+            total: 0,
+            state_counts: state_counts.then(StateCounts::default),
+        }
+    }
+}
+
+/// the number of matches for each state without the state filters
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StateCounts {
+    pub open: u64,
+    pub closed: u64,
+    pub completed: u64,
+}
+
+impl StateCounts {
+    fn slot(&mut self, state: TicketState) -> &mut u64 {
+        match state {
+            TicketState::Open => &mut self.open,
+            TicketState::Closed => &mut self.closed,
+            TicketState::Completed => &mut self.completed,
+        }
+    }
 }
 
 #[derive(Debug, Error)]
 pub enum SearchError {
     #[error("tantivy: {0}")]
     Tantivy(#[from] TantivyError),
-    #[error("query parse: {0}")]
-    Query(#[from] QueryParserError),
+    #[error("offset + limit must not exceed {MAX_WINDOW}; follow the cursor instead")]
+    WindowTooLarge,
+    #[error("this cursor belongs to a created sort")]
+    CursorSortMismatch,
     #[error("indexed uri is invalid: {0}")]
     InvalidUri(String),
     #[error("indexed nsid is invalid: {0}")]
@@ -115,15 +111,49 @@ pub enum SearchError {
     Cancelled(String),
 }
 
-#[derive(Clone, Copy)]
-struct Fields {
-    uri: Field,
-    nsid: Field,
-    title: Field,
-    body: Field,
-    author: Field,
-    created_at: Field,
-    repo: Field,
+/// a free text term that can contain a phrase
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TextTerm {
+    pub text: String,
+    pub negated: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SearchRequest {
+    /// all positive terms must match
+    pub text: Vec<TextTerm>,
+    pub filters: SearchFilters,
+    pub sort: Sort,
+    pub cursor: SearchCursor,
+    pub limit: u32,
+    pub state_counts: bool,
+}
+
+impl SearchRequest {
+    pub fn new(limit: u32) -> Self {
+        Self {
+            text: Vec::new(),
+            filters: SearchFilters::default(),
+            sort: Sort::Relevance,
+            cursor: SearchCursor::Start,
+            limit,
+            state_counts: false,
+        }
+    }
+
+    /// makes a request from words that spaces separate
+    pub fn words(q: &str, limit: u32) -> Self {
+        Self {
+            text: q
+                .split_whitespace()
+                .map(|w| TextTerm {
+                    text: w.to_owned(),
+                    negated: false,
+                })
+                .collect(),
+            ..Self::new(limit)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -133,6 +163,8 @@ pub struct SearchFilters {
     pub repo: Option<Did<DefaultStr>>,
     pub since: Option<i64>,
     pub until: Option<i64>,
+    /// all facets must match
+    pub facets: Vec<Facet>,
 }
 
 impl SearchFilters {
@@ -142,11 +174,45 @@ impl SearchFilters {
             && self.repo.is_none()
             && self.since.is_none()
             && self.until.is_none()
+            && self.facets.is_empty()
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Facet {
+    pub negated: bool,
+    pub kind: FacetKind,
+}
+
+impl Facet {
+    pub fn is(kind: FacetKind) -> Self {
+        Self {
+            negated: false,
+            kind,
+        }
+    }
+
+    pub fn not(kind: FacetKind) -> Self {
+        Self {
+            negated: true,
+            kind,
+        }
+    }
+}
+
+/// a list matches one of its values
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FacetKind {
+    State(Vec<TicketState>),
+    Kind(Vec<TicketKind>),
+    /// the rkeys of label definitions
+    Label(Vec<String>),
+    /// the author or the editor of a ticket
+    Author(Vec<Did<DefaultStr>>),
+}
+
 enum WriteOp {
-    Upsert(SearchDoc),
+    Upsert(Box<SearchDoc>),
     Remove(AtUri<DefaultStr>),
     Flush(oneshot::Sender<()>),
 }
@@ -158,14 +224,29 @@ pub struct SearchIndex {
 struct Inner {
     fields: Fields,
     reader: IndexReader,
-    parser: QueryParser,
+    analyzer: TextAnalyzer,
     tx: mpsc::Sender<WriteOp>,
+}
+
+#[derive(Clone, Copy)]
+struct Fields {
+    uri: Field,
+    nsid: Field,
+    title: Field,
+    body: Field,
+    author: Field,
+    created_at: Field,
+    repo: Field,
+    kind: Field,
+    state: Field,
+    label: Field,
+    editor: Field,
 }
 
 impl SearchIndex {
     pub fn new(heap_bytes: usize, clock: Arc<dyn Clock>) -> Result<Self, SearchError> {
         let mut sb = Schema::builder();
-        let uri = sb.add_text_field("uri", STRING | STORED);
+        let uri = sb.add_text_field(URI, STRING | STORED | FAST);
         let nsid = sb.add_text_field("nsid", STRING | STORED);
         let title_indexing = TextFieldIndexing::default()
             .set_tokenizer("default")
@@ -176,17 +257,20 @@ impl SearchIndex {
         let title = sb.add_text_field("title", title_opts);
         let body = sb.add_text_field("body", TEXT);
         let author = sb.add_text_field("author", STRING | STORED);
-        let created_at = sb.add_i64_field("created_at", INDEXED | FAST | STORED);
+        let created_at = sb.add_i64_field(CREATED_AT, INDEXED | FAST | STORED);
         let repo = sb.add_text_field("repo", STRING | STORED);
+        let kind = sb.add_text_field("kind", STRING);
+        let state = sb.add_text_field("state", STRING);
+        let label = sb.add_text_field("label", STRING);
+        let editor = sb.add_text_field("editor", STRING);
         let schema = sb.build();
         let index = Index::create_in_ram(schema);
+        let analyzer = index.tokenizer_for_field(title)?;
         let writer: IndexWriter = index.writer(heap_bytes)?;
         let reader = index
             .reader_builder()
             .reload_policy(ReloadPolicy::Manual)
             .try_into()?;
-        let mut parser = QueryParser::for_index(&index, vec![title, body]);
-        parser.set_field_boost(title, TITLE_BOOST);
         let fields = Fields {
             uri,
             nsid,
@@ -195,6 +279,10 @@ impl SearchIndex {
             author,
             created_at,
             repo,
+            kind,
+            state,
+            label,
+            editor,
         };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let writer_reader = reader.clone();
@@ -203,7 +291,7 @@ impl SearchIndex {
             inner: Arc::new(Inner {
                 fields,
                 reader,
-                parser,
+                analyzer,
                 tx,
             }),
         })
@@ -220,33 +308,33 @@ impl SearchIndex {
         }
     }
 
-    pub async fn search(
+    pub async fn search(&self, request: SearchRequest) -> Result<SearchPage, SearchError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.search_blocking(&request)).await
+    }
+
+    /// finds the label definition rkeys in a repo by lowercase name
+    pub async fn label_keys(
         &self,
-        q: &str,
-        filters: SearchFilters,
-        cursor: SearchCursor,
-        limit: u32,
-    ) -> Result<SearchPage, SearchError> {
-        let trimmed = q.trim();
-        if trimmed.is_empty() {
-            return Ok(SearchPage {
-                hits: Vec::new(),
-                next: None,
-            });
-        }
-        let inner = self.inner.clone();
-        let q_owned = trimmed.to_owned();
-        let limit_usize = limit as usize;
-        let offset = cursor.offset() as usize;
-        match tokio::task::spawn_blocking(move || {
-            inner.search_blocking(&q_owned, &filters, offset, limit_usize)
-        })
-        .await
-        {
-            Ok(result) => result,
-            Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-            Err(e) => Err(SearchError::Cancelled(e.to_string())),
-        }
+        repo: Did<DefaultStr>,
+        names: Vec<String>,
+    ) -> Result<HashMap<String, Vec<String>>, SearchError> {
+        let inner = Arc::clone(&self.inner);
+        blocking(move || inner.label_keys_blocking(&repo, &names)).await
+    }
+}
+
+fn occur(negated: bool) -> Occur {
+    if negated { Occur::MustNot } else { Occur::Must }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, SearchError> + Send + 'static,
+) -> Result<T, SearchError> {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(result) => result,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(e) => Err(SearchError::Cancelled(e.to_string())),
     }
 }
 
@@ -275,108 +363,345 @@ impl SearchIndex {
 
 pub type SearchReadFuture<'a> =
     Pin<Box<dyn Future<Output = Result<SearchPage, SearchError>> + Send + 'a>>;
+pub type LabelKeysFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<HashMap<String, Vec<String>>, SearchError>> + Send + 'a>>;
 
 pub trait SearchReader: Send + Sync + 'static {
-    fn search<'a>(
-        &'a self,
-        query: &'a str,
-        filters: SearchFilters,
-        cursor: SearchCursor,
-        limit: u32,
-    ) -> SearchReadFuture<'a>;
+    fn search<'a>(&'a self, request: SearchRequest) -> SearchReadFuture<'a>;
+
+    fn label_keys<'a>(&'a self, repo: Did<DefaultStr>, names: Vec<String>) -> LabelKeysFuture<'a>;
 }
 
 impl SearchReader for SearchIndex {
-    fn search<'a>(
-        &'a self,
-        query: &'a str,
-        filters: SearchFilters,
-        cursor: SearchCursor,
-        limit: u32,
-    ) -> SearchReadFuture<'a> {
-        Box::pin(SearchIndex::search(self, query, filters, cursor, limit))
+    fn search<'a>(&'a self, request: SearchRequest) -> SearchReadFuture<'a> {
+        Box::pin(SearchIndex::search(self, request))
+    }
+
+    fn label_keys<'a>(&'a self, repo: Did<DefaultStr>, names: Vec<String>) -> LabelKeysFuture<'a> {
+        Box::pin(SearchIndex::label_keys(self, repo, names))
     }
 }
 
+type Clauses = Vec<(Occur, Box<dyn Query>)>;
+
 impl Inner {
-    fn search_blocking(
-        &self,
-        q: &str,
-        filters: &SearchFilters,
-        offset: usize,
-        limit: usize,
-    ) -> Result<SearchPage, SearchError> {
-        let parsed = self.parser.parse_query(q)?;
-        let final_query = self.filtered_query(parsed, filters);
-        let collector = TopDocs::with_limit(limit + 1)
-            .and_offset(offset)
-            .order_by_score();
+    fn search_blocking(&self, req: &SearchRequest) -> Result<SearchPage, SearchError> {
+        let limit = req.limit as usize;
+        let offset = req.cursor.offset() as usize;
+        if offset.saturating_add(limit) > MAX_WINDOW {
+            return Err(SearchError::WindowTooLarge);
+        }
+        if matches!(req.cursor, SearchCursor::After(_)) && req.sort == Sort::Relevance {
+            return Err(SearchError::CursorSortMismatch);
+        }
+        let (text, positive) = self.text_clauses(&req.text);
+        if !positive && req.filters.is_empty() {
+            return Ok(SearchPage::empty(req.state_counts));
+        }
         let searcher = self.reader.searcher();
-        let raw_hits: Vec<(f32, tantivy::DocAddress)> =
-            searcher.search(&final_query, &collector)?;
-        let has_more = raw_hits.len() > limit;
-        let page_slice = &raw_hits[..raw_hits.len().min(limit)];
-        let hits = page_slice
-            .iter()
-            .map(|(score, addr)| {
-                let doc: TantivyDocument = searcher.doc(*addr)?;
-                let uri_str = stored_text(&doc, self.fields.uri, "uri")?;
-                let nsid_str = stored_text(&doc, self.fields.nsid, "nsid")?;
-                let uri = AtUri::<DefaultStr>::new_owned(uri_str)
-                    .map_err(|e| SearchError::InvalidUri(format!("{e}: {uri_str}")))?;
-                let nsid = Nsid::<DefaultStr>::new_owned(nsid_str)
-                    .map_err(|e| SearchError::InvalidNsid(format!("{e}: {nsid_str}")))?;
-                Ok::<_, SearchError>(SearchHit {
-                    uri,
-                    nsid,
-                    score: *score,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let base = self.query(&text, &req.filters, false);
+        let total = searcher.search(&base, &Count)? as u64;
+        let state_counts = if req.state_counts {
+            Some(self.state_counts(&searcher, &text, &req.filters)?)
+        } else {
+            None
+        };
+        let (hits, next) = match req.sort {
+            Sort::Relevance => self.by_score(&searcher, &base, offset, limit)?,
+            Sort::CreatedDesc => self.by_created(&searcher, base, req, Order::Desc)?,
+            Sort::CreatedAsc => self.by_created(&searcher, base, req, Order::Asc)?,
+        };
         Ok(SearchPage {
             hits,
-            next: next_cursor(offset, limit, has_more),
+            next,
+            total,
+            state_counts,
         })
     }
 
-    fn filtered_query(&self, query: Box<dyn Query>, filters: &SearchFilters) -> Box<dyn Query> {
-        if filters.is_empty() {
-            return query;
+    fn by_score(
+        &self,
+        searcher: &Searcher,
+        query: &dyn Query,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<SearchHit>, Option<SearchCursor>), SearchError> {
+        let collector = TopDocs::with_limit(limit + 1)
+            .and_offset(offset)
+            .order_by_score();
+        let raw = searcher.search(query, &collector)?;
+        let has_more = raw.len() > limit;
+        let hits = raw
+            .into_iter()
+            .take(limit)
+            .map(|(score, addr)| self.hit(searcher, addr, score))
+            .collect::<Result<Vec<_>, _>>()?;
+        let next = next_cursor(offset, limit, has_more).map(SearchCursor::At);
+        Ok((hits, next))
+    }
+
+    /// sorts by created time and then by uri
+    fn by_created(
+        &self,
+        searcher: &Searcher,
+        base: BooleanQuery,
+        req: &SearchRequest,
+        order: Order,
+    ) -> Result<(Vec<SearchHit>, Option<SearchCursor>), SearchError> {
+        let limit = req.limit as usize;
+        let offset = req.cursor.offset() as usize;
+        let query: Box<dyn Query> = match &req.cursor {
+            SearchCursor::After(key) => Box::new(BooleanQuery::new(vec![
+                (Occur::Must, Box::new(base) as Box<dyn Query>),
+                (Occur::Must, self.after(key, order)),
+            ])),
+            _ => Box::new(base),
+        };
+        let collector = TopDocs::with_limit(limit + 1).and_offset(offset).order_by((
+            (SortByStaticFastValue::<i64>::for_field(CREATED_AT), order),
+            (SortByString::for_field(URI), Order::Asc),
+        ));
+        let raw = searcher.search(&*query, &collector)?;
+        let has_more = raw.len() > limit;
+        let mut last = None;
+        let mut hits = Vec::with_capacity(limit.min(raw.len()));
+        for ((created_at, uri), addr) in raw.into_iter().take(limit) {
+            hits.push(self.hit(searcher, addr, 0.0)?);
+            last = Some((created_at, uri));
         }
-        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::with_capacity(5);
-        clauses.push((Occur::Must, query));
-        for (field, value) in [
+        let next = match (has_more, last) {
+            (false, _) | (true, None) => None,
+            (true, Some((Some(created_at), Some(uri)))) => {
+                Some(SearchCursor::After(SearchKey { created_at, uri }))
+            }
+            (true, Some(_)) => next_cursor(offset, limit, true).map(SearchCursor::At),
+        };
+        Ok((hits, next))
+    }
+
+    fn after(&self, key: &SearchKey, order: Order) -> Box<dyn Query> {
+        let at = Term::from_field_i64(self.fields.created_at, key.created_at);
+        let past = match order {
+            Order::Desc => RangeQuery::new(Bound::Unbounded, Bound::Excluded(at.clone())),
+            Order::Asc => RangeQuery::new(Bound::Excluded(at.clone()), Bound::Unbounded),
+        };
+        let tie = BooleanQuery::new(vec![
             (
-                self.fields.nsid,
-                filters.nsid.as_ref().map(|value| value.as_ref()),
+                Occur::Must,
+                Box::new(TermQuery::new(at, IndexRecordOption::Basic)) as Box<dyn Query>,
             ),
+            (
+                Occur::Must,
+                Box::new(RangeQuery::new(
+                    Bound::Excluded(Term::from_field_text(self.fields.uri, &key.uri)),
+                    Bound::Unbounded,
+                )),
+            ),
+        ]);
+        Box::new(BooleanQuery::new(vec![
+            (Occur::Should, Box::new(past) as Box<dyn Query>),
+            (Occur::Should, Box::new(tie)),
+        ]))
+    }
+
+    fn state_counts(
+        &self,
+        searcher: &Searcher,
+        text: &Clauses,
+        filters: &SearchFilters,
+    ) -> Result<StateCounts, SearchError> {
+        let base = self.query(text, filters, true);
+        let mut counts = StateCounts::default();
+        for state in TicketState::ALL {
+            let query = BooleanQuery::new(vec![
+                (Occur::Must, Box::new(base.clone()) as Box<dyn Query>),
+                (
+                    Occur::Must,
+                    self.any_of(self.fields.state, [state.as_str()]),
+                ),
+            ]);
+            *counts.slot(state) = searcher.search(&query, &Count)? as u64;
+        }
+        Ok(counts)
+    }
+
+    fn hit(
+        &self,
+        searcher: &Searcher,
+        addr: DocAddress,
+        score: f32,
+    ) -> Result<SearchHit, SearchError> {
+        let doc: TantivyDocument = searcher.doc(addr)?;
+        let uri_str = stored_text(&doc, self.fields.uri, "uri")?;
+        let nsid_str = stored_text(&doc, self.fields.nsid, "nsid")?;
+        let uri = AtUri::<DefaultStr>::new_owned(uri_str)
+            .map_err(|e| SearchError::InvalidUri(format!("{e}: {uri_str}")))?;
+        let nsid = Nsid::<DefaultStr>::new_owned(nsid_str)
+            .map_err(|e| SearchError::InvalidNsid(format!("{e}: {nsid_str}")))?;
+        Ok(SearchHit { uri, nsid, score })
+    }
+
+    /// returns the text clauses and true if one of them is positive
+    fn text_clauses(&self, terms: &[TextTerm]) -> (Clauses, bool) {
+        let mut clauses = Clauses::new();
+        let mut positive = false;
+        for t in terms {
+            let Some(q) = self.text_query(&t.text) else {
+                continue;
+            };
+            positive |= !t.negated;
+            clauses.push((occur(t.negated), q));
+        }
+        (clauses, positive)
+    }
+
+    fn text_query(&self, text: &str) -> Option<Box<dyn Query>> {
+        let mut analyzer = self.analyzer.clone();
+        let mut stream = analyzer.token_stream(text);
+        let mut words = Vec::new();
+        while stream.advance() {
+            words.push(stream.token().text.clone());
+        }
+        if words.is_empty() {
+            return None;
+        }
+        let in_field = |field: Field| -> Box<dyn Query> {
+            match words.as_slice() {
+                [word] => Box::new(TermQuery::new(
+                    Term::from_field_text(field, word),
+                    IndexRecordOption::WithFreqs,
+                )),
+                many => Box::new(PhraseQuery::new(
+                    many.iter()
+                        .map(|w| Term::from_field_text(field, w))
+                        .collect(),
+                )),
+            }
+        };
+        Some(Box::new(BooleanQuery::new(vec![
+            (
+                Occur::Should,
+                Box::new(BoostQuery::new(in_field(self.fields.title), TITLE_BOOST)),
+            ),
+            (Occur::Should, in_field(self.fields.body)),
+        ])))
+    }
+
+    /// applies all filters to the text clauses and can skip state facets
+    fn query(&self, text: &Clauses, filters: &SearchFilters, skip_state: bool) -> BooleanQuery {
+        let mut clauses: Clauses = vec![(Occur::Must, Box::new(AllQuery))];
+        clauses.extend(text.iter().map(|(occur, q)| (*occur, q.box_clone())));
+        for (field, value) in [
+            (self.fields.nsid, filters.nsid.as_ref().map(|v| v.as_ref())),
             (
                 self.fields.author,
-                filters.author.as_ref().map(|value| value.as_ref()),
+                filters.author.as_ref().map(|v| v.as_ref()),
             ),
-            (
-                self.fields.repo,
-                filters.repo.as_ref().map(|value| value.as_ref()),
-            ),
+            (self.fields.repo, filters.repo.as_ref().map(|v| v.as_ref())),
         ] {
             if let Some(value) = value {
-                let term = Term::from_field_text(field, value);
-                clauses.push((
-                    Occur::Must,
-                    Box::new(TermQuery::new(term, IndexRecordOption::Basic)),
-                ));
+                clauses.push((Occur::Must, self.any_of(field, [value])));
             }
         }
         if filters.since.is_some() || filters.until.is_some() {
-            let lower = filters.since.map_or(Bound::Unbounded, |s| {
-                Bound::Included(Term::from_field_i64(self.fields.created_at, s))
-            });
-            let upper = filters.until.map_or(Bound::Unbounded, |u| {
-                Bound::Excluded(Term::from_field_i64(self.fields.created_at, u))
-            });
-            clauses.push((Occur::Must, Box::new(RangeQuery::new(lower, upper))));
+            clauses.push((
+                Occur::Must,
+                self.created_range(filters.since, filters.until),
+            ));
         }
-        Box::new(BooleanQuery::new(clauses))
+        for facet in &filters.facets {
+            if skip_state && matches!(facet.kind, FacetKind::State(_)) {
+                continue;
+            }
+            clauses.push((occur(facet.negated), self.facet_query(&facet.kind)));
+        }
+        BooleanQuery::new(clauses)
+    }
+
+    fn facet_query(&self, kind: &FacetKind) -> Box<dyn Query> {
+        let f = self.fields;
+        match kind {
+            FacetKind::State(states) => self.any_of(f.state, states.iter().map(|s| s.as_str())),
+            FacetKind::Kind(kinds) => self.any_of(f.kind, kinds.iter().map(|k| k.as_str())),
+            FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(String::as_str)),
+            FacetKind::Author(dids) => Box::new(BooleanQuery::new(vec![
+                (
+                    Occur::Should,
+                    self.any_of(f.editor, dids.iter().map(|d| d.as_str())),
+                ),
+                (
+                    Occur::Should,
+                    self.any_of(f.author, dids.iter().map(|d| d.as_str())),
+                ),
+            ])),
+        }
+    }
+
+    fn any_of<'v>(
+        &self,
+        field: Field,
+        values: impl IntoIterator<Item = &'v str>,
+    ) -> Box<dyn Query> {
+        let mut terms: Vec<Box<dyn Query>> = values
+            .into_iter()
+            .map(|v| {
+                Box::new(TermQuery::new(
+                    Term::from_field_text(field, v),
+                    IndexRecordOption::Basic,
+                )) as Box<dyn Query>
+            })
+            .collect();
+        match terms.len() {
+            0 => Box::new(EmptyQuery),
+            1 => terms.remove(0),
+            _ => Box::new(BooleanQuery::new(
+                terms.into_iter().map(|q| (Occur::Should, q)).collect(),
+            )),
+        }
+    }
+
+    /// since is inclusive and until is exclusive
+    fn created_range(&self, since: Option<i64>, until: Option<i64>) -> Box<dyn Query> {
+        let lower = since.map_or(Bound::Unbounded, |s| {
+            Bound::Included(Term::from_field_i64(self.fields.created_at, s))
+        });
+        let upper = until.map_or(Bound::Unbounded, |u| {
+            Bound::Excluded(Term::from_field_i64(self.fields.created_at, u))
+        });
+        Box::new(RangeQuery::new(lower, upper))
+    }
+
+    fn label_keys_blocking(
+        &self,
+        repo: &Did<DefaultStr>,
+        names: &[String],
+    ) -> Result<HashMap<String, Vec<String>>, SearchError> {
+        let wanted: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        if wanted.is_empty() {
+            return Ok(out);
+        }
+        let query = BooleanQuery::new(vec![
+            (
+                Occur::Must,
+                self.any_of(self.fields.nsid, [LABEL_DEFINITION_NSID]),
+            ),
+            (Occur::Must, self.any_of(self.fields.repo, [repo.as_str()])),
+        ]);
+        let searcher = self.reader.searcher();
+        let collector = TopDocs::with_limit(MAX_LABEL_DEFINITIONS).order_by_score();
+        for (_, addr) in searcher.search(&query, &collector)? {
+            let doc: TantivyDocument = searcher.doc(addr)?;
+            let name = stored_text(&doc, self.fields.title, "title")?.to_lowercase();
+            if !wanted.contains(&name) {
+                continue;
+            }
+            let uri = stored_text(&doc, self.fields.uri, "uri")?;
+            if let Some(rkey) = uri.rsplit('/').next() {
+                out.entry(name).or_default().push(rkey.to_owned());
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -404,7 +729,7 @@ async fn writer_loop(
         };
         match outcome {
             RecvOutcome::Message(Some(WriteOp::Upsert(doc))) => {
-                apply_upsert(&mut writer, fields, doc);
+                apply_upsert(&mut writer, fields, *doc);
                 pending += 1;
             }
             RecvOutcome::Message(Some(WriteOp::Remove(uri))) => {
@@ -462,6 +787,16 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
     if let Some(repo) = &doc.repo {
         td.add_text(fields.repo, repo.as_ref());
     }
+    if let Some(ticket) = &doc.ticket {
+        td.add_text(fields.kind, ticket.kind);
+        td.add_text(fields.state, &ticket.state);
+        for label in &ticket.labels {
+            td.add_text(fields.label, label);
+        }
+        if let Some(editor) = &ticket.editor {
+            td.add_text(fields.editor, editor.as_ref());
+        }
+    }
     if let Err(e) = writer.add_document(td) {
         warn!(?e, "search add_document failed");
     }
@@ -495,7 +830,13 @@ fn stored_text<'a>(
 
 impl SearchSink for SearchIndex {
     async fn upsert(&self, doc: SearchDoc) {
-        if self.inner.tx.send(WriteOp::Upsert(doc)).await.is_err() {
+        if self
+            .inner
+            .tx
+            .send(WriteOp::Upsert(Box::new(doc)))
+            .await
+            .is_err()
+        {
             warn!("search writer channel closed; upsert dropped");
         }
     }
@@ -517,8 +858,11 @@ impl SearchSink for SearchIndex {
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
-    use bobbin_types::search::SearchDoc;
+    use bobbin_types::search::{SearchDoc, TicketFacets, ticket_facet_kind};
     use jacquard_common::types::nsid::Nsid as NsidType;
+
+    const TICKET: &str = "org.tangled.track.ticket";
+    const REPO: &str = "did:plc:reef";
 
     fn at(s: &str) -> AtUri<DefaultStr> {
         AtUri::new_owned(s).unwrap()
@@ -526,6 +870,10 @@ mod tests {
 
     fn nsid(s: &'static str) -> NsidType<DefaultStr> {
         NsidType::new_static(s).unwrap()
+    }
+
+    fn did(s: &str) -> Did<DefaultStr> {
+        Did::new_owned(s).unwrap()
     }
 
     fn doc(
@@ -546,36 +894,114 @@ mod tests {
         }
     }
 
+    struct T<'a> {
+        rkey: &'a str,
+        title: &'a str,
+        created_at: i64,
+        state: &'a str,
+        pull: bool,
+        labels: &'a [&'a str],
+        editor: Option<&'a str>,
+    }
+
+    impl Default for T<'_> {
+        fn default() -> Self {
+            Self {
+                rkey: "t",
+                title: "untitled",
+                created_at: 1_000,
+                state: "open",
+                pull: false,
+                labels: &[],
+                editor: None,
+            }
+        }
+    }
+
+    fn ticket(t: T<'_>) -> SearchDoc {
+        SearchDoc {
+            author: Some(did(REPO)),
+            created_at: Some(t.created_at),
+            repo: Some(did(REPO)),
+            ticket: Some(TicketFacets {
+                kind: ticket_facet_kind(t.pull),
+                state: t.state.to_owned(),
+                labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                editor: t.editor.map(did),
+            }),
+            ..doc(
+                at(&format!("at://{REPO}/{TICKET}/{}", t.rkey)),
+                nsid(TICKET),
+                t.title,
+                "",
+            )
+        }
+    }
+
     fn build() -> SearchIndex {
         SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap()
     }
 
+    fn dated(docs: &[(&str, i64)]) -> Vec<SearchDoc> {
+        docs.iter()
+            .map(|&(rkey, created_at)| {
+                ticket(T {
+                    rkey,
+                    created_at,
+                    ..T::default()
+                })
+            })
+            .collect()
+    }
+
+    async fn seeded(docs: Vec<SearchDoc>) -> SearchIndex {
+        let idx = build();
+        for d in docs {
+            idx.upsert(d).await;
+        }
+        idx.flush().await;
+        idx
+    }
+
+    fn rkeys(page: &SearchPage) -> Vec<String> {
+        page.hits
+            .iter()
+            .map(|h| h.uri.as_ref().rsplit('/').next().unwrap().to_owned())
+            .collect()
+    }
+
+    fn tickets(facets: Vec<Facet>, limit: u32) -> SearchRequest {
+        SearchRequest {
+            filters: SearchFilters {
+                nsid: Some(nsid(TICKET)),
+                repo: Some(did(REPO)),
+                facets,
+                ..SearchFilters::default()
+            },
+            sort: Sort::CreatedDesc,
+            ..SearchRequest::new(limit)
+        }
+    }
+
     #[tokio::test]
     async fn upsert_then_query_returns_matching_doc() {
-        let idx = build();
-        idx.upsert(doc(
-            at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
-            nsid("sh.tangled.repo.issue"),
-            "barnacle pagination",
-            "scroll resets",
-        ))
+        let idx = seeded(vec![
+            doc(
+                at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
+                nsid("sh.tangled.repo.issue"),
+                "barnacle pagination",
+                "scroll resets",
+            ),
+            doc(
+                at("at://did:plc:teq/sh.tangled.repo.issue/r2"),
+                nsid("sh.tangled.repo.issue"),
+                "kelp grew sideways",
+                "kelp",
+            ),
+        ])
         .await;
-        idx.upsert(doc(
-            at("at://did:plc:teq/sh.tangled.repo.issue/r2"),
-            nsid("sh.tangled.repo.issue"),
-            "kelp grew sideways",
-            "kelp",
-        ))
-        .await;
-        idx.flush().await;
-
         let page = idx
-            .search(
-                "barnacle",
-                SearchFilters::default(),
-                SearchCursor::Start,
-                10,
-            )
+            .search(SearchRequest::words("barnacle", 10))
             .await
             .unwrap();
         assert_eq!(page.hits.len(), 1);
@@ -583,38 +1009,97 @@ mod tests {
             page.hits[0].uri.as_ref(),
             "at://did:plc:nel/sh.tangled.repo.issue/r1"
         );
+        assert_eq!(page.total, 1);
         assert!(page.next.is_none());
     }
 
     #[tokio::test]
-    async fn query_filters_by_nsid() {
-        let idx = build();
-        idx.upsert(doc(
-            at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
-            nsid("sh.tangled.repo.issue"),
-            "anemone tide",
-            "",
-        ))
+    async fn words_are_and_ed_and_negation_excludes() {
+        let idx = seeded(vec![
+            ticket(T {
+                rkey: "a",
+                title: "kelp forest crash",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "b",
+                title: "kelp forest",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "c",
+                title: "forest fire crash",
+                ..T::default()
+            }),
+        ])
         .await;
-        idx.upsert(doc(
-            at("at://did:plc:teq/org.tangled.snippet.string/k1"),
-            nsid("org.tangled.snippet.string"),
-            "anemone.md",
-            "anemone again",
-        ))
-        .await;
-        idx.flush().await;
+        let both = idx
+            .search(SearchRequest::words("kelp crash", 10))
+            .await
+            .unwrap();
+        assert_eq!(rkeys(&both), vec!["a"]);
 
+        let mut req = SearchRequest::words("forest", 10);
+        req.text.push(TextTerm {
+            text: "crash".into(),
+            negated: true,
+        });
+        assert_eq!(rkeys(&idx.search(req).await.unwrap()), vec!["b"]);
+    }
+
+    #[tokio::test]
+    async fn multi_token_terms_match_as_phrases() {
+        let idx = seeded(vec![
+            ticket(T {
+                rkey: "a",
+                title: "sea urchin bloom",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "b",
+                title: "urchin by the sea",
+                ..T::default()
+            }),
+        ])
+        .await;
+        let page = idx
+            .search(SearchRequest {
+                text: vec![TextTerm {
+                    text: "sea urchin".into(),
+                    negated: false,
+                }],
+                ..SearchRequest::new(10)
+            })
+            .await
+            .unwrap();
+        assert_eq!(rkeys(&page), vec!["a"]);
+    }
+
+    #[tokio::test]
+    async fn query_filters_by_nsid() {
+        let idx = seeded(vec![
+            doc(
+                at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
+                nsid("sh.tangled.repo.issue"),
+                "anemone tide",
+                "",
+            ),
+            doc(
+                at("at://did:plc:teq/org.tangled.snippet.string/k1"),
+                nsid("org.tangled.snippet.string"),
+                "anemone.md",
+                "anemone again",
+            ),
+        ])
+        .await;
         let only_strings = idx
-            .search(
-                "anemone",
-                SearchFilters {
+            .search(SearchRequest {
+                filters: SearchFilters {
                     nsid: Some(nsid("org.tangled.snippet.string")),
                     ..SearchFilters::default()
                 },
-                SearchCursor::Start,
-                10,
-            )
+                ..SearchRequest::words("anemone", 10)
+            })
             .await
             .unwrap();
         assert_eq!(only_strings.hits.len(), 1);
@@ -625,31 +1110,377 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upsert_replaces_prior_document_for_same_uri() {
-        let idx = build();
-        let uri = at("at://did:plc:nel/sh.tangled.repo.issue/r1");
-        idx.upsert(doc(
-            uri.clone(),
-            nsid("sh.tangled.repo.issue"),
-            "abalone",
-            "",
-        ))
+    async fn facets_filter_state_kind_label_and_editor() {
+        let idx = seeded(vec![
+            ticket(T {
+                rkey: "open-issue",
+                labels: &["bug"],
+                editor: Some("did:plc:alice"),
+                created_at: 5,
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "closed-issue",
+                state: "closed",
+                labels: &["bug", "docs"],
+                created_at: 4,
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "merged-pull",
+                state: "completed",
+                pull: true,
+                labels: &["docs"],
+                editor: Some("did:plc:bob"),
+                created_at: 3,
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "open-pull",
+                pull: true,
+                created_at: 2,
+                ..T::default()
+            }),
+        ])
         .await;
-        idx.upsert(doc(uri, nsid("sh.tangled.repo.issue"), "limpet", ""))
-            .await;
+        let run = |facets: Vec<Facet>| {
+            let idx = &idx;
+            async move { rkeys(&idx.search(tickets(facets, 10)).await.unwrap()) }
+        };
+
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::State(vec![TicketState::Open]))]).await,
+            vec!["open-issue", "open-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::Kind(vec![TicketKind::Pull]))]).await,
+            vec!["merged-pull", "open-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::State(vec![
+                TicketState::Closed,
+                TicketState::Completed
+            ]))])
+            .await,
+            vec!["closed-issue", "merged-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::Label(vec![
+                "bug".into(),
+                "docs".into()
+            ]))])
+            .await,
+            vec!["open-issue", "closed-issue", "merged-pull"]
+        );
+        assert_eq!(
+            run(vec![
+                Facet::is(FacetKind::Label(vec!["bug".into()])),
+                Facet::is(FacetKind::Label(vec!["docs".into()])),
+            ])
+            .await,
+            vec!["closed-issue"]
+        );
+        assert_eq!(
+            run(vec![Facet::not(FacetKind::Label(vec!["bug".into()]))]).await,
+            vec!["merged-pull", "open-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::Author(vec![did("did:plc:bob")]))]).await,
+            vec!["merged-pull"]
+        );
+        assert!(
+            run(vec![Facet::is(FacetKind::Label(vec![]))])
+                .await
+                .is_empty()
+        );
+        assert_eq!(
+            run(vec![Facet::not(FacetKind::Label(vec![]))]).await.len(),
+            4
+        );
+    }
+
+    #[tokio::test]
+    async fn filters_alone_list_without_text() {
+        let idx = seeded(dated(&[("a", 1), ("b", 2)])).await;
+        let page = idx.search(tickets(vec![], 10)).await.unwrap();
+        assert_eq!(rkeys(&page), vec!["b", "a"]);
+        assert_eq!(page.total, 2);
+        let asc = SearchRequest {
+            sort: Sort::CreatedAsc,
+            ..tickets(vec![], 10)
+        };
+        assert_eq!(rkeys(&idx.search(asc).await.unwrap()), vec!["a", "b"]);
+    }
+
+    #[tokio::test]
+    async fn state_counts_ignore_the_state_filter_but_keep_the_rest() {
+        let idx = seeded(vec![
+            ticket(T {
+                rkey: "a",
+                title: "kelp",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "b",
+                title: "kelp",
+                state: "closed",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "c",
+                title: "kelp",
+                state: "closed",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "d",
+                title: "squid",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "e",
+                title: "kelp",
+                state: "completed",
+                pull: true,
+                ..T::default()
+            }),
+        ])
+        .await;
+        let page = idx
+            .search(SearchRequest {
+                text: vec![TextTerm {
+                    text: "kelp".into(),
+                    negated: false,
+                }],
+                state_counts: true,
+                ..tickets(
+                    vec![
+                        Facet::is(FacetKind::State(vec![TicketState::Closed])),
+                        Facet::is(FacetKind::Kind(vec![TicketKind::Issue])),
+                    ],
+                    10,
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.state_counts,
+            Some(StateCounts {
+                open: 1,
+                closed: 2,
+                completed: 0
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn keyset_pages_walk_ties_in_uri_order_without_gaps() {
+        let idx = seeded(dated(&[
+            ("a", 9),
+            ("b", 7),
+            ("c", 7),
+            ("d", 7),
+            ("e", 5),
+            ("f", 3),
+        ]))
+        .await;
+        let mut seen = Vec::new();
+        let mut cursor = SearchCursor::Start;
+        loop {
+            let page = idx
+                .search(SearchRequest {
+                    cursor: cursor.clone(),
+                    ..tickets(vec![], 2)
+                })
+                .await
+                .unwrap();
+            assert_eq!(page.total, 6);
+            seen.extend(rkeys(&page));
+            match page.next {
+                Some(next @ SearchCursor::After(_)) => cursor = next,
+                Some(other) => panic!("created sort must hand out keyset cursors: {other:?}"),
+                None => break,
+            }
+        }
+        assert_eq!(seen, vec!["a", "b", "c", "d", "e", "f"]);
+    }
+
+    #[tokio::test]
+    async fn keyset_cursor_is_stable_under_inserts() {
+        let idx = seeded(dated(&[("a", 9), ("b", 8), ("c", 7), ("d", 6)])).await;
+        let first = idx.search(tickets(vec![], 2)).await.unwrap();
+        assert_eq!(rkeys(&first), vec!["a", "b"]);
+        idx.upsert(ticket(T {
+            rkey: "new",
+            created_at: 10,
+            ..T::default()
+        }))
+        .await;
         idx.flush().await;
-
-        let abalone_hits = idx
-            .search("abalone", SearchFilters::default(), SearchCursor::Start, 10)
+        let second = idx
+            .search(SearchRequest {
+                cursor: first.next.unwrap(),
+                ..tickets(vec![], 2)
+            })
             .await
             .unwrap();
-        assert!(abalone_hits.hits.is_empty(), "old title must be evicted");
+        assert_eq!(rkeys(&second), vec!["c", "d"]);
+        assert!(second.next.is_none());
+    }
 
-        let limpet_hits = idx
-            .search("limpet", SearchFilters::default(), SearchCursor::Start, 10)
+    #[tokio::test]
+    async fn offsets_page_created_order_too() {
+        let idx = seeded(dated(&[("a", 10), ("b", 9), ("c", 8), ("d", 7), ("e", 6)])).await;
+        let page = idx
+            .search(SearchRequest {
+                cursor: SearchCursor::At(SearchOffset::new(2)),
+                ..tickets(vec![], 2)
+            })
             .await
             .unwrap();
-        assert_eq!(limpet_hits.hits.len(), 1);
+        assert_eq!(rkeys(&page), vec!["c", "d"]);
+        assert_eq!(page.total, 5);
+        assert!(matches!(page.next, Some(SearchCursor::After(_))));
+    }
+
+    #[tokio::test]
+    async fn relevance_pagination_advances_offset_cursor() {
+        let names = ["nel", "olaren", "teq", "lyna", "bailey"];
+        let idx = seeded(
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, owner)| {
+                    doc(
+                        at(&format!("at://did:plc:{owner}/sh.tangled.repo.issue/r{i}")),
+                        nsid("sh.tangled.repo.issue"),
+                        "anemone",
+                        "tides",
+                    )
+                })
+                .collect(),
+        )
+        .await;
+        let mut seen = 0;
+        let mut cursor = SearchCursor::Start;
+        loop {
+            let page = idx
+                .search(SearchRequest {
+                    cursor: cursor.clone(),
+                    ..SearchRequest::words("anemone", 2)
+                })
+                .await
+                .unwrap();
+            assert_eq!(page.total, 5);
+            seen += page.hits.len();
+            match page.next {
+                Some(next @ SearchCursor::At(_)) => cursor = next,
+                Some(other) => panic!("relevance must hand out offsets: {other:?}"),
+                None => break,
+            }
+        }
+        assert_eq!(seen, 5);
+    }
+
+    #[tokio::test]
+    async fn rejects_deep_windows_and_mismatched_cursors() {
+        let idx = build();
+        let deep = SearchRequest {
+            cursor: SearchCursor::At(SearchOffset::new(MAX_WINDOW as u32)),
+            ..SearchRequest::words("x", 1)
+        };
+        assert!(matches!(
+            idx.search(deep).await,
+            Err(SearchError::WindowTooLarge)
+        ));
+        let mismatched = SearchRequest {
+            cursor: SearchCursor::After(SearchKey {
+                created_at: 1,
+                uri: "at://x/y/z".into(),
+            }),
+            ..SearchRequest::words("x", 1)
+        };
+        assert!(matches!(
+            idx.search(mismatched).await,
+            Err(SearchError::CursorSortMismatch)
+        ));
+    }
+
+    #[tokio::test]
+    async fn label_keys_resolve_names_within_a_repo() {
+        let def = |repo: &str, rkey: &str, name: &str| SearchDoc {
+            repo: Some(did(repo)),
+            ..doc(
+                at(&format!("at://{repo}/{LABEL_DEFINITION_NSID}/{rkey}")),
+                nsid(LABEL_DEFINITION_NSID),
+                name,
+                "",
+            )
+        };
+        let idx = seeded(vec![
+            def(REPO, "3lbug", "Bug"),
+            def(REPO, "3ldocs", "good first issue"),
+            def("did:plc:other", "3lelse", "bug"),
+        ])
+        .await;
+        let keys = idx
+            .label_keys(
+                did(REPO),
+                vec!["bug".into(), "Good First Issue".into(), "missing".into()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(keys.get("bug"), Some(&vec!["3lbug".to_owned()]));
+        assert_eq!(
+            keys.get("good first issue"),
+            Some(&vec!["3ldocs".to_owned()])
+        );
+        assert!(!keys.contains_key("missing"));
+    }
+
+    #[tokio::test]
+    async fn upsert_replaces_prior_document_for_same_uri() {
+        let uri = at("at://did:plc:nel/sh.tangled.repo.issue/r1");
+        let idx = seeded(vec![
+            doc(uri.clone(), nsid("sh.tangled.repo.issue"), "abalone", ""),
+            doc(uri, nsid("sh.tangled.repo.issue"), "limpet", ""),
+        ])
+        .await;
+        let abalone = idx
+            .search(SearchRequest::words("abalone", 10))
+            .await
+            .unwrap();
+        assert!(abalone.hits.is_empty(), "old title must be evicted");
+        let limpet = idx
+            .search(SearchRequest::words("limpet", 10))
+            .await
+            .unwrap();
+        assert_eq!(limpet.hits.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn state_changes_reindex_with_the_record() {
+        let idx = seeded(vec![ticket(T {
+            rkey: "a",
+            ..T::default()
+        })])
+        .await;
+        let open = || {
+            tickets(
+                vec![Facet::is(FacetKind::State(vec![TicketState::Open]))],
+                10,
+            )
+        };
+        assert_eq!(idx.search(open()).await.unwrap().total, 1);
+        idx.upsert(ticket(T {
+            rkey: "a",
+            state: "closed",
+            ..T::default()
+        }))
+        .await;
+        idx.flush().await;
+        assert_eq!(idx.search(open()).await.unwrap().total, 0);
     }
 
     #[tokio::test]
@@ -665,75 +1496,30 @@ mod tests {
         .await;
         idx.remove(&uri).await;
         idx.flush().await;
-        let hits = idx
-            .search("whelk", SearchFilters::default(), SearchCursor::Start, 10)
-            .await
-            .unwrap();
+        let hits = idx.search(SearchRequest::words("whelk", 10)).await.unwrap();
         assert!(hits.hits.is_empty());
     }
 
     #[tokio::test]
-    async fn pagination_advances_cursor() {
-        let idx = build();
-        let names = ["nel", "olaren", "teq", "lyna", "bailey"];
-        for (i, owner) in names.iter().enumerate() {
-            idx.upsert(doc(
-                at(&format!("at://did:plc:{owner}/sh.tangled.repo.issue/r{i}")),
-                nsid("sh.tangled.repo.issue"),
-                "anemone",
-                "tides",
-            ))
-            .await;
-        }
-        idx.flush().await;
-
-        let page1 = idx
-            .search("anemone", SearchFilters::default(), SearchCursor::Start, 2)
-            .await
-            .unwrap();
-        assert_eq!(page1.hits.len(), 2);
-        let next = page1.next.expect("more pages");
-        let page2 = idx
-            .search(
-                "anemone",
-                SearchFilters::default(),
-                SearchCursor::At(next),
-                2,
-            )
-            .await
-            .unwrap();
-        assert_eq!(page2.hits.len(), 2);
-        let next2 = page2.next.expect("more pages");
-        let page3 = idx
-            .search(
-                "anemone",
-                SearchFilters::default(),
-                SearchCursor::At(next2),
-                2,
-            )
-            .await
-            .unwrap();
-        assert_eq!(page3.hits.len(), 1);
-        assert!(page3.next.is_none());
-    }
-
-    #[tokio::test]
     async fn empty_query_short_circuits_to_empty_page() {
-        let idx = build();
-        idx.upsert(doc(
+        let idx = seeded(vec![doc(
             at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
             nsid("sh.tangled.repo.issue"),
             "abalone",
             "",
-        ))
+        )])
         .await;
-        idx.flush().await;
-        let page = idx
-            .search("   ", SearchFilters::default(), SearchCursor::Start, 10)
-            .await
-            .unwrap();
+        let page = idx.search(SearchRequest::words("   ", 10)).await.unwrap();
         assert!(page.hits.is_empty());
         assert!(page.next.is_none());
+        let only_negated = SearchRequest {
+            text: vec![TextTerm {
+                text: "abalone".into(),
+                negated: true,
+            }],
+            ..SearchRequest::new(10)
+        };
+        assert!(idx.search(only_negated).await.unwrap().hits.is_empty());
     }
 
     #[tokio::test]
@@ -753,10 +1539,7 @@ mod tests {
         ))
         .await;
         tokio::time::sleep(BATCH_INTERVAL * 3).await;
-        let page = idx
-            .search("auto", SearchFilters::default(), SearchCursor::Start, 10)
-            .await
-            .unwrap();
+        let page = idx.search(SearchRequest::words("auto", 10)).await.unwrap();
         assert_eq!(page.hits.len(), 1);
     }
 
@@ -781,24 +1564,5 @@ mod tests {
             next_cursor(max - 10, 10, true),
             Some(SearchOffset::new(u32::MAX))
         );
-    }
-
-    #[test]
-    fn cursor_token_round_trips() {
-        let off = SearchOffset::new(0xc0fe);
-        let token = off.encode_token();
-        assert_eq!(token.len(), OFFSET_TOKEN_LEN);
-        assert_eq!(SearchOffset::decode_token(&token).unwrap(), off);
-    }
-
-    #[test]
-    fn cursor_decode_rejects_malformed() {
-        let bad = ["", "deadbeef0", "no-hex!!", "zzzzzzzz", "1234567"];
-        for s in bad {
-            assert!(matches!(
-                SearchOffset::decode_token(s),
-                Err(SearchOffsetError::Malformed),
-            ));
-        }
     }
 }
