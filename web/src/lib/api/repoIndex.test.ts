@@ -9,34 +9,44 @@ import {
 import type { ImportState } from "$lib/api/repo";
 import type { CommitSummary } from "$lib/components/repo/types";
 
-const unsupported = () =>
-	new ClientResponseError({ status: 404, data: { error: "XRPCNotSupported" } });
+const notSynced = () =>
+	new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
 
 describe("classifyRepoAvailability", () => {
-	it("recognizes a legacy knot that does not expose repository endpoints", () => {
+	it("recognizes a repo the mirror has not synced yet", () => {
 		const result = classifyRepoAvailability(
-			[unsupported(), unsupported(), unsupported()].map((cause) => ({
+			[notSynced(), notSynced(), notSynced()].map((cause) => ({
 				value: null,
 				error: cause
 			}))
 		);
-		expect(result).toBe("needs-upgrade");
+		expect(result).toBe("not-synced");
 	});
 
-	it("keeps transport failures as unreachable", () => {
+	it("does not treat other 404s as not synced", () => {
+		const result = classifyRepoAvailability(
+			["tree", "log", "branches"].map(() => ({
+				value: null,
+				error: new ClientResponseError({ status: 404, data: { error: "XRPCNotSupported" } })
+			}))
+		);
+		expect(result).toBe("error");
+	});
+
+	it("keeps transport failures as errors", () => {
 		const result = classifyRepoAvailability(
 			["tree", "log", "branches"].map(() => ({
 				value: null,
 				error: new TypeError("offline")
 			}))
 		);
-		expect(result).toBe("unreachable");
+		expect(result).toBe("error");
 	});
 
-	it("does not mistake a missing ref for an unavailable knot", () => {
+	it("does not mistake a missing ref for an unsynced repo", () => {
 		const result = classifyRepoAvailability([
-			{ value: null, error: unsupported() },
-			{ value: null, error: unsupported() },
+			{ value: null, error: notSynced() },
+			{ value: null, error: notSynced() },
 			{ value: { branches: [] }, error: null }
 		]);
 		expect(result).toBe("ok");
@@ -48,17 +58,18 @@ describe("withImportAvailability", () => {
 		["ok", { content: "fetching" as const }, "ok"],
 		["ok", { content: "partial" as const }, "ok"],
 		["ok", { content: "failed" as const, reason: "err" }, "ok"],
-		["needs-upgrade", { content: "fetching" as const }, "needs-upgrade"],
-		["needs-upgrade", { content: "partial" as const }, "needs-upgrade"],
-		["needs-upgrade", { content: "failed" as const }, "needs-upgrade"],
+		["not-synced", null, "not-synced"],
+		["not-synced", { content: "fetching" as const }, "importing"],
+		["not-synced", { content: "partial" as const }, "importing"],
+		["not-synced", { content: "failed" as const }, "import-failed"],
 		["empty", null, "empty"],
-		["unreachable", null, "unreachable"],
+		["error", null, "error"],
 		["empty", { content: "failed" as const, reason: "clone error" }, "import-failed"],
-		["unreachable", { content: "failed" as const, reason: "timeout" }, "import-failed"],
+		["error", { content: "failed" as const, reason: "timeout" }, "import-failed"],
 		["empty", { content: "fetching" as const }, "importing"],
 		["empty", { content: "partial" as const }, "importing"],
-		["unreachable", { content: "fetching" as const }, "importing"],
-		["unreachable", { content: "partial" as const }, "importing"]
+		["error", { content: "fetching" as const }, "importing"],
+		["error", { content: "partial" as const }, "importing"]
 	] satisfies [RepoAvailability, ImportState | null, RepoAvailability][])(
 		"maps (%s, %j) -> %s",
 		(availability, status, expected) => {

@@ -23,29 +23,26 @@ export const attempt = <T>(promise: Promise<T>): Promise<Attempt<T>> =>
 		(error) => ({ value: null, error })
 	);
 
-const isUnsupported = (cause: unknown): boolean =>
-	cause instanceof ClientResponseError && cause.status === 404;
+const isNotSynced = (cause: unknown): boolean =>
+	cause instanceof ClientResponseError && cause.error === "RepoNotFound";
 
 export type RepoAvailability =
-	"ok" | "empty" | "needs-upgrade" | "unreachable" | "importing" | "import-failed";
+	"ok" | "empty" | "not-synced" | "error" | "importing" | "import-failed";
 
 export const classifyRepoAvailability = (
 	attempts: readonly { value: unknown | null; error: unknown | null }[]
 ): Exclude<RepoAvailability, "empty" | "importing" | "import-failed"> => {
-	if (attempts.every((result) => result.value === null && isUnsupported(result.error))) {
-		return "needs-upgrade";
+	if (attempts.every((result) => result.value === null && isNotSynced(result.error))) {
+		return "not-synced";
 	}
-	return attempts.every((result) => result.value === null) ? "unreachable" : "ok";
+	return attempts.every((result) => result.value === null) ? "error" : "ok";
 };
 
 export const withImportAvailability = (
 	availability: RepoAvailability,
 	status: ImportState | null
 ): RepoAvailability => {
-	if (availability === "ok" || availability === "needs-upgrade") {
-		return availability;
-	}
-	if (!status) {
+	if (availability === "ok" || !status) {
 		return availability;
 	}
 	return status.content === "failed" ? "import-failed" : "importing";

@@ -136,9 +136,9 @@ export const loadRepoIndex = (
 		const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
 
 		const contentAttempts = [results.tree, results.log, results.branches];
-		const knot = classifyRepoAvailability(contentAttempts);
+		const mirror = classifyRepoAvailability(contentAttempts);
 		const availability: RepoAvailability =
-			knot === "ok" && files.length === 0 && branches.length === 0 ? "empty" : knot;
+			mirror === "ok" && files.length === 0 && branches.length === 0 ? "empty" : mirror;
 
 		// there are refs but not this one, so it is not a real ref. an empty repo has
 		// no refs at all and still gets a page

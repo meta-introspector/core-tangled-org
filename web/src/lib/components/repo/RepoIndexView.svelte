@@ -50,28 +50,15 @@
 			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
 				This repository doesn't support git. You can still create issues.
 			</p>
-		{:else if availability === "needs-upgrade"}
-			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
-				<div>
-					<span class="flex items-center justify-center gap-xs">
-						<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-						The knot hosting this repository needs an upgrade.
-					</span>
-					<p class="mt-xs">
-						This repository is currently unavailable.
-						<a
-							href="https://docs.tangled.org/reference/migrations/"
-							rel="external noopener noreferrer"
-							class="underline">Read the upgrade guide</a
-						>
-					</p>
-				</div>
-			</div>
-		{:else if availability === "unreachable"}
+		{:else if availability === "not-synced"}
+			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
+				This repository hasn't been mirrored yet. Its content will appear here once it syncs.
+			</p>
+		{:else if availability === "error"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 				<span class="flex items-center gap-xs">
 					<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-					The knot hosting this repository is unreachable.
+					Something went wrong loading this repository. Try again in a moment.
 				</span>
 			</div>
 		{:else if availability === "importing"}

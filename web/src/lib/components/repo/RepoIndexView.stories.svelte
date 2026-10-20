@@ -206,8 +206,8 @@
 </script>
 
 <Story name="Populated repository" />
-<Story name="Knot needs upgrade" args={{ data: indexData({ availability: "needs-upgrade" }) }} />
-<Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
+<Story name="Not synced yet" args={{ data: indexData({ availability: "not-synced" }) }} />
+<Story name="Failed to load" args={{ data: indexData({ availability: "error" }) }} />
 <Story
 	name="Importing repository"
 	args={{
