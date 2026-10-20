@@ -15,12 +15,16 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import { formatCount } from "$lib/format";
+	import { activeState, withState, type TicketState } from "$lib/ticketQuery";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		isPull?: boolean;
-		state: "open" | "closed" | "completed";
+		/** the search text that sets the active tab */
+		query: string;
+		queryError?: string | null | Promise<string | null>;
+		labels?: readonly string[] | Promise<readonly string[]>;
 		openCount: number | Promise<number>;
 		closedCount: number | Promise<number>;
 		completedCount?: number | Promise<number>;
@@ -31,7 +35,9 @@
 		ownerHandle,
 		repoName,
 		isPull = false,
-		state,
+		query,
+		queryError = null,
+		labels = [],
 		openCount,
 		closedCount,
 		completedCount,
@@ -39,19 +45,32 @@
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}/${isPull ? "pulls" : "issues"}`);
+	const active = $derived<TicketState | "">(activeState(query) ?? "");
+	let labelNames = $state<readonly string[]>([]);
+	let error = $state<string | null>(null);
+	$effect(() => {
+		let live = true;
+		error = null;
+		void Promise.resolve(labels).then((next) => live && (labelNames = next));
+		void Promise.resolve(queryError).then((next) => live && (error = next));
+		return () => {
+			live = false;
+		};
+	});
+
+	const tabHref = (state: TicketState | "") =>
+		resolve(
+			`${base}?q=${encodeURIComponent(withState(query, state || "open", isPull))}` as "/"
+		);
 </script>
 
 <ListToolbar>
 	{#snippet search()}
-		<TicketSearch {isPull} />
+		<TicketSearch {query} {isPull} labels={labelNames} {error} />
 	{/snippet}
 
 	{#snippet filters()}
-		<SegmentedControl
-			value={state}
-			href={(value) => resolve(`${base}?state=${value}` as "/")}
-			label="State"
-		>
+		<SegmentedControl value={active} href={tabHref} label="State">
 			<Segment value="open" collapsible icon={isPull ? GitPullRequest : CircleDot}>
 				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 				Open
