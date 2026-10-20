@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Every version of a record this knot hosts, oldest first. A version's bytes are fetched by content id through com.atproto.sync.getBlocks.",
+      "description": "Every version of a record this knot hosts, oldest first unless order says otherwise. A version's bytes are fetched by content id through com.atproto.sync.getBlocks.",
       "parameters": {
         "type": "params",
         "required": ["uri"],
@@ -23,6 +23,12 @@
           "cursor": {
             "type": "string",
             "description": "Pagination cursor"
+          },
+          "order": {
+            "type": "string",
+            "knownValues": ["asc", "desc"],
+            "default": "asc",
+            "description": "asc lists the oldest version first, desc the newest."
           }
         }
       },
