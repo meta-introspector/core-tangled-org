@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 	import { pluralize } from "$lib/format";
 
@@ -37,7 +36,6 @@
 	labels={ticket.labels}
 >
 	{#snippet extraInfo()}
-		<Separator variant="dot" />
 		<span
 			data-testid="commentCount"
 			data-count={ticket.commentCount}

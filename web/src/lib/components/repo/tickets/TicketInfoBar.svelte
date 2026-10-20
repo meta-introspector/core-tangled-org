@@ -14,7 +14,6 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import TicketLabels from "$lib/components/repo/tickets/TicketLabels.svelte";
 	import type { Label } from "$lib/components/repo/LabelPanel.svelte";
 
@@ -48,7 +47,7 @@
 		extraInfo
 	}: Props = $props();
 
-	const row = "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents";
+	const row = "flex flex-wrap items-center gap-x-sm gap-y-1.5 sm:contents";
 	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
 </script>
 
@@ -84,7 +83,7 @@
 
 <div
 	class={[
-		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+		"flex flex-wrap items-center gap-x-sm gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
 		stacked && "max-sm:hidden"
 	]}
 >
@@ -102,7 +101,6 @@
 	</span>
 
 	{#if assignee && !assignedToAuthor}
-		<Separator variant="dot" class="max-sm:hidden" />
 		<span
 			data-testid="assignee"
 			data-handle={assignee.handle}
@@ -114,12 +112,10 @@
 	{/if}
 
 	<span class={row}>
-		<Separator variant="dot" class="max-sm:hidden" />
 		<TimeAgo value={createdAt} />
 
 		{#if targetBranch}
-			<Separator variant="dot" />
-			<span class="ml-2xs">
+			<span>
 				targeting
 				{@render branch(targetBranch)}
 			</span>
