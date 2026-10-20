@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import type { KnotOrigin } from "$lib/api/syntax";
@@ -18,6 +19,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
@@ -147,51 +149,61 @@
 				<TimeAgo value={comment.createdAt} />
 			{/if}
 		</a>
-		{#if currentUser && !comment.deleted}
+		{#if !comment.deleted}
 			<div
 				class="ml-auto flex shrink-0 items-center gap-3xs text-foreground-muted opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 			>
-				<ReactionPicker
-					subjectUri={comment.uri}
-					subjectCid={comment.cid}
-					{knot}
-					reacted={viewerReactions(groups)}
-					onreacted={onReacted}
-					onunreacted={onUnreacted}
-					dropdownOrigin="tr"
-					dropdownAlign="right"
-					triggerClass="hit-area-x-0.5 overflow-visible"
-				/>
-				{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
-					<MoreMenu
-						group="comment-actions"
-						size="small"
-						width="fit"
+				{#if currentUser}
+					<ReactionPicker
+						subjectUri={comment.uri}
+						subjectCid={comment.cid}
+						{knot}
+						reacted={viewerReactions(groups)}
+						onreacted={onReacted}
+						onunreacted={onUnreacted}
+						dropdownOrigin="tr"
+						dropdownAlign="right"
 						triggerClass="hit-area-x-0.5 overflow-visible"
-						label={`More actions for ${comment.authorHandle}'s comment`}
-					>
-						{#if auth?.hasAccount(comment.authorDid)}
-							<DropdownItem icon={Pencil} onclick={() => (editing = true)}
-								>Edit comment</DropdownItem
-							>
-							<DropdownItem
-								icon={Trash2}
-								danger={true}
-								disabled={deleting}
-								onclick={() => (deleteOpen = true)}
-							>
-								Delete comment
-							</DropdownItem>
-						{/if}
-						<ReportItems
-							subjectUri={comment.uri}
-							subjectCid={comment.cid}
-							subjectNoun="comment"
-							authorDid={comment.authorDid}
-							authorHandle={comment.authorHandle}
-						/>
-					</MoreMenu>
+					/>
 				{/if}
+				<MoreMenu
+					group="comment-actions"
+					size="small"
+					width="fit"
+					triggerClass="hit-area-x-0.5 overflow-visible"
+					label={`More actions for ${comment.authorHandle}'s comment`}
+				>
+					{#if auth?.hasAccount(comment.authorDid)}
+						<DropdownItem icon={Pencil} onclick={() => (editing = true)}
+							>Edit comment</DropdownItem
+						>
+						<DropdownItem
+							icon={Trash2}
+							danger={true}
+							disabled={deleting}
+							onclick={() => (deleteOpen = true)}
+						>
+							Delete comment
+						</DropdownItem>
+						<Separator />
+					{/if}
+					<DropdownItem
+						icon={Globe}
+						onclick={() => navigator.clipboard.writeText(comment.uri)}
+					>
+						Copy AT URI
+					</DropdownItem>
+					{#if reporting.canReport(comment.authorDid)}
+						<Separator />
+					{/if}
+					<ReportItems
+						subjectUri={comment.uri}
+						subjectCid={comment.cid}
+						subjectNoun="comment"
+						authorDid={comment.authorDid}
+						authorHandle={comment.authorHandle}
+					/>
+				</MoreMenu>
 			</div>
 		{/if}
 	</div>

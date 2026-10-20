@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
+	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "$lib/api/comment";
@@ -17,6 +18,7 @@
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import { createAuthorGate } from "$lib/components/moderation/gate.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
@@ -122,48 +124,55 @@
 	<div
 		class="flex items-center gap-3xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 	>
-		<ReactionPicker
-			subjectUri={comment.uri}
-			subjectCid={comment.cid}
-			{knot}
-			reacted={viewerReactions(reactionsByUri[comment.uri] ?? [])}
-			onreacted={onReacted(comment.uri)}
-			onunreacted={onUnreacted(comment.uri)}
-			dropdownOrigin="tr"
-			dropdownAlign="right"
-			triggerClass="hit-area-x-0.5 overflow-visible"
-		/>
-		{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
-			<MoreMenu
-				group="comment-actions"
-				size="small"
-				width="fit"
+		{#if currentUser}
+			<ReactionPicker
+				subjectUri={comment.uri}
+				subjectCid={comment.cid}
+				{knot}
+				reacted={viewerReactions(reactionsByUri[comment.uri] ?? [])}
+				onreacted={onReacted(comment.uri)}
+				onunreacted={onUnreacted(comment.uri)}
+				dropdownOrigin="tr"
+				dropdownAlign="right"
 				triggerClass="hit-area-x-0.5 overflow-visible"
-				label={`More actions for ${comment.authorHandle}'s ${noun}`}
-			>
-				{#if auth?.hasAccount(comment.authorDid)}
-					<DropdownItem icon={Pencil} onclick={() => (editingUri = comment.uri)}>
-						Edit {noun}
-					</DropdownItem>
-					<DropdownItem
-						icon={Trash2}
-						danger={true}
-						disabled={deleteSelected.loading &&
-							deleteSelected.args?.[0].uri === comment.uri}
-						onclick={() => handleDelete(comment, noun)}
-					>
-						Delete {noun}
-					</DropdownItem>
-				{/if}
-				<ReportItems
-					subjectUri={comment.uri}
-					subjectCid={comment.cid}
-					subjectNoun={noun}
-					authorDid={comment.authorDid}
-					authorHandle={comment.authorHandle}
-				/>
-			</MoreMenu>
+			/>
 		{/if}
+		<MoreMenu
+			group="comment-actions"
+			size="small"
+			width="fit"
+			triggerClass="hit-area-x-0.5 overflow-visible"
+			label={`More actions for ${comment.authorHandle}'s ${noun}`}
+		>
+			{#if auth?.hasAccount(comment.authorDid)}
+				<DropdownItem icon={Pencil} onclick={() => (editingUri = comment.uri)}>
+					Edit {noun}
+				</DropdownItem>
+				<DropdownItem
+					icon={Trash2}
+					danger={true}
+					disabled={deleteSelected.loading &&
+						deleteSelected.args?.[0].uri === comment.uri}
+					onclick={() => handleDelete(comment, noun)}
+				>
+					Delete {noun}
+				</DropdownItem>
+				<Separator />
+			{/if}
+			<DropdownItem icon={Globe} onclick={() => navigator.clipboard.writeText(comment.uri)}>
+				Copy AT URI
+			</DropdownItem>
+			{#if reporting.canReport(comment.authorDid)}
+				<Separator />
+			{/if}
+			<ReportItems
+				subjectUri={comment.uri}
+				subjectCid={comment.cid}
+				subjectNoun={noun}
+				authorDid={comment.authorDid}
+				authorHandle={comment.authorHandle}
+			/>
+		</MoreMenu>
 	</div>
 {/snippet}
 
@@ -229,7 +238,7 @@
 			{knot}
 			onreactionschange={(next) => setReactions(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
-			actions={currentUser && !thread.self.deleted ? selfActions : undefined}
+			actions={thread.self.deleted ? undefined : selfActions}
 		/>
 	</div>
 
@@ -262,7 +271,7 @@
 						{knot}
 						onreactionschange={(next) => setReactions(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
-						actions={currentUser ? replyActions : undefined}
+						actions={replyActions}
 					/>
 				</div>
 			{/each}
