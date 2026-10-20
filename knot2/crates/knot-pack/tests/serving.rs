@@ -256,6 +256,30 @@ fn upload_pack_v0_serves_a_known_cob_tip() {
     assert!(fork.contains(cob_tip), "v0 pack contains the COB tip");
 }
 
+#[test]
+fn upload_pack_serves_a_tngl_keep_tip() {
+    let (dir, layout, did, tip) = seed(ObjectFormat::SHA1);
+    let writer = layout.open(&did).unwrap();
+    let kept = commit_blob(&writer, "kept.txt", b"kept\n", vec![tip]);
+    create_ref(
+        &writer,
+        "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
+        kept,
+    );
+    let repo = layout.open(&did).unwrap();
+    let served = knot_pack::upload_pack(&repo, &v2_fetch_body(kept, false)).unwrap();
+
+    let fork = Repo::create(dir.path().join("fork.git")).unwrap();
+    ingest_pack(
+        &fork.objects_dir(),
+        &common::unsideband(&served),
+        &PackLimits::default(),
+        fork.object_format().kind(),
+    )
+    .unwrap();
+    assert!(fork.contains(kept), "pack contains the refs/tngl tip");
+}
+
 #[tokio::test]
 async fn the_pack_cache_replays_then_invalidates_when_a_ref_is_hidden() {
     let (dir, layout, did, tip) = seed(ObjectFormat::SHA1);

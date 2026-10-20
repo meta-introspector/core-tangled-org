@@ -937,7 +937,12 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
     if unresolved.is_empty() {
         return Ok(());
     }
-    tips.extend(cob_refs(repo)?.into_iter().map(|record| record.target));
+    tips.extend(
+        repo.references()?
+            .into_iter()
+            .filter(|record| matches!(RefClass::of(&record.name), RefClass::Cob | RefClass::Tngl))
+            .map(|record| record.target),
+    );
     let reachable: HashSet<Oid> = repo
         .select_pack_objects_filtered(
             Wants::new(&tips),
@@ -950,7 +955,7 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
         .collect();
     match unresolved.iter().find(|want| !reachable.contains(want)) {
         Some(hidden) => Err(PackError::Protocol(format!(
-            "want {hidden} isn't reachable from any public or COB ref"
+            "want {hidden} isn't reachable from any public, COB or refs/tngl ref"
         ))),
         None => Ok(()),
     }
