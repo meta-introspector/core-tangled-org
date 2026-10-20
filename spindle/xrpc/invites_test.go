@@ -143,7 +143,7 @@ func TestInviteShouldBeRefusedWhenUnknownOrExpired(t *testing.T) {
 	}
 
 	stale := mint(t, x, owner)
-	now = now.Add(inviteTTL)
+	now = now.Add(db.InviteTTL)
 	if w := redeem(x, stranger, stale.Code); w.Code != http.StatusBadRequest || inviteTag(t, w) != "InviteNotFound" {
 		t.Fatalf("expired code = %d: %s", w.Code, w.Body.String())
 	}
@@ -157,7 +157,7 @@ func TestInviteShouldBeRefusedWhenUnknownOrExpired(t *testing.T) {
 	}
 
 	fresh := mint(t, x, owner)
-	now = now.Add(inviteTTL - time.Second)
+	now = now.Add(db.InviteTTL - time.Second)
 	if w := redeem(x, stranger, fresh.Code); w.Code != http.StatusOK {
 		t.Fatalf("code one second before expiry = %d: %s", w.Code, w.Body.String())
 	}
@@ -254,14 +254,15 @@ func TestInviteShouldSurviveARestart(t *testing.T) {
 	}
 	first := open()
 	now := time.Unix(1_800_000_000, 0)
-	if err := first.PutInvite("abc", "did:plc:admin", now, now.Add(inviteTTL)); err != nil {
+	code, _, err := first.MintInvite("did:plc:admin", now)
+	if err != nil {
 		t.Fatal(err)
 	}
 	first.Close()
 
 	second := open()
 	defer second.Close()
-	if err := second.RedeemInvite("abc", "did:plc:stranger", now.Add(time.Hour)); err != nil {
+	if err := second.RedeemInvite(code, "did:plc:stranger", now.Add(time.Hour)); err != nil {
 		t.Fatalf("redeem after reopening the db: %v", err)
 	}
 }

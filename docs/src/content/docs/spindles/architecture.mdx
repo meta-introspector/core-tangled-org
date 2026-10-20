@@ -146,6 +146,9 @@ There are two separate caches:
   `org.tangled.temp.spindle.quota.*`.
 - **Bans** with `spindle ban`, `unban` and `bans`. A ban wipes the
   repo's state on the spindle.
+- **Allow-list and invites** with `spindle allowlist add|remove|list` and
+  `spindle invite`, or `org.tangled.temp.spindle.allowList.*` and
+  `org.tangled.temp.server.{create,redeem}InviteCode`.
 - **Webhooks** for push, `pull_request:*` and `repository:renamed` are
   stored and delivered by the spindle (`org.tangled.temp.webhook.*`),
   with an SSRF-safe client. See [Webhooks](/spindles/webhooks/).

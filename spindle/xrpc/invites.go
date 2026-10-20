@@ -1,8 +1,6 @@
 package xrpc
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,11 +10,6 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
-)
-
-const (
-	inviteTTL       = 2 * 24 * time.Hour
-	inviteCodeBytes = 16
 )
 
 func (x *Xrpc) now() time.Time {
@@ -34,15 +27,8 @@ func (x *Xrpc) CreateInviteCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	raw := make([]byte, inviteCodeBytes)
-	if _, err := rand.Read(raw); err != nil {
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return
-	}
-	code := hex.EncodeToString(raw)
-	now := x.now()
-	expires := now.Add(inviteTTL)
-	if err := x.Db.PutInvite(code, admin, now, expires); err != nil {
+	code, expires, err := x.Db.MintInvite(admin.String(), x.now())
+	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}

@@ -159,8 +159,19 @@ everyone" any more: if you ran a spindle that relied on that, set
 upgrading, because repositories of everyone else stop being served
 (already stored runs stay).
 
-To let someone in on a closed spindle, an admin does either of these as a
-service-authenticated XRPC call to the spindle:
+To let someone in on a closed spindle, run one of these on the spindle
+host:
+
+```sh
+spindle allowlist add friend.example.com   # a handle or a did, also: allowlist remove, list
+spindle invite                             # prints a single use code, good for two days
+```
+
+Both take effect right away, so the person's next push runs. A running
+spindle only backfills what they already had after it restarts, the XRPC
+calls below backfill immediately.
+Admins can do the same remotely as a service-authenticated XRPC call to
+the spindle:
 
 - `org.tangled.temp.spindle.allowList.add` with `{"did": "did:plc:friend"}`
   (and `.remove` / `.list` to manage the list).
@@ -249,7 +260,7 @@ spindle ban did:plc:spammer
 
 A ban wipes the user's or repository's data on this spindle at the next
 startup. The `org.tangled.temp.spindle.quota.*` and `.moderation.*` XRPC
-methods do the same for the owner remotely.
+methods do the same for admins remotely.
 
 ## OIDC tokens for workflows
 

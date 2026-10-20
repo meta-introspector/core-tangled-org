@@ -17,6 +17,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/urfave/cli/v3"
 
+	"tangled.org/core/idresolver"
 	tlog "tangled.org/core/log"
 	"tangled.org/core/spindle"
 	"tangled.org/core/spindle/config"
@@ -37,6 +38,8 @@ func main() {
 			banCommand(),
 			unbanCommand(),
 			bansCommand(),
+			allowListCommand(),
+			inviteCommand(),
 		},
 		DefaultCommand: "run",
 	}
@@ -564,11 +567,11 @@ func formatLimit(resource string, limit int64) string {
 func banCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "ban",
-		ArgsUsage: "<did>",
+		ArgsUsage: "<did or handle>",
 		Usage:     "ban a repo or user and wipe their existing data on next startup",
 		Flags:     []cli.Flag{dbFlag},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			did, err := banArg(cmd)
+			did, err := subjectArg(ctx, cmd)
 			if err != nil {
 				return err
 			}
@@ -585,11 +588,11 @@ func banCommand() *cli.Command {
 func unbanCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "unban",
-		ArgsUsage: "<did>",
+		ArgsUsage: "<did or handle>",
 		Usage:     "unban a repo or user",
 		Flags:     []cli.Flag{dbFlag},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			did, err := banArg(cmd)
+			did, err := subjectArg(ctx, cmd)
 			if err != nil {
 				return err
 			}
@@ -635,13 +638,109 @@ func bansCommand() *cli.Command {
 	}
 }
 
-func banArg(cmd *cli.Command) (syntax.DID, error) {
-	if cmd.Args().Len() != 1 {
-		return "", fmt.Errorf("expected <did>")
+// writes the db directly, so a running spindle admits the change at once but
+// only backfills the person's existing repos on its next start
+func allowListCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "allowlist",
+		Usage: "manage who this spindle runs ci for while admission is closed",
+		Commands: []*cli.Command{
+			{
+				Name:      "add",
+				ArgsUsage: "<did or handle>",
+				Usage:     "let a user run ci on this spindle",
+				Flags:     []cli.Flag{dbFlag},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return withDid(ctx, cmd, func(d *db.DB, did syntax.DID) error {
+						return db.AddToAllowlist(d, did)
+					})
+				},
+			},
+			{
+				Name:      "remove",
+				ArgsUsage: "<did or handle>",
+				Usage:     "take a user off the allow-list",
+				Flags:     []cli.Flag{dbFlag},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return withDid(ctx, cmd, func(d *db.DB, did syntax.DID) error {
+						return db.RemoveFromAllowlist(d, did)
+					})
+				},
+			},
+			{
+				Name:  "list",
+				Usage: "list the allow-list",
+				Flags: []cli.Flag{dbFlag},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					d, err := openDB(ctx, cmd)
+					if err != nil {
+						return err
+					}
+					defer d.Close()
+					dids, err := db.ListAllowlist(d)
+					if err != nil {
+						return err
+					}
+					for _, did := range dids {
+						fmt.Println(did)
+					}
+					return nil
+				},
+			},
+		},
 	}
-	did, err := syntax.ParseDID(cmd.Args().Get(0))
+}
+
+func inviteCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "invite",
+		Usage: "mint a single use invite code that puts whoever redeems it on the allow-list",
+		Flags: []cli.Flag{dbFlag},
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			d, err := openDB(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			defer d.Close()
+			code, expires, err := d.MintInvite("cli", time.Now())
+			if err != nil {
+				return err
+			}
+			fmt.Printf("%s (expires %s)\n", code, expires.UTC().Format(time.RFC3339))
+			return nil
+		},
+	}
+}
+
+func withDid(ctx context.Context, cmd *cli.Command, fn func(d *db.DB, did syntax.DID) error) error {
+	did, err := subjectArg(ctx, cmd)
 	if err != nil {
-		return "", fmt.Errorf("invalid did: %w", err)
+		return err
 	}
-	return did, nil
+	d, err := openDB(ctx, cmd)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return fn(d, did)
+}
+
+// a did is taken as is, so banning a repo did never needs the network
+func subjectArg(ctx context.Context, cmd *cli.Command) (syntax.DID, error) {
+	if cmd.Args().Len() != 1 {
+		return "", fmt.Errorf("expected <did or handle>")
+	}
+	arg := cmd.Args().Get(0)
+	if did, err := syntax.ParseDID(arg); err == nil {
+		return did, nil
+	}
+	plc := os.Getenv("SPINDLE_SERVER_PLC_URL")
+	if plc == "" {
+		plc = "https://plc.directory"
+	}
+	ident, err := idresolver.DefaultResolver(plc).ResolveAtIdentifier(ctx, arg)
+	if err != nil {
+		return "", err
+	}
+	return ident.DID, nil
 }

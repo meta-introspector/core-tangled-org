@@ -5,9 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
 )
 
@@ -197,6 +200,72 @@ func TestCLIQuotaCommands(t *testing.T) {
 				t.Errorf("expected output to contain %q, got combined: %q", tt.wantOutput, combined)
 			}
 		})
+	}
+}
+
+func runCLI(t *testing.T, dbPath string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], append(append([]string{"-test.run=TestHelperProcess", "--"}, args...), "--db", dbPath)...)
+	cmd.Env = append(os.Environ(), "WANT_HELPER_PROCESS=1")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if exitErr, ok := err.(*exec.ExitError); ok {
+		return out.String(), exitErr.ExitCode()
+	} else if err != nil {
+		t.Fatalf("running %v: %v", args, err)
+	}
+	return out.String(), 0
+}
+
+func TestCLIAllowListCommands(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "spindle.db")
+	listed := func() string {
+		out, code := runCLI(t, dbPath, "allowlist", "list")
+		if code != 0 {
+			t.Fatalf("allowlist list = %d: %s", code, out)
+		}
+		return out
+	}
+
+	if out, code := runCLI(t, dbPath, "allowlist", "add", "alice"); code == 0 || !strings.Contains(out, "not a did or handle") {
+		t.Fatalf("adding something that's neither a did nor a handle = %d: %s", code, out)
+	}
+	if out, code := runCLI(t, dbPath, "allowlist", "add", "did:plc:alice"); code != 0 {
+		t.Fatalf("allowlist add = %d: %s", code, out)
+	}
+	if out := listed(); !strings.Contains(out, "did:plc:alice") {
+		t.Fatalf("alice isn't listed after add: %q", out)
+	}
+	if out, code := runCLI(t, dbPath, "allowlist", "remove", "did:plc:alice"); code != 0 {
+		t.Fatalf("allowlist remove = %d: %s", code, out)
+	}
+	if out := listed(); strings.Contains(out, "did:plc:alice") {
+		t.Fatalf("alice is still listed after remove: %q", out)
+	}
+}
+
+func TestCLIInviteMintsARedeemableCode(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "spindle.db")
+	out, code := runCLI(t, dbPath, "invite")
+	if code != 0 {
+		t.Fatalf("invite = %d: %s", code, out)
+	}
+	// migrations log to the same output, so pick the code out
+	invite := regexp.MustCompile(`\b[0-9a-f]{32}\b`).FindString(out)
+
+	d, err := db.Make(t.Context(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.RedeemInvite(invite, "did:plc:bob", time.Now()); err != nil {
+		t.Fatalf("redeeming the cli's code: %v", err)
+	}
+	listed, err := db.AllowlistContains(d, "did:plc:bob")
+	if err != nil || !listed {
+		t.Fatalf("bob listed = %v, %v after redeeming", listed, err)
 	}
 }
 

@@ -1,7 +1,9 @@
 package db
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -13,23 +15,32 @@ var (
 	ErrInviteBanned   = errors.New("invite redeemer is banned")
 )
 
+const InviteTTL = 2 * 24 * time.Hour
+
 // minting sweeps the expired codes, so nothing else has to
-func (d *DB) PutInvite(code string, createdBy syntax.DID, now, expires time.Time) error {
+func (d *DB) MintInvite(createdBy string, now time.Time) (string, time.Time, error) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, err
+	}
+	code := hex.EncodeToString(raw)
+	expires := now.Add(InviteTTL)
+
 	tx, err := d.Begin()
 	if err != nil {
-		return err
+		return "", time.Time{}, err
 	}
 	defer tx.Rollback()
 	if _, err := tx.Exec(`delete from invite_codes where expires_at <= ?`, now.Unix()); err != nil {
-		return err
+		return "", time.Time{}, err
 	}
 	if _, err := tx.Exec(
 		`insert into invite_codes (code, created_by, expires_at) values (?, ?, ?)`,
 		code, createdBy, expires.Unix(),
 	); err != nil {
-		return err
+		return "", time.Time{}, err
 	}
-	return tx.Commit()
+	return code, expires, tx.Commit()
 }
 
 // the delete is the spend, so of any number of racing redeems only one sees a row
