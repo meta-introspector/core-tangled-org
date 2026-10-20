@@ -2,7 +2,9 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -104,15 +106,37 @@ func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.Pip
 }
 
 func (d *DB) CreatePipeline(record *models.PipelineRecord) error {
+	return insertPipeline(d, record)
+}
+
+func insertPipeline(q DBTX, record *models.PipelineRecord) error {
 	payload, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	_, err = d.Exec(
-		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload) values (?, ?, ?, ?, ?)`,
-		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload),
+	var ref, oldSha *string
+	if push := record.Trigger.Push; push != nil {
+		ref, oldSha = &push.Ref, &push.OldCommit
+	}
+	_, err = q.Exec(
+		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha) values (?, ?, ?, ?, ?, ?, ?)`,
+		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha,
 	)
 	return err
+}
+
+// a replayed notify lands here so the pipeline doesn't run twice
+func (d *DB) PushPipeline(repoDid, ref, oldSha, newSha string) (id models.PipelineId, found bool, err error) {
+	err = d.QueryRow(
+		`select pipeline_id from pipelines
+		 where kind = 'push' and repo_did = ? and commit_sha = ? and ref = ? and old_sha = ?
+		 limit 1`,
+		repoDid, newSha, ref, oldSha,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return id, err == nil, err
 }
 
 func (d *DB) applyStatuses(ctx context.Context, pipelines []*models.PipelineRecord) error {

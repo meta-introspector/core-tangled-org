@@ -48,11 +48,10 @@ func TestDeleteReposByDid(t *testing.T) {
 func TestDeleteJobsByRepo(t *testing.T) {
 	d := newTestDB(t)
 	ctx := context.Background()
-	pid := models.PipelineId("p1")
-	if err := d.EnqueueJob(ctx, "did:plc:repo1", pid, nil, tangled.Pipeline{}, "", ""); err != nil {
+	if err := enqueueBare(ctx, d, "did:plc:repo1", "p1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.EnqueueJob(ctx, "did:plc:repo2", pid, nil, tangled.Pipeline{}, "", ""); err != nil {
+	if err := enqueueBare(ctx, d, "did:plc:repo2", "p2"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -548,8 +548,8 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 	if err := vault.AddSecret(context.Background(), secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: ownerDid}); err != nil {
 		t.Fatalf("AddSecret: %v", err)
 	}
-	if err := d.EnqueueJob(context.Background(), repoDid.String(), models.PipelineId("p1"), nil, tangled.Pipeline{}, "", ""); err != nil {
-		t.Fatalf("EnqueueJob: %v", err)
+	if err := d.EnqueuePipeline(context.Background(), repoDid.String(), &models.PipelineRecord{ID: "p1", RepoDID: repoDid.String()}, nil, tangled.Pipeline{}, "", "", nil); err != nil {
+		t.Fatalf("EnqueuePipeline: %v", err)
 	}
 
 	err = tap.processRepo(context.Background(), &tapc.RecordEventData{

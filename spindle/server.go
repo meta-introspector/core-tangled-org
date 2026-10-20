@@ -11,25 +11,26 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
+	pathpkg "path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
-	"tangled.org/core/knotfeed"
-	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
@@ -41,12 +42,12 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
 	"tangled.org/core/spindle/engines/nixery"
-	"tangled.org/core/spindle/feed"
 	"tangled.org/core/spindle/identity"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/netguard"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/oidc"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
@@ -96,7 +97,6 @@ type Spindle struct {
 	jobsByOwner map[string]int
 	scheduler   *pipelineScheduler
 	cfg         *config.Config
-	feed        *feed.Feed
 	res         *idresolver.Resolver
 	verify      repoverify.Verifier
 	vault       secrets.Manager
@@ -110,15 +110,17 @@ type Spindle struct {
 	reader      artifactstore.Reader
 	qm          *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
-	mill              *mill.Mill
-	oidc              *oidc.Issuer
-	identity          http.HandlerFunc
-	exec              executorClient
-	listCollaborators func(ctx context.Context, knot string, repoDid syntax.DID) ([]syntax.DID, error)
-	listRefRecords    func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error)
-	repoLocks         [repoLockStripes]sync.Mutex
-	retries           repoRetries
-	knots             *knotclient.Client
+	mill      *mill.Mill
+	oidc      *oidc.Issuer
+	identity  http.HandlerFunc
+	exec      executorClient
+	repoLocks [repoLockStripes]sync.Mutex
+	retries   repoRetries
+	knots     *knotclient.Client
+
+	pushGroup      singleflight.Group
+	notifyInflight atomic.Int32
+	knotInflight   knotSlots
 }
 
 func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {
@@ -336,25 +338,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	if err != nil {
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
-	spindle.feed = feed.New(log.SubLogger(logger, "knotfeed"), feed.Hooks{
-		LoadCursor: func(ctx context.Context, knot string) (knotfeed.Cursor, error) {
-			cursor, err := spindle.db.LoadFeedCursor(knot)
-			if errors.Is(err, knotfeed.ErrUnrecognizedFeed) {
-				logger.Warn("stored feed didn't parse, so resuming live", "knot", knot, "err", err)
-				return knotfeed.Cursor{}, nil
-			}
-			return cursor, err
-		},
-		StoreCursor: func(ctx context.Context, knot string, cursor knotfeed.Cursor) error {
-			return spindle.db.StoreFeedCursor(knot, cursor)
-		},
-		Handle:         spindle.handleKnotFeed,
-		OutdatedReplay: spindle.feedOutdatedReplay,
-		OnConnectError: func(knot string, err error) {
-			logger.Warn("cannot reach knot firehose", "knot", knot, "err", err)
-		},
-	})
-
 	spindle.tap = NewTapClient(spindle)
 	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 
@@ -443,17 +426,6 @@ func (s *Spindle) Start(ctx context.Context) error {
 
 	if s.cfg.Role != config.RoleExecutor {
 		s.resumeWipes(ctx)
-
-		go func() {
-			s.l.Info("starting knot firehose feed")
-			knots, err := s.db.Knots()
-			if err != nil {
-				s.l.Error("listing known knots for the feed", "err", err)
-				return
-			}
-			s.feed.Start(runCtx, knots)
-		}()
-		go s.reconcileCollaboratorsLoop(ctx)
 
 		s.tap.Start(runCtx)
 		owners, err := s.backfillOwners()
@@ -852,13 +824,13 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Wiper:          s,
 		Backfill:       s.backfill,
 		Knots:          s.knots,
+		Events:         s,
 		Repos:          s,
 	}
 
 	return x.Router()
 }
 
-// buildTriggerRepo gathers trigger metadata, resolving default branch from the knot
 func (s *Spindle) buildTriggerRepo(ctx context.Context, repo *db.Repo) (*tangled.Pipeline_TriggerRepo, error) {
 	rkey := string(repo.Rkey)
 	repoDid := repo.RepoDid.String()
@@ -866,17 +838,8 @@ func (s *Spindle) buildTriggerRepo(ctx context.Context, repo *db.Repo) (*tangled
 }
 
 func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, repoDid string) *tangled.Pipeline_TriggerRepo {
-	scheme := "https"
-	if s.cfg != nil && s.cfg.Server.Dev {
-		scheme = "http"
-	}
-	client := &indigoxrpc.Client{Host: fmt.Sprintf("%s://%s", scheme, knot)}
-
-	// this should maybe (?) be in the refUpdate event itself to save a roundtrip
-	defaultBranch := ""
-	if out, err := tangled.RepoGetDefaultBranch(ctx, client, repoDid); err == nil {
-		defaultBranch = out.Name
-	}
+	// an unreadable manifest only costs the trigger its default branch
+	defaultBranch, _ := s.defaultBranch(ctx, knotclient.Knot{Host: knot}, syntax.DID(repoDid))
 
 	var rkeyPtr *string
 	if rkey != "" {
@@ -923,14 +886,6 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, res.KnotURL.Host(), ownership.OwnerDid.String(), ownership.Rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) createPipeline(id models.PipelineId, raw tangled.Pipeline) error {
-	record, err := pipelinecodec.FromTangled(id, time.Now(), raw)
-	if err != nil {
-		return err
-	}
-	return s.db.CreatePipeline(record)
-}
-
 func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
@@ -964,10 +919,11 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 	}
 
 	pipelineId := models.PipelineId(tid.TID())
-	if err := s.createPipeline(pipelineId, tpl); err != nil {
+	record, err := pipelinecodec.FromTangled(pipelineId, time.Now(), tpl)
+	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
-	err = s.processPipeline(ctx, repoDid, tpl, pipelineId, sourceRepo)
+	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo)
 	return pipelineId, err
 }
 
@@ -1072,7 +1028,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	if pipelineId == "" {
 		return "", xrpc.ErrNoMatchingWorkflows
 	}
-	return syntax.ATURI(fmt.Sprintf("at://%s/%s/%s", serviceauth.DidWeb(repo.Knot), tangled.PipelineNSID, pipelineId)), nil
+	return pipelineURI(repo.Knot, pipelineId), nil
 }
 
 // sourceInfo is nil when the checkout comes from the target repo.
@@ -1082,7 +1038,7 @@ func (s *Spindle) resolveCheckout(ctx context.Context, repoDid syntax.DID, sourc
 		return "", "", nil, fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
 	}
 
-	cloneUri = s.newRepoCloneUrl(repo.Knot, repoDid)
+	cloneUri = s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repoDid)
 	repoPath = s.newRepoPath(repoDid)
 	if sourceRepo != "" && sourceRepo != repoDid {
 		sourceInfo, err = s.resolveSourceRepoInfo(ctx, sourceRepo)
@@ -1162,41 +1118,57 @@ func fingerprintWorkflowDefinition(rawPipeline workflow.RawPipeline) string {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 }
 
-func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, string, error) {
-	if err := gitutil.SparseSync(ctx, repoUri, repoPath, rev, sparseWorkflowDir); err != nil {
-		return nil, "", fmt.Errorf("syncing git repo: %w", err)
-	}
-	gr, err := kgit.Open(repoPath, "")
+// the host comes from a did doc the repo owner controls and git dials it unguarded, so
+// every knot fetch comes through here and git's stderr only goes to the log
+func (s *Spindle) syncRepo(ctx context.Context, cloneUri, repoPath, rev string) error {
+	err := s.guardedSync(ctx, cloneUri, repoPath, rev)
 	if err != nil {
-		return nil, "", fmt.Errorf("opening git repo: %w", err)
+		log.FromContext(ctx).Error("sync git repo", "uri", cloneUri, "err", err)
+		return errors.New("couldn't fetch the push from the knot")
 	}
+	return nil
+}
 
-	workflowDir, err := gr.FileTree(ctx, workflow.WorkflowDir)
-	if errors.Is(err, object.ErrDirectoryNotFound) {
-		return nil, gr.Hash().String(), nil
-	} else if err != nil {
-		return nil, "", fmt.Errorf("loading file tree: %w", err)
+func (s *Spindle) guardedSync(ctx context.Context, cloneUri, repoPath, rev string) error {
+	// a plain path has no host to dial
+	if u, err := url.Parse(cloneUri); err == nil && u.Host != "" && !s.cfg.Server.Dev {
+		if err := netguard.CheckHost(ctx, u.Host); err != nil {
+			return err
+		}
 	}
+	return gitutil.SparseSync(ctx, cloneUri, repoPath, rev, sparseWorkflowDir)
+}
 
+func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, string, error) {
+	if err := s.syncRepo(ctx, repoUri, repoPath, rev); err != nil {
+		return nil, "", err
+	}
+	// go-git chokes on sha256 repos, so git resolves the commit
+	head, err := gitutil.Output(ctx, "-C", repoPath, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, "", fmt.Errorf("resolving checked out commit: %w", err)
+	}
+	commit := strings.TrimSpace(string(head))
+
+	// a committed .tangled symlink could point the checkout at files on this host
+	listing, err := gitutil.Output(ctx, "-C", repoPath, "ls-tree", "-z", commit, workflow.WorkflowDir+"/")
+	if err != nil {
+		return nil, "", fmt.Errorf("listing %s: %w", workflow.WorkflowDir, err)
+	}
 	var rawPipeline workflow.RawPipeline
-	for _, e := range workflowDir {
-		if !e.IsFile() {
+	for _, entry := range strings.Split(string(listing), "\x00") {
+		meta, path, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") {
 			continue
 		}
-
-		fpath := filepath.Join(workflow.WorkflowDir, e.Name)
-		contents, err := gr.RawContent(fpath)
+		contents, err := gitutil.Output(ctx, "-C", repoPath, "cat-file", "blob", fields[2])
 		if err != nil {
-			return nil, "", fmt.Errorf("reading raw content of '%s': %w", fpath, err)
+			return nil, "", fmt.Errorf("reading raw content of '%s': %w", path, err)
 		}
-
-		rawPipeline = append(rawPipeline, workflow.RawWorkflow{
-			Name:     e.Name,
-			Contents: contents,
-		})
+		rawPipeline = append(rawPipeline, workflow.RawWorkflow{Name: pathpkg.Base(path), Contents: contents})
 	}
-
-	return rawPipeline, gr.Hash().String(), nil
+	return rawPipeline, commit, nil
 }
 
 func (s *Spindle) newRepoPath(repo syntax.DID) string {
@@ -1455,12 +1427,12 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
-func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {
+func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, record *models.PipelineRecord, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	if err := s.db.EnqueueJobWithPending(
+	if err := s.db.EnqueuePipeline(
 		s.rootCtx,
 		repoDid.String(),
-		pipelineId,
+		record,
 		sourceRepo,
 		tpl,
 		traceparent,
@@ -1469,7 +1441,7 @@ func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl t
 	); err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)
 	}
-	s.l.Info("pipeline enqueued successfully to db", "id", pipelineId)
+	s.l.Info("pipeline enqueued successfully to db", "id", record.ID)
 
 	select {
 	case s.jobWake <- struct{}{}:

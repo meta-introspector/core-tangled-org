@@ -9,12 +9,14 @@ import (
 	"sync"
 	"time"
 
-	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/robfig/cron/v3"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -585,16 +587,16 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 }
 
 func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
-	branch, err := s.getRepoDefaultBranch(ctx, repo)
+	branch, tip, err := s.getRepoDefaultBranch(ctx, repo)
 	if err != nil {
 		return nil, db.ScheduledRepo{}, err
 	}
 	scheduledRepo := db.ScheduledRepo{
 		RepoDid: repo.RepoDid.String(),
-		Branch:  branch.Name,
-		SHA:     branch.Hash,
+		Branch:  branch,
+		SHA:     tip,
 	}
-	raw, _, err := s.loadPipeline(ctx, s.newRepoCloneUrl(repo.Knot, repo.RepoDid), s.newRepoPath(repo.RepoDid), branch.Hash)
+	raw, _, err := s.loadPipeline(ctx, s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repo.RepoDid), s.newRepoPath(repo.RepoDid), tip)
 	if err != nil {
 		return nil, scheduledRepo, err
 	}
@@ -661,33 +663,32 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after tim
 	return entries, scheduledRepo, nil
 }
 
-func (s *Spindle) getRepoDefaultBranch(ctx context.Context, repo db.Repo) (*tangled.RepoGetDefaultBranch_Output, error) {
-	scheme := "https"
-	if s.cfg.Server.Dev {
-		scheme = "http"
-	}
-	client := &indigoxrpc.Client{Host: fmt.Sprintf("%s://%s", scheme, repo.Knot)}
-	branch, err := tangled.RepoGetDefaultBranch(ctx, client, repo.RepoDid.String())
+func (s *Spindle) getRepoDefaultBranch(ctx context.Context, repo db.Repo) (name, hash string, err error) {
+	knot := knotclient.Knot{Host: repo.Knot}
+	name, err = s.defaultBranch(ctx, knot, repo.RepoDid)
 	if err != nil {
-		return nil, fmt.Errorf("resolving default branch for %s: %w", repo.RepoDid, err)
+		return "", "", err
 	}
-	if branch.Name == "" {
-		return nil, fmt.Errorf("default branch for %s has no name", repo.RepoDid)
+	hash, err = s.knots.GetBranch(ctx, knot, repo.RepoDid, name)
+	if err != nil {
+		return "", "", fmt.Errorf("resolving branch %s of %s: %w", name, repo.RepoDid, err)
 	}
-	if branch.Hash == "" {
-		details, detailsErr := tangled.RepoBranch(ctx, client, branch.Name, repo.RepoDid.String())
-		if detailsErr != nil {
-			return nil, fmt.Errorf("resolving default branch details for %s: %w", repo.RepoDid, detailsErr)
-		}
-		branch.Hash = details.Hash
-		branch.Message = details.Message
-		branch.ShortHash = details.ShortHash
-		branch.When = details.When
+	if hash == "" {
+		return "", "", fmt.Errorf("branch %s of %s has no commit hash", name, repo.RepoDid)
 	}
-	if branch.Hash == "" {
-		return nil, fmt.Errorf("default branch for %s has no commit hash", repo.RepoDid)
+	return name, hash, nil
+}
+
+// the knot keeps the default branch in its refs record, the manifest doesn't carry it
+func (s *Spindle) defaultBranch(ctx context.Context, k knotclient.Knot, repo syntax.DID) (string, error) {
+	var refs org_tangled.GitRefs
+	if err := s.knots.GetRecord(ctx, k, repo, org_tangled.GitRefsNSID, knotclient.RefsRkey, &refs); err != nil {
+		return "", fmt.Errorf("reading refs of %s: %w", repo, err)
 	}
-	return branch, nil
+	if refs.DefaultBranch == "" {
+		return "", fmt.Errorf("%s has no default branch yet", repo)
+	}
+	return refs.DefaultBranch, nil
 }
 
 func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, scheduledRepo db.ScheduledRepo, workflows []string, scheduledAt time.Time) (models.PipelineId, error) {
@@ -726,7 +727,7 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 		repo.RepoDid,
 		trigger,
 		nil,
-		s.newRepoCloneUrl(repo.Knot, repo.RepoDid),
+		s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repo.RepoDid),
 		s.newRepoPath(repo.RepoDid),
 		scheduledRepo.SHA,
 		workflows,

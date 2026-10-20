@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -631,5 +633,21 @@ func TestPipelineSchedulerRemovalWaitsForInflightRefresh(t *testing.T) {
 	}
 	if len(definitions) != 0 {
 		t.Fatalf("persisted schedules after removal = %#v, want none", definitions)
+	}
+}
+
+func TestDefaultBranchComesFromTheRefsRecord(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	if _, err := env.s.defaultBranch(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("a repo without a refs record has no default branch yet")
+	}
+	env.knot.put(testRepoDid, org_tangled.GitRefsNSID, knotclient.RefsRkey, org_tangled.GitRefs{
+		LexiconTypeID: org_tangled.GitRefsNSID,
+		DefaultBranch: "trunk",
+	})
+	got, err := env.s.defaultBranch(context.Background(), env.k, testRepoDid)
+	if err != nil || got != "trunk" {
+		t.Fatalf("default branch = %q, %v, want trunk", got, err)
 	}
 }

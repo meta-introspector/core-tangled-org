@@ -1123,6 +1123,27 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "pipelines-push-dedupe", func(tx *sql.Tx) error {
+		for _, column := range []string{"ref", "old_sha"} {
+			present, err := tableHasColumn(tx, "pipelines", column)
+			if err != nil {
+				return err
+			}
+			if present {
+				continue
+			}
+			if _, err := tx.Exec(`alter table pipelines add column ` + column + ` text`); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`
+			create index if not exists idx_pipelines_push_dedupe
+				on pipelines(repo_did, commit_sha, ref, old_sha) where kind = 'push'
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

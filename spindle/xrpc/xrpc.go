@@ -34,7 +34,10 @@ import (
 
 const ActorDid = serviceauth.ActorDid
 
-var ErrNoMatchingWorkflows = errors.New("no workflows to run")
+var (
+	ErrNoMatchingWorkflows = errors.New("no workflows to run")
+	ErrNotifyBusy          = errors.New("too many events in flight")
+)
 
 func requireSha(sha string) error {
 	if len(sha) != 40 {
@@ -49,6 +52,10 @@ type PipelineTrigger interface {
 	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error)
 	DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error)
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
+}
+
+type EventNotifier interface {
+	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error)
 }
 
 type RepoWiper interface {
@@ -80,6 +87,7 @@ type Xrpc struct {
 	Wiper          RepoWiper
 	Backfill       OwnerBackfill
 	Knots          *knotclient.Client
+	Events         EventNotifier
 	Repos          RepoRefresher
 
 	unknownOnce sync.Once
@@ -114,6 +122,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
+		r.Post("/"+org_tangled.EventNotifyEventNSID, x.handleOrgTangledEventNotifyEvent)
 		r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
 		r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
 		r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)

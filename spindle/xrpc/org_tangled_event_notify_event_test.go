@@ -1,0 +1,279 @@
+package xrpc
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
+	"github.com/bluesky-social/indigo/atproto/auth"
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/golang-jwt/jwt/v5"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/xrpc/serviceauth"
+)
+
+const (
+	notifySpindleDid = "did:web:spindle.test"
+	notifyKnotDid    = syntax.DID("did:web:knot.test")
+	notifyOtherKnot  = syntax.DID("did:web:other-knot.test")
+	notifyRepo       = syntax.DID("did:plc:notifyrepo")
+	notifyUnhosted   = syntax.DID("did:plc:noknot")
+)
+
+type notifyCall struct {
+	knot  knotclient.Knot
+	repo  syntax.DID
+	event *org_tangled.EventNotifyEvent_Input_Event
+}
+
+type fakeNotifier struct {
+	calls    []notifyCall
+	pipeline syntax.ATURI
+	err      error
+}
+
+func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+	f.calls = append(f.calls, notifyCall{knot, repo, event})
+	return f.pipeline, f.err
+}
+
+type notifyFixture struct {
+	x    *Xrpc
+	ev   *fakeNotifier
+	priv atcrypto.PrivateKey
+}
+
+func newNotifyFixture(t *testing.T) *notifyFixture {
+	t.Helper()
+	priv, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := priv.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := identity.NewMockDirectory()
+	key := map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}}
+	for _, did := range []syntax.DID{notifyKnotDid, notifyOtherKnot} {
+		dir.Insert(identity.Identity{DID: did, Keys: key})
+	}
+	dir.Insert(identity.Identity{DID: notifyRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"},
+	}})
+	dir.Insert(identity.Identity{DID: notifyUnhosted})
+
+	logger := slog.New(slog.DiscardHandler)
+	ev := &fakeNotifier{}
+	return &notifyFixture{
+		x: &Xrpc{
+			Logger:      logger,
+			ServiceAuth: serviceauth.NewServiceAuth(logger, dir, notifySpindleDid),
+			Knots:       knotclient.New(dir, http.DefaultClient, false),
+			Events:      ev,
+		},
+		ev:   ev,
+		priv: priv,
+	}
+}
+
+func (f *notifyFixture) token(t *testing.T, iss syntax.DID, aud string, lxm syntax.NSID, ttl time.Duration) string {
+	t.Helper()
+	token, err := auth.SignServiceAuth(iss, aud, ttl, &lxm, f.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func (f *notifyFixture) goodToken(t *testing.T) string {
+	return f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute)
+}
+
+func (f *notifyFixture) post(t *testing.T, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.EventNotifyEventNSID, bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	f.x.Router().ServeHTTP(w, req)
+	return w
+}
+
+func pushBody(repo syntax.DID) org_tangled.EventNotifyEvent_Input {
+	actor := "did:plc:pusher"
+	return org_tangled.EventNotifyEvent_Input{
+		Repo: repo.String(),
+		Event: &org_tangled.EventNotifyEvent_Input_Event{EventPush: &org_tangled.EventPush{
+			Repo:        repo.String(),
+			Ref:         "refs/heads/main",
+			OldSha:      strings.Repeat("1", 40),
+			NewSha:      strings.Repeat("2", 40),
+			Actor:       &actor,
+			PushOptions: []string{"skip-ci"},
+		}},
+	}
+}
+
+func TestNotifyEventPassesPushToTheSpindle(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.pipeline = "at://did:web:knot.test/sh.tangled.pipeline/3kabc"
+
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	var out org_tangled.EventNotifyEvent_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Pipeline == nil || *out.Pipeline != string(f.ev.pipeline) {
+		t.Fatalf("body = %s (err %v), want the pipeline uri", w.Body.String(), err)
+	}
+
+	if len(f.ev.calls) != 1 {
+		t.Fatalf("notifier called %d times, want 1", len(f.ev.calls))
+	}
+	call := f.ev.calls[0]
+	if call.knot.Did != notifyKnotDid || call.knot.Host != "knot.test" || call.repo != notifyRepo {
+		t.Errorf("call = %+v, want knot.test hosting %s", call, notifyRepo)
+	}
+	push := call.event.EventPush
+	if push == nil || push.Actor == nil || *push.Actor != "did:plc:pusher" || len(push.PushOptions) != 1 || push.PushOptions[0] != "skip-ci" {
+		t.Errorf("event = %+v, want the actor and push options to arrive", push)
+	}
+}
+
+func TestNotifyEventAnswersAnObjectWithoutAPipeline(t *testing.T) {
+	f := newNotifyFixture(t)
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
+		t.Fatalf("got %d %q, want 200 {}", w.Code, w.Body.String())
+	}
+}
+
+func TestNotifyEventAcceptsPullRequests(t *testing.T) {
+	f := newNotifyFixture(t)
+	body := org_tangled.EventNotifyEvent_Input{
+		Repo:  notifyRepo.String(),
+		Event: &org_tangled.EventNotifyEvent_Input_Event{EventPullRequest: &org_tangled.EventPullRequest{}},
+	}
+	w := f.post(t, f.goodToken(t), body)
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
+		t.Fatalf("got %d %q, want 200 {}", w.Code, w.Body.String())
+	}
+	if len(f.ev.calls) != 1 || f.ev.calls[0].event.EventPullRequest == nil {
+		t.Errorf("calls = %+v, want the pull request event handed over", f.ev.calls)
+	}
+}
+
+func TestNotifyEventAnswers503WhenTheSpindleIsBusy(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.err = fmt.Errorf("pushing: %w", ErrNotifyBusy)
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestNotifyEventRefusals(t *testing.T) {
+	f := newNotifyFixture(t)
+	mismatched := pushBody(notifyRepo)
+	mismatched.Event.EventPush.Repo = "did:plc:another"
+	anonymous := pushBody(notifyRepo)
+	anonymous.Event.EventPush.Actor = nil
+	notADid := pushBody(notifyRepo)
+	notADid.Event.EventPush.Actor = new(string)
+	*notADid.Event.EventPush.Actor = "not-a-did"
+	oversized := pushBody(notifyRepo)
+	oversized.Event.EventPush.PushOptions = []string{strings.Repeat("x", notifyBodyLimit)}
+
+	cases := []struct {
+		name   string
+		token  string
+		body   any
+		status int
+	}{
+		{"garbage token", "not-a-jwt", pushBody(notifyRepo), http.StatusForbidden},
+		{"audience is another service", f.token(t, notifyKnotDid, "did:web:elsewhere.test", org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
+		{"token minted for another method", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.SecretAddSecretNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
+		{"expired token", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.EventNotifyEventNSID, -time.Minute), pushBody(notifyRepo), http.StatusForbidden},
+		{"issuer is not the repo's knot", f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
+		{"repo has no knot", f.goodToken(t), pushBody(notifyUnhosted), http.StatusForbidden},
+		{"event names another repo", f.goodToken(t), mismatched, http.StatusBadRequest},
+		{"push names no actor", f.goodToken(t), anonymous, http.StatusBadRequest},
+		{"actor is not a did", f.goodToken(t), notADid, http.StatusBadRequest},
+		{"body past the size cap", f.goodToken(t), oversized, http.StatusBadRequest},
+		{"repo is not a did", f.goodToken(t), map[string]any{"repo": "nope", "event": map[string]any{}}, http.StatusBadRequest},
+		{"event type is unknown", f.goodToken(t), map[string]any{"repo": notifyRepo, "event": map[string]any{"$type": "org.tangled.event.other"}}, http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := f.post(t, tc.token, tc.body)
+			if w.Code != tc.status {
+				t.Errorf("status = %d, want %d: %s", w.Code, tc.status, w.Body.String())
+			}
+			if !strings.Contains(w.Body.String(), `"error"`) {
+				t.Errorf("body %q has no xrpc error", w.Body.String())
+			}
+		})
+	}
+	if len(f.ev.calls) != 0 {
+		t.Errorf("refused requests reached the notifier: %+v", f.ev.calls)
+	}
+}
+
+func TestNotifyEventRefusesAReplayedToken(t *testing.T) {
+	f := newNotifyFixture(t)
+	token := f.goodToken(t)
+
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusOK {
+		t.Fatalf("first use = %d: %s", w.Code, w.Body.String())
+	}
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusForbidden {
+		t.Fatalf("replay = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	if len(f.ev.calls) != 1 {
+		t.Errorf("notifier called %d times, want 1", len(f.ev.calls))
+	}
+	if w := f.post(t, f.goodToken(t), pushBody(notifyRepo)); w.Code != http.StatusOK {
+		t.Errorf("a fresh token = %d, want 200: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestNotifyEventRefusesTokensItCannotTrack(t *testing.T) {
+	f := newNotifyFixture(t)
+	signed := func(claims jwt.MapClaims) string {
+		t.Helper()
+		claims["iss"] = notifyKnotDid.String()
+		claims["aud"] = notifySpindleDid
+		claims["lxm"] = org_tangled.EventNotifyEventNSID
+		token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(f.priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	soon := time.Now().Add(time.Minute).Unix()
+	for name, token := range map[string]string{
+		"no jti":         signed(jwt.MapClaims{"exp": soon}),
+		"outlives cache": signed(jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix(), "jti": "long"}),
+	} {
+		if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusForbidden {
+			t.Errorf("%s: status = %d, want 403: %s", name, w.Code, w.Body.String())
+		}
+	}
+	if len(f.ev.calls) != 0 {
+		t.Errorf("untrackable tokens reached the notifier: %+v", f.ev.calls)
+	}
+}

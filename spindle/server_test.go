@@ -85,7 +85,7 @@ func TestExecutorRoleBuildsMinimalSpindle(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	if s.jc != nil || s.tap != nil || s.backfill != nil || s.e != nil || s.feed != nil || s.res != nil || s.vault != nil || s.scheduler != nil {
+	if s.jc != nil || s.tap != nil || s.backfill != nil || s.e != nil || s.res != nil || s.vault != nil || s.scheduler != nil {
 		t.Fatal("executor role built coordinator-only spindle dependencies")
 	}
 

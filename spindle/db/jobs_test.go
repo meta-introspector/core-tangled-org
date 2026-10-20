@@ -13,6 +13,11 @@ import (
 	"tangled.org/core/spindle/models"
 )
 
+func enqueueBare(ctx context.Context, d *DB, repoDid, pipeline string) error {
+	record := &models.PipelineRecord{ID: models.PipelineId(pipeline), RepoDID: repoDid}
+	return d.EnqueuePipeline(ctx, repoDid, record, nil, tangled.Pipeline{}, "", "", nil)
+}
+
 func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 	ctx := context.Background()
 	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
@@ -24,14 +29,16 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 	pipelineID := models.PipelineId("pipeline")
 	const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	const tracestate = "vendor=value"
-	if err := database.EnqueueJob(
+	record := &models.PipelineRecord{ID: pipelineID, RepoDID: "did:web:repo.example.com"}
+	if err := database.EnqueuePipeline(
 		ctx,
-		"did:web:repo.example.com",
-		pipelineID,
+		record.RepoDID,
+		record,
 		&tangled.Pipeline_TriggerRepo{},
 		tangled.Pipeline{},
 		traceparent,
 		tracestate,
+		nil,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +58,7 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 	}
 }
 
-func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
+func TestEnqueuePipelineCommitsJobAndStatusesTogether(t *testing.T) {
 	ctx := context.Background()
 	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
 	if err != nil {
@@ -62,10 +69,11 @@ func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
 	n := notifier.New()
 	pipelineID := models.PipelineId("pipeline")
 	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
-	if err := database.EnqueueJobWithPending(
+	record := &models.PipelineRecord{ID: pipelineID, RepoDID: "did:web:repo.example.com"}
+	if err := database.EnqueuePipeline(
 		ctx,
-		"did:web:repo.example.com",
-		pipelineID,
+		record.RepoDID,
+		record,
 		nil,
 		tpl,
 		"",
@@ -152,7 +160,7 @@ func TestDequeueJobPrefersTheOwnerWithFewerRunning(t *testing.T) {
 	}
 	enqueue := func(repoDid, pipeline string) {
 		t.Helper()
-		if err := database.EnqueueJob(ctx, repoDid, models.PipelineId(pipeline), nil, tangled.Pipeline{}, "", ""); err != nil {
+		if err := enqueueBare(ctx, database, repoDid, pipeline); err != nil {
 			t.Fatal(err)
 		}
 	}

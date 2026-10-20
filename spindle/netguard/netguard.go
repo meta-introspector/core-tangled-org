@@ -4,6 +4,7 @@
 package netguard
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"syscall"
@@ -77,6 +78,24 @@ func RefuseSpecialPurposeAddrs(network, address string, _ syscall.RawConn) error
 		}
 		if ipnet.Contains(ip) {
 			return fmt.Errorf("refusing to dial %s: %s is blocked", ip, ipnet)
+		}
+	}
+	return nil
+}
+
+// for callers that hand a host to a program that dials on its own, like git
+func CheckHost(ctx context.Context, hostport string) error {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return fmt.Errorf("resolving %s: %w", host, err)
+	}
+	for _, ip := range ips {
+		if err := RefuseSpecialPurposeAddrs("tcp", net.JoinHostPort(ip.IP.String(), "0"), nil); err != nil {
+			return fmt.Errorf("%s: %w", host, err)
 		}
 	}
 	return nil

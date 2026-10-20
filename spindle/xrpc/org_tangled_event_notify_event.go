@@ -1,0 +1,139 @@
+package xrpc
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/hashicorp/golang-lru/v2/expirable"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/knotclient"
+	xrpcerr "tangled.org/core/xrpc/errors"
+)
+
+const (
+	notifyBodyLimit = 1 << 20
+	// knots mint 60s tokens, anything that outlives the cache could be replayed after it forgot
+	notifyTokenMaxLife = 5 * time.Minute
+	notifyReplayMax    = 1 << 16
+)
+
+func (x *Xrpc) seenNotifyTokens() *expirable.LRU[string, struct{}] {
+	x.replayOnce.Do(func() {
+		x.replay = expirable.NewLRU[string, struct{}](notifyReplayMax, nil, notifyTokenMaxLife)
+	})
+	return x.replay
+}
+
+// false when the jti was seen before
+func (x *Xrpc) claimNotifyToken(jti string) bool {
+	seen := x.seenNotifyTokens()
+	x.replayMu.Lock()
+	defer x.replayMu.Unlock()
+	if seen.Contains(jti) {
+		return false
+	}
+	seen.Add(jti, struct{}{})
+	return true
+}
+
+// the signature is already checked, so this only reads the claims back
+func claimJTI(r *http.Request) (string, error) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return "", err
+	}
+	jti, _ := claims["jti"].(string)
+	if jti == "" {
+		return "", errors.New("token has no jti")
+	}
+	exp, err := claims.GetExpirationTime()
+	if err != nil || exp == nil || time.Until(exp.Time) > notifyTokenMaxLife {
+		return "", errors.New("token lives too long to track")
+	}
+	return jti, nil
+}
+
+// service auth already checked aud, lxm and exp, so only the issuer is checked here
+func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.Request) {
+	var input org_tangled.EventNotifyEvent_Input
+	r.Body = http.MaxBytesReader(w, r.Body, notifyBodyLimit)
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, invalidRequest(err), http.StatusBadRequest)
+		return
+	}
+	repo, xerr, ok := repoDidOf(input.Repo)
+	if !ok {
+		writeRepoRequestError(w, xerr)
+		return
+	}
+	if input.Event == nil || (input.Event.EventPush == nil && input.Event.EventPullRequest == nil) {
+		writeError(w, invalidRequest(errors.New("event is not a push or pull request")), http.StatusBadRequest)
+		return
+	}
+	if push := input.Event.EventPush; push != nil {
+		if push.Repo != input.Repo {
+			writeError(w, invalidRequest(errors.New("event names another repo than the request")), http.StatusBadRequest)
+			return
+		}
+		// optional in the lexicon because old pipeline records lack it, but a knot always knows who pushed
+		if push.Actor == nil {
+			writeError(w, invalidRequest(errors.New("push event names no actor")), http.StatusBadRequest)
+			return
+		}
+		if _, err := syntax.ParseDID(*push.Actor); err != nil {
+			writeError(w, invalidRequest(fmt.Errorf("actor: %w", err)), http.StatusBadRequest)
+			return
+		}
+	}
+
+	knot, err := x.Knots.KnotOf(r.Context(), repo)
+	if err != nil {
+		x.Logger.Warn("cannot find the knot of a notified repo", "repo", repo, "err", err)
+		if errors.Is(err, knotclient.ErrNoKnot) {
+			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			return
+		}
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	issuer, _ := r.Context().Value(ActorDid).(syntax.DID)
+	if issuer != knot.Did {
+		x.Logger.Warn("refusing event from a knot that does not host the repo", "repo", repo, "issuer", issuer, "knot", knot.Did)
+		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s does not host %s", issuer, repo)), http.StatusForbidden)
+		return
+	}
+
+	jti, err := claimJTI(r)
+	if err != nil {
+		writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+		return
+	}
+	// a replay would redo the sync and fire the webhook again
+	if !x.claimNotifyToken(jti) {
+		writeError(w, xrpcerr.AuthError(errors.New("token was already used")), http.StatusForbidden)
+		return
+	}
+
+	pipeline, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
+	if errors.Is(err, ErrNotifyBusy) {
+		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
+		return
+	}
+	if err != nil {
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	var out org_tangled.EventNotifyEvent_Output
+	if pipeline != "" {
+		uri := pipeline.String()
+		out.Pipeline = &uri
+	}
+	x.writeResponse(w, r, http.StatusOK, out)
+}

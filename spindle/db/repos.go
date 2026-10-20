@@ -37,29 +37,6 @@ func (d *DB) AddRepo(repo Repo) error {
 	return err
 }
 
-func (d *DB) Knots() ([]string, error) {
-	rows, err := d.Query(`select distinct knot from repos`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var knots []string
-	for rows.Next() {
-		var knot string
-		if err := rows.Scan(&knot); err != nil {
-			return nil, err
-		}
-		knots = append(knots, knot)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return knots, nil
-}
-
 func scanRepo(row interface{ Scan(...any) error }) (*Repo, error) {
 	var knot, owner, rkey, repoDid, name string
 	if err := row.Scan(&knot, &owner, &rkey, &repoDid, &name); err != nil {
@@ -189,11 +166,5 @@ func (d *DB) DeleteReposByDid(repoDid syntax.DID) error {
 func (d *DB) CountReposByOwner(owner syntax.DID) (int, error) {
 	var n int
 	err := d.QueryRow(`select count(*) from repos where owner = ?`, owner.String()).Scan(&n)
-	return n, err
-}
-
-func (d *DB) CountReposByKnot(knot string) (int64, error) {
-	var n int64
-	err := d.QueryRow(`select count(*) from repos where knot = ?`, knot).Scan(&n)
 	return n, err
 }

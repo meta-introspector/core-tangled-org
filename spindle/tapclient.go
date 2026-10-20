@@ -25,6 +25,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/netguard"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/tapc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
@@ -257,9 +258,6 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			l.Error("failed to add repo row", "err", err)
 			return fmt.Errorf("add repo: %w", err)
 		}
-		if t.spindle.feed != nil {
-			t.spindle.feed.Subscribe(t.spindle.rootCtx, record.Knot)
-		}
 
 		repoCloneUri := t.spindle.newRepoCloneUrl(repo.Knot, repo.RepoDid)
 		repoPath := t.spindle.newRepoPath(repo.RepoDid)
@@ -344,13 +342,6 @@ func (t *Tap) teardownRepo(ctx context.Context, l *slog.Logger, repo *db.Repo, o
 		// rows without a repo did never got past registration
 		if err := t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, rkey); err != nil {
 			return err
-		}
-	}
-	if t.spindle.feed != nil {
-		if left, err := t.spindle.db.CountReposByKnot(repo.Knot); err != nil {
-			l.Warn("counting repos left on knot", "knot", repo.Knot, "err", err)
-		} else if left == 0 {
-			t.spindle.feed.Unsubscribe(repo.Knot)
 		}
 	}
 	// TODO: clear sparse-synced git repo
@@ -777,7 +768,8 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 	}
 
 	pipelineId := models.PipelineId(tid.TID())
-	if err := s.createPipeline(pipelineId, tpl); err != nil {
+	pipelineRecord, err := pipelinecodec.FromTangled(pipelineId, time.Now(), tpl)
+	if err != nil {
 		l.Error("failed to create pipeline event", "err", err)
 		return nil
 	}
@@ -786,7 +778,7 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 		l.Error("failed resolving pipeline source repo", "err", err)
 		return nil
 	}
-	err = s.processPipeline(ctx, repo.RepoDid, tpl, pipelineId, sourceRepo)
+	err = s.processPipeline(ctx, repo.RepoDid, tpl, pipelineRecord, sourceRepo)
 	if err != nil {
 		// don't retry
 		l.Error("failed processing pipeline", "err", err)
