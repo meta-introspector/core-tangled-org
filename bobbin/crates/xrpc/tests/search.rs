@@ -281,7 +281,9 @@ fn typeahead_request(extras: &[(&str, &str)]) -> Request<Body> {
         .collect::<Vec<_>>()
         .join("&");
     Request::builder()
-        .uri(format!("/xrpc/org.tangled.actor.searchActorsTypeahead?{qs}",))
+        .uri(format!(
+            "/xrpc/org.tangled.actor.searchActorsTypeahead?{qs}",
+        ))
         .body(Body::empty())
         .unwrap()
 }

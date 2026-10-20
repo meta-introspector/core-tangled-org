@@ -425,7 +425,10 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.repo.getReposByRepoDids",
             get(get_repos_by_repo_dids),
         )
-        .route("/xrpc/org.tangled.repo.getRepoByName", get(get_repo_by_name))
+        .route(
+            "/xrpc/org.tangled.repo.getRepoByName",
+            get(get_repo_by_name),
+        )
         .route(
             "/xrpc/org.tangled.temp.repo.getRepoByName",
             get(repo::get_repo_by_name),
@@ -469,7 +472,10 @@ pub fn router(state: AppState) -> Router {
             get(count_feed_comments),
         )
         .route("/xrpc/org.tangled.feed.listReactions", get(list_reactions))
-        .route("/xrpc/org.tangled.feed.countReactions", get(count_reactions))
+        .route(
+            "/xrpc/org.tangled.feed.countReactions",
+            get(count_reactions),
+        )
         .route(
             "/xrpc/org.tangled.repo.listCollaborators",
             get(list_collaborators),
@@ -485,12 +491,18 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.publicKey.getPublicKey",
             get(get_public_key),
         )
-        .route("/xrpc/org.tangled.publicKey.listKeys", get(list_public_keys))
+        .route(
+            "/xrpc/org.tangled.publicKey.listKeys",
+            get(list_public_keys),
+        )
         .route(
             "/xrpc/org.tangled.publicKey.countKeys",
             get(count_public_keys),
         )
-        .route("/xrpc/org.tangled.feed.getTimeline", get(feed::get_timeline))
+        .route(
+            "/xrpc/org.tangled.feed.getTimeline",
+            get(feed::get_timeline),
+        )
         .route(
             "/xrpc/org.tangled.graph.listNetworkVouches",
             get(list_network_vouches),
@@ -505,7 +517,10 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.feed.countReactionsBy",
             get(count_reactions_by),
         )
-        .route("/xrpc/org.tangled.graph.listFollowsBy", get(list_follows_by))
+        .route(
+            "/xrpc/org.tangled.graph.listFollowsBy",
+            get(list_follows_by),
+        )
         .route(
             "/xrpc/org.tangled.graph.countFollowsBy",
             get(count_follows_by),
@@ -547,11 +562,14 @@ pub fn router(state: AppState) -> Router {
             get(count_label_definitions),
         )
         .route("/xrpc/org.tangled.repo.listArtifacts", get(list_artifacts))
-        .route("/xrpc/org.tangled.repo.countArtifacts", get(count_artifacts))
+        .route(
+            "/xrpc/org.tangled.repo.countArtifacts",
+            get(count_artifacts),
+        )
         .route("/xrpc/org.tangled.string.getString", get(get_string))
         .route("/xrpc/org.tangled.string.listStrings", get(list_strings))
         .route("/xrpc/org.tangled.string.countStrings", get(count_strings))
-        .route("/xrpc/org.tangled.search.query", get(search_query))
+        .route("/xrpc/org.tangled.search.query", get(search::search_query))
         .route(
             "/xrpc/org.tangled.temp.search.searchCode",
             get(codesearch::search_code),
