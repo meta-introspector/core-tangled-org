@@ -1,0 +1,195 @@
+package knotclient
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+)
+
+const testRepo = syntax.DID("did:plc:repo")
+
+func testClient(t *testing.T, handler http.Handler, services map[string]identity.ServiceEndpoint) (*Client, Knot) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+
+	dir := identity.NewMockDirectory()
+	if services == nil {
+		services = map[string]identity.ServiceEndpoint{
+			"tangled_knot": {Type: "TangledKnot", URL: srv.URL},
+		}
+	}
+	dir.Insert(identity.Identity{DID: testRepo, Services: services})
+	return New(dir, srv.Client(), true), Knot{Host: u.Host}
+}
+
+func TestKnotOf(t *testing.T) {
+	c, want := testClient(t, http.NotFoundHandler(), nil)
+	got, err := c.KnotOf(context.Background(), testRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Scheme != "http" {
+		t.Errorf("scheme = %q, want the one in the did document", got.Scheme)
+	}
+	if got.Host != want.Host {
+		t.Errorf("host = %q, want %q", got.Host, want.Host)
+	}
+	if wantDid := "did:web:127.0.0.1%3A" + want.Host[len("127.0.0.1:"):]; string(got.Did) != wantDid {
+		t.Errorf("did = %q, want %q", got.Did, wantDid)
+	}
+}
+
+func TestKnotOfWithoutService(t *testing.T) {
+	for name, services := range map[string]map[string]identity.ServiceEndpoint{
+		"none":       {},
+		"wrong type": {"tangled_knot": {Type: "Other", URL: "https://knot.test"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := testClient(t, http.NotFoundHandler(), services)
+			if _, err := c.KnotOf(context.Background(), testRepo); !errors.Is(err, ErrNoKnot) {
+				t.Errorf("err = %v, want ErrNoKnot", err)
+			}
+		})
+	}
+}
+
+func TestKnotOfRefusesPlainHTTPUnlessDev(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "http://knot.test"},
+	}})
+	if _, err := New(dir, nil, false).KnotOf(context.Background(), testRepo); !errors.Is(err, ErrNoKnot) {
+		t.Errorf("prod err = %v, want ErrNoKnot", err)
+	}
+	if k, err := New(dir, nil, true).KnotOf(context.Background(), testRepo); err != nil || k.Scheme != "http" {
+		t.Errorf("dev knot = %+v, err %v, want the http endpoint", k, err)
+	}
+}
+
+func TestGetRecordCapsTheResponseBody(t *testing.T) {
+	c, k := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"cid":"bafy","value":{"pad":"%s"}}`, strings.Repeat("x", maxResponseBody))
+	}), nil)
+	var out map[string]string
+	if err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo", "self", &out); err == nil {
+		t.Error("a body past the cap decoded")
+	}
+}
+
+func TestGetRecord(t *testing.T) {
+	c, k := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/xrpc/com.atproto.repo.getRecord" || q.Get("repo") != string(testRepo) || q.Get("collection") != "org.tangled.repo" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		switch q.Get("rkey") {
+		case "self":
+			json.NewEncoder(w).Encode(map[string]any{"uri": "at://x", "cid": "bafy", "value": map[string]any{"spindle": "spindle.test"}})
+		case "gone":
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound", "message": "nope"})
+		case "proxied":
+			http.NotFound(w, r)
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}), nil)
+
+	var out struct{ Spindle string }
+	err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo", "self", &out)
+	if err != nil || out.Spindle != "spindle.test" {
+		t.Fatalf("got out=%+v err=%v", out, err)
+	}
+	if err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo", "gone", &out); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing record err = %v, want ErrNotFound", err)
+	}
+	if err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo", "boom", &out); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("server error err = %v, want a plain error", err)
+	}
+	if err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo", "proxied", &out); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("bare 404 err = %v, want a plain error", err)
+	}
+}
+
+func TestListRecordKeysFollowsCursor(t *testing.T) {
+	pages := map[string]struct {
+		keys []string
+		next string
+	}{
+		"":   {[]string{"a", "b"}, "c1"},
+		"c1": {[]string{"c"}, ""},
+	}
+	c, k := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := pages[r.URL.Query().Get("cursor")]
+		records := []map[string]any{}
+		for _, key := range p.keys {
+			records = append(records, map[string]any{"uri": fmt.Sprintf("at://%s/org.tangled.collaborator/%s", testRepo, key), "value": map[string]string{"k": key}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"records": records, "cursor": p.next})
+	}), nil)
+
+	got, err := c.ListRecordKeys(context.Background(), k, testRepo, "org.tangled.collaborator")
+	if err != nil || fmt.Sprint(got) != "[a b c]" {
+		t.Errorf("got %v, err %v, want [a b c]", got, err)
+	}
+}
+
+func TestKnotSchemeBeatsDevFlag(t *testing.T) {
+	k := Knot{Host: "knot.test", Scheme: "https"}
+	if got := New(nil, nil, true).CloneURL(k, testRepo); got != "https://knot.test/did:plc:repo" {
+		t.Errorf("clone url = %q, want the knot's own scheme", got)
+	}
+}
+
+func TestHTTPClientRefusesInternalAddressesUnlessDev(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": map[string]string{}})
+	})
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: srv.URL},
+	}})
+
+	for _, dev := range []bool{false, true} {
+		c := New(dir, HTTPClient(dev), dev)
+		k := Knot{Host: u.Host, Scheme: "http"}
+		err := c.GetRecord(context.Background(), k, testRepo, "org.tangled.repo.manifest", "self", nil)
+		if refused := err != nil; refused == dev {
+			t.Errorf("dev=%v: err = %v, want a refusal only when not dev", dev, err)
+		}
+	}
+}
+
+func TestCloneURL(t *testing.T) {
+	cases := []struct {
+		host string
+		dev  bool
+		want string
+	}{
+		{"knot.test:8443", false, "https://knot.test:8443/did:plc:repo"},
+		{"knot.test:8443", true, "https://knot.test:8443/did:plc:repo"},
+		{"localhost:6000", false, "https://localhost:6000/did:plc:repo"},
+		{"localhost:6000", true, "http://localhost:6000/did:plc:repo"},
+		{"127.0.0.1:6000", true, "http://127.0.0.1:6000/did:plc:repo"},
+		{"[::1]:6000", true, "http://[::1]:6000/did:plc:repo"},
+	}
+	for _, c := range cases {
+		if got := New(nil, nil, c.dev).CloneURL(Knot{Host: c.host}, testRepo); got != c.want {
+			t.Errorf("%s dev=%v: clone url = %q, want %q", c.host, c.dev, got, c.want)
+		}
+	}
+}
