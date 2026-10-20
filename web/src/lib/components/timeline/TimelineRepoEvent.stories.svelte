@@ -4,7 +4,7 @@
 	import { expect, within } from "storybook/test";
 	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type { RepoEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" } as const;
 	const upstream = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
@@ -21,7 +21,7 @@
 	const event = (slug: string, source?: string): TimelineEvent<RepoEvent> =>
 		({
 			event: {
-				$type: "sh.tangled.feed.getTimeline#repoEvent",
+				$type: "org.tangled.feed.getTimeline#repoEvent",
 				cid: "bafyreib2",
 				uri: `at://${owner.did}/sh.tangled.repo/${slug}`,
 				repo: repo(slug),

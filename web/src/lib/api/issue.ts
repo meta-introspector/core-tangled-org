@@ -148,7 +148,7 @@ export const listIssues = (
 	subject: Did,
 	filter: ListIssuesFilter = {},
 	init?: XrpcRequestInit
-) => jsonGet<IssueListPage>(ctx, "sh.tangled.repo.listIssues", { subject, ...filter }, init);
+) => jsonGet<IssueListPage>(ctx, "org.tangled.repo.listIssues", { subject, ...filter }, init);
 
 export interface IssueStateList {
 	cursor?: string | null;

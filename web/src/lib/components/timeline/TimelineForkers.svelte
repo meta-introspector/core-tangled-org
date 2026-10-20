@@ -4,7 +4,7 @@
 	import TimelineTargetHeader from "$lib/components/timeline/TimelineTargetHeader.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type { RepoEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let { items, signedIn = false }: { items: TimelineEvent<RepoEvent>[]; signedIn?: boolean } =
 		$props();

@@ -2,7 +2,7 @@ import { jsonGet } from "$lib/api/_request";
 import { getTrending } from "$lib/api/profile";
 import { toRepoCard } from "$lib/components/timeline/mappers";
 import type { BobbinContext } from "$lib/api/client";
-import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 const PAGE_LIMIT = 50;
 
@@ -14,9 +14,9 @@ export interface LoadFeedOptions {
 // shared by /timeline and the signed-in homescreen at /
 export const loadFeed = async ({ ctx, followingOnly }: LoadFeedOptions) => {
 	try {
-		const { feed } = await jsonGet<ShTangledFeedGetTimeline.$output>(
+		const { feed } = await jsonGet<OrgTangledFeedGetTimeline.$output>(
 			ctx,
-			"sh.tangled.feed.getTimeline",
+			"org.tangled.feed.getTimeline",
 			{ followingOnly, limit: PAGE_LIMIT }
 		);
 		return feed;

@@ -212,8 +212,8 @@ describe("fetchStarredPage", () => {
 
 		const bodies = fetchMock.mock.calls.map((_, index) => requestBody(fetchMock, index));
 		expect(bodies.map((body) => body.xrpc).sort()).toEqual([
-			"sh.tangled.repo.getRepos",
-			"sh.tangled.repo.getReposByRepoDids"
+			"org.tangled.repo.getRepos",
+			"org.tangled.repo.getReposByRepoDids"
 		]);
 		expect(
 			bodies.every((body) =>
@@ -374,7 +374,7 @@ describe("fetchProfileActivity", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		const request = fetchMock.mock.calls[0][0];
 		const requestUrl = new URL(request instanceof Request ? request.url : String(request));
-		expect(requestUrl.pathname).toBe("/xrpc/sh.tangled.actor.getProfileActivity");
+		expect(requestUrl.pathname).toBe("/xrpc/org.tangled.actor.getProfileActivity");
 		expect(requestUrl.searchParams.get("actor")).toBe("did:plc:alice");
 		expect(requestUrl.searchParams.get("months")).toBe("7");
 		expect(activity.months.map((month) => month.monthsAgo)).toEqual([0, 1, 6]);

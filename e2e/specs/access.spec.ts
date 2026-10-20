@@ -76,7 +76,7 @@ const withHelper = (flow: Flow) =>
 
 const bobbinSubjects = async (repoDid: string): Promise<string[]> => {
 	const { items } = await getOk(
-		xrpc(config.bobbinUrl, "sh.tangled.repo.listCollaborators", { subject: repoDid })
+		xrpc(config.bobbinUrl, "org.tangled.repo.listCollaborators", { subject: repoDid })
 	);
 	return items.map((item: { subject: string }) => item.subject);
 };

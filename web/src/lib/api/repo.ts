@@ -92,7 +92,7 @@ export const resolveForkRepoLabels = async (
 	const page = await enrich<RecordList<RepoRecord>>(
 		ctx,
 		{
-			xrpc: "sh.tangled.repo.getReposByRepoDids",
+			xrpc: "org.tangled.repo.getReposByRepoDids",
 			params: { dids: repoDids },
 			enrich: [target(REPO_OWNER_DOCS, ["items[].value.declaration.owner"])]
 		},
@@ -122,7 +122,7 @@ export const resolveRepoByRepoDid = async (
 		const page = await enrich<RecordView<RepoRecord>>(
 			ctx,
 			{
-				xrpc: "sh.tangled.repo.getRepoByRepoDid",
+				xrpc: "org.tangled.repo.getRepoByRepoDid",
 				params: { repoDid },
 				enrich: [target(REPO_OWNER_DOCS, ["value.declaration.owner"])]
 			},

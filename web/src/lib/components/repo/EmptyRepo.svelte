@@ -39,7 +39,7 @@
 		if (!owner || !did) return undefined;
 		try {
 			const ctx = createBobbinClient({ serviceUrl });
-			const result = await count(ctx, "sh.tangled.publicKey.countKeys", did);
+			const result = await count(ctx, "org.tangled.publicKey.countKeys", did);
 			return result.count > 0;
 		} catch {
 			return false;

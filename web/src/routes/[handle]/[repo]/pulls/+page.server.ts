@@ -27,7 +27,7 @@ export const load: PageServerLoad = async (event) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return null;
 		return enrich<PullListPage>(ctx, {
-			xrpc: "sh.tangled.repo.listPulls",
+			xrpc: "org.tangled.repo.listPulls",
 			params: { subject: repoDid, status: state, limit: PULL_LIMIT, offset },
 			enrich: [target(TICKET_AUTHOR_DOCS, ["items[].value.x-tngl-editor", "items[].uri"])]
 		});
@@ -53,7 +53,7 @@ export const load: PageServerLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" })
+		return count(ctx, "org.tangled.repo.countPulls", repoDid, { status: "closed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
@@ -61,7 +61,7 @@ export const load: PageServerLoad = async (event) => {
 	const completedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "completed" })
+		return count(ctx, "org.tangled.repo.countPulls", repoDid, { status: "completed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});

@@ -37,7 +37,7 @@ export const resolveRepoAccess = async (
 	if (!repo.repoDid) return NO_ACCESS;
 	for await (const collaborator of items(
 		ctx,
-		"sh.tangled.repo.listCollaborators",
+		"org.tangled.repo.listCollaborators",
 		{ subject: repo.repoDid as Did, limit: 100 },
 		{ ...init, maxPages: COLLABORATOR_PAGES }
 	)) {

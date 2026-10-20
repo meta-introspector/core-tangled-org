@@ -9,7 +9,7 @@
 		FollowEvent,
 		RepoEvent,
 		StarEvent
-	} from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	} from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 	const handles = [
@@ -37,7 +37,7 @@
 		(actor) =>
 			({
 				event: {
-					$type: "sh.tangled.feed.getTimeline#starEvent",
+					$type: "org.tangled.feed.getTimeline#starEvent",
 					cid: "bafyreib2",
 					uri: `at://${actor.did}/org.tangled.feed.star/core`,
 					actor,
@@ -51,7 +51,7 @@
 		(actor) =>
 			({
 				event: {
-					$type: "sh.tangled.feed.getTimeline#followEvent",
+					$type: "org.tangled.feed.getTimeline#followEvent",
 					cid: "bafyreib2",
 					uri: `at://${actor.did}/org.tangled.graph.follow/tangled`,
 					actor,
@@ -65,7 +65,7 @@
 		(actor) =>
 			({
 				event: {
-					$type: "sh.tangled.feed.getTimeline#repoEvent",
+					$type: "org.tangled.feed.getTimeline#repoEvent",
 					cid: "bafyreib2",
 					uri: `at://${actor.did}/sh.tangled.repo/core`,
 					repo: repo(actor),

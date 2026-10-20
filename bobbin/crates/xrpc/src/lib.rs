@@ -415,29 +415,29 @@ pub fn router(state: AppState) -> Router {
             .max_age(Duration::from_secs(86400))
     });
     let router = Router::new()
-        .route("/xrpc/sh.tangled.repo.getRepo", get(get_repo))
-        .route("/xrpc/sh.tangled.repo.getRepos", get(get_repos))
+        .route("/xrpc/org.tangled.repo.getRepo", get(get_repo))
+        .route("/xrpc/org.tangled.repo.getRepos", get(get_repos))
         .route(
-            "/xrpc/sh.tangled.repo.getRepoByRepoDid",
+            "/xrpc/org.tangled.repo.getRepoByRepoDid",
             get(get_repo_by_repo_did),
         )
         .route(
-            "/xrpc/sh.tangled.repo.getReposByRepoDids",
+            "/xrpc/org.tangled.repo.getReposByRepoDids",
             get(get_repos_by_repo_dids),
         )
-        .route("/xrpc/sh.tangled.repo.getRepoByName", get(get_repo_by_name))
+        .route("/xrpc/org.tangled.repo.getRepoByName", get(get_repo_by_name))
         .route(
             "/xrpc/org.tangled.temp.repo.getRepoByName",
             get(repo::get_repo_by_name),
         )
-        .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
-        .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
+        .route("/xrpc/org.tangled.actor.getProfile", get(get_profile))
+        .route("/xrpc/org.tangled.actor.getProfiles", get(get_profiles))
         .route(
-            "/xrpc/sh.tangled.actor.getProfileActivity",
+            "/xrpc/org.tangled.actor.getProfileActivity",
             get(profile_activity::get_profile_activity),
         )
         .route(
-            "/xrpc/sh.tangled.actor.getTrending",
+            "/xrpc/org.tangled.actor.getTrending",
             get(actor::get_trending),
         )
         .route("/xrpc/org.tangled.track.getTicket", get(get_ticket))
@@ -450,123 +450,123 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.temp.review.listPatches",
             get(list_patches),
         )
-        .route("/xrpc/sh.tangled.feed.listStars", get(list_stars))
-        .route("/xrpc/sh.tangled.feed.countStars", get(count_stars))
-        .route("/xrpc/sh.tangled.feed.getStar", get(get_star))
-        .route("/xrpc/sh.tangled.graph.listFollows", get(list_follows))
-        .route("/xrpc/sh.tangled.graph.countFollows", get(count_follows))
-        .route("/xrpc/sh.tangled.graph.getFollow", get(get_follow))
-        .route("/xrpc/sh.tangled.repo.listIssues", get(list_issues))
-        .route("/xrpc/sh.tangled.repo.countIssues", get(count_issues))
-        .route("/xrpc/sh.tangled.repo.listPulls", get(list_pulls))
-        .route("/xrpc/sh.tangled.repo.countPulls", get(count_pulls))
+        .route("/xrpc/org.tangled.feed.listStars", get(list_stars))
+        .route("/xrpc/org.tangled.feed.countStars", get(count_stars))
+        .route("/xrpc/org.tangled.feed.getStar", get(get_star))
+        .route("/xrpc/org.tangled.graph.listFollows", get(list_follows))
+        .route("/xrpc/org.tangled.graph.countFollows", get(count_follows))
+        .route("/xrpc/org.tangled.graph.getFollow", get(get_follow))
+        .route("/xrpc/org.tangled.repo.listIssues", get(list_issues))
+        .route("/xrpc/org.tangled.repo.countIssues", get(count_issues))
+        .route("/xrpc/org.tangled.repo.listPulls", get(list_pulls))
+        .route("/xrpc/org.tangled.repo.countPulls", get(count_pulls))
         .route(
-            "/xrpc/sh.tangled.feed.listComments",
+            "/xrpc/org.tangled.feed.listComments",
             get(feed::list_comments),
         )
         .route(
-            "/xrpc/sh.tangled.feed.countComments",
+            "/xrpc/org.tangled.feed.countComments",
             get(count_feed_comments),
         )
-        .route("/xrpc/sh.tangled.feed.listReactions", get(list_reactions))
-        .route("/xrpc/sh.tangled.feed.countReactions", get(count_reactions))
+        .route("/xrpc/org.tangled.feed.listReactions", get(list_reactions))
+        .route("/xrpc/org.tangled.feed.countReactions", get(count_reactions))
         .route(
-            "/xrpc/sh.tangled.repo.listCollaborators",
+            "/xrpc/org.tangled.repo.listCollaborators",
             get(list_collaborators),
         )
         .route(
-            "/xrpc/sh.tangled.repo.countCollaborators",
+            "/xrpc/org.tangled.repo.countCollaborators",
             get(count_collaborators),
         )
-        .route("/xrpc/sh.tangled.repo.listRepos", get(list_repos))
-        .route("/xrpc/sh.tangled.repo.countRepos", get(count_repos))
-        .route("/xrpc/sh.tangled.repo.countForks", get(count_forks))
+        .route("/xrpc/org.tangled.repo.listRepos", get(list_repos))
+        .route("/xrpc/org.tangled.repo.countRepos", get(count_repos))
+        .route("/xrpc/org.tangled.repo.countForks", get(count_forks))
         .route(
-            "/xrpc/sh.tangled.publicKey.getPublicKey",
+            "/xrpc/org.tangled.publicKey.getPublicKey",
             get(get_public_key),
         )
-        .route("/xrpc/sh.tangled.publicKey.listKeys", get(list_public_keys))
+        .route("/xrpc/org.tangled.publicKey.listKeys", get(list_public_keys))
         .route(
-            "/xrpc/sh.tangled.publicKey.countKeys",
+            "/xrpc/org.tangled.publicKey.countKeys",
             get(count_public_keys),
         )
-        .route("/xrpc/sh.tangled.feed.getTimeline", get(feed::get_timeline))
+        .route("/xrpc/org.tangled.feed.getTimeline", get(feed::get_timeline))
         .route(
-            "/xrpc/sh.tangled.graph.listNetworkVouches",
+            "/xrpc/org.tangled.graph.listNetworkVouches",
             get(list_network_vouches),
         )
-        .route("/xrpc/sh.tangled.feed.listStarsBy", get(list_stars_by))
-        .route("/xrpc/sh.tangled.feed.countStarsBy", get(count_stars_by))
+        .route("/xrpc/org.tangled.feed.listStarsBy", get(list_stars_by))
+        .route("/xrpc/org.tangled.feed.countStarsBy", get(count_stars_by))
         .route(
-            "/xrpc/sh.tangled.feed.listReactionsBy",
+            "/xrpc/org.tangled.feed.listReactionsBy",
             get(list_reactions_by),
         )
         .route(
-            "/xrpc/sh.tangled.feed.countReactionsBy",
+            "/xrpc/org.tangled.feed.countReactionsBy",
             get(count_reactions_by),
         )
-        .route("/xrpc/sh.tangled.graph.listFollowsBy", get(list_follows_by))
+        .route("/xrpc/org.tangled.graph.listFollowsBy", get(list_follows_by))
         .route(
-            "/xrpc/sh.tangled.graph.countFollowsBy",
+            "/xrpc/org.tangled.graph.countFollowsBy",
             get(count_follows_by),
         )
         .route(
-            "/xrpc/sh.tangled.repo.listCollaboratorInvitesBy",
+            "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
             get(list_collaborator_invites_by),
         )
         .route(
-            "/xrpc/sh.tangled.repo.listArtifactsBy",
+            "/xrpc/org.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
         )
         .route(
-            "/xrpc/sh.tangled.repo.countArtifactsBy",
+            "/xrpc/org.tangled.repo.countArtifactsBy",
             get(count_artifacts_by),
         )
         .route(
-            "/xrpc/sh.tangled.repo.listCollaboratorsBy",
+            "/xrpc/org.tangled.repo.listCollaboratorsBy",
             get(list_collaborators_by),
         )
         .route(
-            "/xrpc/sh.tangled.repo.countCollaboratorsBy",
+            "/xrpc/org.tangled.repo.countCollaboratorsBy",
             get(count_collaborators_by),
         )
         .route(
-            "/xrpc/sh.tangled.feed.listCommentsBy",
+            "/xrpc/org.tangled.feed.listCommentsBy",
             get(list_feed_comments_by),
         )
         .route(
-            "/xrpc/sh.tangled.feed.countCommentsBy",
+            "/xrpc/org.tangled.feed.countCommentsBy",
             get(count_feed_comments_by),
         )
         .route(
-            "/xrpc/sh.tangled.label.listDefinitions",
+            "/xrpc/org.tangled.label.listDefinitions",
             get(list_label_definitions),
         )
         .route(
-            "/xrpc/sh.tangled.label.countDefinitions",
+            "/xrpc/org.tangled.label.countDefinitions",
             get(count_label_definitions),
         )
-        .route("/xrpc/sh.tangled.repo.listArtifacts", get(list_artifacts))
-        .route("/xrpc/sh.tangled.repo.countArtifacts", get(count_artifacts))
-        .route("/xrpc/sh.tangled.string.getString", get(get_string))
-        .route("/xrpc/sh.tangled.string.listStrings", get(list_strings))
-        .route("/xrpc/sh.tangled.string.countStrings", get(count_strings))
-        .route("/xrpc/sh.tangled.search.query", get(search_query))
+        .route("/xrpc/org.tangled.repo.listArtifacts", get(list_artifacts))
+        .route("/xrpc/org.tangled.repo.countArtifacts", get(count_artifacts))
+        .route("/xrpc/org.tangled.string.getString", get(get_string))
+        .route("/xrpc/org.tangled.string.listStrings", get(list_strings))
+        .route("/xrpc/org.tangled.string.countStrings", get(count_strings))
+        .route("/xrpc/org.tangled.search.query", get(search_query))
         .route(
             "/xrpc/org.tangled.temp.search.searchCode",
             get(codesearch::search_code),
         )
         .route(
-            "/xrpc/sh.tangled.query.enrichResponse",
+            "/xrpc/org.tangled.query.enrichResponse",
             axum::routing::post(enrich::enrich),
         )
         .route(
-            "/xrpc/sh.tangled.actor.searchActorsTypeahead",
+            "/xrpc/org.tangled.actor.searchActorsTypeahead",
             get(search_actors_typeahead),
         )
         .route("/_ready", get(get_ready))
-        .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
-        .route("/xrpc/sh.tangled.bobbin.awaitRecord", get(await_record))
+        .route("/xrpc/org.tangled.bobbin.getCoverage", get(get_coverage))
+        .route("/xrpc/org.tangled.bobbin.awaitRecord", get(await_record))
         .route(
             "/xrpc/org.tangled.temp.notification.listRecipients",
             get(list_recipients),

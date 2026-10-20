@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::response::Response;
 use futures::future::OptionFuture;
 use futures::stream::{self, StreamExt, TryStreamExt};
-use lexicons::sh_tangled::feed::list_comments::ListComments;
+use lexicons::org_tangled::feed::list_comments::ListComments;
 use serde::Deserialize;
 
 use bobbin_edge_index::{
@@ -17,7 +17,7 @@ use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, Manife
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::sh_tangled::feed::CommentView;
-use bobbin_types::sh_tangled::feed::get_timeline::{
+use bobbin_types::org_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;

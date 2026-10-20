@@ -80,7 +80,7 @@ export const load: PageServerLoad = async (event) => {
 			starCount: stream(
 				subjectUri.then((uri) =>
 					uri
-						? count(ctx, "sh.tangled.feed.countStars", uri)
+						? count(ctx, "org.tangled.feed.countStars", uri)
 								.then((result) => result.distinctAuthors ?? 0)
 								.catch(() => 0)
 						: 0

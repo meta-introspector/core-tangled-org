@@ -8,4 +8,4 @@ export interface Coverage {
 }
 
 export const getCoverage = (ctx: BobbinContext, init?: XrpcRequestInit): Promise<Coverage> =>
-	jsonGet<Coverage>(ctx, "sh.tangled.bobbin.getCoverage", undefined, init);
+	jsonGet<Coverage>(ctx, "org.tangled.bobbin.getCoverage", undefined, init);

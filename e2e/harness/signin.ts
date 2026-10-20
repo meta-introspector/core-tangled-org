@@ -1,7 +1,7 @@
 import { createDpopFetch, generateDpopKey, generatePkce } from "@atcute/oauth-crypto";
 import type { BrowserContextOptions, Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { parseCookie, request } from "undici";
+import { fetch as undiciFetch, parseCookie, request } from "undici";
 
 import { config, type Account } from "./config";
 import { dispatcher, ok, parseBody, retry429 } from "./net";
@@ -220,8 +220,20 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 			set: (origin, nonce) => void nonces.set(origin, nonce)
 		},
 		isAuthServer: true,
-		// undici's fetch can't read the Request atcute builds, node's fetch can and takes our dispatcher
-		fetch: (input, init) => fetch(input, { ...init, dispatcher } as RequestInit)
+		// undici's fetch can't read the Request atcute builds and node's fetch can't take an undici 8
+		// dispatcher, so unpack the request into a plain url and init for undici
+		fetch: async (input, init) => {
+			const req = new Request(input, init);
+			const body = req.body ? await req.arrayBuffer() : undefined;
+			const response = await undiciFetch(req.url, {
+				method: req.method,
+				headers: [...req.headers],
+				body,
+				signal: req.signal,
+				dispatcher
+			});
+			return response as unknown as Response;
+		}
 	});
 	const { verifier, challenge } = await generatePkce();
 	const { client, server, code, cookies } = await authorize(account, dpop, challenge);

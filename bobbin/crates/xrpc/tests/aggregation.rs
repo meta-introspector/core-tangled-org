@@ -235,7 +235,7 @@ async fn list_issues_with_no_edges_returns_empty_items() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             "at://did:plc:abalone",
             &[],
         ))
@@ -253,7 +253,7 @@ async fn count_issues_with_no_edges_returns_zero() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.countIssues",
+            "org.tangled.repo.countIssues",
             "at://did:plc:abalone",
             &[],
         ))
@@ -304,7 +304,7 @@ async fn list_issues_hydrates_via_slingshot_when_edges_present() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[],
         ))
@@ -347,7 +347,7 @@ async fn count_distinct_authors_dedupes_per_author() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.feed.countStars",
+            "org.tangled.feed.countStars",
             subject.as_ref(),
             &[],
         ))
@@ -393,7 +393,7 @@ async fn list_stars_pages_one_newest_record_per_author() {
     let (_, first) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.feed.listStars",
+                "org.tangled.feed.listStars",
                 subject.as_ref(),
                 &[("limit", "1")],
             ))
@@ -410,7 +410,7 @@ async fn list_stars_pages_one_newest_record_per_author() {
         .expect("one distinct author remains");
     let (_, second) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             subject.as_ref(),
             &[("limit", "1"), ("cursor", cursor)],
         ))
@@ -457,7 +457,7 @@ async fn list_follows_returns_one_newest_record_per_follower() {
     let (_, body) = json_response(
         router(h.state.clone())
             .oneshot(list_request(
-                "sh.tangled.graph.listFollows",
+                "org.tangled.graph.listFollows",
                 subject.as_ref(),
                 &[],
             ))
@@ -501,7 +501,7 @@ async fn count_forks_counts_repos_pointing_at_the_source() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.countForks",
+            "org.tangled.repo.countForks",
             subject.as_ref(),
             &[],
         ))
@@ -519,7 +519,7 @@ async fn count_forks_of_an_unforked_repo_is_zero() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.countForks",
+            "org.tangled.repo.countForks",
             "did:plc:abalone",
             &[],
         ))
@@ -536,7 +536,7 @@ async fn count_forks_rejects_an_at_uri_subject() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.countForks",
+            "org.tangled.repo.countForks",
             "at://did:plc:nel/sh.tangled.repo/core",
             &[],
         ))
@@ -570,7 +570,7 @@ async fn list_items_stable_across_coverage_promotion() {
     let (_, before) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.feed.listStars",
+                "org.tangled.feed.listStars",
                 subject.as_ref(),
                 &[],
             ))
@@ -583,7 +583,7 @@ async fn list_items_stable_across_coverage_promotion() {
     h.promote_ready(2, 9);
     let (_, after) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             subject.as_ref(),
             &[],
         ))
@@ -640,7 +640,7 @@ async fn list_paginates_via_cursor() {
     let (_, page1) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("limit", "2")],
             ))
@@ -661,7 +661,7 @@ async fn list_paginates_via_cursor() {
 
     let (_, page2) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("limit", "10"), ("cursor", &cursor)],
         ))
@@ -734,7 +734,7 @@ async fn list_paginates_via_offset() {
         let (_, page) = json_response(
             app.clone()
                 .oneshot(list_request(
-                    "sh.tangled.repo.listIssues",
+                    "org.tangled.repo.listIssues",
                     subject.as_ref(),
                     &[("limit", "2"), ("offset", &o.to_string())],
                 ))
@@ -757,7 +757,7 @@ async fn list_paginates_via_offset() {
     let (_, page) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("limit", "2"), ("offset", "2")],
             ))
@@ -772,7 +772,7 @@ async fn list_paginates_via_offset() {
     let (_, tail) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("limit", "10"), ("cursor", &cursor)],
             ))
@@ -795,7 +795,7 @@ async fn list_paginates_via_offset() {
     // past-the-end offset is empty but keeps the total
     let (_, page) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("offset", "5")],
         ))
@@ -852,7 +852,7 @@ async fn list_filtered_paginates_via_offset_with_total() {
     let (_, page) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("state", "open"), ("limit", "2"), ("offset", "2")],
             ))
@@ -878,7 +878,7 @@ async fn list_filtered_paginates_via_offset_with_total() {
         let (_, page) = json_response(
             app.clone()
                 .oneshot(list_request(
-                    "sh.tangled.repo.listIssues",
+                    "org.tangled.repo.listIssues",
                     subject.as_ref(),
                     &[
                         ("state", "closed"),
@@ -915,7 +915,7 @@ async fn list_rejects_cursor_and_offset_together() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("cursor", "000000000000000000000000"), ("offset", "2")],
         ))
@@ -963,7 +963,7 @@ async fn pagination_unaffected_by_coverage_promotion() {
     let (_, page1) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("limit", "1")],
             ))
@@ -976,7 +976,7 @@ async fn pagination_unaffected_by_coverage_promotion() {
     h.promote_ready(2, 9);
     let (_, page2) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("limit", "10"), ("cursor", &cursor)],
         ))
@@ -993,7 +993,7 @@ async fn invalid_cursor_returns_400() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             "at://did:plc:abalone",
             &[("cursor", "not-a-number")],
         ))
@@ -1025,7 +1025,7 @@ async fn list_follows_subject_is_followee_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.graph.listFollows",
+            "org.tangled.graph.listFollows",
             subject.as_ref(),
             &[],
         ))
@@ -1058,7 +1058,7 @@ async fn get_follow_returns_uri_when_present_and_404_otherwise() {
     let (status, body) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.graph.getFollow",
+                "org.tangled.graph.getFollow",
                 followee.as_ref(),
                 &[("actor", "did:plc:nel")],
             ))
@@ -1075,7 +1075,7 @@ async fn get_follow_returns_uri_when_present_and_404_otherwise() {
     // different actor never followed them, so this is 404 not a zero-ish success
     let (status, _) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.graph.getFollow",
+            "org.tangled.graph.getFollow",
             followee.as_ref(),
             &[("actor", "did:plc:someoneelse")],
         ))
@@ -1101,7 +1101,7 @@ async fn get_star_returns_uri_when_present_and_404_otherwise() {
     let (status, body) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.feed.getStar",
+                "org.tangled.feed.getStar",
                 repo_did.as_ref(),
                 &[("actor", "did:plc:nel")],
             ))
@@ -1114,7 +1114,7 @@ async fn get_star_returns_uri_when_present_and_404_otherwise() {
 
     let (status, _) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.getStar",
+            "org.tangled.feed.getStar",
             repo_did.as_ref(),
             &[("actor", "did:plc:someoneelse")],
         ))
@@ -1160,7 +1160,7 @@ async fn upstream_failure_during_hydration_drops_only_that_item() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[],
         ))
@@ -1213,7 +1213,7 @@ async fn transient_failure_keeps_edge_so_count_stays_whole() {
     let (status, body) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[],
             ))
@@ -1226,7 +1226,7 @@ async fn transient_failure_keeps_edge_so_count_stays_whole() {
 
     let (cstatus, cbody) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.countIssues",
+            "org.tangled.repo.countIssues",
             subject.as_ref(),
             &[],
         ))
@@ -1278,7 +1278,7 @@ async fn gone_item_is_evicted_so_count_converges_to_list() {
     let (status, body) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[],
             ))
@@ -1295,7 +1295,7 @@ async fn gone_item_is_evicted_so_count_converges_to_list() {
 
     let (cstatus, cbody) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.countIssues",
+            "org.tangled.repo.countIssues",
             subject.as_ref(),
             &[],
         ))
@@ -1316,16 +1316,16 @@ async fn handle_authority_subject_is_400() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let cases = [
-        "sh.tangled.feed.listStars",
-        "sh.tangled.feed.countStars",
-        "sh.tangled.graph.listFollows",
-        "sh.tangled.graph.countFollows",
-        "sh.tangled.repo.listIssues",
-        "sh.tangled.repo.countIssues",
-        "sh.tangled.repo.listPulls",
-        "sh.tangled.repo.countPulls",
-        "sh.tangled.feed.listComments",
-        "sh.tangled.feed.countComments",
+        "org.tangled.feed.listStars",
+        "org.tangled.feed.countStars",
+        "org.tangled.graph.listFollows",
+        "org.tangled.graph.countFollows",
+        "org.tangled.repo.listIssues",
+        "org.tangled.repo.countIssues",
+        "org.tangled.repo.listPulls",
+        "org.tangled.repo.countPulls",
+        "org.tangled.feed.listComments",
+        "org.tangled.feed.countComments",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
@@ -1356,7 +1356,7 @@ async fn empty_subject_is_400() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let resp = app
-        .oneshot(list_request("sh.tangled.repo.listIssues", "", &[]))
+        .oneshot(list_request("org.tangled.repo.listIssues", "", &[]))
         .await
         .unwrap();
     let (status, body) = json_response(resp).await;
@@ -1375,7 +1375,7 @@ async fn limit_below_min_or_above_max_is_400() {
             async move {
                 let resp = app
                     .oneshot(list_request(
-                        "sh.tangled.repo.listIssues",
+                        "org.tangled.repo.listIssues",
                         "at://did:plc:abalone",
                         &[("limit", limit)],
                     ))
@@ -1400,7 +1400,7 @@ async fn count_after_remove_source_returns_zero() {
     let app = router(h.state.clone());
     let (_, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.countStars",
+            "org.tangled.feed.countStars",
             subject.as_ref(),
             &[],
         ))
@@ -1444,7 +1444,7 @@ async fn list_feed_comments_hydrates_end_to_end() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listComments",
+            "org.tangled.feed.listComments",
             ticket_uri.as_ref(),
             &[],
         ))
@@ -1483,7 +1483,7 @@ async fn list_item_cid_is_present() {
     let app = router(h.state.clone());
     let (_, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             subject.as_ref(),
             &[],
         ))
@@ -1517,7 +1517,7 @@ async fn count_feed_comments_subjects_on_ticket_uri() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.countComments",
+            "org.tangled.feed.countComments",
             issue_uri.as_ref(),
             &[],
         ))
@@ -1568,7 +1568,7 @@ async fn list_item_404_dropped_not_404_for_subject() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[],
         ))
@@ -1631,7 +1631,7 @@ async fn list_item_with_wrong_type_tag_dropped() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             subject.as_ref(),
             &[],
         ))
@@ -1675,7 +1675,7 @@ async fn list_item_with_mismatched_collection_dropped() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[],
         ))
@@ -1705,8 +1705,8 @@ async fn bare_did_endpoints_reject_at_uri_subject() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let cases = [
-        "sh.tangled.graph.listFollows",
-        "sh.tangled.graph.countFollows",
+        "org.tangled.graph.listFollows",
+        "org.tangled.graph.countFollows",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
@@ -1741,12 +1741,12 @@ async fn repo_pointing_endpoints_reject_at_uri_subject() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let cases = [
-        "sh.tangled.repo.listIssues",
-        "sh.tangled.repo.countIssues",
-        "sh.tangled.repo.listPulls",
-        "sh.tangled.repo.countPulls",
-        "sh.tangled.repo.listArtifacts",
-        "sh.tangled.repo.countArtifacts",
+        "org.tangled.repo.listIssues",
+        "org.tangled.repo.countIssues",
+        "org.tangled.repo.listPulls",
+        "org.tangled.repo.countPulls",
+        "org.tangled.repo.listArtifacts",
+        "org.tangled.repo.countArtifacts",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
@@ -1784,12 +1784,12 @@ async fn repo_pointing_endpoints_accept_bare_did() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let cases = [
-        "sh.tangled.repo.listIssues",
-        "sh.tangled.repo.countIssues",
-        "sh.tangled.repo.listPulls",
-        "sh.tangled.repo.countPulls",
-        "sh.tangled.repo.listArtifacts",
-        "sh.tangled.repo.countArtifacts",
+        "org.tangled.repo.listIssues",
+        "org.tangled.repo.countIssues",
+        "org.tangled.repo.listPulls",
+        "org.tangled.repo.countPulls",
+        "org.tangled.repo.listArtifacts",
+        "org.tangled.repo.countArtifacts",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
@@ -1811,8 +1811,8 @@ async fn feed_comment_endpoints_reject_bare_did_or_wrong_collection() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
     let endpoints = [
-        "sh.tangled.feed.listComments",
-        "sh.tangled.feed.countComments",
+        "org.tangled.feed.listComments",
+        "org.tangled.feed.countComments",
     ];
     let inputs = [
         "at://did:plc:abalone",
@@ -1849,7 +1849,7 @@ async fn feed_comment_endpoints_reject_bare_did_or_wrong_collection() {
 async fn star_endpoints_reject_unrelated_collection() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
-    let endpoints = ["sh.tangled.feed.listStars", "sh.tangled.feed.countStars"];
+    let endpoints = ["org.tangled.feed.listStars", "org.tangled.feed.countStars"];
     stream::iter(endpoints)
         .for_each(|endpoint| {
             let app = app.clone();
@@ -1880,7 +1880,7 @@ async fn star_endpoints_reject_repo_uri_subject() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.feed.countStars",
+            "org.tangled.feed.countStars",
             "at://did:plc:abalone/sh.tangled.repo/r1",
             &[],
         ))
@@ -1902,7 +1902,7 @@ async fn star_endpoints_accept_string_subject_form() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.feed.countStars",
+            "org.tangled.feed.countStars",
             "at://did:plc:abalone/org.tangled.snippet.string/k1",
             &[],
         ))
@@ -1924,7 +1924,7 @@ async fn list_after_remove_source_returns_empty_items() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             subject.as_ref(),
             &[],
         ))
@@ -1963,7 +1963,7 @@ async fn list_pulls_hydrates_via_slingshot_when_edges_present() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listPulls",
+            "org.tangled.repo.listPulls",
             subject.as_ref(),
             &[],
         ))
@@ -2000,7 +2000,7 @@ async fn count_pulls_returns_distinct_authors() {
     let app = router(h.state.clone());
     let (_, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.countPulls",
+            "org.tangled.repo.countPulls",
             subject.as_ref(),
             &[],
         ))
@@ -2038,7 +2038,7 @@ async fn extractor_to_xrpc_round_trip_for_star() {
     let app = router(h.state.clone());
     let (status, json) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.feed.listStars",
+            "org.tangled.feed.listStars",
             &format!("at://{}", subject_did.as_ref()),
             &[],
         ))
@@ -2113,7 +2113,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             .oneshot(
                 Request::builder()
                     .uri(format!(
-                        "/xrpc/sh.tangled.actor.getProfileActivity?actor={}",
+                        "/xrpc/org.tangled.actor.getProfileActivity?actor={}",
                         actor.as_ref(),
                     ))
                     .body(Body::empty())
@@ -2142,7 +2142,7 @@ async fn profile_activity_validates_the_month_window() {
         router(h.state.clone())
             .oneshot(
                 Request::builder()
-                    .uri("/xrpc/sh.tangled.actor.getProfileActivity?actor=did:plc:lyna&months=13")
+                    .uri("/xrpc/org.tangled.actor.getProfileActivity?actor=did:plc:lyna&months=13")
                     .body(Body::empty())
                     .unwrap(),
             )
@@ -2185,7 +2185,7 @@ async fn list_issues_reads_state_from_the_ticket_and_counts_comments() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[],
         ))
@@ -2226,7 +2226,7 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listPulls",
+            "org.tangled.repo.listPulls",
             subject.as_ref(),
             &[],
         ))
@@ -2258,7 +2258,7 @@ async fn list_issues_state_filter_open_includes_records_without_state() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("state", "open")],
         ))
@@ -2303,7 +2303,7 @@ async fn count_issues_splits_open_from_total() {
         async move {
             let (status, body) = json_response(
                 app.oneshot(list_request(
-                    "sh.tangled.repo.countIssues",
+                    "org.tangled.repo.countIssues",
                     subject.as_ref(),
                     args,
                 ))
@@ -2350,7 +2350,7 @@ async fn count_pulls_splits_by_status() {
         async move {
             let (_, body) = json_response(
                 app.oneshot(list_request(
-                    "sh.tangled.repo.countPulls",
+                    "org.tangled.repo.countPulls",
                     subject.as_ref(),
                     args,
                 ))
@@ -2400,7 +2400,7 @@ async fn list_issues_order_asc_returns_oldest_first() {
     let (_, asc) = json_response(
         app.clone()
             .oneshot(list_request(
-                "sh.tangled.repo.listIssues",
+                "org.tangled.repo.listIssues",
                 subject.as_ref(),
                 &[("order", "asc")],
             ))
@@ -2410,7 +2410,7 @@ async fn list_issues_order_asc_returns_oldest_first() {
     .await;
     let (_, desc) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listIssues",
+            "org.tangled.repo.listIssues",
             subject.as_ref(),
             &[("order", "desc")],
         ))
@@ -2457,8 +2457,8 @@ async fn collaborator_lists_by_repo_and_by_subject() {
     h.promote_ready(1, 1);
 
     for (endpoint, key) in [
-        ("sh.tangled.repo.listCollaborators", &repo),
-        ("sh.tangled.repo.listCollaboratorsBy", &subject),
+        ("org.tangled.repo.listCollaborators", &repo),
+        ("org.tangled.repo.listCollaboratorsBy", &subject),
     ] {
         let (status, body) = json_response(
             router(h.state.clone())
@@ -2550,7 +2550,7 @@ async fn list_recipients_empty_for_unknown_subject() {
 }
 
 const KNOT: &str = "did:web:knot.oyster.cafe";
-const COLLABORATOR_INVITES_BY: &str = "sh.tangled.repo.listCollaboratorInvitesBy";
+const COLLABORATOR_INVITES_BY: &str = "org.tangled.repo.listCollaboratorInvitesBy";
 const JUNE_FIRST: u64 = 1_780_272_000_000_000;
 const JUNE_FOURTH: u64 = 1_780_531_200_000_000;
 

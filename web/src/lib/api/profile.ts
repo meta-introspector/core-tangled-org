@@ -9,7 +9,7 @@ import { jsonGet } from "$lib/api/_request";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { putRecord, type WrittenRecord } from "$lib/api/write";
-import type * as ShTangledActorGetTrending from "$lib/api/lexicons/types/sh/tangled/actor/getTrending";
+import type * as OrgTangledActorGetTrending from "$lib/api/lexicons/types/org/tangled/actor/getTrending";
 import type { ProfileRecord } from "$lib/api/records";
 
 export const PROFILE_COLLECTION = "org.tangled.actor.profile";
@@ -18,17 +18,17 @@ const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": tr
 const MAX_AVATAR_BYTES = 1_000_000;
 
 export const getTrending = (ctx: BobbinContext, init?: XrpcRequestInit) =>
-	jsonGet<ShTangledActorGetTrending.$output>(ctx, "sh.tangled.actor.getTrending", {}, init);
+	jsonGet<OrgTangledActorGetTrending.$output>(ctx, "org.tangled.actor.getTrending", {}, init);
 
 export const getTrendingWithViewerState = (
 	ctx: BobbinContext,
 	viewer: string,
 	init?: XrpcRequestInit
 ) =>
-	enrich<ShTangledActorGetTrending.$output>(
+	enrich<OrgTangledActorGetTrending.$output>(
 		ctx,
 		{
-			xrpc: "sh.tangled.actor.getTrending",
+			xrpc: "org.tangled.actor.getTrending",
 			viewer,
 			enrich: [target(FOLLOW_VIEWER, ["people[].did"]), target(STAR_VIEWER, ["repos[].did"])]
 		},

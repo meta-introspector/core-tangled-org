@@ -71,7 +71,7 @@ const loadThread = async (
 		const reactionPages = await Promise.all(
 			subjects.map((subject) =>
 				enrich<ReactionListPage>(ctx, {
-					xrpc: "sh.tangled.feed.listReactions",
+					xrpc: "org.tangled.feed.listReactions",
 					params: { subject, order: "asc", limit: 100 },
 					enrich: [
 						target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])

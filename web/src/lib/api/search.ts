@@ -1,4 +1,4 @@
-import type * as ShTangledActorSearchActorsTypeahead from "$lib/api/lexicons/types/sh/tangled/actor/searchActorsTypeahead";
+import type * as OrgTangledActorSearchActorsTypeahead from "$lib/api/lexicons/types/org/tangled/actor/searchActorsTypeahead";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import { paginateBy } from "$lib/api/pagination";
@@ -30,18 +30,18 @@ export interface SearchParams {
 }
 
 export const search = (ctx: BobbinContext, params: SearchParams, init?: XrpcRequestInit) =>
-	jsonGet<SearchPage>(ctx, "sh.tangled.search.query", { ...params }, init);
+	jsonGet<SearchPage>(ctx, "org.tangled.search.query", { ...params }, init);
 
-export type ActorSuggestion = ShTangledActorSearchActorsTypeahead.Actor;
+export type ActorSuggestion = OrgTangledActorSearchActorsTypeahead.Actor;
 
 export const searchActorsTypeahead = (
 	ctx: BobbinContext,
-	params: ShTangledActorSearchActorsTypeahead.$params,
+	params: OrgTangledActorSearchActorsTypeahead.$params,
 	init?: XrpcRequestInit
 ) =>
-	jsonGet<ShTangledActorSearchActorsTypeahead.$output>(
+	jsonGet<OrgTangledActorSearchActorsTypeahead.$output>(
 		ctx,
-		"sh.tangled.actor.searchActorsTypeahead",
+		"org.tangled.actor.searchActorsTypeahead",
 		params,
 		init
 	);

@@ -99,20 +99,20 @@ export const load: LayoutServerLoad = async (event) => {
 			const repoDid = repo.repoDid;
 			return parallel({
 				stars: repoDid
-					? count(ctx, "sh.tangled.feed.countStars", repoDid).catch(() => null)
+					? count(ctx, "org.tangled.feed.countStars", repoDid).catch(() => null)
 					: Promise.resolve(null),
 				issues: repoDid
-					? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
+					? count(ctx, "org.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
 							() => null
 						)
 					: Promise.resolve(null),
 				pulls: repoDid
-					? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
+					? count(ctx, "org.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
 							() => null
 						)
 					: Promise.resolve(null),
 				forks: repoDid
-					? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
+					? count(ctx, "org.tangled.repo.countForks", repoDid).catch(() => null)
 					: Promise.resolve(null)
 			}).then((stats): RepoCounts => ({
 				stars: stats.stars?.distinctAuthors ?? 0,

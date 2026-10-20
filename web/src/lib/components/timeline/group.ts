@@ -1,7 +1,7 @@
 import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
-import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
-type TimelineItem = ShTangledFeedGetTimeline.$output["feed"][number];
+type TimelineItem = OrgTangledFeedGetTimeline.$output["feed"][number];
 
 export interface TimelineEvent<E> {
 	event: E;
@@ -19,14 +19,14 @@ interface ActorGroup<K extends string, E> extends Group<K, E> {
 }
 
 type ActorEntry =
-	| ActorGroup<"follow", ShTangledFeedGetTimeline.FollowEvent>
-	| ActorGroup<"star", ShTangledFeedGetTimeline.StarEvent>
-	| ActorGroup<"create" | "fork", ShTangledFeedGetTimeline.RepoEvent>;
+	| ActorGroup<"follow", OrgTangledFeedGetTimeline.FollowEvent>
+	| ActorGroup<"star", OrgTangledFeedGetTimeline.StarEvent>
+	| ActorGroup<"create" | "fork", OrgTangledFeedGetTimeline.RepoEvent>;
 
 type TargetEntry =
-	| Group<"followers", ShTangledFeedGetTimeline.FollowEvent>
-	| Group<"stargazers", ShTangledFeedGetTimeline.StarEvent>
-	| Group<"forkers", ShTangledFeedGetTimeline.RepoEvent>;
+	| Group<"followers", OrgTangledFeedGetTimeline.FollowEvent>
+	| Group<"stargazers", OrgTangledFeedGetTimeline.StarEvent>
+	| Group<"forkers", OrgTangledFeedGetTimeline.RepoEvent>;
 
 export type TimelineEntry = ActorEntry | TargetEntry;
 
@@ -41,21 +41,21 @@ const withinWindow = (a: string, b: string) =>
 
 const toEntry = ({ event, eventAt }: TimelineItem): ActorEntry | undefined => {
 	switch (event.$type) {
-		case "sh.tangled.feed.getTimeline#followEvent":
+		case "org.tangled.feed.getTimeline#followEvent":
 			return {
 				kind: "follow",
 				key: event.uri,
 				actor: event.actor,
 				items: [{ event, eventAt }]
 			};
-		case "sh.tangled.feed.getTimeline#starEvent":
+		case "org.tangled.feed.getTimeline#starEvent":
 			return {
 				kind: "star",
 				key: event.uri,
 				actor: event.actor,
 				items: [{ event, eventAt }]
 			};
-		case "sh.tangled.feed.getTimeline#repoEvent":
+		case "org.tangled.feed.getTimeline#repoEvent":
 			return {
 				kind: event.source ? "fork" : "create",
 				key: event.uri,

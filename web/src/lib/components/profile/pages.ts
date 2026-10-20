@@ -188,7 +188,7 @@ const resolveStars = async (
 	const enriched =
 		repoDids.length > 0
 			? await enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getReposByRepoDids",
+					xrpc: "org.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
 					enrich: [
 						target(REPO_VIEW, ["items[].uri"]),
@@ -242,7 +242,7 @@ export const fetchReposPage = async (
 ): Promise<ListPage<RepoCardData>> => {
 	if (!q) {
 		const enriched = await enrich<RecordPage<RepoRecord>>(ctx, {
-			xrpc: "sh.tangled.repo.listRepos",
+			xrpc: "org.tangled.repo.listRepos",
 			params: { subject: did, limit, offset },
 			enrich: [target(REPO_VIEW, ["items[].uri"])],
 			viewer: viewerDid
@@ -258,7 +258,7 @@ export const fetchReposPage = async (
 		};
 	}
 	const enriched = await enrich<SearchPage>(ctx, {
-		xrpc: "sh.tangled.search.query",
+		xrpc: "org.tangled.search.query",
 		params: { q, nsid: "org.tangled.repo.manifest", author: did, limit, offset },
 		enrich: [target(REPO_VIEW, ["hits[].uri"])],
 		viewer: viewerDid
@@ -280,7 +280,7 @@ export const fetchStringsPage = async (
 	ctx: BobbinContext,
 	{ did, handle, offset, limit = PROFILE_PAGE_LIMIT }: StringsPageOptions
 ): Promise<ListPage<StringCardData>> => {
-	const page = await fetchPage(ctx, "sh.tangled.string.listStrings", {
+	const page = await fetchPage(ctx, "org.tangled.string.listStrings", {
 		subject: did as Did,
 		limit,
 		offset
@@ -300,7 +300,7 @@ export const fetchStarredPage = async (
 	{ did, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
 ): Promise<ListPage<StarData>> => {
 	const page = await enrich<RecordPage<OrgTangledFeedStar.Main>>(ctx, {
-		xrpc: "sh.tangled.feed.listStarsBy",
+		xrpc: "org.tangled.feed.listStarsBy",
 		params: { subject: did, limit, offset },
 		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.record.uri"])]
 	});
@@ -327,8 +327,8 @@ export const fetchPeoplePage = async (
 	const enriched = await enrich<RecordPage<OrgTangledGraphFollow.Main>>(ctx, {
 		xrpc:
 			direction === "followers"
-				? "sh.tangled.graph.listFollows"
-				: "sh.tangled.graph.listFollowsBy",
+				? "org.tangled.graph.listFollows"
+				: "org.tangled.graph.listFollowsBy",
 		params: { subject: did, limit, offset },
 		enrich: targetAll([...FOLLOW_STATS, docs], targets),
 		viewer: viewerDid
@@ -420,7 +420,7 @@ export const fetchPinned = async (
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getReposByRepoDids",
+					xrpc: "org.tangled.repo.getReposByRepoDids",
 					params: { dids },
 					enrich: [
 						target(REPO_VIEW, ["items[].uri"]),
@@ -431,7 +431,7 @@ export const fetchPinned = async (
 			: emptyItems<ListItem>(),
 		uris.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getRepos",
+					xrpc: "org.tangled.repo.getRepos",
 					params: { repos: uris },
 					enrich: [
 						target(REPO_VIEW, ["items[].uri"]),

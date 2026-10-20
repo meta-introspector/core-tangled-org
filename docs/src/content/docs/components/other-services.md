@@ -50,7 +50,7 @@ the request origin.
 | Saved knots and spindles                                                              | Pocket, through bobbin                                 |
 | Reports                                                                               | Your PDS, proxied to the moderation labeler            |
 
-After each write the app calls `sh.tangled.bobbin.awaitRecord`; if
+After each write the app calls `org.tangled.bobbin.awaitRecord`; if
 bobbin is slow it shows "Saved, but the appview has not caught up yet."
 After a knot write it also writes an `org.tangled.graph.attestation`
 record to your PDS.

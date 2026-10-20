@@ -7,10 +7,10 @@ import { nsidOf, recordKeyOf } from "$lib/api/syntax";
 import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 import type { VouchRecord } from "$lib/api/records";
-import type * as ShTangledFeedGetStar from "$lib/api/lexicons/types/sh/tangled/feed/getStar";
+import type * as OrgTangledFeedGetStar from "$lib/api/lexicons/types/org/tangled/feed/getStar";
 import type * as OrgTangledGraphFollow from "$lib/api/lexicons/types/org/tangled/graph/follow";
-import type * as ShTangledGraphGetFollow from "$lib/api/lexicons/types/sh/tangled/graph/getFollow";
-import type * as ShTangledGraphListNetworkVouches from "$lib/api/lexicons/types/sh/tangled/graph/listNetworkVouches";
+import type * as OrgTangledGraphGetFollow from "$lib/api/lexicons/types/org/tangled/graph/getFollow";
+import type * as OrgTangledGraphListNetworkVouches from "$lib/api/lexicons/types/org/tangled/graph/listNetworkVouches";
 
 export type FollowRecord = OrgTangledGraphFollow.Main;
 export type { VouchRecord };
@@ -26,13 +26,13 @@ export const getFollowRkey = async (
 	subject: string
 ): Promise<string | null> => {
 	try {
-		const { uri } = await jsonGet<ShTangledGraphGetFollow.$output>(
+		const { uri } = await jsonGet<OrgTangledGraphGetFollow.$output>(
 			ctx,
-			"sh.tangled.graph.getFollow",
+			"org.tangled.graph.getFollow",
 			{
 				actor: actor as Did,
 				subject: subject as Did
-			} satisfies ShTangledGraphGetFollow.$params
+			} satisfies OrgTangledGraphGetFollow.$params
 		);
 		return rkeyFromUri(uri);
 	} catch (cause) {
@@ -47,13 +47,13 @@ export const getStarRkey = async (
 	subject: string
 ): Promise<string | null> => {
 	try {
-		const { uri } = await jsonGet<ShTangledFeedGetStar.$output>(
+		const { uri } = await jsonGet<OrgTangledFeedGetStar.$output>(
 			ctx,
-			"sh.tangled.feed.getStar",
+			"org.tangled.feed.getStar",
 			{
 				actor: actor as Did,
 				subject
-			} satisfies ShTangledFeedGetStar.$params
+			} satisfies OrgTangledFeedGetStar.$params
 		);
 		return rkeyFromUri(uri);
 	} catch (cause) {
@@ -215,7 +215,7 @@ export const deleteVouch = async (
 	await deleteRecord(agent, VOUCH_COLLECTION, recordKeyOf(subject));
 	return { uri };
 };
-export type NetworkVouchItem = Omit<ShTangledGraphListNetworkVouches.ListItem, "value"> & {
+export type NetworkVouchItem = Omit<OrgTangledGraphListNetworkVouches.ListItem, "value"> & {
 	value: VouchRecord;
 };
 
@@ -236,14 +236,14 @@ export const listNetworkVouches = async (
 	const groups = Object.fromEntries(unique.map((actor) => [actor, [] as NetworkVouchItem[]]));
 	const pages = await Promise.all(
 		Array.from({ length: Math.ceil(unique.length / 50) }, (_, index) =>
-			jsonGet<ShTangledGraphListNetworkVouches.$output>(
+			jsonGet<OrgTangledGraphListNetworkVouches.$output>(
 				ctx,
-				"sh.tangled.graph.listNetworkVouches",
+				"org.tangled.graph.listNetworkVouches",
 				{
 					actors: unique.slice(index * 50, (index + 1) * 50) as Did[],
 					limit: options.limit,
 					cursor: options.cursor
-				} satisfies ShTangledGraphListNetworkVouches.$params
+				} satisfies OrgTangledGraphListNetworkVouches.$params
 			)
 		)
 	);

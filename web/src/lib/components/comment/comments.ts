@@ -185,7 +185,7 @@ export const listCommentItems = async (
 ): Promise<CommentItems> => {
 	const result = await orNull(
 		enrich<CommentListPage>(ctx, {
-			xrpc: "sh.tangled.feed.listComments",
+			xrpc: "org.tangled.feed.listComments",
 			params: { subject: subjectUri, order: "asc", limit: 100 },
 			enrich: COMMENT_ENRICH
 		})

@@ -51,7 +51,7 @@ const listRecords = async <V>(
 };
 
 export const listPubKeys = (ctx: BobbinContext, did: string, init?: XrpcRequestInit) =>
-	listRecords<PublicKeyRecord>(ctx, "sh.tangled.publicKey.listKeys", did, init);
+	listRecords<PublicKeyRecord>(ctx, "org.tangled.publicKey.listKeys", did, init);
 
 export interface CreatedPubKey {
 	uri: ResourceUri;

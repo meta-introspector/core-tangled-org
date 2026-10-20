@@ -20,7 +20,7 @@ const bobbin = (pages: Record<string, unknown>) => {
 describe("listCollaborators", () => {
 	it("lists the owner first, then accepted collaborators, then open invites", async () => {
 		const ctx = bobbin({
-			"/xrpc/sh.tangled.repo.listCollaborators": {
+			"/xrpc/org.tangled.repo.listCollaborators": {
 				items: [
 					{
 						subject: "did:plc:friend",
@@ -50,7 +50,7 @@ describe("listCollaborators", () => {
 	it("falls back to the did when the handle will not resolve", async () => {
 		const unresolvable = "did:plc:nohandle";
 		const ctx = bobbin({
-			"/xrpc/sh.tangled.repo.listCollaborators": { items: [] },
+			"/xrpc/org.tangled.repo.listCollaborators": { items: [] },
 			"/xrpc/sh.tangled.repo.listCollaboratorInvites": { items: [] }
 		});
 
@@ -72,7 +72,7 @@ describe("listCollaborators", () => {
 
 	it("keeps the roster when the knot has no invites endpoint", async () => {
 		const ctx = bobbin({
-			"/xrpc/sh.tangled.repo.listCollaborators": {
+			"/xrpc/org.tangled.repo.listCollaborators": {
 				items: [
 					{
 						subject: "did:plc:friend",

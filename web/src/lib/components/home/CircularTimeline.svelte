@@ -13,7 +13,7 @@
 	import { litSphere } from "$lib/components/home/halftone";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
 	import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
-	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	type Kind = "star" | "fork" | "create" | "follow";
 
@@ -25,7 +25,7 @@
 		| "foreground-muted";
 
 	interface Props {
-		feed: ShTangledFeedGetTimeline.$output["feed"];
+		feed: OrgTangledFeedGetTimeline.$output["feed"];
 		clear?: HTMLElement;
 		paused?: boolean;
 		class?: string;
@@ -150,7 +150,7 @@
 		});
 	});
 
-	const describe = ({ event }: ShTangledFeedGetTimeline.TimelineItem) => {
+	const describe = ({ event }: OrgTangledFeedGetTimeline.TimelineItem) => {
 		const verb = (kind: Kind, actor: Run, target: Run) => ({
 			kind,
 			runs: [actor, { text: ` ${EVENTS[kind].verb} ` }, target]
@@ -167,9 +167,9 @@
 			did
 		});
 		switch (event.$type) {
-			case "sh.tangled.feed.getTimeline#followEvent":
+			case "org.tangled.feed.getTimeline#followEvent":
 				return verb("follow", user(event.actor), user(event.subject));
-			case "sh.tangled.feed.getTimeline#starEvent":
+			case "org.tangled.feed.getTimeline#starEvent":
 				return verb("star", user(event.actor), repo(event.repo));
 			default:
 				return event.source

@@ -29,7 +29,7 @@ export const load: PageServerLoad = async (event) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return null;
 		return enrich<IssueListPage>(ctx, {
-			xrpc: "sh.tangled.repo.listIssues",
+			xrpc: "org.tangled.repo.listIssues",
 			params: { subject: repoDid, state, limit: ISSUE_LIMIT, offset },
 			enrich: [
 				target(TICKET_AUTHOR_DOCS, AUTHOR_TARGETS),
@@ -65,7 +65,7 @@ export const load: PageServerLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
+		return count(ctx, "org.tangled.repo.countIssues", repoDid, { state: "closed" })
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});

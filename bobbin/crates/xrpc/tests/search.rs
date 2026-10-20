@@ -267,7 +267,7 @@ fn search_request(extras: &[(&str, &str)]) -> Request<Body> {
         .collect::<Vec<_>>()
         .join("&");
     Request::builder()
-        .uri(format!("/xrpc/sh.tangled.search.query?{qs}"))
+        .uri(format!("/xrpc/org.tangled.search.query?{qs}"))
         .body(Body::empty())
         .unwrap()
 }
@@ -279,7 +279,7 @@ fn typeahead_request(extras: &[(&str, &str)]) -> Request<Body> {
         .collect::<Vec<_>>()
         .join("&");
     Request::builder()
-        .uri(format!("/xrpc/sh.tangled.actor.searchActorsTypeahead?{qs}",))
+        .uri(format!("/xrpc/org.tangled.actor.searchActorsTypeahead?{qs}",))
         .body(Body::empty())
         .unwrap()
 }

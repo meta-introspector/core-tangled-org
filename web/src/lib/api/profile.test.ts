@@ -17,9 +17,9 @@ it("gets viewer-neutral trending data with relationship state in the enrichment 
 	await getTrendingWithViewerState(ctx, "did:plc:viewer");
 
 	const [url, request] = fetchMock.mock.calls[0];
-	expect(String(url)).toBe("https://bobbin.test/xrpc/sh.tangled.query.enrichResponse");
+	expect(String(url)).toBe("https://bobbin.test/xrpc/org.tangled.query.enrichResponse");
 	expect(JSON.parse(String(request?.body))).toEqual({
-		xrpc: "sh.tangled.actor.getTrending",
+		xrpc: "org.tangled.actor.getTrending",
 		viewer: "did:plc:viewer",
 		enrich: [
 			{

@@ -17,7 +17,7 @@ never accepts record writes: clients write to the PDS or knot, then ask
 bobbin to confirm the write is indexed.
 
 ```sh
-$ curl "https://api.tangled.org/xrpc/sh.tangled.repo.getRepoByName?owner=did:plc:alice&name=proj"
+$ curl "https://api.tangled.org/xrpc/org.tangled.repo.getRepoByName?owner=did:plc:alice&name=proj"
 ```
 
 ## Configuration
@@ -95,8 +95,8 @@ lists every method.
 Repositories by owner and name, by repository DID, or by manifest URI:
 
 ```sh
-curl "$BOBBIN/xrpc/sh.tangled.repo.getRepoByName?owner=did:plc:alice&name=proj"
-curl "$BOBBIN/xrpc/sh.tangled.repo.getRepoByRepoDid?repoDid=did:plc:repoxyz"
+curl "$BOBBIN/xrpc/org.tangled.repo.getRepoByName?owner=did:plc:alice&name=proj"
+curl "$BOBBIN/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid=did:plc:repoxyz"
 ```
 
 A ticket, with its view (state, labels, author taken from
@@ -106,7 +106,7 @@ A ticket, with its view (state, labels, author taken from
 curl "$BOBBIN/xrpc/org.tangled.track.getTicketView?uri=at://did:plc:repoxyz/org.tangled.track.ticket/3lzq4w5qk2c2a"
 ```
 
-`sh.tangled.actor.getProfile` takes the profile record URI
+`org.tangled.actor.getProfile` takes the profile record URI
 (`actor=at://did:plc:alice/org.tangled.actor.profile/self`), not a bare
 handle.
 
@@ -117,8 +117,8 @@ Aggregations come in `list*`/`count*` pairs keyed on a `subject`, with
 `limit`, and `order` (`asc`/`desc`).
 
 ```sh
-curl "$BOBBIN/xrpc/sh.tangled.repo.listIssues?subject=did:plc:repoxyz&state=open&limit=20"
-curl "$BOBBIN/xrpc/sh.tangled.feed.countStars?subject=did:plc:repoxyz"
+curl "$BOBBIN/xrpc/org.tangled.repo.listIssues?subject=did:plc:repoxyz&state=open&limit=20"
+curl "$BOBBIN/xrpc/org.tangled.feed.countStars?subject=did:plc:repoxyz"
 ```
 
 Bobbin checks the subject shape per kind. Passing an AT URI where a DID
@@ -136,7 +136,7 @@ Full text over profiles, manifests, tickets, comments, strings and label
 definitions. Filters: `nsid`, `author`, `repo`, `since`, `until`.
 
 ```sh
-curl "$BOBBIN/xrpc/sh.tangled.search.query?q=flake&nsid=org.tangled.track.ticket&limit=10"
+curl "$BOBBIN/xrpc/org.tangled.search.query?q=flake&nsid=org.tangled.track.ticket&limit=10"
 ```
 
 `org.tangled.temp.search.searchCode` queries zoekt. It needs service
@@ -159,7 +159,7 @@ service-auth token through to the knot.
 
 `org.tangled.temp.notification.listRecipients?subject=<did or at-uri>`
 returns the DIDs subscribed to a subject; deliberi uses it.
-`POST sh.tangled.query.enrichResponse` adds counts, viewer state and
+`POST org.tangled.query.enrichResponse` adds counts, viewer state and
 repository summaries to a client's response.
 
 ## awaitRecord
@@ -169,7 +169,7 @@ reaches it through hydrant a moment later. After writing, call
 `awaitRecord` with the record's URI and CID:
 
 ```sh
-$ curl "$BOBBIN/xrpc/sh.tangled.bobbin.awaitRecord?uri=at://did:plc:alice/org.tangled.feed.star/3lzq5…&cid=bafyrei…"
+$ curl "$BOBBIN/xrpc/org.tangled.bobbin.awaitRecord?uri=at://did:plc:alice/org.tangled.feed.star/3lzq5…&cid=bafyrei…"
 {"status":"indexed","cid":"bafyrei…"}
 ```
 
@@ -191,7 +191,7 @@ it catches up it serves requests, but counts are lower bounds, and
 `/_ready` plus some listings return `503 Warming`.
 
 ```sh
-$ curl "$BOBBIN/xrpc/sh.tangled.bobbin.getCoverage"
+$ curl "$BOBBIN/xrpc/org.tangled.bobbin.getCoverage"
 {"ready":false,"eventsProcessed":45588,"lastCursor":51658}
 ```
 

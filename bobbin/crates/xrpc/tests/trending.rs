@@ -183,7 +183,7 @@ async fn get_trending_returns_fixed_viewer_neutral_candidates() {
     let response = router(harness.state)
         .oneshot(
             Request::builder()
-                .uri("/xrpc/sh.tangled.actor.getTrending")
+                .uri("/xrpc/org.tangled.actor.getTrending")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -255,7 +255,7 @@ async fn trending_repos_count_open_issues_open_pulls_and_forks() {
     let response = router(harness.state.clone())
         .oneshot(
             Request::builder()
-                .uri("/xrpc/sh.tangled.actor.getTrending")
+                .uri("/xrpc/org.tangled.actor.getTrending")
                 .body(Body::empty())
                 .unwrap(),
         )

@@ -47,7 +47,7 @@ export const listLabelDefinitions = async (
 ): Promise<LabelView[]> => {
 	const items = await collect(
 		ctx,
-		"sh.tangled.label.listDefinitions",
+		"org.tangled.label.listDefinitions",
 		{ subject: didOf(repoDid), limit: 100 },
 		{ ...init, maxPages: 5 }
 	);

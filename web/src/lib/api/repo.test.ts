@@ -283,9 +283,9 @@ describe("resolveForkRepoLabels", () => {
 		expect(labels).toEqual({ "did:plc:forkrepo": "fork.example/core" });
 
 		const [url, request] = fetchMock.mock.calls[0];
-		expect(String(url)).toContain("/xrpc/sh.tangled.query.enrichResponse");
+		expect(String(url)).toContain("/xrpc/org.tangled.query.enrichResponse");
 		expect(JSON.parse(String(request?.body))).toMatchObject({
-			xrpc: "sh.tangled.repo.getReposByRepoDids",
+			xrpc: "org.tangled.repo.getReposByRepoDids",
 			params: { dids: ["did:plc:forkrepo"] }
 		});
 	});
@@ -334,9 +334,9 @@ describe("resolveRepoByRepoDid", () => {
 		expect(result).toEqual({ owner: "tangled.org", name: "core" });
 
 		const [url, request] = fetchMock.mock.calls[0];
-		expect(String(url)).toContain("/xrpc/sh.tangled.query.enrichResponse");
+		expect(String(url)).toContain("/xrpc/org.tangled.query.enrichResponse");
 		expect(JSON.parse(String(request?.body))).toMatchObject({
-			xrpc: "sh.tangled.repo.getRepoByRepoDid",
+			xrpc: "org.tangled.repo.getRepoByRepoDid",
 			params: { repoDid: "did:plc:j5hmlfdrwkvtxm7cjmu7j2is" }
 		});
 	});

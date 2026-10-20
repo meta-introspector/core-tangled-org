@@ -277,7 +277,7 @@ const withoutProfile = async (ctx: Ctx) => {
 	// the home page asks bobbin, so wait for bobbin to say the profile is gone
 	await until("bobbin should have no profile", 15_000, async () => {
 		const { status } = await get(
-			xrpc(config.bobbinUrl, "sh.tangled.actor.getProfile", {
+			xrpc(config.bobbinUrl, "org.tangled.actor.getProfile", {
 				actor: `at://${ctx.actor.did}/${profileId.nsid}/self`
 			})
 		);

@@ -7,14 +7,14 @@
 	import TimelineStargazers from "$lib/components/timeline/TimelineStargazers.svelte";
 	import TimelineForkers from "$lib/components/timeline/TimelineForkers.svelte";
 	import { groupTimeline } from "$lib/components/timeline/group";
-	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let {
 		feed,
 		emptyMessage = "Nothing here yet.",
 		signedIn = false
 	}: {
-		feed: ShTangledFeedGetTimeline.$output["feed"];
+		feed: OrgTangledFeedGetTimeline.$output["feed"];
 		emptyMessage?: string;
 		signedIn?: boolean;
 	} = $props();

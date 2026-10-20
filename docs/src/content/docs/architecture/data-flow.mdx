@@ -170,7 +170,7 @@ UI shows older code until the next fetch.
 ### Read-Your-Writes
 
 Bobbin is eventually consistent, so after every write web calls
-`sh.tangled.bobbin.awaitRecord` with the record's URI and CID. Bobbin
+`org.tangled.bobbin.awaitRecord` with the record's URI and CID. Bobbin
 holds the request until that version is indexed or rejected. If it
 doesn't arrive in time, bobbin answers `NotSettled` (HTTP 504) and web
 shows "Saved, but the appview has not caught up yet". The write itself

@@ -218,4 +218,4 @@ export const listComments = (
 	subject: AtUri,
 	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
-) => jsonGet<CommentListPage>(ctx, "sh.tangled.feed.listComments", { subject, ...filter }, init);
+) => jsonGet<CommentListPage>(ctx, "org.tangled.feed.listComments", { subject, ...filter }, init);

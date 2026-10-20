@@ -37,12 +37,12 @@ fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
-const COUNT: &str = "sh.tangled.query.enrichResponse#count";
-const DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
-const VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
+const COUNT: &str = "org.tangled.query.enrichResponse#count";
+const DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
+const VIEWER: &str = "org.tangled.query.enrichResponse#viewer";
 const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 const REPO_VIEW: &str = "sh.tangled.repo.defs#repoViewBasic";
-const LABELS: &str = "sh.tangled.query.enrichResponse#labels";
+const LABELS: &str = "org.tangled.query.enrichResponse#labels";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()
@@ -124,7 +124,7 @@ impl Harness {
 fn enrich_request(body: Value) -> Request<Body> {
     Request::builder()
         .method("POST")
-        .uri("/xrpc/sh.tangled.query.enrichResponse")
+        .uri("/xrpc/org.tangled.query.enrichResponse")
         .header("content-type", "application/json")
         .body(Body::from(serde_json::to_vec(&body).unwrap()))
         .unwrap()
@@ -201,7 +201,7 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [
               { "source": "org.tangled.feed.star:subject", "type": COUNT },
@@ -262,7 +262,7 @@ async fn follow_counts_cover_both_directions() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.graph.listFollowsBy",
+            "xrpc": "org.tangled.graph.listFollowsBy",
             "params": { "subject": owner.as_ref() },
             "enrich": [{ "source": "org.tangled.graph.follow:subject", "type": COUNT }, { "source": "org.tangled.graph.follow:.repo", "type": COUNT }]
         })))
@@ -317,7 +317,7 @@ async fn authorities_of_record_uris_become_refs() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.graph.listFollows",
+            "xrpc": "org.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
             "enrich": [
                 { "source": "org.tangled.graph.follow:subject", "type": COUNT },
@@ -355,7 +355,7 @@ async fn targets_scope_each_payload_independently() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [
                 {
@@ -398,7 +398,7 @@ async fn targets_scope_each_payload_independently() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
                 "source": "org.tangled.feed.star:subject",
@@ -420,7 +420,7 @@ async fn inner_record_miss_passes_through_as_404() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.getRepo",
+            "xrpc": "org.tangled.repo.getRepo",
             "params": { "repo": "at://did:plc:absent/org.tangled.repo.manifest/self" },
             "enrich": [{ "source": "org.tangled.feed.star:subject", "type": COUNT }]
         })))
@@ -439,17 +439,17 @@ async fn rejects_bad_requests() {
     let handler_cases = [
         json!({ "xrpc": "sh.tangled.nope.nope", "enrich": [] }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "sh.tangled.nope:subject", "type": COUNT }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": "sh.tangled.query.enrichResponse#bogus" }]
+            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": "org.tangled.query.enrichResponse#bogus" }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{
                 "source": "org.tangled.feed.star:subject",
@@ -459,17 +459,17 @@ async fn rejects_bad_requests() {
         }),
         // views only come from the record itself, and only the view its collection has
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star:subject", "type": REPO_VIEW }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.repo.manifest:.", "type": COUNT }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star:.", "type": REPO_VIEW }]
         }),
@@ -485,22 +485,22 @@ async fn rejects_bad_requests() {
     // sees it, which is plain-text 422 rather than our 400 json body
     let serde_cases = [
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star:subject" }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star", "type": COUNT }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star:.rkey", "type": COUNT }]
         }),
         json!({
-            "xrpc": "sh.tangled.repo.countRepos",
+            "xrpc": "org.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "org.tangled.feed.star:subject.uri", "type": COUNT }]
         }),
@@ -532,7 +532,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 
     // missing viewer param is a 400, viewer descriptors require it
     let no_viewer = json!({
-        "xrpc": "sh.tangled.repo.listRepos",
+        "xrpc": "org.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
         "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }]
     });
@@ -547,7 +547,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 
     // viewer who starred it gets their own star uri back
     let starred_viewer = json!({
-        "xrpc": "sh.tangled.repo.listRepos",
+        "xrpc": "org.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
         "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:nel"
@@ -568,7 +568,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 
     // a viewer who never starred it gets an explicit null, not absent
     let other_viewer = json!({
-        "xrpc": "sh.tangled.repo.listRepos",
+        "xrpc": "org.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
         "enrich": [{ "source": "org.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:someoneelse"
@@ -605,7 +605,7 @@ async fn minidoc_payloads_use_observed_record_authors() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.graph.listFollows",
+            "xrpc": "org.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
             "enrich": [
                 { "source": "org.tangled.graph.follow:.repo", "type": MINIDOC },
@@ -648,7 +648,7 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     // manifests have no author mirror; stats would 400, minidocs must not
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{ "source": "org.tangled.repo.manifest:.repo", "type": MINIDOC }]
         })))
@@ -666,7 +666,7 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{ "source": "org.tangled.repo.manifest:.repo", "type": COUNT }]
         })))
@@ -694,7 +694,7 @@ async fn hydrates_repo_views_by_repo_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
                 "source": "org.tangled.repo.manifest:.",
@@ -733,7 +733,7 @@ async fn hydrates_repo_views_by_record_uri() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.repo.listRepos",
+            "xrpc": "org.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [{
                 "source": "org.tangled.repo.manifest:.",
@@ -805,7 +805,7 @@ async fn labels_mark_records_and_their_authors() {
     let app = router(state);
     let (status, body) = json_response(
         app.oneshot(enrich_request(json!({
-            "xrpc": "sh.tangled.graph.listFollows",
+            "xrpc": "org.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
             "enrich": [
                 { "source": "org.tangled.graph.follow:.", "type": LABELS },

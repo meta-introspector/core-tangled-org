@@ -28,7 +28,7 @@
 	name="Stars only"
 	args={{
 		feed: timelineFeed.filter(
-			({ event }) => event.$type === "sh.tangled.feed.getTimeline#starEvent"
+			({ event }) => event.$type === "org.tangled.feed.getTimeline#starEvent"
 		)
 	}}
 />

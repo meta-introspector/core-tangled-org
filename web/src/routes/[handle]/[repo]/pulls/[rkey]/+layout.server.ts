@@ -46,7 +46,7 @@ export const load: LayoutServerLoad = async (event) => {
 
 		const reactionsOf = (subject: string): Promise<ReactionGroup[]> =>
 			enrich<ReactionListPage>(ctx, {
-				xrpc: "sh.tangled.feed.listReactions",
+				xrpc: "org.tangled.feed.listReactions",
 				params: { subject, order: "asc", limit: 100 },
 				enrich: [
 					target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
@@ -70,7 +70,7 @@ export const load: LayoutServerLoad = async (event) => {
 			),
 			listPatches(ctx, uri).catch(() => null),
 			enrich<CommentListPage>(ctx, {
-				xrpc: "sh.tangled.feed.listComments",
+				xrpc: "org.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
 				enrich: COMMENT_ENRICH
 			}).catch(() => null),

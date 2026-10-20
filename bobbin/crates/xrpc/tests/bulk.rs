@@ -203,7 +203,7 @@ async fn get_repos_returns_all_resolved_records() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &[
                 "at://did:plc:abalone/org.tangled.repo.manifest/self",
@@ -244,7 +244,7 @@ async fn get_repos_drops_unclaimed_repos() {
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(bulk_request(
-                "sh.tangled.repo.getRepos",
+                "org.tangled.repo.getRepos",
                 "repos",
                 &[
                     "at://did:plc:abalone/org.tangled.repo.manifest/self",
@@ -281,7 +281,7 @@ async fn get_profiles_returns_all_resolved_profiles() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.actor.getProfiles",
+            "org.tangled.actor.getProfiles",
             "actors",
             &[
                 "at://did:plc:nel/org.tangled.actor.profile/self",
@@ -310,7 +310,7 @@ async fn get_profiles_accepts_percent_escaped_at_uris() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request_escaped(
-            "sh.tangled.actor.getProfiles",
+            "org.tangled.actor.getProfiles",
             "actors",
             &["at://did:plc:nel/org.tangled.actor.profile/self"],
         ))
@@ -370,7 +370,7 @@ async fn missing_records_are_dropped_silently() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &[
                 "at://did:plc:abalone/org.tangled.repo.manifest/self",
@@ -412,7 +412,7 @@ async fn transient_failure_drops_only_that_record() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &[
                 "at://did:plc:conch/org.tangled.repo.manifest/self",
@@ -446,7 +446,7 @@ async fn wrong_collection_uri_fails_bulk_request() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &[
                 "at://did:plc:conch/org.tangled.repo.manifest/self",
@@ -472,7 +472,7 @@ async fn empty_uri_list_is_rejected() {
     let resp = app
         .oneshot(
             Request::builder()
-                .uri("/xrpc/sh.tangled.repo.getRepos")
+                .uri("/xrpc/org.tangled.repo.getRepos")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -490,7 +490,7 @@ async fn over_limit_uri_list_is_rejected() {
     let refs: Vec<&str> = uris.iter().map(|s| s.as_str()).collect();
     let app = router(h.state.clone());
     let resp = app
-        .oneshot(bulk_request("sh.tangled.repo.getRepos", "repos", &refs))
+        .oneshot(bulk_request("org.tangled.repo.getRepos", "repos", &refs))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
@@ -502,7 +502,7 @@ async fn malformed_uri_in_list_returns_400() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &["not-a-uri"],
         ))
@@ -524,7 +524,7 @@ async fn bulk_items_serialize_a_single_type_key() {
     let app = router(h.state.clone());
     let resp = app
         .oneshot(bulk_request(
-            "sh.tangled.repo.getRepos",
+            "org.tangled.repo.getRepos",
             "repos",
             &["at://did:plc:abalone/org.tangled.repo.manifest/self"],
         ))
@@ -556,7 +556,7 @@ async fn get_repos_by_repo_dids_returns_resolved_repos() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getReposByRepoDids",
+            "org.tangled.repo.getReposByRepoDids",
             "dids",
             &["did:plc:limpet", "did:plc:coral"],
         ))
@@ -588,7 +588,7 @@ async fn get_repos_by_repo_dids_skips_dids_without_a_manifest() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(bulk_request(
-            "sh.tangled.repo.getReposByRepoDids",
+            "org.tangled.repo.getReposByRepoDids",
             "dids",
             &["did:plc:limpet", "did:plc:ghost"],
         ))
@@ -612,7 +612,7 @@ async fn get_repos_by_repo_dids_rejects_bad_requests() {
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/xrpc/sh.tangled.repo.getReposByRepoDids")
+                .uri("/xrpc/org.tangled.repo.getReposByRepoDids")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -623,7 +623,7 @@ async fn get_repos_by_repo_dids_rejects_bad_requests() {
     let resp = app
         .clone()
         .oneshot(bulk_request(
-            "sh.tangled.repo.getReposByRepoDids",
+            "org.tangled.repo.getReposByRepoDids",
             "dids",
             &["not-a-did"],
         ))
@@ -635,7 +635,7 @@ async fn get_repos_by_repo_dids_rejects_bad_requests() {
     let refs: Vec<&str> = dids.iter().map(|s| s.as_str()).collect();
     let resp = app
         .oneshot(bulk_request(
-            "sh.tangled.repo.getReposByRepoDids",
+            "org.tangled.repo.getReposByRepoDids",
             "dids",
             &refs,
         ))

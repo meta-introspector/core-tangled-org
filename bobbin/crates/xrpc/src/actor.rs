@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{Json, extract::State};
-use bobbin_types::sh_tangled::actor::get_trending::GetTrendingOutput;
+use bobbin_types::org_tangled::actor::get_trending::GetTrendingOutput;
 use futures::stream::{self, StreamExt};
 use jacquard_common::types::did::Did;
 use tokio::time::Instant;

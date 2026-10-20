@@ -16,7 +16,7 @@
 	import type { RepoCardData } from "$lib/components/profile/types";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
 	import type { RecentItemData } from "$lib/components/timeline/types";
-	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let {
 		feed = [],
@@ -28,8 +28,8 @@
 		basePath
 	}: {
 		feed?:
-			| ShTangledFeedGetTimeline.$output["feed"]
-			| Promise<ShTangledFeedGetTimeline.$output["feed"]>;
+			| OrgTangledFeedGetTimeline.$output["feed"]
+			| Promise<OrgTangledFeedGetTimeline.$output["feed"]>;
 		trending?: RepoCardData[] | Promise<RepoCardData[]>;
 		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
 		recents?: RecentItemData[] | Promise<RecentItemData[]>;

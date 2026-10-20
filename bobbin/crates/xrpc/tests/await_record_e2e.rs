@@ -125,7 +125,7 @@ async fn a_record_off_the_stream_answers_an_await() {
 
     let request = Request::builder()
         .uri(format!(
-            "/xrpc/sh.tangled.bobbin.awaitRecord?uri={}&cid={CID}",
+            "/xrpc/org.tangled.bobbin.awaitRecord?uri={}&cid={CID}",
             STAR.replace(':', "%3A").replace('/', "%2F"),
         ))
         .body(Body::empty())

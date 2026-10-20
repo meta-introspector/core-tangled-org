@@ -60,7 +60,7 @@ describe("loadProfile", () => {
 		);
 		await expect(loadProfile(ctx(fetch), "did:plc:me")).resolves.toEqual(stored);
 		const url = new URL(String(fetch.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.actor.getProfile");
+		expect(url.pathname).toBe("/xrpc/org.tangled.actor.getProfile");
 		expect(url.searchParams.get("actor")).toBe(
 			"at://did:plc:me/org.tangled.actor.profile/self"
 		);

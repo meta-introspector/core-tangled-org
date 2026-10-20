@@ -3,7 +3,7 @@
 	import { expect, userEvent, within } from "storybook/test";
 	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type { StarEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
@@ -11,7 +11,7 @@
 	const star = (slug: string, description: string, starCount: number): TimelineEvent<StarEvent> =>
 		({
 			event: {
-				$type: "sh.tangled.feed.getTimeline#starEvent",
+				$type: "org.tangled.feed.getTimeline#starEvent",
 				cid: "bafyreib2",
 				uri: `at://${actor.did}/org.tangled.feed.star/${slug}`,
 				actor,

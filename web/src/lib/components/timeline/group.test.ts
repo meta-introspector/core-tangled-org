@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { groupTimeline } from "$lib/components/timeline/group";
-import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
-type TimelineItem = ShTangledFeedGetTimeline.$output["feed"][number];
+type TimelineItem = OrgTangledFeedGetTimeline.$output["feed"][number];
 
 const alice = { did: "did:plc:alice", handle: "alice.test" };
 const bob = { did: "did:plc:bob", handle: "bob.test" };
@@ -16,7 +16,7 @@ const repo = (owner: typeof alice, slug: string) => ({ did: owner.did, slug, own
 const follow = (actor: typeof alice, subject: string, eventAt: string) =>
 	({
 		event: {
-			$type: "sh.tangled.feed.getTimeline#followEvent",
+			$type: "org.tangled.feed.getTimeline#followEvent",
 			uri: `at://${actor.did}/org.tangled.graph.follow/${rkey++}`,
 			actor,
 			subject: { did: `did:plc:${subject}`, handle: subject }
@@ -27,7 +27,7 @@ const follow = (actor: typeof alice, subject: string, eventAt: string) =>
 const star = (actor: typeof alice, slug: string, eventAt: string) =>
 	({
 		event: {
-			$type: "sh.tangled.feed.getTimeline#starEvent",
+			$type: "org.tangled.feed.getTimeline#starEvent",
 			uri: `at://${actor.did}/org.tangled.feed.star/${rkey++}`,
 			actor,
 			repo: repo(bob, slug)
@@ -38,7 +38,7 @@ const star = (actor: typeof alice, slug: string, eventAt: string) =>
 const create = (owner: typeof alice, slug: string, eventAt: string) =>
 	({
 		event: {
-			$type: "sh.tangled.feed.getTimeline#repoEvent",
+			$type: "org.tangled.feed.getTimeline#repoEvent",
 			uri: `at://${owner.did}/sh.tangled.repo/${rkey++}`,
 			repo: repo(owner, slug)
 		},
@@ -48,7 +48,7 @@ const create = (owner: typeof alice, slug: string, eventAt: string) =>
 const fork = (owner: typeof alice, slug: string, eventAt: string) =>
 	({
 		event: {
-			$type: "sh.tangled.feed.getTimeline#repoEvent",
+			$type: "org.tangled.feed.getTimeline#repoEvent",
 			uri: `at://${owner.did}/sh.tangled.repo/${rkey++}`,
 			repo: repo(owner, slug),
 			source: repo(bob, slug)

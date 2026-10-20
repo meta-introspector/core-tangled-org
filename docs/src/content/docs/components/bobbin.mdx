@@ -18,7 +18,7 @@ index of the network; see
 [Running your own index and frontend](/self-hosting/index-and-frontend/).
 
 ```sh
-curl https://api.tangled.org/xrpc/sh.tangled.bobbin.getCoverage
+curl https://api.tangled.org/xrpc/org.tangled.bobbin.getCoverage
 ```
 
 <Diagram
@@ -101,7 +101,7 @@ the timeline, trending repos and search. Most method names are still
 
 Two methods matter for clients:
 
-- `sh.tangled.bobbin.awaitRecord?uri=&cid=` waits until a record you
+- `org.tangled.bobbin.awaitRecord?uri=&cid=` waits until a record you
   just wrote is indexed. The web app calls it after every write, because
   bobbin is eventually consistent.
 - `org.tangled.temp.notification.listRecipients?subject=` returns the

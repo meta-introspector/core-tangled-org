@@ -6,9 +6,9 @@
 	import SignupForm from "$lib/components/home/SignupForm.svelte";
 	import Sticker from "$lib/components/home/Sticker.svelte";
 	import { timelineFeed } from "$lib/components/home/content";
-	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
-	let { feed = timelineFeed }: { feed?: ShTangledFeedGetTimeline.$output["feed"] } = $props();
+	let { feed = timelineFeed }: { feed?: OrgTangledFeedGetTimeline.$output["feed"] } = $props();
 
 	let copy = $state<HTMLDivElement>();
 	let paused = $state(false);

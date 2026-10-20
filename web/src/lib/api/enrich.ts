@@ -4,14 +4,14 @@ import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { jsonPost } from "$lib/api/_request";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
 import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
-import type * as ShTangledQueryEnrichResponse from "$lib/api/lexicons/types/sh/tangled/query/enrichResponse";
+import type * as OrgTangledQueryEnrichResponse from "$lib/api/lexicons/types/org/tangled/query/enrichResponse";
 
 // payload types, also the keys payloads land under in the data sidecar
-export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";
-export const TYPE_VIEWER = "sh.tangled.query.enrichResponse#viewer";
+export const TYPE_COUNT = "org.tangled.query.enrichResponse#count";
+export const TYPE_VIEWER = "org.tangled.query.enrichResponse#viewer";
 export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
 export const TYPE_REPO_VIEW = "sh.tangled.repo.defs#repoViewBasic";
-export const TYPE_LABELS = "sh.tangled.query.enrichResponse#labels";
+export const TYPE_LABELS = "org.tangled.query.enrichResponse#labels";
 
 export type PayloadType =
 	| typeof TYPE_COUNT
@@ -72,7 +72,7 @@ export const enrich = <O>(
 ): Promise<Enriched<O>> =>
 	jsonPost<Enriched<O>>(
 		ctx,
-		"sh.tangled.query.enrichResponse",
+		"org.tangled.query.enrichResponse",
 		{
 			...req,
 			enrich: req.viewer
@@ -133,7 +133,7 @@ export const authorOf = (
 	return { did, handle: handleOf(data, did, of) };
 };
 
-export type Label = ShTangledQueryEnrichResponse.Labels["labels"][number];
+export type Label = OrgTangledQueryEnrichResponse.Labels["labels"][number];
 
 export const labelsOf = (data: Sidecar, ref: string | undefined, of: LabelsDescriptor): Label[] =>
-	(payloadOf(data, ref, of) as ShTangledQueryEnrichResponse.Labels | undefined)?.labels ?? [];
+	(payloadOf(data, ref, of) as OrgTangledQueryEnrichResponse.Labels | undefined)?.labels ?? [];

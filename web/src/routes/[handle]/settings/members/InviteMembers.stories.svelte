@@ -13,7 +13,7 @@
 		const original = window.fetch;
 		window.fetch = async (input, init) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
-			if (url.pathname === "/xrpc/sh.tangled.actor.searchActorsTypeahead") {
+			if (url.pathname === "/xrpc/org.tangled.actor.searchActorsTypeahead") {
 				const q = (url.searchParams.get("q") ?? "").toLowerCase();
 				return Response.json({
 					actors: actors

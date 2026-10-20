@@ -52,9 +52,9 @@ describe("syntax atcute doesn't validate", () => {
 			"_delegation.listControlledAccounts"
 		);
 		rejects(
-			() => proxyPathOf("sh.tangled.repo.getRepo"),
+			() => proxyPathOf("org.tangled.repo.getRepo"),
 			"proxy path",
-			"sh.tangled.repo.getRepo"
+			"org.tangled.repo.getRepo"
 		);
 		rejects(() => proxyPathOf("_has/slash"), "proxy path", "_has/slash");
 	});

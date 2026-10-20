@@ -7,7 +7,7 @@ import Snowflake from "$icon/snowflake";
 import type { Handle } from "@atcute/lexicons";
 import type { PullSubmission } from "$lib/api";
 import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
-import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
 import type { ChatCue, ChatScript } from "$lib/components/home/chat";
 import type { FeatureCardVariants } from "$lib/components/home/FeatureCard.svelte";
@@ -368,7 +368,7 @@ export const vouchChats = {
 	}
 } satisfies Record<string, ChatScript>;
 
-type TimelineItem = ShTangledFeedGetTimeline.TimelineItem;
+type TimelineItem = OrgTangledFeedGetTimeline.TimelineItem;
 
 const CID = "bafyreib2rxk3rybk3aobmv5cjuql3bm2twh4jo5uxgf2tsxh6o4kbmpjaa";
 const EVENT_AT = "2026-10-01T12:00:00Z";
@@ -423,7 +423,7 @@ const star = (
 	starred: ShTangledRepoDefs.RepoViewBasic
 ) =>
 	item({
-		$type: "sh.tangled.feed.getTimeline#starEvent",
+		$type: "org.tangled.feed.getTimeline#starEvent",
 		uri: `at://${actor.did}/org.tangled.feed.star/${starred.slug}`,
 		cid: CID,
 		actor,
@@ -435,7 +435,7 @@ const follow = (
 	subject: ShTangledActorDefs.ProfileViewDetailed
 ) =>
 	item({
-		$type: "sh.tangled.feed.getTimeline#followEvent",
+		$type: "org.tangled.feed.getTimeline#followEvent",
 		uri: `at://${actor.did}/org.tangled.graph.follow/${subject.handle}`,
 		cid: CID,
 		actor,
@@ -447,14 +447,14 @@ const create = (
 	source?: ShTangledRepoDefs.RepoViewBasic
 ) =>
 	item({
-		$type: "sh.tangled.feed.getTimeline#repoEvent",
+		$type: "org.tangled.feed.getTimeline#repoEvent",
 		uri: `at://${created.owner.did}/sh.tangled.repo/${created.slug}`,
 		cid: CID,
 		repo: created,
 		source
 	});
 
-export const timelineFeed: ShTangledFeedGetTimeline.$output["feed"] = [
+export const timelineFeed: OrgTangledFeedGetTimeline.$output["feed"] = [
 	star(users.juniper, repos.zap),
 	create(repos.lumen),
 	follow(users.fennel, users.alice),

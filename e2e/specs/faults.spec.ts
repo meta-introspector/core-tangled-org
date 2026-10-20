@@ -43,7 +43,7 @@ const knotRecords = async (ctx: Ctx, nsid: string) => {
 	return listed.records as { uri: string; cid: string; value: any }[];
 };
 
-const bobbinWait = "**/xrpc/sh.tangled.bobbin.awaitRecord*";
+const bobbinWait = "**/xrpc/org.tangled.bobbin.awaitRecord*";
 const bobbinFails = answerWith(bobbinWait, 504, "UpstreamTimeout", "bobbin took too long");
 const bobbinRecovers = (ctx: Ctx) => ctx.page.unroute(bobbinWait);
 const probeFails = answerWith(

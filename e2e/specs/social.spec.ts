@@ -209,7 +209,7 @@ const profile = where("the followee's profile", () => `/${star.handle}`);
 const followersAre = (count: number) => async () => {
 	await until(`bobbin should count ${count} followers of ${star.handle}`, 15_000, async () => {
 		const { status, body } = await get(
-			xrpc(config.bobbinUrl, "sh.tangled.graph.countFollows", { subject: star.did })
+			xrpc(config.bobbinUrl, "org.tangled.graph.countFollows", { subject: star.did })
 		);
 		return [
 			status === 200 && body.count === count,

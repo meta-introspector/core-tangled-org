@@ -40,7 +40,7 @@ impl Harness {
 
 fn coverage_request() -> Request<Body> {
     Request::builder()
-        .uri("/xrpc/sh.tangled.bobbin.getCoverage")
+        .uri("/xrpc/org.tangled.bobbin.getCoverage")
         .body(Body::empty())
         .unwrap()
 }
@@ -146,7 +146,7 @@ async fn promotion_flips_ready_field() {
 }
 
 const WEB_ORIGIN: &str = "https://next.tangled.org";
-const COVERAGE_PATH: &str = "/xrpc/sh.tangled.bobbin.getCoverage";
+const COVERAGE_PATH: &str = "/xrpc/org.tangled.bobbin.getCoverage";
 
 fn cors_state(state: AppState) -> AppState {
     state.with_cors(Cors::Origins(vec![WEB_ORIGIN.parse().unwrap()]))

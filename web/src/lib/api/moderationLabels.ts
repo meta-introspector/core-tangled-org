@@ -95,7 +95,7 @@ export const subjectModeration = (
 
 export const getLabeledProfile = (ctx: BobbinContext, did: string): Promise<LabeledProfile> =>
 	enrich<RecordView<ProfileRecord>>(ctx, {
-		xrpc: "sh.tangled.actor.getProfile",
+		xrpc: "org.tangled.actor.getProfile",
 		params: { actor: `at://${did}/${PROFILE_COLLECTION}/self` },
 		enrich: [target(PROFILE_MODERATION, ["uri"])]
 	});

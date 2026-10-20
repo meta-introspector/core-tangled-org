@@ -1,6 +1,6 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
-import type * as ShTangledActorGetProfileActivity from "$lib/api/lexicons/types/sh/tangled/actor/getProfileActivity";
+import type * as OrgTangledActorGetProfileActivity from "$lib/api/lexicons/types/org/tangled/actor/getProfileActivity";
 import type * as OrgTangledActorProfile from "$lib/api/lexicons/types/org/tangled/actor/profile";
 import type * as OrgTangledFeedStar from "$lib/api/lexicons/types/org/tangled/feed/star";
 import type * as OrgTangledGraphVouch from "$lib/api/lexicons/types/org/tangled/graph/vouch";
@@ -33,8 +33,8 @@ export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = OrgTangledSnippetString.Main;
 export type StarRecord = OrgTangledFeedStar.Main;
 export type VouchRecord = OrgTangledGraphVouch.Main;
-export type ProfileActivityOutput = ShTangledActorGetProfileActivity.$output;
-export type ProfileActivityRepoRef = ShTangledActorGetProfileActivity.RepoRef;
+export type ProfileActivityOutput = OrgTangledActorGetProfileActivity.$output;
+export type ProfileActivityRepoRef = OrgTangledActorGetProfileActivity.RepoRef;
 
 export const BULK_LIMIT = 50;
 
@@ -47,10 +47,10 @@ export interface GitInfo {
 export type RepoView = RecordView<RepoRecord> & { knot?: string; git?: GitInfo };
 
 export const getRepo = (ctx: BobbinContext, repo: string, init?: XrpcRequestInit) =>
-	jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepo", { repo }, init);
+	jsonGet<RepoView>(ctx, "org.tangled.repo.getRepo", { repo }, init);
 
 export const getRepoByRepoDid = (ctx: BobbinContext, repoDid: string, init?: XrpcRequestInit) =>
-	jsonGet<RepoView>(ctx, "sh.tangled.repo.getRepoByRepoDid", { repoDid }, init);
+	jsonGet<RepoView>(ctx, "org.tangled.repo.getRepoByRepoDid", { repoDid }, init);
 
 export const getRepoByName = (
 	ctx: BobbinContext,
@@ -69,12 +69,12 @@ export const listRepos = (
 	subject: string,
 	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
-) => jsonGet<RepoListPage>(ctx, "sh.tangled.repo.listRepos", { subject, ...filter }, init);
+) => jsonGet<RepoListPage>(ctx, "org.tangled.repo.listRepos", { subject, ...filter }, init);
 
 export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<ProfileRecord>>(
 		ctx,
-		"sh.tangled.actor.getProfile",
+		"org.tangled.actor.getProfile",
 		{ actor: `at://${did}/org.tangled.actor.profile/self` },
 		init
 	);
@@ -125,16 +125,16 @@ export const listPulls = (
 	subject: string,
 	filter: ListPullsFilter = {},
 	init?: XrpcRequestInit
-) => jsonGet<PullListPage>(ctx, "sh.tangled.repo.listPulls", { subject, ...filter }, init);
+) => jsonGet<PullListPage>(ctx, "org.tangled.repo.listPulls", { subject, ...filter }, init);
 
 export const getRepos = (ctx: BobbinContext, repos: readonly string[], init?: XrpcRequestInit) =>
-	jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getRepos", { repos }, init);
+	jsonGet<RecordList<RepoRecord>>(ctx, "org.tangled.repo.getRepos", { repos }, init);
 
 export const getReposByRepoDids = (
 	ctx: BobbinContext,
 	dids: readonly string[],
 	init?: XrpcRequestInit
-) => jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getReposByRepoDids", { dids }, init);
+) => jsonGet<RecordList<RepoRecord>>(ctx, "org.tangled.repo.getReposByRepoDids", { dids }, init);
 
 export const getProfileActivity = (
 	ctx: BobbinContext,
@@ -144,7 +144,7 @@ export const getProfileActivity = (
 ) =>
 	jsonGet<ProfileActivityOutput>(
 		ctx,
-		"sh.tangled.actor.getProfileActivity",
+		"org.tangled.actor.getProfileActivity",
 		{ actor, months },
 		init
 	);
@@ -153,7 +153,7 @@ export const getProfiles = (
 	ctx: BobbinContext,
 	actors: readonly string[],
 	init?: XrpcRequestInit
-) => jsonGet<RecordList<ProfileRecord>>(ctx, "sh.tangled.actor.getProfiles", { actors }, init);
+) => jsonGet<RecordList<ProfileRecord>>(ctx, "org.tangled.actor.getProfiles", { actors }, init);
 
 export const getPulls = (ctx: BobbinContext, pulls: readonly string[], init?: XrpcRequestInit) =>
 	jsonGet<RecordList<PullRecord>>(ctx, "sh.tangled.repo.getPulls", { pulls }, init);
@@ -169,7 +169,7 @@ export const listStars = (
 	subject: string,
 	filter: { limit?: number; cursor?: string; offset?: number; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
-) => jsonGet<StarListPage>(ctx, "sh.tangled.feed.listStars", { subject, ...filter }, init);
+) => jsonGet<StarListPage>(ctx, "org.tangled.feed.listStars", { subject, ...filter }, init);
 
 export const getString = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
-	jsonGet<RecordView<StringRecord>>(ctx, "sh.tangled.string.getString", { uri }, init);
+	jsonGet<RecordView<StringRecord>>(ctx, "org.tangled.string.getString", { uri }, init);

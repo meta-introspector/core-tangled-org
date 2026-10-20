@@ -62,4 +62,4 @@ export const listReactions = (
 	subject: AtUri,
 	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
-) => jsonGet<ReactionListPage>(ctx, "sh.tangled.feed.listReactions", { subject, ...filter }, init);
+) => jsonGet<ReactionListPage>(ctx, "org.tangled.feed.listReactions", { subject, ...filter }, init);

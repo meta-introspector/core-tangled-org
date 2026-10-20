@@ -271,7 +271,7 @@ export const git: Hop = {
 const awaitRecord = async ({ uri, cid }: { uri: string; cid?: string }) =>
 	(
 		await get(
-			xrpc(config.bobbinUrl, "sh.tangled.bobbin.awaitRecord", {
+			xrpc(config.bobbinUrl, "org.tangled.bobbin.awaitRecord", {
 				uri,
 				...(cid ? { cid } : {})
 			})
@@ -356,7 +356,7 @@ export const bobbin = {
 			];
 		}),
 	countStars: async (subject: string) => {
-		const body = await getOk(xrpc(config.bobbinUrl, "sh.tangled.feed.countStars", { subject }));
+		const body = await getOk(xrpc(config.bobbinUrl, "org.tangled.feed.countStars", { subject }));
 		return body.count as number;
 	}
 };

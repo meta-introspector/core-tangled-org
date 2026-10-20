@@ -210,7 +210,7 @@ async fn list_label_definitions_keys_on_repo_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.label.listDefinitions",
+            "org.tangled.label.listDefinitions",
             &format!("at://{}", owner.as_ref()),
             &[],
         ))
@@ -250,7 +250,7 @@ async fn count_label_definitions_for_repo() {
     let app = router(h.state.clone());
     let (_, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.label.countDefinitions",
+            "org.tangled.label.countDefinitions",
             subject.as_ref(),
             &[],
         ))
@@ -289,7 +289,7 @@ async fn list_artifacts_keys_on_repo_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.repo.listArtifacts",
+            "org.tangled.repo.listArtifacts",
             subject.as_ref(),
             &[],
         ))
@@ -330,7 +330,7 @@ async fn list_strings_keys_on_owner_did() {
     let app = router(h.state.clone());
     let (status, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.string.listStrings",
+            "org.tangled.string.listStrings",
             subject.as_ref(),
             &[],
         ))
@@ -364,7 +364,7 @@ async fn count_strings_dedupes_per_owner() {
     let app = router(h.state.clone());
     let (_, body) = json_response(
         app.oneshot(list_request(
-            "sh.tangled.string.countStrings",
+            "org.tangled.string.countStrings",
             subject.as_ref(),
             &[],
         ))

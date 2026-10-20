@@ -243,7 +243,7 @@ describe("strings api", () => {
 		);
 		expect(mockFetch).toHaveBeenCalledTimes(1);
 		const url = new URL(mockFetch.mock.calls[0][0]);
-		expect(url.pathname).toBe("/xrpc/sh.tangled.string.getString");
+		expect(url.pathname).toBe("/xrpc/org.tangled.string.getString");
 		expect(url.searchParams.get("uri")).toBe(
 			"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
 		);

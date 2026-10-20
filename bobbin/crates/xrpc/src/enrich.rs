@@ -8,7 +8,7 @@ use axum::{
     response::Response,
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
-use bobbin_types::sh_tangled::query::enrich_response::Labels;
+use bobbin_types::org_tangled::query::enrich_response::Labels;
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
@@ -24,13 +24,13 @@ use crate::recordpath::{RecordPath, walk_path};
 use crate::view::build_repo_view_basic;
 use crate::{AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, subject_shape};
 
-pub const TYPE_COUNT: &str = "sh.tangled.query.enrichResponse#count";
-pub const TYPE_DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
-pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
+pub const TYPE_COUNT: &str = "org.tangled.query.enrichResponse#count";
+pub const TYPE_DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
+pub const TYPE_VIEWER: &str = "org.tangled.query.enrichResponse#viewer";
 /// output of upstream blue.microcosm.identity.resolveMiniDoc
 pub const TYPE_MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 pub const TYPE_REPO_VIEW_BASIC: &str = "sh.tangled.repo.defs#repoViewBasic";
-pub const TYPE_LABELS: &str = "sh.tangled.query.enrichResponse#labels";
+pub const TYPE_LABELS: &str = "org.tangled.query.enrichResponse#labels";
 
 const KNOWN_TYPES: [&str; 6] = [
     TYPE_COUNT,
@@ -739,9 +739,9 @@ mod tests {
         assert_eq!(ty.nsid.as_ref(), "blue.microcosm.identity.resolveMiniDoc");
         assert_eq!(ty.fragment.as_deref(), None);
         let ty = PayloadType::parse(TYPE_COUNT).unwrap();
-        assert_eq!(ty.nsid.as_ref(), "sh.tangled.query.enrichResponse");
+        assert_eq!(ty.nsid.as_ref(), "org.tangled.query.enrichResponse");
         assert_eq!(ty.fragment.as_deref(), Some("count"));
-        assert!(PayloadType::parse("sh.tangled.query.enrichResponse#").is_err());
+        assert!(PayloadType::parse("org.tangled.query.enrichResponse#").is_err());
         assert!(PayloadType::parse("nope#count").is_err());
     }
 

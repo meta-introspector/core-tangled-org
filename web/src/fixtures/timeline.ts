@@ -1,7 +1,7 @@
 // fixture feed and rail data for the timeline stories
 
 import type { RepoCardData } from "$lib/components/profile/types";
-import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 const alice = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
@@ -18,7 +18,7 @@ const repo = {
 export const feed = [
 	{
 		event: {
-			$type: "sh.tangled.feed.getTimeline#repoEvent",
+			$type: "org.tangled.feed.getTimeline#repoEvent",
 			cid: "bafyreib1",
 			uri: "at://did:plc:3p7ejjxnufohsygt5vbyxb2i/sh.tangled.repo/core",
 			repo
@@ -27,7 +27,7 @@ export const feed = [
 	},
 	{
 		event: {
-			$type: "sh.tangled.feed.getTimeline#starEvent",
+			$type: "org.tangled.feed.getTimeline#starEvent",
 			cid: "bafyreib2",
 			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/org.tangled.feed.star/3l",
 			actor: alice,
@@ -37,7 +37,7 @@ export const feed = [
 	},
 	{
 		event: {
-			$type: "sh.tangled.feed.getTimeline#followEvent",
+			$type: "org.tangled.feed.getTimeline#followEvent",
 			cid: "bafyreib3",
 			uri: "at://did:plc:oky5czdrnfjpqslsw2a5iclo/org.tangled.graph.follow/3l",
 			actor: alice,
@@ -53,7 +53,7 @@ export const feed = [
 	},
 	{
 		event: {
-			$type: "sh.tangled.feed.getTimeline#repoEvent",
+			$type: "org.tangled.feed.getTimeline#repoEvent",
 			cid: "bafyreib4",
 			uri: "at://did:plc:3p7ejjxnufohsygt5vbyxb2i/sh.tangled.repo/core-fork",
 			repo: { ...repo, slug: "core-fork" },
@@ -61,7 +61,7 @@ export const feed = [
 		},
 		eventAt: "2025-06-01T08:00:00Z"
 	}
-] as unknown as ShTangledFeedGetTimeline.$output["feed"];
+] as unknown as OrgTangledFeedGetTimeline.$output["feed"];
 
 export const trending: RepoCardData[] = [
 	{

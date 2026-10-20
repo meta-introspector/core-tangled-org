@@ -6,7 +6,7 @@
 	import { toPerson } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
 	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
-	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let {
 		actor,

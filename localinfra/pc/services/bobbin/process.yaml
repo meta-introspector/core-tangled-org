@@ -13,7 +13,7 @@ processes:
       http_get:
         host: 127.0.0.1
         scheme: http
-        path: /xrpc/sh.tangled.bobbin.getCoverage
+        path: /xrpc/org.tangled.bobbin.getCoverage
         port: ${TNGL_BOBBIN_PORT}
       period_seconds: 1
       failure_threshold: 60

@@ -3,7 +3,7 @@
 	import { expect, userEvent, within } from "storybook/test";
 	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
+	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
 
@@ -14,7 +14,7 @@
 	): TimelineEvent<FollowEvent> =>
 		({
 			event: {
-				$type: "sh.tangled.feed.getTimeline#followEvent",
+				$type: "org.tangled.feed.getTimeline#followEvent",
 				cid: "bafyreib2",
 				uri: `at://${actor.did}/org.tangled.graph.follow/${handle}`,
 				actor,

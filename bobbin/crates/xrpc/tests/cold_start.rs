@@ -181,14 +181,14 @@ async fn cold_start_serves_all_four_point_lookups() {
 
     let cases = [
         (
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             format!("at://{}/org.tangled.repo.manifest/self", clam.as_ref()),
             "createdAt",
             json!("2026-05-01T00:00:00Z"),
         ),
         (
-            "sh.tangled.actor.getProfile",
+            "org.tangled.actor.getProfile",
             "actor",
             format!("at://{}/org.tangled.actor.profile/self", clam.as_ref()),
             "description",
@@ -255,7 +255,7 @@ async fn percent_escaped_at_uri_resolves_identically_to_raw() {
     let (raw_status, raw_body) = json_response(
         app.clone()
             .oneshot(xrpc_request(
-                "sh.tangled.actor.getProfile",
+                "org.tangled.actor.getProfile",
                 "actor",
                 &at_uri,
             ))
@@ -265,7 +265,7 @@ async fn percent_escaped_at_uri_resolves_identically_to_raw() {
     .await;
     let (escaped_status, escaped_body) = json_response(
         app.oneshot(xrpc_request_escaped(
-            "sh.tangled.actor.getProfile",
+            "org.tangled.actor.getProfile",
             "actor",
             &at_uri,
         ))
@@ -314,7 +314,7 @@ async fn second_call_is_served_from_lru() {
             let req_uri = req_uri.clone();
             async move {
                 let resp = app
-                    .oneshot(xrpc_request("sh.tangled.repo.getRepo", "repo", &req_uri))
+                    .oneshot(xrpc_request("org.tangled.repo.getRepo", "repo", &req_uri))
                     .await
                     .unwrap();
                 assert_eq!(resp.status(), StatusCode::OK);
@@ -332,7 +332,7 @@ async fn collection_mismatch_is_400() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.actor.profile/self",
         ))
@@ -348,7 +348,7 @@ async fn handle_authority_is_400() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://witchcraft.systems/org.tangled.repo.manifest/self",
         ))
@@ -369,7 +369,7 @@ async fn slingshot_404_propagates_as_404() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -396,7 +396,7 @@ async fn wrong_record_type_is_502() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -444,7 +444,7 @@ async fn get_repo_returns_default_branch_from_refs() {
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let resp = router(state)
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:uni/org.tangled.repo.manifest/self",
         ))
@@ -477,7 +477,7 @@ async fn wrong_type_does_not_poison_cache() {
     let app = router(state);
     let req = || {
         xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         )
@@ -495,7 +495,7 @@ async fn missing_uri_param_returns_json_envelope() {
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let app = router(state);
     let req = Request::builder()
-        .uri("/xrpc/sh.tangled.repo.getRepo")
+        .uri("/xrpc/org.tangled.repo.getRepo")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.unwrap();
@@ -512,7 +512,7 @@ async fn malformed_at_uri_returns_400_envelope() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "definitely-not-an-at-uri",
         ))
@@ -544,7 +544,7 @@ async fn upstream_uri_mismatch_routes_to_invalid_record() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -575,7 +575,7 @@ async fn upstream_garbage_cid_routes_to_invalid_record() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -603,7 +603,7 @@ async fn oversize_upstream_body_routes_to_upstream_failed() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -626,7 +626,7 @@ async fn upstream_503_routes_to_upstream_failed() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:clam/org.tangled.repo.manifest/self",
         ))
@@ -657,7 +657,7 @@ async fn get_repo_by_repo_did_returns_the_manifest() {
     let app = router(fresh_app(&Url::parse(&server.uri()).unwrap()).await);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepoByRepoDid",
+            "org.tangled.repo.getRepoByRepoDid",
             "repoDid",
             repo_did.as_ref(),
         ))
@@ -694,7 +694,7 @@ async fn get_repo_by_name_returns_observed_record() {
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     let by_name = || {
         xrpc_request2(
-            "sh.tangled.repo.getRepoByName",
+            "org.tangled.repo.getRepoByName",
             ("owner", owner_did.as_ref()),
             ("name", rk.as_ref()),
         )
@@ -734,7 +734,7 @@ async fn get_repo_404_until_declared() {
     let app = router(state.clone());
     let get = || {
         xrpc_request(
-            "sh.tangled.repo.getRepoByRepoDid",
+            "org.tangled.repo.getRepoByRepoDid",
             "repoDid",
             whelk.as_ref(),
         )
@@ -754,7 +754,7 @@ async fn get_repo_by_name_404_when_unobserved() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request2(
-            "sh.tangled.repo.getRepoByName",
+            "org.tangled.repo.getRepoByName",
             ("owner", "did:plc:scallop"),
             ("name", "core"),
         ))
@@ -774,7 +774,7 @@ async fn get_repo_by_name_404_for_another_owners_name() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request2(
-            "sh.tangled.repo.getRepoByName",
+            "org.tangled.repo.getRepoByName",
             ("owner", "did:plc:whelk"),
             ("name", "core"),
         ))
@@ -790,7 +790,7 @@ async fn get_repo_by_name_400_on_invalid_owner() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request2(
-            "sh.tangled.repo.getRepoByName",
+            "org.tangled.repo.getRepoByName",
             ("owner", "not-a-did"),
             ("name", "core"),
         ))
@@ -806,7 +806,7 @@ async fn get_repo_by_repo_did_404_when_manifest_missing() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepoByRepoDid",
+            "org.tangled.repo.getRepoByRepoDid",
             "repoDid",
             "did:plc:whelk",
         ))
@@ -822,7 +822,7 @@ async fn get_repo_by_repo_did_400_on_invalid_did() {
     let app = router(state);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepoByRepoDid",
+            "org.tangled.repo.getRepoByRepoDid",
             "repoDid",
             "not-a-did",
         ))
@@ -851,7 +851,7 @@ async fn record_values_serialize_a_single_type_key() {
     let app = router(fresh_app(&Url::parse(&server.uri()).unwrap()).await);
     let resp = app
         .oneshot(xrpc_request(
-            "sh.tangled.repo.getRepo",
+            "org.tangled.repo.getRepo",
             "repo",
             "at://did:plc:teq/org.tangled.repo.manifest/self",
         ))

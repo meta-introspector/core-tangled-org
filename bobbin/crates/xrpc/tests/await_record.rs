@@ -69,7 +69,7 @@ fn request(uri: &str, cid: Option<&str>) -> Request<Body> {
         None => format!("uri={}", urlencoding(uri)),
     };
     Request::builder()
-        .uri(format!("/xrpc/sh.tangled.bobbin.awaitRecord?{query}"))
+        .uri(format!("/xrpc/org.tangled.bobbin.awaitRecord?{query}"))
         .body(Body::empty())
         .unwrap()
 }

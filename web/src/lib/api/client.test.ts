@@ -29,7 +29,7 @@ describe("jsonGet URL construction", () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(jsonResponse({ ok: 1 }));
-		await jsonGet(makeCtx(fetchMock), "sh.tangled.repo.getRepos", { repos: ["a", "b"] });
+		await jsonGet(makeCtx(fetchMock), "org.tangled.repo.getRepos", { repos: ["a", "b"] });
 		const url = fetchedUrl(fetchMock);
 		expect(url.searchParams.getAll("repos")).toEqual(["a", "b"]);
 		expect(url.search).toBe("?repos=a&repos=b");

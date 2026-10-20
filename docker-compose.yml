@@ -681,7 +681,7 @@ services:
       - bobbin-target:/target
       - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8090/xrpc/sh.tangled.bobbin.getCoverage"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/xrpc/org.tangled.bobbin.getCoverage"]
       interval: 5s
       timeout: 2s
       retries: 15
