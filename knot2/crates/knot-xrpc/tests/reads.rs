@@ -2113,21 +2113,14 @@ async fn delete_branch_removes_a_non_default_branch_then_reports_it_gone() {
 async fn bad_post_bodies_are_invalid_request() {
     let world = World::new();
     let (_kelp, _wk) = seeded(&world, &RepoName::new("kelp").unwrap());
-    let (_barnacle, _wb) = seeded(&world, &RepoName::new("barnacle").unwrap());
 
-    let cases: &[(Nsid, serde_json::Value)] = &[
-        (
-            nsid("org.tangled.git.deleteBranch"),
-            serde_json::json!({
-                "repo": "did:plc:kelpfixture",
-                "branch": "bad branch",
-            }),
-        ),
-        (
-            nsid("org.tangled.repo.forkSync"),
-            serde_json::json!({ "repo": "did:plc:barnaclefixture", "branch": "bad branch" }),
-        ),
-    ];
+    let cases: &[(Nsid, serde_json::Value)] = &[(
+        nsid("org.tangled.git.deleteBranch"),
+        serde_json::json!({
+            "repo": "did:plc:kelpfixture",
+            "branch": "bad branch",
+        }),
+    )];
     let w = &world;
     stream::iter(cases)
         .for_each(|(method, value)| async move {

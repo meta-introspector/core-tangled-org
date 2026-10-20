@@ -66,7 +66,7 @@ account.
 | `sh.tangled.repo.addCollaborator` / `removeCollaborator` | service auth (owner) | Manage collaborators.                                                                                 |
 | `sh.tangled.repo.listCollaborators`                      | none                 | List collaborators.                                                                                   |
 | `sh.tangled.repo.setDefaultBranch` / `deleteBranch`      | service auth         | Branch management.                                                                                    |
-| `sh.tangled.repo.forkSync` / `hiddenRef`                 | service auth         | Sync a fork; stage a ref from another repository under `refs/hidden/` for compares.                   |
+| `sh.tangled.repo.hiddenRef`                              | service auth         | Stage a ref from another repository under `refs/hidden/` for compares.                                |
 | `sh.tangled.git.keepCommit`                              | service auth         | Keep a commit reachable.                                                                              |
 
 ### Git reads
@@ -123,7 +123,7 @@ The [Tangled API](/reference/bobbin/), served by bobbin (ours is at
 | Search                           | `org.tangled.search.query`; `org.tangled.temp.search.searchCode` (service auth, unstable)                                                                                                                                                                                                       |
 | Notifications                    | `org.tangled.temp.notification.listRecipients` (unstable)                                                                                                                                                                                                                                       |
 | Utilities                        | `org.tangled.query.enrichResponse` (POST), `org.tangled.bobbin.getCoverage`, `org.tangled.bobbin.awaitRecord`                                                                                                                                                                                   |
-| Git (proxied to gitmirror)       | reads: `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.temp.formatPatch`, `listLanguages`; writes: `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.mergeCommit`, `deleteBranch`                                                                                         |
+| Git (proxied to gitmirror)       | reads: `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.temp.formatPatch`, `listLanguages`; writes: `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.mergeCommit`, `deleteBranch`, `syncFork`                                                                             |
 | Preferences (proxied to pocket)  | `com.bad-example.pocket.getPreferences`, `putPreferences`                                                                                                                                                                                                                                       |
 
 ## Gitmirror
@@ -136,7 +136,7 @@ user's service-auth token, which must be bound to
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
 | `org.tangled.temp.git.getTree`, `getBlob`, `getEntry`, `getRef`, `getMergeBase`, `getArchive`, `listBranches`, `listTags` | none                     |
 | `sh.tangled.git.temp2.getBlame`, `getDiff`, `getInterdiff`, `listCommits`, `mergeCheck`                                   | none                     |
-| `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.deleteBranch`                                                         | service auth (forwarded) |
+| `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.deleteBranch`, `syncFork`                                             | service auth (forwarded) |
 
 ## Spindle
 

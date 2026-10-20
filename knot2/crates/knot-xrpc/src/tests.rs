@@ -44,7 +44,6 @@ const RESERVE: &str = "org.tangled.repo.reserveKey";
 const DELETE: &str = "org.tangled.repo.deleteRepo";
 const DELETE_BRANCH: &str = "org.tangled.git.deleteBranch";
 const SET_DEFAULT_BRANCH: &str = "org.tangled.git.setDefaultBranch";
-const FORK_SYNC: &str = "org.tangled.repo.forkSync";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const MEMBER: &str = "org.tangled.knot.member";
 const BLOCK: &str = "org.tangled.knot.block";
@@ -5005,11 +5004,6 @@ mod fork_endpoints {
             None,
             "an import must keep no upstream, or it reads as a fork everywhere"
         );
-        assert_eq!(
-            sync_fork(&world, &world.member, &imported_did, "main").await,
-            StatusCode::BAD_REQUEST,
-            "fork sync refuses a repo that isn't a fork"
-        );
     }
 
     struct ForkWorld {
@@ -5053,23 +5047,6 @@ mod fork_endpoints {
             fork_did,
             tip,
         }
-    }
-
-    async fn sync_fork(
-        world: &World,
-        actor: &Actor,
-        fork_did: &RepoDid,
-        branch: &str,
-    ) -> StatusCode {
-        call(
-            world,
-            crate::forks::fork_sync,
-            actor,
-            &nsid(FORK_SYNC),
-            json!({ "repo": fork_did, "branch": branch }),
-        )
-        .await
-        .status()
     }
 
     #[tokio::test]
@@ -5142,121 +5119,7 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
-    async fn fork_sync_lifecycle() {
-        let setup = forked_world().await;
-        let source = setup.world.layout.open(&setup.source_did).unwrap();
-        let new_tip = advance(&source, &main_ref(), "spray.txt", "salt\n", 1_002);
-
-        assert_eq!(
-            sync_fork(&setup.world, &setup.world.member, &setup.fork_did, "main").await,
-            StatusCode::OK
-        );
-        let fork = setup.world.layout.open(&setup.fork_did).unwrap();
-        assert_eq!(fork.find_ref(&main_ref()).unwrap(), Some(new_tip));
-
-        assert_eq!(
-            sync_fork(&setup.world, &setup.world.member, &setup.fork_did, "main").await,
-            StatusCode::OK,
-            "an up-to-date sync is a no-op"
-        );
-        let fork_after = setup.world.layout.open(&setup.fork_did).unwrap();
-        assert_eq!(
-            fork_after.find_ref(&main_ref()).unwrap(),
-            Some(new_tip),
-            "an up-to-date sync moves nothing"
-        );
-
-        assert_eq!(
-            sync_fork(&setup.world, &setup.world.stranger, &setup.fork_did, "main").await,
-            StatusCode::FORBIDDEN,
-            "a stranger cannot sync a fork"
-        );
-        assert_eq!(
-            sync_fork(
-                &setup.world,
-                &setup.world.member,
-                &setup.fork_did,
-                "driftwood"
-            )
-            .await,
-            StatusCode::NOT_FOUND,
-            "syncing a branch the upstream lacks isn't found"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_repo_did_addresses_a_fork_whose_rkey_is_its_lowercased_name() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
-        let source_did = create_repo_helper(&world, "kelp").await;
-        let source = world.layout.open(&source_did).unwrap();
-        advance(&source, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
-
-        let fork_did = fork_repo(
-            &world,
-            &Did::new_owned(source_did.as_str()).unwrap(),
-            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
-            "Nautilus",
-        )
-        .await;
-
-        let new_tip = advance(&source, &main_ref(), "spray.txt", "salt\n", 1_001);
-        assert_eq!(
-            sync_fork(&world, &world.member, &fork_did, "main").await,
-            StatusCode::OK
-        );
-        assert_eq!(
-            world
-                .layout
-                .open(&fork_did)
-                .unwrap()
-                .find_ref(&main_ref())
-                .unwrap(),
-            Some(new_tip),
-            "the fork will sync by repo DID, which the name never has to match"
-        );
-    }
-
-    #[test]
-    fn parse_trailing_resolves_each_stored_path_shape() {
-        let shape = |raw: &str| {
-            let url = url::Url::parse(raw).unwrap();
-            match crate::forks::LocalPath::parse_trailing(&url) {
-                Ok(crate::forks::LocalPath::Did(did)) => format!("did {did}"),
-                Ok(crate::forks::LocalPath::Named { owner, name }) => {
-                    format!("named {owner} {name}")
-                }
-                Err(reason) => format!("err {reason}"),
-            }
-        };
-        [
-            (
-                "file:///home/git/did:web:oyster.cafe/kelp",
-                "named did:web:oyster.cafe kelp",
-            ),
-            (
-                "file:///home/git/did:web:oyster.cafe/kelp.git",
-                "named did:web:oyster.cafe kelp",
-            ),
-            (
-                "file:///home/git/did:web:oyster.cafe/did:plc:squid",
-                "named did:web:oyster.cafe did:plc:squid",
-            ),
-            ("file:///data/repos/did:plc:squid", "did did:plc:squid"),
-            ("file:///did:plc:squid", "did did:plc:squid"),
-            (
-                "file:///home/git/kelp",
-                "err path ends in neither /owner-did/name or /repo-did",
-            ),
-            ("file:///kelp", "err path isn't a DID"),
-            ("file:///", "err path must be /did or /owner/name"),
-        ]
-        .into_iter()
-        .for_each(|(raw, expected)| assert_eq!(shape(raw), expected, "{raw}"));
-    }
-
-    #[tokio::test]
-    async fn a_fork_over_http_takes_the_upstream_object_format_and_conflicts_when_it_changes() {
+    async fn a_fork_over_http_takes_the_upstream_object_format() {
         let upstream_dir = tempfile::tempdir().unwrap();
         let upstream_path = upstream_dir.path().join("uni.git");
         let upstream =
@@ -5326,38 +5189,6 @@ mod fork_endpoints {
             )
             .unwrap(),
             b"rock pool\n"
-        );
-
-        let new_tip = advance(
-            &Repo::open(&upstream_path).unwrap(),
-            &main_ref(),
-            "spray.txt",
-            "salt\n",
-            1_002,
-        );
-        assert_eq!(
-            sync_fork(&world, &world.member, &fork_did, "main").await,
-            StatusCode::OK
-        );
-        assert_eq!(
-            world
-                .layout
-                .open(&fork_did)
-                .unwrap()
-                .find_ref(&main_ref())
-                .unwrap(),
-            Some(new_tip)
-        );
-
-        let replaced = upstream_dir.path().join("replaced.git");
-        let sha256 = Repo::create_with_format(&replaced, knot_types::ObjectFormat::SHA256).unwrap();
-        sha256.set_head(&main_ref()).unwrap();
-        advance(&sha256, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
-        *served.write() = replaced;
-        assert_eq!(
-            sync_fork(&world, &world.member, &fork_did, "main").await,
-            StatusCode::CONFLICT,
-            "the fork reports a format mismatch as a conflict"
         );
     }
 }

@@ -1,25 +1,17 @@
 use std::path::Path;
-use std::sync::Arc;
 
-use axum::Json;
-use axum::body::Bytes;
-use axum::extract::State;
-use axum::response::{IntoResponse, Response};
-use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use knot_git::{Filter, GitError, Haves, RefClass, RefUpdate, Repo, Staging, Wants};
-use knot_pack::{FetchError, HaveOids, PackLimits, UpstreamRefs, WantOids};
+use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
+use knot_pack::{FetchError, HaveOids, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{BranchName, ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName};
+use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName};
 
 use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::reads::{HostedRepo, require_hosted};
-use crate::{XrpcState, decode, ok_empty, run_blocking};
-
-pub(crate) const SYNC_ROUTE: &str = "/xrpc/org.tangled.repo.forkSync";
+use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
 pub(crate) enum Upstream {
@@ -47,25 +39,6 @@ pub(crate) enum LocalPath {
 }
 
 impl LocalPath {
-    // The go knot at one point cloned same-host forks like
-    // `file:///home/git/<owner-did>/<name>` URLs,
-    // so over here in the future what we're gonna do
-    // instead of rewriting them all is take the trailing
-    // segments, pretend /home/git doesn't exist, and voila,
-    // we somewhat know which repo.
-    pub(crate) fn parse_trailing(url: &Url) -> Result<Self, &'static str> {
-        let segments = path_segments(url);
-        match segments.as_slice() {
-            [.., owner, name] => match OwnerDid::new(*owner) {
-                Ok(owner) => Self::named(owner, name),
-                Err(_) => RepoDid::new(*name)
-                    .map(Self::Did)
-                    .map_err(|_| "path ends in neither /owner-did/name or /repo-did"),
-            },
-            other => Self::from_segments(other),
-        }
-    }
-
     fn from_segments(segments: &[&str]) -> Result<Self, &'static str> {
         match segments {
             [did] => RepoDid::new(*did)
@@ -108,35 +81,6 @@ pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
             .map(Upstream::Local);
     }
     Ok(Upstream::Remote(url.clone()))
-}
-
-enum ForkOrigin {
-    Source(SourceUrl),
-    File(Url),
-}
-
-impl ForkOrigin {
-    fn parse(origin: &OriginUrl) -> Result<Self, &'static str> {
-        let url = Url::parse(origin.as_str()).map_err(|_| "isn't a valid url")?;
-        match url.scheme() {
-            "file" => Ok(Self::File(url)),
-            "http" | "https" => SourceUrl::from_url(url).map(Self::Source),
-            _ => Err("scheme isn't http, https, or file"),
-        }
-    }
-}
-
-fn resolve_origin<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    origin: &ForkOrigin,
-) -> Result<Upstream, XrpcError> {
-    match origin {
-        ForkOrigin::Source(source) => resolve_upstream(state, source),
-        ForkOrigin::File(url) => LocalPath::parse_trailing(url)
-            .map_err(|reason| XrpcError::internal(format!("stored fork origin {reason}")))
-            .and_then(|path| resolve_local(state, &path))
-            .map(Upstream::Local),
-    }
 }
 
 pub(crate) struct ForkSource {
@@ -204,43 +148,6 @@ pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
                 .await
                 .map_err(map_fetch)
         }
-    }
-}
-
-pub(crate) async fn upstream_pack<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    upstream: &Upstream,
-    wants: WantOids,
-    haves: HaveOids,
-    // must be what the upstream advertised, or a sha256 source refuses the request
-    object_format: ObjectFormat,
-    byte_limit: u64,
-) -> Result<Vec<u8>, XrpcError> {
-    match upstream {
-        Upstream::Local(did) => {
-            let layout = state.layout.clone();
-            let did = did.clone();
-            run_blocking(move || {
-                let repo = layout.open(&did)?;
-                knot_pack::local_pack(&repo, &wants, &haves, byte_limit).map_err(
-                    |error| match error {
-                        FetchError::PackTooLarge { .. } => pack_too_large(byte_limit),
-                        other => XrpcError::internal(other.to_string()),
-                    },
-                )
-            })
-            .await
-        }
-        Upstream::Remote(url) => knot_pack::remote_pack(
-            state.git_http.as_ref(),
-            url,
-            &wants,
-            &haves,
-            object_format,
-            byte_limit,
-        )
-        .await
-        .map_err(map_fetch),
     }
 }
 
@@ -359,243 +266,4 @@ pub(crate) fn apply_source_refs(
             .map_err(XrpcError::from)?;
     }
     Ok(())
-}
-
-fn pull_into_live(live: &Repo, pack: &[u8], tip: Oid, haves: &[Oid]) -> Result<(), XrpcError> {
-    if live.contains(tip) {
-        return Ok(());
-    }
-    let staging = Staging::new(live)?;
-    knot_pack::ingest_pack(
-        &staging.repo().objects_dir(),
-        pack,
-        &PackLimits::default(),
-        live.object_format().kind(),
-    )
-    .map_err(|error| XrpcError::bad_gateway(format!("upstream pack is unusable: {error}")))?;
-    if !connected(staging.repo(), Wants::new(&[tip]), Haves::new(haves))? {
-        return Err(XrpcError::bad_gateway("upstream sent an incomplete pack"));
-    }
-    staging.migrate_into(live).map_err(XrpcError::from)
-}
-
-const FORCE_REF_ATTEMPTS: usize = 16;
-
-enum ForceStep {
-    Done,
-    Retry,
-}
-
-fn force_ref(repo: &Repo, name: &RefName, new: Oid) -> Result<(), XrpcError> {
-    fn attempt(repo: &Repo, name: &RefName, new: Oid) -> Result<ForceStep, XrpcError> {
-        let current = repo.find_ref(name)?;
-        let update = match current {
-            Some(old) if old == new => return Ok(ForceStep::Done),
-            Some(old) => RefUpdate::Update {
-                name: name.clone(),
-                old,
-                new,
-            },
-            None => RefUpdate::Create {
-                name: name.clone(),
-                new,
-            },
-        };
-        match repo.update_ref(&update) {
-            Ok(()) => Ok(ForceStep::Done),
-            Err(GitError::Reference { .. } | GitError::AtomicRefs(_)) => Ok(ForceStep::Retry),
-            Err(other) => Err(XrpcError::internal(other.to_string())),
-        }
-    }
-
-    (0..FORCE_REF_ATTEMPTS)
-        .find_map(|_| match attempt(repo, name, new) {
-            Ok(ForceStep::Done) => Some(Ok(())),
-            Ok(ForceStep::Retry) => None,
-            Err(error) => Some(Err(error)),
-        })
-        .unwrap_or_else(|| Err(XrpcError::conflict("ref moved during pull, retry")))
-}
-
-const FORK_DENIED: &str = "only repository owner or a collaborator may operate on this fork";
-
-struct ForkState {
-    origin: ForkOrigin,
-    haves: Vec<Oid>,
-    object_format: ObjectFormat,
-}
-
-fn load_fork_state(repo: &Repo) -> Result<ForkState, XrpcError> {
-    let origin = repo.origin_url().ok_or_else(|| {
-        XrpcError::invalid_request("this repository isn't a fork and has no upstream")
-    })?;
-    let origin = ForkOrigin::parse(&origin)
-        .map_err(|reason| XrpcError::internal(format!("stored fork origin {reason}")))?;
-    let haves = repo
-        .references()?
-        .into_iter()
-        .filter(|record| match RefClass::of(&record.name) {
-            RefClass::Public | RefClass::Hidden | RefClass::Tngl => true,
-            RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => false,
-        })
-        .map(|record| record.target)
-        .collect();
-    Ok(ForkState {
-        origin,
-        haves,
-        object_format: repo.object_format(),
-    })
-}
-
-pub(crate) struct SyncResult {
-    old: Option<Oid>,
-    new: Oid,
-    lfs_missing: Vec<knot_lfs::LfsOid>,
-}
-
-#[derive(Clone, Copy)]
-struct SourceRef<'a>(&'a RefName);
-
-impl<'a> SourceRef<'a> {
-    fn new(reference: &'a RefName) -> Self {
-        Self(reference)
-    }
-
-    fn get(self) -> &'a RefName {
-        self.0
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TargetRef<'a>(&'a RefName);
-
-impl<'a> TargetRef<'a> {
-    fn new(reference: &'a RefName) -> Self {
-        Self(reference)
-    }
-
-    fn get(self) -> &'a RefName {
-        self.0
-    }
-}
-
-async fn pull_upstream_branch<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    repo_did: &HostedRepo,
-    source: SourceRef<'_>,
-    target: TargetRef<'_>,
-) -> Result<SyncResult, XrpcError> {
-    let branch = source.get();
-    let target = target.get();
-    let layout = state.layout.clone();
-    let opened = repo_did.clone();
-    let fork = run_blocking(move || {
-        let repo = layout.open(&opened)?;
-        load_fork_state(&repo)
-    })
-    .await?;
-
-    let upstream = resolve_origin(state, &fork.origin)?;
-    let refs = upstream_refs(state, &upstream, vec![branch.as_str().to_string()]).await?;
-    if refs.object_format != fork.object_format {
-        return Err(XrpcError::conflict(format!(
-            "upstream stores {} objects but this fork stores {}",
-            refs.object_format.capability(),
-            fork.object_format.capability()
-        )));
-    }
-    let tip = refs
-        .find(branch)
-        .ok_or_else(|| XrpcError::not_found("upstream repository doesn't have that branch"))?;
-    let pack = upstream_pack(
-        state,
-        &upstream,
-        WantOids::new(vec![tip]),
-        HaveOids::new(fork.haves.clone()),
-        refs.object_format,
-        state.byte_limits.fork_pack.get(),
-    )
-    .await?;
-
-    let layout = state.layout.clone();
-    let opened = repo_did.clone();
-    let haves = fork.haves.clone();
-    run_blocking(move || {
-        let repo = layout.open(&opened)?;
-        pull_into_live(&repo, &pack, tip, &fork.haves)
-    })
-    .await?;
-
-    let lfs_missing = crate::lfs::mirror_fork_objects(
-        Arc::clone(state),
-        upstream,
-        repo_did.clone().into_did(),
-        WantOids::new(vec![tip]),
-        HaveOids::new(haves),
-    )
-    .await?;
-
-    let layout = state.layout.clone();
-    let opened = repo_did.clone();
-    let target = target.clone();
-    run_blocking(move || {
-        let repo = layout.open(&opened)?;
-        let old = repo.find_ref(&target)?;
-        force_ref(&repo, &target, tip)?;
-        Ok(SyncResult {
-            old,
-            new: tip,
-            lfs_missing,
-        })
-    })
-    .await
-}
-
-#[derive(Deserialize)]
-struct ForkSyncInput {
-    repo: RepoDid,
-    branch: BranchName,
-}
-
-pub(crate) async fn fork_sync<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    method: crate::Method,
-    body: Bytes,
-) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
-    let input: ForkSyncInput = decode(&body)?;
-    let repo_did = require_hosted(&state, input.repo)?;
-    crate::authorize_push(&state, &actor, &repo_did, FORK_DENIED).await?;
-    let branch = input.branch.head_ref();
-    let sync = pull_upstream_branch(
-        &state,
-        &repo_did,
-        SourceRef::new(&branch),
-        TargetRef::new(&branch),
-    )
-    .await?;
-    if sync.old != Some(sync.new)
-        && let Err(error) = crate::refrecords::seal_ref_move(
-            &state,
-            repo_did.clone().into_did(),
-            branch,
-            sync.old,
-            sync.new,
-            actor,
-        )
-        .await
-    {
-        tracing::warn!(repo = repo_did.as_str(), %error, "post-receive after fork sync failed");
-    }
-    match sync.lfs_missing.is_empty() {
-        true => Ok(ok_empty()),
-        false => Ok((
-            http::StatusCode::OK,
-            Json(serde_json::json!({
-                "lfsMissing": sync.lfs_missing.iter().map(|oid| oid.as_str()).collect::<Vec<_>>(),
-            })),
-        )
-            .into_response()),
-    }
 }
