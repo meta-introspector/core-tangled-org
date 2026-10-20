@@ -7,25 +7,26 @@ use bobbin_knot_proxy::KnotHost;
 use gitmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
-use gix::revision::plumbing::Spec as RevSpec;
 use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
-use lexicons::org_tangled::temp::git::{delete_branch, sync_fork};
-use lexicons::{org_tangled, sh_tangled};
+use lexicons::org_tangled::temp::git::{delete_branch, list_commits, sync_fork};
 use lexicons::sh_tangled::git::{
     merge_commit,
-    temp2::{get_blame, get_diff, get_interdiff, list_commits, merge_check},
+    temp2::{get_blame, get_diff, get_interdiff, merge_check},
 };
+use lexicons::{org_tangled, sh_tangled};
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
+use crate::routes::reads::open_repos;
 use crate::{AppState, KnotPolicy, diff, error::XrpcError, metrics::BlockingKind};
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -131,7 +132,7 @@ impl TryFrom<GixCommit<'_>> for list_commits::Commit {
     }
 }
 
-impl From<diff::Stat> for sh_tangled::git::DiffStat {
+impl From<diff::Stat> for org_tangled::git::DiffStat {
     fn from(stat: diff::Stat) -> Self {
         Self {
             insertions: stat.insertions as i64,
@@ -600,43 +601,25 @@ pub(crate) async fn get_interdiff(
 
 fn commit_log_walk<'repo>(
     repo: &'repo gix::Repository,
-    ranges: &[Vec<u8>],
-    all_refs: bool,
-) -> anyhow::Result<gix::revision::Walk<'repo>> {
+    ranges: &[SmolStr],
+) -> Result<gix::revision::Walk<'repo>, XrpcError> {
     let mut tips = Vec::new();
     let mut hidden = Vec::new();
-
-    if all_refs {
-        for r in repo.references()?.all()? {
-            let mut r = r.map_err(|e| anyhow::anyhow!(e))?;
-            if let Ok(commit) = r.peel_to_commit() {
-                tips.push(commit.id);
+    for range in ranges {
+        match range.split_once("..") {
+            Some((from, to)) => {
+                hidden.push(find_commit(repo, from)?);
+                tips.push(find_commit(repo, to)?);
             }
-        }
-    } else {
-        let peel =
-            |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
-        for range in ranges {
-            let revspec = repo.rev_parse(range.as_bstr())?;
-            let spec = revspec.detach();
-            match spec {
-                RevSpec::Include(id) => tips.push(peel(id)?),
-                RevSpec::Range { from, to } => {
-                    tips.push(peel(to)?);
-                    hidden.push(peel(from)?);
-                }
-                _ => {
-                    anyhow::bail!("The spec isn't currently supported: {spec:?}")
-                }
-            }
+            None => tips.push(find_commit(repo, range)?),
         }
     }
 
-    Ok(repo
-        .rev_walk(tips)
+    repo.rev_walk(tips)
         .sorting(Sorting::ByCommitTime(Default::default()))
         .with_hidden(hidden)
-        .all()?)
+        .all()
+        .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
 fn list_commits_inner(
@@ -644,19 +627,7 @@ fn list_commits_inner(
     stats: &diff::StatCache,
     args: list_commits::ListCommits,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
-    let ranges: Vec<Vec<u8>> = args
-        .ranges
-        .clone()
-        .unwrap_or_default()
-        .iter()
-        .map(|revspec| revspec.as_bytes().to_vec())
-        .collect();
-    let walk = commit_log_walk(repo, &ranges, args.all_refs.unwrap_or(false)).map_err(|e| {
-        XrpcError::RefNotFound {
-            rev: args.ranges.unwrap_or_default().join(", "),
-            detail: e.to_string(),
-        }
-    })?;
+    let walk = commit_log_walk(repo, args.ranges.as_deref().unwrap_or_default())?;
 
     let limit = args
         .limit
@@ -705,12 +676,7 @@ pub(crate) async fn list_commits(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
-    let path = state.layout.repo_path(&args.repo);
-    let repo = gix::open(path).map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })?;
-
+    let repo = open_repos(&state, &args.repos)?;
     let stats = state.stats.clone();
     crate::metrics::blocking(BlockingKind::Git, move || {
         list_commits_inner(&repo, &stats, args)
@@ -1291,6 +1257,71 @@ mod diff_tests {
         get_diff_inner(&scratch, base, head)
     }
 
+    fn scratch(root: &Path, dids: &[&str]) -> gitmirror_git::scratch::TempRepository {
+        let dids: Vec<Did> = dids.iter().map(|did| Did::raw((*did).into())).collect();
+        Layout::new(root.join("repos"))
+            .open_scratch(&dids.iter().collect::<Vec<_>>())
+            .unwrap()
+    }
+
+    fn list(repo: &gix::Repository, range: &str) -> Result<Vec<list_commits::Commit>, XrpcError> {
+        list_commits_inner(
+            repo,
+            &diff::StatCache::default(),
+            list_commits::ListCommits {
+                repos: vec![Did::raw(HEAD_DID.into()), Did::raw(BASE_DID.into())],
+                ranges: Some(vec![range.into()]),
+                include_stats: None,
+                limit: None,
+                skip: None,
+            },
+        )
+    }
+
+    #[test]
+    fn a_cross_repo_range_lists_only_the_fork_commits() {
+        let (root, base, head) = fork_fixture();
+        let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
+
+        let commits = list(&repo, &format!("{base}..{head}")).unwrap();
+
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].oid, head);
+    }
+
+    #[test]
+    fn a_range_needs_both_commits_in_the_given_repos() {
+        let (root, base, head) = fork_fixture();
+        let repo = scratch(root.path(), &[HEAD_DID]);
+
+        assert!(matches!(
+            list(&repo, &format!("{base}..{head}")),
+            Err(XrpcError::RevisionNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn ref_names_are_not_resolved() {
+        let (root, _base, _head) = fork_fixture();
+        let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
+
+        assert!(matches!(
+            list(&repo, "main..main"),
+            Err(XrpcError::InvalidRequest(_))
+        ));
+    }
+
+    #[test]
+    fn a_cross_repo_merge_base_is_the_shared_ancestor() {
+        let (root, base, head) = fork_fixture();
+        let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
+        let shared = rev_parse(&root.path().join("upstream"), "HEAD~1");
+
+        let commit = crate::routes::reads::merge_base_inner(&repo, &base, &head).unwrap();
+
+        assert_eq!(commit, shared);
+    }
+
     fn empty_tree() -> String {
         gix::ObjectId::empty_tree(gix::hash::Kind::Sha1).to_string()
     }
@@ -1442,12 +1473,9 @@ mod stat_tests {
             repo,
             stats,
             list_commits::ListCommits {
-                repo: Did::raw("did:plc:log".into()),
-                ranges: Some(vec![range.into()]),
+                repos: vec![Did::raw("did:plc:log".into())],
+                ranges: Some(vec![repo.rev_parse_single(range).unwrap().to_smolstr()]),
                 include_stats: Some(include_stats),
-                all_refs: None,
-                after: None,
-                before: None,
                 limit: None,
                 skip: None,
             },

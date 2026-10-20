@@ -21,7 +21,7 @@ use lexicons::sh_tangled::git::temp::list_languages;
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
-use crate::routes::git::{GixSignature, allocation_limited};
+use crate::routes::git::{GixSignature, allocation_limited, find_commit};
 use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
@@ -63,6 +63,39 @@ fn open(state: &AppState, repo: &Did) -> Result<gix::Repository, XrpcError> {
         .map_err(|e| XrpcError::RepoNotFound {
             detail: e.to_string(),
         })
+}
+
+pub(crate) enum Repo {
+    Plain(gix::Repository),
+    Scratch(gitmirror_git::scratch::TempRepository),
+}
+
+impl std::ops::Deref for Repo {
+    type Target = gix::Repository;
+    fn deref(&self) -> &gix::Repository {
+        match self {
+            Self::Plain(repo) => repo,
+            Self::Scratch(repo) => repo,
+        }
+    }
+}
+
+pub(crate) fn open_repos(state: &AppState, repos: &[Did]) -> Result<Repo, XrpcError> {
+    let span = tracing::Span::current();
+    match repos {
+        [repo] => {
+            span.record("repo", repo.as_str());
+            open(state, repo).map(Repo::Plain)
+        }
+        [repo, other] => {
+            span.record("repo", repo.as_str());
+            span.record("base_repo", other.as_str());
+            Ok(Repo::Scratch(state.layout.open_scratch(&[repo, other])?))
+        }
+        _ => Err(XrpcError::InvalidRequest(
+            "repos must name one or two repositories".to_owned(),
+        )),
+    }
 }
 
 fn open_capped(state: &AppState, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
@@ -186,35 +219,38 @@ pub(crate) async fn get_merge_base(
     ),
     XrpcError,
 > {
-    tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
-    let cache = cache_control(&[args.base.as_ref(), args.head.as_ref()]);
-    let (base_spec, head_spec) = (args.base.to_string(), args.head.to_string());
-
+    let repo = open_repos(&state, &args.repos)?;
+    let (base, head) = (args.base.to_string(), args.head.to_string());
     let commit = crate::metrics::blocking(BlockingKind::Git, move || {
-        let base = resolve_commit(&repo, &base_spec)?;
-        let head = resolve_commit(&repo, &head_spec)?;
-        match repo.merge_base(head, base) {
-            Ok(id) => Ok(id.detach().to_smolstr()),
-            Err(gix::repository::merge_base::Error::NotFound { .. }) => {
-                Err(XrpcError::NoMergeBase {
-                    base: base_spec,
-                    head: head_spec,
-                })
-            }
-            Err(error) => Err(XrpcError::Internal(error.to_string())),
-        }
+        merge_base_inner(&repo, &base, &head)
     })
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))??;
 
     Ok((
-        cache_header(cache),
+        cache_header(IMMUTABLE),
         XrpcResponse(get_merge_base::GetMergeBaseOutput {
             commit,
             extra_data: Default::default(),
         }),
     ))
+}
+
+pub(super) fn merge_base_inner(
+    repo: &gix::Repository,
+    base: &str,
+    head: &str,
+) -> Result<SmolStr, XrpcError> {
+    let base_id = find_commit(repo, base)?;
+    let head_id = find_commit(repo, head)?;
+    match repo.merge_base(head_id, base_id) {
+        Ok(id) => Ok(id.detach().to_smolstr()),
+        Err(gix::repository::merge_base::Error::NotFound { .. }) => Err(XrpcError::NoMergeBase {
+            base: base.to_owned(),
+            head: head.to_owned(),
+        }),
+        Err(error) => Err(XrpcError::Internal(error.to_string())),
+    }
 }
 
 fn split_path(path: &str) -> (String, String) {
