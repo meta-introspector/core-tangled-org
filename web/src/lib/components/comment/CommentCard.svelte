@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
@@ -300,14 +299,6 @@
 				{knot}
 				{onsubmitted}
 			/>
-		</div>
-	{:else}
-		<div
-			class={`flex items-center gap-xs rounded-b-md bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
-		>
-			<span class="text-foreground-muted">
-				<a href={resolve("/login")} class="underline">Login</a> to leave a reply
-			</span>
 		</div>
 	{/if}
 </Card>
