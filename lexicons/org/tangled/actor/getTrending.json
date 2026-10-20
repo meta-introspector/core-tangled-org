@@ -16,7 +16,7 @@
               "maxLength": 5,
               "items": {
                 "type": "ref",
-                "ref": "sh.tangled.actor.defs#profileViewDetailed"
+                "ref": "org.tangled.actor.defs#profileViewDetailed"
               }
             },
             "repos": {
@@ -24,7 +24,7 @@
               "maxLength": 4,
               "items": {
                 "type": "ref",
-                "ref": "sh.tangled.repo.defs#repoViewBasic"
+                "ref": "org.tangled.repo.defs#repoViewBasic"
               }
             }
           }

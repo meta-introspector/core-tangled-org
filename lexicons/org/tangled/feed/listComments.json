@@ -44,7 +44,7 @@
           "properties": {
             "items": {
               "type": "array",
-              "items": { "type": "ref", "ref": "sh.tangled.feed.defs#commentView" }
+              "items": { "type": "ref", "ref": "org.tangled.feed.defs#commentView" }
             },
             "cursor": { "type": "string" },
             "total": {

@@ -56,10 +56,10 @@
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },
         "cid": { "type": "string", "format": "cid" },
-        "repo": { "type": "ref", "ref": "sh.tangled.repo.defs#repoViewBasic" },
+        "repo": { "type": "ref", "ref": "org.tangled.repo.defs#repoViewBasic" },
         "source": {
           "type": "ref",
-          "ref": "sh.tangled.repo.defs#repoViewBasic",
+          "ref": "org.tangled.repo.defs#repoViewBasic",
           "description": "Fork parent, present only if this repo is a fork."
         }
       }
@@ -73,12 +73,12 @@
         "cid": { "type": "string", "format": "cid" },
         "actor": {
           "type": "ref",
-          "ref": "sh.tangled.actor.defs#profileViewBasic",
+          "ref": "org.tangled.actor.defs#profileViewBasic",
           "description": "Who starred."
         },
         "repo": {
           "type": "ref",
-          "ref": "sh.tangled.repo.defs#repoViewBasic",
+          "ref": "org.tangled.repo.defs#repoViewBasic",
           "description": "The starred repo."
         }
       }
@@ -90,8 +90,8 @@
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },
         "cid": { "type": "string", "format": "cid" },
-        "actor": { "type": "ref", "ref": "sh.tangled.actor.defs#profileViewBasic" },
-        "subject": { "type": "ref", "ref": "sh.tangled.actor.defs#profileViewDetailed" }
+        "actor": { "type": "ref", "ref": "org.tangled.actor.defs#profileViewBasic" },
+        "subject": { "type": "ref", "ref": "org.tangled.actor.defs#profileViewDetailed" }
       }
     }
   }
