@@ -3,7 +3,15 @@
 	import Trash2 from "$icon/trash-2";
 	import type { KnotOrigin } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
-	import type { ReactionGroup } from "$lib/components/reaction/reactions";
+	import type { ViewerReaction } from "$lib/api/reaction";
+	import {
+		upsertViewerReaction,
+		viewerReactions,
+		withoutViewerReaction,
+		type ReactionGroup,
+		type ReactionKind
+	} from "$lib/components/reaction/reactions";
+	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -39,7 +47,7 @@
 	let {
 		comment,
 		active = false,
-		reactions = [],
+		reactions,
 		knot,
 		markup,
 		onedit,
@@ -48,11 +56,34 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const currentUser = $derived(auth?.currentUser ?? null);
 	const reporting = createReporting();
+
+	let groups = $derived(reactions ?? comment.reactions ?? []);
+
+	const setGroups = (next: ReactionGroup[]) => {
+		groups = next;
+		onreactionschange?.(next);
+	};
+
+	const onReacted = (kind: ReactionKind, mine: ViewerReaction) => {
+		if (!currentUser) return;
+		setGroups(upsertViewerReaction(groups, kind, currentUser, mine));
+	};
+
+	const onUnreacted = (kind: ReactionKind) => {
+		const viewer = currentUser;
+		if (!viewer) return;
+		setGroups(
+			groups
+				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
+				.filter((g) => g.count > 0)
+		);
+	};
 
 	async function submit(body: string) {
 		const bodyHtml = await renderPreview(body, markup);
-		await onedit({ ...comment, body, bodyHtml });
+		await onedit({ ...comment, body, bodyHtml, reactions: groups });
 		editing = false;
 	}
 
@@ -116,38 +147,51 @@
 				<TimeAgo value={comment.createdAt} />
 			{/if}
 		</a>
-		{#if !comment.deleted && (auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid))}
+		{#if currentUser && !comment.deleted}
 			<div
-				class="ml-auto flex shrink-0 items-center gap-3xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+				class="ml-auto flex shrink-0 items-center gap-3xs text-foreground-muted opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 			>
-				<MoreMenu
-					group="comment-actions"
-					size="small"
-					width="fit"
+				<ReactionPicker
+					subjectUri={comment.uri}
+					subjectCid={comment.cid}
+					{knot}
+					reacted={viewerReactions(groups)}
+					onreacted={onReacted}
+					onunreacted={onUnreacted}
+					dropdownOrigin="tr"
+					dropdownAlign="right"
 					triggerClass="hit-area-x-0.5 overflow-visible"
-					label={`More actions for ${comment.authorHandle}'s comment`}
-				>
-					{#if auth?.hasAccount(comment.authorDid)}
-						<DropdownItem icon={Pencil} onclick={() => (editing = true)}
-							>Edit comment</DropdownItem
-						>
-						<DropdownItem
-							icon={Trash2}
-							danger={true}
-							disabled={deleting}
-							onclick={() => (deleteOpen = true)}
-						>
-							Delete comment
-						</DropdownItem>
-					{/if}
-					<ReportItems
-						subjectUri={comment.uri}
-						subjectCid={comment.cid}
-						subjectNoun="comment"
-						authorDid={comment.authorDid}
-						authorHandle={comment.authorHandle}
-					/>
-				</MoreMenu>
+				/>
+				{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
+					<MoreMenu
+						group="comment-actions"
+						size="small"
+						width="fit"
+						triggerClass="hit-area-x-0.5 overflow-visible"
+						label={`More actions for ${comment.authorHandle}'s comment`}
+					>
+						{#if auth?.hasAccount(comment.authorDid)}
+							<DropdownItem icon={Pencil} onclick={() => (editing = true)}
+								>Edit comment</DropdownItem
+							>
+							<DropdownItem
+								icon={Trash2}
+								danger={true}
+								disabled={deleting}
+								onclick={() => (deleteOpen = true)}
+							>
+								Delete comment
+							</DropdownItem>
+						{/if}
+						<ReportItems
+							subjectUri={comment.uri}
+							subjectCid={comment.cid}
+							subjectNoun="comment"
+							authorDid={comment.authorDid}
+							authorHandle={comment.authorHandle}
+						/>
+					</MoreMenu>
+				{/if}
 			</div>
 		{/if}
 	</div>
@@ -182,11 +226,12 @@
 			{/if}
 		{/if}
 		<Reactions
-			{reactions}
+			reactions={groups}
 			subjectUri={comment.uri}
 			subjectCid={comment.cid}
 			{knot}
-			onchange={onreactionschange}
+			onchange={setGroups}
+			class="mt-2xs"
 		/>
 	</div>
 </div>

@@ -12,7 +12,7 @@ import type { MarkupContext } from "$lib/markup";
 import { renderMarkup } from "$lib/markup/render";
 import type { CommentListPage } from "$lib/api/comment";
 import type { ReactionListPage } from "$lib/api/reaction";
-import { buildReactions } from "$lib/components/reaction/reactions";
+import { buildReactions, type ReactionGroup } from "$lib/components/reaction/reactions";
 import {
 	COMMENT_ENRICH,
 	commentModerationOf,
@@ -44,7 +44,25 @@ export const load: LayoutServerLoad = async (event) => {
 			camo: parent.publicConfig.camoEnabled
 		};
 
-		const [ticket, patches, page, reactionPage] = await Promise.all([
+		const reactionsOf = (subject: string): Promise<ReactionGroup[]> =>
+			enrich<ReactionListPage>(ctx, {
+				xrpc: "sh.tangled.feed.listReactions",
+				params: { subject, order: "asc", limit: 100 },
+				enrich: [
+					target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
+				]
+			})
+				.then((page) =>
+					buildReactions(
+						page.output.items,
+						parent.auth?.did,
+						(did) =>
+							miniDocOf(page.data, did, REACTION_AUTHOR_DOCS)?.handle ?? INVALID_HANDLE
+					)
+				)
+				.catch(() => []);
+
+		const [ticket, patches, page, reactions] = await Promise.all([
 			getTicketView(ctx, uri).catch((cause) =>
 				httpStatusFor(cause) === 404
 					? null
@@ -56,26 +74,12 @@ export const load: LayoutServerLoad = async (event) => {
 				params: { subject: uri, order: "asc", limit: 100 },
 				enrich: COMMENT_ENRICH
 			}).catch(() => null),
-			enrich<ReactionListPage>(ctx, {
-				xrpc: "sh.tangled.feed.listReactions",
-				params: { subject: uri, order: "asc", limit: 100 },
-				enrich: [
-					target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
-				]
-			}).catch(() => null)
+			reactionsOf(uri)
 		]);
 
 		// a ticket without a target branch is an issue
 		// TODO: redirect to issue page
 		if (!ticket?.targetBranch) error(404, "Pull request not found");
-
-		const reactions = buildReactions(
-			reactionPage?.output.items ?? [],
-			parent.auth?.did,
-			(did) =>
-				(reactionPage && miniDocOf(reactionPage.data, did, REACTION_AUTHOR_DOCS)?.handle) ??
-				INVALID_HANDLE
-		);
 
 		const body = ticket.body?.text ?? "";
 		const bodyHtml = body ? await renderMarkup(body, markup).catch(() => null) : null;
@@ -84,6 +88,10 @@ export const load: LayoutServerLoad = async (event) => {
 			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
 				const author = commentAuthorOf(page?.data ?? {}, item);
 				const body = item.body?.text ?? "";
+				const [bodyHtml, reactions] = await Promise.all([
+					body ? renderMarkup(body, markup).catch(() => null) : null,
+					reactionsOf(item.uri)
+				]);
 				return {
 					uri: item.uri,
 					cid: item.cid,
@@ -94,7 +102,8 @@ export const load: LayoutServerLoad = async (event) => {
 					createdAt: item.createdAt,
 					embed: item.embed,
 					body,
-					bodyHtml: body ? await renderMarkup(body, markup).catch(() => null) : null
+					bodyHtml,
+					reactions
 				};
 			})
 		);
