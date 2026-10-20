@@ -123,7 +123,7 @@
 				aria-invalid={error}
 				aria-busy={loading}
 				aria-label={label}
-				class="mt-px min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed {sizing}"
+				class="mt-px min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed pointer-coarse:text-[1rem] {sizing}"
 				{...rest}
 			/>
 		{/snippet}
