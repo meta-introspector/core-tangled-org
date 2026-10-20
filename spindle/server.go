@@ -27,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"golang.org/x/sync/singleflight"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
@@ -82,7 +83,6 @@ type executorClient interface {
 
 type Spindle struct {
 	jc          *jetstream.JetstreamClient
-	tap         *Tap
 	backfill    *backfill
 	db          *db.DB
 	e           *rbac.Enforcer
@@ -283,10 +283,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	collections := []string{
-		tangled.RepoNSID,
-		tangled.RepoCollaboratorNSID,
-		tangled.RepoPullNSID,
-		tangled.RepoPullStatusNSID,
+		org_tangled.RepoDeclarationNSID,
+		org_tangled.RepoManifestNSID,
+		org_tangled.GraphCollaboratorNSID,
 	}
 	// the trailing false is logDids, on would log a line for every did added
 	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, "spindle", collections, nil, log.SubLogger(logger, "jetstream"), d, true, false)
@@ -295,10 +294,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	spindle.jc = jc
 	jc.AddDid(cfg.Server.Owner)
-	// repo and pull (status) records come from anyone, so they skip the did filter
-	jc.ExemptCollection(tangled.RepoNSID)
-	jc.ExemptCollection(tangled.RepoPullNSID)
-	jc.ExemptCollection(tangled.RepoPullStatusNSID)
+	// repo dids aren't known up front, so these skip the did filter
+	jc.ExemptCollection(org_tangled.RepoManifestNSID)
+	jc.ExemptCollection(org_tangled.GraphCollaboratorNSID)
 
 	allowlisted, err := db.ListAllowlist(d)
 	if err != nil {
@@ -338,7 +336,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	if err != nil {
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
-	spindle.tap = NewTapClient(spindle)
 	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 
 	keepLifecycle = true
@@ -427,7 +424,6 @@ func (s *Spindle) Start(ctx context.Context) error {
 	if s.cfg.Role != config.RoleExecutor {
 		s.resumeWipes(ctx)
 
-		s.tap.Start(runCtx)
 		owners, err := s.backfillOwners()
 		if err != nil {
 			return err
@@ -504,6 +500,15 @@ func (s *Spindle) Start(ctx context.Context) error {
 		s.l.Warn("executor shutdown did not complete", "err", err)
 	}
 	cancelWait()
+
+	// the final cursor save has to land before the db closes
+	if s.jc != nil {
+		select {
+		case <-s.jc.Done():
+		case <-time.After(serverShutdownTimeout):
+			s.l.Warn("jetstream did not save its cursor before shutdown")
+		}
+	}
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	shutdownErr := server.Shutdown(shutdownCtx)
@@ -1173,14 +1178,6 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 
 func (s *Spindle) newRepoPath(repo syntax.DID) string {
 	return filepath.Join(s.cfg.Server.RepoDir, repo.String())
-}
-
-func (s *Spindle) newRepoCloneUrl(knot string, did syntax.DID) string {
-	scheme := "https://"
-	if s.cfg != nil && s.cfg.Server.Dev {
-		scheme = "http://"
-	}
-	return fmt.Sprintf("%s%s/%s", scheme, knot, did)
 }
 
 const RequiredVersion = "2.49.0"

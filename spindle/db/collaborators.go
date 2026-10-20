@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"fmt"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -47,28 +46,6 @@ func scanCollab(row interface{ Scan(...any) error }) (*RepoCollaborator, error) 
 		Subject:  syntax.DID(subject),
 		RepoDid:  syntax.DID(repoDid),
 	}, nil
-}
-
-func (d *DB) GetRepoCollaborator(ownerDid syntax.DID, rkey syntax.RecordKey) (*RepoCollaborator, error) {
-	return scanCollab(d.QueryRow(
-		`select owner_did, rkey, subject, repo_did from repo_collaborators where owner_did = ? and rkey = ?`,
-		ownerDid.String(), rkey.String(),
-	))
-}
-
-func (d *DB) DeleteRepoCollaborator(ownerDid syntax.DID, rkey syntax.RecordKey) error {
-	res, err := d.Exec(`delete from repo_collaborators where owner_did = ? and rkey = ?`, ownerDid.String(), rkey.String())
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return sql.ErrNoRows
-	}
-	return nil
 }
 
 func (d *DB) DeleteRepoCollaboratorBySubjectRepo(subject, repoDid syntax.DID) error {

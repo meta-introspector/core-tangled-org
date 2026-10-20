@@ -83,20 +83,6 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		);
 
 
-		create table if not exists feed_cursors (
-			knot text primary key,
-			seq integer not null,
-			feed text not null default 'atproto'
-		);
-
-		create table if not exists feed_refs (
-			repo_did text not null,
-			rkey     text not null,
-			sha      text not null,
-
-			primary key (repo_did, rkey)
-		);
-
 		create table if not exists repo_collaborators (
 			id        integer primary key autoincrement,
 			owner_did text not null,
@@ -319,14 +305,6 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			rounds     integer not null,
 			updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
 			primary key (repo_did, rkey)
-		);
-
-		-- the rev of the last version spindle handled of each repo and
-		-- collaborator record, kept for deletes too, so an older version
-		-- arriving late from a backfill can't undo a newer one
-		create table if not exists record_revs (
-			uri text primary key,
-			rev text not null
 		);
 
 		-- backfilled records that kept failing, retried on their own so the
@@ -1038,24 +1016,6 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
-	if err := orm.RunMigration(conn, logger, "add-feed-to-feed-cursors", func(tx *sql.Tx) error {
-		var present int
-		if err := tx.QueryRow(
-			`select count(*) from pragma_table_info('feed_cursors') where name = 'feed'`,
-		).Scan(&present); err != nil {
-			return err
-		}
-		if present != 0 {
-			return nil
-		}
-		_, err := tx.Exec(
-			`alter table feed_cursors add column feed text not null default 'atproto'`,
-		)
-		return err
-	}); err != nil {
-		return err
-	}
-
 	if err := orm.RunMigration(conn, logger, "schedule-runs-prune-index", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`create index if not exists idx_schedule_runs_prune on schedule_runs(scheduled_at)`)
 		return err
@@ -1118,6 +1078,16 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		_, err := tx.Exec(`
 			drop table if exists spindle_members;
 			drop table if exists known_dids;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "drop-unused-feed-tables", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			drop table if exists feed_cursors;
+			drop table if exists feed_refs;
+			drop table if exists record_revs;
 		`)
 		return err
 	}); err != nil {

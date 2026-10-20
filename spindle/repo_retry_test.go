@@ -1,11 +1,15 @@
 package spindle
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/tapc"
 )
 
 func pendingRetries(t *testing.T, d *db.DB) []syntax.DID {
@@ -72,5 +76,44 @@ func TestRepoRetriesSurviveARestart(t *testing.T) {
 	restarted.fail(d, testRepoDid)
 	if attempts, err := d.RepoRetryAttempts(testRepoDid); err != nil || attempts != 3 {
 		t.Fatalf("attempts after a restart = %d, %v, want the count to carry on at 3", attempts, err)
+	}
+}
+
+func TestAFailedLiveRefreshIsRetriedUntilItWorks(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	env.knot.failing = true
+	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordUpdateAction, org_tangled.RepoManifest{})
+	if err := env.s.processEvent(context.Background(), evt); err == nil {
+		t.Fatal("processEvent hid a knot failure")
+	}
+	if left := pendingRetries(t, env.s.db); !slices.Equal(left, []syntax.DID{testRepoDid}) {
+		t.Fatalf("retry set = %v, want the repo whose refresh failed", left)
+	}
+
+	env.knot.failing = false
+	if err := env.s.RefreshRepo(context.Background(), testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+	if left := pendingRetries(t, env.s.db); len(left) != 0 {
+		t.Fatalf("a successful refresh left %v pending", left)
+	}
+}
+
+func TestAFailedBackfillRefreshIsNotRetriedHere(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	env.knot.failing = true
+	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordUpdateAction, org_tangled.RepoManifest{})
+	evt.Record.Live = false
+	if err := env.s.processEvent(context.Background(), evt); err == nil {
+		t.Fatal("processEvent hid a knot failure")
+	}
+	if left := pendingRetries(t, env.s.db); len(left) != 0 {
+		t.Fatalf("backfill parks its own failures, pending = %v", left)
 	}
 }

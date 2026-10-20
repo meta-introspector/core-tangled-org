@@ -24,7 +24,7 @@ func TestPipelineIdentityFinalSchemaHasNoLegacyState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, table := range []string{"events", "events_legacy", "pipeline_log_renames"} {
+	for _, table := range []string{"events", "events_legacy", "pipeline_log_renames", "feed_cursors", "feed_refs"} {
 		var count int
 		if err := database.QueryRow(`select count(*) from sqlite_master where type = 'table' and name = ?`, table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("legacy table %s count = %d, %v", table, count, err)

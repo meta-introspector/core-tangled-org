@@ -8,29 +8,173 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
 
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
 )
 
-func TestTapProcessEventIgnoresPullRecords(t *testing.T) {
-	client := &Tap{}
-	err := client.processEvent(context.Background(), tapc.Event{
+func recordEvent(did syntax.DID, collection, rkey string, action tapc.RecordAction, record any) tapc.Event {
+	raw, _ := json.Marshal(record)
+	return tapc.Event{
 		Type: tapc.EvtRecord,
 		Record: &tapc.RecordEventData{
 			Live:       true,
-			Did:        syntax.DID("did:plc:jge3zxi7lgrfnvhzcgrimeo7"),
-			Collection: syntax.NSID(tangled.RepoPullNSID),
-			Rkey:       syntax.RecordKey("3mrhpypucbsg4"),
-			Action:     tapc.RecordCreateAction,
-			Record:     json.RawMessage(`{`),
+			Did:        did,
+			Collection: syntax.NSID(collection),
+			Rkey:       syntax.RecordKey(rkey),
+			Action:     action,
+			Record:     raw,
 		},
-	})
-	if err != nil {
-		t.Fatalf("Tap.processEvent() returned an error for a pull record: %v", err)
 	}
 }
 
-func TestJetstreamToTapEventMarksPullRecordsLive(t *testing.T) {
+func TestProcessEventIgnoresOtherCollections(t *testing.T) {
+	env := newEnsureEnv(t)
+	for _, collection := range []string{tangled.RepoNSID, tangled.RepoCollaboratorNSID, tangled.RepoPullNSID, tangled.RepoPullStatusNSID} {
+		evt := recordEvent("did:plc:someone", collection, "3mrhpypucbsg4", tapc.RecordCreateAction, map[string]string{"title": "x"})
+		if err := env.s.processEvent(context.Background(), evt); err != nil {
+			t.Fatalf("processEvent(%s): %v", collection, err)
+		}
+	}
+	if env.knot.count() != 0 {
+		t.Fatalf("knot was asked %d times for records spindle no longer reads", env.knot.count())
+	}
+}
+
+func TestManifestEventForAnUnknownRepoNeedsToNameThisSpindle(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+
+	other := org_tangled.RepoManifest{Spindle: ptr("did:web:other.example.com")}
+	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordUpdateAction, other)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.knot.count() != 0 || len(env.rows(t)) != 0 {
+		t.Fatalf("a manifest for another spindle cost %d knot requests, rows %+v", env.knot.count(), env.rows(t))
+	}
+
+	mine := org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())}
+	evt = recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, mine)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestManifestEventForAKnownRepoReadsTheKnot(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	// the event body is empty on purpose, the knot's manifest is what counts
+	env.manifest("repo", "did:web:other.example.com")
+	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordUpdateAction, org_tangled.RepoManifest{})
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("moved repo kept, rows = %+v", rows)
+	}
+}
+
+func TestManifestDeleteForAKnownRepoForgetsIt(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, "self")
+	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordDeleteAction, nil)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestCollaboratorEventsOnlyMatterForKnownRepos(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob)
+	evt := recordEvent(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String(), tapc.RecordCreateAction, map[string]string{})
+
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.knot.count() != 0 {
+		t.Fatalf("collaborator of an unknown repo cost %d knot requests", env.knot.count())
+	}
+
+	env.ensure(t)
+	env.knot.erase(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String())
+	evt = recordEvent(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String(), tapc.RecordDeleteAction, nil)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.collaborator(t, testBob) {
+		t.Error("bob kept access after his collaborator record went away")
+	}
+}
+
+func TestDeclarationEventsLeadToTheRepo(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+
+	declaration := org_tangled.RepoDeclaration{Repo: testRepoDid.String()}
+	evt := recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordCreateAction, declaration)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("a declaration backfill didn't register the repo, rows = %+v", rows)
+	}
+
+	env.knot.undeclare(testOwner, "repo")
+	evt = recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordDeleteAction, nil)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("deleting the declaration forgot the repo, rows = %+v", rows)
+	}
+}
+
+func TestDeclarationDeleteForARowWithoutARepoDidIsSkipped(t *testing.T) {
+	env := newEnsureEnv(t)
+	if err := env.s.db.AddRepo(db.Repo{Knot: env.knot.host(), Owner: testOwner, Rkey: "repo"}); err != nil {
+		t.Fatal(err)
+	}
+
+	evt := recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordDeleteAction, nil)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.knot.count() != 0 {
+		t.Fatalf("a legacy row cost %d knot requests", env.knot.count())
+	}
+}
+
+func TestDeclarationFromAnOutsiderCostsNothing(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	if err := db.AddToAllowlist(env.s.db, "did:plc:someoneelse"); err != nil {
+		t.Fatal(err)
+	}
+
+	declaration := org_tangled.RepoDeclaration{Repo: testRepoDid.String()}
+	evt := recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordCreateAction, declaration)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.knot.count() != 0 {
+		t.Fatalf("an owner outside the allow-list cost %d knot requests", env.knot.count())
+	}
+}
+
+func TestJetstreamToTapEventMarksRecordsLive(t *testing.T) {
 	tests := []struct {
 		name      string
 		operation string
@@ -48,26 +192,113 @@ func TestJetstreamToTapEventMarksPullRecordsLive(t *testing.T) {
 				Kind: models.EventKindCommit,
 				Commit: &models.Commit{
 					Operation:  tt.operation,
-					Collection: tangled.RepoPullNSID,
-					RKey:       "3mrhpypucbsg4",
-					Record:     json.RawMessage(`{"title":"test"}`),
+					Collection: org_tangled.RepoManifestNSID,
+					RKey:       "self",
+					Record:     json.RawMessage(`{"declaration":{}}`),
 				},
 			})
 			if !ok {
-				t.Fatal("jetstreamToTapEvent() rejected a valid pull event")
+				t.Fatal("jetstreamToTapEvent() rejected a valid event")
 			}
-			if event.Record == nil {
-				t.Fatal("jetstreamToTapEvent() returned no record")
+			if event.Record == nil || !event.Record.Live {
+				t.Fatalf("converted event = %+v, want a live record", event.Record)
 			}
-			if !event.Record.Live {
-				t.Error("converted pull event is not live")
-			}
-			if event.Record.Collection.String() != tangled.RepoPullNSID {
-				t.Errorf("collection = %q, want %q", event.Record.Collection, tangled.RepoPullNSID)
+			if event.Record.Collection.String() != org_tangled.RepoManifestNSID {
+				t.Errorf("collection = %q", event.Record.Collection)
 			}
 			if event.Record.Action != tt.action {
 				t.Errorf("action = %q, want %q", event.Record.Action, tt.action)
 			}
 		})
+	}
+}
+
+func manifestCommit(env *ensureEnv) *models.Event {
+	raw, _ := json.Marshal(org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())})
+	return &models.Event{
+		Did:  testRepoDid.String(),
+		Kind: models.EventKindCommit,
+		Commit: &models.Commit{
+			Operation:  models.CommitOperationCreate,
+			Collection: org_tangled.RepoManifestNSID,
+			RKey:       "self",
+			Record:     raw,
+		},
+	}
+}
+
+func TestIngestRoutesJetstreamCommitsIntoEnsureRepo(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob)
+
+	if err := env.s.ingest()(context.Background(), manifestCommit(env)); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 || !env.collaborator(t, testBob) {
+		t.Fatalf("jetstream commit didn't register the repo, rows = %+v", rows)
+	}
+}
+
+func TestDeclarationArrivingAfterTheManifestEnrollsTheRepo(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.manifest("repo", env.spindleDid())
+
+	manifest := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())})
+	if err := env.s.processEvent(context.Background(), manifest); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("repo served before its owner declared it, rows = %+v", rows)
+	}
+
+	env.knot.declare(testOwner, "repo", testRepoDid)
+	declaration := recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordCreateAction, org_tangled.RepoDeclaration{Repo: testRepoDid.String()})
+	if err := env.s.processEvent(context.Background(), declaration); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("the declaration didn't enrol the repo, rows = %+v", rows)
+	}
+}
+
+func TestIngestReturnsAnEventCutByShutdownSoTheCursorStaysBehindIt(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob)
+	event := manifestCommit(env)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := env.s.ingest()(ctx, event); err == nil {
+		t.Fatal("an event cut by shutdown was reported handled")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("a cancelled event still registered the repo: %+v", rows)
+	}
+	if err := env.s.ingest()(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeclarationFromANonOwnerDoesNotRefreshAServedRepo(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	before := env.knot.count()
+
+	declaration := org_tangled.RepoDeclaration{Repo: testRepoDid.String()}
+	evt := recordEvent("did:plc:newowner", org_tangled.RepoDeclarationNSID, "whatever", tapc.RecordCreateAction, declaration)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if got := env.knot.count(); got != before {
+		t.Fatalf("a stranger's declaration cost %d knot requests", got-before)
+	}
+
+	evt = recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordUpdateAction, declaration)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if env.knot.count() == before {
+		t.Error("the owner's own declaration no longer refreshes the repo")
 	}
 }

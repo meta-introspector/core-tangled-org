@@ -24,7 +24,7 @@ import (
 	"github.com/gorilla/websocket"
 	hydrant "tangled.org/ptr.pet/hydrant/ffi/go"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
 )
@@ -51,9 +51,12 @@ const (
 	hydrantDidBatch = 1000
 )
 
-// jetstream carries every live change to these, so hydrant is only here for the
-// records that already existed before spindle started following an owner
-var backfillCollections = []string{tangled.RepoNSID, tangled.RepoCollaboratorNSID}
+// jetstream has the live changes, so these are only the gaps it missed
+var backfillCollections = []string{
+	org_tangled.RepoDeclarationNSID,
+	org_tangled.RepoManifestNSID,
+	org_tangled.GraphCollaboratorNSID,
+}
 
 type embeddedHydrant interface {
 	Done() <-chan struct{}
@@ -101,7 +104,7 @@ func newBackfill(s *Spindle, l *slog.Logger, dir string) *backfill {
 		l:           l,
 		dir:         dir,
 		start:       startHydrant,
-		handle:      func(ctx context.Context, evt tapc.Event) error { return s.tap.processEvent(ctx, evt) },
+		handle:      func(ctx context.Context, evt tapc.Event) error { return s.processEvent(ctx, evt) },
 		wake:        make(chan struct{}, 1),
 		poll:        backfillPollInterval,
 		retryBase:   time.Second,

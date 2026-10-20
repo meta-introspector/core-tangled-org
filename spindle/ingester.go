@@ -2,13 +2,19 @@ package spindle
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/tapc"
 )
@@ -43,21 +49,15 @@ func (s *Spindle) ingest() Ingester {
 			span.SetAttributes(attrs...)
 		}
 		var err error
-		switch e.Commit.Collection {
-		case tangled.RepoNSID, tangled.RepoCollaboratorNSID:
-			if evt, ok := jetstreamToTapEvent(e); ok {
-				err = s.tap.processEvent(ctx, evt)
-			}
-		case tangled.RepoPullNSID:
-			if evt, ok := jetstreamToTapEvent(e); ok {
-				err = s.processPull(ctx, evt.Record)
-			}
-		case tangled.RepoPullStatusNSID:
-			if evt, ok := jetstreamToTapEvent(e); ok {
-				err = s.processPullStatus(ctx, evt.Record)
-			}
+		if evt, ok := jetstreamToTapEvent(e); ok {
+			err = s.processEvent(ctx, evt)
 		}
 
+		// leave a cancelled event unconsumed, or the cursor moves past it
+		if err != nil && ctx.Err() != nil {
+			span.SetStatus(codes.Error, "cancelled while processing a jetstream event")
+			return err
+		}
 		if err != nil {
 			s.l.WarnContext(ctx, "failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
 			s.metrics.RecordEventIngestion("jetstream", "error")
@@ -69,6 +69,108 @@ func (s *Spindle) ingest() Ingester {
 
 		return nil
 	}
+}
+
+// the firehose sees every repo, so each handler drops what spindle doesn't track
+func (s *Spindle) processEvent(ctx context.Context, evt tapc.Event) error {
+	if evt.Type != tapc.EvtRecord || evt.Record == nil {
+		return nil
+	}
+	rec := evt.Record
+	var handle func(context.Context, *tapc.RecordEventData) error
+	switch rec.Collection.String() {
+	case org_tangled.RepoManifestNSID:
+		handle = s.onManifest
+	case org_tangled.GraphCollaboratorNSID:
+		handle = s.onCollaborator
+	case org_tangled.RepoDeclarationNSID:
+		handle = s.onDeclaration
+	default:
+		return nil
+	}
+	source := "backfill"
+	if rec.Live {
+		source = "live"
+	}
+	if err := handle(ctx, rec); err != nil {
+		s.metrics.RecordRepoRecord(source, "failed")
+		return err
+	}
+	s.metrics.RecordRepoRecord(source, "applied")
+	return nil
+}
+
+func (s *Spindle) onManifest(ctx context.Context, rec *tapc.RecordEventData) error {
+	if rec.Rkey != knotclient.ManifestRkey {
+		return nil
+	}
+	known, err := s.knowsRepo(rec.Did)
+	if err != nil {
+		return err
+	}
+	if !known {
+		if rec.Action == tapc.RecordDeleteAction {
+			return nil
+		}
+		var manifest org_tangled.RepoManifest
+		if err := json.Unmarshal(rec.Record, &manifest); err != nil {
+			s.l.Warn("skipping invalid manifest record", "repo", rec.Did, "err", err)
+			return nil
+		}
+		if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
+			return nil
+		}
+	}
+	return s.refreshForEvent(ctx, rec, rec.Did)
+}
+
+func (s *Spindle) onCollaborator(ctx context.Context, rec *tapc.RecordEventData) error {
+	known, err := s.knowsRepo(rec.Did)
+	if err != nil || !known {
+		return err
+	}
+	return s.refreshForEvent(ctx, rec, rec.Did)
+}
+
+// delete events carry no record, so the repo has to be found by owner and rkey
+func (s *Spindle) onDeclaration(ctx context.Context, rec *tapc.RecordEventData) error {
+	if rec.Action == tapc.RecordDeleteAction {
+		repo, err := s.db.GetRepoByOwnerRkey(rec.Did, rec.Rkey)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// old rows can have an empty repo did, so there's nothing to refresh
+		if repo.RepoDid == "" {
+			return nil
+		}
+		return s.refreshForEvent(ctx, rec, repo.RepoDid)
+	}
+	var declaration org_tangled.RepoDeclaration
+	if err := json.Unmarshal(rec.Record, &declaration); err != nil {
+		s.l.Warn("skipping invalid declaration record", "owner", rec.Did, "err", err)
+		return nil
+	}
+	repoDid, err := syntax.ParseDID(declaration.Repo)
+	if err != nil {
+		s.l.Warn("skipping declaration with a malformed repo did", "owner", rec.Did, "repo", declaration.Repo)
+		return nil
+	}
+	rows, err := s.db.ReposByDid(repoDid)
+	if err != nil {
+		return err
+	}
+	if len(rows) > 0 {
+		// anyone can write a declaration naming a served repo, and every refresh costs round trips
+		if !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Owner == rec.Did }) {
+			return nil
+		}
+	} else if enrolled, err := db.Enrolls(s.db, rec.Did); err != nil || !enrolled {
+		return err
+	}
+	return s.refreshForEvent(ctx, rec, repoDid)
 }
 
 func jetstreamToTapEvent(e *models.Event) (tapc.Event, bool) {

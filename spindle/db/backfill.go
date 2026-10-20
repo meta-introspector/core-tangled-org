@@ -2,29 +2,8 @@ package db
 
 import (
 	"database/sql"
-	"errors"
 	"time"
 )
-
-func (d *DB) RecordRev(uri string) (string, error) {
-	var rev string
-	err := d.QueryRow(`select rev from record_revs where uri = ?`, uri).Scan(&rev)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return rev, err
-}
-
-// revs are tids, so comparing them as text picks the newer one
-func (d *DB) SetRecordRev(uri, rev string) error {
-	_, err := d.Exec(
-		`insert into record_revs (uri, rev) values (?, ?)
-		 on conflict(uri) do update set rev = excluded.rev
-		 where excluded.rev > record_revs.rev`,
-		uri, rev,
-	)
-	return err
-}
 
 type ParkedRecord struct {
 	URI      string
