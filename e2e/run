@@ -33,6 +33,8 @@ if [ "$E2E_STACK" = pc ]; then
 	root="$(cd "$here/.." && pwd)"
 	E2E_KNOT_SCAN="${E2E_KNOT_SCAN:-$(here="$root/localinfra/pc" && . "$here/bin/env.sh" && echo "$TNGL_STATE/data/knot2/repositories")}"
 	export E2E_KNOT_SCAN
+	E2E_PC_STATE="${E2E_PC_STATE:-$(here="$root/localinfra/pc" && . "$here/bin/env.sh" && echo "$TNGL_STATE")}"
+	export E2E_PC_STATE
 	# playwright's own chromium download won't run here, so the nix app supplies one
 	if [ -z "${E2E_CHROMIUM:-}" ] && command -v nix >/dev/null 2>&1; then
 		E2E_CHROMIUM=$(cd "$root" && nix run .#localinfra -- --exec printenv E2E_CHROMIUM 2>/dev/null) || E2E_CHROMIUM=

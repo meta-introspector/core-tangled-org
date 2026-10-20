@@ -19,6 +19,18 @@ export default defineConfig({
 	projects: [
 		{ name: "setup", testMatch: "harness/auth.setup.ts" },
 		{ name: "flows", testDir: "specs", dependencies: ["setup"] },
+		// stops stack processes, so it only runs on pc with E2E_OUTAGES=1
+		...(process.env.E2E_STACK === "pc" && process.env.E2E_OUTAGES
+			? [
+					{
+						name: "outages",
+						testDir: "outages",
+						dependencies: ["setup"],
+						fullyParallel: false,
+						timeout: 300_000
+					}
+				]
+			: []),
 		...(process.env.E2E_SWEEP ? [{ name: "sweep", testDir: "tools" }] : [])
 	]
 });

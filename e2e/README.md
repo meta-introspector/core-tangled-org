@@ -33,6 +33,14 @@ service urls come from `E2E_*_URL` (see `harness/config.ts`) and default to the 
 hostnames. making accounts needs the pds admin password, read from `localinfra/pds.env` or
 `E2E_PDS_ADMIN_PASSWORD`.
 
+## outages
+
+`outages/` holds flows that stop and start stack processes, so they only exist on the pc stack
+when asked for, because they would break flows running beside them:
+`E2E_OUTAGES=1 pnpm exec playwright test --project=outages`. they stop spindle through process-compose's socket and
+rewind its saved jetstream cursor (`harness/processes.ts`, `E2E_PC_STATE` is the stack's state
+dir, `run` sets it). a failed flow starts spindle again in its afterEach.
+
 ## cleanup
 
 every flow removes its own accounts and repos. `pnpm e2e:sweep` cleans up what the tests
