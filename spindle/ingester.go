@@ -85,6 +85,10 @@ func (s *Spindle) processEvent(ctx context.Context, evt tapc.Event) error {
 		handle = s.onCollaborator
 	case org_tangled.RepoDeclarationNSID:
 		handle = s.onDeclaration
+	case org_tangled.TrackTicketNSID:
+		handle = s.onTicket
+	case org_tangled.ReviewPatchNSID:
+		handle = s.onPatch
 	default:
 		return nil
 	}

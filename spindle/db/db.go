@@ -299,13 +299,23 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		create index if not exists idx_webhook_deliveries_webhook_id on webhook_deliveries(webhook_id);
 		create unique index if not exists idx_webhook_deliveries_delivery_id on webhook_deliveries(delivery_id);
 
-		create table if not exists pull_rounds (
-			repo_did   text not null,
-			rkey       text not null,
-			rounds     integer not null,
-			updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+		-- what a pull's transitions are derived from, the stream only says that something changed
+		create table if not exists pull_tickets (
+			repo_did text not null,
+			rkey     text not null,
+			author   text not null,
+			state    text not null,
 			primary key (repo_did, rkey)
 		);
+		create table if not exists pull_patches (
+			repo_did   text not null,
+			rkey       text not null,
+			ticket     text not null,
+			head       text not null,
+			created_at text not null,
+			primary key (repo_did, rkey)
+		);
+		create index if not exists idx_pull_patches_ticket on pull_patches(repo_did, ticket);
 
 		-- backfilled records that kept failing, retried on their own so the
 		-- backfill stream doesn't wait on them
@@ -1117,6 +1127,64 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 				on pipelines(repo_did, commit_sha, ref, old_sha) where kind = 'push'
 		`)
 		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "drop-pull-rounds", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`drop table if exists pull_rounds`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "pull-events-and-patch-sources", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- a derived pull request event until its webhook and pipeline ran, pipeline_id is
+			-- minted up front so a retry can tell its pipeline already exists
+			create table if not exists pull_events (
+				id            integer primary key autoincrement,
+				repo_did      text not null,
+				ticket        text not null,
+				event         text not null,
+				author        text not null,
+				sender        text not null,
+				pull          blob not null,
+				rounds        integer not null,
+				head          text not null,
+				source_repo   text not null,
+				source_branch text not null,
+				pipeline_id   text not null,
+				webhook_fired integer not null default 0,
+				attempts      integer not null default 0,
+				due           integer not null
+			);
+			create index if not exists idx_pull_events_due on pull_events(due);
+
+			-- live pull request records whose handler failed before it stored anything
+			create table if not exists record_retries (
+				repo_did   text not null,
+				collection text not null,
+				rkey       text not null,
+				attempts   integer not null,
+				due        integer not null,
+				primary key (repo_did, collection, rkey)
+			);
+		`)
+		if err != nil {
+			return err
+		}
+		for _, column := range []string{"source_repo", "source_branch"} {
+			present, err := tableHasColumn(tx, "pull_patches", column)
+			if err != nil {
+				return err
+			}
+			if present {
+				continue
+			}
+			if _, err := tx.Exec(`alter table pull_patches add column ` + column + ` text not null default ''`); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

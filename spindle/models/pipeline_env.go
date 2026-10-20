@@ -126,10 +126,12 @@ func PipelineEnvVarsForSource(tr *tangled.Pipeline_TriggerMetadata, pipelineId P
 
 	case workflow.TriggerKindPullRequest:
 		if tr.PullRequest != nil {
-			// for PRs, ref is the source branch
-			env["TANGLED_REF"] = "refs/heads/" + tr.PullRequest.SourceBranch
-			env["TANGLED_REF_NAME"] = tr.PullRequest.SourceBranch
-			env["TANGLED_REF_TYPE"] = "branch"
+			// for PRs, ref is the source branch, which older patches and fork pulls don't have
+			if tr.PullRequest.SourceBranch != "" {
+				env["TANGLED_REF"] = "refs/heads/" + tr.PullRequest.SourceBranch
+				env["TANGLED_REF_NAME"] = tr.PullRequest.SourceBranch
+				env["TANGLED_REF_TYPE"] = "branch"
+			}
 			env["TANGLED_SHA"] = tr.PullRequest.SourceSha
 			env["TANGLED_COMMIT_SHA"] = tr.PullRequest.SourceSha
 

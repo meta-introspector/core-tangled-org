@@ -270,17 +270,25 @@ func (r *fakeRepo) git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// pushed to its own branch so the sha stays reachable
 func (r *fakeRepo) commit(t *testing.T) string {
+	t.Helper()
+	return r.commitWorkflows(t, map[string]string{
+		"ci.yaml": "engine: dummy\nwhen:\n  - event: push\n    branch: main\nsteps:\n  - name: hi\n    command: echo hi\n",
+	})
+}
+
+// pushed to its own branch so the sha stays reachable
+func (r *fakeRepo) commitWorkflows(t *testing.T, files map[string]string) string {
 	t.Helper()
 	r.n++
 	workflows := filepath.Join(r.work, ".tangled", "workflows")
 	if err := os.MkdirAll(workflows, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ci := "engine: dummy\nwhen:\n  - event: push\n    branch: main\nsteps:\n  - name: hi\n    command: echo hi\n"
-	if err := os.WriteFile(filepath.Join(workflows, "ci.yaml"), []byte(ci), 0o644); err != nil {
-		t.Fatal(err)
+	for name, contents := range files {
+		if err := os.WriteFile(filepath.Join(workflows, name), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(r.work, "n"), []byte(strconv.Itoa(r.n)), 0o644); err != nil {
 		t.Fatal(err)
@@ -309,6 +317,7 @@ type world struct {
 	gitHold      *hold
 	manifestHold *hold
 	gitFetches   atomic.Int32
+	gitFailing   atomic.Bool
 	heldReads    atomic.Int32
 }
 
@@ -391,6 +400,10 @@ func (w *world) serveGit(rw http.ResponseWriter, r *http.Request) {
 			http.Error(rw, "boom", http.StatusInternalServerError)
 			return
 		}
+	}
+	if w.gitFailing.Load() {
+		http.Error(rw, "boom", http.StatusInternalServerError)
+		return
 	}
 	if w.cgi == nil {
 		http.Error(rw, "no git", http.StatusNotFound)

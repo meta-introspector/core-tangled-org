@@ -30,18 +30,34 @@ func (r *repoRetries) clock() time.Time {
 }
 
 func (r *repoRetries) fail(d *db.DB, did syntax.DID) (bool, error) {
+	return r.failWith(
+		func() (int, error) { return d.RepoRetryAttempts(did) },
+		func(attempts int, due time.Time) error { return d.PutRepoRetry(did, attempts, due) },
+		func() error { return d.DeleteRepoRetry(did) },
+	)
+}
+
+// counts one more failure in whichever store the callbacks reach, false once it's out of tries
+func (r *repoRetries) failWith(prior func() (int, error), put func(attempts int, due time.Time) error, drop func() error) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	prior, err := d.RepoRetryAttempts(did)
+	n, err := prior()
 	if err != nil {
 		return false, err
 	}
-	attempts := prior + 1
-	if attempts > repoRetryAttempts {
-		return false, d.DeleteRepoRetry(did)
+	attempts, due, retained := r.next(n)
+	if !retained {
+		return false, drop()
 	}
-	due := r.clock().Add(min(repoRetryBase<<(attempts-1), repoRetryMax))
-	return true, d.PutRepoRetry(did, attempts, due)
+	return true, put(attempts, due)
+}
+
+func (r *repoRetries) next(prior int) (attempts int, due time.Time, retained bool) {
+	attempts = prior + 1
+	if attempts > repoRetryAttempts {
+		return attempts, time.Time{}, false
+	}
+	return attempts, r.clock().Add(min(repoRetryBase<<(attempts-1), repoRetryMax)), true
 }
 
 func (r *repoRetries) clear(d *db.DB, did syntax.DID) error {
@@ -53,12 +69,15 @@ func (r *repoRetries) clear(d *db.DB, did syntax.DID) error {
 func (s *Spindle) retryFailedRepos(ctx context.Context) {
 	ticker := time.NewTicker(repoRetryTick)
 	defer ticker.Stop()
+	// a crash can leave pull events that were never tried, so they don't wait for the first tick
+	s.retryPulls(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+		s.retryPulls(ctx)
 		due, err := s.db.DueRepoRetries(s.retries.clock())
 		if err != nil {
 			s.l.Error("reading the repo retries", "err", err)

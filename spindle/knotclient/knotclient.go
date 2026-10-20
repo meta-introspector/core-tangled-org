@@ -139,6 +139,23 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 	}
 }
 
+// the first version's editor made the record, later ones are stamped by whoever changed it
+func (c *Client) FirstEditor(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string) (syntax.DID, error) {
+	uri := fmt.Sprintf("at://%s/%s/%s", repo, collection, rkey)
+	q := url.Values{}
+	q.Set("uri", uri)
+	q.Set("limit", "1")
+	q.Set("order", "asc")
+	var out org_tangled.RepoListRecordVersions_Output
+	if err := c.get(ctx, k, org_tangled.RepoListRecordVersionsNSID, q, &out); err != nil {
+		return "", err
+	}
+	if len(out.Versions) == 0 {
+		return "", fmt.Errorf("%s lists no versions", uri)
+	}
+	return syntax.ParseDID(out.Versions[0].Editor)
+}
+
 func (c *Client) GetBranch(ctx context.Context, k Knot, repo syntax.DID, name string) (string, error) {
 	q := url.Values{}
 	q.Set("repo", repo.String())

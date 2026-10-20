@@ -163,8 +163,12 @@ func pipelineRef(metadata *tangled.Pipeline_TriggerMetadata) string {
 	if metadata.Push != nil {
 		return metadata.Push.Ref
 	}
-	if metadata.PullRequest != nil {
-		return "refs/heads/" + metadata.PullRequest.SourceBranch
+	if pr := metadata.PullRequest; pr != nil {
+		// "refs/heads/" alone would pool the caches of every pull without a source branch
+		if pr.SourceBranch == "" && pr.Pull != nil {
+			return *pr.Pull
+		}
+		return "refs/heads/" + pr.SourceBranch
 	}
 	if metadata.Manual != nil && metadata.Manual.Ref != nil {
 		return *metadata.Manual.Ref

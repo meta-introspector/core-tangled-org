@@ -18,6 +18,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
 )
 
@@ -724,6 +725,7 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 	}
 	return s.runPipeline(
 		ctx,
+		models.PipelineId(tid.TID()),
 		repo.RepoDid,
 		trigger,
 		nil,

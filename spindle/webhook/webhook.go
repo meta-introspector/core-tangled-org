@@ -16,13 +16,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/avast/retry-go/v4"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/google/uuid"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/hostutil"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
@@ -119,13 +119,11 @@ func (s *Service) FireRename(ctx context.Context, actor syntax.DID, repo *db.Rep
 	}
 }
 
-// FirePullRequest delivers a pull_request:* event to subscribed webhooks. repo
-// is the target repository; record is the pull record; pullAuthor authored the
-// pull; sender is the actor that triggered this transition (equal to pullAuthor
-// for created/resubmitted).
-func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent, action string, repo *db.Repo, record *tangled.RepoPull, pullAuthor, sender syntax.DID) {
-	// pull request events may originate from firehose handlers whose context is
-	// canceled promptly; detach so in-flight deliveries are not cut short
+// FirePullRequest delivers a pull_request:* event to subscribed webhooks. repo is
+// the target repository, sender is who caused this transition.
+func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent, repo *db.Repo, pr models.WebhookPullRequest, sender syntax.DID) {
+	// callers run off the stream, whose context is canceled promptly, so detach
+	// to keep in-flight deliveries from being cut short
 	ctx = context.WithoutCancel(ctx)
 
 	webhooks := s.activeWebhooksForEvent(repo.RepoDid, event)
@@ -133,29 +131,8 @@ func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent
 		return
 	}
 
-	pr := models.WebhookPullRequest{
-		Title:       record.Title,
-		State:       pullStateFromAction(action),
-		RoundNumber: len(record.Rounds),
-		Owner:       models.WebhookUser{Did: pullAuthor.String()},
-		CreatedAt:   record.CreatedAt,
-	}
-	if record.Body != nil {
-		pr.Body = *record.Body
-	}
-	if record.Target != nil {
-		pr.TargetBranch = record.Target.Branch
-	}
-	if record.Source != nil {
-		source := &models.WebhookPullRequestSource{Branch: record.Source.Branch}
-		if record.Source.Repo != nil {
-			source.Repo = *record.Source.Repo
-		}
-		pr.Source = source
-	}
-
 	payload := &models.WebhookPullRequestPayload{
-		Action:      action,
+		Action:      strings.TrimPrefix(string(event), "pull_request:"),
 		PullRequest: pr,
 		Repository:  buildRepository(repo),
 		Sender:      models.WebhookUser{Did: sender.String()},
@@ -183,19 +160,6 @@ func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev mo
 	_ = json.Unmarshal([]byte(prev.RequestBody), &meta)
 
 	s.dispatch(deliveryJob{ctx: ctx, webhook: webhook, event: prev.Event, repoFullName: meta.Repository.FullName, userAgent: "Tangled-Hook/retry", payload: []byte(prev.RequestBody)})
-}
-
-// pullStateFromAction derives the pull request state carried in the payload
-// from the lifecycle action, since the pull record does not store state.
-func pullStateFromAction(action string) string {
-	switch action {
-	case "merged":
-		return "merged"
-	case "closed":
-		return "closed"
-	default: // created, resubmitted, reopened
-		return "open"
-	}
 }
 
 func (s *Service) activeWebhooksForEvent(repoDid syntax.DID, event models.WebhookEvent) []models.Webhook {

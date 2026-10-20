@@ -126,10 +126,8 @@ type WebhookPullRequestPayload struct {
 
 // WebhookPullRequest represents pull request information in webhook payload.
 //
-// Note: the sh.tangled.repo.pull record carries no appview-assigned pull
-// number or state, so Number is 0 and State is derived from the lifecycle
-// action. HtmlUrl/PatchUrl are omitted because spindle does not know the
-// appview base URL.
+// knot2 pulls have no number, so Number stays 0, and spindle doesn't know the
+// appview's url, so HtmlUrl and PatchUrl stay empty
 type WebhookPullRequest struct {
 	Number       int                       `json:"number"`
 	Title        string                    `json:"title"`

@@ -145,6 +145,23 @@ func TestListRecordKeysFollowsCursor(t *testing.T) {
 	}
 }
 
+func TestListRecordKeysErrorsPastTheCapInsteadOfReturningAPartialList(t *testing.T) {
+	requests := 0
+	c, k := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		uri := fmt.Sprintf("at://%s/org.tangled.collaborator/did:plc:c%d", testRepo, requests)
+		json.NewEncoder(w).Encode(map[string]any{"records": []map[string]any{{"uri": uri}}, "cursor": "more"})
+	}), nil)
+
+	got, err := c.ListRecordKeys(context.Background(), k, testRepo, "org.tangled.collaborator")
+	if err == nil || got != nil {
+		t.Fatalf("got %v, err %v, want an error and no keys", got, err)
+	}
+	if requests != maxListPages {
+		t.Errorf("requests = %d, want %d", requests, maxListPages)
+	}
+}
+
 func TestKnotSchemeBeatsDevFlag(t *testing.T) {
 	k := Knot{Host: "knot.test", Scheme: "https"}
 	if got := New(nil, nil, true).CloneURL(k, testRepo); got != "https://knot.test/did:plc:repo" {

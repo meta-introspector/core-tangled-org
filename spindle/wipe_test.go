@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -105,7 +106,13 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if _, err := s.db.Exec(`insert into webhook_deliveries (webhook_id, event, delivery_id, url, success) values ((select max(id) from webhooks), 'push', ?, 'https://example.com/hook', 1)`, "d"+sfx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`insert into pull_rounds (repo_did, rkey, rounds) values (?, 'pull1', 2)`, repoDid.String()); err != nil {
+	if err := s.db.AddPullTicket(repoDid, "pull1", db.PullTicket{Author: owner, State: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddPullPatch(repoDid, db.PullPatch{Rkey: "patch1", Ticket: "pull1", Head: "abc", CreatedAt: "2026-01-01T00:00:00Z"}, db.PullEvent{RepoDid: repoDid, Ticket: "pull1", Pull: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.PutRecordRetry(db.RecordRetry{RepoDid: repoDid, Collection: "org.tangled.track.ticket", Rkey: "pull1"}, 1, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.vault.AddSecret(ctx, secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: owner}); err != nil {
@@ -159,7 +166,7 @@ func TestWipeRepoRemovesAllState(t *testing.T) {
 	}
 
 	var n int
-	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "pipelines", "workflow_statuses", "webhooks", "webhook_deliveries", "pull_rounds"} {
+	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "pipelines", "workflow_statuses", "webhooks", "webhook_deliveries", "pull_tickets", "pull_patches", "pull_events", "record_retries"} {
 		if err := s.db.QueryRow(`select count(*) from ` + table).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

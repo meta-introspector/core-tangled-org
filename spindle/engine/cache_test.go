@@ -249,6 +249,22 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 	}
 }
 
+// a pull without a source branch has its caches scoped to the pull instead
+func TestPullRequestCacheRefWithoutASourceBranch(t *testing.T) {
+	pull := "at://did:plc:repo/org.tangled.track.ticket/3kpull0000001"
+	for _, c := range []struct {
+		pr   tangled.Pipeline_PullRequestTriggerData
+		want string
+	}{
+		{tangled.Pipeline_PullRequestTriggerData{SourceBranch: "feature", Pull: &pull}, "refs/heads/feature"},
+		{tangled.Pipeline_PullRequestTriggerData{Pull: &pull}, pull},
+	} {
+		if got := pipelineRef(&tangled.Pipeline_TriggerMetadata{Kind: "pull_request", PullRequest: &c.pr}); got != c.want {
+			t.Errorf("source branch %q: ref %q, want %q", c.pr.SourceBranch, got, c.want)
+		}
+	}
+}
+
 func TestCachePlanKeepsPendingEntryThroughWorkflowDeadline(t *testing.T) {
 	d := newCacheTestDB(t)
 	repoDid, _ := addCacheTestRepo(t, d)

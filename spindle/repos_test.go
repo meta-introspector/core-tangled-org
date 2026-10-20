@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -44,6 +47,9 @@ type fakeKnot struct {
 	bare404 bool
 	// answers 500 for this collection only, the knot also plays the owner's pds
 	failCollection string
+
+	// who wrote each version of a record, oldest first, keyed like records
+	editors map[string][]syntax.DID
 }
 
 func newFakeKnot(t *testing.T) *fakeKnot {
@@ -63,6 +69,19 @@ func (k *fakeKnot) put(repo syntax.DID, collection, rkey string, value any) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.records[repo.String()+"|"+collection+"|"+rkey] = value
+}
+
+// like the knot, stamps the editor into the record and remembers every version's
+func (k *fakeKnot) putVersion(repo syntax.DID, collection, rkey string, editor syntax.DID, value map[string]any) {
+	value["x-tngl-editor"] = editor.String()
+	key := repo.String() + "|" + collection + "|" + rkey
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.editors == nil {
+		k.editors = map[string][]syntax.DID{}
+	}
+	k.records[key] = value
+	k.editors[key] = append(k.editors[key], editor)
 }
 
 func (k *fakeKnot) erase(repo syntax.DID, collection, rkey string) {
@@ -113,13 +132,41 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
 	case "com.atproto.repo.listRecords":
-		var records []map[string]any
-		for key, value := range k.records {
+		var rkeys []string
+		for key := range k.records {
 			if rkey, ok := strings.CutPrefix(key, prefix); ok {
-				records = append(records, map[string]any{"uri": "at://" + q.Get("repo") + "/" + q.Get("collection") + "/" + rkey, "value": value})
+				rkeys = append(rkeys, rkey)
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"records": records})
+		sort.Strings(rkeys)
+		// the cursor is just an offset, and a client that sends no limit gets everything
+		start, _ := strconv.Atoi(q.Get("cursor"))
+		end := len(rkeys)
+		if limit, err := strconv.Atoi(q.Get("limit")); err == nil {
+			end = min(start+limit, end)
+		}
+		var records []map[string]any
+		for _, rkey := range rkeys[min(start, end):end] {
+			records = append(records, map[string]any{"uri": "at://" + q.Get("repo") + "/" + q.Get("collection") + "/" + rkey, "value": k.records[prefix+rkey]})
+		}
+		res := map[string]any{"records": records}
+		if end < len(rkeys) {
+			res["cursor"] = strconv.Itoa(end)
+		}
+		json.NewEncoder(w).Encode(res)
+	case "org.tangled.repo.listRecordVersions":
+		uri := q.Get("uri")
+		editors, ok := k.editors[strings.ReplaceAll(strings.TrimPrefix(uri, "at://"), "/", "|")]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
+			return
+		}
+		var versions []map[string]string
+		for i, editor := range editors {
+			versions = append(versions, map[string]string{"changeId": fmt.Sprint("change", i), "editor": editor.String(), "createdAt": "2026-01-01T00:00:00Z"})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"uri": uri, "versions": versions})
 	default:
 		http.NotFound(w, r)
 	}

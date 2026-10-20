@@ -21,6 +21,7 @@ import (
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/xrpc"
+	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -88,16 +89,28 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 	}
 }
 
-func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (syntax.ATURI, error) {
+// the budget for events that fetch from a knot: one global cap and one per knot
+func (s *Spindle) acquireNotifySlot(host string) (release func(), ok bool) {
 	if s.notifyInflight.Add(1) > notifyMaxInflight {
 		s.notifyInflight.Add(-1)
+		return nil, false
+	}
+	if !s.knotInflight.acquire(host) {
+		s.notifyInflight.Add(-1)
+		return nil, false
+	}
+	return func() {
+		s.knotInflight.release(host)
+		s.notifyInflight.Add(-1)
+	}, true
+}
+
+func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (syntax.ATURI, error) {
+	release, ok := s.acquireNotifySlot(k.Host)
+	if !ok {
 		return "", xrpc.ErrNotifyBusy
 	}
-	defer s.notifyInflight.Add(-1)
-	if !s.knotInflight.acquire(k.Host) {
-		return "", xrpc.ErrNotifyBusy
-	}
-	defer s.knotInflight.release(k.Host)
+	defer release()
 
 	pipeline, err := s.notifyPush(ctx, k, repoDid, push)
 	if err != nil {
@@ -175,7 +188,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	}
 
 	trigger := pushTrigger(triggerRepo, push, oldSha, newSha)
-	pipelineId, err := s.runPipeline(ctx, repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo)
 	if err != nil {
 		return "", err
 	}

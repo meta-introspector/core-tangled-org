@@ -14,7 +14,9 @@ import (
 	"net/url"
 	pathpkg "path"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -286,6 +288,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		org_tangled.RepoDeclarationNSID,
 		org_tangled.RepoManifestNSID,
 		org_tangled.GraphCollaboratorNSID,
+		org_tangled.TrackTicketNSID,
+		org_tangled.ReviewPatchNSID,
 	}
 	// the trailing false is logDids, on would log a line for every did added
 	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, "spindle", collections, nil, log.SubLogger(logger, "jetstream"), d, true, false)
@@ -297,6 +301,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	// repo dids aren't known up front, so these skip the did filter
 	jc.ExemptCollection(org_tangled.RepoManifestNSID)
 	jc.ExemptCollection(org_tangled.GraphCollaboratorNSID)
+	jc.ExemptCollection(org_tangled.TrackTicketNSID)
+	jc.ExemptCollection(org_tangled.ReviewPatchNSID)
 
 	allowlisted, err := db.ListAllowlist(d)
 	if err != nil {
@@ -899,7 +905,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, res.KnotURL.Host(), ownership.OwnerDid.String(), ownership.Rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
+func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
 	compiler := workflow.Compiler{
@@ -931,7 +937,6 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 		return "", nil
 	}
 
-	pipelineId := models.PipelineId(tid.TID())
 	record, err := pipelinecodec.FromTangled(pipelineId, time.Now(), tpl)
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
@@ -1034,7 +1039,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, sourceInfo)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, sourceInfo)
 	if err != nil {
 		return "", err
 	}
@@ -1137,9 +1142,28 @@ func (s *Spindle) syncRepo(ctx context.Context, cloneUri, repoPath, rev string) 
 	err := s.guardedSync(ctx, cloneUri, repoPath, rev)
 	if err != nil {
 		log.FromContext(ctx).Error("sync git repo", "uri", cloneUri, "err", err)
+		if refusedByKnot(err) {
+			return errRevRefused
+		}
 		return errors.New("couldn't fetch the push from the knot")
 	}
 	return nil
+}
+
+var (
+	errRevRefused = errors.New("the knot refused to serve that commit")
+	// git only passes on the status of a refused smart http request, not the knot's reason
+	gitHTTPStatus = regexp.MustCompile(`returned error: (\d{3})`)
+)
+
+// a 4xx means the knot won't serve that commit, a retry gets the same answer unless it was busy
+func refusedByKnot(err error) bool {
+	m := gitHTTPStatus.FindStringSubmatch(err.Error())
+	if m == nil {
+		return false
+	}
+	status, _ := strconv.Atoi(m[1])
+	return status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
 }
 
 func (s *Spindle) guardedSync(ctx context.Context, cloneUri, repoPath, rev string) error {
