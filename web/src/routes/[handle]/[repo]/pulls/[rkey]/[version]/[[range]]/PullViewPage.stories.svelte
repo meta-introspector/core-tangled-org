@@ -25,6 +25,7 @@
 	import { accessFor } from "$lib/api/access";
 	import { NO_SUBJECT_LABELS } from "$lib/api/labels";
 	import type { TicketState } from "$lib/api/records";
+	import type { Did } from "$lib/api/syntax";
 	import type { PullView } from "$lib/api/pullRoute";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { PullCiApproval } from "$lib/components/repo/pulls/PullApproveCi.svelte";
@@ -75,15 +76,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			createdAt: "2025-01-01T00:00:00Z",
 			owner: { did: repo.ownerDid, handle: repo.ownerHandle }
 		},
-		source: {
-			branch: sourceBranch,
-			repo: {
-				did: sourceRepoDid,
-				slug: "core",
-				createdAt: "2026-01-01T00:00:00Z",
-				owner: { did: "did:plc:alice", handle: "alice.tngl.sh" }
-			}
-		},
+		source: { repo: sourceRepoDid as Did, branch: sourceBranch },
 		versions: pullVersions
 	};
 
@@ -122,7 +115,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			repo,
 			uri: pullUri,
-			sourceRepoDid,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			pull: { ...pull, ...pullOver },
 			commits: commitsFailed ? [] : pullCommits,

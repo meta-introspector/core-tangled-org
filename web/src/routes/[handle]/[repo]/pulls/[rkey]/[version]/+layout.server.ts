@@ -5,6 +5,7 @@ import { early, orNull, settle, stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
+import { didFromUri } from "$lib/api/uri";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { LayoutServerLoad } from "./$types";
 
@@ -12,7 +13,7 @@ export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
 
 	const versionPage = Promise.resolve(parent.pullPage).then(async (pullPage) => {
-		const { pull, sourceRepoDid } = pullPage;
+		const { pull } = pullPage;
 		const route = pullPage.versionsFailed
 			? parseDiffRoute([], "latest")
 			: event.params.version.includes("..")
@@ -34,8 +35,13 @@ export const load: LayoutServerLoad = async (event) => {
 		const version = pull.versions[route.version];
 		const commits = version
 			? await orNull(
-					listLog(ctx, sourceRepoDid as Did, version, route.mode !== "interdiff").then(
-						(log) => withAuthorHandles(log, parent.publicConfig.bobbinUrl, event.fetch)
+					listLog(
+						ctx,
+						didFromUri(pull.uri) as Did,
+						version,
+						route.mode !== "interdiff"
+					).then((log) =>
+						withAuthorHandles(log, parent.publicConfig.bobbinUrl, event.fetch)
 					)
 				)
 			: pullPage.versionsFailed

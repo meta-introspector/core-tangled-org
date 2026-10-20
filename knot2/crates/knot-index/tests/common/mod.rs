@@ -526,6 +526,7 @@ impl World {
                 base: Oid::from_hex(&"1".repeat(40)).unwrap(),
                 head: Oid::from_hex(&"2".repeat(40)).unwrap(),
             },
+            None,
             at(seconds),
             author.clone(),
         )

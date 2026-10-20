@@ -23,12 +23,18 @@ export interface PatchRange {
 	head: GitOid;
 }
 
+export interface PatchSource {
+	repo: Did;
+	branch: string;
+}
+
 // both commits have to be in the target repo already, so fork pulls don't work yet
 export const createPatch = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	ticket: AtUri,
-	{ base, head }: PatchRange
+	{ base, head }: PatchRange,
+	source: PatchSource
 ): Promise<CobRef> => {
 	const { repo, rkey } = parseCanonicalResourceUri(ticket);
 	const record: PatchRecord = {
@@ -36,6 +42,7 @@ export const createPatch = async (
 		ticket: rkey,
 		base: { oid: base },
 		head: { oid: head },
+		source,
 		createdAt: datetimeOf(new Date().toISOString())
 	};
 	return createCob(agent, knot, didOf(repo), PATCH_COLLECTION, record);
@@ -48,11 +55,12 @@ export const openPull = async (
 	repo: Did,
 	prose: TicketProse,
 	targetBranch: string,
-	range: PatchRange
+	range: PatchRange,
+	source: PatchSource
 ): Promise<CobRef> => {
 	const ticket = await createTicket(agent, knot, repo, { ...prose, targetBranch });
 	try {
-		await createPatch(agent, knot, ticket.uri, range);
+		await createPatch(agent, knot, ticket.uri, range, source);
 	} catch (cause) {
 		await eraseTicket(agent, knot, ticket).catch(() => {});
 		throw cause;

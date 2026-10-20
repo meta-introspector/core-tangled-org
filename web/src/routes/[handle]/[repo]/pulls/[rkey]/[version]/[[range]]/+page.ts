@@ -59,11 +59,11 @@ export const load: PageLoad = async (event) => {
 				route.mode === "diff" &&
 				route.base &&
 				route.head &&
-				pullPage.sourceRepoDid
+				repo.repoDid
 			) {
 				getPatchStream(
 					formatPatchUrl(parent.publicConfig.bobbinUrl, {
-						repo: pullPage.sourceRepoDid as Did,
+						repo: repo.repoDid as Did,
 						from: route.base,
 						to: route.head
 					})

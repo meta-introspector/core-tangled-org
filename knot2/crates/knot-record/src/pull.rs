@@ -1,6 +1,8 @@
 use knot_git::CommitRange;
-use knot_types::{AccountDid, Oid, RecordBody, RecordBodyError, Tid, UnixSeconds};
-use serde::{Serialize, Serializer};
+use knot_types::{
+    AccountDid, BranchName, Oid, RecordBody, RecordBodyError, RepoDid, Tid, UnixSeconds,
+};
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{CreatedAt, RecordError, encoded};
 
@@ -12,10 +14,18 @@ collection!(
     "Patch collection is valid nsid"
 );
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchSource {
+    pub repo: RepoDid,
+    pub branch: BranchName,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchRecord {
     ticket: Tid,
     range: CommitRange,
+    source: Option<PatchSource>,
     created_at: CreatedAt,
     editor: AccountDid,
 }
@@ -24,12 +34,14 @@ impl PatchRecord {
     pub fn new(
         ticket: Tid,
         range: CommitRange,
+        source: Option<PatchSource>,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
         Ok(Self {
             ticket,
             range,
+            source,
             created_at: CreatedAt::at(created_at)?,
             editor,
         })
@@ -52,6 +64,8 @@ struct PatchEncoding<'a> {
     ticket: &'a Tid,
     base: OidEncoding<'a>,
     head: OidEncoding<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'a PatchSource>,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
     #[serde(rename = "x-tngl-editor")]
@@ -69,6 +83,7 @@ impl Serialize for PatchRecord {
             head: OidEncoding {
                 oid: &self.range.head,
             },
+            source: self.source.as_ref(),
             created_at: &self.created_at,
             editor: &self.editor,
         }
@@ -103,6 +118,7 @@ mod tests {
         let record = PatchRecord::new(
             Tid::new("3lubrptx57d22").unwrap(),
             range(),
+            None,
             UnixSeconds::new(1),
             editor(),
         )
@@ -120,6 +136,7 @@ mod tests {
         let record = PatchRecord::new(
             Tid::new("3lubrptx57d22").unwrap(),
             range(),
+            None,
             UnixSeconds::new(1),
             editor(),
         )
@@ -131,5 +148,26 @@ mod tests {
         assert_eq!(value["base"]["oid"], "a".repeat(40));
         assert_eq!(value["head"]["oid"], "b".repeat(40));
         assert_eq!(value["x-tngl-editor"], editor().as_str());
+        assert!(value.get("source").is_none());
+    }
+
+    #[test]
+    fn patch_embeds_source() {
+        let source = PatchSource {
+            repo: RepoDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap(),
+            branch: BranchName::new("feat/kelp").unwrap(),
+        };
+        let record = PatchRecord::new(
+            Tid::new("3lubrptx57d22").unwrap(),
+            range(),
+            Some(source),
+            UnixSeconds::new(1),
+            editor(),
+        )
+        .unwrap();
+        let value: serde_json::Value =
+            serde_ipld_dagcbor::from_slice(record.body().unwrap().as_bytes()).unwrap();
+        assert_eq!(value["source"]["repo"], "did:plc:3fwecdnvtcscjnrx2p4n7alz");
+        assert_eq!(value["source"]["branch"], "feat/kelp");
     }
 }

@@ -4400,6 +4400,55 @@ mod merge_endpoints {
     }
 
     #[tokio::test]
+    async fn patch_keeps_its_source_and_refuses_a_bad_branch() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        let repo = create_repo_helper(&world, "scallop").await;
+        let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
+        let head = advance(&world, &repo, base, "reef.txt", "new line\n");
+        let (ticket, _) = Ticket::on(&world, &repo)
+            .opened(&world.member, "kelp")
+            .await;
+        let patch = |branch: &str| {
+            json!({
+                "$type": "org.tangled.review.patch",
+                "ticket": rkey_of(&ticket),
+                "base": { "oid": base.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "source": { "repo": repo, "branch": branch },
+                "createdAt": "2026-09-11T00:00:00Z"
+            })
+        };
+        let collection = RecordCollection::new("org.tangled.review.patch").unwrap();
+
+        let written = ok(create_as(
+            &world,
+            &world.member,
+            &repo,
+            &collection,
+            None,
+            patch("feat/kelp"),
+        )
+        .await);
+        let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
+        assert_eq!(record["value"]["source"]["repo"], repo.as_str());
+        assert_eq!(record["value"]["source"]["branch"], "feat/kelp");
+
+        failed(
+            create_as(
+                &world,
+                &world.member,
+                &repo,
+                &collection,
+                None,
+                patch("a..b"),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+    }
+
+    #[tokio::test]
     async fn merge_check_reports_clean_conflicted_and_missing_patches() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);

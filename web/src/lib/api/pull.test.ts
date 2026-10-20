@@ -11,6 +11,7 @@ const repo = didOf("did:plc:barnacle");
 const ticketUri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const patchUri = atUriOf("at://did:plc:barnacle/org.tangled.review.patch/bafypatch");
 const range = { base: gitOidOf("a".repeat(40)), head: gitOidOf("b".repeat(40)) };
+const source = { repo, branch: "feat/kelp" };
 
 const load = async (responses: (() => Response)[]) => {
 	vi.resetModules();
@@ -67,7 +68,8 @@ describe("pull writes on the knot", () => {
 			repo,
 			{ title: "kelp", body: "" },
 			"main",
-			range
+			range,
+			source
 		);
 
 		expect(opened).toMatchObject({ uri: ticketUri, cid: "bafyreiticket" + "a".repeat(46) });
@@ -78,7 +80,12 @@ describe("pull writes on the knot", () => {
 		expect(calls[0].body?.record).not.toHaveProperty("body");
 		expect(calls[1].body).toMatchObject({
 			collection: "org.tangled.review.patch",
-			record: { ticket: "3lk", base: { oid: range.base }, head: { oid: range.head } }
+			record: {
+				ticket: "3lk",
+				base: { oid: range.base },
+				head: { oid: range.head },
+				source
+			}
 		});
 		expect(calls[1].body).not.toHaveProperty("rkey");
 	});
@@ -95,7 +102,7 @@ describe("pull writes on the knot", () => {
 		]);
 
 		const thrown = await pull
-			.openPull(agent, knot, repo, { title: "kelp", body: "" }, "main", range)
+			.openPull(agent, knot, repo, { title: "kelp", body: "" }, "main", range, source)
 			.catch((cause) => cause);
 
 		expect(thrown).toBeInstanceOf(Error);

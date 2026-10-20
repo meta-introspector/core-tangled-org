@@ -109,6 +109,7 @@ export const load: LayoutServerLoad = async (event) => {
 		);
 
 		return {
+			repoDid,
 			tangledLabels: ticket.tangledLabels ?? [],
 			pullPage: {
 				comments,
@@ -116,7 +117,6 @@ export const load: LayoutServerLoad = async (event) => {
 				commentsFailed: page === null,
 				versionsFailed: patches === null,
 				markup,
-				sourceRepoDid: repoDid,
 				pull: {
 					uri: ticket.uri,
 					cid: ticket.cid,
@@ -126,6 +126,7 @@ export const load: LayoutServerLoad = async (event) => {
 					author: ticket.author,
 					createdAt: ticket.createdAt,
 					targetBranch: ticket.targetBranch,
+					source: patches?.items.at(-1)?.value.source,
 					// merging takes the patch uri, so each version keeps its own
 					versions: (patches?.items ?? []).map(({ uri, value }) => ({
 						uri,
@@ -147,9 +148,7 @@ export const load: LayoutServerLoad = async (event) => {
 	await early(event, pullPage);
 
 	const labels = loaded
-		.then(({ tangledLabels, pullPage }) =>
-			loadSubjectLabels(ctx, pullPage.sourceRepoDid, tangledLabels)
-		)
+		.then(({ repoDid, tangledLabels }) => loadSubjectLabels(ctx, repoDid, tangledLabels))
 		.catch(() => NO_SUBJECT_LABELS);
 
 	return settle({ pullPage, labels: stream(labels) }, event);

@@ -31,7 +31,7 @@ use knot_record::manifest::{
     MANIFEST_RKEY, ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
     manifest_collection,
 };
-use knot_record::pull::{PatchRecord, patch_collection};
+use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_record::ticket::{
     MarkdownBody, TargetBranch, TicketRecord, TicketState, TicketTitle as RecordTicketTitle,
@@ -514,6 +514,8 @@ struct PatchDraft {
     ticket: Tid,
     base: OidDraft,
     head: OidDraft,
+    #[serde(default)]
+    source: Option<PatchSource>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
 }
@@ -521,6 +523,7 @@ struct PatchDraft {
 struct ParsedPatch {
     ticket: Tid,
     range: CommitRange,
+    source: Option<PatchSource>,
 }
 
 impl PatchDraft {
@@ -532,6 +535,7 @@ impl PatchDraft {
                 base: self.base.oid,
                 head: self.head.oid,
             },
+            source: self.source,
         })
     }
 }
@@ -2611,6 +2615,7 @@ async fn patch_open<H: HttpTransport, C: Clock>(
     let record = PatchRecord::new(
         parsed.ticket.clone(),
         parsed.range,
+        parsed.source,
         session.now,
         session.actor.clone(),
     )?

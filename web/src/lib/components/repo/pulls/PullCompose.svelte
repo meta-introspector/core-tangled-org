@@ -252,7 +252,8 @@
 			didOf(repoDid),
 			{ title, body },
 			view.targetBranch,
-			{ base: gitOidOf(mergeBase.commit), head: gitOidOf(head.oid) }
+			{ base: gitOidOf(mergeBase.commit), head: gitOidOf(head.oid) },
+			{ repo: didOf(view.sourceRepoDid), branch: view.sourceBranch }
 		);
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });

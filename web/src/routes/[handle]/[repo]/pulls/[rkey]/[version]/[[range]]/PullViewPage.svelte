@@ -101,7 +101,7 @@
 	let view = $derived(data.view);
 
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
-	const isForkBased = $derived(data.sourceRepoDid !== data.repo.repoDid);
+	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
 
 	const canPush = $derived((await data.viewerAccess).canPush);
 	const labels = $derived(await data.labels);
@@ -132,7 +132,7 @@
 		return await mergeCheck(bobbin, {
 			targetRepo: data.repo.repoDid as Did,
 			targetCommit: target.oid,
-			sourceRepo: data.sourceRepoDid as Did,
+			sourceRepo: data.repo.repoDid as Did,
 			sourceCommit: head
 		});
 	});
@@ -313,12 +313,12 @@
 		view.mode === "diff"
 			? {
 					kind: "diff",
-					repo: data.sourceRepoDid as Did,
+					repo: data.repo.repoDid as Did,
 					version: { base: view.base, head: view.head }
 				}
 			: {
 					kind: "interdiff",
-					repo: data.sourceRepoDid as Did,
+					repo: data.repo.repoDid as Did,
 					oldVersion: view.from,
 					version: view.to,
 					changeId: view.changeId || undefined
@@ -332,7 +332,7 @@
 		}),
 		git: gitTarget(
 			data.publicConfig,
-			{ uri: data.repo.uri, repoDid: data.sourceRepoDid },
+			{ uri: data.repo.uri, repoDid: data.repo.repoDid },
 			globalThis.fetch
 		)
 	});
@@ -345,7 +345,7 @@
 	const patchUrl = $derived(
 		!data.commitsFailed && diffSpec.kind === "diff"
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
-					repo: data.sourceRepoDid,
+					repo: data.repo.repoDid,
 					from: diffSpec.version.base,
 					to: diffSpec.version.head
 				})
@@ -542,23 +542,21 @@
 
 	const deleteSourceBranch = createAction(async () => {
 		const agent = auth.agent;
-		if (!agent || !sourceBranch) return;
+		const source = pull.source;
+		if (!agent || !source) return;
 		const sourceKnot = await (async () => {
 			if (!isForkBased) return data.repo.knot;
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			const knot = await resolveRepoKnot(ctx, didOf(data.sourceRepoDid));
+			const knot = await resolveRepoKnot(ctx, didOf(source.repo));
 			if (!knot) throw new Error("Could not find the source repository's knot.");
 			return knot;
 		})();
 		await deleteBranch(agent, data.publicConfig.bobbinUrl, sourceKnot, {
-			repo: data.sourceRepoDid,
-			branch: sourceBranch
+			repo: source.repo,
+			branch: source.branch
 		});
 		sourceHead.update(() => undefined);
 	});
-
-	// TODO(boltless): wire source branch from latest patch
-	const sourceBranch = "";
 
 	const ciApproval = $derived(
 		canPush &&
@@ -573,14 +571,15 @@
 
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
-		if (!(isAuthor || canPush) || !sourceBranch) return undefined;
+		const source = pull.source;
+		if (!(isAuthor || canPush) || !source) return undefined;
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
 		const branch = await getRef(bobbin, {
-			repo: data.sourceRepoDid,
-			ref: `refs/heads/${sourceBranch}`
+			repo: source.repo,
+			ref: `refs/heads/${source.branch}`
 		}).catch(() => undefined);
 		return branch?.oid;
 	});
@@ -590,26 +589,33 @@
 	const canDeleteBranch = $derived(
 		Boolean(sourceHead.data) &&
 			(isForkBased ? isAuthor : canPush) &&
-			sourceBranch !== pull.targetBranch
+			pull.source?.branch !== pull.targetBranch
 	);
 
 	const resubmit = createAction(async () => {
 		const agent = auth.agent;
 		const oid = sourceHead.data;
-		if (!agent || !oid) return;
+		const source = pull.source;
+		if (!agent || !oid || !source) return;
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
 		const mergeBase = await getMergeBase(bobbin, {
-			repo: data.sourceRepoDid,
+			repo: source.repo,
 			base: pull.targetBranch,
-			head: sourceBranch
+			head: source.branch
 		});
-		const saved = await createPatch(agent, knot, pullUri, {
-			base: gitOidOf(mergeBase.commit),
-			head: gitOidOf(oid)
-		});
+		const saved = await createPatch(
+			agent,
+			knot,
+			pullUri,
+			{
+				base: gitOidOf(mergeBase.commit),
+				head: gitOidOf(oid)
+			},
+			{ repo: source.repo, branch: source.branch }
+		);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -660,7 +666,7 @@
 {/snippet}
 
 {#snippet commitActions()}
-	{#if isAuthor && pullState === "open" && sourceBranch && canResubmit}
+	{#if isAuthor && pullState === "open" && pull.source && canResubmit}
 		<Button
 			icon={IterationCcw}
 			title="Resubmit pull request"
@@ -788,7 +794,7 @@
 		canChangeState={isAuthor || canPush}
 		canMerge={canPush && !!head}
 		{canDeleteBranch}
-		branch={sourceBranch}
+		branch={pull.source?.branch}
 		onChangeState={setStatus.run}
 		onMerge={() => doMerge.run()}
 		onDeleteBranch={deleteSourceBranch.run}
@@ -920,10 +926,10 @@
 				<p class="text-foreground-subtle">
 					This pull request has no versions submitted yet.
 				</p>
-				{#if isAuthor && pullState === "open" && sourceBranch}
+				{#if isAuthor && pullState === "open" && pull.source}
 					<p class="text-foreground-subtle">
 						Submit from
-						<span class="typography-monospace-regular">{sourceBranch}</span>
+						<span class="typography-monospace-regular">{pull.source.branch}</span>
 						to attach one.
 					</p>
 					<Button
