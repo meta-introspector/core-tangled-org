@@ -61,7 +61,7 @@ html {
     }
 
     .post {
-        @apply typography-paragraph-large text-foreground-muted;
+        @apply text-xl leading-2xl text-foreground-muted;
 
         a {
             @apply decoration-[0.1rem] hover:decoration-foreground-link-hover;
