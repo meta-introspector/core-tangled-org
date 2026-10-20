@@ -6,20 +6,22 @@
       "type": "query",
       "parameters": {
         "type": "params",
-        "required": ["repo", "base", "head"],
+        "required": ["repos", "base", "head"],
         "properties": {
-          "repo": {
-            "type": "string",
-            "format": "did",
-            "description": "DID of the repository"
+          "repos": {
+            "type": "array",
+            "items": { "type": "string", "format": "did" },
+            "minLength": 1,
+            "maxLength": 2,
+            "description": "DIDs of the repositories to read objects from"
           },
           "base": {
             "type": "string",
-            "description": "Ref used to find the common base."
+            "description": "Commit used to find the common base."
           },
           "head": {
             "type": "string",
-            "description": "Ref to list history for."
+            "description": "Commit to list history for."
           }
         }
       },
@@ -41,12 +43,12 @@
           "description": "Repository not found or access denied"
         },
         {
-          "name": "RefNotFound",
-          "description": "Git reference not found"
+          "name": "RevisionNotFound",
+          "description": "One or both commits not found"
         },
         {
           "name": "NoMergeBase",
-          "description": "Two refs share no common ancestor"
+          "description": "Two commits share no common ancestor"
         },
         {
           "name": "InvalidRequest",
