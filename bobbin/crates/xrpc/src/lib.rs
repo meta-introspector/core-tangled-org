@@ -904,6 +904,8 @@ where
 pub enum XrpcError {
     #[error("invalid request: {0}")]
     InvalidParams(String),
+    #[error("{0}")]
+    InvalidQuery(String),
     #[error("authentication required: {0}")]
     AuthRequired(String),
     // /// A service-auth token failed verification. Typed so the jwt-level checks speak jacquard's
@@ -946,6 +948,7 @@ impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error) = match &self {
             Self::InvalidParams(_) => (StatusCode::BAD_REQUEST, "InvalidRequest"),
+            Self::InvalidQuery(_) => (StatusCode::BAD_REQUEST, "InvalidQuery"),
             Self::AuthRequired(_) => (StatusCode::UNAUTHORIZED, "AuthenticationRequired"),
             Self::NotFound => (StatusCode::NOT_FOUND, "RecordNotFound"),
             Self::UpstreamUnavailable(_) => (StatusCode::BAD_GATEWAY, "UpstreamFailed"),
@@ -1722,6 +1725,7 @@ fn drop_unhydratable<V>(
         },
         Err(
             err @ (XrpcError::Internal(_)
+            | XrpcError::InvalidQuery(_)
             | XrpcError::Overloaded
             | XrpcError::Warming
             | XrpcError::NotSettled

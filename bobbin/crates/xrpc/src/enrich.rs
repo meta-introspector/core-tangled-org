@@ -671,7 +671,10 @@ async fn finish(resp: Response) -> Result<Value, XrpcError> {
     if !status.is_success() {
         let msg = String::from_utf8_lossy(&bytes).into_owned();
         return Err(match status {
-            StatusCode::BAD_REQUEST => XrpcError::InvalidParams(msg),
+            StatusCode::BAD_REQUEST => match invalid_query_message(&bytes) {
+                Some(query_msg) => XrpcError::InvalidQuery(query_msg),
+                None => XrpcError::InvalidParams(msg),
+            },
             StatusCode::NOT_FOUND => XrpcError::NotFound,
             StatusCode::SERVICE_UNAVAILABLE => XrpcError::Overloaded,
             _ => XrpcError::UpstreamUnavailable(format!("inner query ({status}): {msg}")),
@@ -681,10 +684,33 @@ async fn finish(resp: Response) -> Result<Value, XrpcError> {
         .map_err(|e| XrpcError::Internal(format!("inner response decode: {e}")))
 }
 
+#[derive(Deserialize)]
+struct InnerError {
+    error: String,
+    message: String,
+}
+
+/// gets the message of an inner InvalidQuery error
+fn invalid_query_message(body: &[u8]) -> Option<String> {
+    let inner: InnerError = serde_json::from_slice(body).ok()?;
+    (inner.error == "InvalidQuery").then_some(inner.message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn inner_invalid_query_keeps_its_message() {
+        let body = br#"{"error":"InvalidQuery","message":"`is:nope` is not valid"}"#;
+        assert_eq!(
+            invalid_query_message(body).as_deref(),
+            Some("`is:nope` is not valid")
+        );
+        assert!(invalid_query_message(br#"{"error":"InvalidRequest","message":"x"}"#).is_none());
+        assert!(invalid_query_message(b"not json").is_none());
+    }
 
     #[test]
     fn collects_dids_uris_and_strong_refs() {
