@@ -969,9 +969,7 @@ pub(crate) async fn sync_fork(
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .id
     };
-    let scratch = state
-        .layout
-        .open_scratch(&[&input.repo, &input.source])?;
+    let scratch = state.layout.open_scratch(&[&input.repo, &input.source])?;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
     let http = state.http.clone();

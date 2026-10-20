@@ -653,6 +653,7 @@ const MIRROR_WRITE_NSIDS: &[&str] = &[
     "sh.tangled.git.mergeCommit",
     "org.tangled.temp.git.mergeCommit",
     "org.tangled.temp.git.deleteBranch",
+    "org.tangled.temp.git.syncFork",
 ];
 
 const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
