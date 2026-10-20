@@ -24,12 +24,13 @@ import {
 import {
 	base,
 	branches,
+	forkedAhead,
 	merges,
 	onBranches,
+	opensForkPull,
 	pipelineFor,
-	sendsPatch,
-	subscribesToPull,
-	targetIsAt
+	targetIsAt,
+	upstreamPull
 } from "../harness/shared";
 
 const title = unique("a pull to merge");
@@ -95,46 +96,9 @@ const mirroredTip = async (ctx: Ctx) => {
 const pullAt = (ctx: Ctx, tail: string) => `${ctx.repo.path}/pulls/${rkeyOf(ctx, pullId)}${tail}`;
 
 const forkTitle = unique("a fix from my fork");
-const composeFromFork = where(
-	"the new pull form in fork mode",
-	(ctx) =>
-		`${ctx.upstream.path}/pulls/new?source=fork&fork=${ctx.repo.did}&sourceBranch=${branches.from}&targetBranch=${branches.into}`
-);
-const upstreamPulls = where("the upstream's pulls list", (ctx) => `${ctx.upstream.path}/pulls`);
-const upstreamPull = where(
-	"the pull on the upstream",
-	(ctx) => `${ctx.upstream.path}/pulls/${rkeyOf(ctx, pullId)}`
-);
 
-flow("opening a pull request from a fork to the upstream")
-	.actor("owner")
-	.repo()
-	.push(base)
-	.actor("forker")
-	.fork()
-	.push({ "e2e/fork.txt": "from the fork\n" }, { branch: branches.from, base: branches.into })
-	.step("the mirror has the upstream's main", async (ctx) => {
-		await bobbin.hasBranch(ctx.upstream.did, branches.into, ctx.upstream.heads[branches.into]);
-	})
-	.mirrored()
-
-	.open(composeFromFork)
-	.fill(testid("title"), forkTitle)
-	.click(testid("submit"))
-	.sends(
-		pullId,
-		knot,
-		(ctx) => ({
-			repo: ctx.upstream.did,
-			record: { state: "open", title: { text: forkTitle }, targetBranch: branches.into }
-		}),
-		"create"
-	)
-	.trace(pullId, through(knot, hydrant, bobbin))
-	.use(sendsPatch({ fork: true }))
-	.use(subscribesToPull)
-	.at(upstreamPulls)
-	.sees(link(forkTitle))
+forkedAhead("opening a pull request from a fork to the upstream")
+	.use(opensForkPull(forkTitle))
 
 	.actor("owner")
 	.open(upstreamPull)

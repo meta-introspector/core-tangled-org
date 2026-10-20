@@ -1,5 +1,3 @@
-import { expect } from "@playwright/test";
-
 import { config } from "../harness/config";
 import {
 	type Ctx,
@@ -14,7 +12,7 @@ import {
 	testid,
 	through
 } from "../harness/flow";
-import { get, sleep, until, xrpc } from "../harness/net";
+import { until } from "../harness/net";
 import {
 	base,
 	branches,
@@ -22,6 +20,8 @@ import {
 	merges,
 	onBranches,
 	pipelineFor,
+	pullPipelines,
+	runsNothing,
 	workflow,
 	workflowPath
 } from "../harness/shared";
@@ -40,37 +40,12 @@ const donePath = ".tangled/workflows/done.yml";
 
 const head = (ctx: Ctx) => ctx.repo.heads[branches.from];
 
-interface Pipeline {
-	commit: string;
-	trigger?: { $type?: string };
-	workflows?: { id: string }[];
-}
-
-const pullPipelines = async (ctx: Ctx, sha: string) => {
-	const { status, body } = await get(
-		xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
-			repo: ctx.repo.did,
-			commits: sha
-		})
-	);
-	expect(status, `spindle answered ${JSON.stringify(body)}`).toBe(200);
-	return ((body.pipelines ?? []) as Pipeline[]).filter(
-		(p) => p.commit === sha && p.trigger?.$type?.endsWith(".event.pullRequest")
-	);
-};
-
 const runs = (id: string, sha: (ctx: Ctx) => string) => (ctx: Ctx) =>
 	until(`spindle should run ${id} for the pull at ${sha(ctx)}`, 30_000, async () => {
-		const found = await pullPipelines(ctx, sha(ctx));
+		const found = await pullPipelines(ctx.repo.did, sha(ctx));
 		const ran = found.some((p) => p.workflows?.some((w) => w.id === id));
 		return [ran, `it listed ${found.length} pull request pipelines for the head`];
 	});
-
-// spindle reads the stream within a second or two, so this long without a pipeline means none
-const runsNothing = (sha: (ctx: Ctx) => string) => async (ctx: Ctx) => {
-	await sleep(15_000);
-	expect(await pullPipelines(ctx, sha(ctx)), "pull request pipelines for the head").toEqual([]);
-};
 
 const withDone = (name: string) =>
 	flow(name)

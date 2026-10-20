@@ -4,7 +4,7 @@ import { knotReply, knotRecordFor, labels, ticketRecord, tickets } from "./api";
 import { config, type Account } from "./config";
 import { flow, type Flow } from "./flow";
 import { deleteBranch, lsRemote, pushAnnotatedTag } from "./git";
-import { ok, selfUri, until, xrpc, type Reply, type Written } from "./net";
+import { get, ok, selfUri, sleep, until, xrpc, type Reply, type Written } from "./net";
 import { bobbin, hydrant, knot, pds, refsNaming, spindle } from "./services";
 import {
 	alerts,
@@ -16,6 +16,7 @@ import {
 	editLabels,
 	labelOption,
 	manifestId,
+	link,
 	mergeButton,
 	moreActions,
 	not,
@@ -37,6 +38,7 @@ import {
 	triage,
 	triageChip,
 	triageToken,
+	where,
 	within,
 	type Ctx,
 	type Lazy,
@@ -219,6 +221,33 @@ steps:
 
 export const workflowPath = ".tangled/workflows/ci.yml";
 
+interface Pipeline {
+	commit: string;
+	trigger?: { $type?: string };
+	workflows?: { id: string }[];
+}
+
+export const pullPipelines = async (repoDid: string, sha: string) => {
+	const { status, body } = await get(
+		xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", { repo: repoDid, commits: sha })
+	);
+	expect(status, `spindle answered ${JSON.stringify(body)}`).toBe(200);
+	return ((body.pipelines ?? []) as Pipeline[]).filter(
+		(p) => p.commit === sha && p.trigger?.$type?.endsWith(".event.pullRequest")
+	);
+};
+
+// spindle reads the stream within a second or two, so this long without a pipeline means none
+export const runsNothing =
+	(sha: (ctx: Ctx) => string, repoDid: (ctx: Ctx) => string = (ctx) => ctx.repo.did) =>
+	async (ctx: Ctx) => {
+		await sleep(15_000);
+		expect(
+			await pullPipelines(repoDid(ctx), sha(ctx)),
+			"pull request pipelines for the head"
+		).toEqual([]);
+	};
+
 export const pipelineFor =
 	(event: "push" | "pullRequest", sha: (ctx: Ctx) => string) => (ctx: Ctx) =>
 		spindle.hasPipeline(ctx.repo.did, sha(ctx), event);
@@ -256,6 +285,17 @@ export const sendsPatch =
 			)
 			.trace(patchId, through(knot, hydrant, bobbin));
 
+export const resubmitsForkPatch = (flow: Flow) =>
+	flow
+		.click(testid("resubmit"))
+		.sends(
+			patchId,
+			knot,
+			(ctx) => ({ repo: ctx.upstream.did, record: { ticket: rkeyOf(ctx, pullId) } }),
+			"create"
+		)
+		.trace(patchId, through(knot, hydrant, bobbin));
+
 export const subscribesToPull = (flow: Flow) =>
 	flow
 		.sends(
@@ -265,6 +305,58 @@ export const subscribesToPull = (flow: Flow) =>
 			"create"
 		)
 		.trace(subscriptionId, through(pds));
+
+// the fork is the flow's repo and the upstream the one it asks to pull from
+export const forkedAhead = (name: string, options: { ci?: boolean } = {}) =>
+	flow(name)
+		.actor("owner")
+		.repo(options.ci ? { spindle: config.spindleDid } : {})
+		.push(options.ci ? { ...base, [workflowPath]: workflow } : base)
+		.actor("forker")
+		.fork()
+		.push({ "e2e/fork.txt": "from the fork\n" }, { branch: branches.from, base: branches.into })
+		.step("the mirror has the upstream's main", async (ctx) => {
+			await bobbin.hasBranch(
+				ctx.upstream.did,
+				branches.into,
+				ctx.upstream.heads[branches.into]
+			);
+		})
+		.mirrored();
+
+export const composeFromFork = where(
+	"the new pull form in fork mode",
+	(ctx) =>
+		`${ctx.upstream.path}/pulls/new?source=fork&fork=${ctx.repo.did}&sourceBranch=${branches.from}&targetBranch=${branches.into}`
+);
+export const upstreamPulls = where(
+	"the upstream's pulls list",
+	(ctx) => `${ctx.upstream.path}/pulls`
+);
+export const upstreamPull = where(
+	"the pull on the upstream",
+	(ctx) => `${ctx.upstream.path}/pulls/${rkeyOf(ctx, pullId)}`
+);
+
+export const opensForkPull = (title: string) => (flow: Flow) =>
+	flow
+		.open(composeFromFork)
+		.fill(testid("title"), title)
+		.click(testid("submit"))
+		.sends(
+			pullId,
+			knot,
+			(ctx) => ({
+				repo: ctx.upstream.did,
+				record: { state: "open", title: { text: title }, targetBranch: branches.into }
+			}),
+			"create"
+		)
+		.trace(pullId, through(knot, hydrant, bobbin))
+		.use(sendsPatch({ fork: true }))
+		.use(subscribesToPull)
+		.at(upstreamPulls)
+		.sees(link(title));
 
 export const merges = (flow: Flow) =>
 	flow
