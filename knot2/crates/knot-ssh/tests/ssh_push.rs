@@ -1022,7 +1022,7 @@ async fn ref_namespace_policy() {
     seed_work(&fx.work);
 
     for (spec, names_itself) in [
-        ("main:refs/hidden/feature/main", "server-side fork staging"),
+        ("main:refs/hidden/feature/main", "refs/hidden/* is reserved"),
         ("main:refs/atproto/commit", "atproto commit chain"),
         (
             "main:refs/cob-checkpoints/org.tangled.knot.member/beef",

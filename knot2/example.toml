@@ -543,8 +543,8 @@
 #cob_delete = "refs/cobs/* stores append-only collaborative objects and cannot be deleted"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_HIDDEN_RESERVED`.
-# Default value: "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
-#hidden_reserved = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
+# Default value: "refs/hidden/* is reserved and can't be pushed"
+#hidden_reserved = "refs/hidden/* is reserved and can't be pushed"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_ATPROTO_RESERVED`.
 # Default value: "refs/atproto/* is reserved for the knot's atproto commit chain and can't be pushed"

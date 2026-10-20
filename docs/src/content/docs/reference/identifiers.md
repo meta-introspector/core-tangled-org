@@ -152,7 +152,7 @@ fetched with an explicit `refs/cobs/` ref-prefix, read only.
 | ------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `refs/cobs/*`            | Collaborative objects: signed change graphs for collaborators, tickets, comments and more. Append-only. |
 | `refs/cob-checkpoints/*` | Knot-written COB snapshots.                                                                             |
-| `refs/hidden/*`          | Server-side fork staging for cross-repository compares.                                                 |
+| `refs/hidden/*`          | Nothing. Legacy fork staging refs are deleted on boot; the prefix stays reserved.                       |
 | `refs/atproto/*`         | The repository DID's atproto commit chain, PLC queue and tombstones.                                    |
 
 ## Push options

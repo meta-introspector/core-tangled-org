@@ -389,6 +389,53 @@ async fn the_legacy_sweep_deletes_old_ref_records_and_survives_its_chunking() {
     );
 }
 
+#[tokio::test]
+async fn the_legacy_sweep_drops_leftover_hidden_refs() {
+    let world = World::new();
+    let (did, bare, work) = empty_repo(&world, &RepoName::new("lagoon").unwrap());
+    let bare = std::path::Path::new(&bare);
+    seed(work.path(), b"first\n");
+    let addr = serve_pushes(&world).await;
+    http_push(work.path(), addr, &did, &owner(), &["main"]).await;
+
+    let repo = world.layout.open(&did).unwrap();
+    let main_ref = knot_types::RefName::new("refs/heads/main").unwrap();
+    let main = repo.find_ref(&main_ref).unwrap().unwrap();
+    repo.update_ref(&knot_git::RefUpdate::Create {
+        name: knot_types::RefName::new("refs/hidden/feature/main").unwrap(),
+        new: main,
+    })
+    .unwrap();
+
+    let sweep = || {
+        let state = Arc::clone(&world.state);
+        tokio::task::spawn_blocking(move || knot_xrpc::migrate::legacy_state(&state))
+    };
+    sweep().await.unwrap().unwrap();
+
+    let hidden = sh_git(
+        bare,
+        &["for-each-ref", "--format=%(refname)", "refs/hidden"],
+    );
+    assert!(hidden.is_empty(), "hidden refs are swept: {hidden}");
+    assert_eq!(
+        world
+            .layout
+            .open(&did)
+            .unwrap()
+            .find_ref(&main_ref)
+            .unwrap(),
+        Some(main),
+        "public refs are untouched"
+    );
+
+    assert_eq!(
+        sweep().await.unwrap().unwrap(),
+        0,
+        "a second sweep is a no-op"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_boot_pass_catches_up_refs_that_moved_without_a_record() {
     let world = World::new();

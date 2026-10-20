@@ -66,7 +66,6 @@ account.
 | `sh.tangled.repo.addCollaborator` / `removeCollaborator` | service auth (owner) | Manage collaborators.                                                                                 |
 | `sh.tangled.repo.listCollaborators`                      | none                 | List collaborators.                                                                                   |
 | `sh.tangled.repo.setDefaultBranch` / `deleteBranch`      | service auth         | Branch management.                                                                                    |
-| `sh.tangled.repo.hiddenRef`                              | service auth         | Stage a ref from another repository under `refs/hidden/` for compares.                                |
 | `sh.tangled.git.keepCommit`                              | service auth         | Keep a commit reachable.                                                                              |
 
 ### Git reads

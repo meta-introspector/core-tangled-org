@@ -394,7 +394,7 @@ fn the_push_guard_allows_a_branch_and_names_the_namespace_it_refuses() {
             "refs/cob-checkpoints/org.tangled.knot.member/beef",
             "knot-written collaborative-object snapshots",
         ),
-        ("refs/hidden/feature/main", "server-side fork staging"),
+        ("refs/hidden/feature/main", "refs/hidden/* is reserved"),
         (
             "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x/y",
             "knot-written keep refs",
