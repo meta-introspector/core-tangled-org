@@ -19,5 +19,7 @@ done
 set +a
 
 export TNGL_PC TNGL_ROOT TNGL_STATE TNGL_CERTS TNGL_OFFLINE_GID
+# stack hosts resolve to loopback, which the did resolver refuses without this
+export IDRESOLVER_DEV=1
 PATH=$TNGL_PC/bin:$PATH
 export PATH

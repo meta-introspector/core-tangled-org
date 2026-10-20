@@ -33,7 +33,7 @@ func BaseDirectory(plcUrl string) *identity.BaseDirectory {
 			Transport: &http.Transport{
 				// did documents are fetched for caller-supplied dids, so the transport refuses
 				// non-public addresses; IDRESOLVER_DEV=1 lifts the guard for local plc instances
-				DialContext: netutil.SSRFDialer(os.Getenv("IDRESOLVER_DEV") != "1").DialContext,
+				DialContext: netutil.SSRFDialer(os.Getenv("IDRESOLVER_DEV") == "1").DialContext,
 				// would want this around 100ms for services doing lots of handle resolution. Impacts PLC connections as well, but not too bad.
 				IdleConnTimeout: time.Millisecond * 1000,
 				MaxIdleConns:    100,

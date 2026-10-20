@@ -314,8 +314,8 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	// the resolver only dials the loopback plc below while this is unset
-	t.Setenv("IDRESOLVER_DEV", "")
+	// plc is on loopback, the did resolver refuses that outside dev
+	t.Setenv("IDRESOLVER_DEV", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	t.Setenv("GIT_AUTHOR_NAME", "spindle")

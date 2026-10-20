@@ -288,6 +288,8 @@ services:
       dockerfile: localinfra/spindle.Dockerfile
     restart: unless-stopped
     environment:
+      # the did resolver refuses private docker addresses without IDRESOLVER_DEV
+      IDRESOLVER_DEV: "1"
       SPINDLE_SERVER_HOSTNAME: spindle.tngl.boltless.dev
       SPINDLE_SERVER_OWNER: did:plc:igzuueb63dytyy3tpaweofuu
       SPINDLE_SERVER_KEY_PATH: /var/lib/spindle/key.pem
@@ -563,6 +565,8 @@ services:
       dockerfile: localinfra/deliberi.Dockerfile
     restart: unless-stopped
     environment:
+      # the did resolver refuses private docker addresses without IDRESOLVER_DEV
+      IDRESOLVER_DEV: "1"
       DELIBERI_DEV: "true"
       DELIBERI_HOSTNAME: deliberi.tngl.boltless.dev
       DELIBERI_LISTEN_ADDR: 0.0.0.0:6565
@@ -870,6 +874,8 @@ services:
     restart: unless-stopped
     env_file: ./localinfra/certs/migrator.env
     environment:
+      # the did resolver refuses private docker addresses without IDRESOLVER_DEV
+      IDRESOLVER_DEV: "1"
       MIGRATOR_HOSTNAME: migrator.tngl.boltless.dev
       MIGRATOR_APP_URL: https://web.tngl.boltless.dev
       MIGRATOR_PLC_URL: https://plc.tngl.boltless.dev
