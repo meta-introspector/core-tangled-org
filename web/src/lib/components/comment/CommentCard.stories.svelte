@@ -23,26 +23,30 @@
 	): CommentView => ({ ...comment, moderation: { level, target } });
 
 	const flaggedThread = {
-		self: moderated(sampleComments.byjp, "warn", "did:plc:byjp"),
-		replies: [sampleComments.cam, sampleComments.samuel]
+		self: moderated(sampleComments.erin, "warn", "did:plc:erin"),
+		replies: [sampleComments.frank, sampleComments.grace]
 	};
 	const flaggedSoloThread = {
-		self: moderated(sampleComments.byjp, "warn", "did:plc:byjp"),
+		self: moderated(sampleComments.erin, "warn", "did:plc:erin"),
 		replies: []
 	};
 	const hiddenThread = {
-		self: moderated(sampleComments.byjp, "hide", "did:plc:byjp"),
-		replies: [sampleComments.cam]
+		self: moderated(sampleComments.erin, "hide", "did:plc:erin"),
+		replies: [sampleComments.frank]
 	};
 	const flaggedReplyThread = {
-		self: sampleComments.byjp,
-		replies: [moderated(sampleComments.cam, "warn", "did:plc:cam"), sampleComments.samuel]
+		self: sampleComments.erin,
+		replies: [moderated(sampleComments.frank, "warn", "did:plc:frank"), sampleComments.grace]
 	};
 	const flaggedCommentThread = {
-		self: sampleComments.byjp,
+		self: sampleComments.erin,
 		replies: [
-			moderated(sampleComments.cam, "warn", "at://did:plc:cam/org.tangled.feed.comment/cam"),
-			sampleComments.samuel
+			moderated(
+				sampleComments.frank,
+				"warn",
+				"at://did:plc:frank/org.tangled.feed.comment/frank"
+			),
+			sampleComments.grace
 		]
 	};
 	const myFlaggedThread = {
