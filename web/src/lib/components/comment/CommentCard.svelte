@@ -218,6 +218,7 @@
 			moderation={thread.self.moderation}
 			gate={selfGate}
 			createdAt={thread.self.createdAt}
+			anchor={thread.self.rkey}
 			body={thread.self.body}
 			bodyHtml={thread.self.bodyHtml}
 			variant="top"
@@ -251,6 +252,7 @@
 						authorDid={reply.authorDid}
 						moderation={reply.moderation}
 						createdAt={reply.createdAt}
+						anchor={reply.rkey}
 						body={reply.body}
 						bodyHtml={reply.bodyHtml}
 						variant="reply"

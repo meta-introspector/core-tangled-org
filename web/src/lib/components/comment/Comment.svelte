@@ -56,6 +56,7 @@
 		moderation?: Moderation;
 		gate?: ModerationGate;
 		createdAt: string;
+		anchor?: string;
 		body: string;
 		bodyHtml: string | null;
 		variant?: CommentVariants["variant"];
@@ -75,6 +76,7 @@
 		moderation,
 		gate: sharedGate,
 		createdAt,
+		anchor,
 		body,
 		bodyHtml,
 		variant = "top",
@@ -123,7 +125,17 @@
 					handleClass="font-semibold"
 				/>
 			</ProfilePopover>
-			<TimeAgo value={createdAt} />
+			{#if anchor}
+				<a
+					id="comment-{anchor}"
+					href="#comment-{anchor}"
+					class="text-inherit no-underline hover:underline"
+				>
+					<TimeAgo value={createdAt} />
+				</a>
+			{:else}
+				<TimeAgo value={createdAt} />
+			{/if}
 			{#if actions}
 				<!-- kept mounted while editing so the row keeps its height (no header shift) -->
 				<div class={classes.actions()} class:invisible={!!editor}>{@render actions()}</div>
