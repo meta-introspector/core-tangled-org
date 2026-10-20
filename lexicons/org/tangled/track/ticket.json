@@ -41,12 +41,17 @@
               "refs": ["org.tangled.label.defs#labelToken"]
             }
           },
+          "assignees": {
+            "type": "array",
+            "items": { "type": "string", "format": "did" }
+          },
           "createdAt": { "type": "string", "format": "datetime" },
           "targetBranch": {
             "type": "string",
             "description": "Target branch name. Must not include the `refs/heads/` prefix.",
             "maxLength": 244
-          }
+          },
+          "x-tngl-legacy-souce": { "type": "ref", "ref": "org.tangled.review.patch#source" }
         }
       }
     }
