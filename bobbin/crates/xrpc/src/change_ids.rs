@@ -4,10 +4,10 @@ use http::HeaderMap;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use lexicons::sh_tangled::git::temp2::list_commits::ListCommitsOutput;
+use lexicons::org_tangled::temp::git::list_commits::ListCommitsOutput;
 use quick_cache::sync::Cache;
 
-const LIST_COMMITS_NSID: &str = "sh.tangled.git.temp2.listCommits";
+const LIST_COMMITS_NSID: &str = "org.tangled.temp.git.listCommits";
 const CHANGE_ID_HEADER: &str = "change-id";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const DEFAULT_CAPACITY: usize = 8_192;
@@ -51,7 +51,7 @@ async fn fetch_change_id(
     let response = mirror
         .forward_raw(
             &nsid,
-            &[("repo", repo), ("ranges", commit), ("limit", "1")],
+            &[("repos", repo), ("ranges", commit), ("limit", "1")],
             HeaderMap::new(),
         )
         .await

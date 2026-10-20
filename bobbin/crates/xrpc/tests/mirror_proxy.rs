@@ -123,3 +123,36 @@ async fn a_mirror_procedure_without_a_bearer_never_reaches_the_mirror() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(paths(&h.mirror).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_cross_repo_mirror_query_forwards_every_repo() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.git.listCommits"))
+        .respond_with(ok_from_mirror())
+        .mount(&h.mirror)
+        .await;
+
+    let resp = router(h.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/xrpc/org.tangled.temp.git.listCommits?repos=did:plc:fork&repos=did:plc:upstream&ranges=a..b")
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let sent = h.mirror.received_requests().await.unwrap();
+    let repos: Vec<String> = sent
+        .last()
+        .expect("the mirror was asked")
+        .url
+        .query_pairs()
+        .filter(|(key, _)| key == "repos")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(repos, ["did:plc:fork", "did:plc:upstream"]);
+}

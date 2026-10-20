@@ -118,7 +118,6 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/sh.tangled.git.temp2.getBlob", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getDiff", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getInterdiff", x.proxyV2)
-		r.Get("/sh.tangled.git.temp2.listCommits", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.mergeCheck", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getArchive", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getBlob", x.proxyV2)
@@ -129,6 +128,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/org.tangled.temp.git.getTag", x.proxyV2)
 		r.Get("/org.tangled.temp.git.getTree", x.proxyV2)
 		r.Get("/org.tangled.temp.git.listBranches", x.proxyV2)
+		r.Get("/org.tangled.temp.git.listCommits", x.proxyV2)
 		r.Get("/org.tangled.temp.git.listTags", x.proxyV2)
 
 		// procedure

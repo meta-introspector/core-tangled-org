@@ -632,7 +632,6 @@ const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getBlob",
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
-    "sh.tangled.git.temp2.listCommits",
     "sh.tangled.git.temp2.mergeCheck",
     "org.tangled.temp.git.getArchive",
     "org.tangled.temp.git.getBlob",
@@ -643,6 +642,8 @@ const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "org.tangled.temp.git.getTag",
     "org.tangled.temp.git.getTree",
     "org.tangled.temp.git.listBranches",
+    "org.tangled.temp.git.listCommits",
+    "org.tangled.temp.git.listCommitsByRef",
     "org.tangled.temp.git.listTags",
     // TODO: remove legacy endpoint support
     "sh.tangled.git.temp.formatPatch",
