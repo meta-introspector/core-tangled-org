@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { withoutStates } from "$lib/ticketQuery";
 	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -28,7 +29,9 @@
 			<TicketToolbar
 				repoName={repo.name}
 				ownerHandle={repo.ownerHandle}
-				state={data.state}
+				query={data.query}
+				queryError={data.queryError}
+				labels={data.labelNames}
 				openCount={data.openCount}
 				closedCount={data.closedCount}
 			/>
@@ -42,6 +45,7 @@
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				tickets={await data.issues}
+				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} />
 		</Pending>
