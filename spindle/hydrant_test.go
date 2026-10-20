@@ -57,7 +57,9 @@ type fakeHydrant struct {
 	cursors  []string
 	starts   int
 	failNext error
-	ops      []string
+	// every start fails, not just the next
+	failStarts error
+	ops        []string
 
 	srv       *httptest.Server
 	done      chan struct{}
@@ -88,6 +90,31 @@ func (f *fakeHydrant) addRecord(id int64, did, rkey string) {
 			Record:     json.RawMessage(`{}`),
 		},
 	})
+}
+
+func (f *fakeHydrant) addEvent(rec tapc.RecordEventData) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, tapc.Event{ID: int64(len(f.events)), Type: tapc.EvtRecord, Record: &rec})
+}
+
+func (f *fakeHydrant) erasedDids() []syntax.DID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.erased)
+}
+
+// empty for an owner hydrant doesn't know
+func (f *fakeHydrant) repoStatus(did syntax.DID) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.repos[did].Status
+}
+
+func (f *fakeHydrant) failStartsWith(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failStarts = err
 }
 
 // identity events aren't replayed, so only live connections get this one
@@ -134,6 +161,9 @@ func (f *fakeHydrant) start(settings map[string]string) (embeddedHydrant, error)
 	f.starts++
 	err := f.failNext
 	f.failNext = nil
+	if err == nil {
+		err = f.failStarts
+	}
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -272,15 +302,7 @@ func (f *fakeHydrant) stream(w http.ResponseWriter, r *http.Request) {
 	f.cursors = append(f.cursors, r.URL.Query().Get("cursor"))
 	connectedAt := len(f.events)
 	f.mu.Unlock()
-	gone := make(chan struct{})
-	go func() {
-		defer close(gone)
-		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
-				return
-			}
-		}
-	}()
+	gone := closedWhenDone(conn)
 	for {
 		f.mu.Lock()
 		var events []tapc.Event
@@ -302,6 +324,20 @@ func (f *fakeHydrant) stream(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
+}
+
+// the server side of a websocket only learns the client left by reading
+func closedWhenDone(conn *websocket.Conn) <-chan struct{} {
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+	return gone
 }
 
 func newTestBackfill(t *testing.T, f *fakeHydrant) (*backfill, *[]int64) {
