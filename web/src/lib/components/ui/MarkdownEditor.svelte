@@ -7,7 +7,7 @@
 		slots: {
 			root: "flex flex-col",
 			toolbar:
-				"flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
+				"order-first flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
 			body: "relative flex [&:has([data-preview-ready])_textarea]:invisible",
 			field: "rounded-none bg-transparent inset-ring-0 focus-within:ring-0 forced-colors:outline-none"
 		},
@@ -411,6 +411,65 @@
 {/snippet}
 
 <div class={classes.root()}>
+	<div class={classes.body()}>
+		<Textarea
+			id={textareaId}
+			data-testid={testid}
+			{name}
+			rows={compact || fit ? 1 : rows}
+			size={compact || fit ? "unsized" : "regular"}
+			resizeable={!compact && !fit}
+			{placeholder}
+			bind:value
+			bind:element={textareaEl}
+			{disabled}
+			aria-autocomplete="list"
+			aria-controls={listId}
+			aria-activedescendant={typeahead?.activeDescendant()}
+			onkeydown={handleKeydown}
+			onkeyup={handleKeyup}
+			oninput={() => typeahead?.refresh()}
+			onclick={() => typeahead?.refresh()}
+			onscroll={() => typeahead?.refresh()}
+			onfocus={() => void loadMarkup().catch(() => {})}
+			onblur={() => typeahead?.close()}
+			class={classes.field()}
+		/>
+		{#if trailing}
+			<div class="shrink-0">
+				{@render trailing()}
+			</div>
+		{/if}
+		{#if preview}
+			<div
+				bind:this={pane}
+				onscroll={handlePreviewScroll}
+				class="absolute inset-0 flex flex-col overflow-y-auto"
+			>
+				<Pending>
+					{#snippet failed()}
+						<div
+							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
+							data-preview-ready
+						>
+							Could not render preview.
+						</div>
+					{/snippet}
+					{@const html = await rendered}
+					<div
+						class="markup px-2.5 py-xs"
+						data-preview-ready
+						use:codeblockToolbars={html}
+						{@attach alignPreview}
+					>
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+						{@html html}
+					</div>
+				</Pending>
+			</div>
+		{/if}
+	</div>
+
 	{#if !compact && toolbar}
 		<div class={classes.toolbar()}>
 			<div
@@ -488,65 +547,6 @@
 			</div>
 		</div>
 	{/if}
-
-	<div class={classes.body()}>
-		<Textarea
-			id={textareaId}
-			data-testid={testid}
-			{name}
-			rows={compact || fit ? 1 : rows}
-			size={compact || fit ? "unsized" : "regular"}
-			resizeable={!compact && !fit}
-			{placeholder}
-			bind:value
-			bind:element={textareaEl}
-			{disabled}
-			aria-autocomplete="list"
-			aria-controls={listId}
-			aria-activedescendant={typeahead?.activeDescendant()}
-			onkeydown={handleKeydown}
-			onkeyup={handleKeyup}
-			oninput={() => typeahead?.refresh()}
-			onclick={() => typeahead?.refresh()}
-			onscroll={() => typeahead?.refresh()}
-			onfocus={() => void loadMarkup().catch(() => {})}
-			onblur={() => typeahead?.close()}
-			class={classes.field()}
-		/>
-		{#if trailing}
-			<div class="shrink-0">
-				{@render trailing()}
-			</div>
-		{/if}
-		{#if preview}
-			<div
-				bind:this={pane}
-				onscroll={handlePreviewScroll}
-				class="absolute inset-0 flex flex-col overflow-y-auto"
-			>
-				<Pending>
-					{#snippet failed()}
-						<div
-							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
-							data-preview-ready
-						>
-							Could not render preview.
-						</div>
-					{/snippet}
-					{@const html = await rendered}
-					<div
-						class="markup px-2.5 py-xs"
-						data-preview-ready
-						use:codeblockToolbars={html}
-						{@attach alignPreview}
-					>
-						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-						{@html html}
-					</div>
-				</Pending>
-			</div>
-		{/if}
-	</div>
 </div>
 
 <MarkdownTypeahead bind:this={typeahead} textarea={textareaEl} {listId} />
