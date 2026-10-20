@@ -9,7 +9,7 @@ use bobbin_search::ActorIndex;
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_types::identity::IdentitySink;
-use bobbin_types::search::{SearchDoc, SearchSink};
+use bobbin_types::search::{SearchDoc, SearchSink, TicketFacets, ticket_facet_kind};
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
@@ -260,6 +260,116 @@ impl Harness {
             last_cursor: HydrantCursor::new(cursor),
         });
     }
+}
+
+const REEF: &str = "did:plc:reef";
+
+struct TicketFixture<'a> {
+    rkey: &'a str,
+    title: &'a str,
+    state: &'a str,
+    pull: bool,
+    labels: &'a [&'a str],
+    created_at: i64,
+}
+
+impl Default for TicketFixture<'_> {
+    fn default() -> Self {
+        Self {
+            rkey: "t",
+            title: "untitled",
+            state: "open",
+            pull: false,
+            labels: &[],
+            created_at: 1_767_225_600,
+        }
+    }
+}
+
+impl Harness {
+    /// indexes a ticket and serves its record
+    async fn index_ticket(&self, t: TicketFixture<'_>) {
+        let repo = did(REEF);
+        let uri = format!("at://{REEF}/org.tangled.track.ticket/{}", t.rkey);
+        self.search
+            .upsert(SearchDoc {
+                uri: at(&uri),
+                nsid: nsid("org.tangled.track.ticket"),
+                title: t.title.to_owned(),
+                body: String::new(),
+                author: Some(repo.clone()),
+                created_at: Some(t.created_at),
+                repo: Some(repo),
+                ticket: Some(TicketFacets {
+                    kind: ticket_facet_kind(t.pull),
+                    state: t.state.to_owned(),
+                    labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                    editor: None,
+                }),
+            })
+            .await;
+        self.search.flush().await;
+        let created = chrono::DateTime::from_timestamp(t.created_at, 0)
+            .unwrap()
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let mut value = json!({
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": t.title },
+            "state": t.state,
+            "tangledLabels": t.labels.iter().map(|k| json!({
+                "$type": "org.tangled.label.defs#labelToken", "key": k
+            })).collect::<Vec<_>>(),
+            "createdAt": created,
+        });
+        if t.pull {
+            value["targetBranch"] = json!("main");
+        }
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.getRecord"))
+            .and(query_param("repo", REEF))
+            .and(query_param("collection", "org.tangled.track.ticket"))
+            .and(query_param("rkey", t.rkey))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "uri": uri,
+                "cid": CID,
+                "value": value,
+            })))
+            .mount(&self.server)
+            .await;
+    }
+
+    async fn index_label(&self, rkey: &str, name: &str) {
+        self.search
+            .upsert(SearchDoc {
+                uri: at(&format!("at://{REEF}/org.tangled.label.definition/{rkey}")),
+                nsid: nsid("org.tangled.label.definition"),
+                title: name.to_owned(),
+                body: String::new(),
+                author: Some(did(REEF)),
+                created_at: Some(1_767_225_600),
+                repo: Some(did(REEF)),
+                ticket: None,
+            })
+            .await;
+        self.search.flush().await;
+    }
+}
+
+fn hit_rkeys(page: &Value) -> Vec<String> {
+    page["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            h["uri"]
+                .as_str()
+                .unwrap()
+                .rsplit('/')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
 }
 
 fn search_request(extras: &[(&str, &str)]) -> Request<Body> {
@@ -1059,4 +1169,285 @@ async fn actor_typeahead_handles_rename_and_removal() {
             .iter()
             .all(|actor| actor["did"] != json!("did:plc:fawn")),
     );
+}
+
+async fn seed_reef(h: &Harness) {
+    h.index_label("3lbug", "bug").await;
+    h.index_label("3ldocs", "good first issue").await;
+    for t in [
+        TicketFixture {
+            rkey: "open-bug",
+            title: "kelp crash on save",
+            labels: &["3lbug"],
+            created_at: 1_767_225_600 + 5,
+            ..TicketFixture::default()
+        },
+        TicketFixture {
+            rkey: "closed-bug",
+            title: "kelp crash on load",
+            state: "closed",
+            labels: &["3lbug", "3ldocs"],
+            created_at: 1_767_225_600 + 4,
+            ..TicketFixture::default()
+        },
+        TicketFixture {
+            rkey: "merged-pull",
+            title: "fix kelp crash",
+            state: "completed",
+            pull: true,
+            labels: &["3ldocs"],
+            created_at: 1_767_225_600 + 3,
+        },
+        TicketFixture {
+            rkey: "open-plain",
+            title: "squid docs",
+            created_at: 1_767_225_600 + 2,
+            ..TicketFixture::default()
+        },
+    ] {
+        h.index_ticket(t).await;
+    }
+}
+
+#[tokio::test]
+async fn qualifiers_filter_tickets_and_hits_carry_state() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let (status, page) = json_response(
+        app.oneshot(search_request(&[
+            ("q", "kelp type:issue is:open,closed label:bug"),
+            ("repo", REEF),
+        ]))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let mut got = hit_rkeys(&page);
+    got.sort();
+    assert_eq!(got, vec!["closed-bug", "open-bug"]);
+    assert_eq!(page["total"], json!(2));
+    for hit in page["hits"].as_array().unwrap() {
+        let open = hit["uri"].as_str().unwrap().ends_with("/open-bug");
+        assert_eq!(hit["state"], json!(if open { "open" } else { "closed" }));
+        assert_eq!(hit["commentCount"], json!(0));
+        assert!(
+            hit["score"].as_f64().unwrap() > 0.0,
+            "free text ranks by relevance"
+        );
+    }
+}
+
+#[tokio::test]
+async fn state_qualifier_and_counts_drive_tabs() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let (status, page) = json_response(
+        app.oneshot(search_request(&[
+            ("q", "kelp is:closed,merged"),
+            ("repo", REEF),
+        ]))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let mut got = hit_rkeys(&page);
+    got.sort();
+    assert_eq!(got, vec!["closed-bug", "merged-pull"]);
+    assert_eq!(
+        page["stateCounts"],
+        json!({ "open": 1, "closed": 1, "completed": 1 })
+    );
+}
+
+#[tokio::test]
+async fn kind_param_and_label_negation() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let run = |params: Vec<(&'static str, &'static str)>| {
+        let app = app.clone();
+        async move {
+            let (status, page) =
+                json_response(app.oneshot(search_request(&params)).await.unwrap()).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            hit_rkeys(&page)
+        }
+    };
+    assert_eq!(
+        run(vec![("repo", REEF), ("kind", "pull")]).await,
+        vec!["merged-pull"]
+    );
+    assert_eq!(
+        run(vec![
+            ("repo", REEF),
+            ("q", "-label:\"good first issue\" type:issue")
+        ])
+        .await,
+        vec!["open-bug", "open-plain"]
+    );
+    assert_eq!(
+        run(vec![
+            ("repo", REEF),
+            ("label", "bug"),
+            ("label", "good first issue")
+        ])
+        .await,
+        vec!["closed-bug"]
+    );
+    assert_eq!(
+        run(vec![("repo", REEF), ("q", "label:nonexistent")]).await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+async fn filter_only_listing_walks_keyset_cursor_newest_first() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let mut seen = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut params = vec![
+            ("repo", REEF),
+            ("nsid", "org.tangled.track.ticket"),
+            ("limit", "3"),
+        ];
+        if let Some(c) = &cursor {
+            params.push(("cursor", c));
+        }
+        let (status, page) =
+            json_response(app.clone().oneshot(search_request(&params)).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["total"], json!(4));
+        seen.extend(hit_rkeys(&page));
+        cursor = page["cursor"].as_str().map(str::to_owned);
+        if let Some(c) = &cursor {
+            assert!(c.starts_with('k'), "created sort hands out keyset cursors");
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        seen,
+        vec!["open-bug", "closed-bug", "merged-pull", "open-plain"]
+    );
+}
+
+#[tokio::test]
+async fn sort_qualifier_overrides_relevance() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let (_, page) = json_response(
+        app.oneshot(search_request(&[("q", "kelp sort:oldest"), ("repo", REEF)]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        hit_rkeys(&page),
+        vec!["merged-pull", "closed-bug", "open-bug"]
+    );
+}
+
+#[tokio::test]
+async fn bad_queries_return_invalid_query_with_every_problem() {
+    let h = Harness::new().await;
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.clone()
+            .oneshot(search_request(&[
+                ("q", "is:nope sort:sideways"),
+                ("repo", REEF),
+            ]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], json!("InvalidQuery"));
+    let message = body["message"].as_str().unwrap();
+    assert!(message.contains("is:nope"), "{message}");
+    assert!(message.contains("sort:sideways"), "{message}");
+
+    let (status, body) = json_response(
+        app.clone()
+            .oneshot(search_request(&[("q", "label:bug")]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], json!("InvalidQuery"));
+
+    let (status, body) = json_response(
+        app.oneshot(search_request(&[("repo", REEF), ("kind", "sideways")]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], json!("InvalidRequest"));
+}
+
+#[tokio::test]
+async fn keyset_cursor_with_relevance_sort_is_rejected() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let (_, page) = json_response(
+        app.clone()
+            .oneshot(search_request(&[("repo", REEF), ("limit", "1")]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let cursor = page["cursor"].as_str().unwrap().to_owned();
+    let (status, _) = json_response(
+        app.oneshot(search_request(&[
+            ("q", "kelp"),
+            ("repo", REEF),
+            ("cursor", &cursor),
+        ]))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn author_qualifier_takes_dids_only() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    let app = router(h.state.clone());
+    let (status, page) = json_response(
+        app.clone()
+            .oneshot(search_request(&[
+                ("q", "kelp author:did:plc:reef"),
+                ("repo", REEF),
+            ]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["total"], json!(3));
+
+    let (status, body) = json_response(
+        app.oneshot(search_request(&[
+            ("q", "author:reef.tngl.sh"),
+            ("repo", REEF),
+        ]))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], json!("InvalidQuery"));
 }

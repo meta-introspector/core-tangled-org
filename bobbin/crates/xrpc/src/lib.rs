@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use bobbin_resolver::{NormalizeRepoRefs, decode_record, normalize_record_fields};
+use bobbin_resolver::{NormalizeRepoRefs, normalize_record_fields};
 
 use axum::{
     Router,
@@ -31,10 +31,7 @@ use bobbin_knot_proxy::{KnotProxyError, MirrorProxy, ProxyResponse};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
-use bobbin_search::{
-    ActorIndex, ActorIndexError, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
-    SearchReader,
-};
+use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
@@ -63,7 +60,6 @@ use bobbin_types::org_tangled::snippet::string::{
 };
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
-use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 
 use futures::Stream;
@@ -103,6 +99,7 @@ mod pocket;
 mod profile_activity;
 mod recordpath;
 mod repo;
+mod search;
 mod view;
 
 pub use backpressure::{
@@ -883,19 +880,6 @@ struct GetEdgeQuery {
 }
 
 #[derive(Debug, Deserialize)]
-struct SearchQueryParams {
-    q: String,
-    nsid: Option<Nsid<DefaultStr>>,
-    author: Option<Did<DefaultStr>>,
-    repo: Option<Did<DefaultStr>>,
-    since: Option<String>,
-    until: Option<String>,
-    cursor: Option<String>,
-    offset: Option<PageOffset>,
-    limit: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
 struct ActorTypeaheadParams {
     q: String,
     limit: Option<u32>,
@@ -1120,16 +1104,6 @@ struct CountResponse {
 #[serde(rename_all = "camelCase")]
 struct EdgeUriResponse {
     uri: AtUri<DefaultStr>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SearchHitView {
-    uri: AtUri<DefaultStr>,
-    cid: Option<Cid<DefaultStr>>,
-    nsid: Nsid<DefaultStr>,
-    score: f32,
-    value: SearchableRecord,
 }
 
 #[derive(Serialize)]
@@ -3480,118 +3454,6 @@ async fn search_actors_typeahead(
         })
         .collect::<Result<Vec<_>, XrpcError>>()?;
     Ok(Json(ActorTypeaheadResponse { actors }))
-}
-async fn search_query(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<SearchQueryParams>,
-) -> Result<Response, XrpcError> {
-    if q.q.trim().is_empty() {
-        return Err(XrpcError::InvalidParams("q must not be empty".into()));
-    }
-    let cursor = match (q.cursor.as_deref(), q.offset) {
-        (Some(_), Some(_)) => {
-            return Err(XrpcError::InvalidParams(
-                "cursor and offset are mutually exclusive".into(),
-            ));
-        }
-        (Some(c), None) => SearchCursor::from_token(Some(c))
-            .map_err(|e| XrpcError::InvalidParams(format!("cursor: {e}")))?,
-        (None, Some(o)) => SearchCursor::At(SearchOffset::new(o.get() as u32)),
-        (None, None) => SearchCursor::Start,
-    };
-    let limit = parse_limit(q.limit)?;
-    let filters = build_search_filters(&q)?;
-    let permit = state.heavy_permit()?;
-    let page = state
-        .search
-        .search(&q.q, filters, cursor, limit.get())
-        .await
-        .map_err(map_search_err)?;
-    let next = page.next.map(SearchOffset::encode_token);
-    let owned = state.clone();
-    let hits = hydrate_stream(page.hits, move |hit| {
-        let owned = owned.clone();
-        let uri = hit.uri.clone();
-        let nsid = hit.nsid.clone();
-        async move {
-            let result = hydrate_search_hit(&owned, hit).await;
-            drop_unhydratable(HitProvenance::Indexed, &nsid, &uri, result)
-        }
-    });
-    Ok(json_stream::<SearchHitView, _>(
-        "hits",
-        hits,
-        paged_tail(next, None),
-        permit,
-    ))
-}
-
-fn build_search_filters(q: &SearchQueryParams) -> Result<SearchFilters, XrpcError> {
-    let since = q
-        .since
-        .as_deref()
-        .map(parse_rfc3339_seconds)
-        .transpose()
-        .map_err(|e| XrpcError::InvalidParams(format!("since: {e}")))?;
-    let until = q
-        .until
-        .as_deref()
-        .map(parse_rfc3339_seconds)
-        .transpose()
-        .map_err(|e| XrpcError::InvalidParams(format!("until: {e}")))?;
-    if let (Some(s), Some(u)) = (since, until)
-        && s > u
-    {
-        return Err(XrpcError::InvalidParams("since must be <= until".into()));
-    }
-    Ok(SearchFilters {
-        nsid: q.nsid.clone(),
-        author: q.author.clone(),
-        repo: q.repo.clone(),
-        since,
-        until,
-    })
-}
-
-fn parse_rfc3339_seconds(raw: &str) -> Result<i64, String> {
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|dt| dt.timestamp())
-        .map_err(|e| format!("expected RFC3339, got {raw}: {e}"))
-}
-
-async fn hydrate_search_hit(
-    state: &AppState,
-    hit: SearchHit,
-) -> Result<Option<SearchHitView>, XrpcError> {
-    let SearchHit { uri, nsid, score } = hit;
-    let body = resolve_for_view(state, &nsid, uri).await?;
-    let record = decode_record(&nsid, &body.value)
-        .map_err(|err| XrpcError::InvalidRecord(err.to_string()))?;
-    let Some(value) = SearchableRecord::try_from_record(record) else {
-        return Ok(None);
-    };
-    let Some(value) = value.normalize(&state.resolver).await else {
-        return Ok(None);
-    };
-    Ok(Some(SearchHitView {
-        uri: body.uri.clone(),
-        cid: Some(body.cid.clone()),
-        nsid,
-        score,
-        value,
-    }))
-}
-
-fn map_search_err(err: SearchError) -> XrpcError {
-    use SearchError as E;
-    match err {
-        E::Query(e) => XrpcError::InvalidParams(format!("query: {e}")),
-        e @ (E::Tantivy(_)
-        | E::InvalidUri(_)
-        | E::InvalidNsid(_)
-        | E::MissingField(_)
-        | E::Cancelled(_)) => XrpcError::Internal(format!("search: {e}")),
-    }
 }
 fn map_actor_search_err(err: ActorIndexError) -> XrpcError {
     XrpcError::Internal(format!("actor search: {err}"))

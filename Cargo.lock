@@ -1040,6 +1040,7 @@ dependencies = [
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-knot-proxy",
+ "bobbin-query",
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",

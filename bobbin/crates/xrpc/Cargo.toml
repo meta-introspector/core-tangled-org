@@ -13,6 +13,7 @@ bobbin-edge-index = { workspace = true }
 bobbin-record-lru = { workspace = true }
 bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }
+bobbin-query = { workspace = true }
 bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
