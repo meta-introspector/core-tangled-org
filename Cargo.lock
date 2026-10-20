@@ -893,6 +893,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bobbin-query"
+version = "0.0.1"
+dependencies = [
+ "nom",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "bobbin-record-lru"
 version = "0.0.1"
 dependencies = [
