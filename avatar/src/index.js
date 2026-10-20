@@ -71,7 +71,7 @@ export default {
           return null;
         }
 
-        const profileUrl = `${pdsEndpoint}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=sh.tangled.actor.profile&rkey=self`;
+        const profileUrl = `${pdsEndpoint}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=org.tangled.actor.profile&rkey=self`;
 
         // Fetch the Tangled profile record from PDS
         const profileResponse = await fetch(profileUrl);
@@ -140,7 +140,7 @@ export default {
 
     if (!pathname || pathname === "/") {
       return new Response(
-        `This is Tangled's avatar service. It fetches your pretty avatar from your PDS, Bluesky, or generates a placeholder.
+        `This is Tangled's avatar service. It fetches your pretty avatar from your PDS, or generates a placeholder.
 You can't use this directly unfortunately since all requests are signed and may only originate from the appview.`,
       );
     }
@@ -207,38 +207,7 @@ You can't use this directly unfortunately since all requests are signed and may 
     }
 
     try {
-      let avatarUrl = null;
-
-      // Try to get Tangled avatar from user's PDS first
-      avatarUrl = await getTangledAvatarFromPDS(actor);
-
-      // If no Tangled avatar, fall back to Bluesky
-      if (!avatarUrl) {
-        console.log({
-          level: "debug",
-          message: "no Tangled avatar, falling back to Bluesky",
-          actor: actor,
-        });
-
-        // bluesky being down or unreachable just means no avatar there
-        try {
-          const profileResponse = await fetch(
-            `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${actor}`,
-          );
-
-          if (profileResponse.ok) {
-            const profile = await profileResponse.json();
-            avatarUrl = profile.avatar;
-          }
-        } catch (e) {
-          console.log({
-            level: "warn",
-            message: "bluesky avatar lookup failed",
-            actor: actor,
-            error: e.message,
-          });
-        }
-      }
+      const avatarUrl = await getTangledAvatarFromPDS(actor);
 
       if (!avatarUrl) {
         // No avatar anywhere, so generate an atmospheric gradient placeholder

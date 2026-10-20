@@ -1,6 +1,6 @@
 # avatar
 
-avatar is a small service that fetches your pretty Bluesky avatar and caches it on Cloudflare.
+avatar is a small service that fetches your Tangled avatar (`org.tangled.actor.profile`) from your PDS and caches it on Cloudflare.
 It uses a shared secret `AVATAR_SHARED_SECRET` to ensure requests only originate from the trusted appview.
 
 Set `PLC_DIRECTORY_URL` to resolve DIDs somewhere other than <https://plc.directory>,
@@ -15,7 +15,7 @@ npx wrangler secrets put AVATAR_SHARED_SECRET
 
 ## placeholder gradients
 
-When an actor has no avatar on their PDS or Bluesky, the service generates a
+When an actor has no avatar on their PDS, the service generates a
 light, multicolor gradient placeholder. The gradient is derived entirely from
 the actor string in `src/gradient.js`, so it is deterministic and needs no
 storage.
