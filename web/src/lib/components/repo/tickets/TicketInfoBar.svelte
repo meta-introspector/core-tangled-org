@@ -15,6 +15,8 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import TicketLabels from "$lib/components/repo/tickets/TicketLabels.svelte";
+	import type { Label } from "$lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
 		isPull?: boolean;
@@ -27,6 +29,7 @@
 		assignee?: Person;
 		openedBy?: boolean;
 		stacked?: boolean;
+		labels?: Label[];
 		extraInfo?: Snippet;
 	}
 
@@ -41,6 +44,7 @@
 		assignee,
 		openedBy = false,
 		stacked = false,
+		labels = [],
 		extraInfo
 	}: Props = $props();
 
@@ -125,4 +129,8 @@
 			{@render extraInfo()}
 		{/if}
 	</span>
+
+	{#if labels.length > 0}
+		<TicketLabels {labels} />
+	{/if}
 </div>

@@ -34,6 +34,7 @@
 	authorHandle={ticket.authorHandle}
 	authorDid={ticket.authorDid}
 	createdAt={ticket.createdAt}
+	labels={ticket.labels}
 >
 	{#snippet extraInfo()}
 		<Separator variant="dot" />

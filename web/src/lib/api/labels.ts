@@ -5,6 +5,8 @@ import { createCob, eraseCob, readCob } from "$lib/api/cob";
 import type * as OrgTangledLabelDefinition from "$lib/api/lexicons/types/org/tangled/label/definition";
 import type * as OrgTangledLabelDefs from "$lib/api/lexicons/types/org/tangled/label/defs";
 import { collect } from "$lib/api/pagination";
+import type { ResolvedPathname } from "$app/types";
+import type { Label } from "$lib/components/repo/LabelPanel.svelte";
 import {
 	atUriOf,
 	datetimeOf,
@@ -130,3 +132,24 @@ export const loadSubjectLabels = async (
 		tokens.map((token) => [labelDefinitionUri(repoDid, token.key), [BASIC_LABEL_VALUE]])
 	)
 });
+
+export const labelsOfTokens = (
+	definitions: readonly LabelView[],
+	repoDid: string,
+	tokens: readonly LabelToken[] | undefined,
+	listHref: string
+): Label[] => {
+	const byUri = new Map(definitions.map((definition) => [definition.uri, definition]));
+	return (tokens ?? []).flatMap((token) => {
+		const definition = byUri.get(labelDefinitionUri(repoDid, token.key));
+		if (!definition) return [];
+		return [
+			{
+				key: definition.uri,
+				name: definition.value.name,
+				color: definition.value.color ?? "",
+				href: `${listHref}?label=${encodeURIComponent(definition.value.name)}` as ResolvedPathname
+			}
+		];
+	});
+};

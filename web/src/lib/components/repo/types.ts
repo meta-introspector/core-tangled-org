@@ -1,6 +1,7 @@
 import type { Moderation } from "$lib/api/moderationLabels";
 import type { GitInfo } from "$lib/api/records";
 import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "$lib/api/repo";
+import type { Label } from "$lib/components/repo/LabelPanel.svelte";
 
 export type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary };
 
@@ -66,6 +67,7 @@ export interface IssueSummary {
 	authorDid: string;
 	createdAt: string;
 	commentCount: number;
+	labels?: Label[];
 	moderation?: Moderation;
 }
 
@@ -80,6 +82,7 @@ export interface PullSummary {
 	authorDid: string;
 	createdAt: string;
 	commentCount: number;
+	labels?: Label[];
 	moderation?: Moderation;
 }
 

@@ -5,6 +5,7 @@ import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { PullListPage, TicketState } from "$lib/api/records";
 import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
+import { labelsOfTokens, listLabelDefinitions } from "$lib/api/labels";
 import type { PullSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageServerLoad } from "./$types";
@@ -33,7 +34,11 @@ export const load: PageServerLoad = async (event) => {
 		});
 	});
 
-	const pulls = pullsResult.then((result) =>
+	const definitions = repo.then((r) =>
+		r.repoDid ? listLabelDefinitions(ctx, r.repoDid).catch(() => []) : []
+	);
+
+	const pulls = Promise.all([pullsResult, repo, definitions]).then(([result, r, defs]) =>
 		(result?.output.items ?? []).map((item): PullSummary => {
 			// TODO: get the OG author from x-tngl-editor field of OG record
 			const author = authorOf(result!.data, item, TICKET_AUTHOR_DOCS);
@@ -45,7 +50,13 @@ export const load: PageServerLoad = async (event) => {
 				authorDid: author.did,
 				authorHandle: author.handle,
 				createdAt: item.value.createdAt,
-				commentCount: item.commentCount
+				commentCount: item.commentCount,
+				labels: labelsOfTokens(
+					defs,
+					r.repoDid ?? "",
+					item.value.tangledLabels,
+					`/${r.ownerHandle}/${r.name}/pulls`
+				)
 			};
 		})
 	);

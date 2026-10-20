@@ -7,6 +7,7 @@ import { TICKET_COLLECTION } from "$lib/api/ticket";
 import type { IssueListPage } from "$lib/api/issue";
 import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
+import { labelsOfTokens, listLabelDefinitions } from "$lib/api/labels";
 import type { IssueSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageServerLoad } from "./$types";
@@ -41,7 +42,11 @@ export const load: PageServerLoad = async (event) => {
 		});
 	});
 
-	const issues = issuesResult.then((result) =>
+	const definitions = repo.then((r) =>
+		r.repoDid ? listLabelDefinitions(ctx, r.repoDid).catch(() => []) : []
+	);
+
+	const issues = Promise.all([issuesResult, repo, definitions]).then(([result, r, defs]) =>
 		(result?.output.items ?? []).map((item): IssueSummary => {
 			// TODO: get the OG author from x-tngl-editor field of OG record
 			const author = authorOf(result!.data, item, TICKET_AUTHOR_DOCS);
@@ -54,6 +59,12 @@ export const load: PageServerLoad = async (event) => {
 				authorHandle: author.handle,
 				createdAt: item.value.createdAt,
 				commentCount: item.commentCount,
+				labels: labelsOfTokens(
+					defs,
+					r.repoDid ?? "",
+					item.value.tangledLabels,
+					`/${r.ownerHandle}/${r.name}/issues`
+				),
 				moderation: subjectModeration(result!.data, TICKET_COLLECTION, {
 					uri: item.uri,
 					author: author.did
