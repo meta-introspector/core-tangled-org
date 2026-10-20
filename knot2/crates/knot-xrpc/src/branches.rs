@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
+use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use knot_git::{GitError, RefUpdate};
+use knot_record::git_refs;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{BranchName, RepoDid};
+use knot_types::{AtUri, BranchName, RecordAddress, RecordRkey, RepoDid};
 
 use crate::error::XrpcError;
+use crate::out::CidString;
 use crate::reads::require_hosted;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -21,6 +24,12 @@ pub(crate) const SET_DEFAULT_ROUTE: &str = "/xrpc/org.tangled.git.setDefaultBran
 struct SetDefaultBranchInput {
     repo: RepoDid,
     branch: BranchName,
+}
+
+#[derive(Serialize)]
+struct SetDefaultBranchOutput {
+    uri: AtUri<String>,
+    cid: CidString,
 }
 
 #[derive(Deserialize)]
@@ -57,14 +66,24 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
     let repo_did = require_hosted(&state, input.repo)?;
     crate::authorize_settings(&state, &actor, &repo_did).await?;
     let worker = Arc::clone(&state);
-    run_blocking(move || {
+    let output = run_blocking(move || {
         let repo = worker.layout.open(&repo_did)?;
+        // TODO: ensure `git.refs/self` record exists after the move.
         set_default_head(&repo, &input.branch)?;
         crate::refrecords::sync_refs(&worker, &repo, &repo_did, &[]);
-        Ok(())
+        let rkey = RecordRkey::new(git_refs::SELF_RKEY).expect("the refs self key is a valid rkey");
+        Ok(SetDefaultBranchOutput {
+            uri: RecordAddress::new(git_refs::git_refs_collection(), rkey).at_uri(&repo_did),
+            cid: git_refs::desired_record(&repo)?
+                .into_values()
+                .next()
+                .ok_or_else(|| XrpcError::internal("the refs record went missing after the move"))?
+                .cid()
+                .into(),
+        })
     })
     .await?;
-    Ok(ok_empty())
+    Ok(Json(output).into_response())
 }
 
 pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(

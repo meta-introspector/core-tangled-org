@@ -2058,6 +2058,11 @@ async fn set_default_branch_moves_head_and_the_refs_record_and_rejects_a_missing
         record["value"]["defaultBranch"], "release",
         "the refs record follows HEAD"
     );
+    assert_eq!(
+        (&body["uri"], &body["cid"]),
+        (&record["uri"], &record["cid"]),
+        "the reply names the refs record version it left behind"
+    );
 
     let (status, body) = post_as(
         &world,
