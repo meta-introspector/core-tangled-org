@@ -15,7 +15,7 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
-use lexicons::org_tangled::temp::git::delete_branch;
+use lexicons::org_tangled::temp::git::{delete_branch, sync_fork};
 use lexicons::{org_tangled, sh_tangled};
 use lexicons::sh_tangled::git::{
     merge_commit,
@@ -935,6 +935,105 @@ pub(crate) async fn delete_branch(
         repo = %input.repo.as_str(),
         branch = %input.branch.as_str(),
         "deleted branch"
+    );
+    Ok(XrpcResponse(()))
+}
+
+#[axum::debug_handler]
+pub(crate) async fn sync_fork(
+    State(state): State<AppState>,
+    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    ExtractXrpc(input): ExtractXrpc<sync_fork::SyncForkRequest>,
+) -> Result<XrpcResponse<sync_fork::SyncForkRequest>, XrpcError> {
+    let span = tracing::Span::current();
+    span.record("repo", input.repo.as_str());
+    span.record("base_repo", input.source.as_str());
+    require_push_token(&auth)?;
+    let refname = head_ref(input.branch.as_str())?;
+
+    let tip = {
+        let source = state
+            .layout
+            .open(&input.source)
+            .map_err(|e| XrpcError::RepoNotFound {
+                detail: e.to_string(),
+            })?;
+        source
+            .try_find_reference(refname.as_ref().as_partial_name())
+            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .ok_or_else(|| XrpcError::RefNotFound {
+                rev: input.branch.to_string(),
+                detail: "the mirror holds no such branch on the upstream".to_owned(),
+            })?
+            .peel_to_commit()
+            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .id
+    };
+    let scratch = state
+        .layout
+        .open_scratch(&[&input.repo, &input.source])?;
+
+    let remote = push_remote(&state, &input.repo, &auth).await?;
+    let http = state.http.clone();
+    // NOTE: see note from `merge_commit()`.
+    // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
+    let runtime = tokio::runtime::Handle::current();
+    let statuses = crate::metrics::blocking(BlockingKind::Transport, move || {
+        let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
+        let mut session = runtime
+            .block_on(gix_receive_pack::Session::handshake(
+                &mut transport,
+                Some(AGENT),
+            ))
+            .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))?;
+
+        // Compare against what the knot holds, not the mirror, which may lag behind it.
+        let expected_old = session
+            .advertised()
+            .remote_refs
+            .get(&refname)
+            .copied()
+            .unwrap_or_else(|| gix::ObjectId::null(tip.kind()));
+        if expected_old == tip {
+            return Ok(Vec::new());
+        }
+
+        let pack = build_pack(&scratch, session.advertised(), tip, Vec::new())
+            .map_err(|e| XrpcError::Internal(format!("{e:#}")))?;
+
+        runtime
+            .block_on(session.push(
+                false,
+                &[gix_receive_pack::Update {
+                    name: refname,
+                    expected_old,
+                    new: tip,
+                }],
+                pack.as_deref(),
+                gix_receive_pack::Options {
+                    atomic: true,
+                    push_options: &[],
+                    quiet: false,
+                },
+                &mut gix::progress::Discard,
+                &gix::interrupt::IS_INTERRUPTED,
+            ))
+            .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))
+    })
+    .await
+    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+
+    if let Some(reason) = statuses.iter().find_map(|s| s.status.as_ref().err()) {
+        return Err(XrpcError::PushRejected(reason.to_string()));
+    }
+
+    info!(
+        pusher = %auth.iss.as_str(),
+        repo = %input.repo.as_str(),
+        source = %input.source.as_str(),
+        branch = %input.branch.as_str(),
+        commit = %tip,
+        "synced fork"
     );
     Ok(XrpcResponse(()))
 }

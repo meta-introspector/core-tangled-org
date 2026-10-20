@@ -107,6 +107,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/org.tangled.temp.git.getTree", get(reads::get_tree))
         .route("/xrpc/org.tangled.temp.git.listBranches", get(reads::list_branches))
         .route("/xrpc/org.tangled.temp.git.listTags", get(reads::list_tags))
+        .route("/xrpc/org.tangled.temp.git.syncFork", post(git::sync_fork))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }
