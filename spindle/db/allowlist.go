@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/spindle/config"
 )
 
 func AddToAllowlist(q DBTX, did syntax.DID) error {
@@ -51,19 +52,17 @@ func ListAllowlist(q DBTX) ([]syntax.DID, error) {
 	return dids, rows.Err()
 }
 
-func Enrolls(q DBTX, did syntax.DID) (bool, error) {
+// a ban beats everything, admins are served even when admission is closed
+func Enrolls(q DBTX, srv *config.Server, did syntax.DID) (bool, error) {
 	var banned, listed bool
-	var count int64
 	err := q.QueryRow(`
 		select
 			exists(select 1 from bans where subject_did = ?),
-			(select count(*) from instance_allowlist),
 			exists(select 1 from instance_allowlist where did = ?)`,
 		did, did,
-	).Scan(&banned, &count, &listed)
+	).Scan(&banned, &listed)
 	if err != nil {
 		return false, err
 	}
-	return !banned && (count == 0 || listed), nil
+	return !banned && (srv.OpenAdmission() || srv.IsAdmin(did.String()) || listed), nil
 }
-

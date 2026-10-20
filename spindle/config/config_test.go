@@ -452,3 +452,82 @@ func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadAdmissionDefaultsToClosed(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Admission != AdmissionClosed || cfg.Server.OpenAdmission() {
+		t.Fatalf("admission = %q, want closed when nothing is set", cfg.Server.Admission)
+	}
+}
+
+func TestLoadAdmissionParsesOpenAndClosed(t *testing.T) {
+	standaloneEnv(t)
+
+	for _, want := range []Admission{AdmissionOpen, AdmissionClosed} {
+		t.Setenv("SPINDLE_SERVER_ADMISSION", string(want))
+		cfg, err := Load(context.Background())
+		if err != nil {
+			t.Fatalf("Load rejected %q: %v", want, err)
+		}
+		if cfg.Server.Admission != want || cfg.Server.OpenAdmission() != (want == AdmissionOpen) {
+			t.Fatalf("admission = %q, want %q", cfg.Server.Admission, want)
+		}
+	}
+}
+
+func TestLoadRejectsUnknownAdmission(t *testing.T) {
+	standaloneEnv(t)
+
+	for _, value := range []string{"Open", "everyone", "true", "yes"} {
+		t.Setenv("SPINDLE_SERVER_ADMISSION", value)
+		if _, err := Load(context.Background()); err == nil {
+			t.Fatalf("Load accepted SPINDLE_SERVER_ADMISSION=%s", value)
+		}
+	}
+}
+
+func TestLoadAdminsIncludeTheOwner(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_SERVER_ADMINS", "did:plc:nel, did:plc:squid,,")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, did := range []string{"did:web:spindle.example.com", "did:plc:nel", "did:plc:squid"} {
+		if !cfg.Server.IsAdmin(did) {
+			t.Errorf("%s isn't an admin, admins = %v", did, cfg.Server.Admins)
+		}
+	}
+	for _, did := range []string{"did:plc:stranger", ""} {
+		if cfg.Server.IsAdmin(did) {
+			t.Errorf("%q is an admin", did)
+		}
+	}
+}
+
+func TestLoadAdminsDefaultToJustTheOwner(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Server.Admins) != 0 || !cfg.Server.IsAdmin(cfg.Server.Owner) {
+		t.Fatalf("admins = %v, want only the owner", cfg.Server.Admins)
+	}
+}
+
+func TestLoadRejectsAdminsThatAreNotDids(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_SERVER_ADMINS", "did:plc:nel,alice.example.com")
+
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("Load accepted a handle in SPINDLE_SERVER_ADMINS")
+	}
+}

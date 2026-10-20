@@ -66,12 +66,12 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		l.Warn("refusing banned repo", "owner", owner)
 		return nil, s.wipeRepo(ctx, repoDid, "banned")
 	}
-	enrolled, err := db.Enrolls(s.db, owner)
+	enrolled, err := db.Enrolls(s.db, &s.cfg.Server, owner)
 	if err != nil {
 		return nil, fmt.Errorf("checking enrollment: %w", err)
 	}
 	if !enrolled {
-		l.Warn("rejecting repo: owner isn't on the allow-list", "owner", owner)
+		l.Warn("rejecting repo: owner isn't admitted", "owner", owner)
 		return nil, nil
 	}
 

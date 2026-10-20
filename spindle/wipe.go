@@ -209,10 +209,8 @@ func (s *Spindle) releaseOwnerInterest(ctx context.Context, ownerDid syntax.DID)
 	if onList {
 		return nil
 	}
-	// the server owner inherits membership via casbin without an allow-list entry
-	if ok, err := s.e.IsSpindleOwner(ownerDid.String(), rbac.ThisServer); err != nil {
-		return err
-	} else if ok {
+	// admins are served without an allow-list entry
+	if s.cfg.Server.IsAdmin(ownerDid.String()) {
 		return nil
 	}
 	if s.backfill != nil {

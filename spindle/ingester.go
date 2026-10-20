@@ -171,7 +171,7 @@ func (s *Spindle) onDeclaration(ctx context.Context, rec *tapc.RecordEventData) 
 		if !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Owner == rec.Did }) {
 			return nil
 		}
-	} else if enrolled, err := db.Enrolls(s.db, rec.Did); err != nil || !enrolled {
+	} else if enrolled, err := db.Enrolls(s.db, &s.cfg.Server, rec.Did); err != nil || !enrolled {
 		return err
 	}
 	return s.refreshForEvent(ctx, rec, repoDid)

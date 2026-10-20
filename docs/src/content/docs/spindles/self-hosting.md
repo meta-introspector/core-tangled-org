@@ -9,8 +9,9 @@ A spindle is Tangled's CI runner: a Go service (`spindle`) that watches
 the knots of the repositories it serves, runs their
 `.tangled/workflows/*.yml` in microVMs or containers, and serves
 pipeline status and logs over XRPC. Its identity is
-`did:web:<SPINDLE_SERVER_HOSTNAME>`, and one DID, the owner, administers
-it.
+`did:web:<SPINDLE_SERVER_HOSTNAME>`, and its admins (the owner plus
+`SPINDLE_SERVER_ADMINS`) administer it. It serves only them and its
+allow-list unless `SPINDLE_SERVER_ADMISSION=open`.
 
 You don't need your own spindle to run CI; the hosted one works with any
 knot. Run one when you want CI on your own hardware, or secrets that
@@ -139,32 +140,48 @@ unprivileged `spindle-workflow` user with a login shell, and provide
 `/workspace/repo`. The default image is `nixos-x86_64` for the binary
 and `nixos` under the NixOS module.
 
-## Membership and repositories
+## Admins, admission and repositories
 
-The owner is always a member. To let other people run CI on your
-spindle, write one `sh.tangled.spindle.member` record per person in the
-owner's PDS, with any atproto record tool:
+A spindle doesn't have members, it just agrees to run CI for people.
+**Admins** are the owner plus every DID in `SPINDLE_SERVER_ADMINS`
+(comma-separated). Admins can edit the allow-list, ban and unban, set
+quotas and mint invite codes.
 
-```json
-{
-  "$type": "sh.tangled.spindle.member",
-  "subject": "did:plc:friend",
-  "instance": "spindle.example.com",
-  "createdAt": "2026-10-07T12:00:00Z"
-}
-```
+`SPINDLE_SERVER_ADMISSION` decides who else gets CI:
 
-`instance` must equal `SPINDLE_SERVER_HOSTNAME` exactly, or spindle
-ignores the record. Spindle learns about records from the Jetstream feed
-in `SPINDLE_SERVER_JETSTREAM_ENDPOINT` (default: Bluesky's public
-Jetstream) and backfills the owner's and members' repositories through
-an embedded hydrant (`SPINDLE_SERVER_HYDRANT_DIR`), which fetches those
-records from their PDS and only runs while it's catching up.
+- `closed` (the default) serves only admins and DIDs on the allow-list.
+  A fresh spindle serves nobody but its admins until you let people in.
+- `open` serves anyone who isn't banned.
+
+A ban always wins, admins included. There's no "empty allow-list means
+everyone" any more: if you ran a spindle that relied on that, set
+`SPINDLE_SERVER_ADMISSION=open` or allow-list your people before
+upgrading, because repositories of everyone else stop being served
+(already stored runs stay).
+
+To let someone in on a closed spindle, an admin does either of these as a
+service-authenticated XRPC call to the spindle:
+
+- `org.tangled.temp.spindle.allowList.add` with `{"did": "did:plc:friend"}`
+  (and `.remove` / `.list` to manage the list).
+- `org.tangled.temp.server.createInviteCode` with `{"useCount": 1}`. It
+  answers `{code, expiresAt}`, and the code works once within two
+  days. The invitee calls `org.tangled.temp.server.redeemInviteCode` with
+  `{"code": "..."}` as themselves, which puts their DID on the allow-list.
+  A spent, expired or unknown code is refused with `InviteNotFound`, and a
+  banned account can't redeem.
+
+Spindle learns about records from the Jetstream feed in
+`SPINDLE_SERVER_JETSTREAM_ENDPOINT` (default: Bluesky's public
+Jetstream) and backfills admins', allow-listed owners' and repo owners'
+repositories through an embedded hydrant (`SPINDLE_SERVER_HYDRANT_DIR`),
+which fetches those records from their PDS and only runs while it's
+catching up.
 
 A repository is served when its record names this spindle, the record
-carries a repo DID, the owner is a member, and neither the repo nor the
-owner is banned. Pointing a repository at a different spindle wipes its
-runs, secrets, and webhooks from this one.
+carries a repo DID, its owner is admitted as above, and neither the repo
+nor the owner is banned. Pointing a repository at a different spindle
+wipes its runs, secrets, and webhooks from this one.
 
 ## Secrets
 
@@ -306,7 +323,9 @@ reference; the settings most operators touch:
 | Variable                             | Default                                           | Meaning                                           |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------- |
 | `SPINDLE_SERVER_HOSTNAME`            | required                                          | Public hostname; identity is `did:web:<hostname>` |
-| `SPINDLE_SERVER_OWNER`               | required for standalone and mill                  | Owner DID                                         |
+| `SPINDLE_SERVER_OWNER`               | required for standalone and mill                  | Owner DID, always an admin                        |
+| `SPINDLE_SERVER_ADMINS`              | empty                                             | More admin DIDs, comma-separated                  |
+| `SPINDLE_SERVER_ADMISSION`           | `closed`                                          | Who else gets CI, `closed` or `open`              |
 | `SPINDLE_SERVER_KEY_PATH`            | required for standalone and mill                  | PEM EC P-256 key behind `/.well-known/did.json`   |
 | `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP and XRPC                                     |
 | `SPINDLE_SERVER_METRICS_LISTEN_ADDR` | `127.0.0.1:9091`                                  | Prometheus metrics                                |
@@ -392,8 +411,8 @@ format).
 ## Troubleshooting
 
 **A repository's pushes never trigger anything.** Check that its owner
-is a member (a `sh.tangled.spindle.member` record with the right
-`instance`) and that the repo isn't banned.
+is an admin or on the allow-list (or that `SPINDLE_SERVER_ADMISSION` is
+`open`) and that neither the repo nor the owner is banned.
 
 **Workflows fail with a missing tool or device.** The error names it;
 see Requirements. In containers, the device mounts and capabilities are

@@ -182,6 +182,7 @@ func newEnsureEnv(t *testing.T) *ensureEnv {
 	t.Helper()
 	s := newWipeTestSpindle(t)
 	s.wh = webhook.New(s.db, false)
+	s.cfg.Server.Admission = config.AdmissionOpen
 	env := &ensureEnv{s: s, knot: newFakeKnot(t)}
 	env.k = knotclient.Knot{Did: syntax.DID("did:web:" + env.knot.host()), Host: env.knot.host()}
 
@@ -516,6 +517,7 @@ func TestEnsureRepoRenameKeepsOneRow(t *testing.T) {
 
 func TestEnsureRepoRefusesOwnersOutsideTheAllowList(t *testing.T) {
 	env := newEnsureEnv(t)
+	env.s.cfg.Server.Admission = config.AdmissionClosed
 	env.serve("repo")
 	if err := db.AddToAllowlist(env.s.db, "did:plc:someoneelse"); err != nil {
 		t.Fatal(err)
@@ -526,6 +528,49 @@ func TestEnsureRepoRefusesOwnersOutsideTheAllowList(t *testing.T) {
 	}
 	if rows := env.rows(t); len(rows) != 0 {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoShouldFollowAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		admission config.Admission
+		admin     bool
+		listed    bool
+		banned    bool
+		served    bool
+	}{
+		{name: "closed with an empty allow-list", admission: config.AdmissionClosed},
+		{name: "closed and allow-listed", admission: config.AdmissionClosed, listed: true, served: true},
+		{name: "closed and an admin", admission: config.AdmissionClosed, admin: true, served: true},
+		{name: "closed and banned", admission: config.AdmissionClosed, listed: true, banned: true},
+		{name: "closed and a banned admin", admission: config.AdmissionClosed, admin: true, banned: true},
+		{name: "open stranger", admission: config.AdmissionOpen, served: true},
+		{name: "open and banned", admission: config.AdmissionOpen, banned: true},
+		{name: "open and a banned admin", admission: config.AdmissionOpen, admin: true, banned: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newEnsureEnv(t)
+			env.s.cfg.Server.Admission = tc.admission
+			env.serve("repo")
+			if tc.admin {
+				env.s.cfg.Server.Admins = []string{testOwner.String()}
+			}
+			if tc.listed {
+				if err := db.AddToAllowlist(env.s.db, testOwner); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.banned {
+				if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if served := env.ensure(t) != nil; served != tc.served {
+				t.Fatalf("served = %v, want %v, rows = %+v", served, tc.served, env.rows(t))
+			}
+		})
 	}
 }
 

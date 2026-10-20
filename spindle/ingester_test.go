@@ -10,6 +10,7 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
 )
@@ -159,6 +160,7 @@ func TestDeclarationDeleteForARowWithoutARepoDidIsSkipped(t *testing.T) {
 
 func TestDeclarationFromAnOutsiderCostsNothing(t *testing.T) {
 	env := newEnsureEnv(t)
+	env.s.cfg.Server.Admission = config.AdmissionClosed
 	env.serve("repo")
 	if err := db.AddToAllowlist(env.s.db, "did:plc:someoneelse"); err != nil {
 		t.Fatal(err)
@@ -171,6 +173,22 @@ func TestDeclarationFromAnOutsiderCostsNothing(t *testing.T) {
 	}
 	if env.knot.count() != 0 {
 		t.Fatalf("an owner outside the allow-list cost %d knot requests", env.knot.count())
+	}
+}
+
+func TestDeclarationFromAnAdminIsServedWhileClosed(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.s.cfg.Server.Admission = config.AdmissionClosed
+	env.s.cfg.Server.Admins = []string{testOwner.String()}
+	env.serve("repo")
+
+	declaration := org_tangled.RepoDeclaration{Repo: testRepoDid.String()}
+	evt := recordEvent(testOwner, org_tangled.RepoDeclarationNSID, "repo", tapc.RecordCreateAction, declaration)
+	if err := env.s.processEvent(context.Background(), evt); err != nil {
+		t.Fatal(err)
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("an admin's declaration wasn't served, rows = %+v", rows)
 	}
 }
 

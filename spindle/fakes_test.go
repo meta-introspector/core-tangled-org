@@ -588,6 +588,7 @@ func (w *world) boot() *node {
 		Hydrant:           config.Hydrant{Dir: w.hydDir},
 		Dev:               true,
 		Owner:             testOwner.String(),
+		Admission:         config.AdmissionOpen,
 	}
 	cfg.ArtifactStores.Disk.Dir = filepath.Join(w.dir, "artifacts")
 

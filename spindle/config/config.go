@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -13,23 +15,25 @@ import (
 )
 
 type Server struct {
-	ListenAddr        string   `env:"LISTEN_ADDR, default=0.0.0.0:6555"`
-	MetricsListenAddr string   `env:"METRICS_LISTEN_ADDR, default=127.0.0.1:9091"`
-	DBPath            string   `env:"DB_PATH, default=spindle.db"`
-	RepoDir           string   `env:"REPO_DIR, default=repos"`
-	Hostname          string   `env:"HOSTNAME, required"`
-	JetstreamEndpoint string   `env:"JETSTREAM_ENDPOINT, default=wss://jetstream1.us-west.bsky.network/subscribe"`
-	Hydrant           Hydrant  `env:",prefix=HYDRANT_"`
-	PlcUrl            string   `env:"PLC_URL, default=https://plc.directory"`
-	Dev               bool     `env:"DEV, default=false"`
-	DevExtraHosts     []string `env:"DEV_EXTRA_HOSTS"`
-	Owner             string   `env:"OWNER"`
-	KeyPath           string   `env:"KEY_PATH"` // PEM holding the EC P-256 key behind the spindle's did document
-	Secrets           Secrets  `env:",prefix=SECRETS_"`
-	LogDir            string   `env:"LOG_DIR, default=/var/log/spindle"`
-	MaxJobCount       int      `env:"MAX_JOB_COUNT, default=2"` // max number of pipelines that run at a time
-	DockerSocket      string   `env:"DOCKER_SOCKET"`            // path to a docker socket to expose to workflow containers
-	CorsOrigins       []string `env:"CORS_ORIGINS"`             // origins browsers may call xrpc from, "*" for any. empty leaves cors off
+	ListenAddr        string    `env:"LISTEN_ADDR, default=0.0.0.0:6555"`
+	MetricsListenAddr string    `env:"METRICS_LISTEN_ADDR, default=127.0.0.1:9091"`
+	DBPath            string    `env:"DB_PATH, default=spindle.db"`
+	RepoDir           string    `env:"REPO_DIR, default=repos"`
+	Hostname          string    `env:"HOSTNAME, required"`
+	JetstreamEndpoint string    `env:"JETSTREAM_ENDPOINT, default=wss://jetstream1.us-west.bsky.network/subscribe"`
+	Hydrant           Hydrant   `env:",prefix=HYDRANT_"`
+	PlcUrl            string    `env:"PLC_URL, default=https://plc.directory"`
+	Dev               bool      `env:"DEV, default=false"`
+	DevExtraHosts     []string  `env:"DEV_EXTRA_HOSTS"`
+	Owner             string    `env:"OWNER"`
+	Admins            []string  `env:"ADMINS"`                    // dids that can run the admin routes, on top of the owner
+	Admission         Admission `env:"ADMISSION, default=closed"` // who the spindle runs ci for, besides admins and the allow-list
+	KeyPath           string    `env:"KEY_PATH"`                  // PEM holding the EC P-256 key behind the spindle's did document
+	Secrets           Secrets   `env:",prefix=SECRETS_"`
+	LogDir            string    `env:"LOG_DIR, default=/var/log/spindle"`
+	MaxJobCount       int       `env:"MAX_JOB_COUNT, default=2"` // max number of pipelines that run at a time
+	DockerSocket      string    `env:"DOCKER_SOCKET"`            // path to a docker socket to expose to workflow containers
+	CorsOrigins       []string  `env:"CORS_ORIGINS"`             // origins browsers may call xrpc from, "*" for any. empty leaves cors off
 }
 
 type Hydrant struct {
@@ -37,8 +41,25 @@ type Hydrant struct {
 	Dir string `env:"DIR, default=hydrant"`
 }
 
+// closed serves admins and the allow-list, open serves anyone who isn't banned
+type Admission string
+
+const (
+	AdmissionClosed Admission = "closed"
+	AdmissionOpen   Admission = "open"
+)
+
 func (s Server) Did() syntax.DID {
 	return serviceauth.DidWeb(s.Hostname)
+}
+
+func (s Server) IsAdmin(did string) bool {
+	return did != "" && (did == s.Owner || slices.Contains(s.Admins, did))
+}
+
+// anything but an explicit open counts as closed, so a bare Server{} fails shut
+func (s Server) OpenAdmission() bool {
+	return s.Admission == AdmissionOpen
 }
 
 type Secrets struct {
@@ -255,6 +276,23 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("unknown SPINDLE_ROLE %q (want standalone, mill, or executor)", c.Role)
 	}
+	switch c.Server.Admission {
+	case AdmissionClosed, AdmissionOpen:
+	default:
+		return fmt.Errorf("unknown SPINDLE_SERVER_ADMISSION %q (want closed or open)", c.Server.Admission)
+	}
+	admins := c.Server.Admins[:0]
+	for _, admin := range c.Server.Admins {
+		admin = strings.TrimSpace(admin)
+		if admin == "" {
+			continue
+		}
+		if _, err := syntax.ParseDID(admin); err != nil {
+			return fmt.Errorf("SPINDLE_SERVER_ADMINS has %q, which isn't a did: %w", admin, err)
+		}
+		admins = append(admins, admin)
+	}
+	c.Server.Admins = admins
 	if c.Mill.DrainTimeout <= 0 {
 		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
 	}

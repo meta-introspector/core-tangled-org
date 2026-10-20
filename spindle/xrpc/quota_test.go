@@ -38,7 +38,7 @@ func setupQuotaTestXrpc(t *testing.T) (*Xrpc, syntax.DID, syntax.DID) {
 		Logger:     slog.Default(),
 		Db:         d,
 		Enforcer:   e,
-		Config:     &config.Config{},
+		Config:     &config.Config{Server: config.Server{Owner: ownerDid.String()}},
 		QuotaStore: qs,
 	}
 

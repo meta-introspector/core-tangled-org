@@ -18,7 +18,7 @@ func (x *Xrpc) Ban(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	_, errObj, status := x.checkSpindleOwner(r)
+	_, errObj, status := x.checkAdmin(r)
 	if errObj != nil {
 		fail(*errObj, status)
 		return
@@ -73,7 +73,7 @@ func (x *Xrpc) Unban(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -116,7 +116,7 @@ func (x *Xrpc) GetBan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -163,7 +163,7 @@ func (x *Xrpc) ListBans(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}

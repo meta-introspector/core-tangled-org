@@ -1188,6 +1188,19 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "invite-codes", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists invite_codes (
+				code       text primary key,
+				created_by text not null,
+				expires_at integer not null
+			);
+			create index if not exists idx_invite_codes_expires on invite_codes(expires_at);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -47,7 +47,9 @@ roles.
 | Variable                             | Default                                           | Description                                                                                                         |
 | ------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `SPINDLE_SERVER_HOSTNAME`            | required                                          | Public hostname. Repos select this spindle by hostname.                                                             |
-| `SPINDLE_SERVER_OWNER`               | required (standalone, mill)                       | DID of the spindle owner. The owner manages members, quotas and bans.                                               |
+| `SPINDLE_SERVER_OWNER`               | required (standalone, mill)                       | DID of the spindle owner, always an admin.                                                                          |
+| `SPINDLE_SERVER_ADMINS`              | unset                                             | Comma-separated DIDs of more admins. Admins manage the allow-list, bans, quotas and invite codes.                   |
+| `SPINDLE_SERVER_ADMISSION`           | `closed`                                          | `closed` serves admins and the allow-list only. `open` serves anyone who isn't banned. Anything else fails startup. |
 | `SPINDLE_SERVER_KEY_PATH`            | required (standalone, mill)                       | PEM file with the EC P-256 private key behind `/.well-known/did.json`. Spindle never generates it.                  |
 | `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP listener for XRPC, `/_health`, `/mill`, `/.well-known/did.json` and OIDC discovery.                            |
 | `SPINDLE_SERVER_METRICS_LISTEN_ADDR` | `127.0.0.1:9091`                                  | Prometheus metrics listener.                                                                                        |

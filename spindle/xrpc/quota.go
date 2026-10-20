@@ -8,26 +8,19 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
-func (x *Xrpc) checkSpindleOwner(r *http.Request) (syntax.DID, *xrpcerr.XrpcError, int) {
+func (x *Xrpc) checkAdmin(r *http.Request) (syntax.DID, *xrpcerr.XrpcError, int) {
 	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
 	if !ok {
 		err := xrpcerr.MissingActorDidError
 		return "", &err, http.StatusUnauthorized
 	}
 
-	isOwner, err := x.Enforcer.IsSpindleOwner(actorDid.String(), rbac.ThisServer)
-	if err != nil {
-		x.Logger.ErrorContext(r.Context(), "failed to check spindle owner", "did", actorDid.String(), "err", err)
-		errObj := xrpcerr.GenericError(err)
-		return "", &errObj, http.StatusInternalServerError
-	}
-	if !isOwner {
+	if !x.Config.Server.IsAdmin(actorDid.String()) {
 		x.Logger.ErrorContext(r.Context(), "insufficient permissions", "did", actorDid.String())
 		errObj := xrpcerr.AccessControlError(actorDid.String())
 		return "", &errObj, http.StatusUnauthorized
@@ -53,7 +46,7 @@ func (x *Xrpc) SetLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -117,7 +110,7 @@ func (x *Xrpc) UnsetLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -159,7 +152,7 @@ func (x *Xrpc) GetLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -211,7 +204,7 @@ func (x *Xrpc) ListLimits(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}
@@ -252,7 +245,7 @@ func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e, status)
 	}
 
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		fail(*errObj, status)
 		return
 	}

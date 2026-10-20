@@ -30,7 +30,7 @@ func newAllowListXrpc(t *testing.T) (*Xrpc, *db.DB, *rbac.Enforcer, syntax.DID) 
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
-		Config:   &config.Config{},
+		Config:   &config.Config{Server: config.Server{Owner: owner.String()}},
 	}, d, e, owner
 }
 

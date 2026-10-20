@@ -151,6 +151,8 @@ in
           keyPath = "/var/lib/spindle/key.pem";
           server = {
             owner = envVar "TANGLED_VM_SPINDLE_OWNER";
+            # local test accounts all run CI here
+            admission = "open";
             hostname = envVarOr "TANGLED_VM_SPINDLE_HOST" "localhost:6555";
             plcUrl = plcUrl;
             jetstreamEndpoint = jetstream;

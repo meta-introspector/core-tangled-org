@@ -89,9 +89,9 @@ goes deeper.
   record op as a push.
 
 A repo is accepted when its `sh.tangled.repo` record's `spindle` field
-equals `SPINDLE_SERVER_HOSTNAME`, it has a repo DID, its owner is a
-spindle member (the server owner or someone the owner added with a
-`sh.tangled.spindle.member` record), and it isn't banned. Spindle then
+equals `SPINDLE_SERVER_HOSTNAME`, it has a repo DID, its owner is
+admitted (an admin, on the allow-list, or anyone when
+`SPINDLE_SERVER_ADMISSION=open`), and neither it nor its owner is banned. Spindle then
 sparse-clones `.tangled/workflows` from the knot over HTTPS. Changing
 the field to another spindle wipes the repo from this one.
 

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
@@ -89,6 +90,7 @@ type Xrpc struct {
 	Knots          *knotclient.Client
 	Events         EventNotifier
 	Repos          RepoRefresher
+	Now            func() time.Time // defaults to time.Now
 
 	unknownOnce sync.Once
 	unknown     *expirable.LRU[syntax.DID, struct{}]
@@ -140,6 +142,8 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+org_tangled.TempSpindleAllowListAddNSID, x.AllowListAdd)
 		r.Post("/"+org_tangled.TempSpindleAllowListRemoveNSID, x.AllowListRemove)
 		r.Get("/"+org_tangled.TempSpindleAllowListListNSID, x.AllowListList)
+		r.Post("/"+org_tangled.TempServerCreateInviteCodeNSID, x.CreateInviteCode)
+		r.Post("/"+org_tangled.TempServerRedeemInviteCodeNSID, x.RedeemInviteCode)
 
 		r.Post("/"+org_tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
 		r.Post("/"+org_tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)

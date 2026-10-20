@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Read this given spindle's enrollment-allow-list. Allowed for only server-owners. Empty output indicates that enrollment is open to anyone who isn't directly banned.",
+      "description": "Read this spindle's allow-list. Only callable by a spindle admin.",
       "output": {
         "encoding": "application/json",
         "schema": {

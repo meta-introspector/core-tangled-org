@@ -69,6 +69,19 @@ in
             description = "DID of owner (required)";
           };
 
+          admins = mkOption {
+            type = types.listOf types.str;
+            default = [];
+            example = ["did:plc:qfpnj4og54vl56wngdriaxug"];
+            description = "DIDs that can manage the allow-list, bans, quotas and invite codes, besides the owner.";
+          };
+
+          admission = mkOption {
+            type = types.enum ["closed" "open"];
+            default = "closed";
+            description = "Who the spindle runs CI for. closed serves only the owner, admins and the allow-list, open serves anyone who isn't banned.";
+          };
+
           maxJobCount = mkOption {
             type = types.int;
             default = 2;
@@ -707,6 +720,8 @@ in
         "SPINDLE_SERVER_JETSTREAM_ENDPOINT=${instance.server.jetstreamEndpoint}"
         "SPINDLE_SERVER_DEV=${lib.boolToString instance.server.dev}"
         "SPINDLE_SERVER_OWNER=${instance.server.owner}"
+        "SPINDLE_SERVER_ADMINS=${concatStringsSep "," instance.server.admins}"
+        "SPINDLE_SERVER_ADMISSION=${instance.server.admission}"
         "SPINDLE_SERVER_MAX_JOB_COUNT=${toString instance.server.maxJobCount}"
         "SPINDLE_SERVER_CORS_ORIGINS=${concatStringsSep "," instance.server.corsOrigins}"
         "SPINDLE_SERVER_SECRETS_PROVIDER=${instance.server.secrets.provider}"

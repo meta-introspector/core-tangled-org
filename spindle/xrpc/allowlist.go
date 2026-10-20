@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,7 +34,7 @@ func allowListInput(w http.ResponseWriter, r *http.Request) (syntax.DID, bool) {
 }
 
 func (x *Xrpc) allowListEntry(w http.ResponseWriter, r *http.Request) (syntax.DID, bool) {
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		writeError(w, *errObj, status)
 		return "", false
 	}
@@ -55,15 +56,22 @@ func (x *Xrpc) allowListChange(
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	if x.Backfill != nil {
-		declare(x.Backfill, did)
-	}
-	x.Logger.InfoContext(r.Context(), "Allow-list entry "+change+".", "did", did)
+	x.allowListChanged(r.Context(), did, declare, change)
 	w.WriteHeader(http.StatusOK)
 }
 
+// redeeming an invite writes the allow-list in its own tx, then needs this same follow up
+func (x *Xrpc) allowListChanged(ctx context.Context, did syntax.DID, declare func(b OwnerBackfill, did syntax.DID), change string) {
+	if x.Backfill != nil {
+		declare(x.Backfill, did)
+	}
+	x.Logger.InfoContext(ctx, "Allow-list entry "+change+".", "did", did)
+}
+
+func trackAllowed(b OwnerBackfill, did syntax.DID) { b.Track(did) }
+
 func (x *Xrpc) AllowListAdd(w http.ResponseWriter, r *http.Request) {
-	x.allowListChange(w, r, db.AddToAllowlist, func(b OwnerBackfill, did syntax.DID) { b.Track(did) }, "added")
+	x.allowListChange(w, r, db.AddToAllowlist, trackAllowed, "added")
 }
 
 func (x *Xrpc) AllowListRemove(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +79,7 @@ func (x *Xrpc) AllowListRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (x *Xrpc) AllowListList(w http.ResponseWriter, r *http.Request) {
-	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
 		writeError(w, *errObj, status)
 		return
 	}

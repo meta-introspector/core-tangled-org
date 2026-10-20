@@ -55,7 +55,7 @@ func setupBanTestXrpc(t *testing.T) (*Xrpc, *fakeRepoWiper, syntax.DID, syntax.D
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
-		Config:   &config.Config{},
+		Config:   &config.Config{Server: config.Server{Owner: ownerDid.String()}},
 		Wiper:    wiper,
 	}
 

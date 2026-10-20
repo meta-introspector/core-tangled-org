@@ -298,6 +298,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	spindle.jc = jc
 	jc.AddDid(cfg.Server.Owner)
+	for _, admin := range cfg.Server.Admins {
+		jc.AddDid(admin)
+	}
 	// repo dids aren't known up front, so these skip the did filter
 	jc.ExemptCollection(org_tangled.RepoManifestNSID)
 	jc.ExemptCollection(org_tangled.GraphCollaboratorNSID)
@@ -562,11 +565,13 @@ func (s *Spindle) backfillOwners() ([]syntax.DID, error) {
 		dids = append(dids, did)
 	}
 
-	owner, err := syntax.ParseDID(s.cfg.Server.Owner)
-	if err != nil {
-		s.l.Warn("backfill: invalid configured owner", "owner", s.cfg.Server.Owner, "err", err)
-	} else {
-		add(owner)
+	for _, admin := range append([]string{s.cfg.Server.Owner}, s.cfg.Server.Admins...) {
+		did, err := syntax.ParseDID(admin)
+		if err != nil {
+			s.l.Warn("backfill: invalid configured admin", "admin", admin, "err", err)
+			continue
+		}
+		add(did)
 	}
 	for _, member := range allowed {
 		add(member)
