@@ -169,7 +169,6 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     };
     let meta = ManifestMeta {
         contribution_policy: Some(state.contribution_policy),
-        default_branch: input.default_branch.clone(),
         spindle: input.spindle,
         description: input.description,
         website: input.website,

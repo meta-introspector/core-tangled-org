@@ -623,7 +623,7 @@ fn ready<T>(resolved: Resolved<T>, projection: &'static str) -> Result<T, XrpcEr
     }
 }
 
-async fn permission<H: HttpTransport, C: Clock>(
+pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
     repo: &RepoDid,
@@ -2170,8 +2170,6 @@ struct ManifestDraft {
     topics: Option<RepoTopics>,
     #[serde(default)]
     source: Option<ManifestSource>,
-    #[serde(rename = "defaultBranch", default)]
-    default_branch: Option<BranchName>,
     #[serde(rename = "contributionPolicy", default)]
     contribution_policy: Option<ContributionPolicy>,
     #[serde(rename = "createdAt")]
@@ -2185,8 +2183,6 @@ struct ManifestDraft {
 #[derive(Deserialize)]
 struct StoredManifest {
     declaration: StoredDeclaration,
-    #[serde(rename = "defaultBranch", default)]
-    default_branch: Option<BranchName>,
     #[serde(rename = "contributionPolicy", default)]
     contribution_policy: Option<ContributionPolicy>,
 }
@@ -2219,7 +2215,7 @@ fn stored_manifest_of<H: HttpTransport, C: Clock>(
 
 const SETTINGS_DENIED: &str = "settings belong to the repository's owner alone";
 
-fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcError> {
+pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcError> {
     Opening::Ownership
         .decide(permission)
         .is_allowed()
@@ -2231,7 +2227,6 @@ fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcErro
 struct ManifestEffects {
     rename: Option<(RepoRkey, RepoName)>,
     policy: Option<ContributionPolicy>,
-    branch: Option<BranchName>,
 }
 
 struct ManifestPlan {
@@ -2245,9 +2240,9 @@ struct ManifestPlan {
 }
 
 /// The settings write validates the whole draft against the live record
-/// before any of it takes effect: the rename, the policy, and the default
-/// branch are applied to the registry or the refs, and only then is the
-/// manifest record itself written with the new values.
+/// before any of it takes effect: the rename and the policy are applied to
+/// the registry, and only then is the manifest record itself written with
+/// the new values.
 fn manifest_plan<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
@@ -2287,25 +2282,6 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             _ => effects.rename = Some((rkey, name)),
         }
     }
-    match (stored.default_branch, draft.default_branch.clone()) {
-        (Some(_), None) => {
-            return Err(XrpcError::invalid_request(
-                "clearing the manifest's defaultBranch isn't supported; point it at another \
-                 branch instead",
-            ));
-        }
-        (old, Some(new)) if old != Some(new.clone()) => {
-            if ledger.git.find_ref(&new.head_ref())?.is_none() && !ledger.git.branches()?.is_empty()
-            {
-                return Err(XrpcError::invalid_request(format!(
-                    "the manifest's defaultBranch opens onto a branch in this repository, and \
-                     {new} isn't one of them",
-                )));
-            }
-            effects.branch = Some(new);
-        }
-        _ => {}
-    }
     match (stored.contribution_policy, draft.contribution_policy) {
         (Some(_), None) => {
             return Err(XrpcError::invalid_request(
@@ -2324,7 +2300,6 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             website: draft.website,
             topics: draft.topics,
             source: draft.source,
-            default_branch: draft.default_branch,
             contribution_policy: draft.contribution_policy,
         },
         live.created_at(),
@@ -2379,104 +2354,90 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     } = session;
     let home = CobHome::from(&state.knot_did);
     let planned = address.clone();
-    let repo_for_sync = repo.clone();
-    let state_for_sync = Arc::clone(&state);
-    let (written, branch) = run_blocking(
-        move || -> Result<(Written, Option<BranchName>), XrpcError> {
-            let _repo_guard = state.cob_locks.repo(&repo);
-            let _meta_guard = state.cob_locks.meta();
-            let _social_guard = state.index.guard_social(&repo)?;
-            let git = state.layout.open(&repo)?;
-            let meta = Repo::open(&state.meta_path)?;
-            let ledger = Ledger {
-                state: &state,
-                git: &git,
-                repo: &repo,
-                signer: &signer,
-                now,
+    let written = run_blocking(move || -> Result<Written, XrpcError> {
+        let _repo_guard = state.cob_locks.repo(&repo);
+        let _meta_guard = state.cob_locks.meta();
+        let _social_guard = state.index.guard_social(&repo)?;
+        let git = state.layout.open(&repo)?;
+        let meta = Repo::open(&state.meta_path)?;
+        let ledger = Ledger {
+            state: &state,
+            git: &git,
+            repo: &repo,
+            signer: &signer,
+            now,
+        };
+        let cx = WriteContext::new(&actor, &repo, permission);
+        let plan = manifest_plan(&ledger, &cx, &planned, from, draft)?;
+        let ManifestPlan {
+            reply,
+            effects,
+            object,
+            from,
+            record,
+        } = plan;
+        if let Some(reply) = reply {
+            return Ok(reply);
+        }
+        let ManifestEffects { rename, policy } = effects;
+        if rename.is_some() || policy.is_some() {
+            let owner = match state.index.owner_of(&repo) {
+                Resolved::Ready(Some(owner)) => owner,
+                Resolved::Ready(None) => {
+                    return Err(XrpcError::not_found("no such repository on this knot"));
+                }
+                Resolved::Warming => {
+                    return Err(XrpcError::warming(
+                        "registry projection is still warming, please retry shortly",
+                    ));
+                }
             };
-            let cx = WriteContext::new(&actor, &repo, permission);
-            let plan = manifest_plan(&ledger, &cx, &planned, from, draft)?;
-            let ManifestPlan {
-                reply,
-                effects,
+            if let Some((rkey, name)) = rename {
+                crate::repos::rename_in_registry(
+                    &meta,
+                    &home,
+                    owner.clone(),
+                    &repo,
+                    rkey,
+                    name,
+                    &signer,
+                    now,
+                )?;
+            }
+            if let Some(policy) = policy {
+                crate::repos::set_policy_in_registry(
+                    &meta, &home, owner, &repo, policy, &signer, now,
+                )?;
+            }
+        }
+        let produces = record.cid();
+        let change: ManifestChange = SocialChange::Edit {
+            editing: Editing {
+                author: actor.clone(),
+                from,
+                produces,
+                edited_at: now,
+            },
+            body: Manifest,
+        };
+        let (_, _, head) = ledger.write(
+            &cx,
+            &address,
+            change,
+            Doing::Edit {
                 object,
                 from,
-                record,
-            } = plan;
-            if let Some(reply) = reply {
-                return Ok((reply, None));
-            }
-            let ManifestEffects {
-                rename,
-                policy,
-                branch,
-            } = effects;
-            if rename.is_some() || policy.is_some() {
-                let owner = match state.index.owner_of(&repo) {
-                    Resolved::Ready(Some(owner)) => owner,
-                    Resolved::Ready(None) => {
-                        return Err(XrpcError::not_found("no such repository on this knot"));
-                    }
-                    Resolved::Warming => {
-                        return Err(XrpcError::warming(
-                            "registry projection is still warming, please retry shortly",
-                        ));
-                    }
-                };
-                if let Some((rkey, name)) = rename {
-                    crate::repos::rename_in_registry(
-                        &meta,
-                        &home,
-                        owner.clone(),
-                        &repo,
-                        rkey,
-                        name,
-                        &signer,
-                        now,
-                    )?;
-                }
-                if let Some(policy) = policy {
-                    crate::repos::set_policy_in_registry(
-                        &meta, &home, owner, &repo, policy, &signer, now,
-                    )?;
-                }
-            }
-            if let Some(branch) = &branch {
-                crate::branches::set_default_head(&git, branch)?;
-            }
-            let produces = record.cid();
-            let change: ManifestChange = SocialChange::Edit {
-                editing: Editing {
-                    author: actor.clone(),
-                    from,
-                    produces,
-                    edited_at: now,
-                },
-                body: Manifest,
-            };
-            let (_, _, head) = ledger.write(
-                &cx,
-                &address,
-                change,
-                Doing::Edit {
-                    object,
-                    from,
-                    body: &record,
-                },
-            )?;
-            state.index.refresh_registry().map_err(|error| {
-                XrpcError::internal(format!(
-                    "repo {repo} took new settings but registry projection refresh failed: {error}"
-                ))
-            })?;
-            Ok((wrote(&repo, &address, produces, &head), branch))
-        },
-    )
+                body: &record,
+            },
+        )?;
+        state.index.refresh_registry().map_err(|error| {
+            XrpcError::internal(format!(
+                "repo {repo} took new settings but registry projection refresh failed: {error}"
+            ))
+        })?;
+        Ok(wrote(&repo, &address, produces, &head))
+    })
     .await?;
-    if branch.is_some() {
-        crate::refrecords::sync_default_branch(&state_for_sync, &repo_for_sync).await;
-    }
     Ok(Json(written).into_response())
 }
 

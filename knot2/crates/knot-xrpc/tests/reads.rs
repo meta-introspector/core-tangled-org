@@ -9,7 +9,7 @@ use tokio_tungstenite::tungstenite;
 
 use knot_capability::Capability;
 use knot_index::Resolved;
-use knot_types::{AccountDid, Nsid, Oid, RecordCid, RepoDid, RepoName, UnixSeconds};
+use knot_types::{AccountDid, Nsid, Oid, RepoDid, RepoName, UnixSeconds};
 
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
@@ -1999,45 +1999,8 @@ async fn one_peer_opens_four_subscriptions_and_fifth_is_refused() {
     drop(subscriptions);
 }
 
-async fn manifest_of(world: &World, did: &RepoDid) -> (serde_json::Value, RecordCid) {
-    let record = get_json(
-        world,
-        &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={}&collection=org.tangled.repo.manifest&rkey=self",
-            common::percent_encode(did.as_str()),
-        ),
-    )
-    .await;
-    (
-        record["value"].clone(),
-        common::record_cid_of(&record["cid"]),
-    )
-}
-
-async fn put_manifest(
-    world: &World,
-    did: &RepoDid,
-    record: serde_json::Value,
-    from: &RecordCid,
-) -> (StatusCode, serde_json::Value) {
-    post_as(
-        world,
-        &nsid("com.atproto.repo.putRecord"),
-        &owner(),
-        &knot_types::ServiceDid::new(did.as_str()).unwrap(),
-        serde_json::json!({
-            "repo": did,
-            "collection": "org.tangled.repo.manifest",
-            "rkey": "self",
-            "swapRecord": from.to_string(),
-            "record": record,
-        }),
-    )
-    .await
-}
-
 #[tokio::test]
-async fn the_manifest_moves_the_default_branch_and_rejects_a_missing_one() {
+async fn set_default_branch_moves_head_and_the_refs_record_and_rejects_a_missing_one() {
     let world = World::new();
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let (status, created) = post_authed(
@@ -2067,26 +2030,47 @@ async fn the_manifest_moves_the_default_branch_and_rejects_a_missing_one() {
         &["push", "-q", bare.to_str().unwrap(), "refs/heads/release"],
     );
 
-    let (mut record, cid) = manifest_of(&world, &did).await;
-    assert_eq!(record["defaultBranch"], "main");
-    record["defaultBranch"] = serde_json::json!("release");
-    let (status, body) = put_manifest(&world, &did, record.clone(), &cid).await;
-    assert_eq!(status, StatusCode::OK, "the manifest write failed: {body}");
+    let (status, body) = post_as(
+        &world,
+        &nsid("org.tangled.git.setDefaultBranch"),
+        &owner(),
+        &knot_types::ServiceDid::new(did.as_str()).unwrap(),
+        serde_json::json!({ "repo": did, "branch": "release" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "setDefaultBranch failed: {body}");
 
     let repo = world.layout.open(&did).unwrap();
     assert_eq!(
         repo.default_branch().unwrap().as_str(),
         "refs/heads/release",
-        "the default head moved to the branch the manifest declared"
+        "the default head moved to the requested branch"
+    );
+    let record = get_json(
+        &world,
+        &format!(
+            "/xrpc/com.atproto.repo.getRecord?repo={}&collection=org.tangled.git.refs&rkey=self",
+            common::percent_encode(did.as_str()),
+        ),
+    )
+    .await;
+    assert_eq!(
+        record["value"]["defaultBranch"], "release",
+        "the refs record follows HEAD"
     );
 
-    let (mut record, cid) = manifest_of(&world, &did).await;
-    record["defaultBranch"] = serde_json::json!("ghost");
-    let (status, body) = put_manifest(&world, &did, record, &cid).await;
+    let (status, body) = post_as(
+        &world,
+        &nsid("org.tangled.git.setDefaultBranch"),
+        &owner(),
+        &knot_types::ServiceDid::new(did.as_str()).unwrap(),
+        serde_json::json!({ "repo": did, "branch": "ghost" }),
+    )
+    .await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "a defaultBranch pointing at a branch the repo lacks: {body}"
+        StatusCode::NOT_FOUND,
+        "a default pointing at a branch the repo lacks: {body}"
     );
 }
 

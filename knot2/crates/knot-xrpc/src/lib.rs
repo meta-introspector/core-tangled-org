@@ -401,6 +401,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             branches::DELETE_ROUTE,
             post(branches::delete_branch::<H, C>),
         )
+        .route(
+            branches::SET_DEFAULT_ROUTE,
+            post(branches::set_default_branch::<H, C>),
+        )
         .route(forks::SYNC_ROUTE, post(forks::fork_sync::<H, C>))
         .route(reads::TREE_ROUTE, get(reads::repo_tree::<H, C>))
         .route(reads::LOG_ROUTE, get(reads::repo_log::<H, C>))
@@ -669,6 +673,14 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     } else {
         Err(XrpcError::forbidden(denied))
     }
+}
+
+pub(crate) async fn authorize_settings<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    actor: &AccountDid,
+    repo: &RepoDid,
+) -> Result<(), XrpcError> {
+    social::settings_authority(social::permission(state, actor, repo).await?)
 }
 
 pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(

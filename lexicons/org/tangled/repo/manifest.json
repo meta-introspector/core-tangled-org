@@ -48,12 +48,6 @@
               "org.tangled.repo.defs#sourceExternal"
             ]
           },
-          "defaultBranch": {
-            "type": "string",
-            "description": "Default branch name without the refs/heads/ prefix. The knot will move HEAD to match when this field changes.",
-            "examples": ["main", "master"],
-            "maxLength": 244
-          },
           "contributionPolicy": {
             "type": "string",
             "knownValues": ["anyone", "members", "collaborators"],

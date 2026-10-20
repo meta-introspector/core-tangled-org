@@ -43,6 +43,7 @@ const CREATE: &str = "org.tangled.repo.createRepo";
 const RESERVE: &str = "org.tangled.repo.reserveKey";
 const DELETE: &str = "org.tangled.repo.deleteRepo";
 const DELETE_BRANCH: &str = "org.tangled.git.deleteBranch";
+const SET_DEFAULT_BRANCH: &str = "org.tangled.git.setDefaultBranch";
 const FORK_SYNC: &str = "org.tangled.repo.forkSync";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const MEMBER: &str = "org.tangled.knot.member";
@@ -1200,9 +1201,14 @@ async fn set_default_branch_as(
     repo: &RepoDid,
     branch: &BranchName,
 ) -> StatusCode {
-    put_manifest_as(world, actor, repo, |record| {
-        record["defaultBranch"] = json!(branch);
-    })
+    on_repo(
+        world,
+        crate::branches::set_default_branch,
+        actor,
+        &nsid(SET_DEFAULT_BRANCH),
+        repo,
+        json!({ "repo": repo, "branch": branch }),
+    )
     .await
     .0
 }
@@ -3630,7 +3636,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
         )
         .await,
         StatusCode::FORBIDDEN,
-        "a stranger can't move the manifest's default branch"
+        "a stranger can't move the default branch"
     );
     assert_eq!(
         as_stranger(
@@ -3699,7 +3705,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
 }
 
 #[tokio::test]
-async fn the_owner_moves_the_default_branch_through_the_manifest() {
+async fn the_owner_moves_the_default_branch() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
     let repo_did = create_repo_helper(&world, "mussel").await;
@@ -3719,7 +3725,7 @@ async fn the_owner_moves_the_default_branch_through_the_manifest() {
     assert_eq!(
         repo.default_branch().map(|name| name.as_str().to_string()),
         Some("refs/heads/trunk".to_string()),
-        "HEAD now points at the branch the manifest declared"
+        "HEAD now points at the requested branch"
     );
 }
 
@@ -3780,7 +3786,7 @@ async fn set_default_branch_rejections() {
             &BranchName::new("ghost").unwrap()
         )
         .await,
-        StatusCode::BAD_REQUEST,
+        StatusCode::NOT_FOUND,
         "a populated repo rejects a default pointing at a branch that doesn't exist"
     );
 }

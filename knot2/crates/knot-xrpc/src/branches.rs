@@ -15,6 +15,13 @@ use crate::reads::require_hosted;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
 pub(crate) const DELETE_ROUTE: &str = "/xrpc/org.tangled.git.deleteBranch";
+pub(crate) const SET_DEFAULT_ROUTE: &str = "/xrpc/org.tangled.git.setDefaultBranch";
+
+#[derive(Deserialize)]
+struct SetDefaultBranchInput {
+    repo: RepoDid,
+    branch: BranchName,
+}
 
 #[derive(Deserialize)]
 struct DeleteBranchInput {
@@ -35,6 +42,29 @@ pub(crate) fn set_default_head(
         return Err(XrpcError::not_found("no such branch to set as default"));
     }
     repo.set_head(&refname).map_err(XrpcError::from)
+}
+
+pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let input: SetDefaultBranchInput = decode(&body)?;
+    let actor = state
+        .authenticate_write_for_repo(&headers, &method, &input.repo)
+        .await?;
+    let repo_did = require_hosted(&state, input.repo)?;
+    crate::authorize_settings(&state, &actor, &repo_did).await?;
+    let worker = Arc::clone(&state);
+    run_blocking(move || {
+        let repo = worker.layout.open(&repo_did)?;
+        set_default_head(&repo, &input.branch)?;
+        crate::refrecords::sync_refs(&worker, &repo, &repo_did, &[]);
+        Ok(())
+    })
+    .await?;
+    Ok(ok_empty())
 }
 
 pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(

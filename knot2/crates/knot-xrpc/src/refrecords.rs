@@ -140,24 +140,6 @@ pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
     }
 }
 
-pub(crate) async fn sync_default_branch<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    did: &RepoDid,
-) {
-    let state = Arc::clone(state);
-    let layout = state.layout.clone();
-    let target = did.clone();
-    if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
-        let repo = layout.open(&target)?;
-        sync_refs(&state, &repo, &target, &[]);
-        Ok(())
-    })
-    .await
-    {
-        tracing::warn!(repo = did.as_str(), %error, "the repository wouldn't open for its default-branch record pass");
-    }
-}
-
 pub struct RefProjection<H: HttpTransport, C: Clock> {
     pub state: Arc<XrpcState<H, C>>,
 }
