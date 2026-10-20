@@ -1,47 +1,37 @@
 <script lang="ts">
+	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import Search from "$icon/search";
-	import X from "$icon/x";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
+	import { DEFAULT_QUERY } from "$lib/ticketQuery";
+	import TicketQueryInput from "$lib/components/repo/tickets/TicketQueryInput.svelte";
 
 	interface Props {
+		/** the query of the list */
+		query: string;
 		isPull?: boolean;
+		labels?: readonly string[];
+		error?: string | null;
 	}
 
-	let { isPull = false }: Props = $props();
+	let { query, isPull = false, labels = [], error = null }: Props = $props();
 
 	const label = $derived(isPull ? "Search pull requests" : "Search issues");
 
-	let form: HTMLFormElement;
-	let value = $state(page.url.searchParams.get("q") ?? "");
+	let value = $derived(query);
 
-	const clear = () => {
-		value = "";
-		form.requestSubmit();
+	const reset = async () => {
+		await goto(page.url.pathname, { keepFocus: true, noScroll: true });
+		value = `${DEFAULT_QUERY} `;
 	};
 </script>
 
-<form bind:this={form} class="flex w-full min-w-0" method="GET">
-	<div class="relative flex w-full items-center">
-		<Input
-			bind:value
-			type="text"
-			name="q"
-			placeholder="{label}..."
-			aria-label={label}
-			iconLeft={Search}
-			class={value ? "size-full  pr-9" : "size-full "}
-		/>
-		{#if value}
-			<Button
-				type="button"
-				variant="ghost"
-				icon={X}
-				onclick={clear}
-				aria-label="Clear search"
-				class="absolute right-1"
-			/>
-		{/if}
-	</div>
+<form class="flex w-full min-w-0" method="GET" role="search">
+	<TicketQueryInput
+		bind:value
+		{label}
+		{labels}
+		{isPull}
+		error={value.trim() === query.trim() ? error : null}
+		resetTo={DEFAULT_QUERY}
+		onclear={() => void reset()}
+	/>
 </form>
