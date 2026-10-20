@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use knot_git::Repo;
+use knot_git::{RefClass, RefUpdate, Repo};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{RefName, RepoDid, UnixSeconds};
@@ -43,6 +43,7 @@ pub fn legacy_state<H: HttpTransport, C: Clock>(
         let git = state.layout.open(&repo)?;
         swept += knot_cob::migrate_legacy_refs(&git)?;
         swept += normalize_keep_refs(&git)?;
+        swept += drop_hidden_refs(&git)?;
         swept += sweep_legacy_records(state, &git, &repo)?;
     }
     Ok(swept)
@@ -89,6 +90,22 @@ fn normalize_keep_refs(git: &Repo) -> Result<usize, MigrateError> {
     let count = renamed.len();
     git.rename_references(renamed)?;
     Ok(count)
+}
+
+fn drop_hidden_refs(git: &Repo) -> Result<usize, MigrateError> {
+    let deletes: Vec<_> = git
+        .references()?
+        .into_iter()
+        .filter(|record| RefClass::of(&record.name) == RefClass::Hidden)
+        .map(|record| RefUpdate::Delete {
+            name: record.name,
+            old: record.target,
+        })
+        .collect();
+    if !deletes.is_empty() {
+        git.update_refs(&deletes)?;
+    }
+    Ok(deletes.len())
 }
 
 fn normalized_keep_name(name: &RefName) -> Option<RefName> {

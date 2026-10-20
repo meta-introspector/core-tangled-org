@@ -260,7 +260,7 @@ pub(crate) fn apply_source_refs(
     if let Some(head) = head {
         repo.set_head(head)?;
     }
-    // forksync, hidden refs and the appview's fork links all read the upstream, so an import must not set it
+    // the appview's fork links read the upstream, so an import must not set it
     if kind == SourceKind::Fork {
         repo.set_origin_url(&OriginUrl::new(origin.as_str()))
             .map_err(XrpcError::from)?;
