@@ -22,8 +22,17 @@
           },
           "base": { "type": "ref", "ref": "org.tangled.git.oid" },
           "head": { "type": "ref", "ref": "org.tangled.git.oid" },
+          "source": { "type": "ref", "ref": "#source" },
           "createdAt": { "type": "string", "format": "datetime" }
         }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["repo", "branch"],
+      "properties": {
+        "repo": { "type": "string", "format": "did" },
+        "branch": { "type": "string", "maxLength": 244 }
       }
     }
   }
