@@ -10,7 +10,6 @@ node_modules
 /build
 
 # OS
-.DS_Store
 Thumbs.db
 
 # Env
@@ -29,12 +28,7 @@ test-results
 *storybook.log
 storybook-static
 
-# pnpm patches are part of the lockfile contract; the root ignore drops them
-!patches/
-
 .eslintcache
-
-.browser-artifacts
 
 wrangler.preview.jsonc
 
