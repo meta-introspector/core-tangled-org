@@ -1,0 +1,99 @@
+import { ClientResponseError } from "@atcute/client";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { enrich, type Enriched, type LinkDescriptor } from "$lib/api/enrich";
+import type { TicketRecord, TicketState } from "$lib/api/records";
+import { resolveMiniDoc } from "$lib/api/identity";
+import { TICKET_COLLECTION } from "$lib/api/ticket";
+import { resolveAuthors } from "$lib/ticketQuery";
+
+export interface TicketHit {
+	uri: string;
+	cid?: string;
+	nsid: string;
+	score: number;
+	value: TicketRecord;
+	state: TicketState;
+	commentCount: number;
+}
+
+export interface StateCounts {
+	open: number;
+	closed: number;
+	completed: number;
+}
+
+export interface TicketSearchPage {
+	hits: TicketHit[];
+	cursor?: string | null;
+	total?: number;
+	stateCounts?: StateCounts;
+}
+
+export interface TicketSearchOptions {
+	repoDid: string;
+	kind: "issue" | "pull";
+	/** the search text, empty lists all tickets */
+	query: string;
+	limit: number;
+	offset?: number;
+	enrich: LinkDescriptor[];
+}
+
+export const searchTickets = (
+	ctx: BobbinContext,
+	{ repoDid, kind, query, limit, offset, enrich: descriptors }: TicketSearchOptions,
+	init?: XrpcRequestInit
+): Promise<Enriched<TicketSearchPage>> =>
+	enrich<TicketSearchPage>(
+		ctx,
+		{
+			xrpc: "org.tangled.search.query",
+			params: {
+				...(query ? { q: query } : {}),
+				repo: repoDid,
+				nsid: TICKET_COLLECTION,
+				kind,
+				limit,
+				...(offset ? { offset } : {})
+			},
+			enrich: descriptors
+		},
+		init
+	);
+
+export interface TicketSearchOutcome {
+	result: Enriched<TicketSearchPage> | null;
+	error?: string;
+}
+
+/** searches tickets and returns an InvalidQuery message as an error */
+export const trySearchTickets = async (
+	ctx: BobbinContext,
+	options: TicketSearchOptions
+): Promise<TicketSearchOutcome> => {
+	const { query, unresolved } = await resolveAuthors(options.query, (handle) =>
+		resolveMiniDoc(ctx, handle).then(
+			(doc) => doc.did,
+			() => undefined
+		)
+	);
+	if (unresolved.length > 0) {
+		const error = unresolved.map((handle) => `\`author:${handle}\` could not be found`);
+		return { result: null, error: error.join("; ") };
+	}
+	try {
+		return { result: await searchTickets(ctx, { ...options, query }) };
+	} catch (cause) {
+		const error = invalidQueryMessage(cause);
+		if (error === undefined) throw cause;
+		return { result: null, error };
+	}
+};
+
+/** the message of an InvalidQuery error or undefined */
+export const invalidQueryMessage = (cause: unknown): string | undefined =>
+	cause instanceof ClientResponseError && cause.error === "InvalidQuery"
+		? (cause.description ?? "this search could not be understood")
+		: undefined;
+
+export const EMPTY_COUNTS: StateCounts = { open: 0, closed: 0, completed: 0 };
