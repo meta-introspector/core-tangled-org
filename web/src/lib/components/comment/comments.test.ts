@@ -10,7 +10,17 @@ import type { CommitSummary } from "$lib/api/repo";
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 import { COMMENT_COLLECTION } from "$lib/api/comment";
 import { ACCOUNT_MODERATION, recordModeration } from "$lib/api/moderationLabels";
-import { labeled } from "$fixtures/labels";
+import type { LabelsDescriptor, Sidecar } from "$lib/api/enrich";
+
+const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
+	[ref]: {
+		[of.source]: {
+			[of.type]: {
+				labels: [{ src: "did:plc:labeler", uri: ref, val, cts: "2026-10-01T00:00:00.000Z" }]
+			}
+		}
+	}
+});
 
 const comment = (rkey: string, createdAt: string): CommentView => ({
 	uri: `at://did:plc:alice/sh.tangled.feed.comment/${rkey}`,

@@ -3,8 +3,17 @@ import { load as handleLayoutLoad } from "$routes/[handle]/+layout";
 import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout.server";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "$lib/api/moderationLabels";
-import { TYPE_MINIDOC } from "$lib/api/enrich";
-import { labeled } from "$fixtures/labels";
+import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "$lib/api/enrich";
+
+const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
+	[ref]: {
+		[of.source]: {
+			[of.type]: {
+				labels: [{ src: "did:plc:labeler", uri: ref, val, cts: "2026-10-01T00:00:00.000Z" }]
+			}
+		}
+	}
+});
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
