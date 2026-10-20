@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	_ "github.com/mattn/go-sqlite3"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
@@ -25,6 +26,23 @@ type DBTX interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
 	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func queryDIDs(q DBTX, query string, args ...any) ([]syntax.DID, error) {
+	rows, err := q.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []syntax.DID
+	for rows.Next() {
+		var did syntax.DID
+		if err := rows.Scan(&did); err != nil {
+			return nil, err
+		}
+		out = append(out, did)
+	}
+	return out, rows.Err()
 }
 
 func Make(ctx context.Context, dbPath string) (*DB, error) {
@@ -322,6 +340,13 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			error    text not null default ''
 		);
 		create index if not exists idx_backfill_parked_retry_at on backfill_parked(retry_at);
+
+		-- repos whose refresh failed after a live event, so a restart still retries them
+		create table if not exists repo_retries (
+			repo_did text primary key,
+			attempts integer not null,
+			due      integer not null
+		);
 
 		create table if not exists migrations (
 			id integer primary key autoincrement,

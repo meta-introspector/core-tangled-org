@@ -27,7 +27,6 @@ import (
 const (
 	testKnot     = "knot.nel.pet"
 	testForeign  = "barnacle.nel.pet"
-	testRepoDid  = syntax.DID("did:plc:limpet")
 	testSubject  = syntax.DID("did:plc:boltless")
 	testRkeyMain = syntax.RecordKey("refs~2fheads~2fmain")
 	testHexOld   = "1111111111111111111111111111111111111111"

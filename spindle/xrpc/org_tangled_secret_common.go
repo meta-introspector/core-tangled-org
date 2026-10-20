@@ -27,7 +27,7 @@ func (x *Xrpc) authorizeOrgSecretRepo(w http.ResponseWriter, r *http.Request, re
 		writeRepoRequestError(w, xerr)
 		return "", "", false
 	}
-	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
+	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.secretsCheck); !ok {
 		writeRepoRequestError(w, xerr)
 		return "", "", false
 	}

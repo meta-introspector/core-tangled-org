@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -18,13 +19,13 @@ const (
 	userTokenPath principalPath = "user-token"
 )
 
-type repoCheck func(actor, repo syntax.DID) (bool, error)
+type repoCheck func(ctx context.Context, actor, repo syntax.DID) (bool, error)
 
-func (x *Xrpc) pushCheck(actor, repo syntax.DID) (bool, error) {
+func (x *Xrpc) pushCheck(_ context.Context, actor, repo syntax.DID) (bool, error) {
 	return x.Enforcer.IsPushAllowed(actor.String(), rbac.ThisServer, repo.String())
 }
 
-func (x *Xrpc) settingsCheck(actor, repo syntax.DID) (bool, error) {
+func (x *Xrpc) settingsCheck(_ context.Context, actor, repo syntax.DID) (bool, error) {
 	return x.Enforcer.IsSettingsAllowed(actor.String(), rbac.ThisServer, repo.String())
 }
 
@@ -48,7 +49,7 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 		path = repoTokenPath
 	}
 
-	repo, err := x.Db.GetRepoByDid(repoDid)
+	repo, err := x.lookupRepo(r.Context(), repoDid)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		x.Logger.WarnContext(r.Context(), "This repo isn't enrolled on this spindle: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
@@ -68,8 +69,11 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 			x.Logger.WarnContext(r.Context(), "This repo is banned on this spindle: repo token rejected.", "authPath", path, "actor", actor, "repo", repoDid)
 			return xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This repo is banned on this spindle.")), false
 		}
-	} else if allowed, err := check(actor, repoDid); err != nil || !allowed {
-		x.Logger.WarnContext(r.Context(), "User token rejected: casbin denied this actor.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+	} else if allowed, err := check(r.Context(), actor, repoDid); err != nil {
+		x.Logger.ErrorContext(r.Context(), "User token rejected: the access check failed.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+		return xrpcerr.GenericError(err), false
+	} else if !allowed {
+		x.Logger.WarnContext(r.Context(), "User token rejected: this actor has no access.", "authPath", path, "actor", actor, "repo", repoDid)
 		return xrpcerr.AccessControlError(actor.String()), false
 	}
 	x.Logger.InfoContext(r.Context(), "Repo request authorized.", "authPath", path, "actor", actor, "repo", repoDid)

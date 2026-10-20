@@ -297,12 +297,15 @@ func TestSecrets_RBAC(t *testing.T) {
 		t.Fatalf("secrets.NewSQLiteManager: %v", err)
 	}
 
+	knot, knots := newFakeSecretsKnot(t, repoOwnerDid, repoDid)
+	knot.collaborators[pusherDid] = true
 	x := &Xrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
 		Config:   &config.Config{},
 		Vault:    vault,
+		Knots:    knots,
 	}
 
 	orgAdd := org_tangled.SecretAddSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET", Value: "value"}

@@ -27,33 +27,6 @@ import (
 	"tangled.org/core/workflow"
 )
 
-func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
-	owner := syntax.DID("did:plc:spindleowner")
-
-	cfg := &config.Config{}
-	cfg.Server.Owner = owner.String()
-	s := &Spindle{
-		db:  d,
-		l:   slog.Default(),
-		cfg: cfg,
-		wh:  webhook.New(d, false),
-	}
-
-	if dids, err := s.backfillOwners(); err != nil || len(dids) != 1 || dids[0] != owner {
-		t.Fatalf("backfill owners = %v, %v, want [%s]", dids, err, owner)
-	}
-}
-
-func TestBackfillOwnersFailsWithoutTheWholeList(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
-	s := &Spindle{db: d, l: slog.Default(), cfg: &config.Config{}}
-	d.Close()
-	if dids, err := s.backfillOwners(); err == nil {
-		t.Fatalf("backfill owners = %v from a closed db, want an error", dids)
-	}
-}
-
 func TestProcessRepo_MembershipCheck(t *testing.T) {
 	d, e := newTestSpindleDB(t)
 

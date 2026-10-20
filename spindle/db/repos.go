@@ -158,7 +158,7 @@ func (d *DB) DeleteRepoByOwnerRkey(owner syntax.DID, rkey syntax.RecordKey) erro
 // one repo did can have several rows after renames
 func (d *DB) ReposByDid(repoDid syntax.DID) ([]Repo, error) {
 	rows, err := d.Query(
-		`select knot, owner, rkey, repo_did, coalesce(created_at, '') from repos where repo_did = ?`,
+		`select knot, owner, rkey, repo_did, coalesce(name, ''), coalesce(created_at, '') from repos where repo_did = ? order by id`,
 		repoDid.String(),
 	)
 	if err != nil {
@@ -170,7 +170,7 @@ func (d *DB) ReposByDid(repoDid syntax.DID) ([]Repo, error) {
 	for rows.Next() {
 		var r Repo
 		var owner, rkey, did string
-		if err := rows.Scan(&r.Knot, &owner, &rkey, &did, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.Knot, &owner, &rkey, &did, &r.Name, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		r.Owner = syntax.DID(owner)

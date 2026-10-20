@@ -43,6 +43,7 @@ import (
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/feed"
 	"tangled.org/core/spindle/identity"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
@@ -115,6 +116,9 @@ type Spindle struct {
 	exec              executorClient
 	listCollaborators func(ctx context.Context, knot string, repoDid syntax.DID) ([]syntax.DID, error)
 	listRefRecords    func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error)
+	repoLocks         [repoLockStripes]sync.Mutex
+	retries           repoRetries
+	knots             *knotclient.Client
 }
 
 func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {
@@ -313,6 +317,8 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
+	guarded := knotclient.HTTPClient(cfg.Server.Dev)
+	spindle.knots = knotclient.New(spindle.res.Directory(), guarded, cfg.Server.Dev)
 	spindle.verify = repoverify.New(spindle.res, cfg.Server.Dev)
 	spindle.scheduler = newPipelineScheduler(spindle)
 
@@ -455,16 +461,21 @@ func (s *Spindle) Start(ctx context.Context) error {
 			return err
 		}
 		s.backfill.Track(owners...)
-		backfillDone := make(chan struct{})
+		var repoSync sync.WaitGroup
+		repoSync.Add(2)
 		go func() {
-			defer close(backfillDone)
+			defer repoSync.Done()
+			s.retryFailedRepos(runCtx)
+		}()
+		go func() {
+			defer repoSync.Done()
 			s.backfill.run(runCtx)
 		}()
 		// hydrant has to be shut down before the process exits, or its db is
 		// left for the next start to recover
 		defer func() {
 			cancelRun()
-			<-backfillDone
+			repoSync.Wait()
 		}()
 	}
 
@@ -840,6 +851,8 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
 		Wiper:          s,
 		Backfill:       s.backfill,
+		Knots:          s.knots,
+		Repos:          s,
 	}
 
 	return x.Router()

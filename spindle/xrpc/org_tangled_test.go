@@ -99,7 +99,8 @@ func TestOrgSecretInputValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault}
+	_, knots := newFakeSecretsKnot(t, actor, repo)
+	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
 	valid := org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: "VALID_KEY", Value: "value"}
 	cases := map[string][]byte{
 		"malformed json": []byte("{"),
@@ -217,7 +218,9 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault}
+	knot, knots := newFakeSecretsKnot(t, actor, repoA, repoB)
+	knot.owners = map[syntax.DID]syntax.DID{repoB: "did:plc:someoneelse"}
+	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
 	request := func(repo syntax.DID) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/?repo="+repo.String(), nil)
 		r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
@@ -420,7 +423,8 @@ func TestOrgSecretConflictErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault}
+	_, knots := newFakeSecretsKnot(t, actor, repo)
+	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
 	request := func(handler func(http.ResponseWriter, *http.Request), value any) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustJSON(t, value)))
 		request = request.WithContext(context.WithValue(request.Context(), ActorDid, actor))

@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
@@ -21,6 +23,7 @@ import (
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
@@ -76,6 +79,15 @@ type Xrpc struct {
 	QuotaStore     quota.Store
 	Wiper          RepoWiper
 	Backfill       OwnerBackfill
+	Knots          *knotclient.Client
+	Repos          RepoRefresher
+
+	unknownOnce sync.Once
+	unknown     *expirable.LRU[syntax.DID, struct{}]
+
+	replayOnce sync.Once
+	replayMu   sync.Mutex
+	replay     *expirable.LRU[string, struct{}]
 }
 
 func (x *Xrpc) Router() http.Handler {

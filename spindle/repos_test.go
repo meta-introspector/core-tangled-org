@@ -1,0 +1,559 @@
+package spindle
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/idresolver"
+	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/config"
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/webhook"
+)
+
+const (
+	testOwner   = syntax.DID("did:plc:owner")
+	testRepoDid = syntax.DID("did:plc:repo")
+	testBob     = syntax.DID("did:plc:bob")
+	testCarol   = syntax.DID("did:plc:carol")
+	testDave    = syntax.DID("did:plc:dave")
+)
+
+type fakeKnot struct {
+	srv *httptest.Server
+
+	mu       sync.Mutex
+	records  map[string]any
+	requests int
+	failing  bool
+
+	// a proxy in front answers a bare 404, which isn't the repo being gone
+	bare404 bool
+	// answers 500 for this collection only, the knot also plays the owner's pds
+	failCollection string
+}
+
+func newFakeKnot(t *testing.T) *fakeKnot {
+	t.Helper()
+	k := &fakeKnot{records: map[string]any{}}
+	k.srv = httptest.NewServer(http.HandlerFunc(k.serve))
+	t.Cleanup(k.srv.Close)
+	return k
+}
+
+func (k *fakeKnot) host() string {
+	u, _ := url.Parse(k.srv.URL)
+	return u.Host
+}
+
+func (k *fakeKnot) put(repo syntax.DID, collection, rkey string, value any) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.records[repo.String()+"|"+collection+"|"+rkey] = value
+}
+
+func (k *fakeKnot) erase(repo syntax.DID, collection, rkey string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.records, repo.String()+"|"+collection+"|"+rkey)
+}
+
+func (k *fakeKnot) declare(owner syntax.DID, rkey string, repo syntax.DID) {
+	k.put(owner, org_tangled.RepoDeclarationNSID, rkey, org_tangled.RepoDeclaration{LexiconTypeID: org_tangled.RepoDeclarationNSID, Repo: repo.String()})
+}
+
+func (k *fakeKnot) undeclare(owner syntax.DID, rkey string) {
+	k.erase(owner, org_tangled.RepoDeclarationNSID, rkey)
+}
+
+func (k *fakeKnot) count() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.requests
+}
+
+func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.requests++
+	if k.failing {
+		http.Error(w, "boom", http.StatusInternalServerError)
+		return
+	}
+	if k.bare404 {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query()
+	if k.failCollection != "" && q.Get("collection") == k.failCollection {
+		http.Error(w, "boom", http.StatusInternalServerError)
+		return
+	}
+	prefix := q.Get("repo") + "|" + q.Get("collection") + "|"
+	switch strings.TrimPrefix(r.URL.Path, "/xrpc/") {
+	case "com.atproto.repo.getRecord":
+		value, ok := k.records[prefix+q.Get("rkey")]
+		if !ok {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
+	case "com.atproto.repo.listRecords":
+		var records []map[string]any
+		for key, value := range k.records {
+			if rkey, ok := strings.CutPrefix(key, prefix); ok {
+				records = append(records, map[string]any{"uri": "at://" + q.Get("repo") + "/" + q.Get("collection") + "/" + rkey, "value": value})
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"records": records})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+type ensureEnv struct {
+	s    *Spindle
+	knot *fakeKnot
+	k    knotclient.Knot
+}
+
+func newEnsureEnv(t *testing.T) *ensureEnv {
+	t.Helper()
+	s := newWipeTestSpindle(t)
+	s.wh = webhook.New(s.db, false)
+	env := &ensureEnv{s: s, knot: newFakeKnot(t)}
+	env.k = knotclient.Knot{Did: syntax.DID("did:web:" + env.knot.host()), Host: env.knot.host()}
+
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{
+		DID: testRepoDid,
+		Services: map[string]identity.ServiceEndpoint{
+			"tangled_knot": {Type: "TangledKnot", URL: env.knot.srv.URL},
+		},
+	})
+	s.knots = knotclient.New(dir, http.DefaultClient, true)
+
+	for _, owner := range []syntax.DID{testOwner, "did:plc:newowner"} {
+		dir.Insert(identity.Identity{
+			DID: owner,
+			Services: map[string]identity.ServiceEndpoint{
+				"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: env.knot.srv.URL},
+			},
+		})
+	}
+	s.res = idresolver.NewMockResolver(dir)
+	return env
+}
+
+func (e *ensureEnv) spindleDid() string {
+	return e.s.cfg.Server.Did().String()
+}
+
+func (e *ensureEnv) serve(name string, collaborators ...syntax.DID) {
+	e.manifest(name, e.spindleDid(), collaborators...)
+	e.knot.declare(testOwner, strings.ToLower(name), testRepoDid)
+}
+
+func (e *ensureEnv) manifest(name, spindle string, collaborators ...syntax.DID) {
+	e.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(testOwner, name, spindle))
+	for _, c := range collaborators {
+		e.knot.put(testRepoDid, org_tangled.GraphCollaboratorNSID, c.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
+	}
+}
+
+func (e *ensureEnv) ensure(t *testing.T) *db.Repo {
+	t.Helper()
+	repo, err := e.s.ensureRepo(context.Background(), e.k, testRepoDid)
+	if err != nil {
+		t.Fatalf("ensureRepo: %v", err)
+	}
+	return repo
+}
+
+func (e *ensureEnv) rows(t *testing.T) []db.Repo { return repoRows(t, e.s, testRepoDid) }
+
+func (e *ensureEnv) collaborator(t *testing.T, who syntax.DID) bool {
+	return isCollaborator(t, e.s, testRepoDid, who)
+}
+
+func (e *ensureEnv) secrets(t *testing.T) int { return secretCount(t, e.s, testRepoDid) }
+
+func (e *ensureEnv) addSecret(t *testing.T) { addTestSecret(t, e.s, testRepoDid) }
+
+func TestEnsureRepoServesAManifestNamingThisSpindle(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("Test-Repo", testBob)
+
+	repo := env.ensure(t)
+	if repo == nil {
+		t.Fatal("repo not served")
+	}
+	if repo.Owner != testOwner || repo.Rkey != "test-repo" || repo.Name != "Test-Repo" || repo.Knot != env.knot.host() {
+		t.Fatalf("repo = %+v", repo)
+	}
+	rows := env.rows(t)
+	if len(rows) != 1 || rows[0].Owner != testOwner || rows[0].Rkey != "test-repo" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); !ok {
+		t.Error("owner has no repo policy")
+	}
+	if !env.collaborator(t, testBob) {
+		t.Error("bob is not a collaborator")
+	}
+}
+
+func TestEnsureRepoNotServedWhenTheManifestIsForSomeoneElse(t *testing.T) {
+	tests := map[string]string{
+		"another spindle": "did:web:other.example.com",
+		"no spindle":      "",
+	}
+	for name, spindle := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newEnsureEnv(t)
+			env.manifest("repo", spindle)
+			env.knot.declare(testOwner, "repo", testRepoDid)
+
+			if repo := env.ensure(t); repo != nil {
+				t.Fatalf("repo = %+v, want it not served", repo)
+			}
+			if rows := env.rows(t); len(rows) != 0 {
+				t.Fatalf("rows = %+v", rows)
+			}
+		})
+	}
+}
+
+func TestEnsureRepoForgetsARepoWithAMalformedManifestIdentity(t *testing.T) {
+	tests := map[string]func(*org_tangled.RepoManifest){
+		"no declaration":  func(m *org_tangled.RepoManifest) { m.Declaration = nil },
+		"malformed owner": func(m *org_tangled.RepoManifest) { m.Declaration.Owner = "not a did" },
+		"malformed name":  func(m *org_tangled.RepoManifest) { m.Declaration.Name = "bad/name" },
+	}
+	for name, corrupt := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newEnsureEnv(t)
+			env.serve("repo")
+			env.ensure(t)
+			env.addSecret(t)
+
+			m := manifestRecord(testOwner, "repo", env.spindleDid())
+			corrupt(&m)
+			env.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, m)
+
+			if repo := env.ensure(t); repo != nil {
+				t.Fatalf("repo = %+v, want it not served", repo)
+			}
+			if rows := env.rows(t); len(rows) != 0 {
+				t.Fatalf("rows = %+v", rows)
+			}
+			if env.secrets(t) != 1 {
+				t.Error("a bad manifest dropped the secrets")
+			}
+		})
+	}
+}
+
+func TestEnsureRepoForgetsARepoWhoseDeclarationPointsElsewhere(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	env.knot.declare(testOwner, "repo", "did:plc:otherrepo")
+
+	if env.ensure(t) != nil {
+		t.Fatal("repo served with a declaration pointing at another repo")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if env.secrets(t) != 1 {
+		t.Error("a hijacked declaration dropped the secrets")
+	}
+}
+
+func TestEnsureRepoKeepsAKnownRepoWhoseDeclarationIsMissing(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("old-name")
+	env.ensure(t)
+	env.addSecret(t)
+
+	// manifest first, the new name can't be served until the declaration lands
+	env.manifest("New-Name", env.spindleDid())
+	if env.ensure(t) != nil {
+		t.Fatal("a repo with no declaration was served under its new name")
+	}
+	rows := env.rows(t)
+	if len(rows) != 1 || rows[0].Rkey != "old-name" || env.secrets(t) != 1 {
+		t.Fatalf("rows = %+v, secrets = %d, want the old row untouched", rows, env.secrets(t))
+	}
+
+	env.knot.declare(testOwner, "new-name", testRepoDid)
+	env.ensure(t)
+	if rows := env.rows(t); len(rows) != 1 || rows[0].Rkey != "new-name" {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoDeclarationErrorsAreNotAnAnswer(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.knot.failCollection = org_tangled.RepoDeclarationNSID
+
+	if _, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("ensureRepo swallowed a pds failure")
+	}
+	if rows := env.rows(t); len(rows) != 1 {
+		t.Fatalf("a pds outage dropped the repo, rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoSyncsCollaborators(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob, testCarol)
+	env.ensure(t)
+	if !env.collaborator(t, testBob) || !env.collaborator(t, testCarol) {
+		t.Fatal("collaborators not added")
+	}
+
+	env.knot.erase(testRepoDid, org_tangled.GraphCollaboratorNSID, testCarol.String())
+	env.manifest("repo", env.spindleDid(), testDave)
+	env.ensure(t)
+
+	if !env.collaborator(t, testBob) || !env.collaborator(t, testDave) {
+		t.Error("bob and dave should be collaborators")
+	}
+	if env.collaborator(t, testCarol) {
+		t.Error("carol kept her access after the knot dropped her")
+	}
+	rows, err := env.s.db.ListCollaboratorsByRepoDid(testRepoDid)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("collaborator rows = %+v, %v", rows, err)
+	}
+}
+
+func TestEnsureRepoForgetsARepoThatMoved(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob)
+	env.ensure(t)
+	if len(env.rows(t)) != 1 {
+		t.Fatal("repo not registered")
+	}
+	env.addSecret(t)
+
+	env.manifest("repo", "did:web:other.example.com", testBob)
+	if env.ensure(t) != nil {
+		t.Fatal("moved repo still served")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if env.collaborator(t, testBob) {
+		t.Error("collaborator acl outlived the repo")
+	}
+	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
+		t.Error("owner acl outlived the repo")
+	}
+	if env.secrets(t) != 1 {
+		t.Fatal("moving to another spindle dropped the secrets")
+	}
+
+	env.serve("repo", testBob)
+	if env.ensure(t) == nil {
+		t.Fatal("repo moved back but isn't served")
+	}
+	if env.secrets(t) != 1 {
+		t.Error("secrets are gone after moving back")
+	}
+	if !env.collaborator(t, testBob) {
+		t.Error("collaborator not restored after moving back")
+	}
+}
+
+func TestEnsureRepoWipesARepoWhoseManifestIsGone(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, "self")
+	if env.ensure(t) != nil {
+		t.Fatal("repo served without a manifest")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if env.secrets(t) != 0 {
+		t.Error("secrets of a repo the knot says is gone were kept")
+	}
+}
+
+func TestEnsureRepoKeepsARepoWhenAnotherKnotLosesTheManifest(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	if err := env.s.db.AddRepo(db.Repo{Knot: "old-knot.example", Owner: testOwner, Rkey: "repo", RepoDid: testRepoDid}); err != nil {
+		t.Fatal(err)
+	}
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, "self")
+	env.ensure(t)
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a new knot without the repo wiped it, rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoKeepsAnOldRowWhoseKnotAnswersABare404(t *testing.T) {
+	env := newEnsureEnv(t)
+	if err := env.s.db.AddRepo(db.Repo{Knot: env.knot.host(), Owner: testOwner, Rkey: "repo", RepoDid: testRepoDid}); err != nil {
+		t.Fatal(err)
+	}
+	env.addSecret(t)
+	env.knot.bare404 = true
+
+	if _, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("a bare 404 was read as an answer")
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a bare 404 wiped the repo, rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoKeepsTheRepoWhenTheKnotIsDown(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	env.addSecret(t)
+	env.knot.failing = true
+	if _, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("ensureRepo hid a knot failure")
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a knot outage dropped the repo, rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoRenameKeepsOneRow(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("old-name")
+	env.ensure(t)
+
+	env.serve("New-Name")
+	env.ensure(t)
+
+	rows := env.rows(t)
+	if len(rows) != 1 || rows[0].Rkey != "new-name" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if repo, err := env.s.db.GetRepoByDid(testRepoDid); err != nil || repo.Name != "New-Name" {
+		t.Fatalf("repo = %+v, %v", repo, err)
+	}
+}
+
+func TestEnsureRepoRefusesOwnersOutsideTheAllowList(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	if err := db.AddToAllowlist(env.s.db, "did:plc:someoneelse"); err != nil {
+		t.Fatal(err)
+	}
+
+	if env.ensure(t) != nil {
+		t.Fatal("repo of a non-member served")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoRefusesBannedOwners(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
+		t.Fatal(err)
+	}
+
+	if env.ensure(t) != nil {
+		t.Fatal("banned owner's repo served")
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if env.secrets(t) != 0 {
+		t.Error("a ban kept the secrets")
+	}
+}
+
+func TestRegisterRepoChecksTheBanAtTheCommitPoint(t *testing.T) {
+	env := newEnsureEnv(t)
+	if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := &db.Repo{Knot: env.knot.host(), Owner: testOwner, Rkey: "repo", RepoDid: testRepoDid}
+	if err := env.s.registerRepo(context.Background(), slog.Default(), repo); !errors.Is(err, errBanned) {
+		t.Fatalf("registerRepo = %v, want errBanned", err)
+	}
+	if rows := env.rows(t); len(rows) != 0 {
+		t.Fatalf("a banned owner was registered, rows = %+v", rows)
+	}
+}
+
+func TestEnsureRepoTransfersToTheDeclaredOwner(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+
+	other := syntax.DID("did:plc:newowner")
+	env.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(other, "repo", env.spindleDid()))
+	env.knot.declare(other, "repo", testRepoDid)
+	env.ensure(t)
+
+	rows := env.rows(t)
+	if len(rows) != 1 || rows[0].Owner != other {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
+		t.Error("previous owner kept the repo policy")
+	}
+}
+
+func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
+	d, _ := newTestSpindleDB(t)
+	owner := syntax.DID("did:plc:spindleowner")
+
+	cfg := &config.Config{}
+	cfg.Server.Owner = owner.String()
+	s := &Spindle{db: d, l: slog.Default(), cfg: cfg}
+
+	if dids, err := s.backfillOwners(); err != nil || len(dids) != 1 || dids[0] != owner {
+		t.Fatalf("backfill owners = %v, %v, want [%s]", dids, err, owner)
+	}
+}
+
+func TestBackfillOwnersFailsWithoutTheWholeList(t *testing.T) {
+	d, _ := newTestSpindleDB(t)
+	s := &Spindle{db: d, l: slog.Default(), cfg: &config.Config{}}
+	d.Close()
+	if dids, err := s.backfillOwners(); err == nil {
+		t.Fatalf("backfill owners = %v from a closed db, want an error", dids)
+	}
+}

@@ -20,12 +20,62 @@ import (
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
+type fakeSecretsKnot struct {
+	srv           *httptest.Server
+	owner         syntax.DID
+	owners        map[syntax.DID]syntax.DID // per repo, over owner
+	collaborators map[syntax.DID]bool
+	down          bool
+}
+
+func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) (*fakeSecretsKnot, *knotclient.Client) {
+	t.Helper()
+	k := &fakeSecretsKnot{owner: owner, collaborators: map[syntax.DID]bool{}}
+	k.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if k.down {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		q := r.URL.Query()
+		var value any
+		switch q.Get("collection") {
+		case org_tangled.RepoManifestNSID:
+			owner, ok := k.owners[syntax.DID(q.Get("repo"))]
+			if !ok {
+				owner = k.owner
+			}
+			value = org_tangled.RepoManifest{Declaration: &org_tangled.RepoManifest_Declaration{Owner: owner.String(), Name: "repo"}}
+		case org_tangled.GraphCollaboratorNSID:
+			if k.collaborators[syntax.DID(q.Get("rkey"))] {
+				value = map[string]string{}
+			}
+		}
+		if value == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
+	}))
+	t.Cleanup(k.srv.Close)
+	dir := identity.NewMockDirectory()
+	for _, repoDid := range repoDids {
+		dir.Insert(identity.Identity{
+			DID:      repoDid,
+			Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: k.srv.URL}},
+		})
+	}
+	return k, knotclient.New(dir, http.DefaultClient, true)
+}
+
 type repoPrincipalFixture struct {
 	x         *Xrpc
+	knot      *fakeSecretsKnot
 	d         *db.DB
 	repoDid   syntax.DID
 	otherDid  syntax.DID
@@ -71,8 +121,13 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 		t.Fatalf("secrets.NewSQLiteManager: %v", err)
 	}
 
+	knot, knots := newFakeSecretsKnot(t, ownerDid, repoDid, otherDid)
+	knot.collaborators[pusherDid] = true
+
 	return &repoPrincipalFixture{
+		knot: knot,
 		x: &Xrpc{
+			Knots:    knots,
 			Logger:   slog.Default(),
 			Db:       d,
 			Enforcer: e,
@@ -141,6 +196,39 @@ func TestRepoTokenPrincipalShouldAuthorizeRepoRequests(t *testing.T) {
 
 	if w := f.orgAddSecretKey(f.pusherDid, f.repoDid, "USER_TOKEN_KEY"); w.Code != http.StatusOK {
 		t.Fatalf("user-token addSecret = %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSecretsAreCheckedAgainstTheKnotNotTheStoredCollaborators(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+
+	// casbin still has the pusher, the knot is what counts
+	delete(f.knot.collaborators, f.pusherDid)
+	if w := f.orgAddSecretKey(f.pusherDid, f.repoDid, "REVOKED"); w.Code != http.StatusForbidden {
+		t.Fatalf("revoked collaborator addSecret = %d: %s", w.Code, w.Body.String())
+	}
+	if w := f.orgListSecrets(f.pusherDid, f.repoDid); w.Code != http.StatusForbidden {
+		t.Fatalf("revoked collaborator listSecrets = %d: %s", w.Code, w.Body.String())
+	}
+
+	// the knot can grant someone casbin never saw
+	f.knot.collaborators[f.otherDid] = true
+	if w := f.orgAddSecretKey(f.otherDid, f.repoDid, "NEW"); w.Code != http.StatusOK {
+		t.Fatalf("new collaborator addSecret = %d: %s", w.Code, w.Body.String())
+	}
+
+	f.knot.owner = f.otherDid
+	if w := f.orgAddSecretKey(f.ownerDid, f.repoDid, "OLD_OWNER"); w.Code != http.StatusForbidden {
+		t.Fatalf("previous owner addSecret = %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSecretsFailClosedWhenTheKnotIsDown(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	f.knot.down = true
+
+	if w := f.orgAddSecret(f.ownerDid, f.repoDid); w.Code != http.StatusInternalServerError {
+		t.Fatalf("addSecret with the knot down = %d: %s", w.Code, w.Body.String())
 	}
 }
 
