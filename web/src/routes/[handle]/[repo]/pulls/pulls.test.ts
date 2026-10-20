@@ -15,9 +15,13 @@ const jsonResponse = (body: unknown): Response =>
 const pullsResponse = () =>
 	jsonResponse({
 		output: {
-			items: [
+			total: 1,
+			stateCounts: { open: 4, closed: 2, completed: 1 },
+			hits: [
 				{
 					uri: `at://${REPO_DID}/org.tangled.track.ticket/3mgftgdw6ad22`,
+					nsid: "org.tangled.track.ticket",
+					score: 0,
 					cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
 					state: "completed",
 					commentCount: 2,
@@ -42,16 +46,12 @@ const pullsResponse = () =>
 		}
 	});
 
-const makeEvent = () => {
-	const fetchMock = vi
-		.fn<typeof fetch>()
-		.mockImplementation(async (input) =>
-			String(input).includes("countPulls") ? jsonResponse({ count: 3 }) : pullsResponse()
-		);
+const makeEvent = (search = "") => {
+	const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => pullsResponse());
 	return {
 		fetchMock,
 		event: {
-			url: new URL("http://web.test/alice.test/core/pulls"),
+			url: new URL(`http://web.test/alice.test/core/pulls${search}`),
 			fetch: fetchMock,
 			parent: async () => ({
 				publicConfig: { bobbinUrl: "https://bobbin.test" },
@@ -87,8 +87,31 @@ describe("pulls load", () => {
 			{
 				source: "org.tangled.track.ticket:.repo",
 				type: TYPE_MINIDOC,
-				targets: ["items[].value.x-tngl-editor", "items[].uri"]
+				targets: ["hits[].value.x-tngl-editor", "hits[].uri"]
 			}
 		]);
+	});
+
+	it("searches pulls with the bar's query and reads tab counts from it", async () => {
+		const { event, fetchMock } = makeEvent("?q=is%3Amerged%20kelp&page=2");
+		const data = (await load(event))!;
+		expect(data.query).toBe("is:merged kelp");
+		await expect(data.completedCount).resolves.toBe(1);
+		await expect(data.openCount).resolves.toBe(4);
+		await expect(data.pageCount).resolves.toBe(1);
+
+		const [, request] = fetchMock.mock.calls.find(([url]) =>
+			String(url).includes("enrichResponse")
+		)!;
+		const body = JSON.parse(String(request?.body));
+		expect(body.xrpc).toBe("org.tangled.search.query");
+		expect(body.params).toEqual({
+			q: "is:merged kelp",
+			repo: REPO_DID,
+			nsid: "org.tangled.track.ticket",
+			kind: "pull",
+			limit: 30,
+			offset: 30
+		});
 	});
 });
