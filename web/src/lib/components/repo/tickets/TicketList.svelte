@@ -11,17 +11,23 @@
 		repoName: string;
 		tickets: (IssueSummary | PullSummary)[];
 		isPull?: boolean;
+		/** true if a search filters the list */
+		filtered?: boolean;
 	}
 
-	let { ownerHandle, repoName, tickets, isPull = false }: Props = $props();
+	let { ownerHandle, repoName, tickets, isPull = false, filtered = false }: Props = $props();
+
+	const emptyMessage = $derived(
+		filtered
+			? `No ${isPull ? "PRs" : "issues"} match this search.`
+			: isPull
+				? "No PRs yet."
+				: "No issues yet."
+	);
 </script>
 
 {#if tickets.length === 0}
-	<EmptyState
-		message={isPull ? "No PRs yet." : "No issues yet."}
-		icon={isPull ? GitPullRequest : Inbox}
-		border={false}
-	/>
+	<EmptyState message={emptyMessage} icon={isPull ? GitPullRequest : Inbox} border={false} />
 {:else}
 	<div class={listRows}>
 		{#each tickets as ticket (ticket.rkey)}
