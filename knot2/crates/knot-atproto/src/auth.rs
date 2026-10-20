@@ -15,7 +15,8 @@ pub struct PointerAuth<'a> {
     pub now_unix: UnixSeconds,
 }
 
-pub trait PointerAuthorizer {
+// a sender holding one across an await only stays Send with this
+pub trait PointerAuthorizer: Sync {
     fn authorize(
         &self,
         request: &mut HttpRequest,

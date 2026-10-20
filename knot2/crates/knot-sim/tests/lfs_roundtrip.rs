@@ -361,6 +361,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     });
 
     let (imports, jobs) = knot_xrpc::imports::ImportQueue::channel();
+    let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
         imports,
         ci_logs: None,
@@ -428,6 +429,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        outbox,
     });
 
     let (_imports_stop, imports_halt) = tokio::sync::watch::channel(false);

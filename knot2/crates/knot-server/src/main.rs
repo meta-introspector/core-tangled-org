@@ -572,6 +572,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let legacy_admin = legacy_admin_secret(&config);
 
+    let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     knot_config::init(config);
 
     let blob_views = Arc::new(knot_xrpc::BlobViews::default());
@@ -662,6 +663,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
+        outbox,
     });
     let ssh_base = ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
         state: Arc::clone(&xrpc_state),
@@ -826,6 +828,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             }
         });
     }
+    tokio::spawn(knot_xrpc::outbox::run(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
     tokio::spawn(knot_xrpc::plc::run_sweeper(
         Arc::clone(&xrpc_state),
         shutdown.clone(),

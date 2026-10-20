@@ -797,6 +797,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         knot.clone(),
         knot_atproto::PlcDirectory::new(plc).expect("plc directory"),
     ));
+    let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
         imports: knot_xrpc::imports::ImportQueue::channel().0,
         layout: layout.clone(),
@@ -874,6 +875,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        outbox,
     });
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);

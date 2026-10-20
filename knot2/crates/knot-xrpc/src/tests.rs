@@ -344,6 +344,7 @@ fn state_from(
         .unwrap(),
     );
     secrets.ensure(&knot).unwrap();
+    let outbox = crate::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
         blobs: Default::default(),
         imports: crate::imports::ImportQueue::channel().0,
@@ -395,6 +396,7 @@ fn state_from(
             ),
         )),
         rkeys: Default::default(),
+        outbox,
     });
     (state, clock)
 }

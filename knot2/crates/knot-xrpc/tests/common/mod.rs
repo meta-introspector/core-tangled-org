@@ -682,6 +682,7 @@ impl World {
                 knot_events::ReplayBytes::new(16 << 20).unwrap(),
             ),
         ));
+        let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
         let state = Arc::new(XrpcState {
             imports,
             layout: layout.clone(),
@@ -741,6 +742,7 @@ impl World {
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose,
             rkeys: Default::default(),
+            outbox,
         });
         // the runner lives like it does in the server, so wakes from tests are processed
         tokio::spawn(knot_xrpc::imports::run(

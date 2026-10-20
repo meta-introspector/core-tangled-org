@@ -415,6 +415,7 @@ async fn spawn_server_core(
             .unwrap(),
         );
         secrets.ensure(&knot).unwrap();
+        let outbox = knot_xrpc::Outbox::open(&scan.path().join("meta"), Default::default());
         let state = Arc::new(knot_xrpc::XrpcState {
             imports: knot_xrpc::imports::ImportQueue::channel().0,
             layout: layout.clone(),
@@ -480,6 +481,7 @@ async fn spawn_server_core(
                 ),
             )),
             rkeys: Default::default(),
+            outbox,
         });
         let firehose = Arc::clone(&state.firehose);
         (Some(state), Some(firehose))

@@ -22,6 +22,7 @@ mod merge;
 pub mod migrate;
 mod mint;
 mod out;
+pub mod outbox;
 pub mod plc;
 mod query;
 mod reads;
@@ -46,6 +47,7 @@ pub use knot_resource::{
 pub use lfs::LfsWeb;
 pub use locks::CobLocks;
 pub use merge::Committer;
+pub use outbox::{Outbox, OutboxLimits};
 pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
@@ -219,6 +221,7 @@ pub struct XrpcState<H, C> {
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
+    pub outbox: Arc<Outbox>,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
