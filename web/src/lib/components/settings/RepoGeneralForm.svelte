@@ -89,7 +89,13 @@
 			}
 			if (branchDirty && form.defaultBranch) {
 				if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
-				await setDefaultBranch(agent, repo.knot, repo.repoDid, form.defaultBranch);
+				await setDefaultBranch(
+					agent,
+					bobbinUrl,
+					repo.knot,
+					repo.repoDid,
+					form.defaultBranch
+				);
 			}
 		} finally {
 			await invalidateAll();

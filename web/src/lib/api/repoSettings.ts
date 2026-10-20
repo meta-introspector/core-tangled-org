@@ -7,6 +7,7 @@ import { createBobbinClient } from "$lib/api/client";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "$lib/api/cob";
 import { pingIndexNow } from "$lib/api/indexnow";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/deleteRepo";
+import type { $output as SetDefaultBranchOutput } from "$lib/api/lexicons/types/org/tangled/git/setDefaultBranch";
 import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
 import type { RepoRecord } from "$lib/api/records";
 import { knotFor } from "$lib/api/repo";
@@ -104,13 +105,22 @@ export const renameRepo = async (
 	await deleteRecord(agent, DECLARATION_COLLECTION, from, current.written?.cid);
 };
 
-export const setDefaultBranch = (
+export const setDefaultBranch = async (
 	agent: OAuthUserAgent,
+	bobbinUrl: string,
 	knot: string,
 	repoDid: string,
 	branch: string
-): Promise<void> =>
-	knotProcedure(agent, knotFor(knot), didOf(repoDid), SET_DEFAULT_BRANCH_NSID, { branch });
+): Promise<void> => {
+	const refs = await knotProcedure<SetDefaultBranchOutput>(
+		agent,
+		knotFor(knot),
+		didOf(repoDid),
+		SET_DEFAULT_BRANCH_NSID,
+		{ branch }
+	);
+	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), refs);
+};
 
 export const addCollaborator = (
 	agent: OAuthUserAgent,

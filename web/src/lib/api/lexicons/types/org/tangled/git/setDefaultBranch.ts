@@ -22,7 +22,19 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
         repo: /*#__PURE__*/ v.didString(),
       }),
     },
-    output: null,
+    output: {
+      type: "lex",
+      schema: /*#__PURE__*/ v.object({
+        /**
+         * Version of the refs record after the move
+         */
+        cid: /*#__PURE__*/ v.cidString(),
+        /**
+         * The repository's org.tangled.git.refs record
+         */
+        uri: /*#__PURE__*/ v.resourceUriString(),
+      }),
+    },
   },
 );
 
@@ -34,6 +46,7 @@ export const mainSchema = _mainSchema as mainSchema;
 
 export interface $params {}
 export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}
+export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCProcedures {

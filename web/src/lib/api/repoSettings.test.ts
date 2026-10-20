@@ -30,7 +30,11 @@ const updateCob = vi.fn(
 );
 const createGrant = vi.fn(async () => undefined);
 const eraseGrant = vi.fn(async () => undefined);
-const knotProcedure = vi.fn(async () => undefined);
+const refsWritten = {
+	uri: "at://did:plc:repo/org.tangled.git.refs/self",
+	cid: "bafyreib2rxk3rh6kzwq3u5ft6aqvq2tqkr4nwm7ud3ebp6m4uttaxyi6nm"
+};
+const knotProcedure = vi.fn(async () => refsWritten);
 vi.mock("./cob", () => ({ updateCob, createGrant, eraseGrant, knotProcedure }));
 
 const declaration = {
@@ -119,8 +123,8 @@ describe("editManifest", () => {
 });
 
 describe("setDefaultBranch", () => {
-	it("asks the knot to move the default branch", async () => {
-		await api.setDefaultBranch(agent, "knot.test", "did:plc:repo", "trunk");
+	it("asks the knot to move the default branch and waits for the refs record", async () => {
+		await api.setDefaultBranch(agent, bobbin, "knot.test", "did:plc:repo", "trunk");
 
 		expect(knotProcedure).toHaveBeenCalledWith(
 			agent,
@@ -129,6 +133,7 @@ describe("setDefaultBranch", () => {
 			"org.tangled.git.setDefaultBranch",
 			{ branch: "trunk" }
 		);
+		expect(awaitIndexedRecord).toHaveBeenCalledWith(expect.anything(), refsWritten);
 	});
 });
 
