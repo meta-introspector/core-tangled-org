@@ -30,7 +30,8 @@ const updateCob = vi.fn(
 );
 const createGrant = vi.fn(async () => undefined);
 const eraseGrant = vi.fn(async () => undefined);
-vi.mock("./cob", () => ({ updateCob, createGrant, eraseGrant }));
+const knotProcedure = vi.fn(async () => undefined);
+vi.mock("./cob", () => ({ updateCob, createGrant, eraseGrant, knotProcedure }));
 
 const declaration = {
 	value: {
@@ -91,16 +92,15 @@ describe("editedManifest", () => {
 		expect(api.editedManifest(manifest, { topics: [] })).not.toHaveProperty("topics");
 	});
 
-	it("keeps the default branch when the edit has none", () => {
-		const onMain = { ...manifest, defaultBranch: "main" };
-		expect(api.editedManifest(onMain, { defaultBranch: undefined }).defaultBranch).toBe("main");
-		expect(api.editedManifest(onMain, { defaultBranch: "trunk" }).defaultBranch).toBe("trunk");
+	it("drops a defaultBranch left over from older manifests", () => {
+		const onMain = { ...manifest, defaultBranch: "main" } as RepoRecord;
+		expect(api.editedManifest(onMain, {})).not.toHaveProperty("defaultBranch");
 	});
 });
 
 describe("editManifest", () => {
 	it("edits the manifest on the knot and waits for the appview", async () => {
-		await api.editManifest(agent, bobbin, repo, { defaultBranch: "trunk" });
+		await api.editManifest(agent, bobbin, repo, { description: "a new forge" });
 
 		expect(updateCob).toHaveBeenCalledWith(
 			agent,
@@ -109,11 +109,25 @@ describe("editManifest", () => {
 			expect.any(Function)
 		);
 		expect((await updateCob.mock.results[0].value).value).toMatchObject({
-			defaultBranch: "trunk"
+			description: "a new forge"
 		});
 		expect(awaitIndexedRecord).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining(written)
+		);
+	});
+});
+
+describe("setDefaultBranch", () => {
+	it("asks the knot to move the default branch", async () => {
+		await api.setDefaultBranch(agent, "knot.test", "did:plc:repo", "trunk");
+
+		expect(knotProcedure).toHaveBeenCalledWith(
+			agent,
+			expect.anything(),
+			"did:plc:repo",
+			"org.tangled.git.setDefaultBranch",
+			{ branch: "trunk" }
 		);
 	});
 });

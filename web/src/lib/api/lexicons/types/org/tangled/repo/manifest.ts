@@ -30,15 +30,6 @@ const _mainSchema = /*#__PURE__*/ v.record(
       return declarationSchema;
     },
     /**
-     * Default branch name without the refs/heads/ prefix. The knot will move HEAD to match when this field changes.
-     * @maxLength 244
-     */
-    defaultBranch: /*#__PURE__*/ v.optional(
-      /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
-        /*#__PURE__*/ v.stringLength(0, 244),
-      ]),
-    ),
-    /**
      * @minGraphemes 1
      * @maxGraphemes 140
      */

@@ -4,7 +4,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
-import { createGrant, eraseGrant, updateCob, type CobRef } from "$lib/api/cob";
+import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "$lib/api/cob";
 import { pingIndexNow } from "$lib/api/indexnow";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/org/tangled/repo/deleteRepo";
 import type { Main as DeclarationRecord } from "$lib/api/lexicons/types/org/tangled/repo/declaration";
@@ -15,27 +15,26 @@ import { createRecord, deleteRecord, readRecord } from "$lib/api/write";
 
 const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
 const COLLABORATOR_COLLECTION = nsidOf("org.tangled.graph.collaborator");
+const SET_DEFAULT_BRANCH_NSID = nsidOf("org.tangled.git.setDefaultBranch");
 
 export interface ManifestEdit {
 	description?: string;
 	website?: string;
 	topics?: readonly string[];
 	spindle?: string;
-	defaultBranch?: string;
 }
 
 const empty = (value: unknown): boolean =>
 	value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
 
-// the knot refuses to clear the default branch once it's set, so an empty one keeps what's there
+// older manifests still carry defaultBranch, which the knot now refuses
 export const editedManifest = (manifest: RepoRecord, edit: ManifestEdit): RepoRecord =>
 	Object.fromEntries(
 		Object.entries({
 			...manifest,
 			...edit,
-			defaultBranch: edit.defaultBranch || manifest.defaultBranch,
 			$type: "org.tangled.repo.manifest"
-		}).filter(([, value]) => !empty(value))
+		}).filter(([key, value]) => key !== "defaultBranch" && !empty(value))
 	) as RepoRecord;
 
 export interface RepoHome {
@@ -59,7 +58,6 @@ const saveManifest = async (
 	return written;
 };
 
-// the knot moves HEAD itself when the default branch changes
 export const editManifest = (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
@@ -105,6 +103,14 @@ export const renameRepo = async (
 	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), moved);
 	await deleteRecord(agent, DECLARATION_COLLECTION, from, current.written?.cid);
 };
+
+export const setDefaultBranch = (
+	agent: OAuthUserAgent,
+	knot: string,
+	repoDid: string,
+	branch: string
+): Promise<void> =>
+	knotProcedure(agent, knotFor(knot), didOf(repoDid), SET_DEFAULT_BRANCH_NSID, { branch });
 
 export const addCollaborator = (
 	agent: OAuthUserAgent,

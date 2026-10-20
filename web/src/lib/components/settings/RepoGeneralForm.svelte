@@ -5,7 +5,7 @@
 	import { deleteRepoLabel, type LabelView } from "$lib/api/labels";
 	import { knotFor } from "$lib/api/repo";
 	import type { RecordView, RepoRecord } from "$lib/api/records";
-	import { deleteRepo, editManifest } from "$lib/api/repoSettings";
+	import { deleteRepo, editManifest, setDefaultBranch } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
 	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import type { RepoInfo } from "$lib/components/repo/types";
@@ -64,12 +64,13 @@
 	const topicList = $derived(form.topics.map((tag) => tag.value));
 	const sameList = (a: readonly string[], b: readonly string[]) =>
 		a.length === b.length && a.every((value, index) => value === b[index]);
-	const dirty = $derived(
+	const manifestDirty = $derived(
 		form.description !== saved.description ||
 			form.website !== saved.website ||
-			!sameList(topicList, saved.topics) ||
-			form.defaultBranch !== saved.defaultBranch
+			!sameList(topicList, saved.topics)
 	);
+	const branchDirty = $derived(form.defaultBranch !== saved.defaultBranch);
+	const dirty = $derived(manifestDirty || branchDirty);
 
 	const branchOptions = $derived(
 		branches.length > 0 ? branches : [saved.defaultBranch].filter(Boolean)
@@ -79,12 +80,17 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		try {
-			await editManifest(agent, bobbinUrl, repo, {
-				description: form.description.trim() || undefined,
-				website: form.website.trim() || undefined,
-				topics: topicList,
-				defaultBranch: form.defaultBranch || undefined
-			});
+			if (manifestDirty) {
+				await editManifest(agent, bobbinUrl, repo, {
+					description: form.description.trim() || undefined,
+					website: form.website.trim() || undefined,
+					topics: topicList
+				});
+			}
+			if (branchDirty && form.defaultBranch) {
+				if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
+				await setDefaultBranch(agent, repo.knot, repo.repoDid, form.defaultBranch);
+			}
 		} finally {
 			await invalidateAll();
 		}

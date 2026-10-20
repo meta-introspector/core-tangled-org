@@ -38,6 +38,7 @@ export * as OrgTangledGitOid from "./types/org/tangled/git/oid.js";
 export * as OrgTangledGitPushEvent from "./types/org/tangled/git/pushEvent.js";
 export * as OrgTangledGitReceivePack from "./types/org/tangled/git/receivePack.js";
 export * as OrgTangledGitRefs from "./types/org/tangled/git/refs.js";
+export * as OrgTangledGitSetDefaultBranch from "./types/org/tangled/git/setDefaultBranch.js";
 export * as OrgTangledGraphAttestation from "./types/org/tangled/graph/attestation.js";
 export * as OrgTangledGraphCollaborator from "./types/org/tangled/graph/collaborator.js";
 export * as OrgTangledGraphFollow from "./types/org/tangled/graph/follow.js";
