@@ -11,8 +11,8 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { deg } from "$lib/components/home/globe";
 	import { litSphere } from "$lib/components/home/halftone";
-	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
-	import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
+	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
+	import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
 	import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	type Kind = "star" | "fork" | "create" | "follow";
@@ -158,11 +158,11 @@
 		const user = ({
 			did,
 			handle
-		}: Pick<ShTangledActorDefs.ProfileViewBasic, "did" | "handle">): Run => ({
+		}: Pick<OrgTangledActorDefs.ProfileViewBasic, "did" | "handle">): Run => ({
 			text: handle,
 			did
 		});
-		const repo = ({ did, owner, slug }: ShTangledRepoDefs.RepoViewBasic): Run => ({
+		const repo = ({ did, owner, slug }: OrgTangledRepoDefs.RepoViewBasic): Run => ({
 			text: `${owner.handle}/${slug}`,
 			did
 		});

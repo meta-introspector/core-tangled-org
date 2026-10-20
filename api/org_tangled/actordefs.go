@@ -14,6 +14,18 @@ type ActorDefs_ProfileViewBasic struct {
 	Viewer *ActorDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
+// ActorDefs_ProfileViewDetailed is a "profileViewDetailed" in the org.tangled.actor.defs schema.
+//
+// profileViewBasic + follow counts
+type ActorDefs_ProfileViewDetailed struct {
+	Avatar         *string                `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
+	Did            string                 `json:"did" cborgen:"did"`
+	FollowersCount *int64                 `json:"followersCount,omitempty" cborgen:"followersCount,omitempty"`
+	FollowsCount   *int64                 `json:"followsCount,omitempty" cborgen:"followsCount,omitempty"`
+	Handle         string                 `json:"handle" cborgen:"handle"`
+	Viewer         *ActorDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+}
+
 // ActorDefs_ViewerState is a "viewerState" in the org.tangled.actor.defs schema.
 //
 // Metadata about the requesting account's relationship with the subject account. Only has meaningful content for authed requests.

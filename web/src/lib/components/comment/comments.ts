@@ -1,6 +1,6 @@
 import type { BobbinContext } from "$lib/api/client";
 import type { CommentListPage } from "$lib/api/comment";
-import type * as ShTangledEmbedCommit from "$lib/api/lexicons/types/sh/tangled/embed/commit";
+import type * as OrgTangledEmbedCommit from "$lib/api/lexicons/types/org/tangled/embed/commit";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { enrich, handleOf, target, type Sidecar } from "$lib/api/enrich";
 import { COMMENT_COLLECTION } from "$lib/api/comment";
@@ -23,7 +23,7 @@ export interface CommentView {
 	body: string;
 	bodyHtml: string | null;
 	// carried so an edit rewrites the record without dropping what it pinned
-	embed?: ShTangledEmbedCommit.View;
+	embed?: OrgTangledEmbedCommit.View;
 	reactions?: ReactionGroup[];
 	deleted?: boolean;
 }

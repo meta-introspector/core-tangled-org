@@ -1,19 +1,19 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledActorDefs from "../../../sh/tangled/actor/defs.js";
-import * as ShTangledRepoDefs from "../../../sh/tangled/repo/defs.js";
+import * as OrgTangledActorDefs from "../actor/defs.js";
+import * as OrgTangledRepoDefs from "../repo/defs.js";
 
 const _followEventSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.feed.getTimeline#followEvent"),
   ),
   get actor() {
-    return ShTangledActorDefs.profileViewBasicSchema;
+    return OrgTangledActorDefs.profileViewBasicSchema;
   },
   cid: /*#__PURE__*/ v.cidString(),
   get subject() {
-    return ShTangledActorDefs.profileViewDetailedSchema;
+    return OrgTangledActorDefs.profileViewDetailedSchema;
   },
   uri: /*#__PURE__*/ v.resourceUriString(),
 });
@@ -53,13 +53,13 @@ const _repoEventSchema = /*#__PURE__*/ v.object({
   ),
   cid: /*#__PURE__*/ v.cidString(),
   get repo() {
-    return ShTangledRepoDefs.repoViewBasicSchema;
+    return OrgTangledRepoDefs.repoViewBasicSchema;
   },
   /**
    * Fork parent, present only if this repo is a fork.
    */
   get source() {
-    return /*#__PURE__*/ v.optional(ShTangledRepoDefs.repoViewBasicSchema);
+    return /*#__PURE__*/ v.optional(OrgTangledRepoDefs.repoViewBasicSchema);
   },
   uri: /*#__PURE__*/ v.resourceUriString(),
 });
@@ -71,14 +71,14 @@ const _starEventSchema = /*#__PURE__*/ v.object({
    * Who starred.
    */
   get actor() {
-    return ShTangledActorDefs.profileViewBasicSchema;
+    return OrgTangledActorDefs.profileViewBasicSchema;
   },
   cid: /*#__PURE__*/ v.cidString(),
   /**
    * The starred repo.
    */
   get repo() {
-    return ShTangledRepoDefs.repoViewBasicSchema;
+    return OrgTangledRepoDefs.repoViewBasicSchema;
   },
   uri: /*#__PURE__*/ v.resourceUriString(),
 });

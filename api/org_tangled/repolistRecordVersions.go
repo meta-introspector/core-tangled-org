@@ -37,8 +37,9 @@ type RepoListRecordVersions_Version struct {
 // RepoListRecordVersions calls the XRPC method "org.tangled.repo.listRecordVersions".
 //
 // cursor: Pagination cursor
+// order: asc lists the oldest version first, desc the newest.
 // uri: Record in a repo this knot hosts
-func RepoListRecordVersions(ctx context.Context, c util.LexClient, cursor string, limit int64, uri string) (*RepoListRecordVersions_Output, error) {
+func RepoListRecordVersions(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, uri string) (*RepoListRecordVersions_Output, error) {
 	var out RepoListRecordVersions_Output
 
 	params := map[string]interface{}{}
@@ -47,6 +48,9 @@ func RepoListRecordVersions(ctx context.Context, c util.LexClient, cursor string
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if order != "" {
+		params["order"] = order
 	}
 	params["uri"] = uri
 	if err := c.LexDo(ctx, util.Query, "", "org.tangled.repo.listRecordVersions", params, nil, &out); err != nil {

@@ -1,10 +1,10 @@
 import { resolve } from "$app/paths";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { RepoCardData, PersonData } from "$lib/components/profile/types";
-import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
-import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
+import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 
-export const toRepoCard = (repo: ShTangledRepoDefs.RepoViewBasic): RepoCardData => ({
+export const toRepoCard = (repo: OrgTangledRepoDefs.RepoViewBasic): RepoCardData => ({
 	name: repo.slug,
 	repoDid: repo.did,
 	ownerHandle: repo.owner.handle,
@@ -17,7 +17,7 @@ export const toRepoCard = (repo: ShTangledRepoDefs.RepoViewBasic): RepoCardData 
 	viewerStarRkey: repo.viewer?.star ? rkeyFromUri(repo.viewer.star) : null
 });
 
-export const toPerson = (profile: ShTangledActorDefs.ProfileViewDetailed): PersonData => ({
+export const toPerson = (profile: OrgTangledActorDefs.ProfileViewDetailed): PersonData => ({
 	did: profile.did,
 	handle: profile.handle,
 	followers: profile.followersCount,
@@ -25,5 +25,5 @@ export const toPerson = (profile: ShTangledActorDefs.ProfileViewDetailed): Perso
 	viewerFollowRkey: profile.viewer?.following ? rkeyFromUri(profile.viewer.following) : null
 });
 
-export const repoHref = (repo: ShTangledRepoDefs.RepoViewBasic) =>
+export const repoHref = (repo: OrgTangledRepoDefs.RepoViewBasic) =>
 	resolve(`/${repo.owner.handle}/${repo.slug}` as "/");

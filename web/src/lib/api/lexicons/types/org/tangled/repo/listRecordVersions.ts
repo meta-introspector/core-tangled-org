@@ -22,6 +22,14 @@ const _mainSchema = /*#__PURE__*/ v.query(
         100,
       ),
       /**
+       * asc lists the oldest version first, desc the newest.
+       * @default "asc"
+       */
+      order: /*#__PURE__*/ v.optional(
+        /*#__PURE__*/ v.string<"asc" | "desc" | (string & {})>(),
+        "asc",
+      ),
+      /**
        * Record in a repo this knot hosts
        */
       uri: /*#__PURE__*/ v.resourceUriString(),

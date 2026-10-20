@@ -1,4 +1,4 @@
-import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 type TimelineItem = OrgTangledFeedGetTimeline.$output["feed"][number];
@@ -15,7 +15,7 @@ interface Group<K extends string, E> {
 }
 
 interface ActorGroup<K extends string, E> extends Group<K, E> {
-	actor: ShTangledActorDefs.ProfileViewBasic;
+	actor: OrgTangledActorDefs.ProfileViewBasic;
 }
 
 type ActorEntry =

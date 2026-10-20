@@ -3,12 +3,13 @@ use bobbin_types::{
     edges::{REPO_SOURCE_EDGE_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND},
     ids::{EdgeKey, SubjectRef, nsid_static},
     org_tangled::{
+        actor,
         feed::star::StarRecord,
         git::refs::RefsRecord,
         graph::follow::FollowRecord,
+        repo,
         repo::manifest::{Manifest, ManifestRecord},
     },
-    sh_tangled::{actor, repo},
 };
 use jacquard_common::{
     DefaultStr,

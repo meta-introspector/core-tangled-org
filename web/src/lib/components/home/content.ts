@@ -6,9 +6,9 @@ import ShieldCheck from "$icon/shield-check";
 import Snowflake from "$icon/snowflake";
 import type { Handle } from "@atcute/lexicons";
 import type { PullSubmission } from "$lib/api";
-import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 import type * as OrgTangledFeedGetTimeline from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
-import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
+import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
 import type { ChatCue, ChatScript } from "$lib/components/home/chat";
 import type { FeatureCardVariants } from "$lib/components/home/FeatureCard.svelte";
 import ShieldDirectDenounce from "$lib/components/icons/ShieldDirectDenounce.svelte";
@@ -376,7 +376,7 @@ const EVENT_AT = "2026-10-01T12:00:00Z";
 const user = (
 	handle: Handle,
 	id: string
-): Pick<ShTangledActorDefs.ProfileViewBasic, "did" | "handle"> => ({
+): Pick<OrgTangledActorDefs.ProfileViewBasic, "did" | "handle"> => ({
 	did: `did:plc:${id}`,
 	handle
 });
@@ -394,10 +394,10 @@ const users = {
 };
 
 const repo = (
-	owner: ShTangledActorDefs.ProfileViewBasic,
+	owner: OrgTangledActorDefs.ProfileViewBasic,
 	slug: string,
 	id: string
-): ShTangledRepoDefs.RepoViewBasic => ({
+): OrgTangledRepoDefs.RepoViewBasic => ({
 	did: `did:plc:${id}`,
 	slug,
 	owner,
@@ -419,8 +419,8 @@ const repos = {
 const item = (event: TimelineItem["event"]): TimelineItem => ({ event, eventAt: EVENT_AT });
 
 const star = (
-	actor: ShTangledActorDefs.ProfileViewBasic,
-	starred: ShTangledRepoDefs.RepoViewBasic
+	actor: OrgTangledActorDefs.ProfileViewBasic,
+	starred: OrgTangledRepoDefs.RepoViewBasic
 ) =>
 	item({
 		$type: "org.tangled.feed.getTimeline#starEvent",
@@ -431,8 +431,8 @@ const star = (
 	});
 
 const follow = (
-	actor: ShTangledActorDefs.ProfileViewBasic,
-	subject: ShTangledActorDefs.ProfileViewDetailed
+	actor: OrgTangledActorDefs.ProfileViewBasic,
+	subject: OrgTangledActorDefs.ProfileViewDetailed
 ) =>
 	item({
 		$type: "org.tangled.feed.getTimeline#followEvent",
@@ -443,8 +443,8 @@ const follow = (
 	});
 
 const create = (
-	created: ShTangledRepoDefs.RepoViewBasic,
-	source?: ShTangledRepoDefs.RepoViewBasic
+	created: OrgTangledRepoDefs.RepoViewBasic,
+	source?: OrgTangledRepoDefs.RepoViewBasic
 ) =>
 	item({
 		$type: "org.tangled.feed.getTimeline#repoEvent",

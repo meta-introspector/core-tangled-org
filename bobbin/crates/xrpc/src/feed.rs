@@ -10,16 +10,16 @@ use bobbin_edge_index::{
 };
 use bobbin_types::edges::editor_in;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
+use bobbin_types::org_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
+use bobbin_types::org_tangled::embed::commit::View as CommitEmbedView;
+use bobbin_types::org_tangled::feed::CommentView;
 use bobbin_types::org_tangled::feed::comment::{Comment, CommentRecord};
-use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
-use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
-use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
-use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
-use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
-use bobbin_types::sh_tangled::feed::CommentView;
 use bobbin_types::org_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
+use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
+use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle};
 use jacquard_common::xrpc::XrpcResp;

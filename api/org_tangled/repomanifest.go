@@ -28,9 +28,7 @@ type RepoManifest struct {
 	ContributionPolicy *string                   `json:"contributionPolicy,omitempty" cborgen:"contributionPolicy,omitempty"`
 	CreatedAt          string                    `json:"createdAt" cborgen:"createdAt"`
 	Declaration        *RepoManifest_Declaration `json:"declaration" cborgen:"declaration"`
-	// defaultBranch: Default branch name without the refs/heads/ prefix. The knot will move HEAD to match when this field changes.
-	DefaultBranch *string `json:"defaultBranch,omitempty" cborgen:"defaultBranch,omitempty"`
-	Description   *string `json:"description,omitempty" cborgen:"description,omitempty"`
+	Description        *string                   `json:"description,omitempty" cborgen:"description,omitempty"`
 	// source: source of the repo
 	Source  *RepoManifest_Source `json:"source,omitempty" cborgen:"source,omitempty"`
 	Spindle *string              `json:"spindle,omitempty" cborgen:"spindle,omitempty"`

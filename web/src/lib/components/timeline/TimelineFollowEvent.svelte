@@ -5,7 +5,7 @@
 	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
 	import { toPerson } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 	import type { FollowEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let {
@@ -13,7 +13,7 @@
 		items,
 		signedIn = false
 	}: {
-		actor: ShTangledActorDefs.ProfileViewBasic;
+		actor: OrgTangledActorDefs.ProfileViewBasic;
 		items: TimelineEvent<FollowEvent>[];
 		signedIn?: boolean;
 	} = $props();

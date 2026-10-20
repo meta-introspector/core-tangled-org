@@ -3,7 +3,7 @@ import type { Nsid } from "@atcute/lexicons/syntax";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { jsonPost } from "$lib/api/_request";
 import { authorDidOf, rkeyFromUri } from "$lib/api/uri";
-import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
+import type * as OrgTangledRepoDefs from "$lib/api/lexicons/types/org/tangled/repo/defs";
 import type * as OrgTangledQueryEnrichResponse from "$lib/api/lexicons/types/org/tangled/query/enrichResponse";
 
 // payload types, also the keys payloads land under in the data sidecar
@@ -117,8 +117,8 @@ export const repoViewOf = (
 	data: Sidecar,
 	ref: string | undefined,
 	of: RepoViewDescriptor
-): ShTangledRepoDefs.RepoViewBasic | undefined =>
-	payloadOf(data, ref, of) as ShTangledRepoDefs.RepoViewBasic | undefined;
+): OrgTangledRepoDefs.RepoViewBasic | undefined =>
+	payloadOf(data, ref, of) as OrgTangledRepoDefs.RepoViewBasic | undefined;
 
 export const handleOf = (data: Sidecar, did: string | undefined, of: DocDescriptor): string =>
 	miniDocOf(data, did, of)?.handle ?? INVALID_HANDLE;

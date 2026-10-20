@@ -28,6 +28,7 @@ export * as OrgTangledFeedCountReactions from "./types/org/tangled/feed/countRea
 export * as OrgTangledFeedCountReactionsBy from "./types/org/tangled/feed/countReactionsBy.js";
 export * as OrgTangledFeedCountStars from "./types/org/tangled/feed/countStars.js";
 export * as OrgTangledFeedCountStarsBy from "./types/org/tangled/feed/countStarsBy.js";
+export * as OrgTangledFeedDefs from "./types/org/tangled/feed/defs.js";
 export * as OrgTangledFeedGetStar from "./types/org/tangled/feed/getStar.js";
 export * as OrgTangledFeedGetTimeline from "./types/org/tangled/feed/getTimeline.js";
 export * as OrgTangledFeedListComments from "./types/org/tangled/feed/listComments.js";
@@ -155,6 +156,7 @@ export * as OrgTangledTempGitGetTree from "./types/org/tangled/temp/git/getTree.
 export * as OrgTangledTempGitListBranches from "./types/org/tangled/temp/git/listBranches.js";
 export * as OrgTangledTempGitListTags from "./types/org/tangled/temp/git/listTags.js";
 export * as OrgTangledTempGitMergeCommit from "./types/org/tangled/temp/git/mergeCommit.js";
+export * as OrgTangledTempGitSyncFork from "./types/org/tangled/temp/git/syncFork.js";
 export * as OrgTangledTempMigratorCreateTask from "./types/org/tangled/temp/migrator/createTask.js";
 export * as OrgTangledTempMigratorDefs from "./types/org/tangled/temp/migrator/defs.js";
 export * as OrgTangledTempMigratorDescribeSource from "./types/org/tangled/temp/migrator/describeSource.js";
@@ -179,6 +181,7 @@ export * as OrgTangledTempReviewListPatches from "./types/org/tangled/temp/revie
 export * as OrgTangledTempSearchSearchCode from "./types/org/tangled/temp/search/searchCode.js";
 export * as OrgTangledTempServerCreateInviteCode from "./types/org/tangled/temp/server/createInviteCode.js";
 export * as OrgTangledTempServerRedeemInviteCode from "./types/org/tangled/temp/server/redeemInviteCode.js";
+export * as OrgTangledTempServerSeedRepo from "./types/org/tangled/temp/server/seedRepo.js";
 export * as OrgTangledTempSiteClaimDomain from "./types/org/tangled/temp/site/claimDomain.js";
 export * as OrgTangledTempSiteGetDomainClaim from "./types/org/tangled/temp/site/getDomainClaim.js";
 export * as OrgTangledTempSiteReleaseDomain from "./types/org/tangled/temp/site/releaseDomain.js";

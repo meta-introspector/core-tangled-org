@@ -4,7 +4,7 @@
 	import TimelineActorHeader from "$lib/components/timeline/TimelineActorHeader.svelte";
 	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
 	import type { TimelineEvent } from "$lib/components/timeline/group";
-	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 	import type { StarEvent } from "$lib/api/lexicons/types/org/tangled/feed/getTimeline";
 
 	let {
@@ -12,7 +12,7 @@
 		items,
 		signedIn = false
 	}: {
-		actor: ShTangledActorDefs.ProfileViewBasic;
+		actor: OrgTangledActorDefs.ProfileViewBasic;
 		items: TimelineEvent<StarEvent>[];
 		signedIn?: boolean;
 	} = $props();

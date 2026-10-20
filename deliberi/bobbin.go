@@ -10,7 +10,6 @@ import (
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/samber/lo"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 )
 
 type recipientResolver interface {
@@ -65,8 +64,8 @@ type repoByRepoDid struct {
 func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, string, error) {
 	var out repoByRepoDid
 	params := map[string]any{"repoDid": repoDid}
-	if err := c.xc.Do(ctx, indigoxrpc.Query, "", tangled.RepoGetRepoByRepoDidNSID, params, nil, &out); err != nil {
-		return "", "", fmt.Errorf("calling %s: %w", tangled.RepoGetRepoByRepoDidNSID, err)
+	if err := c.xc.Do(ctx, indigoxrpc.Query, "", org_tangled.RepoGetRepoByRepoDidNSID, params, nil, &out); err != nil {
+		return "", "", fmt.Errorf("calling %s: %w", org_tangled.RepoGetRepoByRepoDidNSID, err)
 	}
 
 	decl := out.Value.Declaration

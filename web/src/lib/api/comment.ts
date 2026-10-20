@@ -34,7 +34,7 @@ import type { RecordView } from "$lib/api/records";
 import { deleteRecord, putRecord } from "$lib/api/write";
 import type * as OrgTangledFeedComment from "$lib/api/lexicons/types/org/tangled/feed/comment";
 import type * as ShTangledFeedComment from "$lib/api/lexicons/types/sh/tangled/feed/comment";
-import type * as ShTangledFeedDefs from "$lib/api/lexicons/types/sh/tangled/feed/defs";
+import type * as OrgTangledFeedDefs from "$lib/api/lexicons/types/org/tangled/feed/defs";
 
 export type CommentRecord = OrgTangledFeedComment.Main;
 export type LegacyCommentRecord = ShTangledFeedComment.Main;
@@ -210,7 +210,7 @@ export const eraseComment = (
 
 export interface CommentListPage {
 	cursor?: string | null;
-	items: ShTangledFeedDefs.CommentView[];
+	items: OrgTangledFeedDefs.CommentView[];
 }
 
 export const listComments = (

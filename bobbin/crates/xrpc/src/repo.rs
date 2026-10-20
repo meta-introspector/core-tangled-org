@@ -7,9 +7,7 @@ use bobbin_types::{
     edges::ticket_editor,
     ids::owner_did_from_aturi,
     org_tangled::{
-        actor as org_actor,
         git::refs::{Refs, RefsRecord},
-        repo as org_repo,
         repo::manifest::{Manifest, ManifestRecord},
         temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
@@ -17,7 +15,6 @@ use bobbin_types::{
             ticket::{Ticket, TicketRecord},
         },
     },
-    sh_tangled::{actor as sh_actor, repo as sh_repo},
 };
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::types::did::Did;
@@ -68,10 +65,10 @@ pub(crate) async fn get_ticket_view(
 
     let repo_did = owner_did_from_aturi(&params.uri)
         .ok_or_else(|| XrpcError::InvalidParams("ticket uri authority must be a did".into()))?;
-    let repo = org_repo_view(build_repo_view_basic(&state, viewer, &repo_did).await?);
+    let repo = build_repo_view_basic(&state, viewer, &repo_did).await?;
 
     let author_did = ticket_editor(&ticket).unwrap_or_else(|| repo_did.clone());
-    let author = org_actor_view(build_profile_basic(&state, viewer, &author_did).await);
+    let author = build_profile_basic(&state, viewer, &author_did).await;
 
     Ok(XrpcResponse(get_ticket_view::GetTicketViewOutput {
         value: TicketViewDetailed {
@@ -89,49 +86,6 @@ pub(crate) async fn get_ticket_view(
         },
         extra_data: Default::default(),
     }))
-}
-
-fn org_actor_view(value: sh_actor::ProfileViewBasic) -> org_actor::ProfileViewBasic {
-    org_actor::ProfileViewBasic {
-        avatar: value.avatar,
-        did: value.did,
-        handle: value.handle,
-        viewer: value.viewer.map(org_actor_viewer),
-        extra_data: value.extra_data,
-    }
-}
-
-fn org_actor_viewer(value: sh_actor::ViewerState) -> org_actor::ViewerState {
-    org_actor::ViewerState {
-        followed_by: value.followed_by,
-        following: value.following,
-        extra_data: value.extra_data,
-    }
-}
-
-pub(crate) fn org_repo_view(value: sh_repo::RepoViewBasic) -> org_repo::RepoViewBasic {
-    org_repo::RepoViewBasic {
-        created_at: value.created_at,
-        description: value.description,
-        did: value.did,
-        fork_count: value.fork_count,
-        is_starred: value.is_starred,
-        open_issue_count: value.open_issue_count,
-        open_pull_count: value.open_pull_count,
-        owner: org_actor_view(value.owner),
-        slug: value.slug,
-        star_count: value.star_count,
-        viewer: value.viewer.map(org_repo_viewer),
-        extra_data: value.extra_data,
-    }
-}
-
-fn org_repo_viewer(value: sh_repo::ViewerState) -> org_repo::ViewerState {
-    org_repo::ViewerState {
-        fork: value.fork,
-        star: value.star,
-        extra_data: value.extra_data,
-    }
 }
 
 // pub(crate) async fn list_pull_views(

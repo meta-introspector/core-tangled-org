@@ -21,3 +21,13 @@ type EmbedCommit struct {
 	Commit        *GitOid `json:"commit" cborgen:"commit"`
 	Repo          string  `json:"repo" cborgen:"repo"`
 }
+
+// EmbedCommit_View is a "view" in the org.tangled.embed.commit schema.
+//
+// RECORDTYPE: EmbedCommit_View
+type EmbedCommit_View struct {
+	LexiconTypeID string  `json:"$type,const=org.tangled.embed.commit#view" cborgen:"$type,const=org.tangled.embed.commit#view"`
+	Change        *string `json:"change,omitempty" cborgen:"change,omitempty"`
+	Commit        string  `json:"commit" cborgen:"commit"`
+	Repo          string  `json:"repo" cborgen:"repo"`
+}

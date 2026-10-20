@@ -1,8 +1,8 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as ShTangledActorDefs from "../../../sh/tangled/actor/defs.js";
-import * as ShTangledRepoDefs from "../../../sh/tangled/repo/defs.js";
+import * as OrgTangledActorDefs from "./defs.js";
+import * as OrgTangledRepoDefs from "../repo/defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.actor.getTrending", {
   params: null,
@@ -14,7 +14,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.actor.getTrending", {
        */
       get people() {
         return /*#__PURE__*/ v.constrain(
-          /*#__PURE__*/ v.array(ShTangledActorDefs.profileViewDetailedSchema),
+          /*#__PURE__*/ v.array(OrgTangledActorDefs.profileViewDetailedSchema),
           [/*#__PURE__*/ v.arrayLength(0, 5)],
         );
       },
@@ -23,7 +23,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.actor.getTrending", {
        */
       get repos() {
         return /*#__PURE__*/ v.constrain(
-          /*#__PURE__*/ v.array(ShTangledRepoDefs.repoViewBasicSchema),
+          /*#__PURE__*/ v.array(OrgTangledRepoDefs.repoViewBasicSchema),
           [/*#__PURE__*/ v.arrayLength(0, 4)],
         );
       },

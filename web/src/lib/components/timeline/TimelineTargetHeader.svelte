@@ -2,7 +2,7 @@
 	import type { Snippet } from "svelte";
 	import AvatarList from "$lib/components/profile/AvatarList.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type * as ShTangledActorDefs from "$lib/api/lexicons/types/sh/tangled/actor/defs";
+	import type * as OrgTangledActorDefs from "$lib/api/lexicons/types/org/tangled/actor/defs";
 	import { plural } from "$lib/format";
 
 	const STACK_COUNT = 5;
@@ -13,7 +13,7 @@
 		eventAt,
 		children
 	}: {
-		actors: ShTangledActorDefs.ProfileViewBasic[];
+		actors: OrgTangledActorDefs.ProfileViewBasic[];
 		verb: string;
 		eventAt: string;
 		children: Snippet;
