@@ -6,6 +6,7 @@
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { CommitSummary } from "$lib/components/repo/types";
+	import type { ReactionGroup, ReactionKind } from "$lib/components/reaction/reactions";
 
 	type Props = ComponentProps<typeof PullDiscussion>;
 
@@ -63,6 +64,66 @@
 		sampleComments.judy
 	];
 
+	const reactor = (name: string) => ({ did: `did:plc:${name}`, handle: `${name}.tngl.sh` });
+
+	const group = (kind: ReactionKind, names: string[]): ReactionGroup => ({
+		kind,
+		count: names.length,
+		users: names.map(reactor),
+		isReacted: names.includes("alice"),
+		...(names.includes("alice")
+			? { viewerReaction: { uri: `at://did:plc:alice/org.tangled.feed.reaction/${kind}` } }
+			: {})
+	});
+
+	const withReactions = (comment: CommentView, reactions: ReactionGroup[]): CommentView => ({
+		...comment,
+		reactions
+	});
+
+	const reacted = [
+		withReactions(sampleComments.erin, [group("👎", ["frank", "heidi"]), group("😆", ["bob"])]),
+		sampleComments.frank,
+		withReactions(sampleComments.grace, [
+			group("👍", ["alice", "bob", "frank", "heidi", "ivan"]),
+			group("❤️", ["erin"])
+		]),
+		sampleComments.heidi,
+		withReactions(sampleComments.bob, [group("🎉", ["alice", "charlie"])]),
+		withReactions(pinned, [group("👀", ["charlie"])]),
+		withReactions(sampleComments.ivan, [group("👍", ["grace", "judy"])]),
+		sampleComments.mine,
+		withReactions(sampleComments.judy, [group("🚀", ["alice", "bob", "erin"])])
+	];
+
+	const crowded = [
+		withReactions(sampleComments.grace, [
+			group("👍", ["alice", "bob", "charlie", "erin", "frank", "heidi", "ivan", "judy"]),
+			group("👎", ["mallory"]),
+			group("😆", ["bob", "erin"]),
+			group("🎉", ["alice", "frank", "ivan"]),
+			group("🫤", ["oscar"]),
+			group("❤️", ["erin", "judy"]),
+			group("🚀", ["alice", "charlie", "heidi", "peggy"]),
+			group("👀", ["trent", "victor"])
+		]),
+		sampleComments.judy
+	];
+
+	const json = (body: unknown) =>
+		new Response(JSON.stringify(body), {
+			status: 200,
+			headers: { "content-type": "application/json" }
+		});
+
+	const respond = (pathname: string, init: RequestInit) => {
+		if (pathname.includes("com.atproto.repo.putRecord")) {
+			const { collection, rkey } = JSON.parse(String(init.body));
+			return json({ uri: `at://did:plc:alice/${collection}/${rkey}`, cid: pinned.cid });
+		}
+		return json({});
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullDiscussion",
 		component: PullDiscussion,
@@ -79,7 +140,7 @@
 </script>
 
 {#snippet frame(args: Props)}
-	<div class="w-100 bg-background-default">
+	<div class="w-160 bg-background-default">
 		<PullDiscussion {...args} />
 	</div>
 {/snippet}
@@ -117,6 +178,40 @@
 			pipelinesByCommitHash(versions.map((version) => version.head))
 		)
 	}}
+>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<Story name="With reactions" args={{ comments: reacted }} parameters={{ auth: false }}>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<Story name="Signed in, reacting" args={{ comments: reacted }} parameters={{ auth: { respond } }}>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<Story
+	name="Crowded reactions in a narrow panel"
+	args={{ comments: crowded }}
+	parameters={{ auth: { respond } }}
+>
+	{#snippet template(args)}
+		<div class="w-100 bg-background-default">
+			<PullDiscussion {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Signed in, reactions fail to save"
+	args={{ comments: reacted }}
+	parameters={{ auth: true }}
 >
 	{#snippet template(args)}
 		{@render frame(args)}
