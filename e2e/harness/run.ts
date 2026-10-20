@@ -239,11 +239,15 @@ export class Run implements Ctx {
 export const pushFiles = async (
 	run: Run,
 	files: Record<string, string>,
-	options: { branch?: string; base?: string }
+	options: { branch?: string; base?: string; options?: string[] }
 ) => {
 	const { actor, repo } = run;
 	const branch = options.branch ?? repo.defaultBranch;
-	const sha = await push(actor, repo.did, files, { branch, base: options.base });
+	const sha = await push(actor, repo.did, files, {
+		branch,
+		base: options.base,
+		options: options.options
+	});
 	run.pushed = { sha, branch };
 	repo.heads[branch] = sha;
 	const uri = selfUri(repo.did, refsId.nsid);
@@ -279,7 +283,8 @@ export const openPull = async (
 		run.repo.did,
 		options.title ?? unique("a pull"),
 		into,
-		range
+		range,
+		from
 	);
 	// the patch goes first at teardown, since it names a ticket that has to outlive it
 	run.adopt(pull, opened.ticket);

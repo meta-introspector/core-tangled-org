@@ -7,7 +7,6 @@ import {
 	bobbin,
 	component,
 	type Ctx,
-	declarationId,
 	exactLink,
 	flow,
 	hydrant,
@@ -15,8 +14,6 @@ import {
 	manifestId,
 	not,
 	page,
-	pds,
-	record,
 	renameForm,
 	saveButton,
 	settingsAt,
@@ -33,7 +30,14 @@ import {
 } from "../harness/flow";
 import { headOf } from "../harness/git";
 import { get, selfUri, until, xrpc } from "../harness/net";
-import { base, finished, manifestOf, saveFinishes, topicsOnKnot } from "../harness/shared";
+import {
+	base,
+	finished,
+	manifestOf,
+	renamesTo,
+	saveFinishes,
+	topicsOnKnot
+} from "../harness/shared";
 
 let renamedTo = "";
 const renamedPath = (ctx: Ctx) => `/${ctx.actor.handle}/${renamedTo}`;
@@ -42,24 +46,13 @@ const repoName = (name: () => string) =>
 		tab.getByRole("link", { name: name(), exact: true }).first()
 	);
 
-// a rename writes the new declaration before deleting the old one, so the new one needs its own slot
-const movedDeclarationId = record("org.tangled.repo.declaration");
-
 flow("renaming a repo made today moves it to the new name")
 	.actor("owner")
 	.repo()
 	.step("pick the new name", async (ctx) => {
 		renamedTo = `${ctx.repo.name}-renamed`;
 	})
-
-	.open(renameForm)
-	.fill(testid("name"), () => renamedTo)
-	.click(testid("rename"))
-	.sends(movedDeclarationId, pds, () => ({ rkey: renamedTo }), "create")
-	.trace(movedDeclarationId, through(pds, hydrant, bobbin))
-	.trace(manifestId, through(knot, hydrant, bobbin))
-	.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
-	.trace(declarationId, through(pds, hydrant, bobbin))
+	.use(renamesTo(() => renamedTo))
 	.step("the rename finishes on the new settings page", async (ctx) =>
 		finished(
 			ctx,

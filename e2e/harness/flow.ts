@@ -107,7 +107,10 @@ class Flow {
 		});
 	}
 
-	push(files: Record<string, string>, options: { branch?: string; base?: string } = {}) {
+	push(
+		files: Record<string, string>,
+		options: { branch?: string; base?: string; options?: string[] } = {}
+	) {
 		return this.add("push", (run) => pushFiles(run, files, options));
 	}
 

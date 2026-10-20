@@ -78,7 +78,8 @@ const openFromForkPoint = (title?: string) => async (ctx: Ctx) => {
 		ctx.repo.did,
 		title ?? unique("a pull"),
 		branches.into,
-		{ base: marked(ctx, "fork point"), head: ctx.repo.heads[branches.from] }
+		{ base: marked(ctx, "fork point"), head: ctx.repo.heads[branches.from] },
+		branches.from
 	);
 	ctx.adopt(pullId, opened.ticket);
 	ctx.adopt(patchId, opened.patch);

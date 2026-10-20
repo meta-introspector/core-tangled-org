@@ -10,6 +10,7 @@ import {
 	alerts,
 	commentId,
 	commentMenu,
+	declarationId,
 	confirmDelete,
 	discussion,
 	editLabels,
@@ -21,7 +22,9 @@ import {
 	page,
 	patchId,
 	pullId,
+	record,
 	refsId,
+	renameForm,
 	rkeyOf,
 	replacing,
 	resolve,
@@ -310,3 +313,17 @@ export const deletesIssue = (flow: Flow) =>
 		.click(confirmDelete)
 		.sends(ticketId, knot, replacing(ticketId), "delete")
 		.trace(ticketId, through(knot, hydrant, bobbin));
+
+// a rename writes the new declaration before deleting the old one, so the new one needs its own slot
+const movedDeclarationId = record("org.tangled.repo.declaration");
+
+export const renamesTo = (name: (ctx: Ctx) => string) => (flow: Flow) =>
+	flow
+		.open(renameForm)
+		.fill(testid("name"), name)
+		.click(testid("rename"))
+		.sends(movedDeclarationId, pds, (ctx) => ({ rkey: name(ctx) }), "create")
+		.trace(movedDeclarationId, through(pds, hydrant, bobbin))
+		.trace(manifestId, through(knot, hydrant, bobbin))
+		.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
+		.trace(declarationId, through(pds, hydrant, bobbin));

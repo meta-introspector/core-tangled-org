@@ -69,6 +69,11 @@ export const serviceDo = async (
 		json
 	});
 
+export const spindleGet = (who: Account, nsid: string, params: Record<string, string>) =>
+	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { params });
+export const spindlePost = (who: Account, nsid: string, json: object) =>
+	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { json });
+
 // the knot takes a service token once, so every retry mints a new one
 const serviceReply = (who: Account, aud: string, nsid: string, input: object) =>
 	retry429(() => serviceDo(who, config.knotUrl, aud, nsid, { json: input }));
@@ -323,10 +328,11 @@ const PATCH = "org.tangled.review.patch";
 export const pulls = {
 	open: async (
 		who: Account,
-		repo: string,
+		repo: Did,
 		title: string,
 		targetBranch: string,
-		range: { base: string; head: string }
+		range: { base: string; head: string },
+		sourceBranch: string
 	): Promise<{ ticket: Written; patch: Written }> => {
 		const ticket = await knotCall(who, repo, "com.atproto.repo.createRecord", {
 			collection: TICKET,
@@ -339,6 +345,8 @@ export const pulls = {
 				ticket: partsOf(ticket.uri).rkey,
 				base: { oid: range.base },
 				head: { oid: range.head },
+				// web resubmits from the source branch, a patch without one has no resubmit button
+				source: { repo, branch: sourceBranch },
 				createdAt: new Date().toISOString()
 			} satisfies Patch
 		});

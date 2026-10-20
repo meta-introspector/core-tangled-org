@@ -122,7 +122,11 @@ export const push = async (
 	who: Account,
 	repoDid: string,
 	files: Record<string, string>,
-	{ branch = "main", base }: { branch?: string; base?: string } = {}
+	{
+		branch = "main",
+		base,
+		options = []
+	}: { branch?: string; base?: string; options?: string[] } = {}
 ) =>
 	inScratch(async (dir) => {
 		const { ssh, remote } = await gitTo(who, repoDid);
@@ -152,7 +156,14 @@ export const push = async (
 		await git(dir, ssh, "add", "-A");
 		await git(dir, ssh, "commit", "-q", "-m", "e2e");
 		const sha = (await git(dir, ssh, "rev-parse", "HEAD")).stdout.trim();
-		await git(dir, ssh, "push", remote, `${branch}:${branch}`);
+		await git(
+			dir,
+			ssh,
+			"push",
+			...options.flatMap((option) => ["-o", option]),
+			remote,
+			`${branch}:${branch}`
+		);
 		return sha;
 	});
 

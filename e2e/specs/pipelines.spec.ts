@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 
-import { serviceDo } from "../harness/api";
-import { type Account, config } from "../harness/config";
+import { spindleGet, spindlePost } from "../harness/api";
+import { config } from "../harness/config";
 import {
 	type Ctx,
 	type Target,
@@ -21,6 +21,7 @@ import {
 } from "../harness/flow";
 import { stamp, until } from "../harness/net";
 import { saveFor } from "../harness/services";
+import { WEBHOOKS } from "../harness/webhooks";
 import {
 	acceptConfirm,
 	finished,
@@ -52,12 +53,6 @@ const landsOn = (what: string, at: (ctx: Ctx) => string) => (ctx: Ctx) =>
 		expect(ctx.page).toHaveURL(`${config.webUrl}${at(ctx)}`, { timeout: 8000 })
 	);
 
-const spindleGet = (who: Account, nsid: string, params: Record<string, string>) =>
-	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { params });
-const spindlePost = (who: Account, nsid: string, json: object) =>
-	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { json });
-
-const WEBHOOKS = "org.tangled.temp.webhook";
 const SECRETS = "org.tangled.secret";
 
 let hookUrl = "";
