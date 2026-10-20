@@ -542,6 +542,7 @@ mod tests {
             author: None,
             created_at: None,
             repo: None,
+            ticket: None,
         }
     }
 

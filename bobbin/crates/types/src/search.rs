@@ -8,7 +8,7 @@ use jacquard_common::types::string::{AtUri, Did};
 use jacquard_common::{BosStr, DefaultStr, IntoStatic};
 use serde::Serialize;
 
-use crate::edges::{ExtractError, Record};
+use crate::edges::{ExtractError, Record, TICKET_PULL_KIND, ticket_editor, ticket_kind};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
@@ -26,6 +26,32 @@ pub struct SearchDoc {
     pub author: Option<Did<DefaultStr>>,
     pub created_at: Option<i64>,
     pub repo: Option<Did<DefaultStr>>,
+    pub ticket: Option<TicketFacets>,
+}
+
+/// the ticket fields that a search can filter
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TicketFacets {
+    /// issue or pull
+    pub kind: &'static str,
+    /// the state of the record
+    pub state: String,
+    /// the rkeys of label definitions
+    pub labels: Vec<String>,
+    /// the editor of a ticket that a repo owns
+    pub editor: Option<Did<DefaultStr>>,
+}
+
+pub const TICKET_FACET_ISSUE: &str = "issue";
+pub const TICKET_FACET_PULL: &str = "pull";
+
+/// the facet kind of an issue or a pull
+pub const fn ticket_facet_kind(pull: bool) -> &'static str {
+    if pull {
+        TICKET_FACET_PULL
+    } else {
+        TICKET_FACET_ISSUE
+    }
 }
 
 pub trait SearchSink: Send + Sync {
@@ -130,6 +156,7 @@ fn doc(
         author: author_of(source),
         created_at,
         repo,
+        ticket: None,
     }
 }
 
@@ -186,14 +213,28 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
         .as_ref()
         .map(|b| Vec::from([b.text.as_str().to_owned()]))
         .unwrap_or_default();
-    doc(
-        source,
-        "org.tangled.track.ticket",
-        r.title.text.as_str(),
-        body,
-        Some(r.created_at.timestamp()),
-        author_of(source),
-    )
+    let labels = r
+        .tangled_labels
+        .iter()
+        .flatten()
+        .map(|t| t.key.as_ref().to_owned())
+        .collect();
+    SearchDoc {
+        ticket: Some(TicketFacets {
+            kind: ticket_facet_kind(ticket_kind(r) == TICKET_PULL_KIND),
+            state: r.state.as_str().to_owned(),
+            labels,
+            editor: ticket_editor(r),
+        }),
+        ..doc(
+            source,
+            "org.tangled.track.ticket",
+            r.title.text.as_str(),
+            body,
+            Some(r.created_at.timestamp()),
+            author_of(source),
+        )
+    }
 }
 
 fn feed_comment_doc(source: &AtUri<DefaultStr>, r: &FeedCommentRecord<DefaultStr>) -> SearchDoc {
@@ -231,7 +272,7 @@ fn label_definition_doc(
         r.name.as_str(),
         Vec::new(),
         Some(r.created_at.timestamp()),
-        None,
+        author_of(source),
     )
 }
 
@@ -292,6 +333,69 @@ mod tests {
         );
         assert_eq!(doc.title, "kelp ate my newline");
         assert!(doc.body.is_empty());
+    }
+
+    #[test]
+    fn ticket_facets_come_from_the_record() {
+        let doc = extract(
+            &nsid("org.tangled.track.ticket"),
+            &at("at://did:plc:squid/org.tangled.track.ticket/1"),
+            json!({
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "merge the reef" },
+                "state": "completed",
+                "targetBranch": "main",
+                "tangledLabels": [
+                    { "$type": "org.tangled.label.defs#labelToken", "key": "bug" },
+                    { "$type": "org.tangled.label.defs#labelToken", "key": "3lxyz" }
+                ],
+                "x-tngl-editor": "did:plc:octopus",
+                "createdAt": "2026-05-01T00:00:00Z"
+            }),
+        );
+        let facets = doc.ticket.expect("ticket facets");
+        assert_eq!(facets.kind, TICKET_FACET_PULL);
+        assert_eq!(facets.state, "completed");
+        assert_eq!(facets.labels, vec!["bug".to_owned(), "3lxyz".to_owned()]);
+        assert_eq!(
+            facets.editor.as_ref().map(|d| d.as_str()),
+            Some("did:plc:octopus")
+        );
+    }
+
+    #[test]
+    fn issue_facets_default_to_no_labels() {
+        let doc = extract(
+            &nsid("org.tangled.track.ticket"),
+            &at("at://did:plc:squid/org.tangled.track.ticket/2"),
+            json!({
+                "$type": "org.tangled.track.ticket",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "kelp" },
+                "state": "open",
+                "createdAt": "2026-05-01T00:00:00Z"
+            }),
+        );
+        let facets = doc.ticket.expect("ticket facets");
+        assert_eq!(facets.kind, TICKET_FACET_ISSUE);
+        assert_eq!(facets.state, "open");
+        assert!(facets.labels.is_empty());
+        assert!(facets.editor.is_none());
+    }
+
+    #[test]
+    fn label_definitions_are_scoped_to_their_repo() {
+        let doc = extract(
+            &nsid("org.tangled.label.definition"),
+            &at("at://did:plc:squid/org.tangled.label.definition/bug"),
+            json!({
+                "$type": "org.tangled.label.definition",
+                "name": "Bug",
+                "createdAt": "2026-05-01T00:00:00Z"
+            }),
+        );
+        assert_eq!(doc.title, "Bug");
+        assert_eq!(doc.repo.as_ref().map(|d| d.as_str()), Some("did:plc:squid"));
+        assert!(doc.ticket.is_none());
     }
 
     #[test]

@@ -117,6 +117,7 @@ impl Harness {
                 author: Some(did.clone()),
                 created_at,
                 repo: repo.cloned(),
+                ticket: None,
             })
             .await;
         self.search.flush().await;
@@ -144,6 +145,7 @@ impl Harness {
                 author: None,
                 created_at: None,
                 repo: None,
+                ticket: None,
             })
             .await;
         self.search.flush().await;
@@ -586,6 +588,7 @@ async fn tombstoned_hit_silently_dropped_from_results() {
             author: None,
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
@@ -627,6 +630,7 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
             author: Some(did("did:plc:teq")),
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
@@ -662,6 +666,7 @@ async fn second_query_short_circuits_via_lru_without_re_querying_slingshot() {
             author: None,
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
@@ -864,6 +869,7 @@ async fn search_recovers_hit_with_duplicate_dollar_type() {
             author: Some(owner.clone()),
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
@@ -900,6 +906,7 @@ async fn search_drops_undecodable_hit_and_returns_others() {
             author: Some(bad_owner.clone()),
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
@@ -940,6 +947,7 @@ async fn actor_typeahead_matches_handles_without_hydration() {
             author: Some(did("did:plc:issue")),
             created_at: None,
             repo: None,
+            ticket: None,
         })
         .await;
     h.search.flush().await;
