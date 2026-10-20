@@ -113,11 +113,6 @@
 			<span class="typography-monospace-large text-foreground-muted">#{ticket.rkey}</span>
 		</h1>
 		<div class="ml-auto flex items-center gap-2xs self-start">
-			{#if extraActions}
-				<div class="flex items-center gap-2xs">
-					{@render extraActions()}
-				</div>
-			{/if}
 			<MoreMenu
 				label={isPull
 					? "More actions for this pull request"
@@ -160,6 +155,11 @@
 					authorHandle={ticket.author.handle ?? ticket.author.did}
 				/>
 			</MoreMenu>
+			{#if extraActions}
+				<div class="flex items-center gap-2xs">
+					{@render extraActions()}
+				</div>
+			{/if}
 		</div>
 	</header>
 	<div class={["flex flex-col gap-xl", editing ? "pt-xl" : "pt-sm"]}>
