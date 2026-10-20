@@ -211,3 +211,29 @@ func TestRepoRetriesSurviveReopen(t *testing.T) {
 		t.Fatalf("attempts after delete = %d", n)
 	}
 }
+
+func TestPendingCatchUpKeepsTheOriginalTimeAndAgesOut(t *testing.T) {
+	d := newTestDB(t)
+	now := time.Unix(1_000_000, 0)
+	if err := d.AddPendingCatchUp([]syntax.DID{"did:plc:a", "did:plc:b"}, now.Add(-10*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// re-adding keeps the first timestamp, so did:plc:a stays stale
+	if err := d.AddPendingCatchUp([]syntax.DID{"did:plc:a", "did:plc:c"}, now); err != nil {
+		t.Fatal(err)
+	}
+	dropped, err := d.DropStalePendingCatchUp(now.Add(-7 * 24 * time.Hour))
+	slices.Sort(dropped)
+	if err != nil || !slices.Equal(dropped, []syntax.DID{"did:plc:a", "did:plc:b"}) {
+		t.Fatalf("dropped = %v, %v, want a and b", dropped, err)
+	}
+	if left, err := d.PendingCatchUp(); err != nil || !slices.Equal(left, []syntax.DID{"did:plc:c"}) {
+		t.Fatalf("left = %v, %v, want c", left, err)
+	}
+	if err := d.DeletePendingCatchUp("did:plc:c", "did:plc:nobody"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := d.PendingCatchUp(); len(left) != 0 {
+		t.Fatalf("left after delete = %v", left)
+	}
+}

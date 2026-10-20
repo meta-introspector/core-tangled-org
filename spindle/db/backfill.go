@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"time"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
 type ParkedRecord struct {
@@ -82,4 +84,41 @@ func (d *DB) CountParked() (int, error) {
 	var n int
 	err := d.QueryRow(`select count(*) from backfill_parked`).Scan(&n)
 	return n, err
+}
+
+// AddPendingCatchUp keeps the first since, so a did that never backfills still ages out
+func (d *DB) AddPendingCatchUp(dids []syntax.DID, since time.Time) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, did := range dids {
+		if _, err := tx.Exec(`insert or ignore into backfill_pending (did, since) values (?, ?)`, did, since.Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (d *DB) PendingCatchUp() ([]syntax.DID, error) {
+	return queryDIDs(d, `select did from backfill_pending order by did`)
+}
+
+func (d *DB) DeletePendingCatchUp(dids ...syntax.DID) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, did := range dids {
+		if _, err := tx.Exec(`delete from backfill_pending where did = ?`, did); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (d *DB) DropStalePendingCatchUp(olderThan time.Time) ([]syntax.DID, error) {
+	return queryDIDs(d, `delete from backfill_pending where since < ? returning did`, olderThan.Unix())
 }

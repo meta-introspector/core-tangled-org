@@ -837,6 +837,27 @@ func TestBackfillErasesAnOwnerBeforeTrackingItAgain(t *testing.T) {
 	}
 }
 
+func TestBackfillCatchUpErasesAndTracksOwnersAndRepoDids(t *testing.T) {
+	f := &fakeHydrant{}
+	b, _ := newTestBackfill(t, f)
+	b.s.l = slog.Default()
+	b.refresh = func(context.Context, syntax.DID) error { return nil }
+	if err := b.s.db.AddRepo(db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: "repo", RepoDid: "did:plc:repo"}); err != nil {
+		t.Fatal(err)
+	}
+	b.Track("did:plc:owner")
+	runRound(t, b)
+
+	if err := b.CatchUp(); err != nil {
+		t.Fatal(err)
+	}
+	runRound(t, b)
+	want := []string{"put 1", "erase did:plc:owner", "erase did:plc:repo", "put 2"}
+	if !slices.Equal(f.ops, want) {
+		t.Fatalf("ops = %v, want %v", f.ops, want)
+	}
+}
+
 func TestHydrantReadinessNoticesHydrantExit(t *testing.T) {
 	socket := shortTempDir(t) + "/api.sock"
 	l, err := net.Listen("unix", socket)
@@ -888,7 +909,8 @@ func TestBackfillSettingsAllowPrivateNetworksOnlyInDev(t *testing.T) {
 func TestBackfillRunsEmbeddedHydrant(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.PlcUrl = "http://127.0.0.1:1"
-	b := newBackfill(&Spindle{cfg: cfg}, slog.Default(), shortTempDir(t))
+	d, _ := newTestSpindleDB(t)
+	b := newBackfill(&Spindle{cfg: cfg, db: d}, slog.Default(), shortTempDir(t))
 	b.poll = 100 * time.Millisecond
 	b.handle = func(context.Context, tapc.Event) error { return nil }
 

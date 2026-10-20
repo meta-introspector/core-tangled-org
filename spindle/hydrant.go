@@ -45,6 +45,8 @@ const (
 	parkedRetryMin = time.Minute
 	parkedRetries  = 6
 
+	pendingCatchUpMaxAge = 7 * 24 * time.Hour
+
 	hydrantRequestTimeout = 30 * time.Second
 	hydrantEraseTimeout   = 10 * time.Minute
 	// hydrant caps a request body at 8 MiB, which is about 195k dids
@@ -77,7 +79,9 @@ type backfill struct {
 	dir    string
 	start  func(settings map[string]string) (embeddedHydrant, error)
 	handle func(ctx context.Context, evt tapc.Event) error
-	wake   chan struct{}
+	// a manifest deleted during a gap never streams, so only the knot shows it
+	refresh func(ctx context.Context, repoDid syntax.DID) error
+	wake    chan struct{}
 
 	poll        time.Duration
 	retryBase   time.Duration
@@ -105,6 +109,7 @@ func newBackfill(s *Spindle, l *slog.Logger, dir string) *backfill {
 		dir:         dir,
 		start:       startHydrant,
 		handle:      func(ctx context.Context, evt tapc.Event) error { return s.processEvent(ctx, evt) },
+		refresh:     s.RefreshRepo,
 		wake:        make(chan struct{}, 1),
 		poll:        backfillPollInterval,
 		retryBase:   time.Second,
@@ -162,15 +167,80 @@ func (b *backfill) Track(dids ...syntax.DID) {
 	}
 }
 
+// hydrant skips dids it already has, so the catch-up erases and re-tracks them
+// saved first so a restart can't lose the gap, and a did leaves the list once backfilled
+func (b *backfill) CatchUp() error {
+	owners, err := b.s.backfillOwners()
+	if err != nil {
+		return err
+	}
+	repos, err := b.s.db.AllRepos()
+	if err != nil {
+		return fmt.Errorf("loading repos to catch up: %w", err)
+	}
+	dids := owners
+	for _, repo := range repos {
+		dids = append(dids, repo.RepoDid)
+	}
+	dids = slices.DeleteFunc(dids, func(did syntax.DID) bool { return did == "" })
+	saveErr := b.s.db.AddPendingCatchUp(dids, time.Now())
+	b.queueCatchUp(dids)
+	if saveErr != nil {
+		return fmt.Errorf("saving the pending catch-up: %w", saveErr)
+	}
+	return nil
+}
+
+func (b *backfill) Resume() error {
+	b.dropStalePending()
+	pending, err := b.s.db.PendingCatchUp()
+	if err != nil {
+		return fmt.Errorf("loading the pending catch-up: %w", err)
+	}
+	if len(pending) > 0 {
+		b.l.Info("resuming an unfinished catch-up", "dids", len(pending))
+		b.queueCatchUp(pending)
+	}
+	return nil
+}
+
+func (b *backfill) dropStalePending() {
+	dropped, err := b.s.db.DropStalePendingCatchUp(time.Now().Add(-pendingCatchUpMaxAge))
+	if err != nil {
+		b.l.Error("dropping stale pending catch-up", "err", err)
+		return
+	}
+	for _, did := range dropped {
+		b.l.Warn("giving up on catching up a did that never backfilled", "did", did)
+	}
+}
+
+func (b *backfill) queueCatchUp(dids []syntax.DID) {
+	b.mu.Lock()
+	for _, did := range dids {
+		b.tracked[did] = struct{}{}
+		b.add[did] = struct{}{}
+		b.remove[did] = struct{}{}
+	}
+	b.mu.Unlock()
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Untrack waits for the next time hydrant runs anyway, since forgetting an
 // owner isn't worth starting it for. a restart loses the queue, but each round
 // also drops whatever hydrant tracks that spindle no longer wants
 func (b *backfill) Untrack(did syntax.DID) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	delete(b.tracked, did)
 	delete(b.add, did)
 	b.remove[did] = struct{}{}
+	b.mu.Unlock()
+	if err := b.s.db.DeletePendingCatchUp(did); err != nil {
+		b.l.Error("forgetting a pending catch-up", "did", did, "err", err)
+	}
 }
 
 func (b *backfill) take() (add, remove []syntax.DID) {
@@ -408,6 +478,10 @@ func (b *backfill) round(ctx context.Context) (err error) {
 			if err := api.track(ctx, more); err != nil {
 				return err
 			}
+			// a catch-up can re-track a did this round already settled, so forget its outcome
+			for _, did := range more {
+				delete(settled, did)
+			}
 			ready = 0
 		case <-ticker.C:
 			repos, err := api.queuedRepos(ctx)
@@ -445,6 +519,8 @@ func (b *backfill) round(ctx context.Context) (err error) {
 					}
 				}
 				failing := b.recordFailures(final, settled, retried, time.Now())
+				b.settlePending(ctx, add, settled)
+				b.dropStalePending()
 				b.l.Info("backfill done, shutting hydrant down",
 					"owners", len(add), "failed", failing, "retry_at", b.nextRetry(),
 					"took", time.Since(started).Round(time.Second).String())
@@ -905,4 +981,43 @@ func (a hydrantAPI) subscribe(ctx context.Context, cursor int64) (*websocket.Con
 		return nil, fmt.Errorf("subscribing to hydrant stream: %w", err)
 	}
 	return conn, nil
+}
+
+// only this round's outcomes count, an older one can predate a later catch-up
+func (b *backfill) settlePending(ctx context.Context, roundDids []syntax.DID, settled map[syntax.DID]outcome) {
+	var backfilled []syntax.DID
+	for _, did := range roundDids {
+		if settled[did] != done {
+			continue
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		if b.refreshServed(ctx, did) {
+			backfilled = append(backfilled, did)
+		}
+	}
+	if err := b.s.db.DeletePendingCatchUp(backfilled...); err != nil {
+		b.l.Error("clearing the pending catch-up", "err", err)
+	}
+}
+
+// false keeps the did pending, a failed refresh doesn't because the retry set owns it
+func (b *backfill) refreshServed(ctx context.Context, did syntax.DID) bool {
+	served, err := b.s.knowsRepo(did)
+	if err != nil {
+		b.l.Error("checking whether a backfilled did is a served repo", "did", did, "err", err)
+		return false
+	}
+	if !served {
+		return true
+	}
+	if err := b.refresh(ctx, did); err != nil {
+		if ctx.Err() != nil {
+			return false
+		}
+		b.l.Warn("refreshing a repo after the catch-up failed", "repo", did, "err", err)
+		b.s.failRepoRefresh(did)
+	}
+	return true
 }

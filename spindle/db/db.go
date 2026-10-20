@@ -326,6 +326,12 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			due      integer not null
 		);
 
+		-- dids an interrupted or partly failed catch-up still has to backfill
+		create table if not exists backfill_pending (
+			did   text primary key,
+			since integer not null
+		);
+
 		create table if not exists migrations (
 			id integer primary key autoincrement,
 			name text unique

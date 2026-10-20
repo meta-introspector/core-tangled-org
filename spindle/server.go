@@ -332,11 +332,16 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	logger.Info("owner set", "did", cfg.Server.Owner)
 
+	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
+	jc.SetGapHandler(func(context.Context) {
+		if err := spindle.backfill.CatchUp(); err != nil {
+			spindle.l.Error("jetstream missed events and the catch-up couldn't start", "err", err)
+		}
+	})
 	err = jc.StartJetstream(lifecycleCtx, spindle.ingest())
 	if err != nil {
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
-	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 
 	keepLifecycle = true
 	return spindle, nil
@@ -429,6 +434,9 @@ func (s *Spindle) Start(ctx context.Context) error {
 			return err
 		}
 		s.backfill.Track(owners...)
+		if err := s.backfill.Resume(); err != nil {
+			return err
+		}
 		var repoSync sync.WaitGroup
 		repoSync.Add(2)
 		go func() {
