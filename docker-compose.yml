@@ -804,7 +804,7 @@ services:
       AVATAR_URL: https://avatar.tngl.boltless.dev
       AVATAR_SHARED_SECRET: localinfra-avatar-secret
       MODERATION_SERVICE_DID: did:plc:zu6y5f5sbudyxhv5ytiirkjx
-      VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
+      VITE_HANDLE_RESOLVER_URL: https://tranquil.tngl.boltless.dev,https://pds.tngl.boltless.dev
       VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
       MIGRATOR_URL: https://migrator.tngl.boltless.dev
       GITHUB_PUBLIC_ORIGIN: https://github.tngl.boltless.dev

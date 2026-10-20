@@ -131,7 +131,7 @@ local bobbin (e.g. in `web/.env`):
 
 ```bash
 BOBBIN_URL=http://127.0.0.1:8090
-VITE_HANDLE_RESOLVER_URL=https://pds.tngl.boltless.dev
+VITE_HANDLE_RESOLVER_URL=https://tranquil.tngl.boltless.dev,https://pds.tngl.boltless.dev
 VITE_PLC_DIRECTORY_URL=https://plc.tngl.boltless.dev
 ```
 

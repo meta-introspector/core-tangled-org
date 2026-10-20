@@ -3,8 +3,7 @@ import {
 	CompositeDidDocumentResolver,
 	LocalActorResolver,
 	PlcDidDocumentResolver,
-	WebDidDocumentResolver,
-	XrpcHandleResolver
+	WebDidDocumentResolver
 } from "@atcute/identity-resolver";
 import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
 import {
@@ -35,21 +34,23 @@ import { revokeAllOrgSessions, revokeOrgSessionsFor } from "$lib/auth/orgSession
 import { consumePendingCallback, writePendingLogin } from "$lib/auth/pending";
 import { safeReturnTo } from "$lib/auth/returnTo";
 import { isDeadSessionError } from "$lib/auth/session";
+import { handleResolverFor, handleResolverUrls } from "$lib/auth/handleResolver";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
-const HANDLE_RESOLVER_URL =
-	(import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined)?.replace(/\/+$/, "") ??
-	"https://public.api.bsky.app";
+const HANDLE_RESOLVER_URLS = handleResolverUrls(
+	import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined,
+	"https://public.api.bsky.app"
+);
 const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | undefined)?.replace(
 	/\/+$/,
 	""
 );
 
 const identityResolver = new LocalActorResolver({
-	handleResolver: new XrpcHandleResolver({ serviceUrl: HANDLE_RESOLVER_URL }),
+	handleResolver: handleResolverFor(HANDLE_RESOLVER_URLS),
 	didDocumentResolver: new CompositeDidDocumentResolver({
 		methods: {
 			plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
