@@ -100,16 +100,24 @@ type backfill struct {
 
 	// id of the last stream event spindle finished with, -1 before the first
 	last atomic.Int64
+
+	// a catch-up runs off the jetstream reader, and gaps that come while one runs fold into one more
+	catchingUp   bool
+	catchUpAgain bool
+	catchUps     sync.WaitGroup
+	closed       bool
 }
 
+// backfilled records only mark their repos and a catch-up only marks the served ones, the repo jobs
+// read the knot and pds
 func newBackfill(s *Spindle, l *slog.Logger, dir string) *backfill {
 	return &backfill{
 		s:           s,
 		l:           l,
 		dir:         dir,
 		start:       startHydrant,
-		handle:      func(ctx context.Context, evt tapc.Event) error { return s.processEvent(ctx, evt) },
-		refresh:     s.RefreshRepo,
+		handle:      func(ctx context.Context, evt tapc.Event) error { return s.processEvent(withMarkOnly(ctx), evt) },
+		refresh:     func(_ context.Context, repoDid syntax.DID) error { return s.markRepo(repoDid) },
 		wake:        make(chan struct{}, 1),
 		poll:        backfillPollInterval,
 		retryBase:   time.Second,
@@ -189,6 +197,36 @@ func (b *backfill) CatchUp() error {
 		return fmt.Errorf("saving the pending catch-up: %w", saveErr)
 	}
 	return nil
+}
+
+// for the jetstream gap handler, which runs on the reader and can't wait for a row per owner and repo
+func (b *backfill) CatchUpLater() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.catchingUp {
+		b.catchUpAgain = true
+		return
+	}
+	// run waits for the catch-ups once it is closed, and adding to the group while it waits is a race
+	if b.closed {
+		return
+	}
+	b.catchingUp = true
+	b.catchUps.Go(func() {
+		for {
+			if err := b.CatchUp(); err != nil {
+				b.l.Error("jetstream missed events and the catch-up couldn't start", "err", err)
+			}
+			b.mu.Lock()
+			again := b.catchUpAgain
+			b.catchUpAgain = false
+			b.catchingUp = again
+			b.mu.Unlock()
+			if !again {
+				return
+			}
+		}
+	})
 }
 
 func (b *backfill) Resume() error {
@@ -286,6 +324,12 @@ func (b *backfill) unwanted(dids []syntax.DID) []syntax.DID {
 }
 
 func (b *backfill) run(ctx context.Context) {
+	defer func() {
+		b.mu.Lock()
+		b.closed = true
+		b.mu.Unlock()
+		b.catchUps.Wait()
+	}()
 	// due far enough ahead that every parked record counts as due on startup
 	due := time.Now().Add(b.retryParked << parkedRetries)
 	for {

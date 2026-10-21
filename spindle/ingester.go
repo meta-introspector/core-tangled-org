@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
@@ -26,6 +27,7 @@ type Ingester func(ctx context.Context, e *models.Event) error
 func (s *Spindle) ingest() Ingester {
 	var shards *ingestShards
 	var start sync.Once
+	wipes := make(chan struct{}, accountJobSlots)
 	return func(ctx context.Context, e *models.Event) error {
 		if e.Kind != models.EventKindAccount && e.Kind != models.EventKindCommit {
 			return nil
@@ -35,6 +37,10 @@ func (s *Spindle) ingest() Ingester {
 		if ticket == nil {
 			return s.ingestEvent(ctx, e)
 		}
+		// a wipe is io, so it runs off the shards and holds its ticket until it is done
+		if e.Kind == models.EventKindAccount {
+			return s.startAccountJob(ctx, e, ticket, wipes)
+		}
 		start.Do(func() {
 			shards = newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
 				return s.ingestEvent(withMarkOnly(ctx), e)
@@ -42,6 +48,44 @@ func (s *Spindle) ingest() Ingester {
 		})
 		return shards.dispatch(ctx, e, ticket)
 	}
+}
+
+const accountJobSlots = 4
+
+// what one account event may spend, the wipes it claimed finish on the repo jobs if this runs out
+var accountWipeBudget = 10 * time.Minute
+
+// the slot is taken here on the reader, so a burst of account events slows the stream down
+// instead of piling up goroutines
+func (s *Spindle) startAccountJob(ctx context.Context, e *models.Event, ticket ingestTicket, slots chan struct{}) error {
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		ticket.Drop()
+		return ctx.Err()
+	}
+	go func() {
+		defer func() { <-slots }()
+		s.ingestAccountJob(ctx, e, ticket)
+	}()
+	return nil
+}
+
+func (s *Spindle) ingestAccountJob(ctx context.Context, e *models.Event, ticket ingestTicket) {
+	jobCtx, cancel := context.WithTimeout(ctx, accountWipeBudget)
+	defer cancel()
+	err := s.ingestEvent(jobCtx, e)
+	// an event shutdown cut short stays unfinished, so the cursor stays before it
+	if err != nil && ctx.Err() != nil {
+		ticket.Drop()
+		return
+	}
+	// a wipe that failed or ran out of time is a wipes row by now and the repo jobs retry it, so the
+	// cursor moves on instead of replaying the event forever
+	if err != nil {
+		s.l.Error("account event wipe failed, its wipes are retried", "did", e.Did, "err", err)
+	}
+	ticket.Done()
 }
 
 func (s *Spindle) ingestEvent(ctx context.Context, e *models.Event) error {
