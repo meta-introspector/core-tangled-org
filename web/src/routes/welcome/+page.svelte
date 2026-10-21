@@ -176,7 +176,11 @@
 				return passed();
 			}
 			profileError =
-				cause instanceof Error ? cause.message : "Could not save profile. Try again.";
+				cause instanceof TypeError
+					? "Could not reach the server to save your profile. Check your connection and try again."
+					: cause instanceof Error
+						? cause.message
+						: "Could not save profile. Try again.";
 			return false;
 		} finally {
 			savingProfile = false;
