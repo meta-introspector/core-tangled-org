@@ -84,6 +84,7 @@ export const hookOn =
 	};
 
 export const hookUrl = (ctx: Ctx) => hookOf(ctx).url;
+export const hookId = (ctx: Ctx) => hookOf(ctx).id;
 
 export const dropsHook = async (ctx: Ctx) => {
 	const hook = hookOf(ctx);

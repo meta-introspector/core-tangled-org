@@ -356,10 +356,19 @@ export const bobbin = {
 			];
 		}),
 	countStars: async (subject: string) => {
-		const body = await getOk(xrpc(config.bobbinUrl, "org.tangled.feed.countStars", { subject }));
+		const body = await getOk(
+			xrpc(config.bobbinUrl, "org.tangled.feed.countStars", { subject })
+		);
 		return body.count as number;
 	}
 };
+
+interface Workflow {
+	name?: string;
+	id: string;
+	status: string;
+}
+const FINISHED = ["success", "failed", "cancelled", "timeout"];
 
 // triggers look like org.tangled.event.push, so match on the suffix
 export const spindle = {
@@ -385,7 +394,21 @@ export const spindle = {
 						: `it answered ${status}`;
 				return [Boolean(found), saw, found];
 			}
-		)
+		),
+	finishedWorkflow: (repoDid: string, sha: string) =>
+		until<Workflow>("spindle should finish the workflow", 120_000, async () => {
+			const { status, body } = await get(
+				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
+					repo: repoDid,
+					commits: sha
+				})
+			);
+			const workflows: Workflow[] = (body?.pipelines ?? []).flatMap(
+				(pipeline: { workflows?: Workflow[] }) => pipeline.workflows ?? []
+			);
+			const done = workflows.find((one) => FINISHED.includes(one.status));
+			return [Boolean(done), `it answered ${status} with ${JSON.stringify(workflows)}`, done];
+		})
 };
 
 export const settle = async (
