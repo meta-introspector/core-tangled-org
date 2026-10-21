@@ -13,6 +13,7 @@
 	import { fetchGitHubAccount, importGitHubProfile } from "#lib/api/githubImport.ts";
 	import { listMigrationTasks, migrationsUnfinished } from "#lib/api/migrator.ts";
 	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
+	import { normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { createPubKey, deletePubKey, sshFingerprint } from "#lib/api/settings.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -56,6 +57,10 @@
 	// but advancing without changes stays a no-op
 	let savedDraft = $state<string>();
 	let profileError = $state<string>();
+	let websiteFailure = $state<{ website: string; message: string }>();
+	const websiteError = $derived(
+		websiteFailure?.website === draft.website ? websiteFailure.message : undefined
+	);
 	let githubImport = $state<"idle" | "connecting" | "importing" | "done">("idle");
 	let githubStage = $state<string>();
 	let githubError = $state<string>();
@@ -107,6 +112,22 @@
 		// the placeholder record is only for accounts that never had a profile and
 		// never typed anything; it must never overwrite a saved draft
 		if (!saveDraft && (profileExists || savedDraft !== undefined)) return passed();
+
+		let firstLink: string | undefined;
+		if (saveDraft) {
+			try {
+				firstLink = normalizeProfileLink(draft.website);
+				websiteFailure = undefined;
+			} catch (cause) {
+				websiteFailure = {
+					website: draft.website,
+					message: cause instanceof Error ? cause.message : String(cause)
+				};
+				go(0);
+				return false;
+			}
+		}
+
 		if (!agent) {
 			profileError = "Your session is still loading. Try again.";
 			return false;
@@ -119,18 +140,6 @@
 			if (!saveDraft) {
 				record = { $type: "org.tangled.actor.profile" };
 			} else {
-				const website = draft.website.trim();
-				let firstLink: string | undefined;
-				if (website) {
-					const url = new URL(
-						/^[a-z][a-z\d+.-]*:/i.test(website) ? website : `https://${website}`
-					);
-
-					if (url.protocol !== "http:" && url.protocol !== "https:") {
-						throw new Error("Website must use http or https.");
-					}
-					firstLink = url.toString();
-				}
 				// only first link is editable here; preserve remainder
 				const remainingLinks = loadedProfile?.links?.slice(1) ?? [];
 				const links = firstLink ? [firstLink, ...remainingLinks] : remainingLinks;
@@ -390,7 +399,7 @@
 			{/snippet}
 			{#snippet children(current)}
 				{#if current === 0}
-					<ProfileStep {draft} />
+					<ProfileStep {draft} {websiteError} />
 				{:else if current === 1}
 					<EmailsStep />
 				{:else if current === 2}

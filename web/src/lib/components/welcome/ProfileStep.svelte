@@ -28,12 +28,13 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
-	let { draft }: { draft: ProfileDraft } = $props();
+	let { draft, websiteError }: { draft: ProfileDraft; websiteError?: string } = $props();
 
 	const slot = avatarPicker();
 	const acceptedTypes: Record<string, true> = { "image/png": true, "image/jpeg": true };
 	const uid = $props.id();
 	const pictureErrorId = `${uid}-picture-error`;
+	const websiteErrorId = `${uid}-website-error`;
 	let pictureError = $state<string>();
 
 	const pick = (event: Event) => {
@@ -117,7 +118,21 @@
 
 			<Field label="Website" labelCase="normal">
 				{#snippet children({ id })}
-					<Input {id} placeholder="example.com" bind:value={draft.website} />
+					<Input
+						{id}
+						placeholder="example.com"
+						error={!!websiteError}
+						aria-describedby={websiteError ? websiteErrorId : undefined}
+						bind:value={draft.website}
+					/>
+					{#if websiteError}
+						<p
+							id={websiteErrorId}
+							class="typography-paragraph-small text-foreground-danger"
+						>
+							{websiteError}
+						</p>
+					{/if}
 				{/snippet}
 			</Field>
 		</div>
