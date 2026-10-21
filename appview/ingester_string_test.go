@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 )
 
@@ -29,16 +29,16 @@ func newStringIngester(t *testing.T) *Ingester {
 	}
 }
 
-func makeStringEvent(t *testing.T, op, did, rkey string, record tangled.String) *jmodels.Event {
+func makeStringEvent(t *testing.T, op, did, rkey string, record tangled.String) *jetstream.Event {
 	t.Helper()
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatalf("marshal record: %v", err)
 	}
-	return &jmodels.Event{
+	return &jetstream.Event{
 		Did:  did,
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
 			Operation:  op,
 			Collection: tangled.StringNSID,
 			RKey:       rkey,
@@ -69,7 +69,7 @@ func TestIngestString_CreateRoundTrip(t *testing.T) {
 	ing := newStringIngester(t)
 	created := time.Date(2025, 9, 14, 10, 30, 0, 0, time.UTC)
 
-	e := makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "rk1", tangled.String{
+	e := makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "rk1", tangled.String{
 		Filename:    "hello.txt",
 		Description: "a greeting",
 		Contents:    "hello world\n",
@@ -111,13 +111,13 @@ func TestIngestString_UpdateBumpsEditedOnContentChange(t *testing.T) {
 		CreatedAt:   created.Format(time.RFC3339),
 	}
 
-	if err := ing.ingestString(makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "rk1", base), ing.Logger); err != nil {
+	if err := ing.ingestString(makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "rk1", base), ing.Logger); err != nil {
 		t.Fatalf("ingestString create: %v", err)
 	}
 
 	updated := base
 	updated.Contents = "hello, world!\n"
-	if err := ing.ingestString(makeStringEvent(t, jmodels.CommitOperationUpdate, "did:plc:boltless", "rk1", updated), ing.Logger); err != nil {
+	if err := ing.ingestString(makeStringEvent(t, jetstream.CommitOperationUpdate, "did:plc:boltless", "rk1", updated), ing.Logger); err != nil {
 		t.Fatalf("ingestString update: %v", err)
 	}
 
@@ -145,10 +145,10 @@ func TestIngestString_UpdateNoChangeKeepsEditedNil(t *testing.T) {
 		CreatedAt:   time.Date(2025, 9, 14, 10, 30, 0, 0, time.UTC).Format(time.RFC3339),
 	}
 
-	if err := ing.ingestString(makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "rk2", rec), ing.Logger); err != nil {
+	if err := ing.ingestString(makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "rk2", rec), ing.Logger); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := ing.ingestString(makeStringEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "rk2", rec), ing.Logger); err != nil {
+	if err := ing.ingestString(makeStringEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "rk2", rec), ing.Logger); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 
@@ -165,15 +165,15 @@ func TestIngestString_DeleteRemovesRow(t *testing.T) {
 		Contents:  "x",
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
-	if err := ing.ingestString(makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "rk1", rec), ing.Logger); err != nil {
+	if err := ing.ingestString(makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "rk1", rec), ing.Logger); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	del := &jmodels.Event{
+	del := &jetstream.Event{
 		Did:  "did:plc:boltless",
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
-			Operation:  jmodels.CommitOperationDelete,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationDelete,
 			Collection: tangled.StringNSID,
 			RKey:       "rk1",
 		},
@@ -202,7 +202,7 @@ func TestIngestString_ValidatorRejects(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			e := makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "bad", tc.rec)
+			e := makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "bad", tc.rec)
 			if err := ing.ingestString(e, ing.Logger); err == nil {
 				t.Fatal("expected validator error, got nil")
 			}
@@ -221,7 +221,7 @@ func TestIngestString_ColdReplayPreservesCreated(t *testing.T) {
 		Contents:    "package main\n",
 		CreatedAt:   created.Format(time.RFC3339),
 	}
-	event := makeStringEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "rkcold", rec)
+	event := makeStringEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "rkcold", rec)
 
 	first := newStringIngester(t)
 	if err := first.ingestString(event, first.Logger); err != nil {

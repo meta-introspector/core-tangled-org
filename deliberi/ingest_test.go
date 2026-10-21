@@ -66,7 +66,7 @@ func frame(did, op, collection, rkey, rev, record string) *jetstream.Event {
 	return &jetstream.Event{
 		Did:    did,
 		TimeUS: frameClock,
-		Kind:   kindCommit,
+		Kind:   jetstream.EventKindCommit,
 		Commit: &jetstream.Commit{
 			Rev:        rev,
 			Operation:  op,
@@ -186,7 +186,7 @@ func repoSubject(did string) string {
 }
 
 func subscribe(user, rkey, subject string, ignore bool) *jetstream.Event {
-	return frame(user, opCreate, subscriptionNSID, rkey, "rev-"+rkey, subscriptionJSON(subject, ignore))
+	return frame(user, jetstream.CommitOperationCreate, subscriptionNSID, rkey, "rev-"+rkey, subscriptionJSON(subject, ignore))
 }
 
 func collaboratorFrame(op, rev, did string) *jetstream.Event {
@@ -208,18 +208,18 @@ func commentUri(rkey string) string {
 }
 
 func commentFrame(rkey, rev, subjectUri, replyTo, editor string) *jetstream.Event {
-	return frame(repoDid, opCreate, commentNSID, rkey, rev, commentJSON(subjectUri, replyTo, editor))
+	return frame(repoDid, jetstream.CommitOperationCreate, commentNSID, rkey, rev, commentJSON(subjectUri, replyTo, editor))
 }
 
 func TestLiveCreateNotifiesOwnerCollaboratorsAndSubscribers(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		collaboratorFrame(opCreate, "r1", collabDid),
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
 		subscribe("did:plc:sub", "s1", recordSubject(ticketUri), false),
 		subscribe(editorDid, "s2", repoSubject(repoDid), false),
 		subscribe("did:plc:ignorer", "s3", repoSubject(repoDid), true),
 		subscribe(ownerDid, "s4", recordSubject(ticketUri), true),
-		ticketFrame(opCreate, "r2", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
 	)
 
 	wantTypes(t, i, map[string]models.NotificationType{
@@ -241,7 +241,7 @@ func TestLiveCreateNotifiesOwnerCollaboratorsAndSubscribers(t *testing.T) {
 
 func TestLiveCreateOfPullNotifiesOwner(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	mustProcess(t, i, ticketFrame(opCreate, "r1", "open", editorDid, pullExtra))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra))
 
 	n := onlyFor(t, i, ownerDid)
 	if n.Type != models.NotificationTypePullCreated || n.EntityKind != models.EntityKindPull {
@@ -252,8 +252,8 @@ func TestLiveCreateOfPullNotifiesOwner(t *testing.T) {
 func TestBackfillStoresStateWithoutNotifying(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{authors: map[string]string{ticketUri: editorDid}})
 	mustProcess(t, i,
-		backfill(ticketFrame(opCreate, "r1", "open", otherDid, "")),
-		backfill(ticketFrame(opUpdate, "r2", "closed", otherDid, "")),
+		backfill(ticketFrame(jetstream.CommitOperationCreate, "r1", "open", otherDid, "")),
+		backfill(ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", otherDid, "")),
 	)
 
 	if got := countFor(t, i, ownerDid); got != 0 {
@@ -267,8 +267,8 @@ func TestBackfillStoresStateWithoutNotifying(t *testing.T) {
 		t.Errorf("author = %q, want none yet: a snapshot's editor isn't the author and a replay doesn't ask bobbin", got.Author)
 	}
 
-	// the first time it matters, bobbin names the opener
-	mustProcess(t, i, ticketFrame(opUpdate, "r3", "open", otherDid, ""))
+	// bobbin supplies the opener on a live update, not the frame's editor
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r3", "open", otherDid, ""))
 	if got := deldb.GetEntity(i.db, ticketUri).Author; got != editorDid {
 		t.Errorf("author = %q, want bobbin's original author once a live update notifies", got)
 	}
@@ -280,8 +280,8 @@ func TestBackfillStoresStateWithoutNotifying(t *testing.T) {
 func TestBackfillSetsBaselineForTheNextLiveUpdate(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		backfill(ticketFrame(opCreate, "r1", "closed", editorDid, "")),
-		ticketFrame(opUpdate, "r2", "open", otherDid, ""),
+		backfill(ticketFrame(jetstream.CommitOperationCreate, "r1", "closed", editorDid, "")),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "open", otherDid, ""),
 	)
 
 	if n := onlyFor(t, i, ownerDid); n.Type != models.NotificationTypeIssueReopen {
@@ -291,7 +291,7 @@ func TestBackfillSetsBaselineForTheNextLiveUpdate(t *testing.T) {
 
 func TestLiveUpdateWithoutRowOnlyAdoptsTheTicket(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{authors: map[string]string{ticketUri: editorDid}})
-	mustProcess(t, i, ticketFrame(opUpdate, "r2", "closed", otherDid, ""))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", otherDid, ""))
 
 	if got := countFor(t, i, ownerDid); got != 0 {
 		t.Fatalf("owner rows = %d, want 0 (no baseline to diff)", got)
@@ -304,10 +304,10 @@ func TestLiveUpdateWithoutRowOnlyAdoptsTheTicket(t *testing.T) {
 func TestCloseByMaintainerNotifiesEveryone(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		collaboratorFrame(opCreate, "r1", collabDid),
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
 		subscribe("did:plc:sub", "s1", repoSubject(repoDid), false),
 		subscribe("did:plc:ignorer", "s2", recordSubject(ticketUri), true),
-		ticketFrame(opCreate, "r2", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
 		commentFrame("c1", "r3", ticketUri, "", otherDid),
 	)
 	for _, did := range []string{ownerDid, editorDid, collabDid, otherDid, "did:plc:sub"} {
@@ -319,7 +319,7 @@ func TestCloseByMaintainerNotifiesEveryone(t *testing.T) {
 		}
 	}
 
-	mustProcess(t, i, ticketFrame(opUpdate, "r4", "closed", collabDid, ""))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r4", "closed", collabDid, ""))
 
 	wantTypes(t, i, map[string]models.NotificationType{
 		ownerDid:      models.NotificationTypeIssueClosed,
@@ -336,10 +336,10 @@ func TestCloseByMaintainerNotifiesEveryone(t *testing.T) {
 func TestIgnoreBeatsTheOwnerOnStateChange(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
 		subscribe(ownerDid, "s1", recordSubject(ticketUri), true),
 	)
-	mustProcess(t, i, ticketFrame(opUpdate, "r2", "closed", editorDid, ""))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""))
 
 	if got := notifsFor(t, i, ownerDid); len(got) != 1 || got[0].Type != models.NotificationTypeIssueCreated {
 		t.Errorf("owner notifications = %+v, want only the earlier created", got)
@@ -348,7 +348,7 @@ func TestIgnoreBeatsTheOwnerOnStateChange(t *testing.T) {
 
 func TestPullStateChanges(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	mustProcess(t, i, ticketFrame(opCreate, "r1", "open", editorDid, pullExtra))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra))
 
 	for n, step := range []struct {
 		state string
@@ -358,7 +358,7 @@ func TestPullStateChanges(t *testing.T) {
 		{"open", models.NotificationTypePullReopen},
 		{"completed", models.NotificationTypePullMerged},
 	} {
-		mustProcess(t, i, ticketFrame(opUpdate, "r"+strconv.Itoa(n+2), step.state, otherDid, pullExtra))
+		mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r"+strconv.Itoa(n+2), step.state, otherDid, pullExtra))
 		n := byType(t, i, ownerDid, step.want)
 		if n.EntityKind != models.EntityKindPull || n.ActorDid != otherDid {
 			t.Errorf("after %s: %q is %q by %q", step.state, step.want, n.EntityKind, n.ActorDid)
@@ -372,9 +372,9 @@ func TestPullStateChanges(t *testing.T) {
 func TestIssueReopen(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		ticketFrame(opUpdate, "r2", "closed", editorDid, ""),
-		ticketFrame(opUpdate, "r3", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r3", "open", editorDid, ""),
 	)
 	if got := countFor(t, i, ownerDid); got != 3 {
 		t.Fatalf("owner rows = %d, want created, closed and reopen", got)
@@ -385,8 +385,8 @@ func TestIssueReopen(t *testing.T) {
 func TestEditsThatKeepTheStateDoNotNotify(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		ticketFrame(opUpdate, "r2", "open", otherDid, `"tangledLabels":[{"key":"bug"}],`),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "open", otherDid, `"tangledLabels":[{"key":"bug"}],`),
 	)
 	if got := countFor(t, i, ownerDid); got != 1 {
 		t.Fatalf("owner rows = %d, want only the created", got)
@@ -399,14 +399,14 @@ func TestEditsThatKeepTheStateDoNotNotify(t *testing.T) {
 func TestReplayDoesNotNotifyTwiceOrReverseTheState(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	frames := []*jetstream.Event{
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		ticketFrame(opUpdate, "r2", "closed", editorDid, ""),
-		ticketFrame(opUpdate, "r3", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r3", "open", editorDid, ""),
 	}
 	mustProcess(t, i, frames...)
 	mustProcess(t, i, frames...)
-	// and a different hydrant can hand over an old one late
-	mustProcess(t, i, ticketFrame(opUpdate, "r2", "closed", editorDid, ""))
+	// a stale r2 close can show up late from another hydrant
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""))
 
 	if got := countFor(t, i, ownerDid); got != 3 {
 		t.Errorf("owner rows = %d, want 3", got)
@@ -419,14 +419,14 @@ func TestReplayDoesNotNotifyTwiceOrReverseTheState(t *testing.T) {
 func TestDeleteTombstoneBlocksAnOlderCreate(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		frame(repoDid, opDelete, ticketNSID, "1", "r2", ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		frame(repoDid, jetstream.CommitOperationDelete, ticketNSID, "1", "r2", ""),
 	)
 	if got := deldb.GetEntity(i.db, ticketUri); got.Kind != "" {
 		t.Fatalf("ticket after delete = %+v, want gone", got)
 	}
 
-	mustProcess(t, i, ticketFrame(opCreate, "r1", "open", editorDid, ""))
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""))
 
 	if got := deldb.GetEntity(i.db, ticketUri); got.Kind != "" {
 		t.Errorf("an older create revived the ticket: %+v", got)
@@ -440,8 +440,7 @@ func TestDeleteTombstoneBlocksAnOlderCreate(t *testing.T) {
 func TestCommentRecipientsFollowLegacyRules(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		// a thread of otherDid and collabDid, and a thread nobody else is in
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
 		commentFrame("top", "r2", ticketUri, "", otherDid),
 		commentFrame("reply", "r3", ticketUri, commentUri("top"), collabDid),
 		commentFrame("lonely", "r4", ticketUri, "", "did:plc:sub"),
@@ -476,7 +475,7 @@ func TestCommentRecipientsFollowLegacyRules(t *testing.T) {
 func TestPullCommentTellsEveryParticipant(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, pullExtra),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra),
 		commentFrame("c1", "r2", ticketUri, "", otherDid),
 		commentFrame("c2", "r3", ticketUri, "", "did:plc:sub"),
 	)
@@ -497,8 +496,8 @@ func TestCommentOnPatchResolvesToTheTicket(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	patchUri := "at://" + repoDid + "/org.tangled.review.patch/bafypatch"
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, pullExtra),
-		frame(repoDid, opCreate, patchNSID, "bafypatch", "r2", `{"ticket":"1","base":"a","head":"b","createdAt":"2026-01-01T00:00:00Z"}`),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra),
+		frame(repoDid, jetstream.CommitOperationCreate, patchNSID, "bafypatch", "r2", `{"ticket":"1","base":"a","head":"b","createdAt":"2026-01-01T00:00:00Z"}`),
 		commentFrame("c1", "r3", patchUri, "", otherDid),
 	)
 
@@ -525,15 +524,15 @@ func TestCommentOnAnotherReposTicketIgnored(t *testing.T) {
 func TestCommentEditAndBackfillDoNotNotify(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		backfill(ticketFrame(opCreate, "r1", "open", editorDid, "")),
+		backfill(ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")),
 		backfill(commentFrame("c1", "r2", ticketUri, "", otherDid)),
-		frame(repoDid, opUpdate, commentNSID, "c1", "r3", commentJSON(ticketUri, "", otherDid)),
+		frame(repoDid, jetstream.CommitOperationUpdate, commentNSID, "c1", "r3", commentJSON(ticketUri, "", otherDid)),
 	)
 	if got := countFor(t, i, ownerDid); got != 0 {
 		t.Fatalf("rows = %d, want 0", got)
 	}
-	// but the backfilled comment is a participant from now on
-	mustProcess(t, i, ticketFrame(opUpdate, "r4", "closed", editorDid, ""))
+	// a backfilled comment still makes its author a participant
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r4", "closed", editorDid, ""))
 	if got := countFor(t, i, otherDid); got != 1 {
 		t.Errorf("backfilled commenter rows = %d, want the close", got)
 	}
@@ -542,8 +541,8 @@ func TestCommentEditAndBackfillDoNotNotify(t *testing.T) {
 func TestEditorlessCommentAttributedToRepo(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		frame(repoDid, opCreate, commentNSID, "c1", "r2",
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		frame(repoDid, jetstream.CommitOperationCreate, commentNSID, "c1", "r2",
 			`{"$type":"org.tangled.feed.comment","createdAt":"2026-01-01T00:00:00Z",`+
 				`"body":{"$type":"org.tangled.markup.markdown","text":"hi"},"subject":{"uri":"`+ticketUri+`","cid":"bafyfake"}}`),
 	)
@@ -595,15 +594,14 @@ func TestSubscriptionResolution(t *testing.T) {
 		t.Fatalf("stale duplicate: subs=%v ignored=%v", subs, ign)
 	}
 
-	// dropping the ignore record falls back to the older subscriptions
-	mustProcess(t, i, frame(sub, opDelete, subscriptionNSID, "3b", "rev-3b-del", ""))
+	mustProcess(t, i, frame(sub, jetstream.CommitOperationDelete, subscriptionNSID, "3b", "rev-3b-del", ""))
 	if subs, ign := resolve(); !slices.Equal(subs, []string{sub}) || len(ign) != 0 {
 		t.Fatalf("after delete: subs=%v ignored=%v", subs, ign)
 	}
 
 	mustProcess(t, i,
-		frame(sub, opDelete, subscriptionNSID, "3a", "rev-3a-del", ""),
-		frame(sub, opDelete, subscriptionNSID, "3a2", "rev-3a2-del", ""),
+		frame(sub, jetstream.CommitOperationDelete, subscriptionNSID, "3a", "rev-3a-del", ""),
+		frame(sub, jetstream.CommitOperationDelete, subscriptionNSID, "3a2", "rev-3a2-del", ""),
 	)
 	if subs, ign := resolve(); len(subs) != 0 || len(ign) != 0 {
 		t.Fatalf("all deleted: subs=%v ignored=%v", subs, ign)
@@ -617,18 +615,18 @@ func TestSubscriptionResolution(t *testing.T) {
 
 func TestCollaboratorCreateAndDelete(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	mustProcess(t, i, collaboratorFrame(opCreate, "r1", collabDid))
+	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid))
 	got, err := deldb.ListCollaborators(i.db, repoDid)
 	if err != nil || !slices.Equal(got, []string{collabDid}) {
 		t.Fatalf("collaborators = %v, %v", got, err)
 	}
 
-	mustProcess(t, i, collaboratorFrame(opDelete, "r2", collabDid), collaboratorFrame(opCreate, "r1", collabDid))
+	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationDelete, "r2", collabDid), collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid))
 	if got, _ := deldb.ListCollaborators(i.db, repoDid); len(got) != 0 {
 		t.Fatalf("collaborators after revoke = %v, want none even with the old create replayed", got)
 	}
 
-	mustProcess(t, i, collaboratorFrame(opCreate, "r3", collabDid))
+	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r3", collabDid))
 	if got, _ := deldb.ListCollaborators(i.db, repoDid); !slices.Equal(got, []string{collabDid}) {
 		t.Fatalf("collaborators after re-add = %v", got)
 	}
@@ -641,15 +639,15 @@ func TestBootstrapHistoryStaysSilent(t *testing.T) {
 		t.Fatal("a fresh db must record when it was created")
 	}
 
-	old := ticketFrame(opCreate, "r1", "open", editorDid, "")
+	old := ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")
 	old.TimeUS = bootstrap - 1_000_000
 	mustProcess(t, i, old)
 	if got := countFor(t, i, ownerDid); got != 0 {
 		t.Fatalf("owner rows = %d, want 0 for history from before the db existed", got)
 	}
 
-	// the close is real, and it diffs against the silently built state
-	mustProcess(t, i, ticketFrame(opUpdate, "r2", "closed", editorDid, ""))
+	// history built the state silently, so this close still notifies
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""))
 	if n := onlyFor(t, i, ownerDid); n.Type != models.NotificationTypeIssueClosed {
 		t.Errorf("type = %q, want issue_closed", n.Type)
 	}
@@ -684,7 +682,7 @@ func TestUpgradedDatabaseIsNotSilenced(t *testing.T) {
 
 func TestEventAndCursorCommitTogether(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	e := ticketFrame(opCreate, "r1", "open", editorDid, "")
+	e := ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")
 	mustProcess(t, i, e)
 	if us, ok, _ := deldb.GetCursor(i.db); !ok || us != e.TimeUS {
 		t.Fatalf("cursor = %d/%v, want %d", us, ok, e.TimeUS)
@@ -694,7 +692,7 @@ func TestEventAndCursorCommitTogether(t *testing.T) {
 	if _, err := i.db.Exec(`drop table repo_collaborators`); err != nil {
 		t.Fatal(err)
 	}
-	failing := collaboratorFrame(opCreate, "r2", collabDid)
+	failing := collaboratorFrame(jetstream.CommitOperationCreate, "r2", collabDid)
 	if err := i.process(context.Background(), failing); err == nil {
 		t.Fatal("process succeeded without its table")
 	}
@@ -724,7 +722,7 @@ func TestCursorNeverMovesBack(t *testing.T) {
 }
 
 func TestRunIngestsFromTheStreamAndMovesTheCursor(t *testing.T) {
-	e := ticketFrame(opCreate, "r1", "open", editorDid, "")
+	e := ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")
 	frameJSON, err := json.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
@@ -776,10 +774,10 @@ func TestDisabledPrefsSuppressStateNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
-		ticketFrame(opUpdate, "r2", "closed", editorDid, ""),
-		frame(repoDid, opCreate, ticketNSID, "2", "r3", ticketJSON("open", editorDid, pullExtra)),
-		frame(repoDid, opUpdate, ticketNSID, "2", "r4", ticketJSON("completed", editorDid, pullExtra)),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", editorDid, ""),
+		frame(repoDid, jetstream.CommitOperationCreate, ticketNSID, "2", "r3", ticketJSON("open", editorDid, pullExtra)),
+		frame(repoDid, jetstream.CommitOperationUpdate, ticketNSID, "2", "r4", ticketJSON("completed", editorDid, pullExtra)),
 	)
 	for _, n := range notifsFor(t, i, ownerDid) {
 		if n.Type == models.NotificationTypeIssueClosed || n.Type == models.NotificationTypePullMerged {
@@ -847,7 +845,7 @@ func TestManifestSeedsOwnerAndName(t *testing.T) {
 	const other = "did:plc:other"
 
 	mustProcess(t, i,
-		frame(other, opCreate, repoManifestNSID, "self", "r1",
+		frame(other, jetstream.CommitOperationCreate, repoManifestNSID, "self", "r1",
 			`{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"`+ownerDid+`","name":"my-repo"}}`),
 		starFrame(editorDid, other, "star1"),
 	)
@@ -864,7 +862,7 @@ func TestManifestSeedsOwnerAndName(t *testing.T) {
 }
 
 func starFrame(actorDid, repoDid, rkey string) *jetstream.Event {
-	return frame(actorDid, opCreate, starNSID, rkey, "rev-"+rkey,
+	return frame(actorDid, jetstream.CommitOperationCreate, starNSID, rkey, "rev-"+rkey,
 		`{"$type":"org.tangled.feed.star","createdAt":"2026-01-01T00:00:00Z","subject":{"$type":"org.tangled.feed.star#repo","identity":"`+repoDid+`"}}`)
 }
 
@@ -911,7 +909,7 @@ func TestBackfilledStarAndFollowAreSilent(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
 		backfill(starFrame(editorDid, repoDid, "star1")),
-		backfill(frame(editorDid, opCreate, followNSID, ownerDid, "r1", `{"$type":"org.tangled.graph.follow","createdAt":"2026-01-01T00:00:00Z"}`)),
+		backfill(frame(editorDid, jetstream.CommitOperationCreate, followNSID, ownerDid, "r1", `{"$type":"org.tangled.graph.follow","createdAt":"2026-01-01T00:00:00Z"}`)),
 	)
 	if got := countFor(t, i, ownerDid); got != 0 {
 		t.Fatalf("owner rows = %d, want 0", got)
@@ -921,7 +919,7 @@ func TestBackfilledStarAndFollowAreSilent(t *testing.T) {
 func TestFollowNotifiesRkeySubject(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 
-	mustProcess(t, i, frame(editorDid, opCreate, followNSID, ownerDid, "r1", `{"$type":"org.tangled.graph.follow","createdAt":"2026-01-01T00:00:00Z"}`))
+	mustProcess(t, i, frame(editorDid, jetstream.CommitOperationCreate, followNSID, ownerDid, "r1", `{"$type":"org.tangled.graph.follow","createdAt":"2026-01-01T00:00:00Z"}`))
 
 	if n := onlyFor(t, i, ownerDid); n.Type != models.NotificationTypeFollowed || n.ActorDid != editorDid {
 		t.Errorf("notification = %+v", n)
@@ -946,7 +944,7 @@ func TestPutEntityKeepsKnownFields(t *testing.T) {
 
 func TestCreatedNotificationUsesEventTime(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	e := ticketFrame(opCreate, "r1", "open", editorDid, "")
+	e := ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")
 	mustProcess(t, i, e)
 	if got := onlyFor(t, i, ownerDid).Created; got.UnixMicro()/1_000_000 != e.TimeUS/1_000_000 {
 		t.Errorf("created = %v, want the event time", got)
@@ -956,15 +954,15 @@ func TestCreatedNotificationUsesEventTime(t *testing.T) {
 func TestErasedTicketTakesItsNoticesWithIt(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
 		commentFrame("c1", "r2", ticketUri, "", otherDid),
-		ticketFrame(opUpdate, "r3", "closed", collabDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r3", "closed", collabDid, ""),
 	)
 	if got := countFor(t, i, ownerDid); got != 3 {
 		t.Fatalf("owner rows before the erase = %d, want created, commented and closed", got)
 	}
 
-	mustProcess(t, i, frame(repoDid, opDelete, ticketNSID, "1", "r4", ""))
+	mustProcess(t, i, frame(repoDid, jetstream.CommitOperationDelete, ticketNSID, "1", "r4", ""))
 
 	for _, did := range []string{ownerDid, editorDid} {
 		if got := countFor(t, i, did); got != 0 {
@@ -976,12 +974,12 @@ func TestErasedTicketTakesItsNoticesWithIt(t *testing.T) {
 func TestErasedCommentTakesOnlyItsOwnNoticesWithIt(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
-		ticketFrame(opCreate, "r1", "open", editorDid, ""),
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
 		commentFrame("c1", "r2", ticketUri, "", otherDid),
 		commentFrame("c2", "r3", ticketUri, "", otherDid),
 	)
 
-	mustProcess(t, i, frame(repoDid, opDelete, commentNSID, "c1", "r4", ""))
+	mustProcess(t, i, frame(repoDid, jetstream.CommitOperationDelete, commentNSID, "c1", "r4", ""))
 
 	got := map[models.NotificationType]int{}
 	for _, n := range notifsFor(t, i, ownerDid) {

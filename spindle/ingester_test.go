@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
@@ -181,17 +181,17 @@ func TestJetstreamToTapEventMarksRecordsLive(t *testing.T) {
 		operation string
 		action    tapc.RecordAction
 	}{
-		{name: "create", operation: models.CommitOperationCreate, action: tapc.RecordCreateAction},
-		{name: "update", operation: models.CommitOperationUpdate, action: tapc.RecordUpdateAction},
-		{name: "delete", operation: models.CommitOperationDelete, action: tapc.RecordDeleteAction},
+		{name: "create", operation: jetstream.CommitOperationCreate, action: tapc.RecordCreateAction},
+		{name: "update", operation: jetstream.CommitOperationUpdate, action: tapc.RecordUpdateAction},
+		{name: "delete", operation: jetstream.CommitOperationDelete, action: tapc.RecordDeleteAction},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			event, ok := jetstreamToTapEvent(&models.Event{
+			event, ok := jetstreamToTapEvent(&jetstream.Event{
 				Did:  "did:plc:jge3zxi7lgrfnvhzcgrimeo7",
-				Kind: models.EventKindCommit,
-				Commit: &models.Commit{
+				Kind: jetstream.EventKindCommit,
+				Commit: &jetstream.Commit{
 					Operation:  tt.operation,
 					Collection: org_tangled.RepoManifestNSID,
 					RKey:       "self",
@@ -214,13 +214,13 @@ func TestJetstreamToTapEventMarksRecordsLive(t *testing.T) {
 	}
 }
 
-func manifestCommit(env *ensureEnv) *models.Event {
+func manifestCommit(env *ensureEnv) *jetstream.Event {
 	raw, _ := json.Marshal(org_tangled.RepoManifest{Spindle: ptr(env.spindleDid()), Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"}})
-	return &models.Event{
+	return &jetstream.Event{
 		Did:  testRepoDid.String(),
-		Kind: models.EventKindCommit,
-		Commit: &models.Commit{
-			Operation:  models.CommitOperationCreate,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationCreate,
 			Collection: org_tangled.RepoManifestNSID,
 			RKey:       "self",
 			Record:     raw,
@@ -300,8 +300,8 @@ func TestAMarkThatFailsOnTheDbIsReportedInsteadOfSwallowed(t *testing.T) {
 	if _, err := env.s.db.Exec(`drop table record_retries`); err != nil {
 		t.Fatal(err)
 	}
-	event := &models.Event{Did: testRepoDid.String(), Kind: models.EventKindCommit, Commit: &models.Commit{
-		Operation: models.CommitOperationCreate, Collection: org_tangled.TrackTicketNSID, RKey: "3kticket00001", Record: []byte("{}"),
+	event := &jetstream.Event{Did: testRepoDid.String(), Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationCreate, Collection: org_tangled.TrackTicketNSID, RKey: "3kticket00001", Record: []byte("{}"),
 	}}
 
 	if err := env.s.ingestEvent(withMarkOnly(context.Background()), event); err == nil {

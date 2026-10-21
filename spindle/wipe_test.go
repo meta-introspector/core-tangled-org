@@ -11,7 +11,6 @@ import (
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
@@ -51,7 +50,7 @@ func newWipeTestSpindle(t *testing.T) *Spindle {
 		t.Fatal(err)
 	}
 
-	jc, err := jetstream.NewJetstreamClient("", "test", nil, nil, log.New("test"), d, false, false)
+	jc, err := jetstream.NewJetstreamClient("", nil, nil, log.New("test"), d, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,8 +323,8 @@ func TestIngestAccountTakedownWipes(t *testing.T) {
 	seedWipeRepo(t, s, "did:plc:repo1", owner)
 
 	status := "takendown"
-	err := s.ingest()(context.Background(), &jmodels.Event{
-		Kind:    jmodels.EventKindAccount,
+	err := s.ingest()(context.Background(), &jetstream.Event{
+		Kind:    jetstream.EventKindAccount,
 		Did:     owner.String(),
 		Account: &comatproto.SyncSubscribeRepos_Account{Did: owner.String(), Active: false, Status: &status},
 	})
@@ -342,8 +341,8 @@ func TestIngestAccountTakedownWipes(t *testing.T) {
 	}
 
 	seedWipeRepo(t, s, "did:plc:repo1", owner)
-	err = s.ingest()(context.Background(), &jmodels.Event{
-		Kind:    jmodels.EventKindAccount,
+	err = s.ingest()(context.Background(), &jetstream.Event{
+		Kind:    jetstream.EventKindAccount,
 		Did:     owner.String(),
 		Account: &comatproto.SyncSubscribeRepos_Account{Did: owner.String(), Active: true},
 	})

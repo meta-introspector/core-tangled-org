@@ -8,15 +8,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bluesky-social/jetstream/pkg/client"
-	"github.com/bluesky-social/jetstream/pkg/client/schedulers/sequential"
-	"github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/log"
 )
 
 const (
-	gapRewind      = time.Second
-	reconnectDelay = time.Second
+	gapRewind = time.Second
 	// shutdown saves the cursor after this even if events are still held
 	heldGrace = 30 * time.Second
 )
@@ -29,10 +25,8 @@ type DB interface {
 type Set[T comparable] map[T]struct{}
 
 type JetstreamClient struct {
-	cfg    *client.ClientConfig
-	client *client.Client
-	ident  string
-	l      *slog.Logger
+	cfg StreamConfig
+	l   *slog.Logger
 
 	logDids         bool
 	wantedDids      Set[string]
@@ -50,6 +44,8 @@ type JetstreamClient struct {
 	onGap    func(context.Context)
 
 	done chan struct{}
+
+	saveEvery time.Duration
 }
 
 func (j *JetstreamClient) AddDid(did string) {
@@ -89,12 +85,12 @@ func (j *JetstreamClient) RemoveDid(did string) {
 	j.mu.Unlock()
 }
 
-type processor func(context.Context, *models.Event) error
+type processor func(context.Context, *Event) error
 
 func (j *JetstreamClient) withDidFilter(processFunc processor) processor {
 	// since this closure references j.WantedDids; it should auto-update
 	// existing instances of the closure when j.WantedDids is mutated
-	return func(ctx context.Context, evt *models.Event) error {
+	return func(ctx context.Context, evt *Event) error {
 		if anchor := j.anchorUs.Swap(0); anchor != 0 && evt.TimeUS > anchor && j.onGap != nil {
 			j.l.Warn("jetstream history no longer reaches the last event seen", "last", anchor, "first", evt.TimeUS)
 			j.onGap(ctx)
@@ -135,16 +131,14 @@ func (j *JetstreamClient) withDidFilter(processFunc processor) processor {
 	}
 }
 
-func NewJetstreamClient(endpoint, ident string, collections []string, cfg *client.ClientConfig, logger *slog.Logger, db DB, waitForDid, logDids bool) (*JetstreamClient, error) {
+// StartJetstream replaces cfg.Cursor with the db one, so don't set it
+func NewJetstreamClient(endpoint string, collections []string, cfg *StreamConfig, logger *slog.Logger, db DB, waitForDid, logDids bool) (*JetstreamClient, error) {
 	if cfg == nil {
-		cfg = client.DefaultClientConfig()
-		cfg.WebsocketURL = endpoint
-		cfg.WantedCollections = collections
+		cfg = &StreamConfig{Endpoint: endpoint, Collections: collections, Compress: true}
 	}
 
 	return &JetstreamClient{
-		cfg:             cfg,
-		ident:           ident,
+		cfg:             *cfg,
 		db:              db,
 		l:               logger,
 		wantedDids:      make(map[string]struct{}),
@@ -157,28 +151,29 @@ func NewJetstreamClient(endpoint, ident string, collections []string, cfg *clien
 		waitForDid: waitForDid,
 
 		done: make(chan struct{}),
+
+		saveEvery: time.Minute,
 	}, nil
 }
 
 // StartJetstream starts the jetstream client and processes events using the provided processFunc.
 // The client persists the last time_us cursor itself via the DB it was constructed with.
-func (j *JetstreamClient) StartJetstream(ctx context.Context, processFunc func(context.Context, *models.Event) error) error {
-	logger := j.l
-
-	sched := sequential.NewScheduler(j.ident, logger, j.withDidFilter(processFunc))
-
-	client, err := client.NewClient(j.cfg, logger, sched)
+func (j *JetstreamClient) StartJetstream(ctx context.Context, processFunc func(context.Context, *Event) error) error {
+	cfg := j.cfg
+	cfg.TailWhenNoCursor = true
+	cfg.Cursor = func() (int64, bool, error) { return j.cursor(ctx) }
+	stream, err := NewStream(cfg, j.l)
 	if err != nil {
 		return fmt.Errorf("failed to create jetstream client: %w", err)
 	}
-	j.client = client
 
+	handle := j.withDidFilter(processFunc)
 	go func() {
 		defer close(j.done)
 		if j.waitForDid && !j.waitForWantedDid(ctx) {
 			return
 		}
-		logger.Info("done waiting for did")
+		j.l.Info("done waiting for did")
 
 		ticked := make(chan struct{})
 		go func() {
@@ -186,7 +181,16 @@ func (j *JetstreamClient) StartJetstream(ctx context.Context, processFunc func(c
 			j.periodicLastTimeSave(ctx)
 		}()
 
-		j.connectAndRead(ctx)
+		// returning the error would replay it forever, so log and skip
+		stream.Run(ctx, func(ctx context.Context, e *Event) error {
+			if err := handle(ctx, e); err != nil {
+				if ctx.Err() != nil {
+					return err
+				}
+				j.l.Error("error processing event", "error", err, "time_us", e.TimeUS)
+			}
+			return nil
+		})
 		<-ticked
 		j.waitForHeld()
 		// save last, nothing may move the cursor once it runs
@@ -229,37 +233,9 @@ func (j *JetstreamClient) waitForWantedDid(ctx context.Context) bool {
 	}
 }
 
-func (j *JetstreamClient) connectAndRead(ctx context.Context) {
-	l := log.FromContext(ctx)
-	for {
-		cursor := j.resume(ctx)
-
-		// the read only sees ctx between messages, so waiting on it hangs on a quiet stream
-		read := make(chan error, 1)
-		go func() { read <- j.client.ConnectAndRead(ctx, cursor) }()
-
-		select {
-		case <-ctx.Done():
-			l.Info("context done, stopping jetstream")
-			return
-		case err := <-read:
-			if err != nil {
-				l.Error("error reading jetstream", "error", err)
-			}
-		}
-
-		// a refused connect fails instantly, so wait or this spins
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(reconnectDelay):
-		}
-	}
-}
-
 // save cursor periodically
 func (j *JetstreamClient) periodicLastTimeSave(ctx context.Context) {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTicker(j.saveEvery)
 	defer ticker.Stop()
 
 	for {
@@ -282,6 +258,14 @@ func (j *JetstreamClient) resume(ctx context.Context) *int64 {
 	j.anchorUs.Store(*cursor - 1)
 	rewound := max(*cursor-gapRewind.Microseconds(), 0)
 	return &rewound
+}
+
+func (j *JetstreamClient) cursor(ctx context.Context) (int64, bool, error) {
+	cursor := j.resume(ctx)
+	if cursor == nil {
+		return 0, false, nil
+	}
+	return *cursor, true, nil
 }
 
 func (j *JetstreamClient) resumeCursor(ctx context.Context) *int64 {

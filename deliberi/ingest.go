@@ -19,14 +19,7 @@ import (
 )
 
 const (
-	kindCommit = "commit"
-
-	opCreate = "create"
-	opUpdate = "update"
-	opDelete = "delete"
-
-	maxMentions = 8
-	// an idle stream still moves the cursor, but not on every frame
+	maxMentions     = 8
 	idleCursorEvery = time.Minute
 	// rewinding replays events, the rev check in plan drops the repeats
 	cursorRewind = 5 * time.Minute
@@ -94,7 +87,7 @@ type writer func(x deldb.Execer) error
 
 func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 	var write writer
-	if e.Kind == kindCommit && e.Commit != nil {
+	if e.Kind == jetstream.EventKindCommit && e.Commit != nil {
 		write = i.plan(ctx, e)
 	}
 	if write == nil {
@@ -170,7 +163,7 @@ func (i *Ingester) notifying(e *jetstream.Event) bool {
 }
 
 func (i *Ingester) planManifest(e *jetstream.Event, uri string) writer {
-	if e.Commit.Operation == opDelete || len(e.Commit.Record) == 0 {
+	if e.Commit.Operation == jetstream.CommitOperationDelete || len(e.Commit.Record) == 0 {
 		return nil
 	}
 	var rec repoManifest
@@ -188,7 +181,7 @@ func (i *Ingester) planManifest(e *jetstream.Event, uri string) writer {
 
 func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
 	c := e.Commit
-	if c.Operation == opDelete {
+	if c.Operation == jetstream.CommitOperationDelete {
 		return func(x deldb.Execer) error {
 			if err := deldb.DeleteEntity(x, uri); err != nil {
 				return err
@@ -217,7 +210,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 	}
 	// a backfill sends the latest version as a create, and a maintainer may have
 	// written that one, so only a live create names who opened the ticket
-	opened := c.IsLive() && c.Operation == opCreate && known.Kind == ""
+	opened := c.IsLive() && c.Operation == jetstream.CommitOperationCreate && known.Kind == ""
 	if opened {
 		next.Author = actor
 	}
@@ -304,7 +297,7 @@ func stateNotification(kind models.EntityKind, from, to string) models.Notificat
 
 func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
 	c := e.Commit
-	if c.Operation == opDelete {
+	if c.Operation == jetstream.CommitOperationDelete {
 		return func(x deldb.Execer) error {
 			if err := deldb.DeleteComment(x, uri); err != nil {
 				return err
@@ -312,8 +305,8 @@ func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri stri
 			return deldb.DeleteNotificationsFrom(x, uri)
 		}
 	}
-	// edits never change who a comment is by or what it replies to
-	if c.Operation != opCreate || len(c.Record) == 0 {
+	// an edit can't change the author or reply target, so only creates count
+	if c.Operation != jetstream.CommitOperationCreate || len(c.Record) == 0 {
 		return nil
 	}
 	var rec commentRecord
@@ -402,7 +395,7 @@ func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri stri
 }
 
 func (i *Ingester) planPatch(e *jetstream.Event, uri string) writer {
-	if e.Commit.Operation == opDelete {
+	if e.Commit.Operation == jetstream.CommitOperationDelete {
 		return func(x deldb.Execer) error { return deldb.DeletePatch(x, uri) }
 	}
 	var rec patchRecord
@@ -419,7 +412,7 @@ func (i *Ingester) planCollaborator(e *jetstream.Event) writer {
 	if err != nil {
 		return nil
 	}
-	if e.Commit.Operation == opDelete {
+	if e.Commit.Operation == jetstream.CommitOperationDelete {
 		return func(x deldb.Execer) error { return deldb.DeleteCollaborator(x, e.Did, did.String()) }
 	}
 	return func(x deldb.Execer) error { return deldb.PutCollaborator(x, e.Did, did.String()) }
@@ -427,7 +420,7 @@ func (i *Ingester) planCollaborator(e *jetstream.Event) writer {
 
 func (i *Ingester) planSubscription(e *jetstream.Event, uri string) writer {
 	c := e.Commit
-	if c.Operation == opDelete {
+	if c.Operation == jetstream.CommitOperationDelete {
 		return func(x deldb.Execer) error { return deldb.DeleteSubscription(x, e.Did, c.RKey) }
 	}
 	var rec subscriptionRecord
@@ -441,7 +434,7 @@ func (i *Ingester) planSubscription(e *jetstream.Event, uri string) writer {
 }
 
 func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
-	if e.Commit.Operation != opCreate || !notify {
+	if e.Commit.Operation != jetstream.CommitOperationCreate || !notify {
 		return nil
 	}
 	var rec starRecord
@@ -470,7 +463,7 @@ func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string,
 }
 
 func (i *Ingester) planFollow(e *jetstream.Event, uri string, notify bool) writer {
-	if e.Commit.Operation != opCreate || !notify {
+	if e.Commit.Operation != jetstream.CommitOperationCreate || !notify {
 		return nil
 	}
 	subject, err := syntax.ParseDID(e.Commit.RKey)

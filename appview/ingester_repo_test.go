@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/appview/notify"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
 	"tangled.org/core/repoident"
@@ -30,7 +30,7 @@ func mustKnotURL(t *testing.T, raw string) repoident.KnotURL {
 	return u
 }
 
-func acceptOwner(t *testing.T, e *jmodels.Event) repoverify.Verifier {
+func acceptOwner(t *testing.T, e *jetstream.Event) repoverify.Verifier {
 	t.Helper()
 	knot := mustKnotURL(t, "https://knot.example")
 	return func(_ context.Context, repoDid repoident.RepoDid) (repoverify.Result, error) {
@@ -103,7 +103,7 @@ func withVerifier(ing *Ingester, v repoverify.Verifier) *Ingester {
 	return ing
 }
 
-func ingestAcceptingOwner(t *testing.T, ing *Ingester, e *jmodels.Event) error {
+func ingestAcceptingOwner(t *testing.T, ing *Ingester, e *jetstream.Event) error {
 	t.Helper()
 	ing.Verifier = acceptOwner(t, e)
 	return ing.ingestRepo(context.Background(), e, ing.Logger)
@@ -133,16 +133,16 @@ func seedRepoRow(t *testing.T, ing *Ingester, did, knot, name, rkey, repoDid str
 
 func ptr[T any](v T) *T { return &v }
 
-func makeEvent(t *testing.T, op string, did, rkey string, record tangled.Repo) *jmodels.Event {
+func makeEvent(t *testing.T, op string, did, rkey string, record tangled.Repo) *jetstream.Event {
 	t.Helper()
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatalf("marshal record: %v", err)
 	}
-	return &jmodels.Event{
+	return &jetstream.Event{
 		Did:  did,
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
 			Operation:  op,
 			Collection: tangled.RepoNSID,
 			RKey:       rkey,
@@ -151,12 +151,12 @@ func makeEvent(t *testing.T, op string, did, rkey string, record tangled.Repo) *
 	}
 }
 
-func makeDeleteEvent(did, rkey string) *jmodels.Event {
-	return &jmodels.Event{
+func makeDeleteEvent(did, rkey string) *jetstream.Event {
+	return &jetstream.Event{
 		Did:  did,
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
-			Operation:  jmodels.CommitOperationDelete,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationDelete,
 			Collection: tangled.RepoNSID,
 			RKey:       rkey,
 		},
@@ -204,7 +204,7 @@ func assertNoRepoPolicies(t *testing.T, ing *Ingester, knot, repo string) {
 func TestIngestRepo_CreateInsertsNewRow(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:        "knot.example",
 		Name:        ptr("MyRepo"),
 		Description: ptr("a test repo"),
@@ -235,7 +235,7 @@ func TestIngestRepo_CreateSkipsIfRowExists(t *testing.T) {
 	ing, spy := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "myrepo", "myrepo", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("myrepo"),
 		RepoDid: ptr("did:plc:repo1"),
@@ -254,7 +254,7 @@ func TestIngestRepo_CreateCascadesRename(t *testing.T) {
 	ing, spy := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "oldname", "oldname", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "newname", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "newname", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("NewName"),
 		RepoDid: ptr("did:plc:repo1"),
@@ -299,7 +299,7 @@ func TestIngestRepo_CreateCascadesRename(t *testing.T) {
 func TestIngestRepo_CreateNoRepoDidSkipped(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot: "knot.example",
 		Name: ptr("myrepo"),
 	})
@@ -316,7 +316,7 @@ func TestIngestRepo_UpdateMetadata(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "foo", "foo", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
 		Knot:        "knot.example",
 		Name:        ptr("foo"),
 		Description: ptr("updated description"),
@@ -345,7 +345,7 @@ func TestIngestRepo_UpdateDisplayName(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "foo", "foo", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("Foo"),
 		RepoDid: ptr("did:plc:repo1"),
@@ -368,7 +368,7 @@ func TestIngestRepo_UpdateNothingChangedNoOp(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "foo", "foo", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("foo"),
 		RepoDid: ptr("did:plc:repo1"),
@@ -385,20 +385,20 @@ func TestIngestRepo_UpdateNothingChangedNoOp(t *testing.T) {
 }
 
 func TestIngestRepo_UnknownRowSkipped(t *testing.T) {
-	ops := []string{jmodels.CommitOperationUpdate, jmodels.CommitOperationDelete}
+	ops := []string{jetstream.CommitOperationUpdate, jetstream.CommitOperationDelete}
 	for _, op := range ops {
 		t.Run(op, func(t *testing.T) {
 			ing, _ := newTestIngester(t)
 
-			var e *jmodels.Event
+			var e *jetstream.Event
 			switch op {
-			case jmodels.CommitOperationUpdate:
+			case jetstream.CommitOperationUpdate:
 				e = makeEvent(t, op, "did:plc:nobody", "ghost", tangled.Repo{
 					Knot:    "knot.example",
 					Name:    ptr("ghost"),
 					RepoDid: ptr("did:plc:nope"),
 				})
-			case jmodels.CommitOperationDelete:
+			case jetstream.CommitOperationDelete:
 				e = makeDeleteEvent("did:plc:nobody", "ghost")
 			}
 
@@ -413,7 +413,7 @@ func TestIngestRepo_UpdateNoRepoDidSkipped(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "foo", "foo", "did:plc:repo1")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "foo", tangled.Repo{
 		Knot: "knot.example",
 		Name: ptr("bar"),
 	})
@@ -471,11 +471,11 @@ func TestIngestRepo_DeleteWipesRbac(t *testing.T) {
 func TestIngestRepo_MalformedRecord(t *testing.T) {
 	ing, _ := newTestIngester(t)
 
-	e := &jmodels.Event{
+	e := &jetstream.Event{
 		Did:  "did:plc:akshay",
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
-			Operation:  jmodels.CommitOperationUpdate,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationUpdate,
 			Collection: tangled.RepoNSID,
 			RKey:       "rkey1",
 			Record:     json.RawMessage("{not json"),
@@ -498,7 +498,7 @@ func TestIngestRepo_RenameDeleteSequenceNoTornState(t *testing.T) {
 		t.Fatalf("seed star: %v", err)
 	}
 
-	createEvt := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "newname", tangled.Repo{
+	createEvt := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "newname", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("NewName"),
 		RepoDid: ptr("did:plc:repo1"),
@@ -550,7 +550,7 @@ func TestIngestRepo_RenameDeleteSequenceNoTornState(t *testing.T) {
 func TestIngestRepo_CreateFallsBackToRkeyForName(t *testing.T) {
 	ing, _ := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:repo1"),
 	})
@@ -568,7 +568,7 @@ func TestIngestRepo_CreateFallsBackToRkeyForName(t *testing.T) {
 func TestIngestRepo_CreateSquatRejected(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "squatrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "squatrepo", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:akshays-repo"),
 	})
@@ -594,7 +594,7 @@ func TestIngestRepo_CreateHijackExistingRepoRejected(t *testing.T) {
 	ing, spy := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "myrepo", "akshayskey", "did:plc:akshays-repo")
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:boltless", "takeover", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:boltless", "takeover", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:akshays-repo"),
 	})
@@ -618,7 +618,7 @@ func TestIngestRepo_CreateRenameIgnoresRkeyDrift(t *testing.T) {
 	ing, spy := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "oldname", "oldrkey", "did:plc:akshays-repo")
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "newrkey", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "newrkey", tangled.Repo{
 		Knot:    "knot.example",
 		Name:    ptr("newname"),
 		RepoDid: ptr("did:plc:akshays-repo"),
@@ -660,7 +660,7 @@ func TestIngestRepo_CreateTakesOnlyAnIdentifiedOwnerAndRetriesOnlyTheUndecided(t
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			ing, spy := newTestIngester(t)
-			e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+			e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 				Knot:    "knot.example",
 				RepoDid: ptr(repoDid.String()),
 			})
@@ -689,7 +689,7 @@ func TestIngestRepo_UpdateRejectsOwnerMismatch(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "myrepo", "akshayskey", "did:plc:akshays-repo")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:boltless", "akshayskey", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:boltless", "akshayskey", tangled.Repo{
 		Knot:        "knot.example",
 		Description: ptr("boltless hijacks metadata"),
 		RepoDid:     ptr("did:plc:akshays-repo"),
@@ -710,7 +710,7 @@ func TestIngestRepo_UpdateRejectsOwnerMismatch(t *testing.T) {
 func TestIngestRepo_CreateInvalidRepoDidRejected(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:"),
 	})
@@ -735,7 +735,7 @@ func TestIngestRepo_CreateInvalidRepoDidRejected(t *testing.T) {
 func TestIngestRepo_NilVerifierFailsClosed(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:akshays-repo"),
 	})
@@ -752,7 +752,7 @@ func TestIngestRepo_NilVerifierFailsClosed(t *testing.T) {
 func TestIngestRepo_CreateRejectsKnotMismatch(t *testing.T) {
 	ing, spy := newTestIngester(t)
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "myrepo", tangled.Repo{
 		Knot:    "evil.example",
 		RepoDid: ptr("did:plc:akshays-repo"),
 	})
@@ -777,7 +777,7 @@ func TestIngestRepo_UpdateRejectsKnotMismatch(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "myrepo", "akshayskey", "did:plc:akshays-repo")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "akshayskey", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "akshayskey", tangled.Repo{
 		Knot:        "evil.example",
 		Description: ptr("redirected clone target"),
 		RepoDid:     ptr("did:plc:akshays-repo"),
@@ -801,7 +801,7 @@ func TestIngestRepo_UpdateRejectsRepoDidMutation(t *testing.T) {
 	ing, _ := newTestIngester(t)
 	seedRepoRow(t, ing, "did:plc:akshay", "knot.example", "myrepo", "akshayskey", "did:plc:akshays-repo")
 
-	e := makeEvent(t, jmodels.CommitOperationUpdate, "did:plc:akshay", "akshayskey", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationUpdate, "did:plc:akshay", "akshayskey", tangled.Repo{
 		Knot:        "knot.example",
 		Description: ptr("sneaky repoDid swap"),
 		RepoDid:     ptr("did:plc:other-repo"),
@@ -840,7 +840,7 @@ func TestIngestRepo_RenameClearsCollidingAlias(t *testing.T) {
 		t.Fatalf("RecordRepoRename: %v", err)
 	}
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "3mpxmsvicr2zn", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "3mpxmsvicr2zn", tangled.Repo{
 		Knot: "knot.example", Name: ptr("anemone"), RepoDid: ptr("did:plc:anemone"),
 	})
 	if err := ingestAcceptingOwner(t, ing, e); err != nil {
@@ -861,7 +861,7 @@ func TestIngestRepo_InsertClearsCollidingAlias(t *testing.T) {
 		t.Fatalf("RecordRepoRename: %v", err)
 	}
 
-	e := makeEvent(t, jmodels.CommitOperationCreate, "did:plc:akshay", "3mpxmfgowwck3", tangled.Repo{
+	e := makeEvent(t, jetstream.CommitOperationCreate, "did:plc:akshay", "3mpxmfgowwck3", tangled.Repo{
 		Knot: "knot.example", Name: ptr("clam"), RepoDid: ptr("did:plc:clam-repo"),
 	})
 	if err := ingestAcceptingOwner(t, ing, e); err != nil {

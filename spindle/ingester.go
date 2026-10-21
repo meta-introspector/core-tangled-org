@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/jetstream/pkg/models"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/api/org_tangled"
@@ -22,31 +21,31 @@ import (
 	"tangled.org/core/tapc"
 )
 
-type Ingester func(ctx context.Context, e *models.Event) error
+type Ingester func(ctx context.Context, e *jetstream.Event) error
 
 func (s *Spindle) ingest() Ingester {
 	var shards *ingestShards
 	var start sync.Once
 	wipes := make(chan struct{}, accountJobSlots)
-	return func(ctx context.Context, e *models.Event) error {
-		if e.Kind != models.EventKindAccount && e.Kind != models.EventKindCommit {
+	return func(ctx context.Context, e *jetstream.Event) error {
+		if e.Kind != jetstream.EventKindAccount && e.Kind != jetstream.EventKindCommit {
 			return nil
 		}
 		ticket := jetstream.Hold(ctx)
 		if ticket == nil {
 			err := s.ingestEvent(ctx, e)
 			// ingestEvent already logged it and nothing retries out here
-			if err != nil && e.Kind == models.EventKindCommit && ctx.Err() == nil {
+			if err != nil && e.Kind == jetstream.EventKindCommit && ctx.Err() == nil {
 				return nil
 			}
 			return err
 		}
 		// wipes do io, they skip the shards and hold the ticket until done
-		if e.Kind == models.EventKindAccount {
+		if e.Kind == jetstream.EventKindAccount {
 			return s.startAccountJob(ctx, e, ticket, wipes)
 		}
 		start.Do(func() {
-			shards = newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
+			shards = newIngestShards(ctx, func(ctx context.Context, e *jetstream.Event) error {
 				return s.ingestEvent(withMarkOnly(ctx), e)
 			})
 		})
@@ -59,7 +58,7 @@ const accountJobSlots = 4
 // wipes that run past this budget are left to the repo jobs
 var accountWipeBudget = 10 * time.Minute
 
-func (s *Spindle) startAccountJob(ctx context.Context, e *models.Event, ticket ingestTicket, slots chan struct{}) error {
+func (s *Spindle) startAccountJob(ctx context.Context, e *jetstream.Event, ticket ingestTicket, slots chan struct{}) error {
 	select {
 	case slots <- struct{}{}:
 	case <-ctx.Done():
@@ -73,7 +72,7 @@ func (s *Spindle) startAccountJob(ctx context.Context, e *models.Event, ticket i
 	return nil
 }
 
-func (s *Spindle) ingestAccountJob(ctx context.Context, e *models.Event, ticket ingestTicket) {
+func (s *Spindle) ingestAccountJob(ctx context.Context, e *jetstream.Event, ticket ingestTicket) {
 	jobCtx, cancel := context.WithTimeout(ctx, accountWipeBudget)
 	defer cancel()
 	err := s.ingestEvent(jobCtx, e)
@@ -84,11 +83,11 @@ func (s *Spindle) ingestAccountJob(ctx context.Context, e *models.Event, ticket 
 	finishTicket(ctx, ticket, err)
 }
 
-func (s *Spindle) ingestEvent(ctx context.Context, e *models.Event) error {
-	if e.Kind == models.EventKindAccount {
+func (s *Spindle) ingestEvent(ctx context.Context, e *jetstream.Event) error {
+	if e.Kind == jetstream.EventKindAccount {
 		return s.ingestAccount(ctx, e)
 	}
-	if e.Kind != models.EventKindCommit {
+	if e.Kind != jetstream.EventKindCommit {
 		return nil
 	}
 
@@ -253,7 +252,7 @@ func (s *Spindle) onDeclaration(ctx context.Context, rec *tapc.RecordEventData) 
 	return s.refreshForEvent(ctx, rec, repoDid)
 }
 
-func jetstreamToTapEvent(e *models.Event) (tapc.Event, bool) {
+func jetstreamToTapEvent(e *jetstream.Event) (tapc.Event, bool) {
 	if e.Commit == nil {
 		return tapc.Event{}, false
 	}
@@ -263,11 +262,11 @@ func jetstreamToTapEvent(e *models.Event) (tapc.Event, bool) {
 	}
 	var action tapc.RecordAction
 	switch e.Commit.Operation {
-	case models.CommitOperationCreate:
+	case jetstream.CommitOperationCreate:
 		action = tapc.RecordCreateAction
-	case models.CommitOperationUpdate:
+	case jetstream.CommitOperationUpdate:
 		action = tapc.RecordUpdateAction
-	case models.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		action = tapc.RecordDeleteAction
 	default:
 		return tapc.Event{}, false
@@ -287,7 +286,7 @@ func jetstreamToTapEvent(e *models.Event) (tapc.Event, bool) {
 	}, true
 }
 
-func (s *Spindle) ingestAccount(ctx context.Context, e *models.Event) error {
+func (s *Spindle) ingestAccount(ctx context.Context, e *jetstream.Event) error {
 	if e.Account == nil || e.Account.Active {
 		return nil
 	}

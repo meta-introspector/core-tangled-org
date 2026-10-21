@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 )
 
@@ -46,7 +46,7 @@ func seedLabelDef(t *testing.T, d *db.DB, repoDid, defDid, defRkey, name string,
 	return def.AtUri()
 }
 
-func labelOpEvent(t *testing.T, op, did, rkey, subject, performedAt string, add, del [][2]string) *jmodels.Event {
+func labelOpEvent(t *testing.T, op, did, rkey, subject, performedAt string, add, del [][2]string) *jetstream.Event {
 	t.Helper()
 	mk := func(pairs [][2]string) []*tangled.LabelOp_Operand {
 		out := make([]*tangled.LabelOp_Operand, 0, len(pairs))
@@ -59,22 +59,22 @@ func labelOpEvent(t *testing.T, op, did, rkey, subject, performedAt string, add,
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	return &jmodels.Event{Did: did, Kind: jmodels.EventKindCommit, Commit: &jmodels.Commit{
+	return &jetstream.Event{Did: did, Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
 		Operation: op, Collection: tangled.LabelOpNSID, RKey: rkey, Record: raw}}
 }
 
-func labelDefEvent(t *testing.T, did, rkey, name string, scope []string, multiple bool) *jmodels.Event {
+func labelDefEvent(t *testing.T, did, rkey, name string, scope []string, multiple bool) *jetstream.Event {
 	t.Helper()
 	vt := tangled.LabelDefinition_ValueType{Type: string(models.ConcreteTypeString), Format: string(models.ValueTypeFormatAny)}
 	raw, err := json.Marshal(tangled.LabelDefinition{Name: name, Scope: scope, Multiple: &multiple, CreatedAt: labelPerform, ValueType: &vt})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	return &jmodels.Event{Did: did, Kind: jmodels.EventKindCommit, Commit: &jmodels.Commit{
-		Operation: jmodels.CommitOperationCreate, Collection: tangled.LabelDefinitionNSID, RKey: rkey, Record: raw}}
+	return &jetstream.Event{Did: did, Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationCreate, Collection: tangled.LabelDefinitionNSID, RKey: rkey, Record: raw}}
 }
 
-func mustIngestOp(t *testing.T, ing *Ingester, e *jmodels.Event) {
+func mustIngestOp(t *testing.T, ing *Ingester, e *jetstream.Event) {
 	t.Helper()
 	if err := ing.ingestLabelOp(context.Background(), e, ing.Logger); err != nil {
 		t.Fatalf("ingestLabelOp: %v", err)
@@ -158,7 +158,7 @@ func runFold(t *testing.T, tc foldCase, steps []labelStep) map[string][]string {
 		}
 		return out
 	}
-	kind := map[string]string{"create": jmodels.CommitOperationCreate, "update": jmodels.CommitOperationUpdate, "delete": jmodels.CommitOperationDelete}
+	kind := map[string]string{"create": jetstream.CommitOperationCreate, "update": jetstream.CommitOperationUpdate, "delete": jetstream.CommitOperationDelete}
 	for _, s := range steps {
 		perform := s.perform
 		if perform == "" {
@@ -232,7 +232,7 @@ func TestIngestLabelOp_ReingestIsIdempotent(t *testing.T) {
 	ing := newLabelIngester(t)
 	subject := seedRepoAndIssue(t, ing.Db, labelOwner, labelRepoDid, "issue1")
 	def := seedLabelDef(t, ing.Db, labelRepoDid, labelOwner, "prio", "priority", []string{tangled.RepoIssueNSID}, true, true)
-	e := labelOpEvent(t, jmodels.CommitOperationCreate, labelOwner, "op1", string(subject), labelPerform,
+	e := labelOpEvent(t, jetstream.CommitOperationCreate, labelOwner, "op1", string(subject), labelPerform,
 		[][2]string{{def.String(), "high"}, {def.String(), "low"}}, nil)
 
 	mustIngestOp(t, ing, e)
@@ -284,7 +284,7 @@ func TestIngestLabelOp_Parking(t *testing.T) {
 				seedDef(ing)
 			}
 
-			mustIngestOp(t, ing, labelOpEvent(t, jmodels.CommitOperationCreate, tt.author, "op1", string(subject), labelPerform,
+			mustIngestOp(t, ing, labelOpEvent(t, jetstream.CommitOperationCreate, tt.author, "op1", string(subject), labelPerform,
 				[][2]string{{defUri, "high"}}, nil))
 			if n := pendingCount(t, ing.Db, subject); n != 1 {
 				t.Fatalf("op must park while its %s is missing, pending=%d", tt.missing, n)
@@ -302,7 +302,7 @@ func TestIngestLabelOp_Parking(t *testing.T) {
 					t.Fatalf("ingest def: %v", err)
 				}
 			case "delete-then-def":
-				mustIngestOp(t, ing, labelOpEvent(t, jmodels.CommitOperationDelete, tt.author, "op1", string(subject), "", nil, nil))
+				mustIngestOp(t, ing, labelOpEvent(t, jetstream.CommitOperationDelete, tt.author, "op1", string(subject), "", nil, nil))
 				if n := pendingCount(t, ing.Db, subject); n != 0 {
 					t.Fatalf("deleting a parked op must unpark it, pending=%d", n)
 				}
@@ -332,14 +332,14 @@ func TestIngestLabelOp_DeauthorizedUpdatePreservesPriorOps(t *testing.T) {
 	subject := seedRepoAndIssue(t, ing.Db, labelOwner, labelRepoDid, "issue1")
 	def := seedLabelDef(t, ing.Db, labelRepoDid, labelOwner, "prio", "priority", []string{tangled.RepoIssueNSID}, true, true)
 
-	mustIngestOp(t, ing, labelOpEvent(t, jmodels.CommitOperationCreate, author, "op1", string(subject), labelPerform,
+	mustIngestOp(t, ing, labelOpEvent(t, jetstream.CommitOperationCreate, author, "op1", string(subject), labelPerform,
 		[][2]string{{def.String(), "high"}}, nil))
 	if got := subjectLabels(t, ing.Db, subject); !slices.Equal(got, []string{"priority:high"}) {
 		t.Fatalf("authorized create: got %v", got)
 	}
 
 	ing.Acl = stubAcl{}
-	mustIngestOp(t, ing, labelOpEvent(t, jmodels.CommitOperationUpdate, author, "op1", string(subject), labelPerform,
+	mustIngestOp(t, ing, labelOpEvent(t, jetstream.CommitOperationUpdate, author, "op1", string(subject), labelPerform,
 		[][2]string{{def.String(), "low"}}, nil))
 	if got := subjectLabels(t, ing.Db, subject); !slices.Equal(got, []string{"priority:high"}) {
 		t.Fatalf("a now-unauthorized update must neither apply nor erase the prior authorized op, got %v", got)
@@ -352,7 +352,7 @@ func TestIngestLabelOp_DeauthorizedRedeliveryPreservesPriorOps(t *testing.T) {
 	subject := seedRepoAndIssue(t, ing.Db, labelOwner, labelRepoDid, "issue1")
 	def := seedLabelDef(t, ing.Db, labelRepoDid, labelOwner, "prio", "priority", []string{tangled.RepoIssueNSID}, true, true)
 
-	create := labelOpEvent(t, jmodels.CommitOperationCreate, author, "op1", string(subject), labelPerform,
+	create := labelOpEvent(t, jetstream.CommitOperationCreate, author, "op1", string(subject), labelPerform,
 		[][2]string{{def.String(), "high"}}, nil)
 	mustIngestOp(t, ing, create)
 	if got := subjectLabels(t, ing.Db, subject); !slices.Equal(got, []string{"priority:high"}) {
@@ -371,14 +371,14 @@ func TestIngestLabelOp_DefDeleteDropsOps(t *testing.T) {
 	subject := seedRepoAndIssue(t, ing.Db, labelOwner, labelRepoDid, "issue1")
 	def := seedLabelDef(t, ing.Db, labelRepoDid, labelOwner, "prio", "priority", []string{tangled.RepoIssueNSID}, true, true)
 
-	mustIngestOp(t, ing, labelOpEvent(t, jmodels.CommitOperationCreate, labelOwner, "op1", string(subject), labelPerform,
+	mustIngestOp(t, ing, labelOpEvent(t, jetstream.CommitOperationCreate, labelOwner, "op1", string(subject), labelPerform,
 		[][2]string{{def.String(), "high"}}, nil))
 	if got := subjectLabels(t, ing.Db, subject); !slices.Equal(got, []string{"priority:high"}) {
 		t.Fatalf("after create: got %v", got)
 	}
 
-	del := &jmodels.Event{Did: labelOwner, Kind: jmodels.EventKindCommit, Commit: &jmodels.Commit{
-		Operation: jmodels.CommitOperationDelete, Collection: tangled.LabelDefinitionNSID, RKey: "prio"}}
+	del := &jetstream.Event{Did: labelOwner, Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationDelete, Collection: tangled.LabelDefinitionNSID, RKey: "prio"}}
 	if err := ing.ingestLabelDefinition(del, ing.Logger); err != nil {
 		t.Fatalf("ingest def delete: %v", err)
 	}

@@ -7,8 +7,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/bluesky-social/jetstream/pkg/models"
 )
 
 func TestTheCursorNeverPassesAnUnfinishedEvent(t *testing.T) {
@@ -44,15 +42,15 @@ func TestTheCursorNeverPassesAnUnfinishedEvent(t *testing.T) {
 func TestAHeldEventKeepsTheCursorBehindIt(t *testing.T) {
 	j := &JetstreamClient{wantedDids: make(Set[string])}
 	var held *Ticket
-	wrapped := j.withDidFilter(func(ctx context.Context, e *models.Event) error {
+	wrapped := j.withDidFilter(func(ctx context.Context, e *Event) error {
 		if e.TimeUS == 100 {
 			held = Hold(ctx)
 		}
 		return nil
 	})
 
-	_ = wrapped(context.Background(), &models.Event{Did: "did:plc:a", TimeUS: 100})
-	_ = wrapped(context.Background(), &models.Event{Did: "did:plc:a", TimeUS: 200})
+	_ = wrapped(context.Background(), &Event{Did: "did:plc:a", TimeUS: 100})
+	_ = wrapped(context.Background(), &Event{Did: "did:plc:a", TimeUS: 200})
 	if got := j.lastSeenUs.Load(); got != 0 {
 		t.Fatalf("cursor = %d with an earlier event still held, want it untouched", got)
 	}

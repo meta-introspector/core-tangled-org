@@ -10,9 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bluesky-social/jetstream/pkg/models"
-
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 )
 
 const (
@@ -29,13 +28,13 @@ type ingestTicket interface {
 
 type ingestItem struct {
 	ctx    context.Context
-	e      *models.Event
+	e      *jetstream.Event
 	ticket ingestTicket
 }
 
 // same repo always lands on the same shard, that's where ordering comes from
 type ingestShards struct {
-	apply  func(context.Context, *models.Event) error
+	apply  func(context.Context, *jetstream.Event) error
 	queues [ingestShardCount]chan ingestItem
 	wg     sync.WaitGroup
 
@@ -46,7 +45,7 @@ type ingestShards struct {
 	quitOne sync.Once
 }
 
-func newIngestShards(ctx context.Context, apply func(context.Context, *models.Event) error) *ingestShards {
+func newIngestShards(ctx context.Context, apply func(context.Context, *jetstream.Event) error) *ingestShards {
 	sh := &ingestShards{apply: apply, quit: make(chan struct{})}
 	for i := range sh.queues {
 		sh.queues[i] = make(chan ingestItem, ingestShardQueue)
@@ -56,8 +55,8 @@ func newIngestShards(ctx context.Context, apply func(context.Context, *models.Ev
 }
 
 // declarations shard by the repo they name, which puts them behind its other events
-func ingestShardKey(e *models.Event) string {
-	if e.Commit != nil && e.Commit.Collection == org_tangled.RepoDeclarationNSID && e.Commit.Operation != models.CommitOperationDelete {
+func ingestShardKey(e *jetstream.Event) string {
+	if e.Commit != nil && e.Commit.Collection == org_tangled.RepoDeclarationNSID && e.Commit.Operation != jetstream.CommitOperationDelete {
 		var declaration org_tangled.RepoDeclaration
 		if json.Unmarshal(e.Commit.Record, &declaration) == nil && declaration.Repo != "" {
 			return declaration.Repo
@@ -70,7 +69,7 @@ func ingestShardOf(key string) int {
 	return int(fnv32a(key) % ingestShardCount)
 }
 
-func (sh *ingestShards) dispatch(ctx context.Context, e *models.Event, ticket ingestTicket) error {
+func (sh *ingestShards) dispatch(ctx context.Context, e *jetstream.Event, ticket ingestTicket) error {
 	sh.mu.RLock()
 	defer sh.mu.RUnlock()
 	if sh.stopped {

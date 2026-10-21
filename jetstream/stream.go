@@ -2,6 +2,7 @@ package jetstream
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -11,17 +12,32 @@ import (
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	"github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/gorilla/websocket"
 	"github.com/klauspost/compress/zstd"
 )
 
-// hydrant pings every 30s, so this much silence means a dead connection
-// that would otherwise block the read forever
+// bsky jetstream compresses with this dictionary, and hydrant's frames decode with it too
+//
+//go:embed zstd_dictionary
+var zstdDictionary []byte
+
+const (
+	EventKindCommit   = "commit"
+	EventKindAccount  = "account"
+	EventKindIdentity = "identity"
+
+	CommitOperationCreate = "create"
+	CommitOperationUpdate = "update"
+	CommitOperationDelete = "delete"
+)
+
+// hydrant pings every 30s, so 90s of silence means the connection is dead
 const defaultReadTimeout = 90 * time.Second
 
-// what hydrant's /subscribe sends, which is indigo's event plus the `live`
-// flag its models drop
+// refused dials fail instantly, without the wait this loop spins hot
+const reconnectDelay = time.Second
+
+// indigo's jetstream event plus a live flag on commits, which is what hydrant's /subscribe sends
 type Event struct {
 	Did      string                                  `json:"did"`
 	TimeUS   int64                                   `json:"time_us"`
@@ -53,11 +69,10 @@ type StreamConfig struct {
 	EventTypes []string
 	Compress   bool
 
-	// the handler's own store, read on every (re)connect. ok is false when it
-	// has no cursor yet, which replays from 0 instead of joining the live tail
-	Cursor func() (timeUs int64, ok bool, err error)
-	// resume this far before the cursor. time_us is stamped per instance, so
-	// after a reconnect to another one the same events can carry other stamps
+	// read on every connect, ok false replays from 0 unless TailWhenNoCursor is set
+	Cursor           func() (timeUs int64, ok bool, err error)
+	TailWhenNoCursor bool
+	// each hydrant stamps time_us its own way, so resume a little before the cursor
 	Rewind time.Duration
 
 	ReadTimeout    time.Duration
@@ -84,7 +99,7 @@ func NewStream(cfg StreamConfig, logger *slog.Logger) (*Stream, error) {
 	}
 	s := &Stream{cfg: cfg, l: logger}
 	if cfg.Compress {
-		dec, err := zstd.NewReader(nil, zstd.WithDecoderDicts(models.ZSTDDictionary))
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderDicts(zstdDictionary))
 		if err != nil {
 			return nil, fmt.Errorf("creating zstd decoder: %w", err)
 		}
@@ -107,21 +122,32 @@ func (s *Stream) Run(ctx context.Context, handle func(context.Context, *Event) e
 	}
 }
 
-func (s *Stream) resumeCursor() (int64, error) {
+// nil leaves the cursor param off, which starts at the live tail
+func (s *Stream) resumeCursor() (*int64, error) {
 	us, ok, err := s.cfg.Cursor()
-	if err != nil || !ok {
-		return 0, err
+	if err != nil {
+		return nil, err
 	}
-	return max(us-s.cfg.Rewind.Microseconds(), 0), nil
+	if !ok {
+		if s.cfg.TailWhenNoCursor {
+			return nil, nil
+		}
+		us = 0
+	}
+	cursor := max(us-s.cfg.Rewind.Microseconds(), 0)
+	return &cursor, nil
 }
 
-func (s *Stream) url(cursor int64) (string, error) {
+func (s *Stream) url(cursor *int64) (string, error) {
 	u, err := url.Parse(s.cfg.Endpoint)
 	if err != nil {
 		return "", fmt.Errorf("parsing endpoint %q: %w", s.cfg.Endpoint, err)
 	}
 	q := u.Query()
-	q.Set("cursor", strconv.FormatInt(cursor, 10))
+	q.Del("cursor")
+	if cursor != nil {
+		q.Set("cursor", strconv.FormatInt(*cursor, 10))
+	}
 	q.Del("wantedCollections")
 	for _, nsid := range s.cfg.Collections {
 		q.Add("wantedCollections", nsid)
@@ -152,7 +178,7 @@ func (s *Stream) readOnce(ctx context.Context, handle func(context.Context, *Eve
 		header.Set("Socket-Encoding", "zstd")
 	}
 
-	s.l.Info("connecting to stream", "endpoint", s.cfg.Endpoint, "cursor", cursor)
+	s.l.Info("connecting to stream", "url", target)
 	con, _, err := websocket.DefaultDialer.DialContext(ctx, target, header)
 	if err != nil {
 		return err

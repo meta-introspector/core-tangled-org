@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 )
 
 func init() {
@@ -71,9 +71,9 @@ func init() {
 				}
 				repo := rs[i%len(rs)]
 				who := syntax.DID(fmt.Sprintf("did:plc:collab%02d", i%26))
-				op := jmodels.CommitOperationCreate
+				op := jetstream.CommitOperationCreate
 				if (i/len(rs))%2 == 1 {
-					op = jmodels.CommitOperationDelete
+					op = jetstream.CommitOperationDelete
 					repo.knot.erase(repo.did, org_tangled.GraphCollaboratorNSID, who.String())
 				} else {
 					repo.knot.put(repo.did, org_tangled.GraphCollaboratorNSID, who.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -65,11 +65,11 @@ func (e *ensureEnv) wantNoCollaboratorRows(t *testing.T) {
 	}
 }
 
-func collaboratorCommit(repo syntax.DID, rkey syntax.DID, operation string) *models.Event {
-	return &models.Event{
+func collaboratorCommit(repo syntax.DID, rkey syntax.DID, operation string) *jetstream.Event {
+	return &jetstream.Event{
 		Did:  repo.String(),
-		Kind: models.EventKindCommit,
-		Commit: &models.Commit{
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
 			Operation:  operation,
 			Collection: org_tangled.GraphCollaboratorNSID,
 			RKey:       rkey.String(),
@@ -78,7 +78,7 @@ func collaboratorCommit(repo syntax.DID, rkey syntax.DID, operation string) *mod
 	}
 }
 
-func (e *ensureEnv) ingest(t *testing.T, event *models.Event) {
+func (e *ensureEnv) ingest(t *testing.T, event *jetstream.Event) {
 	t.Helper()
 	if err := e.s.ingest()(context.Background(), event); err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestCollaboratorCreateEventForAGrantTheKnotLacksGrantsNothing(t *testing.T)
 	env.serve("repo")
 	env.ensure(t)
 
-	env.ingest(t, collaboratorCommit(testRepoDid, testBob, models.CommitOperationCreate))
+	env.ingest(t, collaboratorCommit(testRepoDid, testBob, jetstream.CommitOperationCreate))
 
 	env.wantNoPushFor(t, testBob)
 	env.wantPush(t, testOwner, true)
@@ -117,7 +117,7 @@ func TestCollaboratorDeleteEventForAGrantTheKnotKeepsRemovesNothing(t *testing.T
 	env.serve("repo", testBob)
 	env.ensure(t)
 
-	env.ingest(t, collaboratorCommit(testRepoDid, testBob, models.CommitOperationDelete))
+	env.ingest(t, collaboratorCommit(testRepoDid, testBob, jetstream.CommitOperationDelete))
 
 	env.wantPush(t, testBob, true)
 	if rows := env.collaboratorRows(t); len(rows) != 1 {
@@ -132,11 +132,11 @@ func TestCollaboratorEventsFromNonRepoDidsGrantNothing(t *testing.T) {
 	before := env.knot.count()
 
 	// anyone can write this record into their own repo, only the served repo's did counts
-	events := map[string]*models.Event{
-		"naming themselves":      collaboratorCommit(testBob, testBob, models.CommitOperationCreate),
-		"naming the served repo": collaboratorCommit(testBob, testRepoDid, models.CommitOperationCreate),
-		"from the owner's pds":   collaboratorCommit(testOwner, testBob, models.CommitOperationCreate),
-		"naming someone else":    collaboratorCommit(testCarol, testBob, models.CommitOperationUpdate),
+	events := map[string]*jetstream.Event{
+		"naming themselves":      collaboratorCommit(testBob, testBob, jetstream.CommitOperationCreate),
+		"naming the served repo": collaboratorCommit(testBob, testRepoDid, jetstream.CommitOperationCreate),
+		"from the owner's pds":   collaboratorCommit(testOwner, testBob, jetstream.CommitOperationCreate),
+		"naming someone else":    collaboratorCommit(testCarol, testBob, jetstream.CommitOperationUpdate),
 	}
 	for name, event := range events {
 		t.Run(name, func(t *testing.T) {
@@ -157,12 +157,12 @@ func TestCollaboratorGrantAndRemovalReachPushAccessThroughTheIngester(t *testing
 	env.wantNoPushFor(t, testBob)
 
 	env.grant(testBob)
-	env.ingest(t, collaboratorCommit(testRepoDid, testBob, models.CommitOperationCreate))
+	env.ingest(t, collaboratorCommit(testRepoDid, testBob, jetstream.CommitOperationCreate))
 	env.wantPush(t, testBob, true)
 	env.wantNoPushFor(t, testCarol)
 
 	env.revoke(testBob)
-	env.ingest(t, collaboratorCommit(testRepoDid, testBob, models.CommitOperationDelete))
+	env.ingest(t, collaboratorCommit(testRepoDid, testBob, jetstream.CommitOperationDelete))
 	env.wantNoPushFor(t, testBob)
 	env.wantNoCollaboratorRows(t)
 	env.wantPush(t, testOwner, true)
@@ -263,7 +263,7 @@ func TestCollaboratorEventWithAnOversizedListGoesInTheRetrySet(t *testing.T) {
 		env.grant(syntax.DID(fmt.Sprintf("did:plc:flood%d", i)))
 	}
 
-	env.ingest(t, collaboratorCommit(testRepoDid, "did:plc:flood0", models.CommitOperationCreate))
+	env.ingest(t, collaboratorCommit(testRepoDid, "did:plc:flood0", jetstream.CommitOperationCreate))
 
 	if attempts, err := env.s.db.RepoRetryAttempts(testRepoDid); err != nil || attempts != 1 {
 		t.Fatalf("retry attempts = %d, %v, want the repo in the retry set", attempts, err)

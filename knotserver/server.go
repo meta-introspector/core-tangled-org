@@ -93,7 +93,7 @@ func Run(ctx context.Context, cmd *cli.Command) error {
 
 	e.E.EnableAutoSave(true)
 
-	jc, err := jetstream.NewJetstreamClient(c.Server.JetstreamEndpoint, "knotserver", []string{
+	jc, err := jetstream.NewJetstreamClient(c.Server.JetstreamEndpoint, []string{
 		tangled.PublicKeyNSID,
 		tangled.RepoNSID,
 	}, nil, log.SubLogger(logger, "jetstream"), db, true, c.Server.LogDids)

@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 )
 
 func (e *ensureEnv) markCollaboratorEvent(t *testing.T, who syntax.DID, op string) {
@@ -36,9 +36,9 @@ func TestAPastTheCapRepoStillTakesAGrantAndARevokeOneRecordAtATime(t *testing.T)
 	}
 
 	env.revoke(testBob)
-	env.markCollaboratorEvent(t, testBob, models.CommitOperationDelete)
+	env.markCollaboratorEvent(t, testBob, jetstream.CommitOperationDelete)
 	env.grant(testCarol)
-	env.markCollaboratorEvent(t, testCarol, models.CommitOperationCreate)
+	env.markCollaboratorEvent(t, testCarol, jetstream.CommitOperationCreate)
 
 	before := env.knot.count()
 	env.s.runRepoJob(context.Background(), testRepoDid)
@@ -62,7 +62,7 @@ func TestACollaboratorEventOnASyncableRepoIsCoveredByTheFullSync(t *testing.T) {
 	env.ensure(t)
 
 	env.grant(testCarol)
-	env.markCollaboratorEvent(t, testCarol, models.CommitOperationCreate)
+	env.markCollaboratorEvent(t, testCarol, jetstream.CommitOperationCreate)
 	before := env.knot.count()
 	env.s.runRepoJob(context.Background(), testRepoDid)
 
@@ -80,7 +80,7 @@ func TestACollaboratorMarkAppliedAfterAWipeDoesNotGrantAccessToTheWipedRepo(t *t
 	env.serve("repo")
 	env.ensure(t)
 	env.grant(testBob)
-	env.markCollaboratorEvent(t, testBob, models.CommitOperationCreate)
+	env.markCollaboratorEvent(t, testBob, jetstream.CommitOperationCreate)
 
 	// the wipe lands during the mark's knot lookup, fired by the first collaborator query
 	var wiped sync.Once

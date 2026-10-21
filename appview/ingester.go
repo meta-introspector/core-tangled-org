@@ -18,7 +18,6 @@ import (
 
 	"github.com/avast/retry-go/v4"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/ipfs/go-cid"
 	"golang.org/x/sync/errgroup"
@@ -33,6 +32,7 @@ import (
 	"tangled.org/core/appview/serververify"
 	"tangled.org/core/consts"
 	"tangled.org/core/idresolver"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
 	"tangled.org/core/repoverify"
@@ -56,15 +56,15 @@ type Ingester struct {
 	Verifier         repoverify.Verifier
 }
 
-type processFunc func(ctx context.Context, e *jmodels.Event) error
+type processFunc func(ctx context.Context, e *jetstream.Event) error
 
 func (i *Ingester) Ingest() processFunc {
-	return func(ctx context.Context, e *jmodels.Event) error {
+	return func(ctx context.Context, e *jetstream.Event) error {
 		var err error
 
 		l := i.Logger.With("kind", e.Kind)
 		switch e.Kind {
-		case jmodels.EventKindAccount:
+		case jetstream.EventKindAccount:
 			// TODO: sync account state to db
 			if e.Account.Active {
 				break
@@ -73,9 +73,9 @@ func (i *Ingester) Ingest() processFunc {
 			if *e.Account.Status == "deactivated" {
 				err = i.IdResolver.InvalidateIdent(ctx, e.Account.Did)
 			}
-		case jmodels.EventKindIdentity:
+		case jetstream.EventKindIdentity:
 			err = i.IdResolver.InvalidateIdent(ctx, e.Identity.Did)
-		case jmodels.EventKindCommit:
+		case jetstream.EventKindCommit:
 			l = l.With(
 				"nsid", e.Commit.Collection,
 				"did", e.Did,
@@ -191,14 +191,14 @@ func (i *Ingester) resolveOldFormatStar(raw json.RawMessage, star *models.Star, 
 	}
 }
 
-func (i *Ingester) ingestStar(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestStar(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	var err error
 	did := e.Did
 
 	l = l.With("handler", "ingestStar")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.FeedStar{}
 		unmarshalErr := json.Unmarshal(raw, &record)
@@ -245,7 +245,7 @@ func (i *Ingester) ingestStar(ctx context.Context, e *jmodels.Event, l *slog.Log
 		}
 
 		err = db.UpsertStar(i.Db, e.Commit.RKey, star)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		err = db.DeleteStarByRkey(i.Db, did, e.Commit.RKey)
 	}
 
@@ -258,14 +258,14 @@ func (i *Ingester) ingestStar(ctx context.Context, e *jmodels.Event, l *slog.Log
 	return nil
 }
 
-func (i *Ingester) ingestFollow(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestFollow(e *jetstream.Event, l *slog.Logger) error {
 	var err error
 	did := e.Did
 
 	l = l.With("handler", "ingestFollow")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.GraphFollow{}
 		err = json.Unmarshal(raw, &record)
@@ -291,7 +291,7 @@ func (i *Ingester) ingestFollow(e *jmodels.Event, l *slog.Logger) error {
 			SubjectDid: record.Subject,
 			FollowedAt: followedAt,
 		})
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		err = db.DeleteFollowByRkey(i.Db, did, e.Commit.RKey)
 	}
 
@@ -304,14 +304,14 @@ func (i *Ingester) ingestFollow(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestVouch(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestVouch(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	var err error
 	did := e.Did
 
 	l = l.With("handler", "ingestVouch")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.GraphVouch{}
 		err = json.Unmarshal(raw, &record)
@@ -385,7 +385,7 @@ func (i *Ingester) ingestVouch(ctx context.Context, e *jmodels.Event, l *slog.Lo
 			err = tx.Commit()
 		}
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		err = db.DeleteVouchByRkey(i.Db, did, e.Commit.RKey)
 	}
 
@@ -397,14 +397,14 @@ func (i *Ingester) ingestVouch(ctx context.Context, e *jmodels.Event, l *slog.Lo
 	return nil
 }
 
-func (i *Ingester) ingestPublicKey(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestPublicKey(e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestPublicKey")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		l.Debug("processing add of pubkey")
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.PublicKey{}
@@ -424,7 +424,7 @@ func (i *Ingester) ingestPublicKey(e *jmodels.Event, l *slog.Logger) error {
 		}
 
 		err = db.UpsertPublicKey(i.Db, pubKey)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		l.Debug("processing delete of pubkey")
 		err = db.DeletePublicKeyByRkey(i.Db, did, e.Commit.RKey)
 	}
@@ -438,14 +438,14 @@ func (i *Ingester) ingestPublicKey(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestArtifact(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestArtifact(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestArtifact")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.RepoArtifact{}
 		err = json.Unmarshal(raw, &record)
@@ -511,7 +511,7 @@ func (i *Ingester) ingestArtifact(ctx context.Context, e *jmodels.Event, l *slog
 		}
 
 		err = db.AddArtifact(i.Db, artifact)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		err = db.DeleteArtifact(i.Db, orm.FilterEq("did", did), orm.FilterEq("rkey", e.Commit.RKey))
 	}
 
@@ -523,7 +523,7 @@ func (i *Ingester) ingestArtifact(ctx context.Context, e *jmodels.Event, l *slog
 	return nil
 }
 
-func (i *Ingester) ingestProfile(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestProfile(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
@@ -534,7 +534,7 @@ func (i *Ingester) ingestProfile(ctx context.Context, e *jmodels.Event, l *slog.
 	}
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.ActorProfile{}
 		err = json.Unmarshal(raw, &record)
@@ -632,7 +632,7 @@ func (i *Ingester) ingestProfile(ctx context.Context, e *jmodels.Event, l *slog.
 				l.Warn("failed to update preferred handle cache", "err", execErr)
 			}
 		}
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		tx, beginErr := i.Db.Begin()
 		if beginErr != nil {
 			return fmt.Errorf("failed to start transaction: %w", beginErr)
@@ -664,14 +664,14 @@ func (i *Ingester) ingestProfile(ctx context.Context, e *jmodels.Event, l *slog.
 	return nil
 }
 
-func (i *Ingester) ingestSpindleMember(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestSpindleMember(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestSpindleMember")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.SpindleMember{}
 		err = json.Unmarshal(raw, &record)
@@ -769,7 +769,7 @@ func (i *Ingester) ingestSpindleMember(ctx context.Context, e *jmodels.Event, l 
 		committed = true
 
 		l.Info("upserted spindle member")
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		rkey := e.Commit.RKey
 
 		// get record from db first
@@ -826,14 +826,14 @@ func (i *Ingester) ingestSpindleMember(ctx context.Context, e *jmodels.Event, l 
 	return nil
 }
 
-func (i *Ingester) ingestSpindle(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestSpindle(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestSpindle")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.Spindle{}
 		err = json.Unmarshal(raw, &record)
@@ -860,7 +860,7 @@ func (i *Ingester) ingestSpindle(ctx context.Context, e *jmodels.Event, l *slog.
 		l.Info("ingested record", "instance", instance)
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		instance := e.Commit.RKey
 
 		// get record from db first
@@ -926,7 +926,7 @@ func (i *Ingester) ingestSpindle(ctx context.Context, e *jmodels.Event, l *slog.
 	return nil
 }
 
-func (i *Ingester) ingestString(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestString(e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 
@@ -935,7 +935,7 @@ func (i *Ingester) ingestString(e *jmodels.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestString")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.String{}
 		err = json.Unmarshal(raw, &record)
@@ -959,7 +959,7 @@ func (i *Ingester) ingestString(e *jmodels.Event, l *slog.Logger) error {
 		l.Info("ingested record")
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.DeleteString(
 			i.Db,
 			orm.FilterEq("did", did),
@@ -976,14 +976,14 @@ func (i *Ingester) ingestString(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestKnotMember(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestKnotMember(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestKnotMember")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.KnotMember{}
 		err = json.Unmarshal(raw, &record)
@@ -1081,7 +1081,7 @@ func (i *Ingester) ingestKnotMember(ctx context.Context, e *jmodels.Event, l *sl
 		committed = true
 
 		l.Info("upserted knot member")
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		rkey := e.Commit.RKey
 
 		members, err := db.GetKnotMembers(
@@ -1141,14 +1141,14 @@ func (i *Ingester) ingestKnotMember(ctx context.Context, e *jmodels.Event, l *sl
 	return nil
 }
 
-func (i *Ingester) ingestKnot(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestKnot(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	var err error
 
 	l = l.With("handler", "ingestKnot")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.Knot{}
 		err = json.Unmarshal(raw, &record)
@@ -1172,7 +1172,7 @@ func (i *Ingester) ingestKnot(ctx context.Context, e *jmodels.Event, l *slog.Log
 		l.Info("ingested record", "domain", domain)
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		domain := e.Commit.RKey
 
 		// get record from db first
@@ -1351,7 +1351,7 @@ func (i *Ingester) SweepPendingVerifications() {
 	g.Wait()
 }
 
-func (i *Ingester) ingestIssue(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestIssue(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 
@@ -1360,7 +1360,7 @@ func (i *Ingester) ingestIssue(ctx context.Context, e *jmodels.Event, l *slog.Lo
 	l = l.With("handler", "ingestIssue")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.RepoIssue{}
 		err = json.Unmarshal(raw, &record)
@@ -1420,7 +1420,7 @@ func (i *Ingester) ingestIssue(ctx context.Context, e *jmodels.Event, l *slog.Lo
 		l.Info("ingested record")
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		tx, err := i.Db.BeginTx(ctx, nil)
 		if err != nil {
 			l.Error("failed to begin transaction", "err", err)
@@ -1448,7 +1448,7 @@ func (i *Ingester) ingestIssue(ctx context.Context, e *jmodels.Event, l *slog.Lo
 	return nil
 }
 
-func (i *Ingester) ingestPull(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestPull(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 
@@ -1457,7 +1457,7 @@ func (i *Ingester) ingestPull(ctx context.Context, e *jmodels.Event, l *slog.Log
 	l = l.With("handler", "ingestPull")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.RepoPull{}
 		err = json.Unmarshal(raw, &record)
@@ -1576,7 +1576,7 @@ func (i *Ingester) ingestPull(ctx context.Context, e *jmodels.Event, l *slog.Log
 		l.Info("ingested record")
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		tx, err := i.Db.BeginTx(ctx, nil)
 		if err != nil {
 			l.Error("failed to begin transaction", "err", err)
@@ -1683,7 +1683,7 @@ var pullStatusSpec = stateIngestSpec{
 	del:       db.DeletePullStatus,
 }
 
-func (i *Ingester) ingestState(ctx context.Context, e *jmodels.Event, l *slog.Logger, spec stateIngestSpec) error {
+func (i *Ingester) ingestState(ctx context.Context, e *jetstream.Event, l *slog.Logger, spec stateIngestSpec) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 	nsid := e.Commit.Collection
@@ -1691,9 +1691,9 @@ func (i *Ingester) ingestState(ctx context.Context, e *jmodels.Event, l *slog.Lo
 	l = l.With("handler", "ingestState", "nsid", nsid)
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		return i.applyStateRecord(ctx, did, rkey, nsid, e.Commit.Record, spec, l)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		return i.deleteStateRecord(ctx, did, rkey, nsid, spec, l)
 	}
 
@@ -1894,14 +1894,14 @@ func (i *Ingester) ReconcilePendingState() {
 }
 
 // ingestIssueComment ingests legacy sh.tangled.repo.issue.comment deletions
-func (i *Ingester) ingestIssueComment(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestIssueComment(e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestIssueComment")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		// no-op. sh.tangled.repo.issue.comment is deprecated
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.PurgeComments(
 			i.Db,
 			orm.FilterEq("did", e.Did),
@@ -1917,14 +1917,14 @@ func (i *Ingester) ingestIssueComment(e *jmodels.Event, l *slog.Logger) error {
 }
 
 // ingestPullComment ingests legacy sh.tangled.repo.pull.comment deletions
-func (i *Ingester) ingestPullComment(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestPullComment(e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestPullComment")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		// no-op. sh.tangled.repo.pull.comment is deprecated
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.PurgeComments(
 			i.Db,
 			orm.FilterEq("did", e.Did),
@@ -1939,7 +1939,7 @@ func (i *Ingester) ingestPullComment(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestComment(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestComment(e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 	cid := e.Commit.CID
@@ -1951,7 +1951,7 @@ func (i *Ingester) ingestComment(e *jmodels.Event, l *slog.Logger) error {
 	ctx := context.Background()
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.FeedComment{}
 		err = json.Unmarshal(raw, &record)
@@ -1988,7 +1988,7 @@ func (i *Ingester) ingestComment(e *jmodels.Event, l *slog.Logger) error {
 			return err
 		}
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.DeleteComments(
 			i.Db,
 			orm.FilterEq("did", did),
@@ -2003,14 +2003,14 @@ func (i *Ingester) ingestComment(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestReaction(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestReaction(e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 
 	l = l.With("handler", "ingestReaction")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.FeedReaction{}
 		if err := json.Unmarshal(raw, &record); err != nil {
@@ -2044,7 +2044,7 @@ func (i *Ingester) ingestReaction(e *jmodels.Event, l *slog.Logger) error {
 			return fmt.Errorf("failed to upsert reaction: %w", err)
 		}
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.DeleteReactionByRkey(i.Db, did, rkey); err != nil {
 			return fmt.Errorf("failed to delete reaction record: %w", err)
 		}
@@ -2054,7 +2054,7 @@ func (i *Ingester) ingestReaction(e *jmodels.Event, l *slog.Logger) error {
 	return nil
 }
 
-func (i *Ingester) ingestLabelDefinition(e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestLabelDefinition(e *jetstream.Event, l *slog.Logger) error {
 	did := e.Did
 	rkey := e.Commit.RKey
 
@@ -2063,7 +2063,7 @@ func (i *Ingester) ingestLabelDefinition(e *jmodels.Event, l *slog.Logger) error
 	l = l.With("handler", "ingestLabelDefinition")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		raw := json.RawMessage(e.Commit.Record)
 		record := tangled.LabelDefinition{}
 		err = json.Unmarshal(raw, &record)
@@ -2085,14 +2085,14 @@ func (i *Ingester) ingestLabelDefinition(e *jmodels.Event, l *slog.Logger) error
 			return fmt.Errorf("failed to create labeldef: %w", err)
 		}
 
-		if e.Commit.Operation == jmodels.CommitOperationCreate {
+		if e.Commit.Operation == jetstream.CommitOperationCreate {
 			i.drainPendingLabelOps(l)
 		}
 
 		l.Info("ingested record")
 		return nil
 
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := db.DeleteLabelDefinition(
 			i.Db,
 			orm.FilterEq("did", did),
@@ -2108,15 +2108,15 @@ func (i *Ingester) ingestLabelDefinition(e *jmodels.Event, l *slog.Logger) error
 	return nil
 }
 
-func (i *Ingester) ingestLabelOp(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestLabelOp(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestLabelOp")
 	did := e.Did
 	rkey := e.Commit.RKey
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		return i.applyLabelOpRecord(ctx, did, rkey, e.Commit.Record, l)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		return i.deleteLabelOpRecord(ctx, did, rkey, l)
 	}
 

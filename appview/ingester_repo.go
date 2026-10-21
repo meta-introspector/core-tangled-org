@@ -13,24 +13,24 @@ import (
 
 	"github.com/avast/retry-go/v4"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 	"tangled.org/core/repoident"
 	"tangled.org/core/repoverify"
 )
 
-func (i *Ingester) ingestRepo(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestRepo(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestRepo")
 
 	switch e.Commit.Operation {
-	case jmodels.CommitOperationCreate:
+	case jetstream.CommitOperationCreate:
 		return i.ingestRepoCreate(ctx, e, l)
-	case jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationUpdate:
 		return i.ingestRepoUpdate(ctx, e, l)
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		return i.ingestRepoDelete(ctx, e, l)
 	default:
 		l.Info("unknown repo operation")
@@ -38,7 +38,7 @@ func (i *Ingester) ingestRepo(ctx context.Context, e *jmodels.Event, l *slog.Log
 	}
 }
 
-func (i *Ingester) ingestRepoCreate(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestRepoCreate(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestRepoCreate")
 
 	record := tangled.Repo{}
@@ -191,7 +191,7 @@ func (i *Ingester) ensureRepoOwnerPermissions(ownerDid, knot, repo string) error
 	return i.Enforcer.E.SavePolicy()
 }
 
-func (i *Ingester) ingestRepoUpdate(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestRepoUpdate(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestRepoUpdate")
 
 	record := tangled.Repo{}
@@ -260,7 +260,7 @@ func (i *Ingester) ingestRepoUpdate(ctx context.Context, e *jmodels.Event, l *sl
 	return nil
 }
 
-func (i *Ingester) ingestRepoDelete(ctx context.Context, e *jmodels.Event, l *slog.Logger) error {
+func (i *Ingester) ingestRepoDelete(ctx context.Context, e *jetstream.Event, l *slog.Logger) error {
 	l = l.With("handler", "ingestRepoDelete")
 
 	repo, err := db.GetRepo(i.Db,

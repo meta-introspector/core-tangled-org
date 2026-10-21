@@ -187,9 +187,6 @@ schema = 3
     version = "v0.0.0-20261021233448-bf24d47f0126"
     hash = "sha256-t2n8entmHp3SqbRfQplOXF3p8QbqDmobamwiMeX+z5o="
     replaced = "tangled.org/ptr.pet/indigo"
-  [mod."github.com/bluesky-social/jetstream"]
-    version = "v0.0.0-20260226214936-e0274250f654"
-    hash = "sha256-VE93NvI3PreteLHnlv7WT6GgH2vSjtoFjMygCmrznfg="
   [mod."github.com/bmatcuk/doublestar"]
     version = "v1.3.4"
     hash = "sha256-QcHL9WGVAH3vIs4FZH+w1DJxdCHnXkkzODtOfhKR0X0="
@@ -401,9 +398,6 @@ schema = 3
   [mod."github.com/gobwas/glob"]
     version = "v0.2.3"
     hash = "sha256-hYHMUdwxVkMOjSKjR7UWO0D0juHdI4wL8JEy5plu/Jc="
-  [mod."github.com/goccy/go-json"]
-    version = "v0.11.2"
-    hash = "sha256-MMFJd0ePB1LuLce8Mgpo0WxhJqSQT5Mt/oQfzMneWZM="
   [mod."github.com/godbus/dbus/v5"]
     version = "v5.1.0"
     hash = "sha256-xOCMJpQK3KTmHTPn/CdqI4j0eENCtMmJDgAIoYqYOEY="

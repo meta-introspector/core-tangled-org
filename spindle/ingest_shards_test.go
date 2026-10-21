@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 )
 
 type ticketLog struct {
@@ -62,9 +62,9 @@ func ticketDone(log *ticketLog, name string) bool {
 	return slices.Contains(done, name)
 }
 
-func shardEvent(did, rkey string) *models.Event {
-	return &models.Event{Did: did, Kind: models.EventKindCommit, Commit: &models.Commit{
-		Operation: models.CommitOperationCreate, Collection: org_tangled.GraphCollaboratorNSID, RKey: rkey,
+func shardEvent(did, rkey string) *jetstream.Event {
+	return &jetstream.Event{Did: did, Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationCreate, Collection: org_tangled.GraphCollaboratorNSID, RKey: rkey,
 	}}
 }
 
@@ -103,7 +103,7 @@ func TestShardsKeepARepoInOrderWhileOtherReposGoOn(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var applied appliedLog
 	gate := make(chan struct{})
-	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
+	sh := newIngestShards(ctx, func(_ context.Context, e *jetstream.Event) error {
 		if e.Commit.RKey == "x1" {
 			<-gate
 		}
@@ -147,7 +147,7 @@ func TestShardsKeepARepoInOrderWhileOtherReposGoOn(t *testing.T) {
 func TestShardsDropEveryTicketTheyDidNotFinishAtShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	started := make(chan struct{})
-	sh := newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
+	sh := newIngestShards(ctx, func(ctx context.Context, e *jetstream.Event) error {
 		if e.Commit.RKey == "x1" {
 			close(started)
 			<-ctx.Done()
@@ -181,18 +181,18 @@ func TestShardsDropEveryTicketTheyDidNotFinishAtShutdown(t *testing.T) {
 func TestADeclarationQueuesBehindTheRepoItNames(t *testing.T) {
 	repo := syntax.DID("did:plc:repo")
 	record, _ := json.Marshal(org_tangled.RepoDeclaration{Repo: repo.String()})
-	declaration := &models.Event{Did: "did:plc:owner", Kind: models.EventKindCommit, Commit: &models.Commit{
-		Operation: models.CommitOperationCreate, Collection: org_tangled.RepoDeclarationNSID, RKey: "repo", Record: record,
+	declaration := &jetstream.Event{Did: "did:plc:owner", Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationCreate, Collection: org_tangled.RepoDeclarationNSID, RKey: "repo", Record: record,
 	}}
-	manifest := &models.Event{Did: repo.String(), Kind: models.EventKindCommit, Commit: &models.Commit{
-		Operation: models.CommitOperationUpdate, Collection: org_tangled.RepoManifestNSID, RKey: "self",
+	manifest := &jetstream.Event{Did: repo.String(), Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationUpdate, Collection: org_tangled.RepoManifestNSID, RKey: "self",
 	}}
 	if ingestShardOf(ingestShardKey(declaration)) != ingestShardOf(ingestShardKey(manifest)) {
 		t.Fatal("a declaration and the manifest of the repo it names are on different shards")
 	}
 
-	deleted := &models.Event{Did: "did:plc:owner", Kind: models.EventKindCommit, Commit: &models.Commit{
-		Operation: models.CommitOperationDelete, Collection: org_tangled.RepoDeclarationNSID, RKey: "repo",
+	deleted := &jetstream.Event{Did: "did:plc:owner", Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation: jetstream.CommitOperationDelete, Collection: org_tangled.RepoDeclarationNSID, RKey: "repo",
 	}}
 	if got := ingestShardKey(deleted); got != "did:plc:owner" {
 		t.Fatalf("a deleted declaration has no body, key = %q, want its owner", got)
@@ -202,7 +202,7 @@ func TestADeclarationQueuesBehindTheRepoItNames(t *testing.T) {
 func TestAPanickingHandlerSkipsItsEventAndTheShardGoesOn(t *testing.T) {
 	ctx := t.Context()
 	var applied appliedLog
-	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
+	sh := newIngestShards(ctx, func(_ context.Context, e *jetstream.Event) error {
 		if e.Commit.RKey == "poison" {
 			var m map[string]int
 			m["boom"] = 1
@@ -226,7 +226,7 @@ func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
 	for round := range 100 {
 		ctx, cancel := context.WithCancel(context.Background())
 		block := make(chan struct{})
-		sh := newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
+		sh := newIngestShards(ctx, func(ctx context.Context, e *jetstream.Event) error {
 			select {
 			case <-block:
 			case <-ctx.Done():
@@ -259,7 +259,7 @@ func TestAnEventThatFailsOnTheDbIsTriedAgainBeforeItIsGivenUp(t *testing.T) {
 	ingestRetryDelay = time.Millisecond
 	ctx := t.Context()
 	var calls atomic.Int32
-	sh := newIngestShards(ctx, func(context.Context, *models.Event) error {
+	sh := newIngestShards(ctx, func(context.Context, *jetstream.Event) error {
 		if calls.Add(1) < 3 {
 			return errors.New("database is locked")
 		}
@@ -279,7 +279,7 @@ func TestAnEventThatKeepsFailingLeavesTheCursorBehindItAndTheShardGoesOn(t *test
 	ingestRetryDelay = time.Millisecond
 	ctx := t.Context()
 	var applied appliedLog
-	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
+	sh := newIngestShards(ctx, func(_ context.Context, e *jetstream.Event) error {
 		if e.Commit.RKey == "broken" {
 			return errors.New("disk I/O error")
 		}

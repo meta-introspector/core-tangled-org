@@ -10,17 +10,17 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 )
 
 var (
-	opCreate = jmodels.CommitOperationCreate
-	opDelete = jmodels.CommitOperationDelete
+	opCreate = jetstream.CommitOperationCreate
+	opDelete = jetstream.CommitOperationDelete
 )
 
 // waits for the owner backfill, or a restart finds hydrant with work left

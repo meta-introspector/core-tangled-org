@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/gorilla/websocket"
 	"github.com/klauspost/compress/zstd"
 )
@@ -56,7 +55,12 @@ func (s *streamServer) query(n int) url.Values {
 	return s.queries[n]
 }
 
-// holds the connection open until the client hangs up
+func (s *streamServer) connects() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queries)
+}
+
 func drain(con *websocket.Conn) {
 	for {
 		if _, _, err := con.ReadMessage(); err != nil {
@@ -107,7 +111,7 @@ func TestStreamURLCarriesEachParamOnce(t *testing.T) {
 		Collections: []string{"org.tangled.track.ticket", "org.tangled.feed.comment"},
 		EventTypes:  []string{"live", "historical"},
 	})
-	got, err := s.url(0)
+	got, err := s.url(new(int64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +273,7 @@ func TestStreamPingsKeepAConnectionAlive(t *testing.T) {
 }
 
 func TestStreamDecodesZstdWithTheJetstreamDictionary(t *testing.T) {
-	enc, err := zstd.NewWriter(nil, zstd.WithEncoderDict(models.ZSTDDictionary))
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderDict(zstdDictionary))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,5 +289,33 @@ func TestStreamDecodesZstdWithTheJetstreamDictionary(t *testing.T) {
 	}
 	if got := srv.headers[0].Get("User-Agent"); got != "test" {
 		t.Errorf("User-Agent = %q, want test", got)
+	}
+}
+
+func TestStreamDecodesZstdWithoutADictionary(t *testing.T) {
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := newStreamServer(t, func(_ int, con *websocket.Conn) {
+		frame := enc.EncodeAll([]byte(`{"did":"d","time_us":7,"kind":"commit","commit":{"live":false}}`), nil)
+		con.WriteMessage(websocket.BinaryMessage, frame)
+		drain(con)
+	})
+	s := testStream(t, StreamConfig{Endpoint: srv.endpoint(), Compress: true})
+	run(t, s, func(e *Event) bool { return e.TimeUS == 7 && !e.Commit.IsLive() })
+}
+
+func TestStreamWithoutACursorTailsWhenAsked(t *testing.T) {
+	srv := newStreamServer(t, func(_ int, con *websocket.Conn) { drain(con) })
+	s := testStream(t, StreamConfig{Endpoint: srv.endpoint(), TailWhenNoCursor: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	go s.Run(ctx, func(context.Context, *Event) error { return nil })
+	for srv.connects() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if _, ok := srv.query(0)["cursor"]; ok {
+		t.Fatal("a stream with no cursor should connect without one")
 	}
 }

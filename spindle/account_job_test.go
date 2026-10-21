@@ -7,16 +7,16 @@ import (
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 
+	"tangled.org/core/jetstream"
 	"tangled.org/core/spindle/secrets"
 )
 
-func takedownEvent(did syntax.DID) *jmodels.Event {
+func takedownEvent(did syntax.DID) *jetstream.Event {
 	status := "takendown"
-	return &jmodels.Event{
+	return &jetstream.Event{
 		Did:     did.String(),
-		Kind:    jmodels.EventKindAccount,
+		Kind:    jetstream.EventKindAccount,
 		Account: &comatproto.SyncSubscribeRepos_Account{Did: did.String(), Active: false, Status: &status},
 	}
 }

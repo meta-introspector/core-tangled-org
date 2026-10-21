@@ -7,20 +7,20 @@ import (
 	"strings"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/knotserver/db"
 	knotxrpc "tangled.org/core/knotserver/xrpc"
 	"tangled.org/core/log"
 )
 
-func (h *Knot) processPublicKey(ctx context.Context, event *jmodels.Event) error {
+func (h *Knot) processPublicKey(ctx context.Context, event *jetstream.Event) error {
 	l := log.FromContext(ctx).With("handler", "processPublicKey", "did", event.Did, "rkey", event.Commit.RKey)
 	did := syntax.DID(event.Did)
 	rkey := syntax.RecordKey(event.Commit.RKey)
 
 	switch event.Commit.Operation {
-	case jmodels.CommitOperationCreate, jmodels.CommitOperationUpdate:
+	case jetstream.CommitOperationCreate, jetstream.CommitOperationUpdate:
 		var record tangled.PublicKey
 		if err := json.Unmarshal(json.RawMessage(event.Commit.Record), &record); err != nil {
 			return fmt.Errorf("failed to unmarshal record: %w", err)
@@ -35,7 +35,7 @@ func (h *Knot) processPublicKey(ctx context.Context, event *jmodels.Event) error
 			return fmt.Errorf("failed to upsert public key: %w", err)
 		}
 		l.Info("upserted public key from firehose")
-	case jmodels.CommitOperationDelete:
+	case jetstream.CommitOperationDelete:
 		if err := h.db.DeletePublicKeyByRkey(did, rkey); err != nil {
 			return fmt.Errorf("failed to delete public key: %w", err)
 		}
@@ -54,7 +54,7 @@ type targetRepo struct {
 	DefaultBranch string // default branch
 }
 
-func (h *Knot) processRepo(ctx context.Context, event *jmodels.Event) error {
+func (h *Knot) processRepo(ctx context.Context, event *jetstream.Event) error {
 	l := log.FromContext(ctx).With("handler", "processRepo", "did", event.Did, "rkey", event.Commit.RKey)
 
 	rkey := strings.TrimSuffix(strings.TrimSpace(event.Commit.RKey), ".git")
@@ -62,11 +62,11 @@ func (h *Knot) processRepo(ctx context.Context, event *jmodels.Event) error {
 		return nil
 	}
 
-	if event.Commit.Operation == jmodels.CommitOperationDelete {
+	if event.Commit.Operation == jetstream.CommitOperationDelete {
 		return nil
 	}
 
-	if event.Commit.Operation != jmodels.CommitOperationCreate && event.Commit.Operation != jmodels.CommitOperationUpdate {
+	if event.Commit.Operation != jetstream.CommitOperationCreate && event.Commit.Operation != jetstream.CommitOperationUpdate {
 		return nil
 	}
 
@@ -115,12 +115,12 @@ func (h *Knot) processRepo(ctx context.Context, event *jmodels.Event) error {
 	return nil
 }
 
-func (h *Knot) processMessages(ctx context.Context, event *jmodels.Event) error {
+func (h *Knot) processMessages(ctx context.Context, event *jetstream.Event) error {
 	var err error
 	switch event.Kind {
-	case jmodels.EventKindIdentity:
+	case jetstream.EventKindIdentity:
 		err = h.resolver.InvalidateIdent(ctx, event.Did)
-	case jmodels.EventKindCommit:
+	case jetstream.EventKindCommit:
 		switch event.Commit.Collection {
 		case tangled.PublicKeyNSID:
 			err = h.processPublicKey(ctx, event)
@@ -133,7 +133,7 @@ func (h *Knot) processMessages(ctx context.Context, event *jmodels.Event) error 
 
 	if err != nil {
 		args := []any{"kind", event.Kind, "err", err}
-		if event.Kind == jmodels.EventKindCommit {
+		if event.Kind == jetstream.EventKindCommit {
 			args = append(args, "nsid", event.Commit.Collection, "did", event.Did, "rkey", event.Commit.RKey)
 		}
 		h.l.Warn("failed to process event, skipping", args...)

@@ -291,7 +291,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		org_tangled.ReviewPatchNSID,
 	}
 	// the trailing false is logDids, on would log a line for every did added
-	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, "spindle", collections, nil, log.SubLogger(logger, "jetstream"), d, true, false)
+	jc, err := jetstream.NewJetstreamClient(cfg.Server.JetstreamEndpoint, collections, nil, log.SubLogger(logger, "jetstream"), d, true, false)
 	if err != nil {
 		return nil, fmt.Errorf("failed to setup jetstream client: %w", err)
 	}

@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/knotacl"
 	"tangled.org/core/appview/models"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/orm"
 )
 
@@ -92,7 +92,7 @@ func seedRepoAndIssue(t *testing.T, d *db.DB, ownerDid, repoDid, issueRkey strin
 	return seedIssue(t, d, ownerDid, repoDid, issueRkey)
 }
 
-func issueStateEvent(t *testing.T, op, did, rkey, subject, state, createdAt string) *jmodels.Event {
+func issueStateEvent(t *testing.T, op, did, rkey, subject, state, createdAt string) *jetstream.Event {
 	t.Helper()
 	raw, err := json.Marshal(tangled.RepoIssueState{
 		Issue:     subject,
@@ -102,10 +102,10 @@ func issueStateEvent(t *testing.T, op, did, rkey, subject, state, createdAt stri
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	return &jmodels.Event{
+	return &jetstream.Event{
 		Did:  did,
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
 			Operation:  op,
 			Collection: tangled.RepoIssueStateNSID,
 			RKey:       rkey,
@@ -142,7 +142,7 @@ func TestIngestState_Authorization(t *testing.T) {
 			ing.Acl = tc.acl
 			at := seedRepoAndIssue(t, ing.Db, owner, "did:plc:anemone", "issue1")
 
-			ev := issueStateEvent(t, jmodels.CommitOperationCreate, tc.author, "s1", string(at), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
+			ev := issueStateEvent(t, jetstream.CommitOperationCreate, tc.author, "s1", string(at), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
 			if err := ing.ingestState(context.Background(), ev, ing.Logger, issueStateSpec); err != nil {
 				t.Fatalf("ingestState: %v", err)
 			}
@@ -162,7 +162,7 @@ func TestIngestState_ParkThenReconcileDrains(t *testing.T) {
 	owner := "did:plc:boltless"
 	subject := syntax.ATURI("at://" + owner + "/" + tangled.RepoIssueNSID + "/issue1")
 
-	ev := issueStateEvent(t, jmodels.CommitOperationCreate, owner, "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
+	ev := issueStateEvent(t, jetstream.CommitOperationCreate, owner, "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
 	if err := ing.ingestState(ing.Ctx, ev, ing.Logger, issueStateSpec); err != nil {
 		t.Fatalf("park: %v", err)
 	}
@@ -190,16 +190,16 @@ func TestIngestState_DeleteUnparksBeforeSubjectArrives(t *testing.T) {
 	owner := "did:plc:boltless"
 	subject := syntax.ATURI("at://" + owner + "/" + tangled.RepoIssueNSID + "/issue1")
 
-	create := issueStateEvent(t, jmodels.CommitOperationCreate, owner, "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
+	create := issueStateEvent(t, jetstream.CommitOperationCreate, owner, "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
 	if err := ing.ingestState(ctx, create, ing.Logger, issueStateSpec); err != nil {
 		t.Fatalf("park: %v", err)
 	}
 
-	del := &jmodels.Event{
+	del := &jetstream.Event{
 		Did:  owner,
-		Kind: jmodels.EventKindCommit,
-		Commit: &jmodels.Commit{
-			Operation:  jmodels.CommitOperationDelete,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationDelete,
 			Collection: tangled.RepoIssueStateNSID,
 			RKey:       "s1",
 		},
@@ -226,7 +226,7 @@ func TestIngestState_ParkedUnauthorizedDroppedOnDrain(t *testing.T) {
 	owner := "did:plc:boltless"
 	subject := syntax.ATURI("at://" + owner + "/" + tangled.RepoIssueNSID + "/issue1")
 
-	ev := issueStateEvent(t, jmodels.CommitOperationCreate, "did:plc:squid", "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
+	ev := issueStateEvent(t, jetstream.CommitOperationCreate, "did:plc:squid", "s1", string(subject), tangled.RepoIssueStateClosed, "2026-06-01T00:00:00Z")
 	if err := ing.ingestState(ctx, ev, ing.Logger, issueStateSpec); err != nil {
 		t.Fatalf("park: %v", err)
 	}

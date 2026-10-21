@@ -20,11 +20,11 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/gorilla/websocket"
 	"github.com/klauspost/compress/zstd"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -68,7 +68,7 @@ func (j *fakeJetstream) url() string {
 }
 
 // 5s apart, so the 1s rewind on resume only replays the last event
-func (j *fakeJetstream) add(e jmodels.Event) int64 {
+func (j *fakeJetstream) add(e jetstream.Event) int64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.last += 5_000_000
@@ -83,7 +83,7 @@ func (j *fakeJetstream) add(e jmodels.Event) int64 {
 }
 
 func (j *fakeJetstream) commit(did syntax.DID, collection, rkey, op string, record any) int64 {
-	commit := &jmodels.Commit{Rev: "rev", Operation: op, Collection: collection, RKey: rkey, CID: "bafy"}
+	commit := &jetstream.Commit{Rev: "rev", Operation: op, Collection: collection, RKey: rkey, CID: "bafy"}
 	if record != nil {
 		raw, err := json.Marshal(record)
 		if err != nil {
@@ -91,12 +91,12 @@ func (j *fakeJetstream) commit(did syntax.DID, collection, rkey, op string, reco
 		}
 		commit.Record = raw
 	}
-	return j.add(jmodels.Event{Did: did.String(), Kind: jmodels.EventKindCommit, Commit: commit})
+	return j.add(jetstream.Event{Did: did.String(), Kind: jetstream.EventKindCommit, Commit: commit})
 }
 
 // the ingester ignores identity events, but the cursor still moves past them
 func (j *fakeJetstream) filler() int64 {
-	return j.add(jmodels.Event{Did: testOwner.String(), Kind: jmodels.EventKindIdentity})
+	return j.add(jetstream.Event{Did: testOwner.String(), Kind: jetstream.EventKindIdentity})
 }
 
 // like retention, a resume can't go back before this point
@@ -511,12 +511,12 @@ func (w *world) emitDeclaration(name string, repo syntax.DID) int64 {
 }
 
 func (j *fakeJetstream) manifest(repo syntax.DID, value any) int64 {
-	return j.commit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, value)
+	return j.commit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jetstream.CommitOperationUpdate, value)
 }
 
 func (j *fakeJetstream) collaborator(repo, who syntax.DID, op string) int64 {
 	var record any
-	if op != jmodels.CommitOperationDelete {
+	if op != jetstream.CommitOperationDelete {
 		record = map[string]string{"createdAt": "2026-01-01T00:00:00Z"}
 	}
 	return j.commit(repo, org_tangled.GraphCollaboratorNSID, who.String(), op, record)

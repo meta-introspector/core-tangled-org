@@ -11,13 +11,12 @@ import (
 	"time"
 
 	"tangled.org/core/appview/models"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
 	"tangled.org/core/sitesd/reposync"
 	"tangled.org/core/sitesd/worker"
-
-	jsmodels "github.com/bluesky-social/jetstream/pkg/models"
 )
 
 const (
@@ -108,7 +107,7 @@ func (r *recordRecorder) got() []*models.SiteDeploy {
 }
 
 // snapshot is the org.tangled.git.refs/self record as jetstream hands it over
-func snapshot(t *testing.T, op string, lines ...string) *jsmodels.Event {
+func snapshot(t *testing.T, op string, lines ...string) *jetstream.Event {
 	t.Helper()
 	record, err := json.Marshal(map[string]any{
 		"$type":         refsCollection,
@@ -118,7 +117,7 @@ func snapshot(t *testing.T, op string, lines ...string) *jsmodels.Event {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &jsmodels.Event{Did: feedTestRepoDid, Kind: jsmodels.EventKindCommit, Commit: &jsmodels.Commit{
+	return &jetstream.Event{Did: feedTestRepoDid, Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
 		Operation:  op,
 		Collection: refsCollection,
 		RKey:       refsRkey,
@@ -155,7 +154,7 @@ func TestFeedSnapshotDeploysTheSiteBranch(t *testing.T) {
 		return ctxFor(), nil
 	}
 
-	evt := snapshot(t, jsmodels.CommitOperationUpdate,
+	evt := snapshot(t, jetstream.CommitOperationUpdate,
 		feedTestOtherSha+" refs/heads/other",
 		feedTestSha+" refs/heads/main",
 		feedTestOtherSha+" refs/tags/v1")
@@ -185,9 +184,9 @@ func TestFeedSnapshotDeploysTheSiteBranch(t *testing.T) {
 }
 
 func TestFeedSkipsSnapshotsThatDontDeploy(t *testing.T) {
-	foreign := func(mutate func(*jsmodels.Event)) func(*testing.T) *jsmodels.Event {
-		return func(t *testing.T) *jsmodels.Event {
-			evt := snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
+	foreign := func(mutate func(*jetstream.Event)) func(*testing.T) *jetstream.Event {
+		return func(t *testing.T) *jetstream.Event {
+			evt := snapshot(t, jetstream.CommitOperationCreate, feedTestSha+" refs/heads/main")
 			mutate(evt)
 			return evt
 		}
@@ -195,58 +194,58 @@ func TestFeedSkipsSnapshotsThatDontDeploy(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		ctx  *worker.DeployContext
-		evt  func(*testing.T) *jsmodels.Event
+		evt  func(*testing.T) *jetstream.Event
 	}{
 		{
 			name: "the site branch isn't in the snapshot",
 			ctx:  ctxFor(),
-			evt: func(t *testing.T) *jsmodels.Event {
-				return snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/other", feedTestSha+" refs/tags/main")
+			evt: func(t *testing.T) *jetstream.Event {
+				return snapshot(t, jetstream.CommitOperationUpdate, feedTestSha+" refs/heads/other", feedTestSha+" refs/tags/main")
 			},
 		},
 		{
 			name: "no site config",
-			evt: func(t *testing.T) *jsmodels.Event {
-				return snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
+			evt: func(t *testing.T) *jetstream.Event {
+				return snapshot(t, jetstream.CommitOperationCreate, feedTestSha+" refs/heads/main")
 			},
 		},
 		{
 			name: "repo on a knot sitesd doesn't deploy from",
 			ctx:  ctxFor(func(dc *worker.DeployContext) { dc.Knot = feedTestOtherHost }),
-			evt: func(t *testing.T) *jsmodels.Event {
-				return snapshot(t, jsmodels.CommitOperationCreate, feedTestSha+" refs/heads/main")
+			evt: func(t *testing.T) *jetstream.Event {
+				return snapshot(t, jetstream.CommitOperationCreate, feedTestSha+" refs/heads/main")
 			},
 		},
 		{
 			name: "deleted snapshot",
 			ctx:  ctxFor(),
-			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Operation = jsmodels.CommitOperationDelete; e.Commit.Record = nil }),
+			evt:  foreign(func(e *jetstream.Event) { e.Commit.Operation = jetstream.CommitOperationDelete; e.Commit.Record = nil }),
 		},
 		{
 			name: "another collection",
 			ctx:  ctxFor(),
-			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Collection = "org.tangled.repo.manifest" }),
+			evt:  foreign(func(e *jetstream.Event) { e.Commit.Collection = "org.tangled.repo.manifest" }),
 		},
 		{
 			name: "another rkey",
 			ctx:  ctxFor(),
-			evt:  foreign(func(e *jsmodels.Event) { e.Commit.RKey = "other" }),
+			evt:  foreign(func(e *jetstream.Event) { e.Commit.RKey = "other" }),
 		},
 		{
 			name: "account event",
 			ctx:  ctxFor(),
-			evt:  foreign(func(e *jsmodels.Event) { e.Kind = jsmodels.EventKindAccount; e.Commit = nil }),
+			evt:  foreign(func(e *jetstream.Event) { e.Kind = jetstream.EventKindAccount; e.Commit = nil }),
 		},
 		{
 			name: "garbage record",
 			ctx:  ctxFor(),
-			evt:  foreign(func(e *jsmodels.Event) { e.Commit.Record = json.RawMessage(`{"refs":{"$bytes":"!!"}}`) }),
+			evt:  foreign(func(e *jetstream.Event) { e.Commit.Record = json.RawMessage(`{"refs":{"$bytes":"!!"}}`) }),
 		},
 		{
 			name: "a sha that isn't an object id",
 			ctx:  ctxFor(),
-			evt: func(t *testing.T) *jsmodels.Event {
-				return snapshot(t, jsmodels.CommitOperationCreate, "nothex refs/heads/main")
+			evt: func(t *testing.T) *jetstream.Event {
+				return snapshot(t, jetstream.CommitOperationCreate, "nothex refs/heads/main")
 			},
 		},
 	} {
@@ -275,7 +274,7 @@ func TestFeedWaitsOutAWorkerOutage(t *testing.T) {
 		}
 		return ctxFor(), nil
 	}
-	if err := f.handle(context.Background(), snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
+	if err := f.handle(context.Background(), snapshot(t, jetstream.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
 		t.Fatalf("handle: %v", err)
 	}
 	pollFor(t, "the deploy after the worker came back", func() bool { return len(d.got()) == 1 })
@@ -288,7 +287,7 @@ func TestFeedOutageEndsWithTheStream(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := f.handle(ctx, snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err == nil {
+	if err := f.handle(ctx, snapshot(t, jetstream.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err == nil {
 		t.Fatal("handle returned cleanly while the worker was down, so the cursor would move past the push")
 	}
 	if calls := d.got(); len(calls) != 0 {
@@ -303,7 +302,7 @@ func TestFeedSkipsARefusedRepoWithoutStalling(t *testing.T) {
 		asked++
 		return nil, &worker.Error{StatusCode: 403, Name: "NotOwner", NSID: "org.tangled.temp.repo.getDeployContext"}
 	}
-	if err := f.handle(context.Background(), snapshot(t, jsmodels.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
+	if err := f.handle(context.Background(), snapshot(t, jetstream.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
 		t.Fatalf("one repo's refusal stalled the stream: %v", err)
 	}
 	if asked != 1 {

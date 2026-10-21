@@ -124,7 +124,6 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 
 	jc, err := jetstream.NewJetstreamClient(
 		config.Jetstream.Endpoint,
-		"appview",
 		[]string{
 			tangled.ActorProfileNSID,
 			tangled.FeedStarNSID,

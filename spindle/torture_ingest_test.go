@@ -13,9 +13,9 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -46,12 +46,12 @@ func ingPutCollaborator(repo *tortureRepo, who syntax.DID) {
 
 func (w *tortureWorld) grantCollaborator(repo *tortureRepo, who syntax.DID) int64 {
 	ingPutCollaborator(repo, who)
-	return w.emitCollaborator(repo, who, jmodels.CommitOperationCreate)
+	return w.emitCollaborator(repo, who, jetstream.CommitOperationCreate)
 }
 
 func (w *tortureWorld) revokeCollaborator(repo *tortureRepo, who syntax.DID) int64 {
 	repo.knot.erase(repo.did, org_tangled.GraphCollaboratorNSID, who.String())
-	return w.emitCollaborator(repo, who, jmodels.CommitOperationDelete)
+	return w.emitCollaborator(repo, who, jetstream.CommitOperationDelete)
 }
 
 func ingXrpc(knots []*tortureKnot) int64 {
@@ -179,7 +179,7 @@ func init() {
 			did := syntax.DID(fmt.Sprintf("did:plc:noknot%05d", i))
 			owner := syntax.DID(fmt.Sprintf("did:plc:nkowner%05d", i))
 			w.ids.Insert(identity.Identity{DID: did})
-			last = w.js.commit(did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, manifestRecord(owner, "x", w.spindleDid()))
+			last = w.js.commit(did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jetstream.CommitOperationUpdate, manifestRecord(owner, "x", w.spindleDid()))
 		}
 
 		// the owner is allowlisted, which leaves the missing knot as the only thing stopping these
@@ -190,7 +190,7 @@ func init() {
 				r.t.Fatal(err)
 			}
 			w.ids.Insert(identity.Identity{DID: did})
-			last = w.js.commit(did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, manifestRecord(owner, "x", w.spindleDid()))
+			last = w.js.commit(did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jetstream.CommitOperationUpdate, manifestRecord(owner, "x", w.spindleDid()))
 		}
 
 		within := time.Duration(slow)*2*delay + time.Minute

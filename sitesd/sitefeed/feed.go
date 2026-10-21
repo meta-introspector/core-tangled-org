@@ -25,7 +25,6 @@ import (
 	"tangled.org/core/sitesd/worker"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jsmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -96,7 +95,7 @@ func recordDeploy(ctx context.Context, wrk *worker.Client, deploy *models.SiteDe
 
 // Run follows every repo's refs snapshot on the jetstream at endpoint until ctx ends
 func (f *Feed) Run(ctx context.Context, endpoint string) error {
-	jc, err := jetstream.NewJetstreamClient(endpoint, "sitesd", []string{refsCollection}, nil, f.logger, cursorDB{f.rdb}, false, false)
+	jc, err := jetstream.NewJetstreamClient(endpoint, []string{refsCollection}, nil, f.logger, cursorDB{f.rdb}, false, false)
 	if err != nil {
 		return fmt.Errorf("setting up the jetstream client: %w", err)
 	}
@@ -132,12 +131,12 @@ func (c cursorDB) SaveLastTimeUs(us int64) error {
 	return c.rdb.Set(ctx, cursorKey, strconv.FormatInt(us, 10), 0).Err()
 }
 
-func (f *Feed) handle(ctx context.Context, evt *jsmodels.Event) error {
+func (f *Feed) handle(ctx context.Context, evt *jetstream.Event) error {
 	c := evt.Commit
-	if evt.Kind != jsmodels.EventKindCommit || c == nil || c.Collection != refsCollection || c.RKey != refsRkey {
+	if evt.Kind != jetstream.EventKindCommit || c == nil || c.Collection != refsCollection || c.RKey != refsRkey {
 		return nil
 	}
-	if c.Operation != jsmodels.CommitOperationCreate && c.Operation != jsmodels.CommitOperationUpdate {
+	if c.Operation != jetstream.CommitOperationCreate && c.Operation != jetstream.CommitOperationUpdate {
 		return nil
 	}
 	logger := f.logger.With("repo_did", evt.Did)

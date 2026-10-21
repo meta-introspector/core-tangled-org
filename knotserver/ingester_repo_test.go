@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	jsmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/knotserver/config"
 	"tangled.org/core/knotserver/db"
 	"tangled.org/core/log"
@@ -105,16 +105,16 @@ func newProcessRepoFixture(t *testing.T) (*Knot, context.Context, *capturingHand
 	}, ctx, cap
 }
 
-func repoEvent(t *testing.T, authorDid, rkey, rev string, record tangled.Repo, op string) *jsmodels.Event {
+func repoEvent(t *testing.T, authorDid, rkey, rev string, record tangled.Repo, op string) *jetstream.Event {
 	t.Helper()
 	raw, err := json.Marshal(record)
 	if err != nil {
 		t.Fatalf("marshal record: %v", err)
 	}
-	return &jsmodels.Event{
+	return &jetstream.Event{
 		Did:  authorDid,
-		Kind: jsmodels.EventKindCommit,
-		Commit: &jsmodels.Commit{
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
 			Operation:  op,
 			Collection: tangled.RepoNSID,
 			RKey:       rkey,
@@ -135,7 +135,7 @@ func TestProcessRepo_CreateRegistersAlias(t *testing.T) {
 	ev := repoEvent(t, "did:plc:akshay", "bar", "3laaaaaaaaaab", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:repo1"),
-	}, jsmodels.CommitOperationCreate)
+	}, jetstream.CommitOperationCreate)
 	if err := h.processRepo(ctx, ev); err != nil {
 		t.Fatalf("processRepo: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestProcessRepo_DeleteIsNoOp(t *testing.T) {
 		t.Fatalf("MkdirAll: %v", err)
 	}
 
-	ev := repoEvent(t, "did:plc:akshay", "bar", "3laaaaaaaaaac", tangled.Repo{}, jsmodels.CommitOperationDelete)
+	ev := repoEvent(t, "did:plc:akshay", "bar", "3laaaaaaaaaac", tangled.Repo{}, jetstream.CommitOperationDelete)
 	if err := h.processRepo(ctx, ev); err != nil {
 		t.Fatalf("processRepo: %v", err)
 	}
@@ -197,11 +197,11 @@ func TestProcessRepo_DeleteIsNoOp(t *testing.T) {
 func TestProcessRepo_MalformedJSONReturnsError(t *testing.T) {
 	h, ctx, _ := newProcessRepoFixture(t)
 
-	ev := &jsmodels.Event{
+	ev := &jetstream.Event{
 		Did:  "did:plc:akshay",
-		Kind: jsmodels.EventKindCommit,
-		Commit: &jsmodels.Commit{
-			Operation:  jsmodels.CommitOperationCreate,
+		Kind: jetstream.EventKindCommit,
+		Commit: &jetstream.Commit{
+			Operation:  jetstream.CommitOperationCreate,
 			Collection: tangled.RepoNSID,
 			RKey:       "rkey1",
 			Record:     []byte("{not valid json"),
@@ -221,7 +221,7 @@ func TestProcessRepo_NotOwnedRejected(t *testing.T) {
 	ev := repoEvent(t, "did:plc:mallory", "pwned", "3laaaaaaaaaab", tangled.Repo{
 		Knot:    "knot.example",
 		RepoDid: ptr("did:plc:repo1"),
-	}, jsmodels.CommitOperationCreate)
+	}, jetstream.CommitOperationCreate)
 	if err := h.processRepo(ctx, ev); err != nil {
 		t.Fatalf("processRepo: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestProcessRepo_WrongKnotIgnored(t *testing.T) {
 	ev := repoEvent(t, "did:plc:akshay", "bar", "3laaaaaaaaaab", tangled.Repo{
 		Knot:    "other.example",
 		RepoDid: ptr("did:plc:repo1"),
-	}, jsmodels.CommitOperationCreate)
+	}, jetstream.CommitOperationCreate)
 	if err := h.processRepo(ctx, ev); err != nil {
 		t.Fatalf("processRepo: %v", err)
 	}

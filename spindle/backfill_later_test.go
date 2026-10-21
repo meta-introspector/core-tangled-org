@@ -6,7 +6,8 @@ import (
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
+
+	"tangled.org/core/jetstream"
 )
 
 func TestCatchUpLaterReturnsAtOnceAndStillSavesTheDids(t *testing.T) {
@@ -25,9 +26,9 @@ func TestAnAccountJobFinishesItsTicketOnceTheEventIsDone(t *testing.T) {
 	env := newEnsureEnv(t)
 	status := "takendown"
 	var log ticketLog
-	e := &jmodels.Event{
+	e := &jetstream.Event{
 		Did:     "did:plc:nobody",
-		Kind:    jmodels.EventKindAccount,
+		Kind:    jetstream.EventKindAccount,
 		Account: &comatproto.SyncSubscribeRepos_Account{Did: "did:plc:nobody", Active: false, Status: &status},
 	}
 
