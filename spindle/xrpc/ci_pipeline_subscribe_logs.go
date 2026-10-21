@@ -33,6 +33,9 @@ func (x *Xrpc) HandleCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Requ
 	x.handleSubscribeLogs(w, r, models.PipelineId(pipelineQuery), workflows)
 }
 
+// two ping intervals, so a slow viewer keeps up but one that stopped reading doesn't pin the handler
+var logWriteTimeout = time.Minute
+
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  10_000,
 	WriteBufferSize: 10_000,
@@ -257,6 +260,8 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 				return
 			}
 
+			// the deadline is absolute, so every event sets its own
+			_ = conn.SetWriteDeadline(time.Now().Add(logWriteTimeout))
 			wc, err := conn.NextWriter(websocket.BinaryMessage)
 			if err != nil {
 				l.ErrorContext(r.Context(), "failed to get next writer", "err", err)
