@@ -311,6 +311,9 @@ type world struct {
 	hyd    *fakeHydrant
 	skew   atomic.Int64
 	cgi    *cgi.Handler
+	// read at boot, empty means open admission and the usual spindle owner
+	admission config.Admission
+	owner     syntax.DID
 
 	mu           sync.Mutex
 	hydFailing   map[syntax.DID]bool
@@ -578,6 +581,13 @@ func (w *world) boot() *node {
 	if err != nil {
 		t.Fatal(err)
 	}
+	admission, owner := w.admission, w.owner
+	if admission == "" {
+		admission = config.AdmissionOpen
+	}
+	if owner == "" {
+		owner = testOwner
+	}
 	cfg := &config.Config{Role: config.RoleStandalone}
 	cfg.Server = config.Server{
 		ListenAddr:        "127.0.0.1:0",
@@ -589,8 +599,8 @@ func (w *world) boot() *node {
 		PlcUrl:            w.plc.srv.URL,
 		Hydrant:           config.Hydrant{Dir: w.hydDir},
 		Dev:               true,
-		Owner:             testOwner.String(),
-		Admission:         config.AdmissionOpen,
+		Owner:             owner.String(),
+		Admission:         admission,
 	}
 	cfg.ArtifactStores.Disk.Dir = filepath.Join(w.dir, "artifacts")
 

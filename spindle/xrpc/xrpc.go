@@ -39,6 +39,7 @@ const ActorDid = serviceauth.ActorDid
 var (
 	ErrNoMatchingWorkflows = errors.New("no workflows to run")
 	ErrNotifyBusy          = errors.New("too many events in flight")
+	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs for their repos")
 )
 
 // every json handler decodes straight off the body, so the cap lives here and not in each one

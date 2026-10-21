@@ -928,6 +928,14 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
+	// every push, pull, manual and scheduled pipeline comes through here
+	if paused, err := s.ownerPaused(repoDid); err != nil {
+		return "", fmt.Errorf("checking admission: %w", err)
+	} else if paused {
+		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
+		return "", nil
+	}
+
 	compiler := workflow.Compiler{
 		ChangedFiles: changedFiles,
 		Trigger:      trigger,
@@ -962,6 +970,11 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo)
+	// the pause or a wipe landed while the checkout ran, so nothing was enqueued
+	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
+		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
+		return "", nil
+	}
 	return pipelineId, err
 }
 
@@ -994,6 +1007,12 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		return "", fmt.Errorf("repo %s is banned", repoDid)
+	}
+	// before any checkout, and the caller is told why instead of being told nothing matched
+	if paused, err := s.ownerPaused(repoDid); err != nil {
+		return "", fmt.Errorf("checking admission: %w", err)
+	} else if paused {
+		return "", xrpc.ErrOwnerPaused
 	}
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
@@ -1495,7 +1514,7 @@ func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl t
 	// only the insert is under the repo lock, so a wipe can't land half way through it
 	err := func() error {
 		defer s.lockRepo(repoDid).Unlock()
-		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n)
+		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
 	}()
 	if err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)

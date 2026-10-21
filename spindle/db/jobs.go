@@ -7,8 +7,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
+
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
+	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
 )
 
@@ -27,6 +30,29 @@ type JobRow struct {
 // the atomic check rejects a banned job before admission
 var ErrBannedSubject = errors.New("subject is banned")
 
+var (
+	ErrOwnerPaused = errors.New("the repo's owner isn't admitted")
+	ErrNotServed   = errors.New("the repo isn't served")
+)
+
+// runs inside the enqueue's tx after the ban check, with the repo's owner, empty when the repo has no row
+type EnqueueGuard func(q DBTX, repoDid, owner string) error
+
+// a pause or a wipe can't land between this check and the insert, they write under the same tx
+func Admitted(srv *config.Server) EnqueueGuard {
+	return func(q DBTX, _, owner string) error {
+		if owner == "" {
+			return ErrNotServed
+		}
+		if enrolled, err := Enrolls(q, srv, syntax.DID(owner)); err != nil {
+			return err
+		} else if !enrolled {
+			return ErrOwnerPaused
+		}
+		return nil
+	}
+}
+
 // one tx, or a crash leaves a pipeline row that replayed pushes dedupe against
 func (d *DB) EnqueuePipeline(
 	ctx context.Context,
@@ -36,6 +62,7 @@ func (d *DB) EnqueuePipeline(
 	tpl tangled.Pipeline,
 	traceparent, tracestate string,
 	n *notifier.Notifier,
+	guards ...EnqueueGuard,
 ) error {
 	tplJSON, err := json.Marshal(tpl)
 	if err != nil {
@@ -63,6 +90,11 @@ func (d *DB) EnqueuePipeline(
 		}
 		if banned {
 			return ErrBannedSubject
+		}
+		for _, guard := range guards {
+			if err := guard(tx, repoDid, owner.String); err != nil {
+				return err
+			}
 		}
 
 		if err := insertPipeline(tx, record); err != nil {
