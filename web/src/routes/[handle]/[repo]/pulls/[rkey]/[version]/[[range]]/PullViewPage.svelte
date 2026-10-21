@@ -810,7 +810,7 @@
 		{canDeleteBranch}
 		branch={pull.source?.branch}
 		onChangeState={setStatus.run}
-		onMerge={() => doMerge.run()}
+		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run())}
 		onDeleteBranch={deleteSourceBranch.run}
 		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
