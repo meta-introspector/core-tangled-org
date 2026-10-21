@@ -101,11 +101,11 @@ func (d *DB) MigratePipelineLogFiles(logDir string) error {
 		return nil
 	}
 	if logDir == "" {
-		return d.finishPipelineLogMigration()
+		return d.finishUnlessRenamesWait()
 	}
 	if _, err := os.Stat(logDir); err != nil {
 		if os.IsNotExist(err) {
-			return d.finishPipelineLogMigration()
+			return d.finishUnlessRenamesWait()
 		}
 		return err
 	}
@@ -188,6 +188,18 @@ func (d *DB) MigratePipelineLogFiles(logDir string) error {
 		if err := d.clearPipelineLogRename(plan.rename); err != nil {
 			return err
 		}
+	}
+	return d.finishPipelineLogMigration()
+}
+
+// the renames stay queued in case a missing log dir is just an unmounted disk
+func (d *DB) finishUnlessRenamesWait() error {
+	var waiting int
+	if err := d.QueryRow(`select count(*) from pipeline_log_renames`).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting > 0 {
+		return nil
 	}
 	return d.finishPipelineLogMigration()
 }
