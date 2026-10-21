@@ -14,6 +14,7 @@ export const toRepoCard = (repo: OrgTangledRepoDefs.RepoViewBasic): RepoCardData
 	forks: repo.forkCount,
 	issues: repo.openIssueCount,
 	pulls: repo.openPullCount,
+	language: repo.primaryLanguage,
 	viewerStarRkey: repo.viewer?.star ? rkeyFromUri(repo.viewer.star) : null
 });
 

@@ -299,6 +299,7 @@ describe("fetchStarredPage", () => {
 								forkCount: 2,
 								openIssueCount: 3,
 								openPullCount: 1,
+								primaryLanguage: "Rust",
 								viewer
 							}
 						}
@@ -316,7 +317,8 @@ describe("fetchStarredPage", () => {
 			stars: 4,
 			forks: 2,
 			issues: 3,
-			pulls: 1
+			pulls: 1,
+			language: "Rust"
 		});
 		expect(page.items[0].viewerStarRkey).toBe(viewerStarRkey);
 	});

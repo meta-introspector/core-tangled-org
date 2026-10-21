@@ -174,6 +174,9 @@ export const loadRepoIndex = (
 	const languages = repoP.then(async (repo) => {
 		if (!hasGit(repo)) return [];
 		const targetRef = ref ?? repo.git.defaultBranch;
+		if (targetRef === repo.git.defaultBranch && repo.git.languages) {
+			return toLanguageSlices(repo.git.languages);
+		}
 		const git = gitTarget(parent.publicConfig, repo, fetch);
 		const result = await attempt(gitLanguages(git, targetRef));
 		return toLanguageSlices(result.value?.languages ?? []);

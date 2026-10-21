@@ -4,6 +4,7 @@ import type * as OrgTangledActorGetProfileActivity from "#lib/api/lexicons/types
 import type * as OrgTangledActorProfile from "#lib/api/lexicons/types/org/tangled/actor/profile.ts";
 import type * as OrgTangledFeedStar from "#lib/api/lexicons/types/org/tangled/feed/star.ts";
 import type * as OrgTangledGraphVouch from "#lib/api/lexicons/types/org/tangled/graph/vouch.ts";
+import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
 import type * as OrgTangledRepoManifest from "#lib/api/lexicons/types/org/tangled/repo/manifest.ts";
 import type * as OrgTangledReviewPatch from "#lib/api/lexicons/types/org/tangled/review/patch.ts";
 import type * as OrgTangledSnippetString from "#lib/api/lexicons/types/org/tangled/snippet/string.ts";
@@ -36,6 +37,7 @@ export const BULK_LIMIT = 50;
 export interface GitInfo {
 	defaultBranch: string;
 	isEmpty: boolean;
+	languages?: OrgTangledRepoDefs.Language[];
 }
 
 export type RepoView = RecordView<RepoRecord> & { knot?: string; git?: GitInfo };

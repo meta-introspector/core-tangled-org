@@ -12,7 +12,8 @@ const repo = {
 	owner,
 	createdAt: "2025-06-01T10:30:00Z",
 	description: "The knot server, appview, and everything that makes tangled tick.",
-	starCount: 42
+	starCount: 42,
+	primaryLanguage: "Go"
 };
 
 export const feed = [
