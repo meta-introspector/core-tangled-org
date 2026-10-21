@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 
 	interface Props {
 		// raw markdown source, used as a fallback when rendering was skipped
@@ -12,7 +13,12 @@
 </script>
 
 {#if bodyHtml}
-	<article data-testid="ticketBody" class="markup" use:codeblockToolbars={bodyHtml}>
+	<article
+		data-testid="ticketBody"
+		class="markup"
+		use:codeblockToolbars={bodyHtml}
+		use:mermaidDiagrams={bodyHtml}
+	>
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 		{@html bodyHtml}
 	</article>

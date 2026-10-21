@@ -252,6 +252,17 @@ describe("renderMarkdown", () => {
 		expect(html).not.toContain("--diffs-token-");
 	});
 
+	it("leaves a mermaid block as plain source for the client to draw", async () => {
+		const html = await render("```mermaid\nflowchart LR\n  A --> B\n```");
+		expect(html).toContain('<pre class="mermaid">flowchart LR\n  A --&gt; B\n</pre>');
+		expect(html).not.toContain("--diffs-token-");
+	});
+
+	it("keeps the source line on a mermaid block", async () => {
+		const html = await render("```mermaid\nflowchart LR\n```", { sourceLines: true });
+		expect(html).toContain('<pre data-line="0" class="mermaid">');
+	});
+
 	it("does not let highlighted code smuggle styles past the sanitizer", async () => {
 		const html = await render("```rust\nfn main() {}\n```");
 		expect(html).not.toContain("background-color");

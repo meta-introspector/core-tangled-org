@@ -10,6 +10,7 @@
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
@@ -192,7 +193,11 @@
 			</video>
 		</div>
 	{:else if blob.kind === "markup" && view === "rendered" && blob.renderedHtml !== null}
-		<div data-testid="renderedMarkdownBody" class="markup overflow-x-auto">
+		<div
+			data-testid="renderedMarkdownBody"
+			class="markup overflow-x-auto"
+			use:mermaidDiagrams={blob.renderedHtml}
+		>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html blob.renderedHtml}
 		</div>

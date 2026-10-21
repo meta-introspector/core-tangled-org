@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FileText from "$icon/file-text";
 	import Card from "#lib/components/ui/Card.svelte";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 
 	interface Props {
 		filename: string;
@@ -19,7 +20,11 @@
 		</span>
 	</div>
 	{#if html}
-		<div data-testid="renderedMarkdownBody" class="markup overflow-x-auto px-xl py-md">
+		<div
+			data-testid="renderedMarkdownBody"
+			class="markup overflow-x-auto px-xl py-md"
+			use:mermaidDiagrams={html}
+		>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html html}
 		</div>

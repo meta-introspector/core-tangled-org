@@ -25,6 +25,7 @@
 	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { renderPreview } from "#lib/markup/index.ts";
 	import PullReviewCommentEditor from "#lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
@@ -223,6 +224,7 @@
 					data-rkey={comment.rkey}
 					class="markup mt-2xs {active ? '' : outdatedMarkup}"
 					use:codeblockToolbars={comment.bodyHtml}
+					use:mermaidDiagrams={comment.bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html comment.bodyHtml}

@@ -98,8 +98,19 @@ const sourceLines = (md: MarkdownIt): void => {
 	});
 };
 
-// todo: mermaid and math still want a client side renderer, math wants mathjax
-// loaded on demand the way the appview does it
+const mermaid = (md: MarkdownIt): void => {
+	const fence = md.renderer.rules.fence!;
+	md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+		const token = tokens[idx];
+		if (token.info.trim().split(/\s+/)[0] !== "mermaid")
+			return fence(tokens, idx, options, env, self);
+		token.attrJoin("class", "mermaid");
+		return `<pre${self.renderAttrs(token)}>${md.utils.escapeHtml(token.content)}</pre>\n`;
+	};
+};
+
+// todo: math still wants a client side renderer, it wants mathjax loaded on
+// demand the way the appview does it
 const build = (host: string, lines: boolean): MarkdownIt => {
 	const md = new MarkdownIt({
 		html: true,
@@ -115,7 +126,8 @@ const build = (host: string, lines: boolean): MarkdownIt => {
 		.use(tasklist, { disabled: true, label: true })
 		.use(alert)
 		.use(emoji)
-		.use(mentions);
+		.use(mentions)
+		.use(mermaid);
 
 	if (host) md.use(commitLinks(host));
 	if (lines) md.use(sourceLines);

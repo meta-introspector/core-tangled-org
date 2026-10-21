@@ -141,6 +141,22 @@
 		@apply box-content min-h-8 shrink-0 border-b border-border-default bg-background-default p-xs;
 	}
 
+	.markup :where([data-mermaid]) {
+		@apply my-sm;
+		--pele-bg: var(--color-background-default);
+		--pele-fg: var(--color-foreground-default);
+		--pele-muted: var(--color-foreground-muted);
+		--pele-line: var(--color-foreground-default);
+		--pele-surface: var(--color-background-inset);
+		--pele-surface-alt: var(--color-background-muted);
+		--pele-border: var(--color-border-strong);
+		--pele-accent: var(--color-background-info-emphasis);
+		--pele-critical: var(--color-foreground-danger);
+		--pele-radius: var(--radius-sm);
+		--pele-font: var(--font-sans);
+		--pele-font-mono: var(--font-mono);
+	}
+
 	.markup kbd {
 		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs font-mono text-[0.875em];
 	}

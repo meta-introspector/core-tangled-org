@@ -43,6 +43,16 @@ describe("render", () => {
 		expect(await renderDocument("README.md", fence(40), ctx)).not.toContain("data-codeblock");
 	});
 
+	it("keeps tall mermaid blocks whole", async () => {
+		const diagram = [
+			"```mermaid",
+			"flowchart TB",
+			...Array.from({ length: 40 }, (_, i) => `  n${i} --> n${i + 1}`),
+			"```"
+		].join("\n");
+		expect(await renderMarkup(diagram, ctx)).not.toContain("data-codeblock");
+	});
+
 	it("drops a data-codeblock written in the source", async () => {
 		expect(await renderMarkup('<div data-codeblock="99">x</div>', ctx)).not.toContain(
 			"data-codeblock"

@@ -110,7 +110,8 @@ const ALLOWED_CLASSES: sanitizeHtml.IOptions["allowedClasses"] = {
 	label: ["task-list-item-label"],
 	div: ["markdown-alert", "markdown-alert-*"],
 	p: ["markdown-alert-title"],
-	code: ["language-*"]
+	code: ["language-*"],
+	pre: ["mermaid"]
 };
 
 const externalRel = (href: string): string | undefined =>

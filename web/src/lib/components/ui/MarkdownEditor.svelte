@@ -111,6 +111,7 @@
 	} from "#lib/components/ui/markdownScroll.ts";
 	import { loadMarkup, renderPreview, type MarkupContext } from "#lib/markup/index.ts";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 
 	interface Tool {
 		label: string;
@@ -460,6 +461,7 @@
 						class="markup px-2.5 py-xs"
 						data-preview-ready
 						use:codeblockToolbars={html}
+						use:mermaidDiagrams={html}
 						{@attach alignPreview}
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->

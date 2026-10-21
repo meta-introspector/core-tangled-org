@@ -52,6 +52,7 @@
 	import Link from "#lib/components/ui/Link.svelte";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
@@ -150,6 +151,7 @@
 					data-testid="commentBody"
 					class={classes.markup()}
 					use:codeblockToolbars={bodyHtml}
+					use:mermaidDiagrams={bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html bodyHtml}
