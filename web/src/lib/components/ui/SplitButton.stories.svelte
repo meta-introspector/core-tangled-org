@@ -14,7 +14,7 @@
 				{ label: "Rebase & merge", icon: GitMerge },
 				{
 					label: "Manually mark as merged",
-					buttonLabel: "Merge (manual)",
+					buttonLabel: "Merge manually",
 					icon: CircleCheck
 				}
 			]

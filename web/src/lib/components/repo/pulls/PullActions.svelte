@@ -7,7 +7,7 @@
 		buttonLabel: string;
 	}[] = [
 		{ style: "rebase", label: "Rebase", buttonLabel: "Rebase & merge" },
-		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge (manual)" }
+		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge manually" }
 	];
 </script>
 
