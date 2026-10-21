@@ -190,7 +190,6 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 	}
 	defer release()
 
-	defer s.lockRepo(repoDid)()
 	return s.handlePush(ctx, k, repo, push)
 }
 
@@ -239,22 +238,11 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		return "", nil
 	}
 
-	// a replay of a push that made a pipeline fires nothing
-	if id, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
-		return "", fmt.Errorf("looking up the push: %w", err)
-	} else if found {
-		l.Info("push already has a pipeline, skipping the replay", "pipeline", id)
-		return pipelineURI(k.Host, id), nil
-	}
-
 	fire := func() {
 		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
 	}
-	// skip ci only skips the pipeline, webhooks still fire for that push
-	if kgit.HasSkipCIPushOption(push.PushOptions) {
-		fire()
-		l.Info("push requested ci skip, skipping the event")
-		return "", nil
+	if uri, done, err := s.admitPush(l, k, repo, push, oldSha, newSha, fire); done || err != nil {
+		return uri, err
 	}
 
 	repoCloneUri := s.knots.CloneURL(k, repo.RepoDid)
@@ -297,6 +285,32 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	}
 	l.Info("pipeline triggered", "pipeline", pipelineId)
 	return pipelineURI(k.Host, pipelineId), nil
+}
+
+// the repo lock covers only these db reads and the skip-ci webhook, the fetch after them can hang on a knot
+func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID, fire func()) (uri syntax.ATURI, done bool, err error) {
+	defer s.lockRepo(repo.RepoDid).Unlock()
+
+	if _, err := s.db.GetRepoByDid(repo.RepoDid); errors.Is(err, sql.ErrNoRows) {
+		l.Info("repo went away before its push ran, dropping the push")
+		return "", true, nil
+	} else if err != nil {
+		return "", true, fmt.Errorf("looking up repo %s: %w", repo.RepoDid, err)
+	}
+	// a replay of a push that made a pipeline fires nothing
+	if id, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
+		return "", true, fmt.Errorf("looking up the push: %w", err)
+	} else if found {
+		l.Info("push already has a pipeline, skipping the replay", "pipeline", id)
+		return pipelineURI(k.Host, id), true, nil
+	}
+	// skip ci only skips the pipeline, webhooks still fire for that push
+	if kgit.HasSkipCIPushOption(push.PushOptions) {
+		fire()
+		l.Info("push requested ci skip, skipping the event")
+		return "", true, nil
+	}
+	return "", false, nil
 }
 
 func pushTrigger(repo *tangled.Pipeline_TriggerRepo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID) tangled.Pipeline_TriggerMetadata {

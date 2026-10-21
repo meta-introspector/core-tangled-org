@@ -187,7 +187,7 @@ func (w *tortureWorld) abuseAddHook(repo *tortureRepo, url string) {
 func abuseStripe(did syntax.DID) int {
 	h := fnv.New32a()
 	h.Write([]byte(did))
-	return int(h.Sum32() % repoLockStripes)
+	return int(h.Sum32() % lockStripes)
 }
 
 // addRepo names repos by a counter, so skipping the counter ahead picks which stripe the did lands on
@@ -588,8 +588,8 @@ func init() {
 		for range victims {
 			same = append(same, w.abuseRepoOnStripe(okKnot, "did:plc:stripeok", 2, stripe))
 		}
-		other := w.abuseRepoOnStripe(okKnot, "did:plc:stripeok", 2, (stripe+1)%repoLockStripes)
-		late := w.abuseRepoOnStripe(okKnot, "did:plc:stripeok", 0, (stripe+2)%repoLockStripes)
+		other := w.abuseRepoOnStripe(okKnot, "did:plc:stripeok", 2, (stripe+1)%lockStripes)
+		late := w.abuseRepoOnStripe(okKnot, "did:plc:stripeok", 0, (stripe+2)%lockStripes)
 		w.boot()
 		w.abuseServe(r, append([]*tortureRepo{stuck, other}, same...))
 		r.metric("stripe", float64(stripe))

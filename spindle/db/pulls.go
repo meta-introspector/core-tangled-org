@@ -74,18 +74,32 @@ func (d *DB) AddPullTicket(repoDid syntax.DID, rkey string, ticket PullTicket) e
 	return err
 }
 
+// another sync moved the ticket since this one read it, so what it computed is stale. the caller
+// retries from the row as it is now
+var ErrPullRaced = errors.New("the ticket changed since it was read")
+
+func movedOne(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(err, ErrPullRaced)
+	}
+	return nil
+}
+
 // the version moves with the state it was read at, and the event that came with it commits in the
-// same tx. a version that changed nothing passes no event
-func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, version, state string, ev *PullEvent) error {
+// same tx. a version that changed nothing passes no event. prev is the version the caller read
+func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, prev, version, state string, ev *PullEvent) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(
-		`update pull_tickets set state = ?, version = ? where repo_did = ? and rkey = ?`,
-		state, version, repoDid.String(), rkey,
-	); err != nil {
+	if err := movedOne(tx.Exec(
+		`update pull_tickets set state = ?, version = ? where repo_did = ? and rkey = ? and version = ?`,
+		state, version, repoDid.String(), rkey, prev,
+	)); err != nil {
 		return err
 	}
 	if ev != nil {
@@ -97,16 +111,17 @@ func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, version, state string, 
 }
 
 // the state and its event commit together, or a crash between them loses the event for good
-func (d *DB) SetPullTicketState(repoDid syntax.DID, rkey, state string, ev PullEvent) error {
+// prev is the state the caller read
+func (d *DB) SetPullTicketState(repoDid syntax.DID, rkey, prev, state string, ev PullEvent) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(
-		`update pull_tickets set state = ? where repo_did = ? and rkey = ?`,
-		state, repoDid.String(), rkey,
-	); err != nil {
+	if err := movedOne(tx.Exec(
+		`update pull_tickets set state = ? where repo_did = ? and rkey = ? and state = ?`,
+		state, repoDid.String(), rkey, prev,
+	)); err != nil {
 		return err
 	}
 	if err := addPullEvent(tx, ev); err != nil {

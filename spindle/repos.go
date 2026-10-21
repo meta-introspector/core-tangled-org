@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"log/slog"
 	"net/url"
 	"os"
@@ -19,31 +18,38 @@ import (
 	"tangled.org/core/tapc"
 )
 
-const (
-	repoLockStripes = 256
-)
-
 // a nil repo isn't served here, and since events only say something changed this always
-// rereads the knot and the owner's pds
+// rereads the knot and the owner's pds. those reads come before the lock, which only covers
+// what gets written, so a knot that hangs can't hold up anything else on this repo
 func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (repo *db.Repo, err error) {
-	defer s.lockRepo(repoDid)()
+	turn := s.beginTurn(repoDid)
 	l := s.l.With("repo", repoDid, "knot", k.Host)
+
+	// a turn that started later and already wrote has seen newer state, so the repo is whatever it left
+	settle := func(fn func() error) (*db.Repo, error) {
+		applied, err := turn.apply(fn)
+		if err != nil || applied {
+			return nil, err
+		}
+		return s.servedRepo(repoDid)
+	}
 
 	var manifest org_tangled.RepoManifest
 	err = s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
 	if errors.Is(err, knotclient.ErrNotFound) {
-		return nil, s.wipeIfStoredKnot(ctx, k, repoDid)
+		return settle(func() error { return s.wipeIfStoredKnot(ctx, k, repoDid) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
 	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
-		return nil, s.forgetRepo(ctx, repoDid, "manifest names another spindle")
+		return settle(func() error { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
 	}
 	owner, name, rkey, err := manifestIdentity(&manifest)
 	if err != nil {
 		l.Warn("ignoring manifest", "err", err)
-		return nil, s.forgetRepo(ctx, repoDid, err.Error())
+		reason := err.Error()
+		return settle(func() error { return s.forgetRepo(ctx, repoDid, reason) })
 	}
 
 	// the knot says who owns it, but only the owner's pds can confirm that
@@ -57,14 +63,14 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
 	case declared != repoDid:
 		l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
-		return nil, s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
+		return settle(func() error { return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere") })
 	}
 
 	if ban, err := s.db.IsBanned(repoDid, owner); err != nil {
 		return nil, fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		l.Warn("refusing banned repo", "owner", owner)
-		return nil, s.wipeRepo(ctx, repoDid, "banned")
+		return settle(func() error { return s.wipeRepo(ctx, repoDid, "banned") })
 	}
 	enrolled, err := db.Enrolls(s.db, &s.cfg.Server, owner)
 	if err != nil {
@@ -76,12 +82,29 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 
 	repo = &db.Repo{Knot: k.Host, Owner: owner, Rkey: rkey, RepoDid: repoDid, Name: name, CreatedAt: manifest.CreatedAt}
-	if err := s.registerRepo(ctx, l, repo); errors.Is(err, errBanned) {
-		return nil, s.wipeRepo(ctx, repoDid, "banned")
-	} else if err != nil {
+	var banned bool
+	applied, err := turn.apply(func() error {
+		err := s.registerRepo(ctx, l, repo)
+		if errors.Is(err, errBanned) {
+			banned = true
+			return s.wipeRepo(ctx, repoDid, "banned")
+		}
+		return err
+	})
+	switch {
+	case err != nil:
 		return nil, err
+	case banned:
+		return nil, nil
+	case !applied:
+		return s.servedRepo(repoDid)
 	}
-	return repo, s.syncCollaborators(ctx, k, repoDid)
+	desired, err := s.fetchCollaborators(ctx, k, repoDid)
+	if err != nil {
+		return repo, err
+	}
+	_, err = turn.apply(func() error { return s.applyCollaborators(repoDid, desired) })
+	return repo, err
 }
 
 func manifestIdentity(m *org_tangled.RepoManifest) (owner syntax.DID, name string, rkey syntax.RecordKey, err error) {
@@ -167,11 +190,11 @@ func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Rep
 	return nil
 }
 
-func (s *Spindle) syncCollaborators(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) error {
+func (s *Spindle) fetchCollaborators(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (map[syntax.DID]struct{}, error) {
 	l := s.l.With("repo", repoDid)
 	rkeys, err := s.knots.ListRecordKeys(ctx, k, repoDid, org_tangled.GraphCollaboratorNSID)
 	if err != nil {
-		return fmt.Errorf("listing collaborators of %s: %w", repoDid, err)
+		return nil, fmt.Errorf("listing collaborators of %s: %w", repoDid, err)
 	}
 	desired := make(map[syntax.DID]struct{}, len(rkeys))
 	for _, rkey := range rkeys {
@@ -182,6 +205,11 @@ func (s *Spindle) syncCollaborators(ctx context.Context, k knotclient.Knot, repo
 		}
 		desired[subject] = struct{}{}
 	}
+	return desired, nil
+}
+
+func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]struct{}) error {
+	l := s.l.With("repo", repoDid)
 	tracked, err := s.db.ListCollaboratorsByRepoDid(repoDid)
 	if err != nil {
 		return err
@@ -310,15 +338,6 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)
-}
-
-// events and the sync race on one repo, stripes keep it bounded for made-up dids
-func (s *Spindle) lockRepo(repoDid syntax.DID) (unlock func()) {
-	h := fnv.New32a()
-	h.Write([]byte(repoDid))
-	mu := &s.repoLocks[h.Sum32()%repoLockStripes]
-	mu.Lock()
-	return mu.Unlock
 }
 
 // always reads from the knot, for xrpc calls the firehose hasn't caught up to

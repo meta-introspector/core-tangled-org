@@ -179,7 +179,7 @@ func (h *hookEnv) notifyAsync(event *org_tangled.EventNotifyEvent_Input_Event) <
 func TestNotifyEventAnswersOnlyOnceThePushIsHandled(t *testing.T) {
 	h := newHookEnv(t)
 
-	unlock := h.s.lockRepo(testRepoDid)
+	unlock := h.s.lockRepo(testRepoDid).Unlock
 	answer := h.notifyAsync(pushEvent("refs/heads/main", "skip-ci"))
 	select {
 	case res := <-answer:
@@ -242,7 +242,7 @@ func TestNotifyEventDuplicateWhileRunningJoinsTheWork(t *testing.T) {
 	h := newHookEnv(t)
 	event := pushEvent("refs/heads/main", "skip-ci")
 
-	unlock := h.s.lockRepo(testRepoDid)
+	unlock := h.s.lockRepo(testRepoDid).Unlock
 	first := h.notifyAsync(event)
 	time.Sleep(100 * time.Millisecond)
 	second := h.notifyAsync(event)
@@ -264,7 +264,7 @@ func TestNotifyEventWorkSurvivesTheFirstCallerGivingUp(t *testing.T) {
 	h := newHookEnv(t)
 	event := pushEvent("refs/heads/main", "skip-ci")
 
-	unlock := h.s.lockRepo(testRepoDid)
+	unlock := h.s.lockRepo(testRepoDid).Unlock
 	ctx, hangUp := context.WithCancel(context.Background())
 	first := make(chan error, 1)
 	go func() {

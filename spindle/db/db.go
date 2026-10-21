@@ -1226,6 +1226,19 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "repo-turns", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists repo_turns (
+				repo_did text primary key,
+				seq      integer not null,
+				touched  integer not null
+			);
+			create index if not exists idx_repo_turns_touched on repo_turns(touched);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := orm.RunMigration(conn, logger, "invite-codes", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			create table if not exists invite_codes (

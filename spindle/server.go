@@ -117,7 +117,7 @@ type Spindle struct {
 	oidc      *oidc.Issuer
 	identity  http.HandlerFunc
 	exec      executorClient
-	repoLocks [repoLockStripes]sync.Mutex
+	repoLocks stripedLocks
 	retries   repoRetries
 	knots     *knotclient.Client
 
@@ -1492,16 +1492,12 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, record *models.PipelineRecord, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	if err := s.db.EnqueuePipeline(
-		s.rootCtx,
-		repoDid.String(),
-		record,
-		sourceRepo,
-		tpl,
-		traceparent,
-		tracestate,
-		s.n,
-	); err != nil {
+	// only the insert is under the repo lock, so a wipe can't land half way through it
+	err := func() error {
+		defer s.lockRepo(repoDid).Unlock()
+		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n)
+	}()
+	if err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)
 	}
 	s.l.Info("pipeline enqueued successfully to db", "id", record.ID)

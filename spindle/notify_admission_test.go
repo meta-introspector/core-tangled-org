@@ -3,7 +3,6 @@ package spindle
 import (
 	"context"
 	"fmt"
-	"hash/fnv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,20 +12,10 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
-func admissionStripe(did syntax.DID) uint32 {
-	h := fnv.New32a()
-	h.Write([]byte(did))
-	return h.Sum32() % repoLockStripes
-}
-
-// not on the stripe of the served repo, so a held stranger can't hold its lock
-func strangersAwayFrom(served syntax.DID, n int) []syntax.DID {
+func strangers(n int) []syntax.DID {
 	var out []syntax.DID
-	for i := 0; len(out) < n; i++ {
-		did := syntax.DID(fmt.Sprintf("did:plc:stranger%d", i))
-		if admissionStripe(did) != admissionStripe(served) {
-			out = append(out, did)
-		}
+	for i := range n {
+		out = append(out, syntax.DID(fmt.Sprintf("did:plc:stranger%d", i)))
 	}
 	return out
 }
@@ -36,17 +25,17 @@ func TestNotifyEventUnknownReposDontTakeKnownReposSlots(t *testing.T) {
 	release := e.w.holdManifest()
 	defer release(false)
 
-	strangers := strangersAwayFrom(testRepoDid, 8)
+	held := strangers(8)
 	var answered atomic.Int32
 	var wg sync.WaitGroup
-	for _, did := range strangers {
+	for _, did := range held {
 		wg.Go(func() {
 			e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), did, faultPush("refs/heads/main", zeroSha, strings.Repeat("a", 40)))
 			answered.Add(1)
 		})
 	}
 	eventually(t, 10*time.Second, "the strangers to be held on the knot or turned away", func() bool {
-		return int(e.w.heldReads.Load()+answered.Load()) == len(strangers)
+		return int(e.w.heldReads.Load()+answered.Load()) == len(held)
 	})
 
 	uri, err := e.notify(e.n.s, e.firstPush(t))

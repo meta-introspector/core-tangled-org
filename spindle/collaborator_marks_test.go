@@ -3,10 +3,14 @@ package spindle
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
+
+	"tangled.org/core/api/org_tangled"
 )
 
 func (e *ensureEnv) markCollaboratorEvent(t *testing.T, who syntax.DID, op string) {
@@ -26,7 +30,7 @@ func TestAPastTheCapRepoStillTakesAGrantAndARevokeOneRecordAtATime(t *testing.T)
 	env.ensure(t)
 	env.wantPush(t, testBob, true)
 
-	// one more page than the knot client reads, so a whole sync can't finish
+	// 3300 is one page past what the knot client reads, which means a sync can't finish in one go
 	for i := range 3300 {
 		env.grant(syntax.DID(fmt.Sprintf("did:plc:bulk%d", i)))
 	}
@@ -69,4 +73,31 @@ func TestACollaboratorEventOnASyncableRepoIsCoveredByTheFullSync(t *testing.T) {
 	if got := dueRecords(t, env); len(got) != 0 {
 		t.Fatalf("the full sync left collaborator marks: %+v", got)
 	}
+}
+
+func TestACollaboratorMarkAppliedAfterAWipeDoesNotGrantAccessToTheWipedRepo(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.grant(testBob)
+	env.markCollaboratorEvent(t, testBob, models.CommitOperationCreate)
+
+	// the wipe lands during the mark's knot lookup, fired by the first collaborator query
+	var wiped sync.Once
+	env.knot.beforeAnswer = func(r *http.Request) {
+		if r.URL.Query().Get("collection") != org_tangled.GraphCollaboratorNSID {
+			return
+		}
+		wiped.Do(func() {
+			if err := env.s.WipeRepo(context.Background(), testRepoDid, "test"); err != nil {
+				t.Errorf("WipeRepo: %v", err)
+			}
+		})
+	}
+	env.s.runRecordMarks(context.Background(), testRepoDid)
+
+	if rows, err := env.s.db.ListCollaboratorsByRepoDid(testRepoDid); err != nil || len(rows) != 0 {
+		t.Fatalf("collaborator rows after the wipe = %+v, %v, want none", rows, err)
+	}
+	env.wantNoPushFor(t, testBob)
 }

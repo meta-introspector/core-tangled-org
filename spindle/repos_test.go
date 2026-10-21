@@ -47,6 +47,8 @@ type fakeKnot struct {
 	bare404 bool
 	// answers 500 for this collection only, the knot also plays the owner's pds
 	failCollection string
+	// runs before the knot answers a request, without its lock
+	beforeAnswer func(r *http.Request)
 	// answers 500 to the version list only
 	failVersions bool
 
@@ -115,6 +117,9 @@ func (k *fakeKnot) count() int {
 }
 
 func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
+	if k.beforeAnswer != nil {
+		k.beforeAnswer(r)
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.requests++

@@ -196,9 +196,15 @@ func (s *Spindle) kickDueRepos() {
 
 // a repo's job refreshes it if it is marked, then works through its record marks
 func (s *Spindle) runRepoJob(ctx context.Context, did syntax.DID) {
-	_, marked, err := s.db.RepoRetryRow(did)
+	// the pull events of a repo run here too, so one job per repo is all that orders them
+	defer s.runDuePullEvents(ctx, did)
+	marked, due, err := s.db.RepoRetryDue(did, s.retries.clock())
 	if err != nil {
 		s.l.Error("reading a repo retry", "repo", did, "err", err)
+		return
+	}
+	// anything can kick a repo, a failing one still waits out its backoff
+	if marked && !due {
 		return
 	}
 	if marked {
@@ -280,7 +286,9 @@ func (s *Spindle) runRecordMarks(ctx context.Context, did syntax.DID) {
 			if ctx.Err() != nil {
 				return
 			}
-			failed = !s.runRecordMark(ctx, m) || failed
+			if !s.runRecordMark(ctx, m) {
+				failed = true
+			}
 		}
 		// a failed record is backed off, so the next pass would only find the others again
 		if failed {

@@ -24,8 +24,6 @@ func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bo
 	if repo == nil || parseErr != nil {
 		return s.clearRecordMark(m)
 	}
-	defer s.lockRepo(repo.RepoDid)()
-
 	k, err := s.knots.KnotOf(ctx, repo.RepoDid)
 	if err == nil {
 		err = s.knots.GetRecord(ctx, k, repo.RepoDid, org_tangled.GraphCollaboratorNSID, m.Rkey, nil)
@@ -34,11 +32,13 @@ func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bo
 	if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
 		return s.failCollaboratorMark(ctx, m, err)
 	}
-	if exists {
-		err = s.trackCollaborator(repo.RepoDid, subject)
-	} else {
-		err = s.untrackCollaborator(repo.RepoDid, subject)
-	}
+	// only the writes are under the lock, the knot read above can hang
+	err = s.whileServed(repo, func() error {
+		if exists {
+			return s.trackCollaborator(repo.RepoDid, subject)
+		}
+		return s.untrackCollaborator(repo.RepoDid, subject)
+	})
 	if err != nil {
 		return s.failCollaboratorMark(ctx, m, err)
 	}
@@ -48,7 +48,7 @@ func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bo
 func (s *Spindle) failCollaboratorMark(ctx context.Context, m db.RecordMark, err error) bool {
 	if ctx.Err() == nil {
 		s.l.Warn("applying a collaborator record failed", "repo", m.RepoDid, "subject", m.Rkey, "err", err)
-		s.failPullRecord(m.RecordRetry)
+		s.failRecordMark(m.RecordRetry)
 	}
 	return false
 }

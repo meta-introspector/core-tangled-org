@@ -320,3 +320,20 @@ func TestDeclarationFromANonOwnerDoesNotRefreshAServedRepo(t *testing.T) {
 		t.Error("the owner's own declaration no longer refreshes the repo")
 	}
 }
+
+// a failed mark gets retried, it must not count as handled
+func TestAMarkThatFailsOnTheDbIsReportedInsteadOfSwallowed(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	if _, err := env.s.db.Exec(`drop table record_retries`); err != nil {
+		t.Fatal(err)
+	}
+	event := &models.Event{Did: testRepoDid.String(), Kind: models.EventKindCommit, Commit: &models.Commit{
+		Operation: models.CommitOperationCreate, Collection: org_tangled.TrackTicketNSID, RKey: "3kticket00001", Record: []byte("{}"),
+	}}
+
+	if err := env.s.ingestEvent(withMarkOnly(context.Background()), event); err == nil {
+		t.Fatal("an event whose mark couldn't be written was reported as handled")
+	}
+}

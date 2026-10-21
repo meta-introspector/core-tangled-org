@@ -33,11 +33,15 @@ func (s *Spindle) ingest() Ingester {
 			return nil
 		}
 		ticket := jetstream.Hold(ctx)
-		// callers outside the jetstream client have no ticket and want the event applied before this returns
 		if ticket == nil {
-			return s.ingestEvent(ctx, e)
+			err := s.ingestEvent(ctx, e)
+			// ingestEvent already logged it and nothing retries out here
+			if err != nil && e.Kind == models.EventKindCommit && ctx.Err() == nil {
+				return nil
+			}
+			return err
 		}
-		// a wipe is io, so it runs off the shards and holds its ticket until it is done
+		// wipes do io, they skip the shards and hold the ticket until done
 		if e.Kind == models.EventKindAccount {
 			return s.startAccountJob(ctx, e, ticket, wipes)
 		}
@@ -52,11 +56,9 @@ func (s *Spindle) ingest() Ingester {
 
 const accountJobSlots = 4
 
-// what one account event may spend, the wipes it claimed finish on the repo jobs if this runs out
+// wipes that run past this budget are left to the repo jobs
 var accountWipeBudget = 10 * time.Minute
 
-// the slot is taken here on the reader, so a burst of account events slows the stream down
-// instead of piling up goroutines
 func (s *Spindle) startAccountJob(ctx context.Context, e *models.Event, ticket ingestTicket, slots chan struct{}) error {
 	select {
 	case slots <- struct{}{}:
@@ -75,17 +77,11 @@ func (s *Spindle) ingestAccountJob(ctx context.Context, e *models.Event, ticket 
 	jobCtx, cancel := context.WithTimeout(ctx, accountWipeBudget)
 	defer cancel()
 	err := s.ingestEvent(jobCtx, e)
-	// an event shutdown cut short stays unfinished, so the cursor stays before it
-	if err != nil && ctx.Err() != nil {
-		ticket.Drop()
-		return
-	}
-	// a wipe that failed or ran out of time is a wipes row by now and the repo jobs retry it, so the
-	// cursor moves on instead of replaying the event forever
-	if err != nil {
+	// a failed wipe already left a wipes row for the repo jobs, and the ticket finishes anyway
+	if err != nil && ctx.Err() == nil {
 		s.l.Error("account event wipe failed, its wipes are retried", "did", e.Did, "err", err)
 	}
-	ticket.Done()
+	finishTicket(ctx, ticket, err)
 }
 
 func (s *Spindle) ingestEvent(ctx context.Context, e *models.Event) error {
@@ -119,20 +115,19 @@ func (s *Spindle) ingestEvent(ctx context.Context, e *models.Event) error {
 		err = s.processEvent(ctx, evt)
 	}
 
-	// leave a cancelled event unconsumed, or the cursor moves past it
+	// a cancelled event stays unconsumed, or the cursor moves past it
 	if err != nil && ctx.Err() != nil {
 		span.SetStatus(codes.Error, "cancelled while processing a jetstream event")
 		return err
 	}
 	if err != nil {
-		s.l.WarnContext(ctx, "failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
+		s.l.WarnContext(ctx, "failed to process message", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
 		s.metrics.RecordEventIngestion("jetstream", "error")
 		span.SetStatus(codes.Error, "failed to process jetstream event")
-	} else {
-		s.metrics.RecordEventIngestion("jetstream", "success")
-		span.SetStatus(codes.Ok, "success")
+		return err
 	}
-
+	s.metrics.RecordEventIngestion("jetstream", "success")
+	span.SetStatus(codes.Ok, "success")
 	return nil
 }
 
@@ -189,7 +184,7 @@ func (s *Spindle) onManifest(ctx context.Context, rec *tapc.RecordEventData) err
 		if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
 			return nil
 		}
-		// anyone can name this spindle, so owners it wouldn't serve don't get knot and pds reads
+		// only enrolled owners get knot and pds reads, since anyone can point a manifest at this spindle
 		if manifest.Declaration == nil {
 			return nil
 		}
@@ -209,7 +204,6 @@ func (s *Spindle) onCollaborator(ctx context.Context, rec *tapc.RecordEventData)
 	if err != nil || !known {
 		return err
 	}
-	// the repo's job syncs the whole list, but when that is too long this record is all it has
 	if markOnly(ctx) {
 		if err := s.markRecord(rec); err != nil {
 			return err

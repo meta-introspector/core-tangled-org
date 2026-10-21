@@ -981,7 +981,7 @@ func init() {
 		stripeOf := func(did syntax.DID) uint32 {
 			h := fnv.New32a()
 			h.Write([]byte(did))
-			return h.Sum32() % repoLockStripes
+			return h.Sum32() % lockStripes
 		}
 		heldStripes := map[uint32]bool{}
 		for _, repo := range evilRepos {

@@ -3,9 +3,11 @@ package spindle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,13 +46,14 @@ func (t namedTicket) Drop() {
 	t.log.dropped = append(t.log.dropped, t.name)
 }
 
+func (sh *ingestShards) wait() { sh.wg.Wait() }
+
 func shardEvent(did, rkey string) *models.Event {
 	return &models.Event{Did: did, Kind: models.EventKindCommit, Commit: &models.Commit{
 		Operation: models.CommitOperationCreate, Collection: org_tangled.GraphCollaboratorNSID, RKey: rkey,
 	}}
 }
 
-// a key that lands on another shard than the one given
 func otherShardKey(key string) string {
 	for i := 0; ; i++ {
 		if other := fmt.Sprintf("did:plc:other%d", i); ingestShardOf(other) != ingestShardOf(key) {
@@ -217,8 +220,7 @@ func TestAPanickingHandlerSkipsItsEventAndTheShardGoesOn(t *testing.T) {
 	}
 }
 
-// every ticket a dispatch was handed ends up Done or Dropped however shutdown lands against a
-// dispatch blocked on a full queue, or the cursor stays pinned until the shutdown grace runs out
+// every ticket has to end Done or Dropped, or the cursor stays pinned until the grace runs out
 func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
 	for round := range 100 {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -248,5 +250,59 @@ func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
 		if got := len(done) + len(dropped); got != events {
 			t.Fatalf("round %d: %d of %d tickets were Done or Dropped, the rest stay held", round, got, events)
 		}
+	}
+}
+
+func TestAnEventThatFailsOnTheDbIsTriedAgainBeforeItIsGivenUp(t *testing.T) {
+	defer func(old time.Duration) { ingestRetryDelay = old }(ingestRetryDelay)
+	ingestRetryDelay = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	sh := newIngestShards(ctx, func(context.Context, *models.Event) error {
+		if calls.Add(1) < 3 {
+			return errors.New("database is locked")
+		}
+		return nil
+	})
+
+	var log ticketLog
+	if err := sh.dispatch(ctx, shardEvent("did:plc:x", "busy"), namedTicket{"busy", &log}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the event to be applied after the db recovered", func() bool {
+		done, _ := log.snapshot()
+		return slices.Contains(done, "busy")
+	})
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("apply ran %d times, want 3 (two failures and the one that worked)", got)
+	}
+}
+
+func TestAnEventThatKeepsFailingLeavesTheCursorBehindItAndTheShardGoesOn(t *testing.T) {
+	defer func(old time.Duration) { ingestRetryDelay = old }(ingestRetryDelay)
+	ingestRetryDelay = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var applied appliedLog
+	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
+		if e.Commit.RKey == "broken" {
+			return errors.New("disk I/O error")
+		}
+		applied.add(e.Commit.RKey)
+		return nil
+	})
+
+	var log ticketLog
+	for _, rkey := range []string{"broken", "after"} {
+		if err := sh.dispatch(ctx, shardEvent("did:plc:x", rkey), namedTicket{rkey, &log}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 5*time.Second, "the event behind the broken one to apply", func() bool { return applied.has("after") })
+
+	done, dropped := log.snapshot()
+	if !slices.Equal(dropped, []string{"broken"}) || slices.Contains(done, "broken") {
+		t.Fatalf("done = %v, dropped = %v, want the failed event dropped so the cursor can't pass it", done, dropped)
 	}
 }

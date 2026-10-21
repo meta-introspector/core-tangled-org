@@ -65,7 +65,7 @@ func (s *Spindle) onPullRecord(ctx context.Context, rec *tapc.RecordEventData, a
 	retry := db.RecordRetry{RepoDid: rec.Did, Collection: rec.Collection.String(), Rkey: rec.Rkey.String()}
 	err := s.applyPullRecord(ctx, rec, retry, apply)
 	if err != nil && rec.Live && ctx.Err() == nil {
-		s.failPullRecord(retry)
+		s.failRecordMark(retry)
 	}
 	return err
 }
@@ -75,7 +75,6 @@ func (s *Spindle) applyPullRecord(ctx context.Context, rec *tapc.RecordEventData
 	if err != nil || repo == nil {
 		return err
 	}
-	defer s.lockRepo(repo.RepoDid)()
 	// a mark that lands while this applies bumps the epoch, so its row has to outlive this
 	epoch, err := s.db.RecordRetryEpoch(retry)
 	if err != nil {
@@ -87,7 +86,7 @@ func (s *Spindle) applyPullRecord(ctx context.Context, rec *tapc.RecordEventData
 	if err := s.db.ClearRecordRetryAt(retry, epoch); err != nil {
 		s.l.Error("clearing a record retry", "repo", rec.Did, "rkey", retry.Rkey, "err", err)
 	}
-	s.startPullEvents(ctx, repo)
+	s.startPullEvents(repo)
 	return nil
 }
 
@@ -141,7 +140,17 @@ func (s *Spindle) applyPatch(ctx context.Context, repo *db.Repo, rec *tapc.Recor
 	if patch.Source != nil {
 		stored.SourceRepo, stored.SourceBranch = patch.Source.Repo, patch.Source.Branch
 	}
-	return s.db.AddPullPatch(repo.RepoDid, stored, ev)
+	return s.whileServed(repo, func() error { return s.db.AddPullPatch(repo.RepoDid, stored, ev) })
+}
+
+// pull handlers read from the knot with no lock, the repo job already runs one at a time, so only
+// the write takes the repo lock and a wipe that landed meanwhile means the rows must not come back
+func (s *Spindle) whileServed(repo *db.Repo, write func() error) error {
+	defer s.lockRepo(repo.RepoDid).Unlock()
+	if served, err := s.servedRepo(repo.RepoDid); err != nil || served == nil {
+		return err
+	}
+	return write()
 }
 
 // a nil ticket means there is no pull request to speak of, an issue or a record the knot lacks
@@ -178,7 +187,8 @@ func (s *Spindle) syncPullTicket(ctx context.Context, k knotclient.Knot, repo *d
 		}
 		// nothing to compare a first sighting with, so it fires nothing until its patch lands
 		row = &db.PullTicket{Author: versions[0].Editor, State: state, Version: versions[len(versions)-1].Cid}
-		return &ticket, row, s.db.AddPullTicket(repo.RepoDid, rkey, *row)
+		err = s.whileServed(repo, func() error { return s.db.AddPullTicket(repo.RepoDid, rkey, *row) })
+		return &ticket, row, err
 	}
 	if err != nil {
 		return nil, nil, err
@@ -246,7 +256,8 @@ func (s *Spindle) applyPullState(repo *db.Repo, rkey string, at *knotTicket, row
 		if version == "" || version == row.Version {
 			return nil
 		}
-		if err := s.db.AdvancePullTicket(repo.RepoDid, rkey, version, state, nil); err != nil {
+		advance := func() error { return s.db.AdvancePullTicket(repo.RepoDid, rkey, row.Version, version, state, nil) }
+		if err := s.whileServed(repo, advance); err != nil {
 			return err
 		}
 		row.Version = version
@@ -256,11 +267,12 @@ func (s *Spindle) applyPullState(repo *db.Repo, rkey string, at *knotTicket, row
 	if err != nil {
 		return err
 	}
-	if version == "" {
-		err = s.db.SetPullTicketState(repo.RepoDid, rkey, state, ev)
-	} else {
-		err = s.db.AdvancePullTicket(repo.RepoDid, rkey, version, state, &ev)
-	}
+	err = s.whileServed(repo, func() error {
+		if version == "" {
+			return s.db.SetPullTicketState(repo.RepoDid, rkey, row.State, state, ev)
+		}
+		return s.db.AdvancePullTicket(repo.RepoDid, rkey, row.Version, version, state, &ev)
+	})
 	if err != nil {
 		return err
 	}
@@ -316,31 +328,43 @@ func newPullEvent(repo *db.Repo, rkey string, event models.WebhookEvent, ticket 
 	}, nil
 }
 
-// a full house or an unreachable knot just leaves the rows for the ticker, they're durable
-func (s *Spindle) startPullEvents(ctx context.Context, repo *db.Repo) {
-	k, err := s.knots.KnotOf(ctx, repo.RepoDid)
+// the repo's job runs its pull events, and a job per repo at a time is what keeps two runners off one event
+func (s *Spindle) startPullEvents(repo *db.Repo) {
+	s.retries.jobs.kick(repo.RepoDid)
+}
+
+// runs in the repo job, after its record marks. a full notify budget leaves the rows due, they're
+// durable and the ticker kicks the repo again
+func (s *Spindle) runDuePullEvents(ctx context.Context, did syntax.DID) {
+	events, err := s.db.DuePullEvents(did, s.retries.clock())
 	if err != nil {
-		s.l.Warn("finding the knot to run pull events", "repo", repo.RepoDid, "err", err)
+		s.l.Error("reading the pull events", "repo", did, "err", err)
 		return
 	}
-	release, ok := s.acquireNotifySlot(k.Host)
+	if len(events) == 0 {
+		return
+	}
+	repo, err := s.servedRepo(did)
+	if err != nil {
+		s.l.Error("looking up a repo with pull events", "repo", did, "err", err)
+		return
+	}
+	// a repo this spindle stopped serving runs nothing, so its events would wait forever
+	if repo == nil {
+		if err := s.db.DeletePullEventsByRepo(did); err != nil {
+			s.l.Error("dropping the pull events of a repo no longer served", "repo", did, "err", err)
+		}
+		return
+	}
+	release, ok := s.acquireNotifySlot(repo.Knot)
 	if !ok {
 		return
 	}
-	go func() {
-		defer release()
-		defer s.lockRepo(repo.RepoDid)()
-		s.runPullEvents(ctx, repo)
-	}()
+	defer release()
+	s.runPullEvents(ctx, repo, events)
 }
 
-// the caller holds the repo lock, so the ticker and a live event never run one event at once
-func (s *Spindle) runPullEvents(ctx context.Context, repo *db.Repo) {
-	events, err := s.db.DuePullEvents(repo.RepoDid, s.retries.clock())
-	if err != nil {
-		s.l.Error("reading the pull events", "repo", repo.RepoDid, "err", err)
-		return
-	}
+func (s *Spindle) runPullEvents(ctx context.Context, repo *db.Repo, events []db.PullEvent) {
 	for _, ev := range events {
 		// the budget is per event, so only the outer ctx ending (shutdown) leaves a row without a failure
 		work, cancel := context.WithTimeout(ctx, notifyWorkBudget)
@@ -473,7 +497,7 @@ func (s *Spindle) failPullEvent(ev db.PullEvent) {
 	}
 }
 
-func (s *Spindle) failPullRecord(r db.RecordRetry) {
+func (s *Spindle) failRecordMark(r db.RecordRetry) {
 	retained, err := s.retries.failWith(
 		func() (int, error) { return s.db.RecordRetryAttempts(r) },
 		func(attempts int, due time.Time) error { return s.db.PutRecordRetry(r, attempts, due) },
@@ -487,28 +511,15 @@ func (s *Spindle) failPullRecord(r db.RecordRetry) {
 	}
 }
 
-// due record marks go to the repo jobs, so this only starts what pull events are left to run
-func (s *Spindle) retryPulls(ctx context.Context) {
-	now := s.retries.clock()
-	repos, err := s.db.DuePullEventRepos(now)
+// due record marks go to the repo jobs, so this only kicks the repos with pull events left to run
+func (s *Spindle) retryPulls() {
+	repos, err := s.db.DuePullEventRepos(s.retries.clock())
 	if err != nil {
 		s.l.Error("reading the pull events", "err", err)
 		return
 	}
 	for _, did := range repos {
-		repo, err := s.servedRepo(did)
-		if err != nil {
-			s.l.Error("looking up a repo with pull events", "repo", did, "err", err)
-			continue
-		}
-		// a repo this spindle stopped serving runs nothing, so its events would wait forever
-		if repo == nil {
-			if err := s.db.DeletePullEventsByRepo(did); err != nil {
-				s.l.Error("dropping the pull events of a repo no longer served", "repo", did, "err", err)
-			}
-			continue
-		}
-		s.startPullEvents(ctx, repo)
+		s.retries.jobs.kick(did)
 	}
 }
 

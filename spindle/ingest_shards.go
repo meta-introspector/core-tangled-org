@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"log/slog"
 	"runtime/debug"
 	"sync"
+	"time"
 
 	"github.com/bluesky-social/jetstream/pkg/models"
 
@@ -22,8 +22,6 @@ const (
 
 var errIngestStopped = errors.New("the ingest shards stopped")
 
-// what a shard needs from the jetstream ticket, Done once the event's work is committed and Drop
-// when shutdown cut it short
 type ingestTicket interface {
 	Done()
 	Drop()
@@ -35,22 +33,19 @@ type ingestItem struct {
 	ticket ingestTicket
 }
 
-// events for one repo always land on the same shard, so they apply in the order they were read
-// while other repos go on in parallel
+// same repo always lands on the same shard, that's where ordering comes from
 type ingestShards struct {
 	apply  func(context.Context, *models.Event) error
 	queues [ingestShardCount]chan ingestItem
 	wg     sync.WaitGroup
 
-	// dispatch holds the read side while it sends, so once a worker has the write side nothing
-	// is mid-send and nothing new gets in
+	// stop takes the write lock, which keeps any send from landing after it
 	mu      sync.RWMutex
 	stopped bool
 	quit    chan struct{}
 	quitOne sync.Once
 }
 
-// the workers stop when ctx does, and whatever they still have queued is dropped
 func newIngestShards(ctx context.Context, apply func(context.Context, *models.Event) error) *ingestShards {
 	sh := &ingestShards{apply: apply, quit: make(chan struct{})}
 	for i := range sh.queues {
@@ -60,7 +55,7 @@ func newIngestShards(ctx context.Context, apply func(context.Context, *models.Ev
 	return sh
 }
 
-// a declaration belongs to the repo it names, so it queues behind that repo's manifest events
+// declarations shard by the repo they name, which puts them behind its other events
 func ingestShardKey(e *models.Event) string {
 	if e.Commit != nil && e.Commit.Collection == org_tangled.RepoDeclarationNSID && e.Commit.Operation != models.CommitOperationDelete {
 		var declaration org_tangled.RepoDeclaration
@@ -72,12 +67,9 @@ func ingestShardKey(e *models.Event) string {
 }
 
 func ingestShardOf(key string) int {
-	h := fnv.New32a()
-	h.Write([]byte(key))
-	return int(h.Sum32() % ingestShardCount)
+	return int(fnv32a(key) % ingestShardCount)
 }
 
-// blocks only while the shard's queue is full, and never on anything but the shard's own db work
 func (sh *ingestShards) dispatch(ctx context.Context, e *models.Event, ticket ingestTicket) error {
 	sh.mu.RLock()
 	defer sh.mu.RUnlock()
@@ -101,7 +93,7 @@ func (sh *ingestShards) run(ctx context.Context, queue chan ingestItem) {
 	for {
 		select {
 		case it := <-queue:
-			// select picks at random when both are ready, so a cancelled ctx can still hand over an event
+			// even after cancel, select can pick a queued event, check here
 			if ctx.Err() != nil {
 				it.ticket.Drop()
 				continue
@@ -124,26 +116,52 @@ func (sh *ingestShards) run(ctx context.Context, queue chan ingestItem) {
 	}
 }
 
-// a handler that panics on one record would take the process down, and with the cursor staying
-// behind the event every start would replay it and die again
+// without this a panic kills the process before the cursor moves, and every start dies on it again
 func recovered(what string, fn func() error) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			slog.Error("handler panicked, skipping it", "what", what, "panic", p, "stack", string(debug.Stack()))
-			err = fmt.Errorf("panic in %s: %v", what, p)
+			err = fmt.Errorf("panic in %s: %v: %w", what, p, errHandlerPanicked)
 		}
 	}()
 	return fn()
 }
 
+var errHandlerPanicked = errors.New("the handler panicked")
+
+const ingestAttempts = 5
+
+// failures are mostly a busy db, which makes a few retries worth it
+var ingestRetryDelay = 100 * time.Millisecond
+
 func (sh *ingestShards) handle(it ingestItem) {
-	err := recovered("ingest shard", func() error { return sh.apply(it.ctx, it.e) })
-	// an event shutdown cut short stays unfinished, so the cursor stays before it
-	if err != nil && it.ctx.Err() != nil {
+	var err error
+	for attempt := range ingestAttempts {
+		err = recovered("ingest shard", func() error { return sh.apply(it.ctx, it.e) })
+		if err == nil || errors.Is(err, errHandlerPanicked) || it.ctx.Err() != nil {
+			break
+		}
+		if attempt < ingestAttempts-1 {
+			select {
+			case <-time.After(ingestRetryDelay << attempt):
+			case <-it.ctx.Done():
+			}
+		}
+	}
+	// the cursor stays behind a failed event, which means the next start reads it again
+	if err != nil && !errors.Is(err, errHandlerPanicked) && it.ctx.Err() == nil {
+		slog.Error("giving up on an event, the cursor stays behind it", "did", it.e.Did, "err", err)
 		it.ticket.Drop()
 		return
 	}
-	it.ticket.Done()
+	finishTicket(it.ctx, it.ticket, err)
 }
 
-func (sh *ingestShards) wait() { sh.wg.Wait() }
+// on cancel, drop rather than done, or the cursor would move past it
+func finishTicket(ctx context.Context, t ingestTicket, err error) {
+	if err != nil && ctx.Err() != nil {
+		t.Drop()
+		return
+	}
+	t.Done()
+}

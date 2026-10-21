@@ -96,9 +96,10 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 
 	ticker := time.NewTicker(repoRetryTick)
 	defer ticker.Stop()
+	var lastPrune time.Time
 	// a crash can leave marks and pull events that were never tried, so they don't wait for the first tick
 	s.kickDueRepos()
-	s.retryPulls(ctx)
+	s.retryPulls()
 	for {
 		select {
 		case <-ctx.Done():
@@ -106,7 +107,13 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 		case <-ticker.C:
 		}
 		s.kickDueRepos()
-		s.retryPulls(ctx)
+		s.retryPulls()
+		if time.Since(lastPrune) > time.Hour {
+			if _, err := s.db.PruneRepoTurns(time.Now().Add(-time.Hour)); err != nil {
+				s.l.Error("pruning the repo turns", "err", err)
+			}
+			lastPrune = time.Now()
+		}
 	}
 }
 
