@@ -61,6 +61,7 @@ roles.
 | `SPINDLE_SERVER_DEV_EXTRA_HOSTS`     | unset                                             | Declared but not read by the current code.                                                                          |
 | `SPINDLE_SERVER_LOG_DIR`             | `/var/log/spindle`                                | Standalone only: used as the disk artifact store when `SPINDLE_ARTIFACT_STORES_DISK_DIR` is unset (with a warning). |
 | `SPINDLE_SERVER_MAX_JOB_COUNT`       | `2`                                               | Pipelines that run at once.                                                                                         |
+| `SPINDLE_SERVER_REPO_JOB_WORKERS`    | `64`                                              | Repos refreshed at once, including their record marks and pull events. One knot may use all of them while no other knot has work waiting, and an equal share each once others do. |
 | `SPINDLE_SERVER_DOCKER_SOCKET`       | unset                                             | Docker socket exposed to nixery workflow containers.                                                                |
 | `SPINDLE_SERVER_CORS_ORIGINS`        | unset                                             | Comma-separated origins allowed to call the XRPC API from a browser, or `*` for any. Unset means CORS is off.       |
 

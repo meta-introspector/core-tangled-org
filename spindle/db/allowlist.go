@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/config"
@@ -65,4 +66,32 @@ func Enrolls(q DBTX, srv *config.Server, did syntax.DID) (bool, error) {
 		return false, err
 	}
 	return !banned && (srv.OpenAdmission() || srv.IsAdmin(did.String()) || listed), nil
+}
+
+// a ban beats paused, and paused only means admission is closed
+type RepoGate struct {
+	Served bool
+	Banned bool
+	Paused bool
+}
+
+// keep this in step with Enrolls, they answer the same question
+func (d *DB) Gate(srv *config.Server, repoDid syntax.DID) (RepoGate, error) {
+	var owner string
+	var banned, listed bool
+	err := d.QueryRow(`
+		select r.owner,
+			exists(select 1 from bans where subject_did in (r.repo_did, r.owner)),
+			exists(select 1 from instance_allowlist where did = r.owner)
+		from repos r where r.repo_did = ? limit 1`,
+		repoDid.String(),
+	).Scan(&owner, &banned, &listed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RepoGate{}, nil
+	}
+	if err != nil {
+		return RepoGate{}, err
+	}
+	enrolled := srv.OpenAdmission() || srv.IsAdmin(owner) || listed
+	return RepoGate{Served: true, Banned: banned, Paused: !banned && !enrolled}, nil
 }

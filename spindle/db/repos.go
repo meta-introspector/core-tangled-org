@@ -159,6 +159,9 @@ func (d *DB) ReposByDid(repoDid syntax.DID) ([]Repo, error) {
 }
 
 func (d *DB) DeleteReposByDid(repoDid syntax.DID) error {
+	if _, err := d.Exec(`delete from repo_pushes where repo_did = ?`, repoDid.String()); err != nil {
+		return err
+	}
 	_, err := d.Exec(`delete from repos where repo_did = ?`, repoDid.String())
 	return err
 }

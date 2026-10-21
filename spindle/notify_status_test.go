@@ -3,6 +3,7 @@ package spindle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -12,7 +13,6 @@ import (
 func TestNotifyEventRefusedCommitCarriesAStatusTheKnotDrops(t *testing.T) {
 	e := newPushEnv(t)
 	push := e.firstPush(t)
-	// no git behind the knot, so the fetch is answered with a 404
 	e.w.mu.Lock()
 	e.w.cgi = nil
 	e.w.mu.Unlock()
@@ -41,10 +41,38 @@ func TestNotifyEventBannedRepoIsAnsweredWithNoPipeline(t *testing.T) {
 	e.wantPipelines(t, 0, "for a banned repo")
 }
 
-func TestNotifyEventFailedPushDoesNotFireItsWebhook(t *testing.T) {
+func TestNotifyEventFailedPushFiresItsWebhookOnceAcrossRetries(t *testing.T) {
 	h := newHookEnv(t)
-	if _, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main")); err == nil {
-		t.Fatal("setup: the push was handled although the knot has no git")
+	for range 3 {
+		if _, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main")); err == nil {
+			t.Fatal("setup: the push was handled although the knot has no git")
+		}
 	}
-	h.expectNoPush(t, "a push that failed still fired its webhook")
+	h.expectPush(t)
+	h.expectNoPush(t, "a retry of a failed push fired the webhook again")
+}
+
+func TestNotifyEventMalformedShasCarryAStatusTheKnotDrops(t *testing.T) {
+	e := newPushEnv(t)
+	push := e.firstPush(t)
+	push.EventPush.NewSha = "not-a-sha"
+
+	_, err := e.notify(e.n.s, push)
+	var coded interface{ HTTPStatus() int }
+	if !errors.As(err, &coded) || coded.HTTPStatus() != http.StatusUnprocessableEntity {
+		t.Fatalf("err = %v, want a 422", err)
+	}
+}
+
+func TestARefusalFromAnyFetchCarriesAStatusTheKnotDrops(t *testing.T) {
+	// the pipeline's fetch comes back wrapped, refusedAsStatus has to see through it
+	err := refusedAsStatus(fmt.Errorf("loading pipeline: %w", errRevRefused))
+
+	var coded interface{ HTTPStatus() int }
+	if !errors.As(err, &coded) || coded.HTTPStatus() != http.StatusUnprocessableEntity {
+		t.Fatalf("err = %v, want a 422", err)
+	}
+	if plain := errors.New("couldn't fetch the push from the knot"); refusedAsStatus(plain) != plain {
+		t.Fatal("an error the knot may retry was given a status")
+	}
 }

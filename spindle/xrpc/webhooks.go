@@ -16,6 +16,7 @@ import (
 	"tangled.org/core/hostutil"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
+	webhookpkg "tangled.org/core/spindle/webhook"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -356,8 +357,16 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// re-dispatch async; the new attempt is recorded as its own delivery
-	go x.Webhooks.Redeliver(context.Background(), *webhook, *delivery)
+	err = x.Webhooks.Redeliver(context.Background(), *webhook, *delivery)
+	if errors.Is(err, webhookpkg.ErrPaused) {
+		writeOwnerPaused(w)
+		return
+	}
+	if err != nil {
+		x.Logger.Error("failed to redeliver", "err", err)
+		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
 
 	w.WriteHeader(http.StatusOK)
 }

@@ -58,7 +58,7 @@ type hookEnv struct {
 func newHookEnv(t *testing.T) *hookEnv {
 	t.Helper()
 	env := newEnsureEnv(t)
-	env.s.wh = webhook.New(env.s.db, true)
+	env.s.wh = webhook.New(env.s.db, true, pauseGate(env.s.db, &env.s.cfg.Server))
 	env.serve("repo")
 	if env.ensure(t) == nil {
 		t.Fatal("fixture repo not served")
@@ -151,6 +151,10 @@ func (h *hookEnv) seedPushPipeline(t *testing.T, id, ref, oldSha, newSha string)
 	if err := h.s.db.CreatePipeline(record); err != nil {
 		t.Fatal(err)
 	}
+	// a push that made a pipeline was announced when it was first handled
+	if _, err := h.s.db.RecordPush(testRepoDid, ref, oldSha, newSha, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (h *hookEnv) expectNoPush(t *testing.T, why string) {
@@ -229,13 +233,13 @@ func TestNotifyEventDedupeKeyIsRepoRefOldAndNew(t *testing.T) {
 	}
 }
 
-func TestNotifyEventReplayWithoutAPipelineFiresTheWebhookAgain(t *testing.T) {
+func TestNotifyEventReplayWithoutAPipelineFiresTheWebhookOnce(t *testing.T) {
 	h := newHookEnv(t)
 	event := pushEvent("refs/heads/main", "skip-ci")
 	h.notify(t, event)
 	h.expectPush(t)
 	h.notify(t, event)
-	h.expectPush(t)
+	h.expectNoPush(t, "a replay of a push that made no pipeline fired the webhook again")
 }
 
 func TestNotifyEventDuplicateWhileRunningJoinsTheWork(t *testing.T) {

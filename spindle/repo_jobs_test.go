@@ -11,6 +11,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/tapc"
 )
@@ -240,7 +241,39 @@ func TestAPanickingRepoJobLeavesItsWorkerRunning(t *testing.T) {
 	jobs.kick(fine)
 	eventually(t, 5*time.Second, "the only worker to run the next repo after the panic", func() bool { return log.count(fine) == 1 })
 
-	// the poisoned repo isn't stuck as running either, a kick runs it again
+	// a panic doesn't leave the repo stuck as running, so a kick runs it again
 	jobs.kick(poison)
 	eventually(t, 5*time.Second, "the poisoned repo to be kickable again", func() bool { return log.count(poison) == 2 })
+}
+
+func TestTheTickKicksEveryRepoWithWorkDueOnceAndSkipsOnesBackingOff(t *testing.T) {
+	env := newEnsureEnv(t)
+	now := time.Now()
+	withMarks, backingOff := syntax.DID("did:plc:withmarks"), syntax.DID("did:plc:backingoff")
+	for _, did := range []syntax.DID{withMarks, backingOff} {
+		for _, rkey := range []string{"k1", "k2"} {
+			r := db.RecordRetry{RepoDid: did, Collection: "org.tangled.track.ticket", Rkey: rkey}
+			if err := env.s.db.MarkRecordDirty(r, now, 100); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := env.s.db.PutRepoRetry(backingOff, 1, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	env.s.kickDueRepos()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	did, ok := env.s.retries.jobs.next(ctx)
+	if !ok || did != withMarks {
+		t.Fatalf("first kicked repo = %q, %v, want %s", did, ok, withMarks)
+	}
+	// two marks of one repo make one kick, a repo backing off waits for its retry
+	short, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer stop()
+	if did, ok := env.s.retries.jobs.next(short); ok {
+		t.Fatalf("a second repo %q was kicked, want only the one with marks that isn't backing off", did)
+	}
 }

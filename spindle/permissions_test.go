@@ -211,7 +211,7 @@ func TestForgettingOrWipingARepoTakesPushAccessFromEveryone(t *testing.T) {
 		env.serve("repo", testBob, testCarol)
 		env.ensure(t)
 
-		if err := env.s.wipeRepo(context.Background(), testRepoDid, "test"); err != nil {
+		if err := env.s.WipeRepo(context.Background(), testRepoDid, "test"); err != nil {
 			t.Fatal(err)
 		}
 		env.wantNoPushFor(t, testOwner, testBob, testCarol)

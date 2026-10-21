@@ -41,6 +41,9 @@ const (
 	unknownRepoMemory       = time.Minute
 	unknownRepoMemoryMax    = 4096
 
+	// the knot's outbox gives up on an event after 3 days, so a push is never replayed past that
+	pushMemory = 3*24*time.Hour + time.Hour
+
 	changedFileOverheadBytes = 48
 	changedFilesMaxBytes     = 524288
 	changedFilesMaxCount     = 8192
@@ -179,6 +182,8 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 			log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
 		}
 	}()
+	// whichever fetch the knot refused, a retry gets the same answer
+	defer func() { err = refusedAsStatus(err) }()
 
 	repo, err := s.repoForPush(ctx, k, repoDid)
 	if err != nil || repo == nil {
@@ -221,6 +226,14 @@ func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid sy
 	return repo, nil
 }
 
+// the knot drops what a 4xx refuses, so a refusal that wraps errRevRefused gets one
+func refusedAsStatus(err error) error {
+	if errors.Is(err, errRevRefused) {
+		return notifyStatus{http.StatusUnprocessableEntity, err}
+	}
+	return err
+}
+
 func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (syntax.ATURI, error) {
 	l := log.FromContext(ctx).With("repo", repo.RepoDid, "ref", push.Ref)
 
@@ -231,7 +244,8 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	oldSha, oldOk := knotfeed.ParseObjectID(push.OldSha)
 	newSha, newOk := knotfeed.ParseObjectID(push.NewSha)
 	if !oldOk || !newOk {
-		return "", fmt.Errorf("push shas %q and %q are not object ids", push.OldSha, push.NewSha)
+		// a retry sends the same shas
+		return "", notifyStatus{http.StatusUnprocessableEntity, fmt.Errorf("push shas %q and %q are not object ids", push.OldSha, push.NewSha)}
 	}
 	if newSha.IsZero() {
 		l.Info("ref deleted, nothing to trigger")
@@ -242,6 +256,13 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		return "", fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		l.Warn("push by a banned user, running nothing", "actor", *push.Actor)
+		return "", nil
+	}
+	// a banned repo or a paused owner gets nothing, and it's cheaper to say so before the fetch
+	if gate, err := s.db.Gate(&s.cfg.Server, repo.RepoDid); err != nil {
+		return "", fmt.Errorf("checking admission: %w", err)
+	} else if gate.Banned || gate.Paused {
+		l.Info("repo is banned or its owner isn't admitted, running nothing for the push")
 		return "", nil
 	}
 
@@ -255,10 +276,6 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	repoCloneUri := s.knots.CloneURL(k, repo.RepoDid)
 	repoPath := s.newRepoPath(repo.RepoDid)
 	if err := s.syncRepo(ctx, repoCloneUri, repoPath, newSha.String()); err != nil {
-		if errors.Is(err, errRevRefused) {
-			// a retry gets the same answer, and the knot drops what a 4xx refuses
-			return "", notifyStatus{http.StatusUnprocessableEntity, err}
-		}
 		return "", err
 	}
 	l.Info("synced git repo")
@@ -284,8 +301,6 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	if err != nil {
 		return "", err
 	}
-	// only now, so the knot retrying a push that failed can't fire it again each time
-	fire()
 	if pipelineId == "" {
 		l.Info("no workflow matched 'push' trigger, skipping the event")
 		return "", nil
@@ -294,26 +309,31 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	return pipelineURI(k.Host, pipelineId), nil
 }
 
-// the repo lock covers only these db reads and the skip-ci webhook, the fetch after them can hang on a knot
+// the repo lock covers only these db reads and the push webhook, the fetch after them can hang on a knot
 func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID, fire func()) (uri syntax.ATURI, done bool, err error) {
 	defer s.lockRepo(repo.RepoDid).Unlock()
 
-	if _, err := s.db.GetRepoByDid(repo.RepoDid); errors.Is(err, sql.ErrNoRows) {
+	if served, err := s.servedRepo(repo.RepoDid); err != nil {
+		return "", true, fmt.Errorf("looking up repo %s: %w", repo.RepoDid, err)
+	} else if served == nil {
 		l.Info("repo went away before its push ran, dropping the push")
 		return "", true, nil
-	} else if err != nil {
-		return "", true, fmt.Errorf("looking up repo %s: %w", repo.RepoDid, err)
 	}
-	// a replay of a push that made a pipeline fires nothing
+	// the push is announced the first time it's seen, whatever happens to it after, and never again
+	if first, err := s.db.RecordPush(repo.RepoDid, push.Ref, oldSha.String(), newSha.String(), time.Now()); err != nil {
+		return "", true, fmt.Errorf("recording the push: %w", err)
+	} else if first {
+		fire()
+	}
+	// a replay of a push that made a pipeline runs nothing
 	if id, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
 		return "", true, fmt.Errorf("looking up the push: %w", err)
 	} else if found {
 		l.Info("push already has a pipeline, skipping the replay", "pipeline", id)
 		return pipelineURI(k.Host, id), true, nil
 	}
-	// skip ci only skips the pipeline, webhooks still fire for that push
+	// skip ci only skips the pipeline, the webhook already went out
 	if kgit.HasSkipCIPushOption(push.PushOptions) {
-		fire()
 		l.Info("push requested ci skip, skipping the event")
 		return "", true, nil
 	}

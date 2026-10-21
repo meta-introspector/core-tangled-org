@@ -91,17 +91,23 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		}
 	}
 
+	issuer, _ := r.Context().Value(ActorDid).(syntax.DID)
+	if issuer.Method() != "web" {
+		x.Logger.Warn("refusing event from an issuer that isn't a knot", "issuer", issuer)
+		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s is not a knot", issuer)), http.StatusForbidden)
+		return
+	}
 	knot, err := x.Knots.KnotOf(r.Context(), repo)
 	if err != nil {
 		x.Logger.Warn("cannot find the knot of a notified repo", "repo", repo, "err", err)
+		// 503 lets the knot retry, while a 4xx makes it drop the event
 		if errors.Is(err, knotclient.ErrNoKnot) {
-			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 			return
 		}
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	issuer, _ := r.Context().Value(ActorDid).(syntax.DID)
 	if issuer != knot.Did {
 		x.Logger.Warn("refusing event from a knot that does not host the repo", "repo", repo, "issuer", issuer, "knot", knot.Did)
 		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s does not host %s", issuer, repo)), http.StatusForbidden)
@@ -124,7 +130,6 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
 	}
-	// the spindle says when a retry can't help, and the knot drops what a 4xx refuses
 	var coded interface{ HTTPStatus() int }
 	if errors.As(err, &coded) {
 		writeError(w, xrpcerr.GenericError(err), coded.HTTPStatus())

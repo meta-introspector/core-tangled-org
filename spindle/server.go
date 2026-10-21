@@ -118,6 +118,7 @@ type Spindle struct {
 	identity  http.HandlerFunc
 	exec      executorClient
 	repoLocks stripedLocks
+	turns     turnClock
 	retries   repoRetries
 	knots     *knotclient.Client
 
@@ -199,7 +200,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:         d,
 		l:          logger,
 		n:          &n,
-		wh:         webhook.New(d, cfg.Server.Dev),
+		wh:         webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server)),
 		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
@@ -929,9 +930,9 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	l := log.FromContext(ctx)
 
 	// every push, pull, manual and scheduled pipeline comes through here
-	if paused, err := s.ownerPaused(repoDid); err != nil {
+	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
-	} else if paused {
+	} else if gate.Paused {
 		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
 		return "", nil
 	}
@@ -1009,9 +1010,9 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("repo %s is banned", repoDid)
 	}
 	// before any checkout, and the caller is told why instead of being told nothing matched
-	if paused, err := s.ownerPaused(repoDid); err != nil {
+	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
-	} else if paused {
+	} else if gate.Paused {
 		return "", xrpc.ErrOwnerPaused
 	}
 

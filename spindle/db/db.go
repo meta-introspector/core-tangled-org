@@ -1239,6 +1239,38 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "repo-pushes", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists repo_pushes (
+				repo_did text    not null,
+				ref      text    not null,
+				old_sha  text    not null,
+				new_sha  text    not null,
+				seen     integer not null,
+				primary key (repo_did, ref, old_sha, new_sha)
+			);
+			create index if not exists idx_repo_pushes_seen on repo_pushes(seen);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "wipes", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- a repo whose rows are gone but whose leftovers still need cleaning, steps is what is left
+			create table if not exists wipes (
+				repo_did text primary key,
+				reason   text not null,
+				steps    text not null,
+				attempts integer not null default 0,
+				due      integer not null
+			);
+			create index if not exists idx_wipes_due on wipes(due);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := orm.RunMigration(conn, logger, "invite-codes", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			create table if not exists invite_codes (

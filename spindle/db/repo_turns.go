@@ -6,8 +6,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
-// the newest refresh of a repo that wrote anything. it lives apart from the repo row because a
-// forget or a wipe deletes that row, and a stale register must still find what beat it
+// kept out of the repo row, a forget or wipe deletes that and a stale register must still lose
 func (d *DB) AdvanceRepoTurn(repoDid syntax.DID, seq int64, now time.Time) (applied bool, err error) {
 	res, err := d.Exec(
 		`insert into repo_turns (repo_did, seq, touched) values (?, ?, ?)
@@ -22,8 +21,12 @@ func (d *DB) AdvanceRepoTurn(repoDid syntax.DID, seq int64, now time.Time) (appl
 	return n > 0, err
 }
 
-// a turn that old is long past the timeouts of the reads it made, so nothing can still be stale
-// against it and an entry for a repo with no row has no reason to stay
+func (d *DB) NewestRepoTurn() (int64, error) {
+	var seq int64
+	err := d.QueryRow(`select coalesce(max(seq), 0) from repo_turns`).Scan(&seq)
+	return seq, err
+}
+
 func (d *DB) PruneRepoTurns(before time.Time) (int64, error) {
 	res, err := d.Exec(
 		`delete from repo_turns where touched < ?

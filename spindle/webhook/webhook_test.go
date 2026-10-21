@@ -2,11 +2,16 @@ package webhook
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
@@ -27,13 +32,12 @@ func hookJob(ctx context.Context, url string) deliveryJob {
 	return deliveryJob{ctx: ctx, webhook: hook, event: "push", userAgent: "test", payload: []byte("{}")}
 }
 
-// a push or pull event can still be dispatching when shutdown closes the service
 func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 	const dispatchers = 8
 	s := New(newTestDB(t), true)
-	// a cancelled job fails at once, so nothing here waits on a network
-	dead, cancel := context.WithCancel(context.Background())
-	cancel()
+	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(hook.Close)
+	ctx := context.Background()
 
 	var mu sync.Mutex
 	var panics []string
@@ -49,12 +53,11 @@ func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 				}
 			}()
 			for range 300 {
-				s.dispatch(hookJob(dead, "http://hook.test/x"))
+				s.dispatch(hookJob(ctx, hook.URL))
 			}
-			// these always land after close returned
 			<-closed
 			for range 50 {
-				s.dispatch(hookJob(dead, "http://hook.test/x"))
+				s.dispatch(hookJob(ctx, hook.URL))
 			}
 		})
 	}
@@ -83,4 +86,14 @@ func TestCloseTwiceIsFine(t *testing.T) {
 	s := New(newTestDB(t), true)
 	s.Close(context.Background())
 	s.Close(context.Background())
+}
+
+func TestRedeliverRefusesWhenTheGateSaysPaused(t *testing.T) {
+	s := New(newTestDB(t), true, WithGate(func(syntax.DID) (bool, error) { return true, nil }))
+	t.Cleanup(func() { s.Close(context.Background()) })
+
+	err := s.Redeliver(context.Background(), models.Webhook{Id: 1, RepoDid: "did:plc:paused", Url: "http://hook.test/x"}, models.WebhookDelivery{RequestBody: "{}"})
+	if !errors.Is(err, ErrPaused) {
+		t.Fatalf("err = %v, want ErrPaused", err)
+	}
 }

@@ -112,7 +112,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 
 	pipelineAt, err := x.Trigger.TriggerManual(r.Context(), attribution, repoDid, sha, ref, input.Workflows, sourceRepo, pull, inputs)
 	if errors.Is(err, ErrOwnerPaused) {
-		writeError(w, xrpcerr.XrpcError{Tag: "OwnerPaused", Message: err.Error()}, http.StatusForbidden)
+		writeOwnerPaused(w)
 		return
 	}
 	if errors.Is(err, ErrNoMatchingWorkflows) {

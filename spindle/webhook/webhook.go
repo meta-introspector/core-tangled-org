@@ -35,7 +35,7 @@ const (
 	deliveryRetention = 50
 )
 
-// a dead target can only hold its own share of the workers and its own queue
+// a dead host can only hog perHost workers and its own queue
 type deliveryLimits struct {
 	workers      int
 	perHost      int
@@ -53,12 +53,16 @@ type hostQueue struct {
 	running int
 }
 
+// Redeliver returns this for a paused owner
+var ErrPaused = errors.New("the repo's owner is paused")
+
 type Service struct {
 	db     *db.DB
 	logger *slog.Logger
 	client *http.Client
 	limits deliveryLimits
 	send   func(deliveryJob)
+	paused func(syntax.DID) (bool, error)
 	wg     sync.WaitGroup
 
 	mu      sync.Mutex
@@ -68,7 +72,13 @@ type Service struct {
 	closed  bool
 }
 
-func New(database *db.DB, dev bool) *Service {
+type Option func(*Service)
+
+func WithGate(paused func(syntax.DID) (bool, error)) Option {
+	return func(s *Service) { s.paused = paused }
+}
+
+func New(database *db.DB, dev bool, opts ...Option) *Service {
 	s := &Service{
 		db:     database,
 		logger: log.New("webhook"),
@@ -78,6 +88,9 @@ func New(database *db.DB, dev bool) *Service {
 		limits: defaultLimits,
 	}
 	s.send = s.sendWebhook
+	for _, opt := range opts {
+		opt(s)
+	}
 	return s
 }
 
@@ -165,7 +178,12 @@ func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent
 
 // Redeliver re-sends a stored delivery via the live send-and-record path,
 // signing with the webhook's current secret.
-func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev models.WebhookDelivery) {
+func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev models.WebhookDelivery) error {
+	if paused, err := s.isPaused(webhook.RepoDid); err != nil {
+		return err
+	} else if paused {
+		return ErrPaused
+	}
 	// recover the repo full name (X-Tangled-Repo header) from the stored payload
 	var meta struct {
 		Repository struct {
@@ -175,6 +193,14 @@ func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev mo
 	_ = json.Unmarshal([]byte(prev.RequestBody), &meta)
 
 	s.dispatch(deliveryJob{ctx: ctx, webhook: webhook, event: prev.Event, repoFullName: meta.Repository.FullName, userAgent: "Tangled-Hook/retry", payload: []byte(prev.RequestBody)})
+	return nil
+}
+
+func (s *Service) isPaused(repoDid syntax.DID) (bool, error) {
+	if s.paused == nil {
+		return false, nil
+	}
+	return s.paused(repoDid)
 }
 
 func (s *Service) activeWebhooksForEvent(repoDid syntax.DID, event models.WebhookEvent) []models.Webhook {
@@ -188,6 +214,15 @@ func (s *Service) activeWebhooksForEvent(repoDid syntax.DID, event models.Webhoo
 		if webhook.HasEvent(event) {
 			matching = append(matching, webhook)
 		}
+	}
+	if len(matching) == 0 {
+		return nil
+	}
+	if paused, err := s.isPaused(repoDid); err != nil {
+		s.logger.Error("failed to check whether the repo is paused", "repo_did", repoDid, "err", err)
+		return nil
+	} else if paused {
+		return nil
 	}
 	return matching
 }
@@ -221,12 +256,11 @@ func hostOf(raw string) string {
 	if err != nil {
 		return ""
 	}
-	// Example.com, example.com:443 and user@example.com are one target, so one lane
 	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }
 
 func (s *Service) dispatch(job deliveryJob) {
-	// callers cancel once they return, and the queued delivery still has to go out
+	// the caller's ctx dies on return, but a queued delivery still has to go out
 	job.ctx = context.WithoutCancel(job.ctx)
 	host := hostOf(job.webhook.Url)
 	s.mu.Lock()
@@ -262,7 +296,7 @@ func (s *Service) dispatch(job deliveryJob) {
 	s.mu.Unlock()
 }
 
-// the caller holds mu. a queue with work still pending always has a delivery running, so nothing is left waiting
+// caller holds mu
 func (s *Service) startReady() {
 	for s.running < s.limits.workers && s.pending > 0 {
 		var ready *hostQueue
@@ -302,7 +336,7 @@ func (s *Service) deliver(q *hostQueue, job deliveryJob) {
 	s.startReady()
 }
 
-// queued deliveries still go out, the running ones start the next as they finish
+// close waits out the queue, pending deliveries still go out
 func (s *Service) Close(ctx context.Context) {
 	s.mu.Lock()
 	s.closed = true

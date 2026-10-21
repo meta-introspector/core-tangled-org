@@ -103,3 +103,21 @@ func TestAFailingRecordIsBackedOffInsteadOfSpinningTheJob(t *testing.T) {
 		t.Fatalf("a failed record is due again at once: %+v", got)
 	}
 }
+
+func TestAFloodOfRecordsForAnotherRepoLeavesAServedReposMarkAlone(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	if _, err := env.s.db.Exec(`insert into record_retries (repo_did, collection, rkey, attempts, due, epoch)
+		with recursive n(i) as (select 0 union all select i + 1 from n where i < 30000)
+		select 'did:plc:flood' || (i % 40), 'c', 'k' || i, 0, 0, 1 from n`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := env.s.processEvent(withMarkOnly(context.Background()), ticketEvent("3kticket00001")); err != nil {
+		t.Fatal(err)
+	}
+	if marks, err := env.s.db.DueRecordMarksOf(testRepoDid, time.Now()); err != nil || len(marks) != 1 {
+		t.Fatalf("marks = %+v, %v, want the served repo's event kept while other repos fill the table", marks, err)
+	}
+}

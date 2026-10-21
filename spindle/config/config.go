@@ -32,6 +32,7 @@ type Server struct {
 	Secrets           Secrets   `env:",prefix=SECRETS_"`
 	LogDir            string    `env:"LOG_DIR, default=/var/log/spindle"`
 	MaxJobCount       int       `env:"MAX_JOB_COUNT, default=2"`        // max number of pipelines that run at a time
+	RepoJobWorkers    int       `env:"REPO_JOB_WORKERS, default=64"`    // repos refreshed, and their record marks and pull events worked through, at once
 	LogMaxBytes       int64     `env:"LOG_MAX_BYTES, default=33554432"` // size of one workflow's stored jsonl log, envelope included, not raw output. output past it is dropped, 0 means no cap
 	DockerSocket      string    `env:"DOCKER_SOCKET"`                   // path to a docker socket to expose to workflow containers
 	CorsOrigins       []string  `env:"CORS_ORIGINS"`                    // origins browsers may call xrpc from, "*" for any. empty leaves cors off
@@ -304,6 +305,9 @@ func (c *Config) validate() error {
 	}
 	if c.Schedule.MinimumInterval < time.Minute || c.Schedule.MinimumInterval%time.Minute != 0 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_MINIMUM_INTERVAL must be a positive whole number of minutes")
+	}
+	if c.Server.RepoJobWorkers < 1 {
+		return fmt.Errorf("SPINDLE_SERVER_REPO_JOB_WORKERS must be greater than zero")
 	}
 	if c.Schedule.Concurrency < 1 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_CONCURRENCY must be greater than zero")

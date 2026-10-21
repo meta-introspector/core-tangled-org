@@ -28,6 +28,7 @@ const (
 	notifyOtherKnot  = syntax.DID("did:web:other-knot.test")
 	notifyRepo       = syntax.DID("did:plc:notifyrepo")
 	notifyUnhosted   = syntax.DID("did:plc:noknot")
+	notifyPlcIssuer  = syntax.DID("did:plc:notaknot")
 )
 
 type notifyCall struct {
@@ -51,6 +52,20 @@ type notifyFixture struct {
 	x    *Xrpc
 	ev   *fakeNotifier
 	priv atcrypto.PrivateKey
+	dir  *identity.MockDirectory
+}
+
+type countingDir struct {
+	identity.Directory
+	did     syntax.DID
+	lookups int
+}
+
+func (d *countingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if did == d.did {
+		d.lookups++
+	}
+	return d.Directory.LookupDID(ctx, did)
 }
 
 func newNotifyFixture(t *testing.T) *notifyFixture {
@@ -65,7 +80,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 	}
 	dir := identity.NewMockDirectory()
 	key := map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}}
-	for _, did := range []syntax.DID{notifyKnotDid, notifyOtherKnot} {
+	for _, did := range []syntax.DID{notifyKnotDid, notifyOtherKnot, notifyPlcIssuer} {
 		dir.Insert(identity.Identity{DID: did, Keys: key})
 	}
 	dir.Insert(identity.Identity{DID: notifyRepo, Services: map[string]identity.ServiceEndpoint{
@@ -84,6 +99,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 		},
 		ev:   ev,
 		priv: priv,
+		dir:  dir,
 	}
 }
 
@@ -209,7 +225,8 @@ func TestNotifyEventRefusals(t *testing.T) {
 		{"token minted for another method", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.SecretAddSecretNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
 		{"expired token", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.EventNotifyEventNSID, -time.Minute), pushBody(notifyRepo), http.StatusForbidden},
 		{"issuer is not the repo's knot", f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
-		{"repo has no knot", f.goodToken(t), pushBody(notifyUnhosted), http.StatusForbidden},
+		{"issuer is not a did:web", f.token(t, notifyPlcIssuer, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
+		{"repo has no knot yet", f.goodToken(t), pushBody(notifyUnhosted), http.StatusServiceUnavailable},
 		{"event names another repo", f.goodToken(t), mismatched, http.StatusBadRequest},
 		{"push names no actor", f.goodToken(t), anonymous, http.StatusBadRequest},
 		{"actor is not a did", f.goodToken(t), notADid, http.StatusBadRequest},
@@ -275,5 +292,19 @@ func TestNotifyEventRefusesTokensItCannotTrack(t *testing.T) {
 	}
 	if len(f.ev.calls) != 0 {
 		t.Errorf("untrackable tokens reached the notifier: %+v", f.ev.calls)
+	}
+}
+
+func TestNotifyEventFromANonKnotIssuerResolvesNothing(t *testing.T) {
+	f := newNotifyFixture(t)
+	repoLookups := &countingDir{Directory: f.dir, did: notifyRepo}
+	f.x.Knots = knotclient.New(repoLookups, http.DefaultClient, false)
+
+	token := f.token(t, notifyPlcIssuer, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute)
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: %s", w.Code, w.Body.String())
+	}
+	if repoLookups.lookups != 0 {
+		t.Fatalf("%d lookups of the named repo for an issuer that can't be a knot, want none", repoLookups.lookups)
 	}
 }

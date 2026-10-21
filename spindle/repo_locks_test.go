@@ -17,7 +17,6 @@ import (
 	"tangled.org/core/tapc"
 )
 
-// a did that lands on the same lock stripe as another, so the two share one mutex
 func didSharingStripe(with syntax.DID) syntax.DID {
 	for i := 0; ; i++ {
 		did := syntax.DID(fmt.Sprintf("did:plc:share%d", i))
@@ -109,7 +108,7 @@ func TestHungFetchDoesNotDelayARefreshOfTheSameRepo(t *testing.T) {
 	awaitAnswer(t, answers)
 }
 
-// the insert is what a wipe has to be kept from landing in the middle of
+// the insert waits for the repo lock, or a wipe could land halfway through
 func TestPipelineInsertWaitsForTheRepoLock(t *testing.T) {
 	e, release, answers := hungPush(t)
 	defer release(false)
@@ -167,7 +166,6 @@ func TestConcurrentEnrolmentMakesOneRow(t *testing.T) {
 	}
 }
 
-// a ticket or patch handler is partway through its knot io when a wipe of the repo runs
 func TestPullHandlerHeldMidIoLeavesNoRowsAfterAWipe(t *testing.T) {
 	e := newPullEnv(t)
 	e.putTicket(testRepoDid, pullRkey, "open", testBob, true)
@@ -221,11 +219,9 @@ func TestPullHandlerHeldMidIoLeavesNoRowsAfterAWipe(t *testing.T) {
 	}
 }
 
-// the first request of a kind waits on the gate, the rest go through
 type gatedTransport struct {
 	match func(*http.Request) bool
-	// the knot answers first and the caller gets the answer only once the gate opens, so the
-	// caller holds what the knot said at the time
+	// the knot answers before the gate, so the caller keeps the answer from before it
 	afterwards bool
 	first      atomic.Bool
 	entered    chan struct{}
@@ -255,7 +251,6 @@ func (g *gatedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// a refresh that read the manifest before it changed must not undo the refresh that read it after
 func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")
@@ -283,7 +278,6 @@ func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 		t.Fatal("the first refresh never reached its declaration read")
 	}
 
-	// the knot stops naming this spindle, and a second refresh applies that
 	env.manifest("repo", "did:web:other.example.com")
 	second := make(chan error, 1)
 	go func() {
@@ -296,7 +290,6 @@ func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 	case secondErr = <-second:
 		secondDone = true
 	case <-time.After(2 * time.Second):
-		// a refresh that holds the lock across its reads makes the second one wait for the first
 	}
 
 	close(gate.gate)
@@ -318,7 +311,6 @@ func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 	}
 }
 
-// the repo is served, then a refresh reads a manifest that names another spindle and parks before
 // applying it, while a newer refresh reads the manifest naming this one
 func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 	env := newEnsureEnv(t)
@@ -362,7 +354,7 @@ func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 	}
 }
 
-// the sequence of a turn is per did, so a stripe shared by two dids never makes one skip the other
+// turns are sequenced per did, the stripe is only for the mutex
 func TestTurnsOfDidsSharingAStripeBothApply(t *testing.T) {
 	env := newEnsureEnv(t)
 	a := syntax.DID("did:plc:stripea")
@@ -394,7 +386,6 @@ func TestOlderTurnOfTheSameDidIsSkipped(t *testing.T) {
 	}
 }
 
-// a ticket or patch handler stuck on the knot for one repo, and another repo on its lock stripe
 func TestHungPullHandlerDoesNotDelayAPushOrAPullEventOfAStripeNeighbour(t *testing.T) {
 	e := newPullEnv(t)
 	e.putTicket(testRepoDid, pullRkey, "open", testBob, true)
@@ -452,7 +443,6 @@ func TestHungPullHandlerDoesNotDelayAPushOrAPullEventOfAStripeNeighbour(t *testi
 		t.Fatal("a push for a repo on the same stripe took more than 3s while a pull handler hung on the knot")
 	}
 
-	// a pull event of the neighbour, which nobody is allowed to trigger, so it is only dropped
 	patch := db.PullPatch{Rkey: "p1", Ticket: "t1", Head: patchSha1, CreatedAt: "2026-02-01T00:00:00Z"}
 	ev := db.PullEvent{RepoDid: neighbour, Ticket: "t1", Author: testBob, Sender: testBob, Pull: []byte("{}"), Pipeline: "p1"}
 	if err := e.n.s.db.AddPullPatch(neighbour, patch, ev); err != nil {
@@ -468,7 +458,6 @@ func TestHungPullHandlerDoesNotDelayAPushOrAPullEventOfAStripeNeighbour(t *testi
 	})
 }
 
-// two kicks and a ticker pass while a pull event is partway through its git fetch
 func TestKicksDuringAPullEventDoNotRunItTwice(t *testing.T) {
 	e := newPushEnv(t)
 	sink := newSink(t)
@@ -485,7 +474,7 @@ func TestKicksDuringAPullEventDoNotRunItTwice(t *testing.T) {
 
 	e.n.s.retries.jobs.kick(testRepoDid)
 	e.n.s.retries.jobs.kick(testRepoDid)
-	e.n.s.retryPulls()
+	e.n.s.kickDueRepos()
 	time.Sleep(500 * time.Millisecond)
 	release(false)
 
@@ -496,6 +485,20 @@ func TestKicksDuringAPullEventDoNotRunItTwice(t *testing.T) {
 		}
 		return n == 0
 	})
-	// exactly one webhook for the one event, however many runners were kicked
 	sink.expect(t, 1)
+}
+
+// a restart can leave the db with a turn ahead of the clock, if the clock stepped back
+func TestATurnAfterARestartIsNotBehindTheStoredOnes(t *testing.T) {
+	s := newWipeTestSpindle(t)
+	a := syntax.DID("did:plc:turns")
+	ahead := time.Now().Add(time.Hour).UnixNano()
+	if _, err := s.db.AdvanceRepoTurn(a, ahead, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	applied, err := s.beginTurn(a).apply(func() error { return nil })
+	if err != nil || !applied {
+		t.Fatalf("the first turn after a restart applied=%v err=%v, want it applied over a stored one from the future", applied, err)
+	}
 }

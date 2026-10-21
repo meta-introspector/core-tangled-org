@@ -39,8 +39,12 @@ const ActorDid = serviceauth.ActorDid
 var (
 	ErrNoMatchingWorkflows = errors.New("no workflows to run")
 	ErrNotifyBusy          = errors.New("too many events in flight")
-	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs for their repos")
+	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
 )
+
+func writeOwnerPaused(w http.ResponseWriter) {
+	writeError(w, xrpcerr.XrpcError{Tag: "OwnerPaused", Message: ErrOwnerPaused.Error()}, http.StatusForbidden)
+}
 
 // every json handler decodes straight off the body, so the cap lives here and not in each one
 const maxBodyBytes = 1 << 20

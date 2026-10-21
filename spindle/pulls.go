@@ -527,18 +527,6 @@ func (s *Spindle) failRecordMark(r db.RecordRetry) {
 	}
 }
 
-// due record marks go to the repo jobs, so this only kicks the repos with pull events left to run
-func (s *Spindle) retryPulls() {
-	repos, err := s.db.DuePullEventRepos(s.retries.clock())
-	if err != nil {
-		s.l.Error("reading the pull events", "err", err)
-		return
-	}
-	for _, did := range repos {
-		s.retries.jobs.kick(did)
-	}
-}
-
 func (s *Spindle) servedRepo(repoDid syntax.DID) (*db.Repo, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if errors.Is(err, sql.ErrNoRows) {

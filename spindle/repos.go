@@ -18,38 +18,47 @@ import (
 	"tangled.org/core/tapc"
 )
 
-// a nil repo isn't served here, and since events only say something changed this always
-// rereads the knot and the owner's pds. those reads come before the lock, which only covers
-// what gets written, so a knot that hangs can't hold up anything else on this repo
+// knot and pds reads stay outside the lock, otherwise a hung knot blocks the repo
 func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (repo *db.Repo, err error) {
 	turn := s.beginTurn(repoDid)
 	l := s.l.With("repo", repoDid, "knot", k.Host)
 
-	// a turn that started later and already wrote has seen newer state, so the repo is whatever it left
-	settle := func(fn func() error) (*db.Repo, error) {
-		applied, err := turn.apply(fn)
-		if err != nil || applied {
+	// if a later turn already wrote, we return what it left
+	// only db work goes in fn, cleanup runs after the lock is gone
+	settle := func(fn func() (cleanup func() error, err error)) (*db.Repo, error) {
+		var cleanup func() error
+		applied, err := turn.apply(func() (err error) {
+			cleanup, err = fn()
+			return err
+		})
+		if err != nil {
 			return nil, err
 		}
-		return s.servedRepo(repoDid)
+		if !applied {
+			return s.servedRepo(repoDid)
+		}
+		if cleanup != nil {
+			return nil, cleanup()
+		}
+		return nil, nil
 	}
 
 	var manifest org_tangled.RepoManifest
 	err = s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
 	if errors.Is(err, knotclient.ErrNotFound) {
-		return settle(func() error { return s.wipeIfStoredKnot(ctx, k, repoDid) })
+		return settle(func() (func() error, error) { return s.wipeIfStoredKnot(ctx, k, repoDid) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
 	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
-		return settle(func() error { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
+		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
 	}
 	owner, name, rkey, err := manifestIdentity(&manifest)
 	if err != nil {
 		l.Warn("ignoring manifest", "err", err)
 		reason := err.Error()
-		return settle(func() error { return s.forgetRepo(ctx, repoDid, reason) })
+		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, reason) })
 	}
 
 	// the knot says who owns it, but only the owner's pds can confirm that
@@ -63,14 +72,16 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
 	case declared != repoDid:
 		l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
-		return settle(func() error { return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere") })
+		return settle(func() (func() error, error) {
+			return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
+		})
 	}
 
 	if ban, err := s.db.IsBanned(repoDid, owner); err != nil {
 		return nil, fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		l.Warn("refusing banned repo", "owner", owner)
-		return settle(func() error { return s.wipeRepo(ctx, repoDid, "banned") })
+		return settle(func() (func() error, error) { return s.claimWipeIfRows(ctx, repoDid, "banned") })
 	}
 	enrolled, err := db.Enrolls(s.db, &s.cfg.Server, owner)
 	if err != nil {
@@ -83,18 +94,24 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 
 	repo = &db.Repo{Knot: k.Host, Owner: owner, Rkey: rkey, RepoDid: repoDid, Name: name, CreatedAt: manifest.CreatedAt}
 	var banned bool
+	var wipe func() error
 	applied, err := turn.apply(func() error {
 		err := s.registerRepo(ctx, l, repo)
 		if errors.Is(err, errBanned) {
 			banned = true
-			return s.wipeRepo(ctx, repoDid, "banned")
+			wipe, err = s.claimWipeIfRows(ctx, repoDid, "banned")
 		}
 		return err
 	})
 	switch {
+	case errors.Is(err, errWiping):
+		return nil, nil
 	case err != nil:
 		return nil, err
 	case banned:
+		if wipe != nil {
+			return nil, wipe()
+		}
 		return nil, nil
 	case !applied:
 		return s.servedRepo(repoDid)
@@ -121,10 +138,18 @@ func manifestIdentity(m *org_tangled.RepoManifest) (owner syntax.DID, name strin
 	return owner, name, rkey, nil
 }
 
-var errBanned = errors.New("owner is banned")
+var (
+	errBanned = errors.New("owner is banned")
+	errWiping = errors.New("repo is being wiped")
+)
 
 // same repo did under a new owner or rkey is a transfer or rename, so the old rows go
 func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Repo) error {
+	if wiping, err := s.db.WipeExists(repo.RepoDid); err != nil {
+		return fmt.Errorf("checking for a wipe: %w", err)
+	} else if wiping {
+		return errWiping
+	}
 	rows, err := s.db.ReposByDid(repo.RepoDid)
 	if err != nil {
 		return fmt.Errorf("looking up repo rows: %w", err)
@@ -241,72 +266,47 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 	return errors.Join(errs...)
 }
 
-// secrets and history stay, nothing can rebuild them once the repo is forgotten
-func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason string) error {
+// access goes first, the clone is removed after the lock is released
+func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason string) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
-		return fmt.Errorf("looking up repo rows: %w", err)
+		return nil, fmt.Errorf("looking up repo rows: %w", err)
 	}
 	if len(rows) == 0 {
-		return nil
+		return nil, nil
 	}
 	l := s.l.With("repo", repoDid, "reason", reason)
 	l.Warn("no longer serving repo, keeping its secrets and history")
 
-	var errs []error
-	collabs, err := s.db.ListCollaboratorsByRepoDid(repoDid)
-	errs = append(errs, err)
-	for _, c := range collabs {
-		errs = append(errs, s.e.RemoveCollaborator(c.Subject.String(), rbac.ThisServer, repoDid.String()))
-	}
-	errs = append(errs, s.db.DeleteRepoCollaboratorsByRepoDid(repoDid))
-	for _, r := range rows {
-		errs = append(errs, s.e.RemoveRepo(r.Owner.String(), rbac.ThisServer, repoDid.String()))
-	}
-	if s.scheduler != nil {
-		errs = append(errs, s.scheduler.RemoveRepo(ctx, repoDid.String()))
-	}
-	errs = append(errs, os.RemoveAll(s.newRepoPath(repoDid)))
-	if err := errors.Join(errs...); err != nil {
-		// on failure the rows stay, so the next sync retries
-		return fmt.Errorf("forgetting %s: %w", repoDid, err)
+	if err := s.revokeRepoAccess(ctx, repoDid, rows); err != nil {
+		return nil, fmt.Errorf("forgetting %s: %w", repoDid, err)
 	}
 	if err := s.db.DeleteReposByDid(repoDid); err != nil {
-		return err
+		return nil, err
 	}
-	for _, r := range rows {
-		if err := s.releaseOwnerInterest(ctx, r.Owner); err != nil {
-			l.Warn("releasing owner interest failed", "owner", r.Owner, "err", err)
+	return func() error {
+		for _, r := range rows {
+			if err := s.releaseOwnerInterest(ctx, r.Owner); err != nil {
+				l.Warn("releasing owner interest failed", "owner", r.Owner, "err", err)
+			}
 		}
-	}
-	return nil
-}
-
-// WipeRepo deletes secrets even with no rows, so check the rows first
-func (s *Spindle) wipeRepo(ctx context.Context, repoDid syntax.DID, reason string) error {
-	rows, err := s.db.ReposByDid(repoDid)
-	if err != nil {
-		return fmt.Errorf("looking up repo rows: %w", err)
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return s.WipeRepo(context.WithoutCancel(ctx), repoDid, reason)
+		return os.RemoveAll(s.newRepoPath(repoDid))
+	}, nil
 }
 
 // a knot without the repo yet also says not found, so only the stored knot counts
-func (s *Spindle) wipeIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) error {
+func (s *Spindle) wipeIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
-		return fmt.Errorf("looking up repo rows: %w", err)
+		return nil, fmt.Errorf("looking up repo rows: %w", err)
 	}
 	if !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Knot == k.Host }) {
 		if len(rows) > 0 {
 			s.l.Warn("not wiping, the knot that lost the manifest isn't the stored one", "repo", repoDid, "knot", k.Host, "stored", rows[0].Knot)
 		}
-		return nil
+		return nil, nil
 	}
-	return s.wipeRepo(ctx, repoDid, "manifest gone from the knot")
+	return s.claimWipeIfRows(ctx, repoDid, "manifest gone from the knot")
 }
 
 // a missing declaration comes back as knotclient.ErrNotFound
@@ -329,7 +329,7 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 
 // always reads from the knot, for xrpc calls the firehose hasn't caught up to
 func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
-	// a mark that lands while this runs bumps the epoch, so the row has to outlive this refresh
+	// a mark landing mid-refresh bumps the epoch, and clearAt only clears when it hasn't moved
 	epoch, err := s.db.RepoRetryEpoch(repoDid)
 	if err != nil {
 		s.l.Error("reading a repo retry", "repo", repoDid, "err", err)
@@ -354,7 +354,7 @@ func (s *Spindle) refreshForEvent(ctx context.Context, rec *tapc.RecordEventData
 		return s.markRepo(repoDid)
 	}
 	err := s.RefreshRepo(ctx, repoDid)
-	// a did with no knot won't grow one by waiting
+	// no knot means no retry, waiting won't add one
 	if err != nil && rec.Live && ctx.Err() == nil && !errors.Is(err, knotclient.ErrNoKnot) {
 		s.failRepoRefresh(repoDid)
 	}

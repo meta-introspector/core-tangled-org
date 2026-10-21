@@ -86,20 +86,28 @@ func (r *repoRetries) clear(d *db.DB, did syntax.DID) error {
 	return d.DeleteRepoRetry(did)
 }
 
+func (s *Spindle) repoJobWorkerCount() int {
+	if n := s.cfg.Server.RepoJobWorkers; n > 0 {
+		return n
+	}
+	return defaultRepoJobWorkers
+}
+
 // the refresh jobs live here too, so shutdown waits for them before the db closes
 func (s *Spindle) retryFailedRepos(ctx context.Context) {
-	var workers sync.WaitGroup
-	for range repoJobWorkers {
-		workers.Go(func() { s.retries.jobs.work(ctx, s.runRepoJob) })
+	workers := s.repoJobWorkerCount()
+	s.retries.jobs.configure(workers, s.jobKnot)
+	var pool sync.WaitGroup
+	for range workers {
+		pool.Go(func() { s.retries.jobs.work(ctx, s.runRepoJob) })
 	}
-	defer workers.Wait()
+	defer pool.Wait()
 
 	ticker := time.NewTicker(repoRetryTick)
 	defer ticker.Stop()
 	var lastPrune time.Time
 	// a crash can leave marks and pull events that were never tried, so they don't wait for the first tick
 	s.kickDueRepos()
-	s.retryPulls()
 	for {
 		select {
 		case <-ctx.Done():
@@ -107,10 +115,12 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 		case <-ticker.C:
 		}
 		s.kickDueRepos()
-		s.retryPulls()
 		if time.Since(lastPrune) > time.Hour {
 			if _, err := s.db.PruneRepoTurns(time.Now().Add(-time.Hour)); err != nil {
 				s.l.Error("pruning the repo turns", "err", err)
+			}
+			if _, err := s.db.PruneRepoPushes(time.Now().Add(-pushMemory)); err != nil {
+				s.l.Error("pruning the recorded pushes", "err", err)
 			}
 			lastPrune = time.Now()
 		}

@@ -531,3 +531,26 @@ func TestLoadRejectsAdminsThatAreNotDids(t *testing.T) {
 		t.Fatal("Load accepted a handle in SPINDLE_SERVER_ADMINS")
 	}
 }
+
+func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.RepoJobWorkers != 64 {
+		t.Fatalf("repo job workers = %d, want 64 when nothing is set", cfg.Server.RepoJobWorkers)
+	}
+
+	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "12")
+	cfg, err = Load(context.Background())
+	if err != nil || cfg.Server.RepoJobWorkers != 12 {
+		t.Fatalf("repo job workers = %d, %v, want the configured 12", cfg.Server.RepoJobWorkers, err)
+	}
+
+	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "0")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("Load accepted no repo job workers")
+	}
+}

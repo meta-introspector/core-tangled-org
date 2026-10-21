@@ -21,7 +21,6 @@ func takedownEvent(did syntax.DID) *jmodels.Event {
 	}
 }
 
-// a secrets deletion that only ends when its context does, the way a vault that hangs behaves
 type hangingVault struct{ secrets.Manager }
 
 func (hangingVault) RemoveAllSecrets(ctx context.Context, _ secrets.RepoIdentifier) error {
@@ -51,6 +50,9 @@ func TestAnAccountJobStopsWaitingOnAHungWipeAndMovesTheCursorOn(t *testing.T) {
 
 	if done, dropped := log.snapshot(); len(done) != 1 || len(dropped) != 0 {
 		t.Fatalf("done = %v, dropped = %v, want the ticket finished so the cursor moves on", done, dropped)
+	}
+	if exists, err := s.db.WipeExists(repoDid); err != nil || !exists {
+		t.Fatalf("wipe row exists %v, %v, want it left for the repo jobs to finish", exists, err)
 	}
 }
 
