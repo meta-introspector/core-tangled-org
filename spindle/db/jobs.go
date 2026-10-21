@@ -116,15 +116,19 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	}
 	defer tx.Rollback()
 
+	// walks the distinct repos with the (repo_did, id) index, so the cost follows the repos
+	// that have work queued and not how many jobs they queued
 	rows, err := tx.QueryContext(ctx, `
-		select owner, min(id) from (
-			select id, coalesce(
-				(select r.owner from repos r where r.repo_did = jobs.repo_did limit 1),
-				repo_did
-			) as owner
-			from jobs
+		with recursive queued(repo_did) as (
+			select min(repo_did) from jobs
+			union all
+			select (select min(repo_did) from jobs where repo_did > queued.repo_did)
+			from queued where queued.repo_did is not null
 		)
-		group by owner
+		select
+			coalesce((select r.owner from repos r where r.repo_did = queued.repo_did limit 1), queued.repo_did),
+			(select min(id) from jobs where repo_did = queued.repo_did)
+		from queued where queued.repo_did is not null
 	`)
 	if err != nil {
 		return nil, err

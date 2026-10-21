@@ -1252,6 +1252,12 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "jobs-repo-index", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`create index if not exists idx_jobs_repo_did_id on jobs(repo_did, id)`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
