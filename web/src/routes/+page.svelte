@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -25,6 +26,10 @@
 				: undefined;
 	});
 	const feed = $derived(followingFeed ?? data.feed);
+	const retry = () => {
+		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
+		else void invalidateAll();
+	};
 
 	let activity = $state<Notification[] | null>();
 	let updates = $state<Update[] | null>();
@@ -64,5 +69,6 @@
 		followingOnly={followingOnly && signedIn}
 		{signedIn}
 		basePath="/"
+		onRetry={retry}
 	/>
 {/if}

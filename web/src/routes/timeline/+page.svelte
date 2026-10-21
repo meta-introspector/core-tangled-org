@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { invalidateAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
@@ -19,6 +20,10 @@
 				: undefined;
 	});
 	const feed = $derived(followingFeed ?? data.feed);
+	const retry = () => {
+		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
+		else void invalidateAll();
+	};
 </script>
 
 <Meta noindex title="Timeline" />
@@ -29,4 +34,5 @@
 	followingOnly={followingOnly && signedIn}
 	{signedIn}
 	basePath="/timeline"
+	onRetry={retry}
 />

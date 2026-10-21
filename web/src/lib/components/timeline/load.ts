@@ -1,7 +1,6 @@
 import { jsonGet } from "#lib/api/_request.ts";
 import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
 import { enrich, target, viewerUriOf, type Sidecar } from "#lib/api/enrich.ts";
-import { httpStatusFor } from "#lib/api/load.ts";
 import { getTrending } from "#lib/api/profile.ts";
 import type { Auth } from "#lib/auth.svelte.ts";
 import { toRepoCard } from "#lib/components/timeline/mappers.ts";
@@ -83,15 +82,7 @@ const fetchFeed = async ({ ctx, followingOnly, viewer }: LoadFeedOptions): Promi
 };
 
 // shared by /timeline and the signed-in homescreen at /
-export const loadFeed = async (options: LoadFeedOptions) => {
-	try {
-		return await fetchFeed(options);
-	} catch (cause) {
-		// a 401 has to throw, or an expired login reads as an empty feed
-		if (httpStatusFor(cause) === 401) throw cause;
-		return [];
-	}
-};
+export const loadFeed = (options: LoadFeedOptions) => fetchFeed(options);
 
 // the agent only exists in the browser, so this can't run in a server load
 export const loadFollowingFeed = async (auth: Auth, bobbinUrl: string) => {

@@ -4,6 +4,8 @@
 	import Globe from "$icon/globe";
 	import UserRoundGroup from "$icon/user-round-group";
 	import Button from "#lib/components/ui/Button.svelte";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import RefreshCw from "$icon/refresh-cw";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Announcements from "#lib/components/timeline/Announcements.svelte";
 	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
@@ -25,7 +27,8 @@
 		recents,
 		followingOnly = false,
 		signedIn = false,
-		basePath
+		basePath,
+		onRetry
 	}: {
 		feed?:
 			| OrgTangledFeedGetTimeline.$output["feed"]
@@ -37,6 +40,7 @@
 		signedIn?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
+		onRetry?: () => void;
 	} = $props();
 
 	const toggleHref = (following: boolean) =>
@@ -84,9 +88,22 @@
 			{#if feed === undefined}
 				<Bones capture={timelineTimelineSkeletonFixture} />
 			{:else if feed instanceof Promise}
-				<Pending>
+				<Pending key={feed}>
 					{#snippet skeleton()}
 						<Bones capture={timelineTimelineSkeletonFixture} />
+					{/snippet}
+					{#snippet failed()}
+						<div class="flex flex-col items-start gap-sm" data-testid="timelineError">
+							<ErrorAlert
+								class="self-stretch"
+								label={followingOnly
+									? "Could not load the timeline of people you follow."
+									: "Could not load the timeline."}
+							/>
+							{#if onRetry}
+								<Button icon={RefreshCw} onclick={onRetry}>Try again</Button>
+							{/if}
+						</div>
 					{/snippet}
 					{@const resolvedFeed = await feed}
 					<Timeline

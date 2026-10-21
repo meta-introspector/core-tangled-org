@@ -52,11 +52,11 @@ describe("loadFeed", () => {
 		await expect(loadFeed({ ctx, followingOnly: true })).rejects.toThrow();
 	});
 
-	it("still shows an empty feed when bobbin is down", async () => {
+	it("fails when bobbin is down, so the column can offer a retry", async () => {
 		const fetch = answering(500, { error: "InternalServerError" });
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 
-		expect(await loadFeed({ ctx, followingOnly: false })).toEqual([]);
+		await expect(loadFeed({ ctx, followingOnly: false })).rejects.toThrow();
 	});
 
 	it("hydrates star and follow state for the viewer", async () => {

@@ -1,6 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { httpStatusFor, settle, toHttpError } from "#lib/api/load.ts";
+import { httpStatusFor, settle } from "#lib/api/load.ts";
 import { getProfile } from "#lib/api/records.ts";
 import { loadFeed, loadTrendingRepos } from "#lib/components/timeline/load.ts";
 import type { PageLoad } from "./$types";
@@ -21,12 +21,11 @@ export const load: PageLoad = async (event) => {
 		fetch: event.fetch
 	});
 
-	try {
-		await getProfile(ctx, viewer);
-	} catch (cause) {
-		if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
-		toHttpError(cause, "Could not load profile");
-	}
+	const missingProfile = await getProfile(ctx, viewer).then(
+		() => false,
+		(cause) => httpStatusFor(cause) === 404
+	);
+	if (missingProfile) redirect(307, "/welcome");
 	const { default: Timeline } = await timeline;
 
 	const followingOnly = event.url.searchParams.get("following") === "true";
