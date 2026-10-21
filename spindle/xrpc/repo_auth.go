@@ -54,6 +54,9 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 	case errors.Is(err, sql.ErrNoRows):
 		x.Logger.WarnContext(r.Context(), "This repo isn't enrolled on this spindle: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
 		return xrpcerr.RepoNotFoundError, false
+	case errors.Is(err, errLookupBusy):
+		x.Logger.WarnContext(r.Context(), "Too many unknown repos are being looked up: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
+		return xrpcerr.XrpcError{Tag: "Busy", Message: err.Error()}, false
 	case err != nil:
 		x.Logger.ErrorContext(r.Context(), "Enrollment lookup failed; rejecting this request.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
 		return xrpcerr.GenericError(err), false
@@ -91,6 +94,8 @@ func repoRequestStatus(xerr xrpcerr.XrpcError) int {
 		status = http.StatusUnauthorized
 	case "AccessControl":
 		status = http.StatusForbidden
+	case "Busy":
+		status = http.StatusServiceUnavailable
 	}
 	return status
 }

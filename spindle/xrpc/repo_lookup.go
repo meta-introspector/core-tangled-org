@@ -17,7 +17,11 @@ const (
 	unknownRepoTTL = time.Minute
 	// anyone can ask for a fake repo, so the map needs a cap
 	unknownRepoMax = 4096
+	// each unknown did costs a knot read and a pds read
+	lookupSlots = 2
 )
+
+var errLookupBusy = errors.New("too many unknown repos being looked up")
 
 type RepoRefresher interface {
 	RefreshRepo(ctx context.Context, repoDid syntax.DID) error
@@ -25,10 +29,15 @@ type RepoRefresher interface {
 
 // without this, every bogus did makes spindle ask a knot
 func (x *Xrpc) unknownRepos() *expirable.LRU[syntax.DID, struct{}] {
+	x.initLookups()
+	return x.unknown
+}
+
+func (x *Xrpc) initLookups() {
 	x.unknownOnce.Do(func() {
 		x.unknown = expirable.NewLRU[syntax.DID, struct{}](unknownRepoMax, nil, unknownRepoTTL)
+		x.lookups = make(chan struct{}, lookupSlots)
 	})
-	return x.unknown
 }
 
 // the web can create a repo before its event reaches us, so ask the knot
@@ -39,6 +48,13 @@ func (x *Xrpc) lookupRepo(ctx context.Context, repoDid syntax.DID) (*db.Repo, er
 	}
 	if _, ok := x.unknownRepos().Get(repoDid); ok {
 		return nil, sql.ErrNoRows
+	}
+	x.initLookups()
+	select {
+	case x.lookups <- struct{}{}:
+		defer func() { <-x.lookups }()
+	default:
+		return nil, errLookupBusy
 	}
 	if err := x.Repos.RefreshRepo(ctx, repoDid); err != nil {
 		if !errors.Is(err, knotclient.ErrNoKnot) {

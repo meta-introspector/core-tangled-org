@@ -3,7 +3,9 @@ package xrpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -112,5 +114,48 @@ func TestUnknownReposAreOnlyAskedAboutOncePerMinute(t *testing.T) {
 	}
 	if refresher.calls != 1 {
 		t.Fatalf("an unknown repo cost %d knot lookups, want 1", refresher.calls)
+	}
+}
+
+// not fakeRefresher, its calls counter races when lookups run in parallel
+type blockingRefresher struct {
+	running chan<- struct{}
+	release <-chan struct{}
+}
+
+func (b blockingRefresher) RefreshRepo(context.Context, syntax.DID) error {
+	b.running <- struct{}{}
+	<-b.release
+	return nil
+}
+
+func TestUnknownRepoLookupsRunOnlyAFewAtOnce(t *testing.T) {
+	const actor = syntax.DID("did:plc:caller")
+	d, e := newTestXrpcDB(t)
+	release := make(chan struct{})
+	running := make(chan struct{}, lookupSlots)
+	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: blockingRefresher{running, release}}
+	r := httptest.NewRequest("POST", "/", nil)
+	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+
+	done := make(chan struct{})
+	for i := range lookupSlots {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			x.authorizeRepoPrincipal(r, syntax.DID(fmt.Sprintf("did:plc:held%d", i)), x.pushCheck)
+		}()
+		<-running
+	}
+
+	xerr, ok := x.authorizeRepoPrincipal(r, "did:plc:onetoomany", x.pushCheck)
+	if ok || xerr.Tag != "Busy" || repoRequestStatus(xerr) != http.StatusServiceUnavailable {
+		t.Fatalf("authorize = %+v, %v, want a 503 while %d lookups run", xerr, ok, lookupSlots)
+	}
+	close(release)
+	for range lookupSlots {
+		<-done
+	}
+	if xerr, ok := x.authorizeRepoPrincipal(r, "did:plc:afterwards", x.pushCheck); ok || xerr.Tag != "RepoNotFound" {
+		t.Fatalf("authorize = %+v, %v, want the slots free again", xerr, ok)
 	}
 }

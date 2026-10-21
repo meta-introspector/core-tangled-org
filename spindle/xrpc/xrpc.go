@@ -39,7 +39,7 @@ const ActorDid = serviceauth.ActorDid
 var (
 	ErrNoMatchingWorkflows = errors.New("no workflows to run")
 	ErrNotifyBusy          = errors.New("too many events in flight")
-	// anonymous definition reads cost a git fetch each, so a repo only gets a few a second
+	// anonymous reads can reach the knot, they're limited per repo for that
 	ErrDefinitionsBusy     = errors.New("too many workflow definition reads for this repo, try again shortly")
 	ErrSourceRepoNotServed = errors.New("the source repo isn't served by this spindle")
 	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
@@ -49,7 +49,7 @@ func writeOwnerPaused(w http.ResponseWriter) {
 	writeError(w, xrpcerr.XrpcError{Tag: "OwnerPaused", Message: ErrOwnerPaused.Error()}, http.StatusForbidden)
 }
 
-// every json handler decodes straight off the body, so the cap lives here and not in each one
+// the cap lives here because json handlers decode straight off the body
 const maxBodyBytes = 1 << 20
 
 func limitBody(next http.Handler) http.Handler {
@@ -59,7 +59,6 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
-// a banned did can't use this spindle at all, so every authed route checks it here and not in each handler
 func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if actor, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
@@ -78,7 +77,6 @@ func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
 	})
 }
 
-// 40 hex for sha1 repos, 64 for sha256 ones
 func requireSha(sha string) error {
 	if !gitutil.Rev(sha).IsObjectID() {
 		return fmt.Errorf("sha must be a commit hash of 40 or 64 lowercase hex characters")
@@ -133,6 +131,7 @@ type Xrpc struct {
 
 	unknownOnce sync.Once
 	unknown     *expirable.LRU[syntax.DID, struct{}]
+	lookups     chan struct{}
 
 	replayOnce sync.Once
 	replayMu   sync.Mutex
@@ -165,7 +164,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
-		// who pushed is checked on the event path, the token here is the knot's own
+		// no banned-user check, the caller is the knot itself
 		r.Post("/"+org_tangled.EventNotifyEventNSID, x.handleOrgTangledEventNotifyEvent)
 
 		r.Group(func(r chi.Router) {
