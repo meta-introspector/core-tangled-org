@@ -56,7 +56,7 @@ func TestManifestEventForAnUnknownRepoNeedsToNameThisSpindle(t *testing.T) {
 		t.Fatalf("a manifest for another spindle cost %d knot requests, rows %+v", env.knot.count(), env.rows(t))
 	}
 
-	mine := org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())}
+	mine := org_tangled.RepoManifest{Spindle: ptr(env.spindleDid()), Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"}}
 	evt = recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, mine)
 	if err := env.s.processEvent(context.Background(), evt); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestJetstreamToTapEventMarksRecordsLive(t *testing.T) {
 }
 
 func manifestCommit(env *ensureEnv) *models.Event {
-	raw, _ := json.Marshal(org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())})
+	raw, _ := json.Marshal(org_tangled.RepoManifest{Spindle: ptr(env.spindleDid()), Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"}})
 	return &models.Event{
 		Did:  testRepoDid.String(),
 		Kind: models.EventKindCommit,
@@ -261,7 +261,7 @@ func TestDeclarationArrivingAfterTheManifestEnrollsTheRepo(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.manifest("repo", env.spindleDid())
 
-	manifest := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, org_tangled.RepoManifest{Spindle: ptr(env.spindleDid())})
+	manifest := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, org_tangled.RepoManifest{Spindle: ptr(env.spindleDid()), Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"}})
 	if err := env.s.processEvent(context.Background(), manifest); err != nil {
 		t.Fatal(err)
 	}

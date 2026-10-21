@@ -124,6 +124,17 @@ func (s *Spindle) onManifest(ctx context.Context, rec *tapc.RecordEventData) err
 		if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
 			return nil
 		}
+		// anyone can name this spindle, so owners it wouldn't serve don't get knot and pds reads
+		if manifest.Declaration == nil {
+			return nil
+		}
+		owner, err := syntax.ParseDID(manifest.Declaration.Owner)
+		if err != nil {
+			return nil
+		}
+		if enrolled, err := db.Enrolls(s.db, &s.cfg.Server, owner); err != nil || !enrolled {
+			return err
+		}
 	}
 	return s.refreshForEvent(ctx, rec, rec.Did)
 }
