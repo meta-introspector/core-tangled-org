@@ -1,5 +1,7 @@
 import { page } from "$app/state";
 import { avatarUrl } from "$lib/avatar";
+import type { ProfileActivityData } from "$lib/components/profile/types";
+import type { PipelineStatus, PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
 
 export function resolveOgreUrl(baseUrl?: string): string {
 	if (baseUrl) return baseUrl;
@@ -62,7 +64,93 @@ export interface OgPullPayload {
 	createdAt: string;
 }
 
-export type OgPayload = OgRepoPayload | OgIssuePayload | OgPullPayload;
+export interface OgProfilePayload {
+	type: "profile";
+	handle: string;
+	avatarUrl?: string;
+	description?: string;
+	followers?: number;
+	repos?: number;
+	stars?: number;
+	activity?: number[];
+}
+
+export interface OgStringPayload {
+	type: "string";
+	ownerHandle: string;
+	avatarUrl?: string;
+	filename: string;
+	description?: string;
+	preview?: string[];
+	lineCount?: number;
+	createdAt?: string;
+}
+
+export interface OgCommitPayload {
+	type: "commit";
+	repoName: string;
+	ownerHandle: string;
+	avatarUrl?: string;
+	authorHandle: string;
+	authorAvatarUrl?: string;
+	subject: string;
+	shortHash: string;
+	filesChanged?: number;
+	additions?: number;
+	deletions?: number;
+	createdAt?: string;
+}
+
+export interface OgFilePayload {
+	type: "file";
+	repoName: string;
+	ownerHandle: string;
+	avatarUrl?: string;
+	path: string;
+	ref: string;
+	lineCount?: number;
+	sizeLabel?: string;
+}
+
+export interface OgTagPayload {
+	type: "tag";
+	repoName: string;
+	ownerHandle: string;
+	avatarUrl?: string;
+	name: string;
+	message?: string;
+	taggerName?: string;
+	createdAt?: string;
+}
+
+export type OgPipelineTrigger =
+	| { kind: "push"; ref: string }
+	| { kind: "pull_request"; ref: string; source: string }
+	| { kind: "manual" };
+
+export interface OgPipelinePayload {
+	type: "pipeline";
+	repoName: string;
+	ownerHandle: string;
+	avatarUrl?: string;
+	workflow: string;
+	status: PipelineStatus;
+	durationMs?: number;
+	trigger: OgPipelineTrigger;
+	shortHash: string;
+	createdAt?: string;
+}
+
+export type OgPayload =
+	| OgRepoPayload
+	| OgIssuePayload
+	| OgPullPayload
+	| OgProfilePayload
+	| OgStringPayload
+	| OgCommitPayload
+	| OgFilePayload
+	| OgTagPayload
+	| OgPipelinePayload;
 
 export function encodeOgPayload(payload: OgPayload): string {
 	const entries = Object.entries(payload).filter(
@@ -167,6 +255,187 @@ export function pullCard(
 			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
 			authorAvatarUrl: ogAvatarUrl(pull.author?.did, appUrl),
 			commentCount
+		},
+		baseUrl
+	);
+}
+
+type OgRepo = { name: string; ownerHandle: string; ownerDid?: string };
+
+const ACTIVITY_MONTHS = 6;
+const PREVIEW_LINES = 9;
+const PREVIEW_LINE_LENGTH = 120;
+const MESSAGE_LENGTH = 500;
+
+export function profileCard(
+	identity: { did: string; handle: string },
+	profile: { description?: string } | null,
+	counts: { followers: number; repos: number; stars: number } | null,
+	activity?: ProfileActivityData,
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "profile",
+			handle: identity.handle,
+			avatarUrl: ogAvatarUrl(identity.did, appUrl),
+			description: profile?.description?.trim().slice(0, MESSAGE_LENGTH),
+			followers: counts?.followers,
+			repos: counts?.repos,
+			stars: counts?.stars,
+			activity: activity
+				? Array.from({ length: ACTIVITY_MONTHS }, (_, index) => {
+						const month = activity.months.find(
+							(each) => each.monthsAgo === ACTIVITY_MONTHS - 1 - index
+						);
+						return month
+							? month.commits +
+									month.repos.length +
+									month.issues.length +
+									month.pulls.length
+							: 0;
+					})
+				: undefined
+		},
+		baseUrl
+	);
+}
+
+export function stringCard(
+	snippet: {
+		ownerHandle: string;
+		ownerDid?: string;
+		filename: string;
+		description?: string;
+		contents: string;
+		lineCount: number | null;
+		createdAt: string;
+	},
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "string",
+			ownerHandle: snippet.ownerHandle,
+			avatarUrl: ogAvatarUrl(snippet.ownerDid, appUrl),
+			filename: snippet.filename,
+			description: snippet.description?.trim().slice(0, MESSAGE_LENGTH),
+			preview: snippet.contents
+				.split("\n", PREVIEW_LINES)
+				.map((line) => line.replace(/\t/g, "    ").slice(0, PREVIEW_LINE_LENGTH)),
+			lineCount: snippet.lineCount ?? undefined,
+			createdAt: snippet.createdAt
+		},
+		baseUrl
+	);
+}
+
+export function commitCard(
+	repo: OgRepo,
+	commit: {
+		subject: string;
+		shortHash: string;
+		authorName: string;
+		authorWhen: string;
+		author?: { handle?: string; did?: string };
+	},
+	stat?: { insertions: number; deletions: number; files_changed: number },
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "commit",
+			repoName: repo.name,
+			ownerHandle: repo.ownerHandle,
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			authorHandle: commit.author?.handle || commit.authorName,
+			authorAvatarUrl: ogAvatarUrl(commit.author?.did, appUrl),
+			subject: commit.subject || commit.shortHash,
+			shortHash: commit.shortHash,
+			filesChanged: stat?.files_changed,
+			additions: stat?.insertions,
+			deletions: stat?.deletions,
+			createdAt: commit.authorWhen
+		},
+		baseUrl
+	);
+}
+
+export function fileCard(
+	repo: OgRepo,
+	file: { path: string; ref: string; lines: number | null; sizeLabel: string | null },
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "file",
+			repoName: repo.name,
+			ownerHandle: repo.ownerHandle,
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			path: file.path,
+			ref: file.ref,
+			lineCount: file.lines ?? undefined,
+			sizeLabel: file.sizeLabel ?? undefined
+		},
+		baseUrl
+	);
+}
+
+export function tagCard(
+	repo: OgRepo,
+	tag: { name: string; message?: string; taggerName?: string; when?: string },
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "tag",
+			repoName: repo.name,
+			ownerHandle: repo.ownerHandle,
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			name: tag.name,
+			message: tag.message?.trim().slice(0, MESSAGE_LENGTH),
+			taggerName: tag.taggerName,
+			createdAt: tag.when
+		},
+		baseUrl
+	);
+}
+
+const ogTrigger = (trigger: PipelineSummary["trigger"]): OgPipelineTrigger => {
+	switch (trigger.kind) {
+		case "push":
+			return { kind: "push", ref: trigger.targetRef };
+		case "pull_request":
+			return { kind: "pull_request", ref: trigger.targetRef, source: trigger.sourceLabel };
+		case "manual":
+			return { kind: "manual" };
+	}
+};
+
+export function pipelineCard(
+	repo: OgRepo,
+	pipeline: Pick<PipelineSummary, "sha" | "createdAt" | "trigger">,
+	workflow: Pick<WorkflowSummary, "name" | "status" | "duration">,
+	baseUrl?: string,
+	appUrl?: string
+): string {
+	return ogCardUrl(
+		{
+			type: "pipeline",
+			repoName: repo.name,
+			ownerHandle: repo.ownerHandle,
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			workflow: workflow.name,
+			status: workflow.status,
+			durationMs: workflow.duration,
+			trigger: ogTrigger(pipeline.trigger),
+			shortHash: pipeline.sha.slice(0, 8),
+			createdAt: pipeline.createdAt
 		},
 		baseUrl
 	);
