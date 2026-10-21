@@ -22,6 +22,7 @@
 	import { ensureEntitySubscription } from "$lib/api/graph";
 	import { createComment, editComment, eraseComment } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
+	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import { createPatch, deleteBranch, mergeCommit } from "$lib/api/pull";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
 	import { gitTarget, hasGit } from "$lib/api/gitclient";
@@ -188,6 +189,10 @@
 		});
 	});
 	let commits = $derived(data.commits);
+	const pipelineStatuses = liveCommitStatuses(() => {
+		const shas = commits.map((commit) => commit.hash);
+		return Promise.resolve(data.repo).then((repo) => ({ repo, shas }));
+	});
 
 	const participants = $derived.by(() => {
 		const people: { did: string; handle?: string }[] = [pull.author];
@@ -911,6 +916,7 @@
 					<ErrorAlert label={resubmit.error} />
 					<PullCommitList
 						{commits}
+						{pipelineStatuses}
 						commentCount={comments.filter((comment) => !comment.deleted).length}
 						bind:showChangeIds
 						selection={isInterdiff
