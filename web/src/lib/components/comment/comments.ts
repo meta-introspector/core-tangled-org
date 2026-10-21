@@ -179,19 +179,40 @@ export interface CommentItems {
 	docs: Sidecar;
 }
 
+// order is asc, so past this many pages the newest comments silently don't load
+const COMMENT_PAGES = 20;
+
 export const listCommentItems = async (
 	ctx: BobbinContext,
 	subjectUri: string
 ): Promise<CommentItems> => {
-	const result = await orNull(
-		enrich<CommentListPage>(ctx, {
-			xrpc: "org.tangled.feed.listComments",
-			params: { subject: subjectUri, order: "asc", limit: 100 },
-			enrich: COMMENT_ENRICH
-		})
-	);
-
-	return { items: result?.output?.items ?? [], docs: result?.data ?? {} };
+	const items: CommentListPage["items"] = [];
+	const docs: Sidecar = {};
+	let cursor: string | undefined;
+	for (let page = 0; page < COMMENT_PAGES; page++) {
+		const result = await orNull(
+			enrich<CommentListPage>(ctx, {
+				xrpc: "org.tangled.feed.listComments",
+				params: {
+					subject: subjectUri,
+					order: "asc",
+					limit: 100,
+					...(cursor ? { cursor } : {})
+				},
+				enrich: COMMENT_ENRICH
+			})
+		);
+		if (!result) break;
+		items.push(...result.output.items);
+		for (const [ref, sources] of Object.entries(result.data)) {
+			for (const [source, types] of Object.entries(sources)) {
+				docs[ref] = { ...docs[ref], [source]: { ...docs[ref]?.[source], ...types } };
+			}
+		}
+		cursor = result.output.cursor ?? undefined;
+		if (!cursor || result.output.items.length === 0) break;
+	}
+	return { items, docs };
 };
 
 export const insertComment = (
