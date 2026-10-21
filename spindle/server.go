@@ -978,7 +978,11 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
 		return "", nil
 	}
-	return pipelineId, err
+	// the id only means something once the pipeline row exists
+	if err != nil {
+		return "", err
+	}
+	return pipelineId, nil
 }
 
 func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*tangled.Pipeline_Workflow {
