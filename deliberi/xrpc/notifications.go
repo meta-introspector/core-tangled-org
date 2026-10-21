@@ -196,17 +196,15 @@ func (x *Xrpc) NotificationGetPreferences(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// issueClosed/pullMerged stay in the lexicon for the web, but deliberi no
-	// longer emits state-change notifications, so they're fixed and ignored
 	x.writeJSON(w, &tangled.TempNotificationGetPreferences_Preferences{
 		EmailNotifications: prefs.EmailNotifications,
 		Followed:           prefs.Followed,
-		IssueClosed:        true,
+		IssueClosed:        prefs.IssueClosed,
 		IssueCommented:     prefs.IssueCommented,
 		IssueCreated:       prefs.IssueCreated,
 		PullCommented:      prefs.PullCommented,
 		PullCreated:        prefs.PullCreated,
-		PullMerged:         true,
+		PullMerged:         prefs.PullMerged,
 		RepoStarred:        prefs.RepoStarred,
 		UserMentioned:      prefs.UserMentioned,
 	})
@@ -244,6 +242,8 @@ func (x *Xrpc) NotificationUpdatePreferences(w http.ResponseWriter, r *http.Requ
 		Followed:           applyBoolPtr(existing.Followed, input.Followed),
 		UserMentioned:      applyBoolPtr(existing.UserMentioned, input.UserMentioned),
 		EmailNotifications: applyBoolPtr(existing.EmailNotifications, input.EmailNotifications),
+		IssueClosed:        applyBoolPtr(existing.IssueClosed, input.IssueClosed),
+		PullMerged:         applyBoolPtr(existing.PullMerged, input.PullMerged),
 	}
 
 	if err := db.UpsertNotificationPreferences(x.DB, prefs); err != nil {

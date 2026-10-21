@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"strings"
+	"time"
 
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
@@ -119,6 +120,52 @@ create table if not exists jetstream_cursor (
 	last_time_us integer not null
 );
 
+-- newest commit rev applied per record uri. deletes keep their row as a
+-- tombstone so an older create replayed later can't bring the record back.
+create table if not exists record_revs (
+	uri text primary key,
+	rev text not null
+);
+
+-- events stamped before this time_us only build state and never notify
+create table if not exists ingest_bootstrap (
+	id integer primary key check (id = 0),
+	time_us integer not null
+);
+
+create table if not exists repo_collaborators (
+	repo_did text not null,
+	did text not null,
+	primary key (repo_did, did)
+);
+
+-- root is the top level comment of the thread, itself for a top level comment
+create table if not exists comments (
+	uri text primary key,
+	ticket_uri text not null,
+	root text not null,
+	author_did text not null
+);
+create index if not exists idx_deliberi_comments_ticket on comments(ticket_uri);
+create index if not exists idx_deliberi_comments_root on comments(root);
+
+-- patch record uri -> ticket uri, so comments on a patch find their ticket
+create table if not exists patches (
+	uri text primary key,
+	ticket_uri text not null
+);
+
+-- subject is a record at-uri or a repo did. a delete frame only carries the
+-- rkey, so rows are kept per (author, rkey) and resolved per subject on read.
+create table if not exists subscriptions (
+	author_did text not null,
+	rkey text not null,
+	subject text not null,
+	ignore integer not null default 0,
+	primary key (author_did, rkey)
+);
+create index if not exists idx_deliberi_subscriptions_subject on subscriptions(subject);
+
 create table if not exists migrations (
 	name text primary key
 );
@@ -133,7 +180,9 @@ create table if not exists notification_preferences (
 	pull_commented integer not null default 1,
 	followed integer not null default 1,
 	user_mentioned integer not null default 1,
-	email_notifications integer not null default 0
+	email_notifications integer not null default 0,
+	issue_closed integer not null default 1,
+	pull_merged integer not null default 1
 );
 `
 
@@ -236,7 +285,35 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	}); err != nil {
 		return err
 	}
-	return nil
+	if err := orm.RunMigration(conn, logger, "ticket-state", func(tx *sql.Tx) error {
+		for _, col := range []string{"state", "author_did", "cid"} {
+			if _, err := tx.Exec(`alter table entity_titles add column ` + col + ` text not null default ''`); err != nil && !isColumnExistsErr(err) {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "state-notification-prefs", func(tx *sql.Tx) error {
+		for _, col := range []string{"issue_closed", "pull_merged"} {
+			if _, err := tx.Exec(`alter table notification_preferences add column ` + col + ` integer not null default 1`); err != nil && !isColumnExistsErr(err) {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return orm.RunMigration(conn, logger, "ingest-bootstrap", func(tx *sql.Tx) error {
+		// existing db gets 0 so old history still notifies, a fresh one starts at now
+		_, err := tx.Exec(`
+			insert or ignore into ingest_bootstrap (id, time_us)
+			select 0, case when exists (select 1 from jetstream_cursor) then 0 else ? end`,
+			time.Now().UnixMicro(),
+		)
+		return err
+	})
 }
 
 func isColumnExistsErr(err error) bool {

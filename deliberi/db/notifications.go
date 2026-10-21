@@ -111,6 +111,17 @@ func MarkAllRead(e Execer, recipientDid string) error {
 	return err
 }
 
+// state changes key on a rev, not the record uri, so match them by entity uri
+func DeleteNotificationsAbout(e Execer, entityAt string) error {
+	_, err := e.Exec(`delete from notifications where entity_at = ?`, entityAt)
+	return err
+}
+
+func DeleteNotificationsFrom(e Execer, atUri string) error {
+	_, err := e.Exec(`delete from notifications where at_uri = ?`, atUri)
+	return err
+}
+
 func MarkEntityRead(e Execer, recipientDid, entityAt string) error {
 	_, err := e.Exec(`update notifications set read = 1 where recipient_did = ? and entity_at = ? and read = 0`, recipientDid, entityAt)
 	return err
@@ -197,7 +208,7 @@ func GetPendingNotificationsForEmailDigest(e Execer, recipientDid string, olderT
 func GetNotificationPreference(e Execer, userDid string) (*models.NotificationPreferences, error) {
 	query := `
 		select id, user_did, repo_starred, issue_created, issue_commented, pull_created,
-			pull_commented, followed, user_mentioned, email_notifications
+			pull_commented, followed, user_mentioned, email_notifications, issue_closed, pull_merged
 		from notification_preferences
 		where user_did = ?
 	`
@@ -205,7 +216,7 @@ func GetNotificationPreference(e Execer, userDid string) (*models.NotificationPr
 	var userDidStr string
 	err := e.QueryRow(query, userDid).Scan(
 		&p.ID, &userDidStr, &p.RepoStarred, &p.IssueCreated, &p.IssueCommented, &p.PullCreated,
-		&p.PullCommented, &p.Followed, &p.UserMentioned, &p.EmailNotifications,
+		&p.PullCommented, &p.Followed, &p.UserMentioned, &p.EmailNotifications, &p.IssueClosed, &p.PullMerged,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		// no row yet: defaults so reads never fail for an uncustomized user
@@ -224,8 +235,8 @@ func UpsertNotificationPreferences(e Execer, prefs *models.NotificationPreferenc
 	query := `
 		insert into notification_preferences
 			(user_did, repo_starred, issue_created, issue_commented, pull_created,
-			 pull_commented, followed, user_mentioned, email_notifications)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 pull_commented, followed, user_mentioned, email_notifications, issue_closed, pull_merged)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(user_did) do update set
 			repo_starred = excluded.repo_starred,
 			issue_created = excluded.issue_created,
@@ -234,12 +245,15 @@ func UpsertNotificationPreferences(e Execer, prefs *models.NotificationPreferenc
 			pull_commented = excluded.pull_commented,
 			followed = excluded.followed,
 			user_mentioned = excluded.user_mentioned,
-			email_notifications = excluded.email_notifications
+			email_notifications = excluded.email_notifications,
+			issue_closed = excluded.issue_closed,
+			pull_merged = excluded.pull_merged
 	`
 	_, err := e.Exec(query,
 		prefs.UserDid.String(),
 		prefs.RepoStarred, prefs.IssueCreated, prefs.IssueCommented, prefs.PullCreated,
 		prefs.PullCommented, prefs.Followed, prefs.UserMentioned, prefs.EmailNotifications,
+		prefs.IssueClosed, prefs.PullMerged,
 	)
 	return err
 }

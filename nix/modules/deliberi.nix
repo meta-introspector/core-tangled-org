@@ -39,7 +39,7 @@ in
 
       jetstreamEndpoint = mkOption {
         type = types.str;
-        default = "wss://jetstream1.us-east.bsky.network/subscribe";
+        default = "wss://index.tangled.network/subscribe";
       };
 
       bobbinApiUrl = mkOption {

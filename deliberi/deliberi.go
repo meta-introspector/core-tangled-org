@@ -31,11 +31,10 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	resolver := idresolver.DefaultResolver(cfg.PlcUrl)
 
 	bobbin := newBobbinClient(cfg.BobbinApiUrl)
-	ingester, err := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, cfg.Hostname, log.SubLogger(logger, "ingest"))
-	if err != nil {
-		return fmt.Errorf("creating ingester: %w", err)
-	}
+	ingester := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
+	ingestDone := make(chan struct{})
 	go func() {
+		defer close(ingestDone)
 		if err := ingester.Run(ctx); err != nil {
 			logger.Error("ingester stopped", "err", err)
 			cancel()
@@ -80,6 +79,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown", "err", err)
 	}
+	// ingest has to finish its transaction before the db closes
+	<-ingestDone
 	if err := database.Close(); err != nil {
 		logger.Error("db close", "err", err)
 	}

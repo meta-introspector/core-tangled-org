@@ -94,6 +94,16 @@ func notifHeader(n *models.Notification, actor, repo string) string {
 		return actor + " created a PR on " + repo
 	case models.NotificationTypePullCommented:
 		return actor + " commented on a PR on " + repo
+	case models.NotificationTypeIssueClosed:
+		return actor + " closed an issue on " + repo
+	case models.NotificationTypeIssueReopen:
+		return actor + " reopened an issue on " + repo
+	case models.NotificationTypePullMerged:
+		return actor + " merged a PR on " + repo
+	case models.NotificationTypePullClosed:
+		return actor + " closed a PR on " + repo
+	case models.NotificationTypePullReopen:
+		return actor + " reopened a PR on " + repo
 	case models.NotificationTypeUserMentioned:
 		if n.EntityKind == models.EntityKindPull {
 			return actor + " mentioned you on a pull request in " + repo

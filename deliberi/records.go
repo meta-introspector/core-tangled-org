@@ -10,8 +10,15 @@ const (
 	commentNSID      = "org.tangled.feed.comment"
 	starNSID         = "org.tangled.feed.star"
 	followNSID       = "org.tangled.graph.follow"
+	collaboratorNSID = "org.tangled.graph.collaborator"
+	subscriptionNSID = "org.tangled.feed.subscription"
+	patchNSID        = "org.tangled.review.patch"
 
 	starRepoType = "org.tangled.feed.star#repo"
+
+	ticketStateOpen      = "open"
+	ticketStateClosed    = "closed"
+	ticketStateCompleted = "completed"
 )
 
 type markdownText struct {
@@ -30,6 +37,7 @@ type repoManifest struct {
 // repo-owned records (tickets, comments) live in the repo's account; the knot
 // stamps the writing user into x-tngl-editor
 type ticketRecord struct {
+	State        string        `json:"state"`
 	Title        *markdownText `json:"title"`
 	Body         *markdownText `json:"body"`
 	TargetBranch *string       `json:"targetBranch"`
@@ -43,6 +51,14 @@ func (t *ticketRecord) kind() models.EntityKind {
 	return models.EntityKindIssue
 }
 
+// the knot leaves state off when a ticket is open
+func (t *ticketRecord) state() string {
+	if t.State == "" {
+		return ticketStateOpen
+	}
+	return t.State
+}
+
 func (t *ticketRecord) title() string {
 	if t.Title == nil {
 		return ""
@@ -54,8 +70,33 @@ type commentRecord struct {
 	Subject *struct {
 		Uri string `json:"uri"`
 	} `json:"subject"`
+	ReplyTo *struct {
+		Uri string `json:"uri"`
+	} `json:"replyTo"`
 	Body   *markdownText `json:"body"`
 	Editor string        `json:"x-tngl-editor"`
+}
+
+type patchRecord struct {
+	Ticket string `json:"ticket"`
+}
+
+type subscriptionRecord struct {
+	Subject *struct {
+		Uri string `json:"uri"`
+		Did string `json:"did"`
+	} `json:"subject"`
+	Ignore bool `json:"ignore"`
+}
+
+func (s *subscriptionRecord) subject() string {
+	if s.Subject == nil {
+		return ""
+	}
+	if s.Subject.Uri != "" {
+		return s.Subject.Uri
+	}
+	return s.Subject.Did
 }
 
 type starRecord struct {

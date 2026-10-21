@@ -12,9 +12,9 @@ import (
 	"tangled.org/core/api/org_tangled"
 )
 
-type recipientResolver interface {
-	ListRecipients(ctx context.Context, uri string, collection string) ([]string, error)
+type bobbinLookup interface {
 	RepoOwner(ctx context.Context, repoDid string) (ownerDid, name string, err error)
+	TicketAuthor(ctx context.Context, ticketUri string) (string, error)
 }
 
 type inviteLister interface {
@@ -48,12 +48,16 @@ func newBobbinClient(apiUrl string) *bobbinClient {
 	}
 }
 
-func (c *bobbinClient) ListRecipients(ctx context.Context, uri string, collection string) ([]string, error) {
-	out, err := org_tangled.TempNotificationListRecipients(ctx, c.xc, collection, uri)
+// the record can't name the opener once someone else edits it, so ask bobbin
+func (c *bobbinClient) TicketAuthor(ctx context.Context, ticketUri string) (string, error) {
+	out, err := org_tangled.TrackGetTicketView(ctx, c.xc, ticketUri)
 	if err != nil {
-		return nil, fmt.Errorf("calling %s: %w", org_tangled.TempNotificationListRecipientsNSID, err)
+		return "", fmt.Errorf("calling %s: %w", org_tangled.TrackGetTicketViewNSID, err)
 	}
-	return out.Dids, nil
+	if out.Author == nil {
+		return "", fmt.Errorf("ticket view for %s has no author", ticketUri)
+	}
+	return out.Author.Did, nil
 }
 
 // bobbin serves getRepoByRepoDid from the repo's org.tangled.repo.manifest

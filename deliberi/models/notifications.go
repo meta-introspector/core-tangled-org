@@ -21,6 +21,11 @@ const (
 	NotificationTypeFollowed            NotificationType = "followed"
 	NotificationTypeUserMentioned       NotificationType = "user_mentioned"
 	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
+	NotificationTypeIssueClosed         NotificationType = "issue_closed"
+	NotificationTypeIssueReopen         NotificationType = "issue_reopen"
+	NotificationTypePullMerged          NotificationType = "pull_merged"
+	NotificationTypePullClosed          NotificationType = "pull_closed"
+	NotificationTypePullReopen          NotificationType = "pull_reopen"
 )
 
 // issues and pulls share one record type (org.tangled.track.ticket), so the
@@ -44,6 +49,11 @@ var WorkNotificationTypes = []NotificationType{
 	NotificationTypePullCommented,
 	NotificationTypeUserMentioned,
 	NotificationTypeCollaboratorInvited,
+	NotificationTypeIssueClosed,
+	NotificationTypeIssueReopen,
+	NotificationTypePullMerged,
+	NotificationTypePullClosed,
+	NotificationTypePullReopen,
 }
 
 // email digest types; social types (repo_starred, followed) are excluded.
@@ -53,12 +63,17 @@ var EmailNotificationTypes = []NotificationType{
 	NotificationTypePullCreated,
 	NotificationTypePullCommented,
 	NotificationTypeUserMentioned,
+	NotificationTypeIssueClosed,
+	NotificationTypeIssueReopen,
+	NotificationTypePullMerged,
+	NotificationTypePullClosed,
+	NotificationTypePullReopen,
 }
 
 type Notification struct {
 	ID           int64
 	RecipientDid string
-	AtUri        string // source record (comment/ticket/star/follow); dedupe key
+	AtUri        string // source record (comment/ticket/star/follow), or ticket#rev for state changes; dedupe key
 	Type         NotificationType
 	ActorDid     string
 	RepoDid      string
@@ -76,11 +91,17 @@ func (n *Notification) Icon() string {
 	switch n.Type {
 	case NotificationTypeRepoStarred:
 		return "star"
-	case NotificationTypeIssueCreated:
+	case NotificationTypeIssueCreated, NotificationTypeIssueReopen:
 		return "circle-dot"
+	case NotificationTypeIssueClosed:
+		return "ban"
+	case NotificationTypePullMerged:
+		return "git-merge"
+	case NotificationTypePullClosed:
+		return "git-pull-request-closed"
 	case NotificationTypeIssueCommented, NotificationTypePullCommented:
 		return "message-square"
-	case NotificationTypePullCreated:
+	case NotificationTypePullCreated, NotificationTypePullReopen:
 		return "git-pull-request-create"
 	case NotificationTypeFollowed:
 		return "user-plus"
@@ -140,6 +161,8 @@ type NotificationPreferences struct {
 	Followed           bool
 	UserMentioned      bool
 	EmailNotifications bool
+	IssueClosed        bool
+	PullMerged         bool
 }
 
 func (prefs *NotificationPreferences) ShouldNotify(t NotificationType) bool {
@@ -158,6 +181,14 @@ func (prefs *NotificationPreferences) ShouldNotify(t NotificationType) bool {
 		return prefs.Followed
 	case NotificationTypeUserMentioned:
 		return prefs.UserMentioned
+	case NotificationTypeIssueClosed:
+		return prefs.IssueClosed
+	case NotificationTypeIssueReopen:
+		return prefs.IssueCreated
+	case NotificationTypePullMerged, NotificationTypePullClosed:
+		return prefs.PullMerged
+	case NotificationTypePullReopen:
+		return prefs.PullCreated
 	default:
 		return false
 	}
@@ -174,5 +205,7 @@ func DefaultNotificationPreferences(user syntax.DID) *NotificationPreferences {
 		Followed:           true,
 		UserMentioned:      true,
 		EmailNotifications: false,
+		IssueClosed:        true,
+		PullMerged:         true,
 	}
 }

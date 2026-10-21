@@ -17,7 +17,7 @@ type Config struct {
 	DbPath string `env:"DELIBERI_DB_PATH, default=deliberi.db"`
 
 	PlcUrl            string `env:"DELIBERI_PLC_URL, default=https://plc.directory"`
-	JetstreamEndpoint string `env:"DELIBERI_JETSTREAM_ENDPOINT, default=wss://jetstream1.us-east.bsky.network/subscribe"`
+	JetstreamEndpoint string `env:"DELIBERI_JETSTREAM_ENDPOINT, default=wss://index.tangled.network/subscribe"`
 
 	// listRecipients subscriber fan-out; plain internal xrpc, no auth
 	BobbinApiUrl string `env:"DELIBERI_BOBBIN_API_URL, default=https://api.tangled.org"`

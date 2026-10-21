@@ -289,6 +289,36 @@ func TestUpdateSeenPersists(t *testing.T) {
 	}
 }
 
+func TestStatePreferencesRoundTrip(t *testing.T) {
+	router, d, sign := newTestXrpc(t)
+
+	call := func(method, nsid, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/"+nsid, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+sign(nsid))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d; body=%s", nsid, rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+
+	call(http.MethodPost, "org.tangled.temp.notification.updatePreferences", `{"issueClosed":false,"pullMerged":false}`)
+
+	var got tangled.TempNotificationGetPreferences_Preferences
+	rec := call(http.MethodGet, "org.tangled.temp.notification.getPreferences", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.IssueClosed || got.PullMerged || !got.IssueCreated {
+		t.Errorf("preferences = %+v, want issueClosed and pullMerged off and the rest untouched", got)
+	}
+	prefs, err := db.GetNotificationPreference(d, testActor)
+	if err != nil || prefs.IssueClosed || prefs.PullMerged {
+		t.Errorf("stored prefs = %+v, %v", prefs, err)
+	}
+}
+
 func TestMarkEntityReadPersists(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 

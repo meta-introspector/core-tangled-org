@@ -6,234 +6,540 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/idresolver"
-	js "tangled.org/core/jetstream"
+	"tangled.org/core/jetstream"
+	"tangled.org/core/sets"
+)
+
+const (
+	kindCommit = "commit"
+
+	opCreate = "create"
+	opUpdate = "update"
+	opDelete = "delete"
+
+	maxMentions = 8
+	// an idle stream still moves the cursor, but not on every frame
+	idleCursorEvery = time.Minute
+	// rewinding replays events, the rev check in plan drops the repeats
+	cursorRewind = 5 * time.Minute
 )
 
 type Ingester struct {
 	db         *deldb.DB
-	recipients recipientResolver
-	jc         *js.JetstreamClient
+	bobbin     bobbinLookup
 	idResolver *idresolver.Resolver
+	endpoint   string
 	logger     *slog.Logger
+
+	idleCursorUs int64
 }
 
 var ingestCollections = []string{
 	repoManifestNSID,
 	ticketNSID,
 	commentNSID,
+	patchNSID,
+	collaboratorNSID,
+	subscriptionNSID,
 	starNSID,
 	followNSID,
 }
 
-func NewIngester(database *deldb.DB, recipients recipientResolver, idRes *idresolver.Resolver, endpoint, ident string, logger *slog.Logger) (*Ingester, error) {
-	jc, err := js.NewJetstreamClient(endpoint, ident, ingestCollections, nil, logger, database, false, false)
-	if err != nil {
-		return nil, fmt.Errorf("creating jetstream client: %w", err)
-	}
+// star and follow stay out, their handlers only notify on live creates
+var revGuarded = []string{
+	repoManifestNSID,
+	ticketNSID,
+	commentNSID,
+	patchNSID,
+	collaboratorNSID,
+	subscriptionNSID,
+}
+
+func NewIngester(database *deldb.DB, bobbin bobbinLookup, idRes *idresolver.Resolver, endpoint string, logger *slog.Logger) *Ingester {
 	return &Ingester{
 		db:         database,
-		recipients: recipients,
-		jc:         jc,
+		bobbin:     bobbin,
 		idResolver: idRes,
+		endpoint:   endpoint,
 		logger:     logger,
-	}, nil
+	}
 }
 
 func (i *Ingester) Run(ctx context.Context) error {
-	return i.jc.StartJetstream(ctx, i.process)
+	stream, err := jetstream.NewStream(jetstream.StreamConfig{
+		Endpoint:    i.endpoint,
+		Collections: ingestCollections,
+		// hydrant only sends backfilled commits when historical is asked for
+		EventTypes: []string{"live", "historical"},
+		Cursor:     func() (int64, bool, error) { return deldb.GetCursor(i.db) },
+		Rewind:     cursorRewind,
+		UserAgent:  "deliberi",
+	}, i.logger)
+	if err != nil {
+		return err
+	}
+	return stream.Run(ctx, i.process)
 }
 
-func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
-	if e.Kind != jmodels.EventKindCommit || e.Commit == nil {
-		return nil
-	}
-	if e.Commit.Operation != jmodels.CommitOperationCreate && e.Commit.Operation != jmodels.CommitOperationUpdate {
-		return nil
-	}
-	// updates only refresh caches: ticket state changes arrive as ticket
-	// updates, and edits must not notify again
-	created := e.Commit.Operation == jmodels.CommitOperationCreate
-	sourceAt := fmt.Sprintf("at://%s/%s/%s", e.Did, e.Commit.Collection, e.Commit.RKey)
+// runs in the event tx, so network calls belong in plan
+type writer func(x deldb.Execer) error
 
-	switch e.Commit.Collection {
+func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
+	var write writer
+	if e.Kind == kindCommit && e.Commit != nil {
+		write = i.plan(ctx, e)
+	}
+	if write == nil {
+		return i.advance(e.TimeUS)
+	}
+
+	tx, err := i.db.Begin()
+	if err != nil {
+		return fmt.Errorf("starting event tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	if err := write(tx); err != nil {
+		return err
+	}
+	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
+		return fmt.Errorf("saving cursor: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (i *Ingester) advance(timeUs int64) error {
+	if timeUs-i.idleCursorUs < idleCursorEvery.Microseconds() {
+		return nil
+	}
+	i.idleCursorUs = timeUs
+	return deldb.SaveCursor(i.db, timeUs)
+}
+
+func (i *Ingester) plan(ctx context.Context, e *jetstream.Event) writer {
+	c := e.Commit
+	uri := fmt.Sprintf("at://%s/%s/%s", e.Did, c.Collection, c.RKey)
+
+	guarded := c.Rev != "" && slices.Contains(revGuarded, c.Collection)
+	if guarded && !deldb.RevIsNew(i.db, uri, c.Rev) {
+		return nil
+	}
+
+	notify := i.notifying(e)
+	var write writer
+	switch c.Collection {
 	case repoManifestNSID:
-		var rec repoManifest
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding manifest record", "err", err, "uri", sourceAt)
-			return nil
-		}
-		if rec.Declaration == nil || rec.Declaration.Owner == "" {
-			return nil
-		}
-		if err := deldb.PutRepoName(i.db, e.Did, rec.Declaration.Owner, rec.Declaration.Name); err != nil {
-			i.logger.Warn("caching repo name", "err", err, "repoDid", e.Did)
-		}
-
+		write = i.planManifest(e, uri)
 	case ticketNSID:
-		var rec ticketRecord
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding ticket record", "err", err, "uri", sourceAt)
-			return nil
-		}
-		kind := rec.kind()
-		if err := deldb.PutEntity(i.db, sourceAt, deldb.Entity{Title: rec.title(), RepoDid: e.Did, Kind: kind}); err != nil {
-			i.logger.Warn("caching ticket", "err", err, "uri", sourceAt)
-		}
-		if !created {
-			return nil
-		}
-		actor := editorOr(rec.Editor, e.Did)
-		t := models.NotificationTypeIssueCreated
-		if kind == models.EntityKindPull {
-			t = models.NotificationTypePullCreated
-		}
-		i.notifyEntity(ctx, models.Notification{
-			AtUri:       sourceAt,
-			Type:        t,
-			ActorDid:    actor,
-			RepoDid:     e.Did,
-			EntityAt:    sourceAt,
-			EntityKind:  kind,
-			EntityTitle: rec.title(),
-		}, i.mentionDids(ctx, actor, bodyText(rec.Body)))
-
+		write = i.planTicket(ctx, e, uri, notify)
 	case commentNSID:
-		if !created {
-			return nil
+		write = i.planComment(ctx, e, uri, notify)
+	case patchNSID:
+		write = i.planPatch(e, uri)
+	case collaboratorNSID:
+		write = i.planCollaborator(e)
+	case subscriptionNSID:
+		write = i.planSubscription(e, uri)
+	case starNSID:
+		write = i.planStar(ctx, e, uri, notify)
+	case followNSID:
+		write = i.planFollow(e, uri, notify)
+	}
+	if write == nil || !guarded {
+		return write
+	}
+	return func(x deldb.Execer) error {
+		if err := deldb.PutRev(x, uri, c.Rev); err != nil {
+			return err
 		}
-		var rec commentRecord
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding comment record", "err", err, "uri", sourceAt)
-			return nil
+		return write(x)
+	}
+}
+
+// bootstrap time is the cutoff, anything older only builds state
+func (i *Ingester) notifying(e *jetstream.Event) bool {
+	return e.Commit.IsLive() && e.TimeUS >= deldb.GetBootstrapUs(i.db)
+}
+
+func (i *Ingester) planManifest(e *jetstream.Event, uri string) writer {
+	if e.Commit.Operation == opDelete || len(e.Commit.Record) == 0 {
+		return nil
+	}
+	var rec repoManifest
+	if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
+		i.logger.Warn("decoding manifest record", "err", err, "uri", uri)
+		return nil
+	}
+	if rec.Declaration == nil || rec.Declaration.Owner == "" {
+		return nil
+	}
+	return func(x deldb.Execer) error {
+		return deldb.PutRepoName(x, e.Did, rec.Declaration.Owner, rec.Declaration.Name)
+	}
+}
+
+func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
+	c := e.Commit
+	if c.Operation == opDelete {
+		return func(x deldb.Execer) error {
+			if err := deldb.DeleteEntity(x, uri); err != nil {
+				return err
+			}
+			return deldb.DeleteNotificationsAbout(x, uri)
 		}
-		if rec.Subject == nil {
-			return nil
+	}
+	if len(c.Record) == 0 {
+		return nil
+	}
+	var rec ticketRecord
+	if err := json.Unmarshal(c.Record, &rec); err != nil {
+		i.logger.Warn("decoding ticket record", "err", err, "uri", uri)
+		return nil
+	}
+
+	actor := editorOr(rec.Editor, e.Did)
+	known := deldb.GetEntity(i.db, uri)
+	next := deldb.Entity{
+		Title:   rec.title(),
+		RepoDid: e.Did,
+		Kind:    rec.kind(),
+		State:   rec.state(),
+		Cid:     c.CID,
+		Author:  known.Author,
+	}
+	// a backfill sends the latest version as a create, and a maintainer may have
+	// written that one, so only a live create names who opened the ticket
+	opened := c.IsLive() && c.Operation == opCreate && known.Kind == ""
+	if opened {
+		next.Author = actor
+	}
+	store := func(x deldb.Execer) error { return deldb.PutEntity(x, uri, next) }
+	if !notify {
+		return store
+	}
+	i.fillOpener(ctx, uri, &next)
+
+	var kind models.NotificationType
+	switch {
+	case opened:
+		kind = models.NotificationTypeIssueCreated
+		if next.Kind == models.EntityKindPull {
+			kind = models.NotificationTypePullCreated
 		}
-		subject, err := syntax.ParseATURI(rec.Subject.Uri)
-		if err != nil || subject.Collection().String() != ticketNSID || subject.Authority().String() != e.Did {
-			return nil
+	case known.State != "":
+		kind = stateNotification(next.Kind, known.State, next.State)
+	}
+	// todo: assigned and unassigned, once the knot takes assignees
+	if kind == "" {
+		return store
+	}
+
+	owner := i.repoOwner(ctx, e.Did)
+	var mentions []string
+	if opened {
+		mentions = i.mentionDids(ctx, actor, bodyText(rec.Body))
+	}
+	return func(x deldb.Execer) error {
+		if err := store(x); err != nil {
+			return err
 		}
-		ticket := i.hydrateTicket(ctx, subject)
-		var t models.NotificationType
-		switch ticket.Kind {
-		case models.EntityKindIssue:
-			t = models.NotificationTypeIssueCommented
-		case models.EntityKindPull:
-			t = models.NotificationTypePullCommented
-		default:
-			return nil
+		collaborators, err := deldb.ListCollaborators(x, e.Did)
+		if err != nil {
+			return err
 		}
-		actor := editorOr(rec.Editor, e.Did)
-		i.notifyEntity(ctx, models.Notification{
-			AtUri:       sourceAt,
-			Type:        t,
+		recipients := append([]string{owner}, collaborators...)
+		n := models.Notification{
+			AtUri:       uri,
+			Type:        kind,
 			ActorDid:    actor,
 			RepoDid:     e.Did,
-			EntityAt:    subject.String(),
-			EntityKind:  ticket.Kind,
-			EntityTitle: ticket.Title,
-		}, i.mentionDids(ctx, actor, bodyText(rec.Body)))
+			EntityAt:    uri,
+			EntityKind:  next.Kind,
+			EntityTitle: next.Title,
+			Created:     time.UnixMicro(e.TimeUS).UTC(),
+		}
+		if !opened {
+			// a ticket can close, reopen and close again, so each change gets its own uri
+			n.AtUri = uri + "#" + c.Rev
+			participants, err := deldb.TicketParticipants(x, uri)
+			if err != nil {
+				return err
+			}
+			recipients = append(recipients, participants...)
+		}
+		return i.fanOut(x, n, recipients, mentions)
+	}
+}
 
-	case starNSID:
-		if !created {
+func stateNotification(kind models.EntityKind, from, to string) models.NotificationType {
+	if from == to {
+		return ""
+	}
+	pull := kind == models.EntityKindPull
+	pick := func(issueType, pullType models.NotificationType) models.NotificationType {
+		if pull {
+			return pullType
+		}
+		return issueType
+	}
+	switch to {
+	case ticketStateClosed:
+		return pick(models.NotificationTypeIssueClosed, models.NotificationTypePullClosed)
+	case ticketStateCompleted:
+		// completed on a pull means it merged
+		return pick(models.NotificationTypeIssueClosed, models.NotificationTypePullMerged)
+	case ticketStateOpen:
+		return pick(models.NotificationTypeIssueReopen, models.NotificationTypePullReopen)
+	}
+	return ""
+}
+
+func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
+	c := e.Commit
+	if c.Operation == opDelete {
+		return func(x deldb.Execer) error {
+			if err := deldb.DeleteComment(x, uri); err != nil {
+				return err
+			}
+			return deldb.DeleteNotificationsFrom(x, uri)
+		}
+	}
+	// edits never change who a comment is by or what it replies to
+	if c.Operation != opCreate || len(c.Record) == 0 {
+		return nil
+	}
+	var rec commentRecord
+	if err := json.Unmarshal(c.Record, &rec); err != nil {
+		i.logger.Warn("decoding comment record", "err", err, "uri", uri)
+		return nil
+	}
+	if rec.Subject == nil {
+		return nil
+	}
+	subject, err := syntax.ParseATURI(rec.Subject.Uri)
+	if err != nil || subject.Authority().String() != e.Did {
+		return nil
+	}
+	var ticketUri string
+	switch subject.Collection().String() {
+	case ticketNSID:
+		ticketUri = subject.String()
+	case patchNSID:
+		ticketUri = deldb.GetPatchTicket(i.db, subject.String())
+	}
+	ticket, err := syntax.ParseATURI(ticketUri)
+	if err != nil {
+		return nil
+	}
+	ent, learned := i.resolveTicket(ctx, ticket, notify)
+	if ent.Kind == "" {
+		return nil
+	}
+
+	actor := editorOr(rec.Editor, e.Did)
+	comment := deldb.Comment{Uri: uri, TicketUri: ticketUri, Author: actor}
+	if rec.ReplyTo != nil {
+		comment.ReplyTo = rec.ReplyTo.Uri
+	}
+
+	var owner string
+	var mentions []string
+	if notify {
+		owner = i.repoOwner(ctx, e.Did)
+		mentions = i.mentionDids(ctx, actor, bodyText(rec.Body))
+	}
+
+	return func(x deldb.Execer) error {
+		if err := deldb.PutComment(x, comment); err != nil {
+			return err
+		}
+		if learned {
+			if err := deldb.PutEntity(x, ticketUri, ent); err != nil {
+				return err
+			}
+		}
+		if !notify {
 			return nil
 		}
-		var rec starRecord
-		if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
-			i.logger.Warn("decoding star record", "err", err, "uri", sourceAt)
-			return nil
+
+		var participants []string
+		var err error
+		switch {
+		case ent.Kind == models.EntityKindPull:
+			participants, err = deldb.TicketParticipants(x, ticketUri)
+		case comment.ReplyTo != "":
+			participants, err = deldb.ThreadParticipants(x, comment.ReplyTo)
+		default:
+			participants = []string{ent.Author}
 		}
-		if rec.Subject == nil || rec.Subject.Type != starRepoType || rec.Subject.Identity == "" {
-			return nil
+		if err != nil {
+			return err
 		}
-		repoDid := rec.Subject.Identity
-		ownerDid := i.hydrateRepoOwner(ctx, repoDid)
-		if ownerDid == "" {
-			i.logger.Warn("star: could not resolve repo owner, skipping notification", "repoDid", repoDid)
-			return nil
+
+		n := models.Notification{
+			AtUri:       uri,
+			Type:        models.NotificationTypeIssueCommented,
+			ActorDid:    actor,
+			RepoDid:     e.Did,
+			EntityAt:    ticketUri,
+			EntityKind:  ent.Kind,
+			EntityTitle: ent.Title,
+			Created:     time.UnixMicro(e.TimeUS).UTC(),
 		}
-		i.deliver(ownerDid, models.Notification{
-			AtUri:    sourceAt,
+		if ent.Kind == models.EntityKindPull {
+			n.Type = models.NotificationTypePullCommented
+		}
+		return i.fanOut(x, n, append([]string{owner}, participants...), mentions)
+	}
+}
+
+func (i *Ingester) planPatch(e *jetstream.Event, uri string) writer {
+	if e.Commit.Operation == opDelete {
+		return func(x deldb.Execer) error { return deldb.DeletePatch(x, uri) }
+	}
+	var rec patchRecord
+	if err := json.Unmarshal(e.Commit.Record, &rec); err != nil || rec.Ticket == "" {
+		i.logger.Warn("decoding patch record", "err", err, "uri", uri)
+		return nil
+	}
+	ticketUri := fmt.Sprintf("at://%s/%s/%s", e.Did, ticketNSID, rec.Ticket)
+	return func(x deldb.Execer) error { return deldb.PutPatch(x, uri, ticketUri) }
+}
+
+func (i *Ingester) planCollaborator(e *jetstream.Event) writer {
+	did, err := syntax.ParseDID(e.Commit.RKey)
+	if err != nil {
+		return nil
+	}
+	if e.Commit.Operation == opDelete {
+		return func(x deldb.Execer) error { return deldb.DeleteCollaborator(x, e.Did, did.String()) }
+	}
+	return func(x deldb.Execer) error { return deldb.PutCollaborator(x, e.Did, did.String()) }
+}
+
+func (i *Ingester) planSubscription(e *jetstream.Event, uri string) writer {
+	c := e.Commit
+	if c.Operation == opDelete {
+		return func(x deldb.Execer) error { return deldb.DeleteSubscription(x, e.Did, c.RKey) }
+	}
+	var rec subscriptionRecord
+	if err := json.Unmarshal(c.Record, &rec); err != nil || rec.subject() == "" {
+		i.logger.Warn("decoding subscription record", "err", err, "uri", uri)
+		return nil
+	}
+	return func(x deldb.Execer) error {
+		return deldb.PutSubscription(x, e.Did, c.RKey, rec.subject(), rec.Ignore)
+	}
+}
+
+func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
+	if e.Commit.Operation != opCreate || !notify {
+		return nil
+	}
+	var rec starRecord
+	if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
+		i.logger.Warn("decoding star record", "err", err, "uri", uri)
+		return nil
+	}
+	if rec.Subject == nil || rec.Subject.Type != starRepoType || rec.Subject.Identity == "" {
+		return nil
+	}
+	repoDid := rec.Subject.Identity
+	ownerDid := i.repoOwner(ctx, repoDid)
+	if ownerDid == "" {
+		i.logger.Warn("star: could not resolve repo owner, skipping notification", "repoDid", repoDid)
+		return nil
+	}
+	return func(x deldb.Execer) error {
+		return i.deliver(x, ownerDid, models.Notification{
+			AtUri:    uri,
 			Type:     models.NotificationTypeRepoStarred,
 			ActorDid: e.Did,
 			RepoDid:  repoDid,
-		})
-
-	case followNSID:
-		if !created {
-			return nil
-		}
-		subject, err := syntax.ParseDID(e.Commit.RKey)
-		if err != nil {
-			return nil
-		}
-		i.deliver(subject.String(), models.Notification{
-			AtUri:    sourceAt,
-			Type:     models.NotificationTypeFollowed,
-			ActorDid: e.Did,
+			Created:  time.UnixMicro(e.TimeUS).UTC(),
 		})
 	}
-
-	return nil
 }
 
-func (i *Ingester) notifyEntity(ctx context.Context, n models.Notification, mentions []string) {
-	seen := make(map[string]struct{})
+func (i *Ingester) planFollow(e *jetstream.Event, uri string, notify bool) writer {
+	if e.Commit.Operation != opCreate || !notify {
+		return nil
+	}
+	subject, err := syntax.ParseDID(e.Commit.RKey)
+	if err != nil {
+		return nil
+	}
+	return func(x deldb.Execer) error {
+		return i.deliver(x, subject.String(), models.Notification{
+			AtUri:    uri,
+			Type:     models.NotificationTypeFollowed,
+			ActorDid: e.Did,
+			Created:  time.UnixMicro(e.TimeUS).UTC(),
+		})
+	}
+}
 
-	// mentions go first and claim the recipient: a mentioned subscriber gets
-	// the "mentioned you" notification instead of a duplicate generic one
+func (i *Ingester) fanOut(x deldb.Execer, n models.Notification, implicit, mentions []string) error {
+	// over the cap is spam, so drop them all instead of trimming to the cap
+	if len(mentions) > maxMentions {
+		mentions = nil
+	}
+
+	recipients := sets.New[string]()
+	for _, did := range implicit {
+		if did != "" {
+			recipients.Insert(did)
+		}
+	}
+	subscribers, ignorers, err := deldb.ListSubscribers(x, n.EntityAt, n.RepoDid)
+	if err != nil {
+		return fmt.Errorf("listing subscribers: %w", err)
+	}
+	for _, did := range subscribers {
+		recipients.Insert(did)
+	}
+	for _, did := range mentions {
+		recipients.Remove(did)
+	}
+	// a mute beats everything, the owner too
+	for _, did := range ignorers {
+		recipients.Remove(did)
+	}
+
+	for did := range recipients.All() {
+		if err := i.deliver(x, did, n); err != nil {
+			return err
+		}
+	}
+
+	// mentions ignore mutes, so a muted thread still pings you by name
 	mention := n
 	mention.Type = models.NotificationTypeUserMentioned
 	for _, did := range mentions {
-		if _, ok := seen[did]; ok {
-			continue
+		if err := i.deliver(x, did, mention); err != nil {
+			return err
 		}
-		seen[did] = struct{}{}
-		i.deliver(did, mention)
 	}
-
-	// bobbin matches subjects exactly, so ask at both levels
-	var subscribers []string
-	for _, subject := range []string{n.EntityAt, n.RepoDid} {
-		if subject == "" {
-			continue
-		}
-		dids, err := i.recipients.ListRecipients(ctx, subject, ticketNSID)
-		if err != nil {
-			i.logger.Warn("listing recipients", "err", err, "subject", subject)
-			continue
-		}
-		subscribers = append(subscribers, dids...)
-	}
-
-	for _, did := range subscribers {
-		if _, ok := seen[did]; ok {
-			continue
-		}
-		seen[did] = struct{}{}
-		i.deliver(did, n)
-	}
+	return nil
 }
 
-// falls back to bobbin on a cache miss so stars on repos the ingester never
-// saw still notify their owner; the answer is cached, so no backfill is needed
-func (i *Ingester) hydrateRepoOwner(ctx context.Context, repoDid string) string {
+func (i *Ingester) repoOwner(ctx context.Context, repoDid string) string {
 	if owner := deldb.GetRepoOwner(i.db, repoDid); owner != "" {
 		return owner
 	}
-	if i.recipients == nil {
+	if i.bobbin == nil {
 		return ""
 	}
 
-	owner, name, err := i.recipients.RepoOwner(ctx, repoDid)
+	owner, name, err := i.bobbin.RepoOwner(ctx, repoDid)
 	if err != nil {
 		i.logger.Warn("resolving repo owner", "err", err, "repoDid", repoDid)
 		return ""
@@ -252,24 +558,36 @@ func (i *Ingester) hydrateRepoOwner(ctx context.Context, repoDid string) string 
 	return owner
 }
 
-// falls back to the repo's pds on a cache miss so comments on tickets the
-// ingester never saw still resolve
-func (i *Ingester) hydrateTicket(ctx context.Context, uri syntax.ATURI) deldb.Entity {
-	cached := deldb.GetEntity(i.db, uri.String())
-	if cached.Kind != "" || i.idResolver == nil {
-		return cached
+func (i *Ingester) resolveTicket(ctx context.Context, uri syntax.ATURI, notify bool) (ent deldb.Entity, learned bool) {
+	ent = deldb.GetEntity(i.db, uri.String())
+	if ent.Kind == "" && i.idResolver != nil {
+		rec, err := i.fetchTicket(ctx, uri)
+		if err != nil {
+			i.logger.Warn("hydrating ticket", "err", err, "uri", uri)
+			return ent, false
+		}
+		// no state, the pds is past this event and would fake changes on old updates
+		ent = deldb.Entity{Title: rec.title(), RepoDid: uri.Authority().String(), Kind: rec.kind()}
+		learned = true
 	}
+	if notify && ent.Kind != "" && i.fillOpener(ctx, uri.String(), &ent) {
+		learned = true
+	}
+	return ent, learned
+}
 
-	rec, err := i.fetchTicket(ctx, uri)
+// a backfilled ticket only names its last editor, so bobbin says who opened it. true when it found out
+func (i *Ingester) fillOpener(ctx context.Context, ticketUri string, ent *deldb.Entity) bool {
+	if ent.Author != "" || i.bobbin == nil {
+		return false
+	}
+	author, err := i.bobbin.TicketAuthor(ctx, ticketUri)
 	if err != nil {
-		i.logger.Warn("hydrating ticket", "err", err, "uri", uri)
-		return cached
+		i.logger.Warn("looking up who opened a ticket", "err", err, "uri", ticketUri)
+		return false
 	}
-	ent := deldb.Entity{Title: rec.title(), RepoDid: uri.Authority().String(), Kind: rec.kind()}
-	if err := deldb.PutEntity(i.db, uri.String(), ent); err != nil {
-		i.logger.Warn("caching hydrated ticket", "err", err, "uri", uri)
-	}
-	return ent
+	ent.Author = author
+	return author != ""
 }
 
 // indigo's typed getRecord only decodes registered $types, and org.tangled
@@ -306,22 +624,19 @@ func (i *Ingester) fetchTicket(ctx context.Context, uri syntax.ATURI) (*ticketRe
 	return &rec, nil
 }
 
-func (i *Ingester) deliver(recipientDid string, n models.Notification) {
+func (i *Ingester) deliver(x deldb.Execer, recipientDid string, n models.Notification) error {
 	if recipientDid == "" || recipientDid == n.ActorDid {
-		return
+		return nil
 	}
 
-	prefs, err := deldb.GetNotificationPreference(i.db, recipientDid)
+	prefs, err := deldb.GetNotificationPreference(x, recipientDid)
 	if err != nil {
-		i.logger.Warn("loading prefs", "err", err, "recipient", recipientDid)
-		return
+		return fmt.Errorf("loading prefs for %s: %w", recipientDid, err)
 	}
 	if !prefs.ShouldNotify(n.Type) {
-		return
+		return nil
 	}
 
 	n.RecipientDid = recipientDid
-	if err := deldb.CreateNotification(i.db, &n); err != nil {
-		i.logger.Warn("creating notification", "err", err, "recipient", recipientDid, "uri", n.AtUri)
-	}
+	return deldb.CreateNotification(x, &n)
 }
