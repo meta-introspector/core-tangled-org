@@ -40,7 +40,7 @@ bound to one method (`lxm`), with a lifetime of at most five minutes. On
 a knot, each token's `jti` is accepted once; the replay store is bounded
 and refuses new tokens when full rather than forgetting old ones. HTTPS
 push tokens are the one exception and may be reused until they expire,
-which is why they are bound to `sh.tangled.repo.push` and the knot's own
+which is why they are bound to `org.tangled.git.receivePack` and the knot's own
 DID.
 
 Web's OAuth session asks your PDS only for the `rpc:` permissions it

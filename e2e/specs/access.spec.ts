@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { asKnot, editCob, getOk, knotRecord, knotReply } from "../harness/api";
+import { asKnot, editCob, getOk, knotRecord, knotReply, mirrorMerge } from "../harness/api";
 import { config, seeded } from "../harness/config";
 import {
 	bobbin,
@@ -21,7 +21,6 @@ import {
 	pullId,
 	refsId,
 	refusedTicketId,
-	rkeyOf,
 	subscriptionId,
 	target,
 	testid,
@@ -334,10 +333,14 @@ onBranches("a stranger sees no close, merge or label controls on a pull and the 
 	.rejects(
 		"charlie merging the pull",
 		(ctx) =>
-			knotReply(ctx.actor, ctx.repo.did, "org.tangled.review.mergePatch", {
-				patch: rkeyOf(ctx, patchId)
-			}),
-		403
+			mirrorMerge(
+				ctx.actor,
+				ctx.repo.did,
+				branches.into,
+				ctx.repo.heads[branches.into],
+				ctx.repo.heads[branches.from]
+			),
+		[401, 403, 409]
 	)
 	.rejects("charlie closing the pull", closeThroughApi, 403)
 	.knotStored(pullId, "open");

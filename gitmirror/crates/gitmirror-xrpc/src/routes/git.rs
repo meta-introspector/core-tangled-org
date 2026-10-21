@@ -39,7 +39,7 @@ const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
 
 const COMMITTER_NAME: &str = "Tangled";
 const COMMITTER_EMAIL: &str = "noreply@tangled.sh";
-const REPO_PUSH_NSID: &str = "sh.tangled.repo.push";
+const PUSH_NSID: &str = "org.tangled.git.receivePack";
 
 const MAX_BLAME_OBJECT_BYTES: u64 = 1024 * 1024;
 const MAX_BLAME_RUNS: usize = 50_000;
@@ -1063,7 +1063,7 @@ fn require_push_token(auth: &ServiceAuthClaims) -> Result<(), XrpcError> {
     if auth
         .lxm
         .as_ref()
-        .is_none_or(|lxm| lxm.as_str() != REPO_PUSH_NSID)
+        .is_none_or(|lxm| lxm.as_str() != PUSH_NSID)
     {
         return Err(XrpcError::Unauthorized(format!(
             "the token is bound to {:?}, which is not the push method",

@@ -1,4 +1,4 @@
-import { knotReply, pulls } from "../harness/api";
+import { mirrorMerge, pulls } from "../harness/api";
 import {
 	bobbin,
 	type Ctx,
@@ -114,9 +114,13 @@ const conflictsSummary = testid("conflictsSummary");
 const conflictedFile = testid("conflictedFile", { filename: "e2e/conflict.txt" });
 
 const rejectMerge = (ctx: Ctx) =>
-	knotReply(ctx.actor, ctx.repo.did, "org.tangled.review.mergePatch", {
-		patch: rkeyOf(ctx, patchId)
-	});
+	mirrorMerge(
+		ctx.actor,
+		ctx.repo.did,
+		branches.into,
+		ctx.repo.heads[branches.into],
+		ctx.repo.heads[branches.from]
+	);
 
 flow("a pull whose branches conflict can't be merged and the page says which file")
 	.actor("owner")

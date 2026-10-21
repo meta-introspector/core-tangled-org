@@ -38,19 +38,28 @@ afterEach(() => {
 });
 
 describe("pull writes on the knot", () => {
-	it("merges a patch through the knot's merge procedure, addressed to the repo", async () => {
+	it("merges through gitmirror with a receive-pack token for the knot", async () => {
 		const { pull, minted, calls } = await load([]);
+		const bobbin = "https://bobbin.example.com";
 
-		await pull.mergePull(agent, knot, patchUri);
+		await pull.mergeCommit(agent, bobbin, knot, {
+			target: { repo, branch: "main", commit: range.base },
+			source: { repo, commit: range.head },
+			style: "rebase"
+		});
 
-		expect(calls[0].url).toBe(`https://${knot}/xrpc/org.tangled.review.mergePatch`);
-		expect(calls[0].body).toEqual({ repo, patch: "bafypatch" });
-		expect(minted).toEqual(["org.tangled.review.mergePatch"]);
+		expect(calls[0].url).toBe(`${bobbin}/xrpc/sh.tangled.git.mergeCommit`);
+		expect(calls[0].body).toEqual({
+			target: { $type: "sh.tangled.git.mergeCommit#target", repo, branch: "main", commit: range.base },
+			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: range.head },
+			style: "rebase"
+		});
+		expect(minted).toEqual(["org.tangled.git.receivePack"]);
 		const wanted = [
 			{
 				resource: "rpc",
-				lxm: nsidOf("org.tangled.review.mergePatch"),
-				aud: repo
+				lxm: nsidOf("org.tangled.git.receivePack"),
+				aud: `did:web:${knot}`
 			}
 		] as const;
 		expect(missingPermissions(oauthMetadata.scope, wanted)).toEqual([]);

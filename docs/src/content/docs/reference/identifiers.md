@@ -140,7 +140,7 @@ git clone https://knot.example.com/did:plc:repoxyz
 SSH push authenticates with a key published in your PDS. If your agent
 offers several keys and the knot rejects them, add `IdentitiesOnly yes`
 for that host. HTTPS push takes a service-auth token bound to
-`sh.tangled.repo.push` as the Bearer token or Basic password, supplied
+`org.tangled.git.receivePack` as the Bearer token or Basic password, supplied
 by a credential helper.
 
 ## Reserved refs

@@ -30,7 +30,7 @@
 		/** the viewer may push to the source repo and the branch is still there */
 		canDeleteBranch?: boolean;
 		branch?: string;
-		onChangeState?: (state: Exclude<TicketState, "completed">) => void;
+		onChangeState?: (state: TicketState) => void;
 		onMerge?: (style: MergeStyle) => void;
 		onDeleteBranch?: () => void;
 		loading?: boolean;

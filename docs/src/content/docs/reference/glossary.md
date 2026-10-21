@@ -113,7 +113,7 @@ the PDS for each repository DID it hosts. Anyone can run one. See
 ## lxm
 
 The method claim of a service-auth token: the one XRPC method the token
-may call, such as `sh.tangled.repo.push`. See
+may call, such as `org.tangled.git.receivePack`. See
 [Security Model](/architecture/security/).
 
 ## Manifest

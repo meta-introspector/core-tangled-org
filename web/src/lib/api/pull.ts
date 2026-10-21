@@ -68,19 +68,17 @@ export const openPull = async (
 	return ticket;
 };
 
-const MERGE_PATCH_NSID = nsidOf("org.tangled.review.mergePatch");
-
-export const mergePull = async (
-	agent: OAuthUserAgent,
-	knot: KnotOrigin,
-	patch: AtUri
-): Promise<void> => {
-	const { repo, rkey } = parseCanonicalResourceUri(patch);
-	await knotProcedure(agent, knot, didOf(repo), MERGE_PATCH_NSID, { patch: rkey });
-};
-
+const MERGE_COMMIT_NSID = nsidOf("sh.tangled.git.mergeCommit");
 const DELETE_BRANCH_NSID = nsidOf("org.tangled.temp.git.deleteBranch");
-const REPO_PUSH_NSID = nsidOf("sh.tangled.repo.push");
+const PUSH_NSID = nsidOf("org.tangled.git.receivePack");
+
+export interface MergeCommitInput {
+	/** the repo and branch being merged into */
+	target: { repo: string; branch: string; commit: string };
+	/** the repo the head commit lives in, and the commit itself */
+	source: { repo: string; commit: string };
+	style: "rebase";
+}
 
 const mirrorPush = async (
 	agent: OAuthUserAgent,
@@ -92,8 +90,8 @@ const mirrorPush = async (
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),
-		// git write operations expect `sh.tangled.repo.push` lxm token
-		lxm: REPO_PUSH_NSID
+		// gitmirror forwards this token to the knot's receive-pack
+		lxm: PUSH_NSID
 	});
 	const response = await fetch(buildUrl(bobbin, nsid), {
 		method: "POST",
@@ -106,6 +104,26 @@ const mirrorPush = async (
 	});
 	if (!response.ok) throw await toResponseError(response);
 };
+
+export const mergeCommit = (
+	agent: OAuthUserAgent,
+	bobbin: string,
+	knot: string,
+	input: MergeCommitInput,
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<void> =>
+	mirrorPush(
+		agent,
+		bobbin,
+		knot,
+		MERGE_COMMIT_NSID,
+		{
+			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
+			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
+			style: input.style
+		},
+		fetch
+	);
 
 export const deleteBranch = (
 	agent: OAuthUserAgent,

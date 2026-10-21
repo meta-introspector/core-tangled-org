@@ -47,7 +47,7 @@ These are internal, unstable APIs (`temp`); they may change.
 ## Merges and branch deletes
 
 For a write, the web app mints a service-auth token bound to
-`sh.tangled.repo.push` with the knot as audience. Gitmirror computes the
+`org.tangled.git.receivePack` with the knot as audience. Gitmirror computes the
 merge in a scratch repo (rebase strategy) and pushes the result to the
 knot with your forwarded token, so the knot applies its normal push
 checks. Gitmirror never holds push rights of its own.

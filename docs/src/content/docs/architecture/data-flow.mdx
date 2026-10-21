@@ -67,7 +67,7 @@ upstream is unavailable instead.
 | Create a repository                               | Knot `did:web`     | `org.tangled.repo.createRepo`                                              |
 | Write a ticket, patch, comment, reaction or label | Repo DID           | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `uploadBlob` |
 | Merge a pull request                              | Repo DID           | `sh.tangled.repo.pull.merge`                                               |
-| HTTPS push; deleting a branch through gitmirror   | Knot `did:web`     | `sh.tangled.repo.push`                                                     |
+| HTTPS push; deleting a branch through gitmirror   | Knot `did:web`     | `org.tangled.git.receivePack`                                              |
 | Secrets, webhooks, pipeline triggers              | Spindle `did:web`  | The method's NSID                                                          |
 | Notifications, email addresses                    | Deliberi `did:web` | The method's NSID                                                          |
 | Code search                                       | Bobbin `did:web`   | `org.tangled.temp.search.searchCode`                                       |
@@ -125,7 +125,7 @@ six hours (`keyfill.reprieve_budget_secs`), retrying every five minutes.
 A key you delete from your PDS stops working once the knot re-reads.
 
 **Over HTTPS**, git sends a service-auth token with `lxm`
-`sh.tangled.repo.push` and the knot's `did:web` as `aud`, as a Bearer
+`org.tangled.git.receivePack` and the knot's `did:web` as `aud`, as a Bearer
 token or as the Basic-auth password. Tangled doesn't ship a credential
 helper; you need one that mints the token through your PDS.
 

@@ -22,7 +22,7 @@
 	import { ensureEntitySubscription } from "$lib/api/graph";
 	import { createComment, editComment, eraseComment } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
-	import { createPatch, deleteBranch, mergePull } from "$lib/api/pull";
+	import { createPatch, deleteBranch, mergeCommit } from "$lib/api/pull";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
 	import { gitTarget, hasGit } from "$lib/api/gitclient";
 	import { repoBranches } from "$lib/api/repoIndex";
@@ -43,8 +43,8 @@
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import { cobRefOf, readCob } from "$lib/api/cob";
-	import type { TicketRecord, TicketState } from "$lib/api/records";
+	import { cobRefOf } from "$lib/api/cob";
+	import type { TicketState } from "$lib/api/records";
 	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -519,7 +519,7 @@
 		await goto(pullsBase);
 	};
 
-	const setStatus = createAction(async (state: Exclude<TicketState, "completed">) => {
+	const setStatus = createAction(async (state: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
 		const saved = await setTicketState(agent, knot, pullUri, state);
@@ -532,12 +532,21 @@
 
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
-		const patch = pull.versions.at(-1)?.uri;
-		if (!agent || !patch) return;
-		await mergePull(agent, knot, atUriOf(patch));
-		// merging rewrites the ticket on the knot, so read the new cid back
-		const merged = await readCob<TicketRecord>(knot, pullUri);
-		pull = { ...pull, state: merged.value.state, cid: merged.cid };
+		if (!agent || !head || !data.repo.repoDid) return;
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
+			fetch: globalThis.fetch
+		});
+		const target = await getRef(bobbin, {
+			repo: data.repo.repoDid,
+			ref: `refs/heads/${pull.targetBranch}`
+		});
+		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
+			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.oid },
+			source: { repo: data.repo.repoDid, commit: head },
+			style: "rebase"
+		});
+		await setStatus.run("completed");
 	});
 
 	const deleteSourceBranch = createAction(async () => {

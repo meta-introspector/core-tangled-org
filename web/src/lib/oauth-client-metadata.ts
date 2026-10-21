@@ -102,10 +102,9 @@ const scopes = [
 	"rpc:sh.tangled.repo.describeRepo?aud=*",
 	"rpc:sh.tangled.repo.hiddenRef?aud=*",
 	"rpc:org.tangled.repo.mintToken?aud=*",
-	"rpc:org.tangled.review.mergePatch?aud=*",
 	"rpc:org.tangled.review.submitPatch?aud=*",
 	"rpc:org.tangled.git.setDefaultBranch?aud=*",
-	"rpc:sh.tangled.repo.push?aud=*"
+	"rpc:org.tangled.git.receivePack?aud=*"
 ];
 
 export default {

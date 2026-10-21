@@ -91,6 +91,24 @@ const knotCall = (who: Account, repo: string, nsid: string, input: object) =>
 export const knotReply = (who: Account, repo: string, nsid: string, input: object) =>
 	serviceReply(who, repo, nsid, { repo, ...input });
 
+// gitmirror forwards the token to the knot's receive-pack, so it's minted for that
+export const mirrorMerge = async (
+	who: Account,
+	repo: string,
+	branch: string,
+	target: string,
+	source: string
+) =>
+	request(xrpc(config.bobbinUrl, "sh.tangled.git.mergeCommit"), {
+		method: "POST",
+		token: await tokenFor(who, config.knotDid, "org.tangled.git.receivePack"),
+		json: {
+			target: { $type: "sh.tangled.git.mergeCommit#target", repo, branch, commit: target },
+			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: source },
+			style: "rebase"
+		}
+	});
+
 export type Policy = "anyone" | "collaborators" | "members";
 const MANIFEST = "org.tangled.repo.manifest";
 // the policy has no endpoint of its own because it lives on the manifest

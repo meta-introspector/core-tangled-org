@@ -11,7 +11,6 @@ const KNOT_WRITE_LXMS = [
 	"com.atproto.repo.deleteRecord",
 	"com.atproto.repo.uploadBlob",
 	"org.tangled.repo.deleteRepo",
-	"org.tangled.review.mergePatch",
 	"org.tangled.review.submitPatch"
 ] as const;
 

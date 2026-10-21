@@ -102,7 +102,7 @@ requires `swapRecord`.
 
 Git itself is served outside XRPC: smart HTTP (`/info/refs`,
 `git-upload-pack`, `git-receive-pack`, `git-upload-archive`, LFS batch)
-and SSH. Push auth uses a token bound to `sh.tangled.repo.push`.
+and SSH. Push auth uses a token bound to `org.tangled.git.receivePack`.
 
 ## Bobbin
 
@@ -129,7 +129,7 @@ The [Tangled API](/reference/bobbin/), served by bobbin (ours is at
 
 Internal; reached through bobbin. Reads are **none**. Writes forward the
 user's service-auth token, which must be bound to
-`sh.tangled.repo.push`, and push to the knot.
+`org.tangled.git.receivePack`, and push to the knot.
 
 | Method                                                                                                                    | Auth                     |
 | ------------------------------------------------------------------------------------------------------------------------- | ------------------------ |

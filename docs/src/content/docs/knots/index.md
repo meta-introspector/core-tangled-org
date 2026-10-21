@@ -97,7 +97,7 @@ hour (`[keyfill] ttl_secs`). If your agent offers many keys, add
 `IdentitiesOnly yes` for the knot host in `~/.ssh/config`.
 
 HTTPS push takes an atproto service-auth token bound to
-`sh.tangled.repo.push`, as a Bearer token or as the Basic-auth password,
+`org.tangled.git.receivePack`, as a Bearer token or as the Basic-auth password,
 usually from a git credential helper.
 
 After a push, git prints **push messages**: an acknowledgement, an "Open
@@ -111,14 +111,14 @@ are no server-side hooks.
 
 ## How it talks to the rest
 
-| Peer                                   | Direction | What                                                                                                                             |
-| -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [Web](/components/other-services/#web) | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID), `sh.tangled.repo.pull.merge` |
-| [Hydrant](/components/bobbin/#hydrant) | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                                                        |
-| Spindle                                | out       | Follows `subscribeRepos` for `org.tangled.git.refs` record ops; clones over HTTPS                                                |
-| [Gitmirror](/components/gitmirror/)    | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                                                        |
-| PLC directory                          | out       | Submits genesis and update ops for repo DIDs, with retries                                                                       |
-| User PDSes                             | out       | Reads identities and SSH keys                                                                                                    |
+| Peer                                   | Direction | What                                                                                               |
+| -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
+| [Web](/components/other-services/#web) | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID) |
+| [Hydrant](/components/bobbin/#hydrant) | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                          |
+| Spindle                                | out       | Follows `subscribeRepos` for `org.tangled.git.refs` record ops; clones over HTTPS                  |
+| [Gitmirror](/components/gitmirror/)    | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                          |
+| PLC directory                          | out       | Submits genesis and update ops for repo DIDs, with retries                                         |
+| User PDSes                             | out       | Reads identities and SSH keys                                                                      |
 
 After every push, the knot rewrites the single `org.tangled.git.refs`
 record (rkey `self`) with a snapshot of every ref and the default

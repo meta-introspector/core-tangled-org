@@ -71,7 +71,7 @@ export const setTicketState = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	uri: AtUri,
-	state: Exclude<TicketState, "completed">
+	state: TicketState
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, uri, (current) => ({ ...current, state }));
 

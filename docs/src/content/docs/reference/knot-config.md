@@ -106,8 +106,6 @@ hosts. Git data stays readable.
 
 | Key             | Env var                  | Default              | Description                                                                                |
 | --------------- | ------------------------ | -------------------- | ------------------------------------------------------------------------------------------ |
-| `user_name`     | `KNOT_GIT_USER_NAME`     | `Tangled`            | Committer name on merge commits the knot creates.                                          |
-| `user_email`    | `KNOT_GIT_USER_EMAIL`    | `noreply@tangled.sh` | Committer email on merge commits the knot creates.                                         |
 | `object_format` | `KNOT_GIT_OBJECT_FORMAT` | `sha256`             | Object format for new repositories: `sha256` or `sha1`. Existing repositories keep theirs. |
 
 ## `[secrets]`
@@ -144,7 +142,7 @@ hosts. Git data stays readable.
 | `tree_last_commit_budget_ms`   | `KNOT_XRPC_TREE_LAST_COMMIT_BUDGET_MS`   | `300`        | Time budget for finding last-commit info in tree listings.                                                                                                                                                    |
 | `blob_last_commit_budget_ms`   | `KNOT_XRPC_BLOB_LAST_COMMIT_BUDGET_MS`   | `2000`       | Time budget for finding last-commit info for a blob.                                                                                                                                                          |
 | `languages_budget_ms`          | `KNOT_XRPC_LANGUAGES_BUDGET_MS`          | `1000`       | Time budget for language statistics.                                                                                                                                                                          |
-| `max_patch_bytes`              | `KNOT_XRPC_MAX_PATCH_BYTES`              | `16777216`   | Body limit for `mergeCheck`, whose patch payloads exceed the general limit.                                                                                                                                   |
+| `max_patch_bytes`              | `KNOT_XRPC_MAX_PATCH_BYTES`              | `16777216`   | Body limit for `seedRepo`, whose record batches exceed the general limit.                                                                                                                                     |
 | `max_patch_decompressed_bytes` | `KNOT_XRPC_MAX_PATCH_DECOMPRESSED_BYTES` | `134217728`  | Limit on the decompressed size of a patch the merge procedures parse.                                                                                                                                         |
 | `preauth_burst`                | `KNOT_XRPC_PREAUTH_BURST`                | `20`         | Per-peer burst for requests before authentication.                                                                                                                                                            |
 | `preauth_refill_ms`            | `KNOT_XRPC_PREAUTH_REFILL_MS`            | `100`        | Refill interval for the per-peer pre-auth bucket.                                                                                                                                                             |
