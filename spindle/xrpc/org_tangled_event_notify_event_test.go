@@ -196,7 +196,7 @@ func TestNotifyEventRefusals(t *testing.T) {
 	notADid.Event.EventPush.Actor = new(string)
 	*notADid.Event.EventPush.Actor = "not-a-did"
 	oversized := pushBody(notifyRepo)
-	oversized.Event.EventPush.PushOptions = []string{strings.Repeat("x", notifyBodyLimit)}
+	oversized.Event.EventPush.PushOptions = []string{strings.Repeat("x", maxBodyBytes)}
 
 	cases := []struct {
 		name   string

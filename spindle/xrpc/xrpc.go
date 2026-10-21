@@ -40,6 +40,16 @@ var (
 	ErrNotifyBusy          = errors.New("too many events in flight")
 )
 
+// every json handler decodes straight off the body, so the cap lives here and not in each one
+const maxBodyBytes = 1 << 20
+
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
+}
+
 func requireSha(sha string) error {
 	if len(sha) != 40 {
 		return fmt.Errorf("sha must be a 40-character commit hash")
@@ -113,6 +123,8 @@ func (x *Xrpc) Router() http.Handler {
 			MaxAge:         86400,
 		}))
 	}
+
+	r.Use(limitBody)
 
 	r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
 	r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)

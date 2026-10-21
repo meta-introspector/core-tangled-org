@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	notifyBodyLimit = 1 << 20
 	// knots mint 60s tokens, anything that outlives the cache could be replayed after it forgot
 	notifyTokenMaxLife = 5 * time.Minute
 	notifyReplayMax    = 1 << 16
@@ -63,7 +62,6 @@ func claimJTI(r *http.Request) (string, error) {
 // service auth already checked aud, lxm and exp, so only the issuer is checked here
 func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.Request) {
 	var input org_tangled.EventNotifyEvent_Input
-	r.Body = http.MaxBytesReader(w, r.Body, notifyBodyLimit)
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, invalidRequest(err), http.StatusBadRequest)
 		return
