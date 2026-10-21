@@ -1,4 +1,4 @@
-import { ok } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
 import { nsidOf, recordKeyOf, type Cid } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
@@ -54,6 +54,30 @@ export const validateRepoName = (rawName: string): string => {
 		throw new Error(`Repository name ${JSON.stringify(rawName)} is reserved.`);
 
 	return /\.git$/i.test(rawName) ? rawName.slice(0, -4) : rawName;
+};
+
+export const BRANCH_NAME_MAX_BYTES = 244;
+
+export const branchNameProblem = (branch: string): string | undefined => {
+	if (branch.length === 0) return "Enter a default branch.";
+	if (new TextEncoder().encode(branch).length > BRANCH_NAME_MAX_BYTES) {
+		return `Branch names can be at most ${BRANCH_NAME_MAX_BYTES} bytes.`;
+	}
+	const control = [...branch].some((char) => char.charCodeAt(0) <= 0x20 || char === "\x7f");
+	if (control || /[~^:?*[\\]/.test(branch)) {
+		return "Branch names can't contain spaces or any of these characters: ~ ^ : ? * [ \\";
+	}
+	if (branch === "@" || branch.includes("@{")) return "Branch names can't contain @{ or be @.";
+	if (branch.startsWith("-")) return "Branch names can't start with a hyphen.";
+	if (branch.includes("..")) return "Branch names can't contain two dots in a row.";
+	if (branch.startsWith("/") || branch.endsWith("/") || branch.includes("//")) {
+		return "Branch names can't start or end with a slash or contain empty segments.";
+	}
+	if (branch.endsWith(".")) return "Branch names can't end with a dot.";
+	if (branch.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"))) {
+		return "Branch name segments can't start with a dot or end with .lock.";
+	}
+	return undefined;
 };
 
 const messageOf = (cause: unknown): string =>
@@ -137,6 +161,10 @@ export const createRepo = async (
 	if ([...(description ?? "")].length > 140) {
 		throw new Error("Description must be 140 characters or fewer.");
 	}
+	if (input.defaultBranch !== undefined) {
+		const problem = branchNameProblem(input.defaultBranch);
+		if (problem) throw new Error(problem);
+	}
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
@@ -168,7 +196,15 @@ export const createRepo = async (
 					: {})
 			}
 		})
-	);
+	).catch((cause: unknown) => {
+		if (cause instanceof ClientResponseError && cause.error === "InvalidRequest") {
+			throw new Error(
+				`${hostForKnot(input.knot)} rejected the repository settings. Check the name and default branch.`,
+				{ cause }
+			);
+		}
+		throw cause;
+	});
 	const repoDid = created.did;
 	if (!repoDid) {
 		throw new Error("Knot failed to mint a repo DID. The knot may need to be upgraded.");

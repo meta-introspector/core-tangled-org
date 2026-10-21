@@ -303,3 +303,30 @@ describe("repository names", () => {
 		}
 	);
 });
+
+describe("default branch names", () => {
+	it.each(["main", "release/2026.10", "feat/qa-fixes", "v1"])("accepts %j", async (branch) => {
+		const { api } = await load();
+		expect(api.branchNameProblem(branch)).toBeUndefined();
+	});
+
+	it.each([
+		"",
+		"a".repeat(245),
+		"é".repeat(123),
+		"has space",
+		"a..b",
+		"-lead",
+		"trail/",
+		"a//b",
+		"end.",
+		"x.lock",
+		".hidden",
+		"a@{b",
+		"@",
+		"what?"
+	])("rejects %j", async (branch) => {
+		const { api } = await load();
+		expect(api.branchNameProblem(branch)).toBeTypeOf("string");
+	});
+});

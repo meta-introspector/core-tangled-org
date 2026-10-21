@@ -34,6 +34,7 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+	import { BRANCH_NAME_MAX_BYTES, branchNameProblem } from "#lib/api/repoCreate.ts";
 	import {
 		editSavedServices,
 		getPreferences,
@@ -128,6 +129,9 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
+	const branchError = $derived(
+		showDefaultBranch ? branchNameProblem(defaultBranch.trim()) : undefined
+	);
 
 	const NOTHING_SAVED: Preferences = { knots: [], spindles: [] };
 
@@ -188,7 +192,7 @@
 				name,
 				description,
 				knot: selectedKnot,
-				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() || "main" } : {}),
+				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
 				...(selectedSpindle ? { spindle: selectedSpindle } : {})
 			},
 			{ user: selectedOwner, agent }
@@ -285,7 +289,23 @@
 					subtitle="The primary branch where development happens. Common choices are &quot;main&quot; or &quot;master&quot;."
 				>
 					{#snippet children({ id })}
-						<Input {id} name="branch" bind:value={defaultBranch} required />
+						<Input
+							{id}
+							name="branch"
+							maxlength={BRANCH_NAME_MAX_BYTES}
+							error={!!branchError}
+							aria-describedby={branchError ? `${id}-error` : undefined}
+							bind:value={defaultBranch}
+							required
+						/>
+						{#if branchError}
+							<p
+								id={`${id}-error`}
+								class="typography-paragraph-small text-foreground-danger"
+							>
+								{branchError}
+							</p>
+						{/if}
 					{/snippet}
 				</Field>
 			{/if}
@@ -335,7 +355,7 @@
 			type="submit"
 			icon={action.loading ? undefined : icon}
 			aria-busy={action.loading}
-			disabled={!user || !selectedKnot || action.loading}
+			disabled={!user || !selectedKnot || !!branchError || action.loading}
 		>
 			{#if action.loading}
 				<Spinner class={buttonIcon()} />
