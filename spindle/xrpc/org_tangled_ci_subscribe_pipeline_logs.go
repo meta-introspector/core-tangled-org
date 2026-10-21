@@ -22,20 +22,10 @@ func (x *Xrpc) handleOrgTangledCiSubscribePipelineLogs(w http.ResponseWriter, r 
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	workflows := r.URL.Query()["workflows"]
-	if len(workflows) != 0 {
-		known := make(map[string]struct{}, len(stored.Workflows))
-		for _, workflow := range stored.Workflows {
-			if workflow != nil {
-				known[workflow.Name] = struct{}{}
-			}
-		}
-		for _, workflow := range workflows {
-			if _, ok := known[workflow]; !ok {
-				writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("WorkflowNotFound"), xrpcerr.WithError(fmt.Errorf("workflow %q is not part of pipeline %s", workflow, pipeline))), http.StatusNotFound)
-				return
-			}
-		}
+	unique, missing := knownWorkflows(stored.Workflows, r.URL.Query()["workflows"])
+	if missing != "" {
+		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("WorkflowNotFound"), xrpcerr.WithError(fmt.Errorf("workflow %q is not part of pipeline %s", missing, pipeline))), http.StatusNotFound)
+		return
 	}
-	x.handleSubscribeLogs(w, r, pipelineID, workflows)
+	x.handleSubscribeLogs(w, r, pipelineID, unique)
 }

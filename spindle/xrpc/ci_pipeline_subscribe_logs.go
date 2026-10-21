@@ -39,9 +39,33 @@ var logWriteTimeout = time.Minute
 // clients only send pings and close frames, so anything bigger is not a viewer
 const logReadLimit = 4 << 10
 
+// each workflow is a tail and a status poll, and the stream is open to anyone
+const maxLogWorkflows = 100
+
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  10_000,
 	WriteBufferSize: 10_000,
+}
+
+// the names asked for with repeats dropped and order kept, or the first one the pipeline lacks
+func knownWorkflows(have []*models.PipelineWorkflow, asked []string) (unique []string, missing string) {
+	known := make(map[string]struct{}, len(have))
+	for _, wf := range have {
+		if wf != nil {
+			known[wf.Name] = struct{}{}
+		}
+	}
+	seen := make(map[string]struct{}, len(asked))
+	for _, name := range asked {
+		if _, ok := known[name]; !ok {
+			return nil, name
+		}
+		if _, dup := seen[name]; !dup {
+			seen[name] = struct{}{}
+			unique = append(unique, name)
+		}
+	}
+	return unique, ""
 }
 
 func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipeline models.PipelineId, workflows []string) {
@@ -55,6 +79,16 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		return
 	}
 
+	// a name the pipeline lacks is a 404 like on the org route, and a repeated one only costs once
+	if len(workflows) > 0 {
+		unique, missing := knownWorkflows(tpl.Workflows, workflows)
+		if missing != "" {
+			writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("workflow %q is not part of pipeline %s", missing, pipeline.String())})
+			return
+		}
+		workflows = unique
+	}
+
 	// 2. if workflows is empty, default to all workflows defined in the pipeline
 	if len(workflows) == 0 {
 		for _, wf := range tpl.Workflows {
@@ -66,6 +100,10 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 	if len(workflows) == 0 {
 		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "no workflows specified or found"})
+		return
+	}
+	if len(workflows) > maxLogWorkflows {
+		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: fmt.Sprintf("a stream follows at most %d workflows, ask for fewer", maxLogWorkflows)})
 		return
 	}
 
