@@ -124,6 +124,12 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
 	}
+	// the spindle says when a retry can't help, and the knot drops what a 4xx refuses
+	var coded interface{ HTTPStatus() int }
+	if errors.As(err, &coded) {
+		writeError(w, xrpcerr.GenericError(err), coded.HTTPStatus())
+		return
+	}
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

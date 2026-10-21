@@ -113,6 +113,20 @@ func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid str
 	}
 }
 
+// Validate reports a failed lookup like a bad signature, so the lookup's error is kept on the side
+type reportingDir struct {
+	identity.Directory
+	failed *error
+}
+
+func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	ident, err := d.Directory.LookupDID(ctx, did)
+	if err != nil {
+		*d.failed = err
+	}
+	return ident, err
+}
+
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("Authorization")
@@ -131,12 +145,19 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		var lookupErr error
 		s := auth.ServiceAuthValidator{
 			Audience: sa.audienceDid,
-			Dir:      sa.dir,
+			Dir:      reportingDir{sa.dir, &lookupErr},
 		}
 
 		did, err := s.Validate(r.Context(), token, &lxm)
+		if err != nil && lookupErr != nil {
+			// nothing was learned about the token, and a 4xx makes a knot drop its event
+			sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
+			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
+			return
+		}
 		if err != nil {
 			sa.logger.Error("signature verification failed", "err", err)
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)

@@ -390,7 +390,7 @@ func (w *world) serveGit(rw http.ResponseWriter, r *http.Request) {
 		w.gitFetches.Add(1)
 	}
 	w.mu.Lock()
-	held := w.gitHold
+	held, handler := w.gitHold, w.cgi
 	w.mu.Unlock()
 	if held != nil {
 		if !held.wait(r) {
@@ -405,11 +405,11 @@ func (w *world) serveGit(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "boom", http.StatusInternalServerError)
 		return
 	}
-	if w.cgi == nil {
+	if handler == nil {
 		http.Error(rw, "no git", http.StatusNotFound)
 		return
 	}
-	w.cgi.ServeHTTP(rw, r)
+	handler.ServeHTTP(rw, r)
 }
 
 func (w *world) serveGitRepo(repoDid syntax.DID) *fakeRepo {
@@ -426,6 +426,8 @@ func (w *world) serveGitRepo(repoDid syntax.DID) *fakeRepo {
 	repo.git(t, repo.bare, "init", "-q", "--bare")
 	repo.git(t, repo.bare, "config", "uploadpack.allowFilter", "true")
 	repo.git(t, repo.bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.cgi = &cgi.Handler{
 		Path:       backend,
 		Root:       "/",

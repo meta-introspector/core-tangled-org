@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,16 @@ const (
 	changedFilesMaxBytes     = 524288
 	changedFilesMaxCount     = 8192
 )
+
+// carries the status the knot should see, xrpc picks it up without importing this package
+type notifyStatus struct {
+	status int
+	err    error
+}
+
+func (e notifyStatus) Error() string   { return e.err.Error() }
+func (e notifyStatus) Unwrap() error   { return e.err }
+func (e notifyStatus) HTTPStatus() int { return e.status }
 
 // the map only holds knots with work running, so it can't grow with the knots seen
 type knotSlots struct {
@@ -152,7 +163,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		return "", nil
 	}
 
-	// checked before the webhook, so a replay fires nothing
+	// a replay of a push that made a pipeline fires nothing
 	if id, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
 		return "", fmt.Errorf("looking up the push: %w", err)
 	} else if found {
@@ -160,10 +171,12 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		return pipelineURI(k.Host, id), nil
 	}
 
+	fire := func() {
+		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
+	}
 	// skip ci only skips the pipeline, webhooks still fire for that push
-	s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
-
 	if kgit.HasSkipCIPushOption(push.PushOptions) {
+		fire()
 		l.Info("push requested ci skip, skipping the event")
 		return "", nil
 	}
@@ -171,6 +184,10 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	repoCloneUri := s.knots.CloneURL(k, repo.RepoDid)
 	repoPath := s.newRepoPath(repo.RepoDid)
 	if err := s.syncRepo(ctx, repoCloneUri, repoPath, newSha.String()); err != nil {
+		if errors.Is(err, errRevRefused) {
+			// a retry gets the same answer, and the knot drops what a 4xx refuses
+			return "", notifyStatus{http.StatusUnprocessableEntity, err}
+		}
 		return "", err
 	}
 	l.Info("synced git repo")
@@ -189,9 +206,15 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 
 	trigger := pushTrigger(triggerRepo, push, oldSha, newSha)
 	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo)
+	if errors.Is(err, db.ErrBannedSubject) {
+		l.Warn("dropping push for banned repo")
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
+	// only now, so the knot retrying a push that failed can't fire it again each time
+	fire()
 	if pipelineId == "" {
 		l.Info("no workflow matched 'push' trigger, skipping the event")
 		return "", nil
