@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	"github.com/bluesky-social/jetstream/pkg/models"
@@ -121,9 +124,22 @@ func (sh *ingestShards) run(ctx context.Context, queue chan ingestItem) {
 	}
 }
 
+// a handler that panics on one record would take the process down, and with the cursor staying
+// behind the event every start would replay it and die again
+func recovered(what string, fn func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("handler panicked, skipping it", "what", what, "panic", p, "stack", string(debug.Stack()))
+			err = fmt.Errorf("panic in %s: %v", what, p)
+		}
+	}()
+	return fn()
+}
+
 func (sh *ingestShards) handle(it ingestItem) {
+	err := recovered("ingest shard", func() error { return sh.apply(it.ctx, it.e) })
 	// an event shutdown cut short stays unfinished, so the cursor stays before it
-	if err := sh.apply(it.ctx, it.e); err != nil && it.ctx.Err() != nil {
+	if err != nil && it.ctx.Err() != nil {
 		it.ticket.Drop()
 		return
 	}

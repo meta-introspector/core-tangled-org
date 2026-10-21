@@ -323,6 +323,12 @@ func (s *Spindle) lockRepo(repoDid syntax.DID) (unlock func()) {
 
 // always reads from the knot, for xrpc calls the firehose hasn't caught up to
 func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
+	// a mark that lands while this runs bumps the epoch, so the row has to outlive this refresh
+	epoch, err := s.db.RepoRetryEpoch(repoDid)
+	if err != nil {
+		s.l.Error("reading a repo retry", "repo", repoDid, "err", err)
+		epoch = -1
+	}
 	k, err := s.knots.KnotOf(ctx, repoDid)
 	if err != nil {
 		return fmt.Errorf("finding the knot of %s: %w", repoDid, err)
@@ -330,7 +336,7 @@ func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
 	if _, err := s.ensureRepo(ctx, k, repoDid); err != nil {
 		return err
 	}
-	if err := s.retries.clear(s.db, repoDid); err != nil {
+	if err := s.retries.clearAt(s.db, repoDid, epoch); err != nil {
 		s.l.Error("clearing a repo retry", "repo", repoDid, "err", err)
 	}
 	return nil
@@ -338,6 +344,9 @@ func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
 
 // a live event won't come again, so a failed refresh has to go in the retry set
 func (s *Spindle) refreshForEvent(ctx context.Context, rec *tapc.RecordEventData, repoDid syntax.DID) error {
+	if markOnly(ctx) {
+		return s.markRepo(repoDid)
+	}
 	err := s.RefreshRepo(ctx, repoDid)
 	// a did with no knot won't grow one by waiting
 	if err != nil && rec.Live && ctx.Err() == nil && !errors.Is(err, knotclient.ErrNoKnot) {

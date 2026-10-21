@@ -35,7 +35,11 @@ func (s *Spindle) ingest() Ingester {
 		if ticket == nil {
 			return s.ingestEvent(ctx, e)
 		}
-		start.Do(func() { shards = newIngestShards(ctx, s.ingestEvent) })
+		start.Do(func() {
+			shards = newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
+				return s.ingestEvent(withMarkOnly(ctx), e)
+			})
+		})
 		return shards.dispatch(ctx, e, ticket)
 	}
 }

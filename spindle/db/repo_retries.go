@@ -17,6 +17,48 @@ func (d *DB) RepoRetryAttempts(repoDid syntax.DID) (int, error) {
 	return attempts, err
 }
 
+// the row's attempts, and whether there is a row at all
+func (d *DB) RepoRetryRow(repoDid syntax.DID) (attempts int, exists bool, err error) {
+	err = d.QueryRow(`select attempts from repo_retries where repo_did = ?`, repoDid).Scan(&attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return attempts, err == nil, err
+}
+
+// 0 when there is no row, a job takes it before it starts to tell a mark that lands meanwhile
+func (d *DB) RepoRetryEpoch(repoDid syntax.DID) (int64, error) {
+	var epoch int64
+	err := d.QueryRow(`select epoch from repo_retries where repo_did = ?`, repoDid).Scan(&epoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return epoch, err
+}
+
+// makes the repo due now and bumps the epoch, so a job that started earlier leaves the row. a repo
+// spindle doesn't track only gets a new row while the table has room, false when it didn't
+func (d *DB) MarkRepoDirty(repoDid syntax.DID, now time.Time, known bool, capacity int) (bool, error) {
+	res, err := d.Exec(
+		`insert into repo_retries (repo_did, attempts, due, epoch)
+		 select ?, 0, ?, 1
+		 where ? or (select count(*) from repo_retries) < ? or exists (select 1 from repo_retries where repo_did = ?)
+		 on conflict(repo_did) do update set epoch = epoch + 1, due = min(due, excluded.due)`,
+		repoDid, now.Unix(), known, capacity, repoDid,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// only deletes the row if nothing marked the repo since the epoch was read
+func (d *DB) ClearRepoRetryAt(repoDid syntax.DID, epoch int64) error {
+	_, err := d.Exec(`delete from repo_retries where repo_did = ? and epoch = ?`, repoDid, epoch)
+	return err
+}
+
 func (d *DB) PutRepoRetry(repoDid syntax.DID, attempts int, due time.Time) error {
 	_, err := d.Exec(
 		`insert into repo_retries (repo_did, attempts, due) values (?, ?, ?)

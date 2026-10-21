@@ -3,6 +3,7 @@ package spindle
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -22,8 +23,9 @@ var errRetryTableFull = errors.New("repo retry table is full")
 
 // the jetstream cursor moves past a failed event, so this has to live in the db
 type repoRetries struct {
-	mu  sync.Mutex
-	now func() time.Time
+	mu   sync.Mutex
+	now  func() time.Time
+	jobs repoJobs
 }
 
 func (r *repoRetries) clock() time.Time {
@@ -36,8 +38,8 @@ func (r *repoRetries) clock() time.Time {
 func (r *repoRetries) fail(d *db.DB, did syntax.DID) (bool, error) {
 	return r.failWith(
 		func() (int, error) {
-			attempts, err := d.RepoRetryAttempts(did)
-			if err != nil || attempts > 0 {
+			attempts, exists, err := d.RepoRetryRow(did)
+			if err != nil || exists {
 				return attempts, err
 			}
 			// made-up dids cost nothing to send, so a new one only gets in while there's room
@@ -72,7 +74,10 @@ func (r *repoRetries) next(prior int) (attempts int, due time.Time, retained boo
 	if attempts > repoRetryAttempts {
 		return attempts, time.Time{}, false
 	}
-	return attempts, r.clock().Add(min(repoRetryBase<<(attempts-1), repoRetryMax)), true
+	backoff := min(repoRetryBase<<(attempts-1), repoRetryMax)
+	// repos that failed in the same outage would otherwise all come due in the same second
+	backoff -= rand.N(backoff / 4)
+	return attempts, r.clock().Add(backoff), true
 }
 
 func (r *repoRetries) clear(d *db.DB, did syntax.DID) error {
@@ -81,10 +86,18 @@ func (r *repoRetries) clear(d *db.DB, did syntax.DID) error {
 	return d.DeleteRepoRetry(did)
 }
 
+// the refresh jobs live here too, so shutdown waits for them before the db closes
 func (s *Spindle) retryFailedRepos(ctx context.Context) {
+	var workers sync.WaitGroup
+	for range repoJobWorkers {
+		workers.Go(func() { s.retries.jobs.work(ctx, s.runRepoJob) })
+	}
+	defer workers.Wait()
+
 	ticker := time.NewTicker(repoRetryTick)
 	defer ticker.Stop()
-	// a crash can leave pull events that were never tried, so they don't wait for the first tick
+	// a crash can leave marks and pull events that were never tried, so they don't wait for the first tick
+	s.kickDueRepos()
 	s.retryPulls(ctx)
 	for {
 		select {
@@ -92,19 +105,15 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
+		s.kickDueRepos()
 		s.retryPulls(ctx)
-		due, err := s.db.DueRepoRetries(s.retries.clock())
-		if err != nil {
-			s.l.Error("reading the repo retries", "err", err)
-			continue
-		}
-		for _, did := range due {
-			if err := s.RefreshRepo(ctx, did); err != nil && ctx.Err() == nil {
-				s.l.Warn("retrying a repo refresh failed", "repo", did, "err", err)
-				s.failRepoRefresh(did)
-			}
-		}
 	}
+}
+
+func (r *repoRetries) clearAt(d *db.DB, did syntax.DID, epoch int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return d.ClearRepoRetryAt(did, epoch)
 }
 
 func (s *Spindle) failRepoRefresh(did syntax.DID) {

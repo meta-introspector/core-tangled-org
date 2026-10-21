@@ -59,6 +59,9 @@ func (s *Spindle) onPatch(ctx context.Context, rec *tapc.RecordEventData) error 
 // a live event won't come again, so failing before anything got stored puts the record in
 // the retry set, and anything after that is the stored event's to retry
 func (s *Spindle) onPullRecord(ctx context.Context, rec *tapc.RecordEventData, apply func(context.Context, *db.Repo, *tapc.RecordEventData) error) error {
+	if markOnly(ctx) {
+		s.settleMark(ctx, rec.Did)
+	}
 	retry := db.RecordRetry{RepoDid: rec.Did, Collection: rec.Collection.String(), Rkey: rec.Rkey.String()}
 	err := s.applyPullRecord(ctx, rec, retry, apply)
 	if err != nil && rec.Live && ctx.Err() == nil {

@@ -188,3 +188,65 @@ func TestADeclarationQueuesBehindTheRepoItNames(t *testing.T) {
 		t.Fatalf("a deleted declaration has no body, key = %q, want its owner", got)
 	}
 }
+
+func TestAPanickingHandlerSkipsItsEventAndTheShardGoesOn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var applied appliedLog
+	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
+		if e.Commit.RKey == "poison" {
+			var m map[string]int
+			m["boom"] = 1
+		}
+		applied.add(e.Commit.RKey)
+		return nil
+	})
+
+	x := "did:plc:x"
+	var log ticketLog
+	for _, rkey := range []string{"poison", "after"} {
+		if err := sh.dispatch(ctx, shardEvent(x, rkey), namedTicket{rkey, &log}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 5*time.Second, "the event behind the poisoned one to apply", func() bool { return applied.has("after") })
+
+	done, dropped := log.snapshot()
+	if !slices.Contains(done, "poison") || len(dropped) != 0 {
+		t.Fatalf("done = %v, dropped = %v, want the poisoned event finished so the cursor can pass it", done, dropped)
+	}
+}
+
+// every ticket a dispatch was handed ends up Done or Dropped however shutdown lands against a
+// dispatch blocked on a full queue, or the cursor stays pinned until the shutdown grace runs out
+func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
+	for round := range 100 {
+		ctx, cancel := context.WithCancel(context.Background())
+		block := make(chan struct{})
+		sh := newIngestShards(ctx, func(ctx context.Context, e *models.Event) error {
+			select {
+			case <-block:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+
+		var log ticketLog
+		var senders sync.WaitGroup
+		const events = ingestShardQueue + 40
+		for i := range events {
+			name := fmt.Sprintf("r%d-e%d", round, i)
+			senders.Go(func() { _ = sh.dispatch(ctx, shardEvent("did:plc:x", name), namedTicket{name, &log}) })
+		}
+		time.Sleep(time.Millisecond)
+		cancel()
+		senders.Wait()
+		sh.wait()
+		close(block)
+
+		done, dropped := log.snapshot()
+		if got := len(done) + len(dropped); got != events {
+			t.Fatalf("round %d: %d of %d tickets were Done or Dropped, the rest stay held", round, got, events)
+		}
+	}
+}
