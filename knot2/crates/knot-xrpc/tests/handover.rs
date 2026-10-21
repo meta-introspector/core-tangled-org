@@ -1,0 +1,758 @@
+mod common;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use common::{World, nsid, owner, pack_edge, post_authed, serve_router};
+use http::StatusCode;
+use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored};
+use knot_git::RefUpdate;
+use knot_runtime::{HttpLimits, ReqwestHttp, Signature, Signer as _};
+use knot_types::{AccountDid, Oid, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds};
+use parking_lot::Mutex;
+use tokio_util::sync::CancellationToken;
+
+const FOSTER_SECRET: &str = "foster-pearl";
+const FOSTER_OWNER: &str = "did:plc:boltfulboy";
+const REPO: &str = "did:plc:feralpearl";
+const COLLECTION: &str = "org.tangled.track.ticket";
+const RKEY: &str = "the-feral-pearl-ledger";
+const CREATED_AT: &str = "1970-01-01T00:18:20Z";
+const ACK_PATH: &str = "/xrpc/org.tangled.temp.server.ackHandover";
+const HANDOVER: &str = "org.tangled.temp.server.handoverRepo";
+const CANCEL: &str = "org.tangled.temp.server.cancelHandover";
+const MARKDOWN: &str = "org.tangled.markup.markdown";
+const NOTES_RKEY: &str = "pearl-notes";
+
+#[derive(Clone)]
+struct AckSink {
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
+    refuse_first: bool,
+}
+
+impl AckSink {
+    fn len(&self) -> usize {
+        self.bodies.lock().len()
+    }
+}
+
+fn ok_sink() -> AckSink {
+    AckSink {
+        bodies: Arc::new(Mutex::new(Vec::new())),
+        refuse_first: false,
+    }
+}
+
+fn ack_edge(sink: AckSink) -> axum::Router {
+    axum::Router::new().route(
+        ACK_PATH,
+        axum::routing::post(move |body: axum::body::Bytes| async move {
+            let posted: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let seen = sink.len();
+            sink.bodies.lock().push(posted);
+            let status = match sink.refuse_first && seen == 0 {
+                true => StatusCode::INTERNAL_SERVER_ERROR,
+                false => StatusCode::OK,
+            };
+            (status, "{}")
+        }),
+    )
+}
+
+fn did_edge(document: serde_json::Value) -> axum::Router {
+    axum::Router::new().route(
+        "/.well-known/did.json",
+        axum::routing::get(move || async move { axum::Json(document.clone()) }),
+    )
+}
+
+async fn serve_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
+    serve_router(ack_edge(sink).fallback_service(pack_edge(world))).await
+}
+
+fn fostering() -> World {
+    World::fostering(FOSTER_SECRET)
+}
+
+fn upgrading() -> World {
+    let outbound = ReqwestHttp::new(HttpLimits {
+        block_private_addresses: false,
+        ..HttpLimits::default()
+    })
+    .unwrap();
+    World::pulling(Arc::new(outbound))
+}
+
+fn repo_did() -> RepoDid {
+    RepoDid::new(REPO).unwrap()
+}
+
+fn ticket_record(text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "collection": COLLECTION,
+        "rkey": RKEY,
+        "author": FOSTER_OWNER,
+        "createdAt": 1100,
+        "record": {
+            "$type": COLLECTION,
+            "title": {"$type": "org.tangled.markup.markdown#inline", "text": text},
+            "state": "feral",
+            "createdAt": CREATED_AT,
+            "x-tngl-editor": FOSTER_OWNER,
+        },
+    })
+}
+
+fn markdown_record() -> serde_json::Value {
+    serde_json::json!({
+        "collection": MARKDOWN,
+        "rkey": NOTES_RKEY,
+        "author": FOSTER_OWNER,
+        "createdAt": 1200,
+        "record": {
+            "$type": MARKDOWN,
+            "text": "pearl notes from outside the social collections",
+        },
+    })
+}
+
+async fn post_seed(world: &World, records: serde_json::Value) -> (StatusCode, serde_json::Value) {
+    let (status, body) = common::post_raw(
+        world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        common::basic_auth("admin", FOSTER_SECRET),
+        serde_json::json!({
+            "name": "feralpearl",
+            "ownerDid": FOSTER_OWNER,
+            "repoDid": REPO,
+            "defaultBranch": "main",
+            "records": records,
+        }),
+    )
+    .await;
+    let parsed = serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+    (status, parsed)
+}
+
+async fn seed_foster_record(world: &World) {
+    let (status, body) =
+        post_seed(world, serde_json::json!([ticket_record("a feral pearl")])).await;
+    assert_eq!(status, StatusCode::OK, "the seed must succeed: {body}");
+}
+
+fn host_locally(world: &World) {
+    let repo = repo_did();
+    world.layout.create(&repo).unwrap();
+    world.register(
+        &repo,
+        &RepoName::new("feralpearl").unwrap(),
+        &RepoRkey::new("feralpearl").unwrap(),
+    );
+}
+
+fn local_knot() -> World {
+    let upgrade = upgrading();
+    host_locally(&upgrade);
+    upgrade
+}
+
+async fn handover_pair(
+    records: serde_json::Value,
+    refuse_first: bool,
+) -> (World, std::net::SocketAddr, AckSink, World) {
+    let foster = fostering();
+    let (status, body) = post_seed(&foster, records).await;
+    assert_eq!(status, StatusCode::OK, "the seed must succeed: {body}");
+    let sink = AckSink {
+        refuse_first,
+        ..ok_sink()
+    };
+    let foster_addr = serve_foster(&foster, sink.clone()).await;
+    let upgrade = upgrading();
+    host_locally(&upgrade);
+    (foster, foster_addr, sink, upgrade)
+}
+
+async fn until(world: &World, ready: impl Fn(&World) -> bool) {
+    for _ in 0..400 {
+        if ready(world) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!(
+        "the handover never reached the expected state: {}",
+        sidecar(world)
+    );
+}
+
+async fn settled(world: &World) -> serde_json::Value {
+    until(world, |world| {
+        let done = !sidecar_path(world).exists();
+        let idle = world.state.handover_sessions.acquire(&repo_did()).is_some();
+        done || (!sidecar(world)["error"].is_null() && idle)
+    })
+    .await;
+    match sidecar_path(world).exists() {
+        false => serde_json::json!({"state": "done"}),
+        true => serde_json::json!({"state": "running", "error": sidecar(world)["error"]}),
+    }
+}
+
+async fn post_trigger(
+    world: &World,
+    actor: &AccountDid,
+    foster_addr: std::net::SocketAddr,
+) -> (StatusCode, serde_json::Value) {
+    post_authed(
+        world,
+        &nsid(HANDOVER),
+        actor,
+        serde_json::json!({
+            "repoDid": REPO,
+            "fosterUrl": format!("http://{foster_addr}"),
+        }),
+    )
+    .await
+}
+
+async fn trigger(world: &World, foster_addr: std::net::SocketAddr) -> serde_json::Value {
+    let (status, _) = post_trigger(world, &owner(), foster_addr).await;
+    assert_eq!(status, StatusCode::OK, "the trigger route takes the job");
+    settled(world).await
+}
+
+async fn cancel(world: &World, actor: &AccountDid) -> (StatusCode, serde_json::Value) {
+    post_authed(
+        world,
+        &nsid(CANCEL),
+        actor,
+        serde_json::json!({ "repoDid": REPO }),
+    )
+    .await
+}
+
+fn sidecar_path(world: &World) -> std::path::PathBuf {
+    world
+        .layout
+        .repo_path(&repo_did())
+        .unwrap()
+        .join("tangled.handover.json")
+}
+
+fn sidecar(world: &World) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(sidecar_path(world)).unwrap()).unwrap()
+}
+
+fn assert_pending(world: &World) {
+    assert!(sidecar_path(world).exists(), "the failed job stays pending");
+}
+
+fn assert_retired(world: &World) {
+    assert!(
+        !sidecar_path(world).exists(),
+        "a finished job leaves no sidecar"
+    );
+}
+
+fn local_cob_refs(world: &World) -> BTreeMap<String, String> {
+    let repo = repo_did();
+    let git = world.layout.open(&repo).unwrap();
+    git.references()
+        .unwrap()
+        .into_iter()
+        .filter(|record| record.name.as_str().starts_with("refs/cobs/"))
+        .map(|record| (record.name.as_str().to_owned(), record.target.to_string()))
+        .collect()
+}
+
+async fn assert_cid_parity(foster: &World, upgrade: &World, collection: &str, rkey: &str) {
+    let path =
+        format!("/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={collection}&rkey={rkey}");
+    let fetched = common::get_json(foster, &path).await;
+    let local = common::get_json(upgrade, &path).await;
+    assert_eq!(
+        local["cid"], fetched["cid"],
+        "the {rkey} record serves the foster knot's last cid"
+    );
+    assert_eq!(local["value"], fetched["value"]);
+}
+
+#[derive(serde::Serialize)]
+struct AckSignedView<'a> {
+    context: &'a str,
+    #[serde(rename = "repoDid")]
+    repo_did: &'a str,
+    records: u64,
+    #[serde(rename = "ackedAt")]
+    acked_at: i64,
+}
+
+fn ack_signature_checks_out(world: &World, ack: &serde_json::Value) -> bool {
+    let view = AckSignedView {
+        context: "org.tangled.temp.handover.ack.v1",
+        repo_did: ack["repoDid"].as_str().unwrap(),
+        records: ack["records"].as_u64().unwrap(),
+        acked_at: ack["ackedAt"].as_i64().unwrap(),
+    };
+    let signed = serde_ipld_dagcbor::to_vec(&view).unwrap();
+    let signature = Signature::from_bytes(
+        URL_SAFE_NO_PAD
+            .decode(ack["signature"].as_str().unwrap())
+            .unwrap(),
+    );
+    let public = world
+        .state
+        .secrets
+        .public_key(&world.state.knot_did)
+        .unwrap();
+    knot_runtime::verify(&public, &signed, &signature)
+}
+
+#[tokio::test]
+async fn an_upgrading_knot_pulls_its_records_back_and_goes_green() {
+    let (foster, foster_addr, sink, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+    let outcome = trigger(&upgrade, foster_addr).await;
+
+    assert_eq!(outcome["state"], "done", "handover outcome: {outcome}");
+    assert_eq!(
+        sink.bodies.lock()[0]["records"],
+        1,
+        "one seeded record comes home"
+    );
+    assert_retired(&upgrade);
+    assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
+    assert!(
+        !local_cob_refs(&upgrade).is_empty(),
+        "the cob refs came over with the objects"
+    );
+    assert_eq!(sink.len(), 1, "exactly one ack leaves the session");
+    let ack = &sink.bodies.lock()[0];
+    assert_eq!(ack["repoDid"], REPO);
+    assert_eq!(ack["records"], 1);
+    assert!(
+        ack_signature_checks_out(&upgrade, ack),
+        "the ack is signed by the upgrading knot's own key"
+    );
+}
+
+#[tokio::test]
+async fn a_foster_key_that_didnt_sign_the_graphs_stops_the_handover() {
+    let foster = fostering();
+    seed_foster_record(&foster).await;
+    let sink = ok_sink();
+    let knot = foster.state.knot_did.clone();
+    let service = foster.state.knot_service_url.clone();
+    let stranger = knot_runtime::K256Signer::generate(&knot_runtime::OsEntropy);
+    let lying = knot_atproto::knot_did_document(&knot, &stranger.public_key(), &service);
+    let addr = serve_router(did_edge(lying).fallback_service(pack_edge(&foster))).await;
+
+    let upgrade = local_knot();
+    let outcome = trigger(&upgrade, addr).await;
+
+    assert_eq!(
+        outcome["state"], "running",
+        "a lying did document can't finish the handover: {outcome}"
+    );
+    assert!(
+        outcome["error"]
+            .as_str()
+            .unwrap()
+            .contains("isn't validly signed"),
+        "the failure points at the unverified change: {outcome}"
+    );
+    assert_pending(&upgrade);
+    assert!(
+        local_cob_refs(&upgrade).is_empty(),
+        "unverified graphs never touch the local refs"
+    );
+    assert_eq!(sink.len(), 0, "no ack without green");
+}
+
+#[tokio::test]
+async fn a_crashed_handover_replays_to_green() {
+    let (foster, foster_addr, sink, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+    let first = trigger(&upgrade, foster_addr).await;
+    assert_eq!(
+        first["state"], "running",
+        "the refused ack leaves it pending"
+    );
+    assert_pending(&upgrade);
+
+    let second = trigger(&upgrade, foster_addr).await;
+    assert_eq!(second["state"], "done", "the replay finishes: {second}");
+    assert_eq!(sink.bodies.lock()[1]["records"], 1);
+    assert_retired(&upgrade);
+    assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
+    assert_eq!(sink.len(), 2, "the ack is resent, not remembered");
+    assert!(
+        sink.bodies
+            .lock()
+            .iter()
+            .all(|ack| ack_signature_checks_out(&upgrade, ack)),
+        "every ack is signed by the upgrading knot's key"
+    );
+}
+
+#[tokio::test]
+async fn only_a_knot_admin_may_trigger_a_handover() {
+    let foster = fostering();
+    let foster_addr = serve_foster(&foster, ok_sink()).await;
+    let upgrade = local_knot();
+    let stranger = AccountDid::new("did:plc:visitor").unwrap();
+    let (status, _) = post_trigger(&upgrade, &stranger, foster_addr).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        !sidecar_path(&upgrade).exists(),
+        "a refused trigger stages no job"
+    );
+}
+
+#[tokio::test]
+async fn a_repo_the_foster_knot_doesnt_host_is_rejected_early() {
+    let foster = fostering();
+    let foster_addr = serve_foster(&foster, ok_sink()).await;
+    let upgrade = local_knot();
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "running");
+    let error = outcome["error"].as_str().unwrap();
+    assert!(
+        error.contains("unreachable") || error.contains("404"),
+        "the empty foster knot can't be pulled from: {error}"
+    );
+    let git = upgrade.layout.open(&repo_did()).unwrap();
+    assert_eq!(
+        CobStore::new(&git).cobs().unwrap().len(),
+        0,
+        "no cobs were invented on the local side"
+    );
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Stranger {
+    note: String,
+}
+
+impl ChangePayload for Stranger {
+    const TYPE: &'static str = "org.tangled.test.stranger";
+}
+
+impl KnotAuthored for Stranger {}
+
+fn plant_stranger_cob(world: &World) {
+    let repo = repo_did();
+    let git = world.layout.open(&repo).unwrap();
+    let store = CobStore::new(&git);
+    let home = CobHome::from(&repo);
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    store
+        .create(
+            &home,
+            &Stranger {
+                note: "an odd barnacle".to_string(),
+            },
+            &signer,
+            UnixSeconds::new(1100),
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_crashed_handover_replays_on_boot() {
+    let (_foster, foster_addr, sink, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+    let first = trigger(&upgrade, foster_addr).await;
+    assert_eq!(
+        first["state"], "running",
+        "the refused ack leaves it pending"
+    );
+
+    let stray = RepoDid::new("did:plc:straypearl").unwrap();
+    upgrade.layout.create(&stray).unwrap();
+    let stray_sidecar = upgrade
+        .layout
+        .repo_path(&stray)
+        .unwrap()
+        .join("tangled.handover.json");
+    std::fs::write(&stray_sidecar, b"{").unwrap();
+    assert_eq!(
+        knot_xrpc::handover::recover(&upgrade.state),
+        vec![repo_did()],
+        "recover finds the running job in the repo dir and skips the undecodable one"
+    );
+
+    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new()).await;
+
+    assert_retired(&upgrade);
+    assert_eq!(sink.bodies.lock()[1]["records"], 1);
+    assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
+    assert_eq!(sink.len(), 2, "the boot replay resends the ack");
+    assert!(
+        stray_sidecar.exists(),
+        "an undecodable sidecar is left alone"
+    );
+}
+
+#[tokio::test]
+async fn a_stuck_handover_job_can_be_canceled_by_an_admin() {
+    let (_foster, foster_addr, _, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+    let first = trigger(&upgrade, foster_addr).await;
+    assert_eq!(
+        first["state"], "running",
+        "the refused ack leaves the job stuck"
+    );
+
+    let (status, outcome) = cancel(&upgrade, &owner()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(outcome["repoDid"], REPO);
+    assert_retired(&upgrade);
+    assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
+
+    let (status, _) = cancel(&upgrade, &owner()).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "canceling twice finds no job"
+    );
+}
+
+#[tokio::test]
+async fn a_reserved_handover_returns_409_to_a_second_trigger() {
+    let (_foster, foster_addr, _, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+    let reservation = upgrade
+        .state
+        .handover_sessions
+        .acquire(&repo_did())
+        .unwrap();
+    let (status, _) = post_trigger(&upgrade, &owner(), foster_addr).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = cancel(&upgrade, &owner()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "cancel finds no sidecar");
+    drop(reservation);
+
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(
+        outcome["state"], "done",
+        "once the reservation drops the handover runs: {outcome}"
+    );
+}
+
+#[tokio::test]
+async fn a_decoy_verification_method_cant_misdirect_the_foster_key() {
+    let foster = fostering();
+    seed_foster_record(&foster).await;
+    let sink = ok_sink();
+    let knot = foster.state.knot_did.clone();
+    let service = foster.state.knot_service_url.clone();
+    let real = foster.state.secrets.public_key(&knot).unwrap();
+    let stranger = knot_runtime::K256Signer::generate(&knot_runtime::OsEntropy);
+    let mut document =
+        serde_json::to_value(knot_atproto::knot_did_document(&knot, &real, &service)).unwrap();
+    let mut other = serde_json::to_value(knot_atproto::knot_did_document(
+        &knot,
+        &stranger.public_key(),
+        &service,
+    ))
+    .unwrap();
+    other["verificationMethod"][0]["id"] = serde_json::json!(format!("{}#rotation", knot.as_str()));
+    let mut methods = other["verificationMethod"].as_array().unwrap().clone();
+    methods.append(document["verificationMethod"].as_array_mut().unwrap());
+    *document.get_mut("verificationMethod").unwrap() = serde_json::Value::Array(methods);
+    let addr = serve_router(
+        ack_edge(sink.clone())
+            .fallback_service(did_edge(document).fallback_service(pack_edge(&foster))),
+    )
+    .await;
+
+    let upgrade = local_knot();
+    let outcome = trigger(&upgrade, addr).await;
+    assert_eq!(
+        outcome["state"], "done",
+        "the key comes from the #atproto method, so the decoy is skipped: {outcome}"
+    );
+    assert_eq!(sink.len(), 1);
+}
+
+#[tokio::test]
+async fn a_cob_type_with_an_unknown_history_model_blocks_the_handover() {
+    let (foster, foster_addr, _, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+    plant_stranger_cob(&foster);
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(
+        outcome["state"], "running",
+        "an unverifiable history model can't go green: {outcome}"
+    );
+    assert!(
+        outcome["error"].as_str().unwrap().contains("history model"),
+        "the error reports the type this knot can't vouch for: {outcome}"
+    );
+    assert!(
+        local_cob_refs(&upgrade).is_empty(),
+        "no refs are applied while a served type can't be trusted"
+    );
+}
+
+#[tokio::test]
+async fn an_empty_seed_is_refused() {
+    let foster = fostering();
+    let (status, body) = post_seed(&foster, serde_json::json!([])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn an_empty_shadow_cant_go_green() {
+    let foster = fostering();
+    host_locally(&foster);
+    let sink = ok_sink();
+    let foster_addr = serve_foster(&foster, sink.clone()).await;
+
+    let upgrade = local_knot();
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "running", "{outcome}");
+    assert!(
+        outcome["error"].as_str().unwrap().contains("empty shadow"),
+        "the failure points at the empty shell: {outcome}"
+    );
+    assert!(local_cob_refs(&upgrade).is_empty());
+    assert_eq!(sink.len(), 0, "no ack without records");
+}
+
+#[tokio::test]
+async fn a_social_write_onto_a_shadow_repo_is_refused() {
+    let foster = fostering();
+    seed_foster_record(&foster).await;
+    let repo = repo_did();
+    let collection = common::ticket_collection();
+    let (status, body) = common::post_as(
+        &foster,
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        serde_json::json!({
+            "repo": repo.as_str(),
+            "collection": collection.as_str(),
+            "record": {
+                "$type": collection.as_str(),
+                "repo": repo.as_str(),
+                "title": "stray",
+                "body": "a social write onto a shadow repo",
+                "state": "open",
+                "createdAt": "2026-09-11T00:00:00Z"
+            }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body.to_string().contains("only fostered here"),
+        "the 403 comes from the fostered-repo check itself: {body}"
+    );
+}
+
+#[tokio::test]
+async fn a_record_outside_the_social_collections_comes_home_too() {
+    let (foster, foster_addr, sink, upgrade) = handover_pair(
+        serde_json::json!([ticket_record("a feral pearl"), markdown_record()]),
+        false,
+    )
+    .await;
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "done", "{outcome}");
+    assert_eq!(
+        sink.bodies.lock()[0]["records"],
+        2,
+        "both records come home"
+    );
+    for (collection, rkey) in [(COLLECTION, RKEY), (MARKDOWN, NOTES_RKEY)] {
+        assert_cid_parity(&foster, &upgrade, collection, rkey).await;
+    }
+}
+
+fn regress_foster_refs(world: &World, prior: &BTreeMap<String, String>) {
+    let git = world.layout.open(&repo_did()).unwrap();
+    let back = git
+        .references()
+        .unwrap()
+        .into_iter()
+        .filter_map(|record| {
+            let name = record.name.as_str().to_owned();
+            let old = prior.get(&name)?;
+            (*old != record.target.to_string()).then(|| RefUpdate::Update {
+                name: RefName::new(&name).unwrap(),
+                old: record.target,
+                new: Oid::from_hex(old).unwrap(),
+            })
+        })
+        .collect::<Vec<_>>();
+    git.update_refs(&back).unwrap();
+}
+
+#[tokio::test]
+async fn a_regressed_foster_ref_cant_pull_the_local_ref_backwards() {
+    let (foster, foster_addr, _, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+    assert_eq!(trigger(&upgrade, foster_addr).await["state"], "done");
+    let after_first = local_cob_refs(&foster);
+
+    let (status, body) = post_seed(
+        &foster,
+        serde_json::json!([ticket_record("a feraler pearl")]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "done", "{outcome}");
+    let after_second = local_cob_refs(&foster);
+    assert!(
+        after_second != after_first,
+        "the reseed must move the foster knot's cob refs"
+    );
+
+    regress_foster_refs(&foster, &after_first);
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "running", "{outcome}");
+    assert!(
+        outcome["error"].as_str().unwrap().contains("isn't ahead"),
+        "the error reports the ref wasn't moved backwards: {outcome}"
+    );
+    assert_eq!(
+        local_cob_refs(&upgrade),
+        after_second,
+        "the local refs keep the newer tips"
+    );
+}
+
+fn hanging_ack_edge() -> axum::Router {
+    axum::Router::new().route(
+        ACK_PATH,
+        axum::routing::post(|| async { std::future::pending::<()>().await }),
+    )
+}
+
+#[tokio::test]
+async fn a_canceled_live_pull_stops_and_releases_the_repo() {
+    let foster = fostering();
+    seed_foster_record(&foster).await;
+    let addr = serve_router(hanging_ack_edge().fallback_service(pack_edge(&foster))).await;
+    let upgrade = local_knot();
+    let (status, _) = post_trigger(&upgrade, &owner(), addr).await;
+    assert_eq!(status, StatusCode::OK);
+    until(&upgrade, |world| {
+        world.state.handover_sessions.acquire(&repo_did()).is_none()
+    })
+    .await;
+    let (status, outcome) = cancel(&upgrade, &owner()).await;
+    assert_eq!(status, StatusCode::OK, "{outcome}");
+    until(&upgrade, |world| {
+        world.state.handover_sessions.acquire(&repo_did()).is_some()
+    })
+    .await;
+    assert_retired(&upgrade);
+}

@@ -66,7 +66,12 @@ pub fn write_to_info_dir(
             gix_tempfile::ContainingDirectory::Exists,
             gix_tempfile::AutoRemove::Tempfile,
         )
-        .or_raise(|| message!("Could not create a temporary file in '{}'", graphs_dir.display()))?;
+        .or_raise(|| {
+            message!(
+                "Could not create a temporary file in '{}'",
+                graphs_dir.display()
+            )
+        })?;
         let mut out = std::io::BufWriter::new(layer);
         let Some(outcome) = write(objects, graph.as_ref(), tips, options, &mut out)? else {
             return Ok(None);
@@ -79,8 +84,9 @@ pub fn write_to_info_dir(
         match base_layers.last() {
             // A monolithic `commit-graph` kept below the new layer moves into the chain.
             Some((path, checksum)) if *path != layer_path(checksum) => {
-                std::fs::rename(path, layer_path(checksum))
-                    .or_raise(|| message!("Could not rename '{}' into the chain", path.display()))?;
+                std::fs::rename(path, layer_path(checksum)).or_raise(|| {
+                    message!("Could not rename '{}' into the chain", path.display())
+                })?;
             }
             Some(_) => {}
             None => remove(&info_dir.join("commit-graph"))?,
@@ -98,7 +104,8 @@ pub fn write_to_info_dir(
             .chain(Some(outcome.checksum))
             .collect();
         for checksum in &chain {
-            writeln!(chain_lock, "{checksum}").or_raise(|| message!("Could not write commit-graph chain"))?;
+            writeln!(chain_lock, "{checksum}")
+                .or_raise(|| message!("Could not write commit-graph chain"))?;
         }
         commit(chain_lock)?;
         make_read_only(&chain_path);
@@ -111,7 +118,11 @@ pub fn write_to_info_dir(
         }
         (outcome, chain.iter().map(layer_path).collect())
     };
-    expire(&graphs_dir, &chain, expire_time.unwrap_or_else(SystemTime::now))?;
+    expire(
+        &graphs_dir,
+        &chain,
+        expire_time.unwrap_or_else(SystemTime::now),
+    )?;
     Ok(Some(outcome))
 }
 
@@ -130,7 +141,11 @@ fn commit(lock: gix_lock::File) -> Result<(), Exn<Message>> {
 }
 
 /// Delete the `.graph` files in `graphs_dir` that aren't in `chain` and weren't modified after `expire_time`.
-fn expire(graphs_dir: &Path, chain: &[PathBuf], expire_time: SystemTime) -> Result<(), Exn<Message>> {
+fn expire(
+    graphs_dir: &Path,
+    chain: &[PathBuf],
+    expire_time: SystemTime,
+) -> Result<(), Exn<Message>> {
     let Ok(entries) = std::fs::read_dir(graphs_dir) else {
         return Ok(());
     };

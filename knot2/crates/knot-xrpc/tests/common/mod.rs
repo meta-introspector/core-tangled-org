@@ -1,9 +1,12 @@
 #![allow(dead_code)]
 
 pub async fn serve(world: &World) -> std::net::SocketAddr {
+    serve_router(world.router.clone()).await
+}
+
+pub async fn serve_router(router: axum::Router) -> std::net::SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let router = world.router.clone();
     tokio::spawn(async move {
         axum::serve(
             listener,
@@ -11,17 +14,6 @@ pub async fn serve(world: &World) -> std::net::SocketAddr {
         )
         .await
         .unwrap();
-    });
-    addr
-}
-
-async fn serve_router(router: axum::Router) -> std::net::SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service())
-            .await
-            .unwrap();
     });
     addr
 }
@@ -95,7 +87,7 @@ pub async fn serve_bob_pds(
     .await
 }
 
-pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
+pub fn pack_edge(world: &World) -> Router {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&world.state.index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
@@ -116,21 +108,14 @@ pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
             Arc::new(knot_runtime::SystemClock),
         )
     });
-    let router = advertisement
+    advertisement
         .into_router()
         .merge(write)
-        .merge(world.router.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        axum::serve(
-            listener,
-            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .await
-        .unwrap();
-    });
-    addr
+        .merge(world.router.clone())
+}
+
+pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
+    serve_router(pack_edge(world)).await
 }
 
 pub async fn http_push(
@@ -438,6 +423,7 @@ struct WorldSetup {
     lfs_enabled: bool,
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
+    git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
 }
 
 impl Default for WorldSetup {
@@ -447,6 +433,7 @@ impl Default for WorldSetup {
             lfs_enabled: true,
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
+            git_http: None,
         }
     }
 }
@@ -502,45 +489,43 @@ impl World {
         )
     }
 
-    pub fn administered() -> Self {
+    fn tailored(setup: WorldSetup) -> Self {
         Self::assemble(
             true,
             ByteLimits::default(),
             ObjectFormat::SHA1,
             LimitConfig::default(),
-            WorldSetup {
-                admins: BTreeSet::from([AccountDid::new(OWNER).unwrap()]),
-                ..WorldSetup::default()
-            },
+            setup,
         )
+    }
+
+    pub fn administered() -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([owner()]),
+            ..WorldSetup::default()
+        })
     }
 
     pub fn fostering(secret: &str) -> Self {
-        Self::assemble(
-            true,
-            ByteLimits::default(),
-            ObjectFormat::SHA1,
-            LimitConfig::default(),
-            WorldSetup {
-                legacy_admin_secret: Some(
-                    knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).unwrap(),
-                ),
-                ..WorldSetup::default()
-            },
-        )
+        Self::tailored(WorldSetup {
+            legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
+            ..WorldSetup::default()
+        })
+    }
+
+    pub fn pulling(git_http: Arc<dyn knot_runtime::HttpTransport>) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([owner()]),
+            git_http: Some(git_http),
+            ..WorldSetup::default()
+        })
     }
 
     pub fn under(policy: knot_types::ContributionPolicy) -> Self {
-        Self::assemble(
-            true,
-            ByteLimits::default(),
-            ObjectFormat::SHA1,
-            LimitConfig::default(),
-            WorldSetup {
-                policy,
-                ..WorldSetup::default()
-            },
-        )
+        Self::tailored(WorldSetup {
+            policy,
+            ..WorldSetup::default()
+        })
     }
 
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
@@ -548,16 +533,10 @@ impl World {
     }
 
     pub fn lfs_less() -> Self {
-        Self::assemble(
-            true,
-            ByteLimits::default(),
-            ObjectFormat::SHA1,
-            LimitConfig::default(),
-            WorldSetup {
-                lfs_enabled: false,
-                ..WorldSetup::default()
-            },
-        )
+        Self::tailored(WorldSetup {
+            lfs_enabled: false,
+            ..WorldSetup::default()
+        })
     }
 
     fn build_with_limits(
@@ -587,6 +566,7 @@ impl World {
             lfs_enabled,
             policy,
             legacy_admin_secret,
+            git_http,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -677,6 +657,7 @@ impl World {
         let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
         let state = Arc::new(XrpcState {
             imports,
+            handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             layout: layout.clone(),
             index,
             atproto,
@@ -710,11 +691,13 @@ impl World {
             proxy_trust: knot_types::ProxyTrust::default(),
             byte_limits,
             budgets: Budgets::default(),
-            git_http: Arc::new(FakeHttp::new(|_request: &HttpRequest| {
-                Err(NetworkError::Connect(
-                    "no git upstream is served in this test".to_string(),
-                ))
-            })),
+            git_http: git_http.unwrap_or_else(|| {
+                Arc::new(FakeHttp::new(|_request: &HttpRequest| {
+                    Err(NetworkError::Connect(
+                        "no git upstream is served in this test".to_string(),
+                    ))
+                }))
+            }),
             pack_limits: knot_pack::PackLimits::default(),
             service_owner: AccountDid::new(OWNER).unwrap(),
             legacy_admin_secret,

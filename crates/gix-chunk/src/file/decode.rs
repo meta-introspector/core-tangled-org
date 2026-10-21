@@ -7,7 +7,11 @@ use crate::{file, file::index};
 impl file::Index {
     /// Provided a mapped file at the beginning via `data`, starting at `toc_offset` decode all chunk information to return
     /// an index with `num_chunks` chunks.
-    pub fn from_bytes(data: &[u8], toc_offset: usize, num_chunks: u32) -> Result<Self, ValidationError> {
+    pub fn from_bytes(
+        data: &[u8],
+        toc_offset: usize,
+        num_chunks: u32,
+    ) -> Result<Self, ValidationError> {
         if num_chunks == 0 {
             return Err(ValidationError::new(
                 "Empty chunk indices are not allowed as the point of chunked files is to have chunks.",
@@ -67,7 +71,10 @@ impl file::Index {
 
         let sentinel = to_kind(&toc_entry[..4]);
         if sentinel != crate::SENTINEL {
-            Err(format!("Sentinel value wasn't found, saw '{}'", sentinel.as_bstr()))?;
+            Err(format!(
+                "Sentinel value wasn't found, saw '{}'",
+                sentinel.as_bstr()
+            ))?;
         }
 
         Ok(file::Index {

@@ -36,6 +36,7 @@
             },
             "records": {
               "type": "array",
+              "minLength": 1,
               "maxLength": 200,
               "description": "Records to write. Max 200 per req.",
               "items": {

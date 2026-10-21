@@ -54,7 +54,8 @@ impl File {
     /// Return an iterator over all object hashes stored in the base graph.
     pub fn iter_base_graph_ids(&self) -> impl Iterator<Item = &gix_hash::oid> {
         let start = self.base_graphs_list_offset.unwrap_or(0);
-        let base_graphs_list = &self.data[start..][..self.hash_len * usize::from(self.base_graph_count)];
+        let base_graphs_list =
+            &self.data[start..][..self.hash_len * usize::from(self.base_graph_count)];
         base_graphs_list
             .chunks_exact(self.hash_len)
             .map(gix_hash::oid::from_bytes_unchecked)
@@ -79,7 +80,11 @@ impl File {
     fn lookup_inner(&self, id: &gix_hash::oid) -> Option<file::Position> {
         let first_byte = usize::from(id.first_byte());
         let mut upper_bound = self.fan[first_byte];
-        let mut lower_bound = if first_byte != 0 { self.fan[first_byte - 1] } else { 0 };
+        let mut lower_bound = if first_byte != 0 {
+            self.fan[first_byte - 1]
+        } else {
+            0
+        };
 
         while lower_bound < upper_bound {
             let mid = u32::midpoint(lower_bound, upper_bound);

@@ -635,6 +635,19 @@ impl RegistryProjection {
                 }),
         )
     }
+    pub(crate) fn fostered_of(&self, interner: &Interner, repo: &RepoDid) -> Resolved<bool> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        let Some(target) = interner.repo(repo) else {
+            return Resolved::Ready(false);
+        };
+        Resolved::Ready(
+            self.records
+                .read_sync(&target, |_, slot| slot.fostered)
+                .unwrap_or(false),
+        )
+    }
 
     pub(crate) fn hosted_repos(&self, interner: &Interner) -> Vec<RepoDid> {
         let mut repos = BTreeSet::new();
@@ -799,8 +812,12 @@ impl RegistryProjection {
         let record = self
             .records
             .read_sync(&repo, |_, slot| {
-                (slot.owner == owner)
-                    .then_some((slot.created_at, slot.name, slot.policy, slot.fostered))
+                (slot.owner == owner).then_some((
+                    slot.created_at,
+                    slot.name,
+                    slot.policy,
+                    slot.fostered,
+                ))
             })
             .flatten();
         let Some((created_at, previous, policy, fostered)) = record else {

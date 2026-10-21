@@ -13,7 +13,8 @@ use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
 use knot_cob::{
-    ChangePayload, CobHome, CobId, CobStore, Emits, KnotAuthored, Materialized, Record,
+    ChangePayload, CobHome, CobId, CobStore, Emits, HistoryModel, KnotAuthored, Materialized,
+    Record,
 };
 use knot_git::Repo;
 use knot_index::Resolved;
@@ -168,6 +169,11 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request(format!(
             "Too many records (max {MAX_RECORDS_PER_REQUEST})"
         )));
+    }
+    if input.records.is_empty() {
+        return Err(XrpcError::invalid_request(
+            "a seed includes at least one record. an empty shadow could never hand its repo back",
+        ));
     }
     let SeedInput {
         name,
@@ -346,6 +352,39 @@ pub(crate) fn fostered_objects(
         }
     }
     Ok(objects)
+}
+
+pub(crate) struct SeededVersion {
+    pub(crate) address: RecordAddress,
+    pub(crate) object: CobId,
+    pub(crate) produces: RecordCid,
+}
+
+pub(crate) fn seeded_versions(store: &CobStore) -> Result<Vec<SeededVersion>, XrpcError> {
+    let seed_type =
+        knot_types::TypeName::new(Seeded::TYPE).expect("the seed type is a valid type name");
+    fostered_objects(store)?
+        .into_iter()
+        .map(|(address, object)| {
+            let changes = store.changes_of(&seed_type, object, HistoryModel::Convergent, None)?;
+            let tip = changes.changes.last().ok_or_else(|| {
+                XrpcError::internal(format!("the seeded graph for {address:?} has no changes"))
+            })?;
+            let seeded = Seeded::decode(tip.payload())
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            Ok(SeededVersion {
+                address,
+                object,
+                produces: seeded.produces,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn history_of(type_name: &knot_types::TypeName) -> Option<HistoryModel> {
+    (type_name.as_str() == Seeded::TYPE)
+        .then_some(HistoryModel::Convergent)
+        .or_else(|| knot_cobs::history_model_of(type_name))
 }
 
 #[allow(clippy::too_many_arguments)]

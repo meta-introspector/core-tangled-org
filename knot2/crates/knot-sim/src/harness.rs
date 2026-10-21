@@ -792,6 +792,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
         imports: knot_xrpc::imports::ImportQueue::channel().0,
+        handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto,

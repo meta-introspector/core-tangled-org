@@ -11,6 +11,7 @@ mod forks;
 pub mod foster;
 mod git;
 pub mod grants;
+pub mod handover;
 pub mod imports;
 pub mod invite_codes;
 pub mod legacy_admin;
@@ -213,6 +214,7 @@ pub struct XrpcState<H, C> {
     pub appview: AppviewEndpoint,
     pub slots: Slots,
     pub imports: Arc<imports::ImportQueue>,
+    pub handover_sessions: Arc<handover::HandoverSessions>,
     pub lfs: Option<LfsWeb>,
     pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
@@ -391,6 +393,8 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         )
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
+        .route(handover::TRIGGER_ROUTE, post(handover::trigger::<H, C>))
+        .route(handover::CANCEL_ROUTE, post(handover::cancel::<H, C>))
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
         .route(mint::MINT_TOKEN_ROUTE, post(mint::mint_token::<H, C>))
         .route(

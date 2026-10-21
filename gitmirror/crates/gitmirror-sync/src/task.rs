@@ -12,8 +12,8 @@ use jacquard_identity::resolver::IdentityResolver as _;
 use thiserror::Error;
 use tracing::debug;
 
-use crate::admission::BackfillAdmission;
 use crate::Directory;
+use crate::admission::BackfillAdmission;
 
 const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
 const LISTED_PREFIXES: [&str; 2] = ["refs/cobs/", "refs/tngl/keep/"];

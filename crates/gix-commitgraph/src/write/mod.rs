@@ -12,10 +12,10 @@ use crate::{
     BloomFilterSettings, File, Graph, Position,
     bloom::BloomKey,
     file::{
-        BASE_GRAPHS_LIST_CHUNK_ID, BLOOM_FILTER_DATA_CHUNK_ID, BLOOM_FILTER_INDEX_CHUNK_ID, COMMIT_DATA_CHUNK_ID,
-        CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_LIST_CHUNK_ID, EXTENDED_EDGES_MASK,
-        GENERATION_DATA_CHUNK_ID, GENERATION_DATA_OVERFLOW_CHUNK_ID, LAST_EXTENDED_EDGE_MASK, NO_PARENT,
-        OID_FAN_CHUNK_ID, OID_LOOKUP_CHUNK_ID, SIGNATURE,
+        BASE_GRAPHS_LIST_CHUNK_ID, BLOOM_FILTER_DATA_CHUNK_ID, BLOOM_FILTER_INDEX_CHUNK_ID,
+        COMMIT_DATA_CHUNK_ID, CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_LIST_CHUNK_ID,
+        EXTENDED_EDGES_MASK, GENERATION_DATA_CHUNK_ID, GENERATION_DATA_OVERFLOW_CHUNK_ID,
+        LAST_EXTENDED_EDGE_MASK, NO_PARENT, OID_FAN_CHUNK_ID, OID_LOOKUP_CHUNK_ID, SIGNATURE,
     },
 };
 
@@ -175,7 +175,9 @@ pub fn write(
         return Ok(None);
     };
     // Readers ignore generation data unless every layer has it.
-    let write_generation_data = base_layers.last().is_none_or(|file| file.has_generation_data());
+    let write_generation_data = base_layers
+        .last()
+        .is_none_or(|file| file.has_generation_data());
     let generation_data = generation_data(&commits, graph);
     let filters = match bloom_settings {
         Some(settings) => {
@@ -275,7 +277,14 @@ fn collect<'a>(
             missing.insert(id);
         }
     }
-    walk.run(objects, Some(graph), merged, num_commits_in_base, &missing, object_hash)?;
+    walk.run(
+        objects,
+        Some(graph),
+        merged,
+        num_commits_in_base,
+        &missing,
+        object_hash,
+    )?;
     Ok(Some((
         walk.into_commits(Some(graph), num_commits_in_base)?,
         base_layers,
@@ -340,16 +349,20 @@ impl Walk {
                 continue;
             }
             if missing.contains(&id) {
-                return Err(message!("Commit {id} is in the commit-graph, but it could not be found").raise());
+                return Err(message!(
+                    "Commit {id} is in the commit-graph, but it could not be found"
+                )
+                .raise());
             }
             let start = self.parent_ids.len();
-            let mut commit = match graph.and_then(|graph| from_graph(graph, &id, &mut self.parent_ids)) {
-                Some(commit) => commit,
-                None => {
-                    self.parent_ids.truncate(start);
-                    decode_commit(objects, &id, &mut buf, &mut self.parent_ids, object_hash)?
-                }
-            };
+            let mut commit =
+                match graph.and_then(|graph| from_graph(graph, &id, &mut self.parent_ids)) {
+                    Some(commit) => commit,
+                    None => {
+                        self.parent_ids.truncate(start);
+                        decode_commit(objects, &id, &mut buf, &mut self.parent_ids, object_hash)?
+                    }
+                };
             commit.parents = (start as u32, self.parent_ids.len() as u32);
             stack.extend_from_slice(&self.parent_ids[start..]);
             self.index.insert(id, self.ids.len() as u32);
@@ -360,7 +373,11 @@ impl Walk {
     }
 
     /// Sort the commits by id, placing them after the `num_commits_in_base` commits of `graph`'s base layers.
-    fn into_commits(self, graph: Option<&Graph>, num_commits_in_base: u32) -> Result<Commits, Exn<Message>> {
+    fn into_commits(
+        self,
+        graph: Option<&Graph>,
+        num_commits_in_base: u32,
+    ) -> Result<Commits, Exn<Message>> {
         let mut order: Vec<u32> = (0..self.ids.len() as u32).collect();
         order.sort_unstable_by_key(|&index| self.ids[index as usize]);
         let mut position = vec![0u32; self.ids.len()];
@@ -448,7 +465,11 @@ fn decode_commit(
     })
 }
 
-fn find<'a>(objects: &impl Find, id: &ObjectId, buf: &'a mut Vec<u8>) -> Result<gix_object::Data<'a>, Exn<Message>> {
+fn find<'a>(
+    objects: &impl Find,
+    id: &ObjectId,
+    buf: &'a mut Vec<u8>,
+) -> Result<gix_object::Data<'a>, Exn<Message>> {
     objects
         .try_find(id, buf)
         .map_err(|err| message!("Could not read object {id}: {err}"))?
@@ -484,15 +505,17 @@ fn peel_to_commit(
 /// Return the generation and corrected commit date of each commit.
 /// Commits taken from the existing graph keep theirs, and so do parents in its base layers.
 fn generation_data(commits: &Commits, graph: Option<&Graph>) -> Vec<(u32, u64)> {
-    let mut out: Vec<Option<(u32, u64)>> = commits.commits.iter().map(|commit| commit.known).collect();
+    let mut out: Vec<Option<(u32, u64)>> =
+        commits.commits.iter().map(|commit| commit.known).collect();
     let num_commits_in_base = commits.num_commits_in_base;
-    let value = |out: &[Option<(u32, u64)>], parent: u32| match parent.checked_sub(num_commits_in_base) {
-        Some(pos) => out[pos as usize],
-        None => Some(base_generation_data(
-            graph.expect("parents in base layers are in the graph"),
-            parent,
-        )),
-    };
+    let value =
+        |out: &[Option<(u32, u64)>], parent: u32| match parent.checked_sub(num_commits_in_base) {
+            Some(pos) => out[pos as usize],
+            None => Some(base_generation_data(
+                graph.expect("parents in base layers are in the graph"),
+                parent,
+            )),
+        };
     let mut stack = Vec::new();
     for root in 0..out.len() {
         stack.push(root);
@@ -510,10 +533,12 @@ fn generation_data(commits: &Commits, graph: Option<&Graph>) -> Vec<(u32, u64)> 
                     .map(|&parent| (parent - num_commits_in_base) as usize),
             );
             if stack.len() == before {
-                let (generation, date) = parents.iter().fold((0, 0), |(generation, date), &parent| {
-                    let (parent_generation, parent_date) = value(&out, parent).expect("parents are done");
-                    (generation.max(parent_generation), date.max(parent_date))
-                });
+                let (generation, date) =
+                    parents.iter().fold((0, 0), |(generation, date), &parent| {
+                        let (parent_generation, parent_date) =
+                            value(&out, parent).expect("parents are done");
+                        (generation.max(parent_generation), date.max(parent_date))
+                    });
                 let seconds = commits.commits[top].seconds.max(0) as u64;
                 out[top] = Some((
                     generation.saturating_add(1).min(GENERATION_NUMBER_MAX),
@@ -565,7 +590,9 @@ impl Filters<'_> {
             Filter::Missing => &[],
             Filter::Stored(filter) => filter,
             Filter::Computed(index) => {
-                let start = index.checked_sub(1).map_or(0, |previous| self.ends[previous]);
+                let start = index
+                    .checked_sub(1)
+                    .map_or(0, |previous| self.ends[previous]);
                 &self.data[start..self.ends[index]]
             }
         }
@@ -592,16 +619,21 @@ fn changed_path_filters<'a>(
     let mut jobs: Vec<(Option<ObjectId>, ObjectId)> = Vec::new();
     for &pos in order {
         let tree = commits.commits[pos].tree;
-        let parent_tree = commits.parents(pos).first().map(|&parent| match commits.at(parent) {
-            Some(commit) => commit.tree,
-            None => graph
-                .expect("parents in base layers are in the graph")
-                .commit_at(Position(parent))
-                .root_tree_id()
-                .to_owned(),
-        });
+        let parent_tree = commits
+            .parents(pos)
+            .first()
+            .map(|&parent| match commits.at(parent) {
+                Some(commit) => commit.tree,
+                None => graph
+                    .expect("parents in base layers are in the graph")
+                    .commit_at(Position(parent))
+                    .root_tree_id()
+                    .to_owned(),
+            });
         let may_compute = jobs.len() < max_new_filters;
-        if let Some((stored, version)) = graph.and_then(|graph| stored_filter(graph, &commits.ids[pos], settings)) {
+        if let Some((stored, version)) =
+            graph.and_then(|graph| stored_filter(graph, &commits.ids[pos], settings))
+        {
             let reuse = version == settings.hash_version
                 || (may_compute
                     && !has_high_bit_paths(objects, Some(tree), &mut clean_trees, object_hash)?
@@ -629,7 +661,8 @@ fn changed_path_filters<'a>(
 
     // Large chunks of consecutive commits keep each thread's trees close together, which matters more than
     // balancing the load: with 10000 the linux kernel's filters are computed 15% faster than with 1000.
-    let chunk_size = (jobs.len() / (gix_features::parallel::num_threads(thread_limit) * 8)).clamp(1, 10_000);
+    let chunk_size =
+        (jobs.len() / (gix_features::parallel::num_threads(thread_limit) * 8)).clamp(1, 10_000);
     let chunks = jobs.chunks(chunk_size);
     let num_chunks = chunks.len();
     let computed = gix_features::parallel::in_parallel(
@@ -661,7 +694,9 @@ fn changed_path_filters<'a>(
     for (data, ends) in computed {
         let offset = filters.data.len();
         filters.data.extend_from_slice(&data);
-        filters.ends.extend(ends.into_iter().map(|end| offset + end));
+        filters
+            .ends
+            .extend(ends.into_iter().map(|end| offset + end));
     }
     Ok(filters)
 }
@@ -691,7 +726,11 @@ impl gix_features::parallel::Reduce for InOrder {
 }
 
 /// Return the filter `graph` has for `id` and its hash version, unless it wasn't computed or used other parameters.
-fn stored_filter<'a>(graph: &'a Graph, id: &ObjectId, settings: BloomFilterSettings) -> Option<(&'a [u8], u32)> {
+fn stored_filter<'a>(
+    graph: &'a Graph,
+    id: &ObjectId,
+    settings: BloomFilterSettings,
+) -> Option<(&'a [u8], u32)> {
     let commit = graph.commit_by_id(id)?;
     let stored = commit.file.bloom_filter_settings()?;
     let filter = commit.bloom_filter().filter(|filter| !filter.is_empty())?;
@@ -767,7 +806,8 @@ impl TreeDiff {
         while let Some((parent, commit, prefix)) = changes.pending.pop() {
             let mut lhs = tree_iter(objects, parent, &mut self.parent, object_hash)?;
             let mut rhs = tree_iter(objects, commit, &mut self.commit, object_hash)?;
-            let (mut left, mut right) = (next_entry(&mut lhs, parent)?, next_entry(&mut rhs, commit)?);
+            let (mut left, mut right) =
+                (next_entry(&mut lhs, parent)?, next_entry(&mut rhs, commit)?);
             loop {
                 let order = match (&left, &right) {
                     (None, None) => break,
@@ -787,7 +827,10 @@ impl TreeDiff {
                         right = next_entry(&mut rhs, commit)?;
                     }
                     Ordering::Equal => {
-                        let (old, new) = (left.take().expect("present"), right.take().expect("present"));
+                        let (old, new) = (
+                            left.take().expect("present"),
+                            right.take().expect("present"),
+                        );
                         if old.oid != new.oid || old.mode.kind() != new.mode.kind() {
                             if new.mode.is_tree() {
                                 changes.pending.push((
@@ -885,12 +928,19 @@ fn tree_iter<'a>(
     };
     let data = find(objects, &id, buf)?;
     Ok(TreeRefIter::from_bytes(
-        if data.kind == Kind::Tree { data.data } else { &[] },
+        if data.kind == Kind::Tree {
+            data.data
+        } else {
+            &[]
+        },
         object_hash,
     ))
 }
 
-fn next_entry<'a>(iter: &mut TreeRefIter<'a>, tree: Option<ObjectId>) -> Result<Option<EntryRef<'a>>, Exn<Message>> {
+fn next_entry<'a>(
+    iter: &mut TreeRefIter<'a>,
+    tree: Option<ObjectId>,
+) -> Result<Option<EntryRef<'a>>, Exn<Message>> {
     iter.next().transpose().or_raise(|| {
         message!(
             "Could not decode tree {}",
@@ -928,7 +978,9 @@ fn serialize(
             .commits
             .iter()
             .zip(generation_data)
-            .map(|(commit, (_, corrected))| corrected.saturating_sub(commit.seconds.max(0) as u64 & COMMIT_DATE_MASK))
+            .map(|(commit, (_, corrected))| {
+                corrected.saturating_sub(commit.seconds.max(0) as u64 & COMMIT_DATE_MASK)
+            })
     };
     let num_overflows = if write_generation_data {
         offsets()
@@ -957,12 +1009,17 @@ fn serialize(
         index.plan_chunk(EXTENDED_EDGES_LIST_CHUNK_ID, num_edges * 4);
     }
     if let Some((_, filters)) = filters {
-        let filter_bytes: u64 = (0..commits.ids.len()).map(|pos| filters.get(pos).len() as u64).sum();
+        let filter_bytes: u64 = (0..commits.ids.len())
+            .map(|pos| filters.get(pos).len() as u64)
+            .sum();
         index.plan_chunk(BLOOM_FILTER_INDEX_CHUNK_ID, num_commits * 4);
         index.plan_chunk(BLOOM_FILTER_DATA_CHUNK_ID, 12 + filter_bytes);
     }
     if !base_layers.is_empty() {
-        index.plan_chunk(BASE_GRAPHS_LIST_CHUNK_ID, base_layers.len() as u64 * hash_len);
+        index.plan_chunk(
+            BASE_GRAPHS_LIST_CHUNK_ID,
+            base_layers.len() as u64 * hash_len,
+        );
     }
 
     let mut out = std::io::BufWriter::new(gix_hash::io::Write::new(out, object_hash));
@@ -971,7 +1028,8 @@ fn serialize(
         gix_hash::Kind::Sha1 => 1u8,
         _ => 2u8,
     };
-    let num_base_layers = u8::try_from(base_layers.len()).map_err(|_| std::io::Error::other("Too many base layers"))?;
+    let num_base_layers = u8::try_from(base_layers.len())
+        .map_err(|_| std::io::Error::other("Too many base layers"))?;
     out.write_all(&[1, hash_version, index.num_chunks() as u8, num_base_layers])?;
     let mut out = index.into_write(out, SIGNATURE.len() + 4)?;
     while let Some(chunk) = out.next_chunk() {
@@ -994,7 +1052,9 @@ fn serialize(
             }
             COMMIT_DATA_CHUNK_ID => {
                 let mut num_edges = 0;
-                for (pos, (commit, (generation, _))) in commits.commits.iter().zip(generation_data).enumerate() {
+                for (pos, (commit, (generation, _))) in
+                    commits.commits.iter().zip(generation_data).enumerate()
+                {
                     out.write_all(commit.tree.as_slice())?;
                     let fields = match commits.parents(pos) {
                         [] => [NO_PARENT, NO_PARENT],
@@ -1025,7 +1085,8 @@ fn serialize(
                 }
             }
             GENERATION_DATA_OVERFLOW_CHUNK_ID => {
-                for offset in offsets().filter(|&offset| offset > CORRECTED_COMMIT_DATE_OFFSET_MAX) {
+                for offset in offsets().filter(|&offset| offset > CORRECTED_COMMIT_DATE_OFFSET_MAX)
+                {
                     out.write_all(&offset.to_be_bytes())?;
                 }
             }
@@ -1052,7 +1113,11 @@ fn serialize(
             }
             BLOOM_FILTER_DATA_CHUNK_ID => {
                 let (settings, filters) = filters.expect("planned with filters");
-                for value in [settings.hash_version, settings.num_hashes, settings.bits_per_entry] {
+                for value in [
+                    settings.hash_version,
+                    settings.num_hashes,
+                    settings.bits_per_entry,
+                ] {
                     out.write_all(&value.to_be_bytes())?;
                 }
                 for pos in 0..commits.ids.len() {

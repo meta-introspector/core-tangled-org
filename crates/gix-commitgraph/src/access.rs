@@ -55,7 +55,10 @@ impl Graph {
 
     /// Return changed-path Bloom filter settings used by the top-most compatible graph layer, if available.
     pub fn bloom_filter_settings(&self) -> Option<BloomFilterSettings> {
-        self.files.iter().rev().find_map(File::bloom_filter_settings)
+        self.files
+            .iter()
+            .rev()
+            .find_map(File::bloom_filter_settings)
     }
 }
 

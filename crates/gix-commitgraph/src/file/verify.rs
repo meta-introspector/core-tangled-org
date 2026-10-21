@@ -35,7 +35,10 @@ impl File {
     /// Traverse all [commits][file::Commit] stored in this file and call `processor(commit) -> Result<(), Error>` on it.
     ///
     /// If the `processor` fails, the iteration will be stopped and the entire call results in the respective error.
-    pub fn traverse<'a, Processor>(&'a self, mut processor: Processor) -> Result<Outcome, Exn<Message>>
+    pub fn traverse<'a, Processor>(
+        &'a self,
+        mut processor: Processor,
+    ) -> Result<Outcome, Exn<Message>>
     where
         Processor: FnMut(&file::Commit<'a>) -> Result<(), Exn>,
     {
@@ -80,14 +83,22 @@ impl File {
                 .raise());
             }
             if commit.generation() > GENERATION_NUMBER_MAX {
-                return Err(message!("commit {} has invalid generation {}", commit.id(), commit.generation()).raise());
+                return Err(message!(
+                    "commit {} has invalid generation {}",
+                    commit.id(),
+                    commit.generation()
+                )
+                .raise());
             }
 
-            processor(&commit).or_raise(|| message!("processor failed on commit {}", commit.id()))?;
+            processor(&commit)
+                .or_raise(|| message!("processor failed on commit {}", commit.id()))?;
 
             stats.max_generation = max(stats.max_generation, commit.generation());
             stats.min_generation = min(stats.min_generation, commit.generation());
-            let parent_count = commit.iter_parents().try_fold(0u32, |acc, pos| pos.map(|_| acc + 1))?;
+            let parent_count = commit
+                .iter_parents()
+                .try_fold(0u32, |acc, pos| pos.map(|_| acc + 1))?;
             *stats.parent_counts.entry(parent_count).or_insert(0) += 1;
             prev_id = commit.id();
         }
@@ -114,20 +125,31 @@ impl File {
         let actual = hasher
             .try_finalize()
             .map_err(|e| message!("failed to hash commit graph file: {e}").raise())?;
-        actual.verify(self.checksum()).map_err(|e| message!("{e}").raise())?;
+        actual
+            .verify(self.checksum())
+            .map_err(|e| message!("{e}").raise())?;
         Ok(actual)
     }
 }
 
 /// If the given path's filename matches "graph-{hash}.graph", check that `hash` matches the
 /// expected hash.
-fn verify_split_chain_filename_hash(path: &Path, expected: &gix_hash::oid) -> Result<(), Exn<Message>> {
+fn verify_split_chain_filename_hash(
+    path: &Path,
+    expected: &gix_hash::oid,
+) -> Result<(), Exn<Message>> {
     path.file_name()
         .and_then(std::ffi::OsStr::to_str)
         .and_then(|filename| filename.strip_suffix(".graph"))
         .and_then(|stem| stem.strip_prefix("graph-"))
-        .map_or(Ok(()), |hex| match gix_hash::ObjectId::from_hex(hex.as_bytes()) {
-            Ok(actual) if actual == expected => Ok(()),
-            _ => Err(message!("commit-graph filename should be graph-{}.graph", expected.to_hex()).raise()),
+        .map_or(Ok(()), |hex| {
+            match gix_hash::ObjectId::from_hex(hex.as_bytes()) {
+                Ok(actual) if actual == expected => Ok(()),
+                _ => Err(message!(
+                    "commit-graph filename should be graph-{}.graph",
+                    expected.to_hex()
+                )
+                .raise()),
+            }
         })
 }

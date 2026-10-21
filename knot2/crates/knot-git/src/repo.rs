@@ -691,15 +691,12 @@ impl Repo {
             return Ok(true);
         };
         let in_graph = |oid: Oid| graph.lookup(oid.object_id()).is_some();
-        Ok(self
-            .references()?
-            .into_iter()
-            .any(|record| {
-                !in_graph(record.target)
-                    && self
-                        .peel_to_commit(record.target)
-                        .is_ok_and(|tip| !in_graph(tip))
-            }))
+        Ok(self.references()?.into_iter().any(|record| {
+            !in_graph(record.target)
+                && self
+                    .peel_to_commit(record.target)
+                    .is_ok_and(|tip| !in_graph(tip))
+        }))
     }
 
     pub fn with_ref_lock<R>(&self, body: impl FnOnce() -> R) -> R {

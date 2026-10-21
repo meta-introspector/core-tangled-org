@@ -80,7 +80,10 @@ impl Index {
     }
     /// Plan to write a new chunk as part of the index when [`into_write()`][Index::into_write()] is called.
     pub fn plan_chunk(&mut self, chunk: crate::Id, exact_size_on_disk: u64) {
-        assert!(self.will_write, "BUG: create the index with `for_writing()`");
+        assert!(
+            self.will_write,
+            "BUG: create the index with `for_writing()`"
+        );
         assert!(
             !self.chunks.iter().any(|e| e.kind == chunk),
             "BUG: must not add chunk of same kind twice: {chunk:?}"
@@ -93,7 +96,10 @@ impl Index {
 
     /// Return the total size of all planned chunks thus far.
     pub fn planned_storage_size(&self) -> u64 {
-        assert!(self.will_write, "BUG: create the index with `for_writing()`");
+        assert!(
+            self.will_write,
+            "BUG: create the index with `for_writing()`"
+        );
         self.chunks.iter().map(|e| e.offset.end).sum()
     }
 
@@ -114,7 +120,8 @@ impl Index {
             "BUG: create the index with `for_writing()`, cannot write decoded indices"
         );
         // First chunk starts past the table of contents
-        let mut current_offset = (current_offset + Self::size_for_entries(self.num_chunks())) as u64;
+        let mut current_offset =
+            (current_offset + Self::size_for_entries(self.num_chunks())) as u64;
 
         for entry in &self.chunks {
             out.write_all(&entry.kind)?;

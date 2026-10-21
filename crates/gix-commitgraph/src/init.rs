@@ -52,7 +52,8 @@ impl Graph {
     /// Instantiate a commit graph from a `.git/objects/info/commit-graph` or
     /// `.git/objects/info/commit-graphs/graph-*.graph` file.
     pub fn from_file(path: &Path) -> Result<Self, Exn<Message>> {
-        let file = File::at(path).or_raise(|| message!("Could not open commit-graph file at '{}'", path.display()))?;
+        let file = File::at(path)
+            .or_raise(|| message!("Could not open commit-graph file at '{}'", path.display()))?;
         Ok(Self::new(vec![file])?)
     }
 

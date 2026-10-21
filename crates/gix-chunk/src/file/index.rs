@@ -42,7 +42,9 @@ impl Index {
     pub fn usize_offset_by_id(&self, kind: Id) -> Result<Range<usize>, Message> {
         self.chunks
             .iter()
-            .find_map(|c| (c.kind == kind).then(|| crate::range::into_usize_or_panic(c.offset.clone())))
+            .find_map(|c| {
+                (c.kind == kind).then(|| crate::range::into_usize_or_panic(c.offset.clone()))
+            })
             .ok_or_else(make_message(kind))
     }
 
@@ -54,7 +56,9 @@ impl Index {
     ) -> Result<T, Message> {
         self.chunks
             .iter()
-            .find_map(|c| (c.kind == kind).then(|| crate::range::into_usize_or_panic(c.offset.clone())))
+            .find_map(|c| {
+                (c.kind == kind).then(|| crate::range::into_usize_or_panic(c.offset.clone()))
+            })
             .map(validate)
             .ok_or_else(make_message(kind))
     }
@@ -62,8 +66,9 @@ impl Index {
     /// Find a chunk of `kind` and return its data slice based on its offset.
     pub fn data_by_id<'a>(&self, data: &'a [u8], kind: Id) -> Result<&'a [u8], Message> {
         let offset = self.offset_by_id(kind)?;
-        Ok(&data[crate::range::into_usize(offset)
-            .ok_or_else(|| message("The offsets into the file couldn't be represented by usize"))?])
+        Ok(&data[crate::range::into_usize(offset).ok_or_else(|| {
+            message("The offsets into the file couldn't be represented by usize")
+        })?])
     }
 
     /// Return the end offset of the last chunk, which is the highest offset as well.
@@ -74,5 +79,10 @@ impl Index {
 }
 
 fn make_message(kind: Id) -> impl FnOnce() -> Message {
-    move || message!("Chunk named '{}' was not found in chunk file index", kind.as_bstr())
+    move || {
+        message!(
+            "Chunk named '{}' was not found in chunk file index",
+            kind.as_bstr()
+        )
+    }
 }

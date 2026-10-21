@@ -649,6 +649,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         appview: appview_endpoint,
         slots: slots.clone(),
         imports,
+        handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         firehose: Arc::new(
             knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
@@ -784,6 +785,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         ));
         tracing::info!("import worker running");
     }
+    tokio::spawn(knot_xrpc::handover::run_boot(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
         Arc::clone(&index),

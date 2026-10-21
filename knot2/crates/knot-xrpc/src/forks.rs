@@ -243,6 +243,35 @@ pub(crate) fn ingest_pack(
         .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
+pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    upstream: &Upstream,
+    repo: &RepoDid,
+    wants: Vec<Oid>,
+    haves: Vec<Oid>,
+    object_format: ObjectFormat,
+) -> Result<(), XrpcError> {
+    let scratch = state.layout.scratch_dir().to_path_buf();
+    std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let pack = tempfile::Builder::new()
+        .prefix("pull-pack.")
+        .tempfile_in(&scratch)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    fetch_pack_into(
+        state,
+        upstream,
+        WantOids::new(wants.clone()),
+        HaveOids::new(haves.clone()),
+        object_format,
+        state.byte_limits.import_pack.get(),
+        pack.path(),
+    )
+    .await?;
+    let layout = state.layout.clone();
+    let target = repo.clone();
+    run_blocking(move || ingest_pack(&layout.open(&target)?, pack.path(), &wants, &haves)).await
+}
+
 pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
@@ -270,25 +299,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
         Ok((haves, repo.object_format()))
     })
     .await?;
-    let scratch = state.layout.scratch_dir().to_path_buf();
-    std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
-    let pack = tempfile::Builder::new()
-        .prefix("patch-pack.")
-        .tempfile_in(&scratch)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
-    fetch_pack_into(
-        state,
-        &upstream,
-        WantOids::new(vec![commit]),
-        HaveOids::new(haves.clone()),
-        object_format,
-        state.byte_limits.import_pack.get(),
-        pack.path(),
-    )
-    .await?;
-    let layout = state.layout.clone();
-    let target = repo.clone();
-    run_blocking(move || ingest_pack(&layout.open(&target)?, pack.path(), &[commit], &haves)).await
+    pull_objects(state, &upstream, repo, vec![commit], haves, object_format).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]

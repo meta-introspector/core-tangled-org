@@ -31,7 +31,9 @@ pub use social::{
     AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, Social, SocialBody,
     SocialChange, SocialCob, SocialObject, SocialState, decode_social,
 };
-pub use ticket::{Ticket, TicketChange, TicketCob, social_collections, social_state};
+pub use ticket::{
+    Ticket, TicketChange, TicketCob, history_model_of, social_collections, social_state,
+};
 
 #[doc(hidden)]
 pub mod fuzz {

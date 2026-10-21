@@ -420,6 +420,7 @@ async fn spawn_server_core(
         let outbox = knot_xrpc::Outbox::open(&scan.path().join("meta"), Default::default());
         let state = Arc::new(knot_xrpc::XrpcState {
             imports: knot_xrpc::imports::ImportQueue::channel().0,
+            handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             layout: layout.clone(),
             index: Arc::clone(&index),
             atproto: Arc::clone(&atproto),

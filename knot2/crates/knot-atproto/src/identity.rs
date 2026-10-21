@@ -8,7 +8,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 const PLC_OP_TYPE: &str = "plc_operation";
-pub(crate) const ATPROTO_METHOD: &str = "atproto";
+pub const ATPROTO_METHOD: &str = "atproto";
 pub(crate) const KNOT_HOME_SERVICE: &str = "tangled_knot";
 pub(crate) const KNOT_HOME_TYPE: &str = "TangledKnot";
 const PDS_SERVICE_ID: &str = crate::plc::ATPROTO_PDS_SERVICE;

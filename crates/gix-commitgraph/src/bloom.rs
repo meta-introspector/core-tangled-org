@@ -46,7 +46,9 @@ impl BloomKey {
         let (h0, h1) = match settings.hash_version {
             1 => (murmur3_v1(SEED0, path), murmur3_v1(SEED1, path)),
             2 => (murmur3_v2(SEED0, path), murmur3_v2(SEED1, path)),
-            version => panic!("BUG: unsupported Bloom hash version {version} should have been filtered earlier"),
+            version => panic!(
+                "BUG: unsupported Bloom hash version {version} should have been filtered earlier"
+            ),
         };
         Self {
             h0,
@@ -148,7 +150,11 @@ impl File {
 
 impl Graph {
     /// Query by commit id if `path` may be present in changed-path Bloom filters.
-    pub fn maybe_contains_path_by_id(&self, id: impl AsRef<gix_hash::oid>, path: &BStr) -> Option<bool> {
+    pub fn maybe_contains_path_by_id(
+        &self,
+        id: impl AsRef<gix_hash::oid>,
+        path: &BStr,
+    ) -> Option<bool> {
         let pos = self.lookup(id)?;
         self.maybe_contains_path(pos, path)
     }

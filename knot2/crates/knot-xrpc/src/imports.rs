@@ -353,7 +353,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     }
 }
 
-fn child_dirs(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn child_dirs(path: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(path)
         .into_iter()
         .flatten()

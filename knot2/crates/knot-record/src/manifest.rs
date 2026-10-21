@@ -3,8 +3,8 @@ use std::str::FromStr;
 
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
 use knot_types::{
-    AccountDid, ContributionPolicy, OwnerDid, RecordBody, RecordBodyError, RepoDid,
-    RepoName, ServiceDid, UnixSeconds,
+    AccountDid, ContributionPolicy, OwnerDid, RecordBody, RecordBodyError, RepoDid, RepoName,
+    ServiceDid, UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;

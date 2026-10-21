@@ -2,7 +2,10 @@
 use crate::{
     File, Position,
     bloom::BloomKey,
-    file::{self, CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_MASK, LAST_EXTENDED_EDGE_MASK, NO_PARENT},
+    file::{
+        self, CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_MASK, LAST_EXTENDED_EDGE_MASK,
+        NO_PARENT,
+    },
     from_be_u32,
 };
 use bstr::BStr;
@@ -35,8 +38,9 @@ impl<'a> Commit<'a> {
             parent1: ParentEdge::from_raw(from_be_u32(&bytes[file.hash_len..][..4])),
             parent2: ParentEdge::from_raw(from_be_u32(&bytes[file.hash_len + 4..][..4])),
             generation: from_be_u32(&bytes[file.hash_len + 8..][..4]) >> 2,
-            commit_timestamp: u64::from_be_bytes(bytes[file.hash_len + 8..][..8].try_into().unwrap())
-                & 0x0003_ffff_ffff,
+            commit_timestamp: u64::from_be_bytes(
+                bytes[file.hash_len + 8..][..8].try_into().unwrap(),
+            ) & 0x0003_ffff_ffff,
         }
     }
 
@@ -61,7 +65,10 @@ impl<'a> Commit<'a> {
     /// It is the larger of this commit's committer timestamp and its parents' corrected commit dates plus one.
     pub fn corrected_commit_date(&self) -> Result<Option<u64>, Message> {
         let file = self.file;
-        let Some(start) = file.generation_data_offset.filter(|_| file.read_generation_data) else {
+        let Some(start) = file
+            .generation_data_offset
+            .filter(|_| file.read_generation_data)
+        else {
             return Ok(None);
         };
         let offset = from_be_u32(&file.data[start + self.pos.0 as usize * 4..][..4]);
@@ -89,7 +96,12 @@ impl<'a> Commit<'a> {
         self.commit_timestamp
             .checked_add(offset)
             .map(Some)
-            .ok_or_else(|| message!("Commit {} has a corrected commit date that overflows", self.id()))
+            .ok_or_else(|| {
+                message!(
+                    "Commit {} has a corrected commit date that overflows",
+                    self.id()
+                )
+            })
     }
 
     /// Returns an iterator over the parent positions for lookup in the owning [Graph][crate::Graph].
@@ -243,12 +255,26 @@ impl Iterator for Parents<'_> {
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match (&self.state, self.commit_data.parent1, self.commit_data.parent2) {
+        match (
+            &self.state,
+            self.commit_data.parent1,
+            self.commit_data.parent2,
+        ) {
             (ParentIteratorState::First, ParentEdge::None, ParentEdge::None) => (0, Some(0)),
             (ParentIteratorState::First, ParentEdge::None, _) => (1, Some(1)),
-            (ParentIteratorState::First, ParentEdge::GraphPosition(_), ParentEdge::None) => (1, Some(1)),
-            (ParentIteratorState::First, ParentEdge::GraphPosition(_), ParentEdge::GraphPosition(_)) => (2, Some(2)),
-            (ParentIteratorState::First, ParentEdge::GraphPosition(_), ParentEdge::ExtraEdgeIndex(_)) => (3, None),
+            (ParentIteratorState::First, ParentEdge::GraphPosition(_), ParentEdge::None) => {
+                (1, Some(1))
+            }
+            (
+                ParentIteratorState::First,
+                ParentEdge::GraphPosition(_),
+                ParentEdge::GraphPosition(_),
+            ) => (2, Some(2)),
+            (
+                ParentIteratorState::First,
+                ParentEdge::GraphPosition(_),
+                ParentEdge::ExtraEdgeIndex(_),
+            ) => (3, None),
             (ParentIteratorState::First, ParentEdge::ExtraEdgeIndex(_), _) => (1, Some(1)),
             (ParentIteratorState::Second, _, ParentEdge::None) => (0, Some(0)),
             (ParentIteratorState::Second, _, ParentEdge::GraphPosition(_)) => (1, Some(1)),

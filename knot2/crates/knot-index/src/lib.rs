@@ -751,6 +751,9 @@ impl Index {
     pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
         self.registry.owner_of(&self.interner, repo)
     }
+    pub fn is_fostered(&self, repo: &RepoDid) -> Resolved<bool> {
+        self.registry.fostered_of(&self.interner, repo)
+    }
 
     pub fn rkey_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRkey>> {
         self.registry.rkey_of(&self.interner, repo)

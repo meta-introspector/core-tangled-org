@@ -348,6 +348,7 @@ fn state_from(
     let state = Arc::new(XrpcState {
         blobs: Default::default(),
         imports: crate::imports::ImportQueue::channel().0,
+        handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
         layout,
         index,
         atproto,

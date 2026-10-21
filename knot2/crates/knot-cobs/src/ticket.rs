@@ -41,6 +41,16 @@ macro_rules! social_kinds {
                 _ => Ok(None),
             }
         }
+
+        pub fn history_model_of(
+            type_name: &knot_types::TypeName,
+        ) -> Option<knot_cob::HistoryModel> {
+            match type_name.as_str() {
+                $(<$body as $crate::SocialBody>::COLLECTION =>
+                    Some(<$crate::SocialCob<$body> as knot_cob::Evaluate>::HISTORY),)+
+                _ => None,
+            }
+        }
     };
 }
 

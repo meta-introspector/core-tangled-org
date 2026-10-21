@@ -280,16 +280,32 @@ async fn a_fostering_knot_says_so_in_its_capabilities() {
     );
 }
 
+fn foster_seed_body(repo_did: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "boltfulboy",
+        "ownerDid": FOSTER_OWNER,
+        "repoDid": repo_did,
+        "records": [{
+            "collection": "org.tangled.track.ticket",
+            "rkey": FOSTER_RKEY,
+            "author": FOSTER_OWNER,
+            "createdAt": 1100,
+            "record": {
+                "$type": "org.tangled.track.ticket",
+                "title": {"$type": "org.tangled.markup.markdown#inline", "text": "a feral pearl"},
+                "state": "feral",
+                "createdAt": FOSTER_CREATED_AT,
+                "x-tngl-editor": FOSTER_OWNER,
+            },
+        }],
+    })
+}
+
 #[tokio::test]
 async fn reseeding_under_a_different_repo_did_is_refused() {
     let world = World::fostering(FOSTER_SECRET);
     let credentials = common::basic_auth("admin", FOSTER_SECRET);
-    let seed = serde_json::json!({
-        "name": "boltfulboy",
-        "ownerDid": FOSTER_OWNER,
-        "repoDid": FOSTER_REPO_DID,
-        "records": [],
-    });
+    let seed = foster_seed_body(FOSTER_REPO_DID);
     let (status, _) = common::post_raw(
         &world,
         "/xrpc/org.tangled.temp.server.seedRepo",
@@ -298,12 +314,7 @@ async fn reseeding_under_a_different_repo_did_is_refused() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let impostor = serde_json::json!({
-        "name": "boltfulboy",
-        "ownerDid": FOSTER_OWNER,
-        "repoDid": "did:plc:somebodyelses",
-        "records": [],
-    });
+    let impostor = foster_seed_body("did:plc:somebodyelses");
     let (status, body) = common::post_raw(
         &world,
         "/xrpc/org.tangled.temp.server.seedRepo",

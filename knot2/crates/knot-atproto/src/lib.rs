@@ -10,7 +10,7 @@ mod test_support;
 
 pub use auth::{OauthAuthorizer, PointerAuth, PointerAuthorizer, ServiceAuth};
 pub use identity::{
-    IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
+    ATPROTO_METHOD, IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
 pub use jwt::{
     JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,

@@ -319,7 +319,10 @@ async fn any_origin_allows_preflight_and_get() {
 }
 
 fn ready_request() -> Request<Body> {
-    Request::builder().uri("/_ready").body(Body::empty()).unwrap()
+    Request::builder()
+        .uri("/_ready")
+        .body(Body::empty())
+        .unwrap()
 }
 
 #[tokio::test]

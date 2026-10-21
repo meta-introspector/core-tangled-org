@@ -365,6 +365,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
         imports,
+        handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         ci_logs: None,
         layout: layout.clone(),
         index: Arc::clone(&index),

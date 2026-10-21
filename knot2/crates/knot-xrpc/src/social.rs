@@ -955,7 +955,7 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
         .collect();
     let store = CobStore::new(git);
     let standing = futures::executor::block_on(chain::leaves(git))?;
-    let collections = knot_cobs::social_collections();
+    let mut collections: Vec<RecordCollection> = knot_cobs::social_collections().to_vec();
     let mut records = serving
         .iter()
         .try_fold(Kept::default(), |kept, (entry, version)| {
@@ -974,7 +974,10 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
                 None => kept,
             })
         })?;
-    for (key, due) in fostered_versions(&store, &standing, &collections)? {
+    for (key, collection, due) in fostered_versions(&store, &standing)? {
+        if !collections.contains(&collection) {
+            collections.push(collection);
+        }
         if !records.due.contains_key(&key) {
             records = records.taking(key, due);
         }
@@ -1001,38 +1004,25 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
 fn fostered_versions(
     store: &CobStore,
     leaves: &BTreeMap<MstKey, Cid>,
-    collections: &[RecordCollection],
-) -> Result<Vec<(MstKey, chain::Due)>, XrpcError> {
+) -> Result<Vec<(MstKey, RecordCollection, chain::Due)>, XrpcError> {
     let seed_type = knot_types::TypeName::new(crate::foster::Seeded::TYPE)
         .expect("The seed type is a valid type name");
-    let mut keeps = Vec::new();
-    for (address, object) in crate::foster::fostered_objects(store)? {
-        if !collections.contains(address.collection()) {
-            continue;
-        }
-        let changes = store
-            .changes_of(&seed_type, object, knot_cob::HistoryModel::Convergent, None)?
-            .changes;
-        let Some(change) = changes.last() else {
-            continue;
-        };
-        let seeded = crate::foster::Seeded::decode(change.payload())
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        let Some(produces) = seeded.emits().version() else {
-            continue;
-        };
-        let key = address.mst_key();
-        let due = resolve_due(
-            store,
-            &seed_type,
-            object,
-            produces,
-            leaves.get(&key).copied(),
-            None,
-        )?;
-        keeps.extend(due.map(|due| (key, due)));
-    }
-    Ok(keeps)
+    crate::foster::seeded_versions(store)?
+        .into_iter()
+        .map(|version| {
+            let key = version.address.mst_key();
+            let due = resolve_due(
+                store,
+                &seed_type,
+                version.object,
+                version.produces,
+                leaves.get(&key).copied(),
+                None,
+            )?;
+            Ok::<_, XrpcError>(due.map(|due| (key, version.address.collection().clone(), due)))
+        })
+        .collect::<Result<Vec<_>, XrpcError>>()
+        .map(|dues| dues.into_iter().flatten().collect())
 }
 
 enum Doing<'a> {
@@ -1078,6 +1068,18 @@ pub(crate) struct Contributor {
     pub(crate) session: Session,
 }
 
+fn require_native<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> Result<(), XrpcError> {
+    if ready(state.index.is_fostered(repo), "registry")? {
+        return Err(XrpcError::forbidden(
+            "this repo is only fostered here. its records change on its origin knot",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) async fn session<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     headers: &HeaderMap,
@@ -1087,6 +1089,7 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     let actor = state
         .authenticate_write_for_repo(headers, method, &repo)
         .await?;
+    require_native(state, &repo)?;
     let permission = permission(state, &actor, &repo).await?;
     Ok(Session {
         actor,
@@ -2043,9 +2046,11 @@ async fn grant_actor<H: HttpTransport, C: Clock>(
     collection: &RecordCollection,
 ) -> Result<AccountDid, XrpcError> {
     if collection.as_str() == knot_record::grant::COLLABORATOR_COLLECTION {
-        state
+        let actor = state
             .authenticate_write_for_repo(headers, method, repo)
-            .await
+            .await?;
+        require_native(state, repo)?;
+        Ok(actor)
     } else {
         on_this_knot(repo, &state.knot_repo, "record")?;
         if let Some(actor) = state.legacy_admin_actor(headers)? {

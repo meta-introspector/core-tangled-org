@@ -706,19 +706,30 @@ impl<'r> CobStore<'r> {
         owner: &ActorId,
     ) -> Result<(), CobError> {
         let type_name = E::Change::type_name();
-        let (graph, _tip) = backend::load_graph(
-            self.repo,
-            &type_name,
-            object,
-            E::HISTORY,
-            backend::MAX_GRAPH_CHANGES,
-        )?;
-        graph.into_ordered().into_iter().try_for_each(|change| {
-            if !accepts_change_type(&type_name, &change.type_name) {
+        let tip = ChangeId::new(
+            backend::resolve_tip(self.repo, &type_name, object)?
+                .ok_or(CobError::NoSuchObject(object))?,
+        );
+        self.verify_type_from_tip(home, &type_name, object, tip, E::HISTORY, owner)
+    }
+
+    pub fn verify_type_from_tip(
+        &self,
+        home: &CobHome,
+        type_name: &TypeName,
+        object: CobId,
+        tip: ChangeId,
+        history: HistoryModel,
+        owner: &ActorId,
+    ) -> Result<(), CobError> {
+        let changes = backend::collect(self.repo, tip, object, backend::MAX_GRAPH_CHANGES, None)?;
+        backend::check_full_shape(&changes, object, history)?;
+        changes.values().try_for_each(|change| {
+            if !accepts_change_type(type_name, &change.type_name) {
                 return Err(CobError::UnexpectedChangeType {
                     change: change.id,
                     expected: type_name.clone(),
-                    found: change.type_name,
+                    found: change.type_name.clone(),
                 });
             }
             change
