@@ -37,12 +37,26 @@ func Follow(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir s
 				go func() {
 					defer close(ch)
 					defer rc.Close()
-					scanner := bufio.NewScanner(rc)
-					for scanner.Scan() {
-						select {
-						case <-followCtx.Done():
+					// a scanner stops at its token cap and a long log line is easily past it
+					reader := bufio.NewReader(rc)
+					for {
+						text, err := reader.ReadString('\n')
+						var line *tail.Line
+						switch {
+						case text != "":
+							line = &tail.Line{Text: strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r")}
+						case err != nil && err != io.EOF:
+							line = &tail.Line{Err: err}
+						}
+						if line != nil {
+							select {
+							case <-followCtx.Done():
+								return
+							case ch <- line:
+							}
+						}
+						if err != nil {
 							return
-						case ch <- &tail.Line{Text: strings.TrimSuffix(scanner.Text(), "\r")}:
 						}
 					}
 				}()
