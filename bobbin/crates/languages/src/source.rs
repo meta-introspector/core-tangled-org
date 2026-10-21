@@ -8,7 +8,26 @@ use jacquard_common::types::did::Did;
 pub type SourceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 pub trait LanguageSource: Send + Sync {
+    fn page<'a>(
+        &'a self,
+        cursor: Option<&'a str>,
+        limit: usize,
+    ) -> SourceFuture<'a, Result<Page, String>>;
+
     fn languages<'a>(&'a self, repo: &'a Did, commit: ObjectId) -> SourceFuture<'a, Fetched>;
+}
+
+#[derive(Debug, Default)]
+pub struct Page {
+    pub repos: Vec<IndexedRepo>,
+    pub cursor: Option<SmolStr>,
+}
+
+#[derive(Debug)]
+pub struct IndexedRepo {
+    pub repo: Did,
+    pub commit: ObjectId,
+    pub languages: Vec<(SmolStr, i64)>,
 }
 
 #[derive(Debug)]

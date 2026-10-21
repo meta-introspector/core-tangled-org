@@ -588,6 +588,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "backon"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cffb0e931875b666fc4fcb20fee52e9bbd1ef836fd9e9e04ec21555f9f85f7ef"
+dependencies = [
+ "fastrand",
+ "tokio",
+]
+
+[[package]]
 name = "base-x"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -774,6 +784,7 @@ dependencies = [
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-knot-proxy",
+ "bobbin-languages",
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",
@@ -901,6 +912,7 @@ dependencies = [
 name = "bobbin-languages"
 version = "0.0.1"
 dependencies = [
+ "backon",
  "bobbin-knot-proxy",
  "futures",
  "gix-hash",

@@ -14,6 +14,7 @@ use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, WarmingBuffer, run as run_ingest,
 };
 use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
+use bobbin_languages::{LanguageIndex, MirrorSource, RepoHeads};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
@@ -376,6 +377,15 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     });
     let ingest_coverage = coverage.clone();
 
+    let languages = Arc::new(LanguageIndex::new());
+    let heads = mirror.as_ref().map(|mirror| {
+        let heads = Arc::new(RepoHeads::new());
+        let source = MirrorSource::new(Arc::clone(mirror));
+        let (index, queue, cancel) = (Arc::clone(&languages), Arc::clone(&heads), cancel.clone());
+        tokio::spawn(async move { bobbin_languages::run(&source, &index, &queue, &cancel).await });
+        heads
+    });
+
     let labels = Arc::new(LabelIndex::new(edges.clone(), hasher.clone()));
     let moderation = match cfg.moderation.labeler()? {
         config::Moderation::Labeler {
@@ -444,7 +454,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             clock.clone(),
             cfg.ingest.author_held_docs_max,
         )),
-        heads: None,
+        heads,
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));

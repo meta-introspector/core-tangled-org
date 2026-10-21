@@ -9,20 +9,36 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use tracing::warn;
 
-use crate::source::{Fetched, LanguageSource, SourceFuture};
+use crate::source::{Fetched, IndexedRepo, LanguageSource, Page, SourceFuture};
 
 const LIST_LANGUAGES: &str = "sh.tangled.git.temp.listLanguages";
+const LIST_INDEXED_LANGUAGES: &str = "sh.tangled.git.temp.listIndexedLanguages";
 const MAX_LANGUAGES_BYTES: usize = 256 * 1024;
+const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Deserialize)]
-pub(crate) struct Language {
-    pub(crate) name: SmolStr,
-    pub(crate) size: i64,
+struct Language {
+    name: SmolStr,
+    size: i64,
 }
 
 #[derive(Deserialize)]
 struct ListLanguages {
+    languages: Vec<Language>,
+}
+
+#[derive(Deserialize)]
+struct ListIndexedLanguages {
+    repos: Vec<RepoLanguages>,
+    cursor: Option<SmolStr>,
+}
+
+#[derive(Deserialize)]
+struct RepoLanguages {
+    repo: Did,
+    commit: SmolStr,
     languages: Vec<Language>,
 }
 
@@ -38,6 +54,29 @@ pub struct MirrorSource {
 impl MirrorSource {
     pub fn new(mirror: Arc<MirrorProxy>) -> Self {
         Self { mirror }
+    }
+
+    async fn fetch_page(&self, cursor: Option<&str>, limit: usize) -> Result<Page, String> {
+        let nsid =
+            Nsid::new_static(LIST_INDEXED_LANGUAGES).expect("listIndexedLanguages NSID is valid");
+        let limit = limit.to_string();
+        let mut query = vec![("limit", limit.as_str())];
+        query.extend(cursor.map(|cursor| ("cursor", cursor)));
+        let response = self
+            .mirror
+            .forward_raw(&nsid, &query, HeaderMap::new())
+            .await
+            .map_err(|error| error.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            response.discard().await;
+            return Err(format!("mirror returned {status}"));
+        }
+        let output: ListIndexedLanguages = read_json(response, MAX_PAGE_BYTES).await?;
+        Ok(Page {
+            repos: output.repos.into_iter().filter_map(indexed_repo).collect(),
+            cursor: output.cursor,
+        })
     }
 
     async fn fetch_languages(&self, repo: &Did, commit: ObjectId) -> Fetched {
@@ -81,12 +120,36 @@ impl MirrorSource {
 }
 
 impl LanguageSource for MirrorSource {
+    fn page<'a>(
+        &'a self,
+        cursor: Option<&'a str>,
+        limit: usize,
+    ) -> SourceFuture<'a, Result<Page, String>> {
+        Box::pin(self.fetch_page(cursor, limit))
+    }
+
     fn languages<'a>(&'a self, repo: &'a Did, commit: ObjectId) -> SourceFuture<'a, Fetched> {
         Box::pin(self.fetch_languages(repo, commit))
     }
 }
 
-pub(crate) async fn read_json<T: DeserializeOwned>(
+fn indexed_repo(row: RepoLanguages) -> Option<IndexedRepo> {
+    let Ok(commit) = ObjectId::from_hex(row.commit.as_bytes()) else {
+        warn!(repo = %row.repo, commit = %row.commit, "mirror sent a malformed commit");
+        return None;
+    };
+    Some(IndexedRepo {
+        repo: row.repo,
+        commit,
+        languages: row
+            .languages
+            .into_iter()
+            .map(|l| (l.name, l.size))
+            .collect(),
+    })
+}
+
+async fn read_json<T: DeserializeOwned>(
     response: ProxyResponse,
     limit: usize,
 ) -> Result<T, String> {

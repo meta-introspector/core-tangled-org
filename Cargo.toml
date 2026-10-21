@@ -128,6 +128,7 @@ walkdir = "2"
 
 tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time", "signal", "io-util", "net", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+backon = { version = "1.6", default-features = false, features = ["std", "tokio-sleep"] }
 tokio-stream = "0.1"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 futures = "0.3"

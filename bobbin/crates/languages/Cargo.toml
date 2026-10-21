@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+backon = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 futures = { workspace = true }
 gix-hash = { workspace = true }
