@@ -1,19 +1,18 @@
 ---
-title: Running your own index and frontend
+title: Run an index
 description:
-  Run hydrant, bobbin, gitmirror, and the web app to get your own view
-  of the network, or a fully private Tangled.
+  Run hydrant, bobbin, and gitmirror to get your own index of the
+  network, or of a fully private Tangled.
 ---
 
-The read side of Tangled is four services: **hydrant** collects records,
-**bobbin** serves the read API, **gitmirror** mirrors git data, and
-**web** is the frontend. Running them gives you your own index of the
-public network, or, pointed at your own PDS, PLC, and knots, a fully
-independent Tangled network.
+The index is three services: **hydrant** collects records, **bobbin**
+serves the read API, and **gitmirror** mirrors git data. Running them
+gives you your own index of the public network, or, pointed at your own
+PDS, PLC, and knots, a fully independent Tangled network. A
+[frontend](/self-hosting/frontend/) reads from it.
 
-With these, you run all of Tangled yourself. If you only need a knot or
-spindle, keep using the index and frontend we run instead. Because
-Tangled is [federated](/architecture/federation/), your own frontend
+If you only need a knot or spindle, keep using the index we run instead.
+Because Tangled is [federated](/architecture/federation/), your own index
 also works with knots and spindles run by anyone else.
 
 `docker-compose.yml` in the repository is a complete, working private
@@ -29,17 +28,16 @@ don't copy them to production unchanged.
 | Hydrant             | Persistent volume (`HYDRANT_DATABASE_PATH`) | Relays, PDS and knot firehoses, PLC            |
 | Bobbin              | Memory; no disk                             | Hydrant `/stream`, gitmirror                   |
 | Gitmirror           | Postgres, disk for mirrors                  | Hydrant `/stream`, every knot                  |
-| Web                 | Node 22+                                    | Bobbin, PDSes, knots, spindles                 |
 | Deliberi (optional) | SQLite                                      | Hydrant `/subscribe`, bobbin, Resend for email |
 | Zoekt (optional)    | Disk for the index                          | Bobbin forwards code search                    |
 
 None of these has a NixOS module yet except gitmirror, whose
 `services.tangled.knotmirror` module also runs the Go knotmirror. Use
-the Containerfiles in `bobbin/containerfiles/` and `web/Containerfile`.
+the Containerfiles in `bobbin/containerfiles/`.
 
 ## Wiring
 
-Start in dependency order: hydrant, then gitmirror and bobbin, then web.
+Start in dependency order: hydrant, then gitmirror and bobbin.
 
 ```sh
 # hydrant
@@ -61,23 +59,14 @@ BOBBIN_HYDRANT_URL=http://hydrant:3000
 BOBBIN_SLINGSHOT_URL=http://hydrant:3000
 BOBBIN_SERVICE_DID=did:web:api.example.com
 BOBBIN_MIRROR_URL=http://gitmirror:9001
-
-# web
-BOBBIN_URL=https://api.example.com
-PRIMARY_KNOT=knot.example.com
-PRIMARY_SPINDLE=spindle.example.com
 ```
 
-Build the web image with your origin baked in (`VITE_OAUTH_CLIENT_ID`,
-`VITE_OAUTH_REDIRECT_URI`, and for a private PLC,
-`VITE_HANDLE_RESOLVER_URL` and `VITE_PLC_DIRECTORY_URL`);
-[Web](/components/other-services/#web) shows the command. For the public
-network, relay hosts and crawlers point at the public relays instead of
-your own PDS.
+For the public network, relay hosts and crawlers point at the public
+relays instead of your own PDS.
 
 Service-auth tokens name each service by `did:web:<host>`, so every
-`*_SERVICE_DID` must match the hostname clients use for it. Bobbin,
-knots, and spindles must allow CORS from the web origin.
+`*_SERVICE_DID` must match the hostname clients use for it. Bobbin must
+allow CORS from the web origin.
 
 ## Startup and failure behavior
 
@@ -92,7 +81,6 @@ To have a spindle or deliberi follow your network, point
 `SPINDLE_SERVER_JETSTREAM_ENDPOINT` and `DELIBERI_JETSTREAM_ENDPOINT` at
 hydrant's `wss://<hydrant>/subscribe`.
 
-[Hydrant and Bobbin](/components/bobbin/),
-[Gitmirror](/components/gitmirror/), and
-[Web](/components/other-services/#web) list every setting.
+[Hydrant and Bobbin](/components/bobbin/) and
+[Gitmirror](/components/gitmirror/) list every setting.
 [Network and Security](/self-hosting/network/) covers proxies and CORS.

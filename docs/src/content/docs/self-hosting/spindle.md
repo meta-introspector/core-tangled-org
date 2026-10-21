@@ -1,5 +1,5 @@
 ---
-title: Self-hosting a spindle
+title: Run a spindle
 description:
   Run your own spindle CI runner, from a single NixOS host to a mill
   with remote executors.
@@ -203,7 +203,7 @@ Repository secrets are stored by the provider in
   database and its backups as secret material.
 - `openbao` stores them in an OpenBao KV mount through a local OpenBao
   Proxy. Spindle refuses to start if the proxy is unreachable.
-  [Secrets With OpenBao](/spindles/openbao/) walks through the setup.
+  [Secrets With OpenBao](/self-hosting/openbao/) walks through the setup.
 
 Secrets are injected as environment variables, masked in logs, and
 withheld from untrusted runs (fork checkouts).

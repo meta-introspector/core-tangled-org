@@ -161,7 +161,7 @@ New knots default to `[git] object_format = "sha256"`. SHA-256 repos
 can't push to or fetch from SHA-1 repos, and the setting only affects
 newly created repos. Knots migrated with `knot-migrate` keep `sha1`.
 
-::: [Self-hosting a knot](/knots/self-hosting/) covers installation,
+::: [Run a knot](/self-hosting/knot/) covers installation,
 [Knot configuration](/reference/knot-config/) lists every setting, and
-[Migrating to knot 2](/knots/migrating-to-knot-2/) covers moving from
+[Upgrading to Knot 2](/upgrading/knot-2/) covers moving from
 the Go knot.

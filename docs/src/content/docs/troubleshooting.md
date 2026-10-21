@@ -77,7 +77,7 @@ fails: pushing and cloning from it, creating repositories, opening
 issues, pull requests or comments (stored on the knot), merging, and
 changing collaborators. Recent pushes may not show up until the knot is
 back. Wait for the knot to return, or ask its operator;
-[Self-hosting a knot](/knots/self-hosting/) has operator-side checks.
+[Run a knot](/self-hosting/knot/) has operator-side checks.
 
 ## Empty activity or commit heatmap
 

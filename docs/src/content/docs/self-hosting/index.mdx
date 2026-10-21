@@ -29,10 +29,10 @@ can run all of it, some of it, or none of it. See
 
 | You want                                                       | Run                               | Guide                                                                    |
 | -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| Your repositories on hardware you control                      | A knot                            | [Self-Hosting a Knot](/knots/self-hosting/)                              |
-| CI on your own machines, or with secrets that never leave them | A spindle                         | [Self-Hosting a Spindle](/spindles/self-hosting/)                        |
-| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Migrating to Knot 2](/knots/migrating-to-knot-2/)                       |
-| A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Running Your Own Index and Frontend](/self-hosting/index-and-frontend/) |
+| Your repositories on hardware you control                      | A knot                            | [Run a knot](/self-hosting/knot/)                              |
+| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/self-hosting/spindle/)                        |
+| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/upgrading/knot-2/)                       |
+| A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Run an index](/self-hosting/indexer/) and [Run a frontend](/self-hosting/frontend/) |
 
 A knot and a spindle are independent. You can run either, both, or run
 CI with Tangled for repositories on your knot. Each one gets its
@@ -83,5 +83,5 @@ published or hardened.
 Running a service means owning its keys, storage, network exposure, and
 upgrades. Read [Network and Security](/self-hosting/network/) and
 [Backups and Recovery](/self-hosting/backups/) before you point users at
-it, and check [Upgrade Notes](/reference/migrations/) before each
+it, and check [Upgrading knots and spindles](/upgrading/knots-and-spindles/) before each
 upgrade.

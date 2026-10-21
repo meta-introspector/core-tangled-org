@@ -372,7 +372,7 @@ miss or failure never fails the workflow, but an invalid `cache` entry
 does.
 
 The spindle operator chooses the storage backend and per-owner limits.
-See [Self-Hosting a Spindle](/spindles/self-hosting/). If no backend is
+See [Run a spindle](/self-hosting/spindle/). If no backend is
 configured, `cache` entries are ignored.
 
 ### Steps

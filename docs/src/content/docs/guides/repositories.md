@@ -24,7 +24,7 @@ a repository, you can choose a knot to host the repository on:
 
 - **Host with Tangled** on `knot1.tangled.sh`, the default.
 - **Self-host your own knot** to keep the data on a server you control.
-  See [Self-hosting a knot](/knots/self-hosting/).
+  See [Run a knot](/self-hosting/knot/).
 
 Presently, repositories cannot migrate from one knot to another, but
 this is in the works.

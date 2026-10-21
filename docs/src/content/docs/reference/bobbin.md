@@ -204,5 +204,5 @@ If hydrant goes away, list and count results stop advancing. If
 slingshot is unreachable, single lookups fail with `502`.
 
 [Hydrant and Bobbin](/components/bobbin/) explains the design, and
-[Running Your Own Index and Frontend](/self-hosting/index-and-frontend/)
+[Run an index](/self-hosting/indexer/)
 covers deployment.

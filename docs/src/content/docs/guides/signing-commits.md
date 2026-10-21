@@ -15,7 +15,7 @@ of the SSH key used to sign that commit.
 To sign commits using your SSH key in git:
 
 
-``sh
+```sh
 git config --global gpg.format ssh
 git config --global user.signingkey ~/.ssh/id_ed25519.pub
 git config --global commit.gpgsign true

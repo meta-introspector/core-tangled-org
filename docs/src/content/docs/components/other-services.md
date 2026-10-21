@@ -267,5 +267,5 @@ hydrant).
 
 [Choosing what to run](/self-hosting/) explains which services a
 self-hosted network needs, and
-[Running your own index and frontend](/self-hosting/index-and-frontend/)
+[Run an index](/self-hosting/indexer/)
 walks through a deployment.

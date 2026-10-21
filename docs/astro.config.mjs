@@ -143,17 +143,6 @@ export default defineConfig({
 					],
 				},
 				{
-					label: "Architecture",
-					items: [
-						"architecture/overview",
-						"architecture/federation",
-						"architecture/identity",
-						"architecture/data-model",
-						"architecture/data-flow",
-						"architecture/security",
-					],
-				},
-				{
 					label: "Components",
 					items: [
 						{ label: "Knot", slug: "knots" },
@@ -167,28 +156,33 @@ export default defineConfig({
 					label: "Self-hosting",
 					items: [
 						"self-hosting",
-						{
-							label: "Knots",
-							items: [{ label: "Running a knot", slug: "knots/self-hosting" }],
-						},
-						{
-							label: "Spindles",
-							items: [
-								{ label: "Running a spindle", slug: "spindles/self-hosting" },
-								{ label: "Secrets with OpenBao", slug: "spindles/openbao" },
-							],
-						},
-						"self-hosting/index-and-frontend",
+						"self-hosting/knot",
+						"self-hosting/spindle",
+						"self-hosting/frontend",
+						"self-hosting/indexer",
+						"self-hosting/openbao",
 						"self-hosting/backups",
 						"self-hosting/network",
-						{
-							label: "Upgrading",
-							items: [
-								{ label: "Upgrade notes", slug: "reference/migrations" },
-								{ label: "Migrating to knot 2", slug: "knots/migrating-to-knot-2" },
-							],
-						},
 					],
+				},
+				{
+					label: "Upgrading",
+					items: ["upgrading/knots-and-spindles", "upgrading/knot-2"],
+				},
+				{
+					label: "Architecture",
+					items: [
+						"architecture/overview",
+						"architecture/federation",
+						"architecture/identity",
+						"architecture/data-model",
+						"architecture/data-flow",
+						"architecture/security",
+					],
+				},
+				{
+					label: "API",
+					items: [],
 				},
 				{
 					label: "Reference",

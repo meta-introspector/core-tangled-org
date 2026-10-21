@@ -80,6 +80,6 @@ one.
 | Go knotmirror                                                                                 | gitmirror (Rust)                                                                                                                                             |
 | `sh.tangled.knot.member`, `sh.tangled.repo.collaborator` records                              | Membership and collaborators kept on the knot as collaborative objects                                                                                       |
 
-[Migrating to Knot 2](/knots/migrating-to-knot-2/) and
-[Upgrade Notes](/reference/migrations/) cover moving off the old
+[Upgrading to Knot 2](/upgrading/knot-2/) and
+[Upgrading knots and spindles](/upgrading/knots-and-spindles/) cover moving off the old
 components.

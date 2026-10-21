@@ -10,7 +10,7 @@ sidebar:
 A spindle is Tangled's CI runner. It watches the knot that hosts your
 repository, and when you push it runs the workflow files in
 `.tangled/workflows/` on that commit. You can use Tangled's hosted
-spindle or [run your own](/spindles/self-hosting/).
+spindle or [run your own](/self-hosting/spindle/).
 
 ```yaml
 # .tangled/workflows/test.yml

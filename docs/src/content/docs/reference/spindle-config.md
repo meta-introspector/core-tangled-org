@@ -86,7 +86,7 @@ PDS, so there's no relay to configure.
 | `SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR` | `http://127.0.0.1:8200` | OpenBao Proxy address.                                                                                     |
 | `SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT`      | `spindle`               | KV v2 mount.                                                                                               |
 
-[Secrets With OpenBao](/spindles/openbao/) covers the OpenBao setup.
+[Secrets With OpenBao](/self-hosting/openbao/) covers the OpenBao setup.
 
 ## Nixery engine
 
@@ -253,6 +253,6 @@ and key must be set together.
 | `SPINDLE_LOGGING_SERVICE_NAME` | `spindle` | Service name on logs.                                         |
 | `SPINDLE_LOGGING_INSECURE`     | `false`   | Plain HTTP to the collector.                                  |
 
-[Self-Hosting a Spindle](/spindles/self-hosting/) shows these in a
+[Run a spindle](/self-hosting/spindle/) shows these in a
 working setup, and [Spindle Internals](/spindles/architecture/) explains
 the mill and executor split.

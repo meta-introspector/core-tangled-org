@@ -268,6 +268,6 @@ and validates it at build time. It changes a few defaults:
 `environmentFile` is required and holds `KNOT_MASTER_KEY`; any `KNOT_*`
 variable it sets overrides `settings`.
 
-[Self-Hosting a Knot](/knots/self-hosting/) walks through a first
+[Run a knot](/self-hosting/knot/) walks through a first
 install, and [Network and Security](/self-hosting/network/) covers
 proxies and ports.

@@ -64,7 +64,7 @@ secrets.
   don't start runs automatically.
 - **The spindle operator** can read secrets. They're stored in the
   spindle's database, or in OpenBao if the operator configured it
-  ([Secrets with OpenBao](/spindles/openbao/)). On our spindle that is
+  ([Secrets with OpenBao](/self-hosting/openbao/)). On our spindle that is
   us; run your own spindle if you want to hold them yourself.
 
 :::note

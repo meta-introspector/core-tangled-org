@@ -55,9 +55,9 @@ so you can run all of it, some of it, or none of it. See
 | Component         | What we run                                     | You can run your own                                                         |
 | ----------------- | ----------------------------------------------- | -----------------------------------------------------------------------------|
 | Account (PDS)     | Signup gives you a `<name>.tngl.sh` account     | Any atproto PDS works                                                        |
-| Knot              | Shared knots, the default is `knot1.tangled.sh` | See [Self-hosting a knot](/knots/self-hosting/)                              |
-| Spindle           | `spindle.tangled.sh`                            | See [Self-hosting a spindle](/spindles/self-hosting/)                        |
-| Web app and index | The website at `tangled.org`                    | See [Running your own index and frontend](/self-hosting/index-and-frontend/) |
+| Knot              | Shared knots, the default is `knot1.tangled.sh` | See [Run a knot](/self-hosting/knot/)                              |
+| Spindle           | `spindle.tangled.sh`                            | See [Run a spindle](/self-hosting/spindle/)                        |
+| Web app and index | The website at `tangled.org`                    | See [Run an index](/self-hosting/indexer/) and [Run a frontend](/self-hosting/frontend/) |
 
 Typically, users self-host a knot: your code then lives on a machine you
 control, while the web app still shows it and accepts issues and pull

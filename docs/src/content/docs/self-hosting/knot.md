@@ -1,5 +1,5 @@
 ---
-title: Self-hosting a knot
+title: Run a knot
 description:
   Install and run knot 2, the server that hosts your git repositories
   and their repo accounts.
@@ -12,7 +12,7 @@ current implementation is knot 2, a single Rust binary called
 file.
 
 If you already run the Go knot (`knotserver`), follow
-[Migrating to Knot 2](/knots/migrating-to-knot-2/) instead. It reuses
+[Upgrading to Knot 2](/upgrading/knot-2/) instead. It reuses
 your hostname, repositories, and keys.
 
 A minimal config for a knot behind a reverse proxy on the same host:
@@ -383,7 +383,7 @@ Stop, replace the binary or image, start. The knot drains on `SIGTERM`,
 giving in-flight clones and pushes up to 40 seconds. It runs git
 maintenance (commit-graphs, multi-pack indexes, bitmaps, geometric
 repacks) every six hours on its own; set `maintenance.enabled = false`
-to do it yourself. Read [Upgrade Notes](/reference/migrations/) before
+to do it yourself. Read [Upgrading knots and spindles](/upgrading/knots-and-spindles/) before
 each upgrade.
 
 ## Troubleshooting
