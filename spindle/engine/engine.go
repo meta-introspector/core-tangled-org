@@ -455,9 +455,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}()
 
-				// opened once the workflow holds a slot, so a queued one doesn't hold a file
+				// opened only once the slot is taken, otherwise queued workflows would hold a file
 				var wfLogger models.WorkflowLogger
-				// set once a file logger exists, which is also when there is a log to archive
 				var closeLog func()
 				defer func() {
 					if closeLog != nil {
@@ -758,10 +757,19 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 	l.Info("all workflows completed")
 }
 
+type logStores interface {
+	Names() []string
+	PutFile(ctx context.Context, ref, sourcePath string) []error
+}
+
 func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *db.DB, logDir string, wid models.WorkflowId, repoDID string) {
 	if stores == nil {
 		return
 	}
+	archiveLogTo(l, stores, database, logDir, wid, repoDID)
+}
+
+func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir string, wid models.WorkflowId, repoDID string) {
 	logPath := models.LogFilePath(logDir, wid)
 	file, err := os.Open(logPath)
 	if err != nil {
@@ -789,5 +797,13 @@ func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *
 	digest := "sha256:" + hex.EncodeToString(hash.Sum(nil))
 	if err := database.SaveArtifactRef(wid.String(), repoDID, wid, ref, digest); err != nil {
 		l.Error("save workflow log artifact", "wid", wid, "err", err)
+		return
+	}
+	// keep the local file when a store fails, it may be the only copy
+	if len(errs) > 0 {
+		return
+	}
+	if err := os.Remove(logPath); err != nil {
+		l.Warn("remove archived workflow log", "wid", wid, "err", err)
 	}
 }

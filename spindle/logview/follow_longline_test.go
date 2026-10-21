@@ -2,10 +2,14 @@ package logview
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
+	"github.com/hpcloud/tail"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 )
@@ -49,5 +53,30 @@ func TestArchivedReplayKeepsLinesPast64KB(t *testing.T) {
 	}
 	if len(got) != 3 || got[0] != "first" || got[1] != long || got[2] != "last" {
 		t.Fatalf("replayed %d lines, want 3 (first, a 300000 byte line, last)", len(got))
+	}
+}
+
+func TestArchivedReplayDeliversAPartialLineAndThenTheReadError(t *testing.T) {
+	boom := errors.New("boom")
+	rc := io.NopCloser(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(boom)))
+	lines, stop := streamArchive(context.Background(), rc)
+	defer stop()
+
+	var got []*tail.Line
+	timeout := time.After(5 * time.Second)
+	for done := false; !done; {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				done = true
+				break
+			}
+			got = append(got, line)
+		case <-timeout:
+			t.Fatal("replay never ended")
+		}
+	}
+	if len(got) != 2 || got[0].Text != "partial" || !errors.Is(got[1].Err, boom) {
+		t.Fatalf("replayed %d lines, want the partial line and then the read error", len(got))
 	}
 }

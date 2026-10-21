@@ -33,13 +33,11 @@ func (x *Xrpc) HandleCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Requ
 	x.handleSubscribeLogs(w, r, models.PipelineId(pipelineQuery), workflows)
 }
 
-// two ping intervals, so a slow viewer keeps up but one that stopped reading doesn't pin the handler
 var logWriteTimeout = time.Minute
 
-// clients only send pings and close frames, so anything bigger is not a viewer
+// clients only send pings and closes, and a big frame from one means something is off
 const logReadLimit = 4 << 10
 
-// each workflow is a tail and a status poll, and the stream is open to anyone
 const maxLogWorkflows = 100
 
 var wsUpgrader = websocket.Upgrader{
@@ -47,7 +45,6 @@ var wsUpgrader = websocket.Upgrader{
 	WriteBufferSize: 10_000,
 }
 
-// the names asked for with repeats dropped and order kept, or the first one the pipeline lacks
 func knownWorkflows(have []*models.PipelineWorkflow, asked []string) (unique []string, missing string) {
 	known := make(map[string]struct{}, len(have))
 	for _, wf := range have {
@@ -79,7 +76,6 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		return
 	}
 
-	// a name the pipeline lacks is a 404 like on the org route, and a repeated one only costs once
 	if len(workflows) > 0 {
 		unique, missing := knownWorkflows(tpl.Workflows, workflows)
 		if missing != "" {
@@ -190,7 +186,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 				isFinished = status.IsFinish()
 			}
 
-			lines, stop, err := logview.Follow(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
+			lines, stop, drain, err := logview.FollowDrain(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					l.WarnContext(r.Context(), "archived workflow log unavailable", "workflow", wfName, "err", err)
@@ -213,7 +209,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 						case <-ticker.C:
 							status, err := x.Db.GetStatus(wid)
 							if err == nil && status.IsFinish() {
-								stop()
+								drain()
 								return
 							}
 						}
@@ -302,7 +298,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 				return
 			}
 
-			// the deadline is absolute, so every event sets its own
+			// the write deadline is absolute, reset it for every event
 			_ = conn.SetWriteDeadline(time.Now().Add(logWriteTimeout))
 			wc, err := conn.NextWriter(websocket.BinaryMessage)
 			if err != nil {
