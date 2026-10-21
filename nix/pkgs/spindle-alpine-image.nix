@@ -134,6 +134,8 @@ in
 
     install -D -m 0644 ${apkRepositories} rootfs/etc/apk/repositories
 
+    ${spindle-image-helpers.distrustRoots} rootfs /etc/ssl/certs/ca-certificates.crt
+
     mkdir -p "$out"
     mksquashfs rootfs "$out/store-disk" -comp zstd -Xcompression-level 19 -noappend -no-xattrs -all-root -quiet \
       -p '/sbin/apk m 4755 0 0' # suid apk so spindle-workflow can use it without having to doas or smth

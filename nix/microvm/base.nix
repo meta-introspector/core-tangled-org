@@ -229,6 +229,13 @@ in {
     nixPath = ["nixpkgs=${config.nix.registry.nixpkgs.to.path}"];
   };
 
+  # nss labels of the roots behind the leaked emudhra intermediates. the other two
+  # certs in nix/pkgs/spindle-distrusted-roots were never in nss
+  security.pki.caCertificateBlacklist = [
+    "Comodo AAA Services root"
+    "emSign ECC Root CA - G3"
+  ];
+
   systemd.tmpfiles.rules = [
     "d /run/spindle 0755 root root -"
     "d /workspace 0755 spindle-workflow spindle-workflow -"

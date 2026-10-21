@@ -4,6 +4,7 @@
   writeShellScript,
   writeText,
   publicsuffix-list,
+  python3,
 }: let
   nixConf = writeText "nix.conf" ''
     # mirror nix/microvm/base.nix and nix/modules/shuttle.nix
@@ -49,6 +50,15 @@
     busybox ip route add default via 10.0.3.2
   '';
 in {
+  # roots behind the leaked emudhra intermediates, nothing in the guest should trust them
+  distrustedRoots = ./spindle-distrusted-roots/roots;
+
+  # fails the build if a copy is left anywhere else in the rootfs
+  distrustRoots = writeShellScript "distrust-roots" ''
+    exec ${python3.interpreter} ${./spindle-distrusted-roots/distrust-roots.py} \
+      --roots ${./spindle-distrusted-roots/roots} "$@"
+  '';
+
   setupRootfs = writeShellScript "setup-rootfs" ''
     set -eu
 
