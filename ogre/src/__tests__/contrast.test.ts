@@ -42,6 +42,18 @@ function textMinimum(style: { fontSize: number; fontWeight: number }): number {
 
 const NON_TEXT_MINIMUM = 3;
 
+const STATUSES = [
+  "open",
+  "closed",
+  "merged",
+  "success",
+  "failed",
+  "running",
+  "pending",
+  "timeout",
+  "cancelled",
+] as const;
+
 const card = COLORS.background;
 const chip = COLORS.chip.background;
 
@@ -56,6 +68,9 @@ const textPairs: Array<[string, string, string, { fontSize: number; fontWeight: 
   ["metric label", COLORS.textLabel, card, TYPOGRAPHY.metricLabel],
   ["footer author", COLORS.text, card, TYPOGRAPHY.body],
   ["footer stat", COLORS.textSecondary, card, TYPOGRAPHY.body],
+  ["profile activity axis", COLORS.textMuted, card, TYPOGRAPHY.metricLabel],
+  ["file directory", COLORS.textMuted, card, TYPOGRAPHY.title],
+  ["code line number", COLORS.textMuted, chip, TYPOGRAPHY.body],
   ["chip text", COLORS.text, chip, TYPOGRAPHY.body],
   [
     "diff additions",
@@ -69,7 +84,7 @@ const textPairs: Array<[string, string, string, { fontSize: number; fontWeight: 
     over(COLORS.diff.deletions.bg, chip),
     TYPOGRAPHY.body,
   ],
-  ...(["open", "closed", "merged"] as const).map(
+  ...STATUSES.map(
     (status): [string, string, string, { fontSize: number; fontWeight: number }] => [
       `${status} status`,
       COLORS.status.text,
@@ -83,7 +98,7 @@ const nonTextPairs: Array<[string, string, string]> = [
   ["icon on card", COLORS.icon, card],
   ["icon on chip", COLORS.icon, chip],
   ["logo", COLORS.text, card],
-  ...(["open", "closed", "merged"] as const).flatMap((status): Array<[string, string, string]> => [
+  ...STATUSES.flatMap((status): Array<[string, string, string]> => [
     [`${status} status icon`, COLORS.status.text, COLORS.status[status].bg],
     [`${status} status fill`, COLORS.status[status].bg, card],
   ]),

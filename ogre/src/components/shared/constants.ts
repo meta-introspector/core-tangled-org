@@ -21,6 +21,12 @@ export const COLORS = {
     open: { bg: "#16a34a" },
     closed: { bg: "#0a0a0a" },
     merged: { bg: "#5750f1" },
+    success: { bg: "#16a34a" },
+    failed: { bg: "#b82d2d" },
+    running: { bg: "#5750f1" },
+    pending: { bg: "#8a8f96" },
+    timeout: { bg: "#0a0a0a" },
+    cancelled: { bg: "#0a0a0a" },
   },
   chip: {
     background: "#ffffff",
@@ -35,7 +41,7 @@ export const COLORS = {
   },
 } as const;
 
-const heading = (fontSize: number, lineHeight: number, fontWeight = 400) => ({
+export const heading = (fontSize: number, lineHeight: number, fontWeight = 400) => ({
   fontFamily: "Timeless Grotesk",
   fontSize,
   fontWeight,

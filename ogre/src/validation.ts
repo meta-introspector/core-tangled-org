@@ -72,13 +72,105 @@ export const pullRequestCardSchema = z.object({
   createdAt: z.string().optional().default(""),
 });
 
+export const profileCardSchema = z.object({
+  type: z.literal("profile"),
+  handle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  description: z.string().max(500).optional(),
+  followers: z.number().int().min(0).default(0),
+  repos: z.number().int().min(0).default(0),
+  stars: z.number().int().min(0).default(0),
+  activity: z.array(z.number().int().min(0)).max(24).default([]),
+});
+
+export const stringCardSchema = z.object({
+  type: z.literal("string"),
+  ownerHandle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  filename: z.string().min(1).max(200),
+  description: z.string().max(500).optional(),
+  preview: z.array(z.string().max(300)).max(12).default([]),
+  lineCount: z.number().int().min(0).default(0),
+  createdAt: z.string().max(100).optional().default(""),
+});
+
+export const commitCardSchema = z.object({
+  type: z.literal("commit"),
+  repoName: z.string().min(1).max(100),
+  ownerHandle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  authorHandle: z.string().min(1).max(100),
+  authorAvatarUrl: imageUrl.optional(),
+  subject: z.string().min(1).max(500),
+  shortHash: z.string().min(1).max(40),
+  filesChanged: z.number().int().min(0).default(0),
+  additions: z.number().int().min(0).default(0),
+  deletions: z.number().int().min(0).default(0),
+  createdAt: z.string().max(100).optional().default(""),
+});
+
+export const fileCardSchema = z.object({
+  type: z.literal("file"),
+  repoName: z.string().min(1).max(100),
+  ownerHandle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  path: z.string().min(1).max(1000),
+  ref: z.string().min(1).max(200),
+  lineCount: z.number().int().min(0).default(0),
+  sizeLabel: z.string().max(32).optional(),
+});
+
+export const tagCardSchema = z.object({
+  type: z.literal("tag"),
+  repoName: z.string().min(1).max(100),
+  ownerHandle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  name: z.string().min(1).max(200),
+  message: z.string().max(2000).optional(),
+  taggerName: z.string().max(100).optional(),
+  createdAt: z.string().max(100).optional().default(""),
+});
+
+export const pipelineCardSchema = z.object({
+  type: z.literal("pipeline"),
+  repoName: z.string().min(1).max(100),
+  ownerHandle: z.string().min(1).max(100),
+  avatarUrl: imageUrl.optional(),
+  workflow: z.string().min(1).max(200),
+  status: z.enum(["pending", "running", "success", "failed", "timeout", "cancelled"]),
+  durationMs: z.number().int().min(0).default(0),
+  trigger: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("push"), ref: z.string().min(1).max(200) }),
+    z.object({
+      kind: z.literal("pull_request"),
+      ref: z.string().min(1).max(200),
+      source: z.string().min(1).max(200),
+    }),
+    z.object({ kind: z.literal("manual") }),
+  ]),
+  shortHash: z.string().min(1).max(40),
+  createdAt: z.string().max(100).optional().default(""),
+});
+
 export const cardPayloadSchema = z.discriminatedUnion("type", [
   repositoryCardSchema,
   issueCardSchema,
   pullRequestCardSchema,
+  profileCardSchema,
+  stringCardSchema,
+  commitCardSchema,
+  fileCardSchema,
+  tagCardSchema,
+  pipelineCardSchema,
 ]);
 
 export type Language = z.infer<typeof languageSchema>;
 export type RepositoryCardData = z.infer<typeof repositoryCardSchema>;
 export type IssueCardData = z.infer<typeof issueCardSchema>;
 export type PullRequestCardData = z.infer<typeof pullRequestCardSchema>;
+export type ProfileCardData = z.infer<typeof profileCardSchema>;
+export type StringCardData = z.infer<typeof stringCardSchema>;
+export type CommitCardData = z.infer<typeof commitCardSchema>;
+export type FileCardData = z.infer<typeof fileCardSchema>;
+export type TagCardData = z.infer<typeof tagCardSchema>;
+export type PipelineCardData = z.infer<typeof pipelineCardSchema>;

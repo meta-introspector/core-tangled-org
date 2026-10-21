@@ -3,6 +3,12 @@ import { renderCard } from "./lib/render";
 import { RepositoryCard } from "./components/cards/repository";
 import { IssueCard } from "./components/cards/issue";
 import { PullRequestCard } from "./components/cards/pull-request";
+import { ProfileCard } from "./components/cards/profile";
+import { StringCard } from "./components/cards/string";
+import { CommitCard } from "./components/cards/commit";
+import { FileCard } from "./components/cards/file";
+import { TagCard } from "./components/cards/tag";
+import { PipelineCard } from "./components/cards/pipeline";
 import { z } from "zod";
 
 declare global {
@@ -67,6 +73,24 @@ export default {
           break;
         case "pullRequest":
           component = <PullRequestCard {...payload} />;
+          break;
+        case "profile":
+          component = <ProfileCard {...payload} />;
+          break;
+        case "string":
+          component = <StringCard {...payload} />;
+          break;
+        case "commit":
+          component = <CommitCard {...payload} />;
+          break;
+        case "file":
+          component = <FileCard {...payload} />;
+          break;
+        case "tag":
+          component = <TagCard {...payload} />;
+          break;
+        case "pipeline":
+          component = <PipelineCard {...payload} />;
           break;
         default:
           return new Response("Unknown card type", { status: 400 });
