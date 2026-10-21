@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
@@ -32,6 +33,13 @@ const (
 	notifyMaxInflight = 16
 	// a hostile knot can sit on its slots for the whole budget, so one knot never gets them all
 	notifyMaxPerKnot = 4
+
+	// repos nobody serves yet cost a knot read and a pds read before anything else, so they get a
+	// small pool of their own and can't crowd out the repos that are served
+	notifyMaxUnknown        = 2
+	notifyMaxUnknownPerKnot = 1
+	unknownRepoMemory       = time.Minute
+	unknownRepoMemoryMax    = 4096
 
 	changedFileOverheadBytes = 48
 	changedFilesMaxBytes     = 524288
@@ -75,6 +83,55 @@ func (k *knotSlots) release(host string) {
 	}
 }
 
+// the pool for repos the db doesn't know, plus a short memory of the ones that turned out not served here
+type notifyAdmission struct {
+	mu    sync.Mutex
+	held  map[string]int
+	total int
+
+	once   sync.Once
+	missed *expirable.LRU[syntax.DID, struct{}]
+}
+
+func (a *notifyAdmission) acquire(host string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.total >= notifyMaxUnknown || a.held[host] >= notifyMaxUnknownPerKnot {
+		return false
+	}
+	if a.held == nil {
+		a.held = map[string]int{}
+	}
+	a.held[host]++
+	a.total++
+	return true
+}
+
+func (a *notifyAdmission) release(host string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.total--
+	if a.held[host]--; a.held[host] == 0 {
+		delete(a.held, host)
+	}
+}
+
+func (a *notifyAdmission) memory() *expirable.LRU[syntax.DID, struct{}] {
+	a.once.Do(func() {
+		a.missed = expirable.NewLRU[syntax.DID, struct{}](unknownRepoMemoryMax, nil, unknownRepoMemory)
+	})
+	return a.missed
+}
+
+func (a *notifyAdmission) missedRecently(did syntax.DID) bool {
+	_, ok := a.memory().Get(did)
+	return ok
+}
+
+func (a *notifyAdmission) miss(did syntax.DID) {
+	a.memory().Add(did, struct{}{})
+}
+
 // an error makes the knot retry, an empty uri means nothing ran
 func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
 	l := log.FromContext(ctx).With("repo", repoDid)
@@ -116,34 +173,53 @@ func (s *Spindle) acquireNotifySlot(host string) (release func(), ok bool) {
 	}, true
 }
 
-func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (syntax.ATURI, error) {
+func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (pipeline syntax.ATURI, err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, xrpc.ErrNotifyBusy) {
+			log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
+		}
+	}()
+
+	repo, err := s.repoForPush(ctx, k, repoDid)
+	if err != nil || repo == nil {
+		return "", err
+	}
 	release, ok := s.acquireNotifySlot(k.Host)
 	if !ok {
 		return "", xrpc.ErrNotifyBusy
 	}
 	defer release()
 
-	pipeline, err := s.notifyPush(ctx, k, repoDid, push)
-	if err != nil {
-		log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
-	}
-	return pipeline, err
-}
-
-// a repo in the db already passed the manifest check in ensureRepo
-func (s *Spindle) notifyPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (syntax.ATURI, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if errors.Is(err, sql.ErrNoRows) {
-		if repo, err = s.ensureRepo(ctx, k, repoDid); err == nil && repo == nil {
-			log.FromContext(ctx).Info("ignoring event for a repo this spindle does not serve", "repo", repoDid)
-			return "", nil
-		}
-	}
-	if err != nil {
-		return "", fmt.Errorf("looking up repo %s: %w", repoDid, err)
-	}
 	defer s.lockRepo(repoDid)()
 	return s.handlePush(ctx, k, repo, push)
+}
+
+// a repo in the db already passed the manifest check in ensureRepo, so only the others read the knot
+func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (*db.Repo, error) {
+	repo, err := s.db.GetRepoByDid(repoDid)
+	if err == nil {
+		return repo, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("looking up repo %s: %w", repoDid, err)
+	}
+	if s.notifyAdmission.missedRecently(repoDid) {
+		return nil, nil
+	}
+	if !s.notifyAdmission.acquire(k.Host) {
+		return nil, xrpc.ErrNotifyBusy
+	}
+	defer s.notifyAdmission.release(k.Host)
+
+	repo, err = s.ensureRepo(ctx, k, repoDid)
+	if err != nil {
+		return nil, fmt.Errorf("looking up repo %s: %w", repoDid, err)
+	}
+	if repo == nil {
+		s.notifyAdmission.miss(repoDid)
+		log.FromContext(ctx).Info("ignoring event for a repo this spindle does not serve", "repo", repoDid)
+	}
+	return repo, nil
 }
 
 func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (syntax.ATURI, error) {

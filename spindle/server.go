@@ -121,9 +121,10 @@ type Spindle struct {
 	retries   repoRetries
 	knots     *knotclient.Client
 
-	pushGroup      singleflight.Group
-	notifyInflight atomic.Int32
-	knotInflight   knotSlots
+	pushGroup       singleflight.Group
+	notifyInflight  atomic.Int32
+	knotInflight    knotSlots
+	notifyAdmission notifyAdmission
 }
 
 func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {
