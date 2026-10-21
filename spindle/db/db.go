@@ -45,6 +45,8 @@ func queryDIDs(q DBTX, query string, args ...any) ([]syntax.DID, error) {
 	return out, rows.Err()
 }
 
+const maxIdleConns = 64
+
 func Make(ctx context.Context, dbPath string) (*DB, error) {
 	logger := log.FromContext(ctx)
 	logger = log.SubLogger(logger, "db")
@@ -53,6 +55,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	// viewers that cancel mid-query would churn fds, so keep the idle conns around
+	db.SetMaxIdleConns(maxIdleConns)
 
 	conn, err := db.Conn(ctx)
 	if err != nil {
