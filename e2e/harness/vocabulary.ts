@@ -193,6 +193,13 @@ export const alerts = target("the page's alerts", (tab) =>
 
 // check what got written and that the alert is up, not what it says
 export const refusal = testid("errorAlert");
+export const staleEdit = testid("staleEdit");
+
+export const commitRow = (nth: "first" | "last" | number) =>
+	target(`the ${nth} commit row`, (tab, ctx) => {
+		const rows = testid("commitRow").locate(tab, ctx);
+		return typeof nth === "number" ? rows.nth(nth - 1) : rows[nth]();
+	});
 
 // issues and pulls say different words in the comment box
 export const discussion = testid("body");

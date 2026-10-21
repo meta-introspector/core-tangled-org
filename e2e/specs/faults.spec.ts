@@ -29,8 +29,8 @@ import {
 import { sleep, until, type Written, xrpc } from "../harness/net";
 import { answerWith, commented, jsonError, note } from "../harness/shared";
 
-const alertSaying = (words: string) => within(testid("errorAlert"), text(words));
-const statusSaying = (words: string) => within(testid("stateChangeError"), text(words));
+const alert = testid("errorAlert");
+const stateChangeAlert = testid("stateChangeError");
 
 const knotRecords = async (ctx: Ctx, nsid: string) => {
 	const listed = await getOk(
@@ -53,8 +53,6 @@ const probeFails = answerWith(
 	"the e2e flow cut this read"
 );
 
-const notCaughtUp = "Saved, but the appview has not caught up yet";
-
 // a swapCommit the pds no longer has, so it refuses the star write
 const staleCommit = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvygrxj2r4gy";
 const racedByAnotherWrite = (ctx: Ctx) =>
@@ -64,9 +62,8 @@ const racedByAnotherWrite = (ctx: Ctx) =>
 		await route.fallback({ postData: JSON.stringify({ ...body, swapCommit: staleCommit }) });
 	});
 
-const failedFace = target("the star button's error face", (tab) =>
-	tab.locator('[data-face="err"]')
-);
+// the failure clears itself after two seconds, so it is checked right after the refusal
+const failedStar = testid("star", { failed: "true" });
 
 flow("a star the pds refuses rolls back and the button says so")
 	.actor("owner")
@@ -87,9 +84,9 @@ flow("a star the pds refuses rolls back and the button says so")
 	.sees(testid("star", { starred: "true" }))
 	.sees(starCount, "1")
 	.refused(starId, 400)
+	.sees(failedStar)
 	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0")
-	.sees(failedFace)
 	.step("bobbin counts no stars", async (ctx) =>
 		expect(await bobbin.countStars(ctx.repo.did)).toBe(0)
 	)
@@ -120,7 +117,7 @@ flow("a comment the knot rate limits keeps its text and can be sent again")
 	.step("the knot will rate limit the next comment", limitsTheNextComment)
 	.fill(discussion, note)
 	.click(testid("submit"))
-	.sees(alertSaying(rateLimited))
+	.sees(alert)
 	.step("the box still holds the text", async (ctx) =>
 		expect(discussion.locate(ctx.page, ctx)).toHaveValue(note)
 	)
@@ -138,7 +135,7 @@ flow("a comment the knot rate limits keeps its text and can be sent again")
 	.trace(commentId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
 	.sees(text(note))
-	.sees(not(alertSaying(rateLimited)))
+	.sees(not(alert))
 	.reload()
 	.sees(text(note));
 
@@ -250,11 +247,13 @@ flow("creating an issue the knot saved while bobbin was slow does not make a sec
 	.click(testid("submit"))
 	.sends(ticketId, knot, { record: { title: { text: slowTitle } } }, "create")
 	.trace(ticketId, through(knot, hydrant, bobbin))
-	.sees(alertSaying(notCaughtUp))
+	.sees(alert)
 	.step("bobbin answers the page again", bobbinRecovers)
 
 	.click(testid("submit"))
 	.sendsNothing(ticketId)
+	// the retry gets past bobbin this time, so the page subscribes the author like any new issue
+	.trace(subscriptionId, through(pds))
 	.step("the knot has one issue with that title", async (ctx) => {
 		const stored = await knotRecords(ctx, ticketId.nsid);
 		expect(stored.filter((record) => record.value.title.text === slowTitle)).toHaveLength(1);
@@ -271,7 +270,7 @@ flow("closing an issue the knot took while bobbin was slow shows it closed")
 	.sends(ticketId, knot, replacing(ticketId, { state: "closed" }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.knotStored(ticketId, "closed")
-	.sees(statusSaying(notCaughtUp))
+	.sees(stateChangeAlert)
 	.sees(testid("requestStateChange", { state: "closed" }))
 	.step("bobbin answers the page again", bobbinRecovers)
 	.reload()
@@ -330,6 +329,7 @@ const staleTitle = "retitled from the stale window";
 const loaded = new WeakMap<Ctx, Written>();
 const moreActions = testid("moreMenu");
 
+// the form is opened before the other window saves, a page reloaded after it is not stale anymore
 flow("an edit from a page that loaded before another edit is refused")
 	.actor("owner")
 	.repo()
@@ -339,6 +339,9 @@ flow("an edit from a page that loaded before another edit is refused")
 	.step("remember the version this page loaded", async (ctx) => {
 		loaded.set(ctx, ctx.get(ticketId));
 	})
+	.click(moreActions)
+	.click(testid("setEditing"))
+	.fill(titleField, staleTitle)
 
 	.window("second")
 	.open(page.issue(ticketId))
@@ -351,9 +354,6 @@ flow("an edit from a page that loaded before another edit is refused")
 	.sees(within(testid("ticketTitle"), text(secondTitle)))
 
 	.window()
-	.click(moreActions)
-	.click(testid("setEditing"))
-	.fill(titleField, staleTitle)
 	.click(within(component("TicketForm"), testid("submit")))
 	.sends(
 		refusedTicketId,

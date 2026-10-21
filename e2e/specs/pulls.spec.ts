@@ -5,8 +5,10 @@ import { seeded } from "../harness/config";
 import {
 	bobbin,
 	commentId,
+	commitRow,
 	component,
 	type Ctx,
+	type Flow,
 	hydrant,
 	knot,
 	link,
@@ -16,6 +18,7 @@ import {
 	pds,
 	pullId,
 	record,
+	refusal,
 	replacing,
 	rkeyOf,
 	subscriptionId,
@@ -175,7 +178,9 @@ startEdit(commented("an edited pull comment shows without a reload")).sees(
 
 const bugTitle = unique("a pull to resubmit");
 const pushedFile = testid("diffFileName", { path: "e2e/more.txt" });
-const version = (label: string) => testid("roundLabel", { version: label.replace(/^v/, "") });
+// round labels only head comments, so commit rows are how to tell rounds apart here
+const twoCommitRows = (flow: Flow) => flow.sees(commitRow(2)).sees(not(commitRow(3)));
+
 onBranches("resubmitting a pull request after pushing to its source branch", { ci: true })
 	.pull(pullId, patchId, { ...branches, title: bugTitle })
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
@@ -188,8 +193,7 @@ onBranches("resubmitting a pull request after pushing to its source branch", { c
 	.trace(patchId, through(knot, hydrant, bobbin))
 	.reload()
 	.sees(pushedFile)
-	.sees(version("v1"))
-	.sees(version("v0"))
+	.use(twoCommitRows)
 	.checkpoint("the resubmitted round shows in the diff")
 	.step(
 		"spindle has a pipeline for the new commit",
@@ -211,7 +215,7 @@ onBranches(
 	.fill(within(component("PullCompose"), testid("title")), strangerTitle)
 	.click(within(component("PullCompose"), testid("submit")))
 	.refused(pullId, 403)
-	.sees(within(testid("errorAlert"), text("where contribution policy is collaborators")))
+	.sees(refusal)
 	.open(page.pulls)
 	.sees(not(link(strangerTitle)));
 
@@ -287,7 +291,12 @@ const peerSays = async (ctx: Ctx) => {
 	await bobbin.indexed({ uri: reply.body.uri, cid: reply.body.cid });
 };
 
-const assigneePicker = within(component("TicketForm"), testid("assignee"));
+// the wrapper has the same testid, so match the button
+const assigneePicker = target("the assignee picker", (tab) =>
+	tab
+		.locator('[data-component="TicketForm"] button[data-testid="assignee"]')
+		.filter({ visible: true })
+);
 const peerOption = target("the peer in the picker", (tab, ctx) =>
 	testid("option", { value: recall(ctx, "peer").did }).locate(tab, ctx)
 );
@@ -330,7 +339,7 @@ onBranches("a comment written after a resubmit files under the new round")
 	.sees(testid("resubmit"))
 	.click(testid("resubmit"))
 	.use(sendsPatch())
-	.sees(version("v1"))
+	.use(twoCommitRows)
 
 	.fill(commentField, afterWords)
 	.click(within(component("PullReviewCommentForm"), testid("submit")))

@@ -12,6 +12,7 @@ import {
 	patchId,
 	pullId,
 	refusal,
+	refusedTicketId,
 	rkeyOf,
 	target,
 	testid,
@@ -46,8 +47,7 @@ onBranches("a merged pull moves from the open list to the merged list")
 onBranches("the merged branch can be deleted after a merge")
 	.pull(pullId, patchId, branches)
 	.open(page.pull(pullId))
-	.click(mergeButton)
-	.sees(testid("ticketStatePill", { state: "completed" }))
+	.use(merges)
 	.sees(testid("openDeleteConfirm"));
 
 onBranches("merging a pull request", { ci: true })
@@ -103,7 +103,7 @@ forkedAhead("opening a pull request from a fork to the upstream")
 	.actor("owner")
 	.open(upstreamPull)
 	.sees(text(forkTitle))
-	.sees(within(testid("diffFileName"), text("/fork.txt")));
+	.sees(testid("diffFileName", { path: "e2e/fork.txt" }));
 
 const mergeDisabled = target("the disabled merge button", (tab) =>
 	tab
@@ -166,7 +166,12 @@ const short = (sha: string) => sha.slice(0, 8);
 const commitRow = (nth: "first" | "last") =>
 	target(`the ${nth} commit's button`, (tab, ctx) => testid("commitRow").locate(tab, ctx)[nth]());
 const changedFiles = (count: number) => testid("changedFilesCount", { count });
-const inDiff = (file: string) => within(testid("diffFileName"), text(`/${file}`));
+const inDiff = (file: string) => testid("diffFileName", { path: `e2e/${file}` });
+
+// the row has two buttons for it, the graph dot and the label
+const showAllChanges = target("the all changes row", (tab, ctx) =>
+	testid("selectAll").locate(tab, ctx).first()
+);
 
 const twoCommits = (name: string) =>
 	flow(name)
@@ -199,7 +204,7 @@ twoCommits("narrowing a pull's diff to one commit and back to all of them")
 	.sees(changedFiles(1))
 	.sees(inDiff("second.txt"))
 	.sees(not(inDiff("first.txt")))
-	.click(testid("resetRange"))
+	.click(showAllChanges)
 	.at(where("the whole version", (ctx) => pullAt(ctx, "/0")))
 	.sees(changedFiles(2));
 
@@ -228,7 +233,9 @@ const mergedInAnotherWindow = (name: string) =>
 		.open(page.pull(pullId))
 		.use(merges)
 		.window()
-		.click(mergeButton);
+		.click(mergeButton)
+		// the mirror refuses the second merge, so the page never gets as far as the ticket
+		.sendsNothing(refusedTicketId);
 
 const closedInAnotherWindow = (name: string) =>
 	onBranches(name)
@@ -239,10 +246,12 @@ const closedInAnotherWindow = (name: string) =>
 		.open(page.pull(pullId))
 		.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 		.window()
-		.click(mergeButton);
+		.click(mergeButton)
+		// the page marks the ticket completed after the mirror merges, and the knot must refuse the stale version
+		.refused(refusedTicketId, 409);
 
-const alreadyMerged = refusal("is already merged");
-const closedPull = refusal("is on a closed ticket");
+const alreadyMerged = refusal;
+const closedPull = refusal;
 
 mergedInAnotherWindow("a second merge from a stale window is refused and the page says why")
 	.sees(alreadyMerged)

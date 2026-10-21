@@ -25,6 +25,8 @@ const reposOf = (query: string) =>
 let firstRepo = "";
 
 const searchBox = testid("queryValue");
+// search matches any word, so the stamp is what tells two flow repos apart
+const stampOf = (ctx: Ctx) => ctx.repo.name.replace(/^e2e-/, "");
 const searchedFor = (name: (ctx: Ctx) => string) =>
 	where("the repos tab searched for the new repo", (ctx) => reposOf(name(ctx)).path(ctx));
 
@@ -39,7 +41,7 @@ const twoRepos = (name: string) =>
 		.follow(manifestId, through(knotCopy, hydrant, bobbin));
 
 twoRepos("a profile's repo search finds a repo made today")
-	.open(searchedFor((ctx) => ctx.repo.name))
+	.open(searchedFor(stampOf))
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(not(exactLink(() => firstRepo)))
 	.open(reposOf("no-such-repo"))
@@ -49,14 +51,14 @@ twoRepos("typing in the profile's repo search narrows the list")
 	.open(reposOf(""))
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(exactLink(() => firstRepo))
-	.fill(searchBox, (ctx) => ctx.repo.name)
+	.fill(searchBox, stampOf)
 	.press("Enter")
-	.at(searchedFor((ctx) => ctx.repo.name))
+	.at(searchedFor(stampOf))
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(not(exactLink(() => firstRepo)));
 
 twoRepos("clearing the profile's repo search brings the whole list back")
-	.open(searchedFor((ctx) => ctx.repo.name))
+	.open(searchedFor(stampOf))
 	.sees(not(exactLink(() => firstRepo)))
 	.click(testid("clearSearch"))
 	.at(reposOf(""))

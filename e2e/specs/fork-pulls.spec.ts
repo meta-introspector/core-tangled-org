@@ -1,7 +1,17 @@
 import { expect } from "@playwright/test";
 
 import { spindlePost } from "../harness/api";
-import { type Ctx, link, not, pullId, testid, unique, where } from "../harness/flow";
+import {
+	commitRow,
+	type Ctx,
+	link,
+	not,
+	pullId,
+	target,
+	testid,
+	unique,
+	where
+} from "../harness/flow";
 import { lsRemote } from "../harness/git";
 import { spindle } from "../harness/services";
 import {
@@ -43,8 +53,7 @@ forkedAhead("merging a fork pull request moves the upstream's target to the fork
 	.sees(link(forkTitle));
 
 const pushedFile = testid("diffFileName", { path: "e2e/more.txt" });
-const round = (version: string) => testid("roundLabel", { version });
-
+// no round labels here, so the commit rows tell the rounds apart
 forkedAhead("resubmitting a fork pull request after pushing to the fork's branch")
 	.use(opensForkPull(forkTitle))
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
@@ -55,8 +64,8 @@ forkedAhead("resubmitting a fork pull request after pushing to the fork's branch
 	.use(resubmitsForkPatch)
 	.reload()
 	.sees(pushedFile)
-	.sees(round("1"))
-	.sees(round("0"));
+	.sees(commitRow(2))
+	.sees(not(commitRow(3)));
 
 // spindle has no button for this yet, so it goes through the api
 const runsByHand = async (ctx: Ctx) => {

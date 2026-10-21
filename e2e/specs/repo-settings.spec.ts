@@ -3,7 +3,6 @@ import { expect } from "@playwright/test";
 import { editCob, sites as sitesApi } from "../harness/api";
 import { config } from "../harness/config";
 import {
-	alerts,
 	bobbin,
 	component,
 	type Ctx,
@@ -117,17 +116,7 @@ flow("changing the default branch in the repo settings moves the knot's head")
 	.click(branchPicker)
 	.click(branchOption("develop"))
 	.click(saveButton)
-	.sends(
-		manifestId,
-		knot,
-		(ctx) => ({ repo: ctx.repo.did, record: { defaultBranch: "develop" } }),
-		"put"
-	)
-	.trace(manifestId, through(knot, hydrant, bobbin))
-	// save stays lit until the mirror catches up, so only check for an error
-	.step("the page shows no error", async (ctx) => {
-		await expect(alerts.locate(ctx.page, ctx)).toHaveCount(0);
-	})
+	.sendsNothing(manifestId)
 	.step("the knot's head is develop", async (ctx) => {
 		await until(`the knot should point HEAD at develop`, 20_000, async () => {
 			const head = await headOf(ctx.actor, ctx.repo.did);

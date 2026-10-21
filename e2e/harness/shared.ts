@@ -292,7 +292,10 @@ export const resubmitsForkPatch = (flow: Flow) =>
 		.sends(
 			patchId,
 			knot,
-			(ctx) => ({ repo: ctx.upstream.did, patch: { ticket: rkeyOf(ctx, pullId), sourceRepo: ctx.repo.did } }),
+			(ctx) => ({
+				repo: ctx.upstream.did,
+				patch: { ticket: rkeyOf(ctx, pullId), sourceRepo: ctx.repo.did }
+			}),
 			"create"
 		)
 		.trace(patchId, through(knot, hydrant, bobbin));
@@ -359,12 +362,13 @@ export const opensForkPull = (title: string) => (flow: Flow) =>
 		.at(upstreamPulls)
 		.sees(link(title));
 
+// the page marks the ticket completed with its own put, after the merge
 export const merges = (flow: Flow) =>
 	flow
 		.click(mergeButton)
-		.sees(testid("ticketStatePill", { state: "completed" }))
-		.learn(pullId)
-		.follow(pullId, through(knot, hydrant, bobbin));
+		.sends(pullId, knot, replacing(pullId, { state: "completed" }), "put")
+		.trace(pullId, through(knot, hydrant, bobbin))
+		.sees(testid("ticketStatePill", { state: "completed" }));
 
 export const targetIsAt =
 	(branch: string, who = (ctx: Ctx) => ctx.actor) =>

@@ -68,8 +68,10 @@ const holdWrites = async (where: Page | BrowserContext) => {
 		waiting.splice(0).forEach((wake) => wake());
 	};
 	for (const method of ["create", "put", "delete"] as const)
-		await where.route(`**/xrpc/com.atproto.repo.${method}Record`, (route) => park(route, method));
-	// the knot only takes patches through its own procedure, never createRecord
+		await where.route(`**/xrpc/com.atproto.repo.${method}Record`, (route) =>
+			park(route, method)
+		);
+	// patches use their own xrpc, so the createRecord route above never sees them
 	await where.route(`**/xrpc/${SUBMIT_PATCH}`, (route) => park(route, "create", PATCH));
 
 	const describe = (w: Write) => `${w.method} ${w.collection} to ${w.host}`;
@@ -205,10 +207,10 @@ export class Tabs {
 		return held;
 	}
 
-	async release(account: Account, slot: Slot, held: Held, expected = 200) {
+	async release(account: Account, slot: Slot, held: Held, expected: number | number[] = 200) {
 		const reply = await held.release();
 		this.of(account).held.delete(slot);
-		if (reply.status !== expected) {
+		if (![expected].flat().includes(reply.status)) {
 			throw new Error(
 				`${held.method} ${slot.nsid} answered ${reply.status} ${JSON.stringify(reply.body)}, expected ${expected}`
 			);

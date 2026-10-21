@@ -206,7 +206,7 @@ export class Run implements Ctx {
 	}
 
 	// a write let through here is never recorded, so the slot keeps what it had
-	answer(slot: Slot, held: Held, status: number) {
+	answer(slot: Slot, held: Held, status: number | number[]) {
 		return this.tabs.release(this.actor, slot, held, status);
 	}
 
