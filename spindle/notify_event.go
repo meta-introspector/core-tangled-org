@@ -237,6 +237,13 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		l.Info("ref deleted, nothing to trigger")
 		return "", nil
 	}
+	// the knot says who pushed, and a banned user's push runs nothing even on a repo that isn't banned
+	if ban, err := s.db.GetBan(syntax.DID(*push.Actor)); err != nil {
+		return "", fmt.Errorf("checking bans: %w", err)
+	} else if ban != nil {
+		l.Warn("push by a banned user, running nothing", "actor", *push.Actor)
+		return "", nil
+	}
 
 	fire := func() {
 		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())

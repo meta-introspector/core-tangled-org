@@ -377,7 +377,23 @@ func (s *Spindle) runPullEvents(ctx context.Context, repo *db.Repo, events []db.
 	}
 }
 
+// a banned user's pull request makes nothing, no webhook and no pipeline, whether they opened it or acted on it
+func (s *Spindle) bannedInPull(ev db.PullEvent) (bool, error) {
+	for _, did := range []syntax.DID{ev.Author, ev.Sender} {
+		if ban, err := s.db.GetBan(did); err != nil || ban != nil {
+			return ban != nil, err
+		}
+	}
+	return false, nil
+}
+
 func (s *Spindle) runPullEvent(ctx context.Context, repo *db.Repo, ev db.PullEvent) error {
+	if banned, err := s.bannedInPull(ev); err != nil {
+		return fmt.Errorf("checking bans: %w", err)
+	} else if banned {
+		s.l.Warn("dropping a pull request event of a banned user", "repo", repo.RepoDid, "pull", ev.Ticket, "author", ev.Author, "sender", ev.Sender)
+		return s.db.DeletePullEvent(ev.ID)
+	}
 	var pr models.WebhookPullRequest
 	if err := json.Unmarshal(ev.Pull, &pr); err != nil {
 		return err
