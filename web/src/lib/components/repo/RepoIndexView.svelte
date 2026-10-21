@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Code from "$icon/code";
+	import FolderTree from "$icon/folder-tree";
 	import GitBranch from "$icon/git-branch";
 	import Logs from "$icon/logs";
 	import Tags from "$icon/tags";
@@ -7,8 +9,8 @@
 	import CommitList from "#lib/components/repo/CommitList.svelte";
 	import EmptyRepo from "#lib/components/repo/EmptyRepo.svelte";
 	import FileTree from "#lib/components/repo/FileTree.svelte";
-	import LanguageBar from "#lib/components/repo/LanguageBar.svelte";
-	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
+	import LanguageList from "#lib/components/repo/LanguageList.svelte";
+	import RepoSection from "#lib/components/repo/RepoSection.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
 	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
 	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
@@ -45,84 +47,102 @@
 
 	{@const content = await data.content}
 	{@const availability = content && withImportAvailability(content.availability, importStatus)}
-	<Card class="relative mx-auto w-full">
-		{#if !hasGit(repo) || !content}
-			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-				This repository doesn't support git. You can still create issues.
-			</p>
-		{:else if availability === "not-synced"}
-			<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-				This repository hasn't been mirrored yet. Its content will appear here once it
-				syncs.
-			</p>
-		{:else if availability === "error"}
-			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
-				<span class="flex items-center gap-xs">
-					<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-					Something went wrong loading this repository. Try again in a moment.
-				</span>
-			</div>
-		{:else if availability === "importing"}
-			<div class="flex h-96 items-center justify-center text-center">
-				<span class="flex items-center gap-2">
-					<Spinner class="size-5 shrink-0" />
-					This repository is still importing from {repo.importSource ?? "its source"}. Its
-					content will appear here as it lands.
-				</span>
-			</div>
-		{:else if availability === "import-failed"}
-			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
-				<div>
-					<span class="flex items-center justify-center gap-2">
+	{#if !hasGit(repo) || !content || availability !== "ok"}
+		<Card class="relative mx-auto w-full">
+			{#if !hasGit(repo) || !content}
+				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
+					This repository doesn't support git. You can still create issues.
+				</p>
+			{:else if availability === "not-synced"}
+				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
+					This repository hasn't been mirrored yet. Its content will appear here once it
+					syncs.
+				</p>
+			{:else if availability === "error"}
+				<div
+					class="flex h-96 items-center justify-center text-center text-foreground-danger"
+				>
+					<span class="flex items-center gap-xs">
 						<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-						The import from {repo.importSource ?? "its source"} failed.
+						Something went wrong loading this repository. Try again in a moment.
 					</span>
-					{#if importStatus?.reason}
-						<p class="mt-2 text-foreground-muted">
-							{importStatus.reason}
-						</p>
-					{/if}
 				</div>
+			{:else if availability === "importing"}
+				<div class="flex h-96 items-center justify-center text-center">
+					<span class="flex items-center gap-2">
+						<Spinner class="size-5 shrink-0" />
+						This repository is still importing from {repo.importSource ?? "its source"}.
+						Its content will appear here as it lands.
+					</span>
+				</div>
+			{:else if availability === "import-failed"}
+				<div
+					class="flex h-96 items-center justify-center text-center text-foreground-danger"
+				>
+					<div>
+						<span class="flex items-center justify-center gap-2">
+							<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
+							The import from {repo.importSource ?? "its source"} failed.
+						</span>
+						{#if importStatus?.reason}
+							<p class="mt-2 text-foreground-muted">
+								{importStatus.reason}
+							</p>
+						{/if}
+					</div>
+				</div>
+			{:else if availability === "empty"}
+				<EmptyRepo {repo} />
+			{/if}
+		</Card>
+	{:else}
+		<Card padding="none" class="mx-auto w-full">
+			<div class="p-sm">
+				<RepoToolbar
+					{repo}
+					ref={content.ref}
+					refs={content.refs}
+					totalCommits={content.totalCommits}
+					totalBranches={content.totalBranches}
+					totalTags={content.totalTags}
+					{bobbinUrl}
+				/>
 			</div>
-		{:else if availability === "empty"}
-			<EmptyRepo {repo} />
-		{:else}
-			<!-- fills in silently, it's a thin strip -->
-			<Pending>
-				{@const languages = await data.languages}
-				{#if languages.length > 0}
-					<LanguageBar {languages} />
-				{/if}
-			</Pending>
-
-			<RepoToolbar
-				{repo}
-				ref={content.ref}
-				refs={content.refs}
-				totalCommits={content.totalCommits}
-				totalBranches={content.totalBranches}
-				totalTags={content.totalTags}
-				{bobbinUrl}
-			/>
-			<div class="grid grid-cols-1 gap-xs md:grid-cols-2">
-				<div class="min-w-0 pr-md md:border-r md:border-border-default">
+			<div
+				class="grid grid-cols-1 border-t border-border-default md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+			>
+				<RepoSection
+					class="pb-2 md:border-r md:border-border-default"
+					title="Files"
+					icon={FolderTree}
+					bodyClass="-mx-1.5"
+				>
 					<FileTree
 						ownerHandle={repo.ownerHandle}
 						repoName={repo.name}
 						ref={content.ref}
 						entries={content.files}
 					/>
-				</div>
+				</RepoSection>
 
-				<div class="hidden md:block">
+				<div class="hidden flex-col divide-y divide-border-default md:flex">
+					<Pending>
+						{@const languages = await data.languages}
+						{#if languages.length > 0}
+							<RepoSection title="Languages" icon={Code} href={`${base}/languages`}>
+								<LanguageList {languages} />
+							</RepoSection>
+						{/if}
+					</Pending>
+
 					{#if content.commits.length > 0}
-						<div class="border-border-default pr-xs pb-md md:px-xs">
-							<PanelHeader
-								title="Commits"
-								icon={Logs}
-								href={`${base}/commits/${encodeURIComponent(content.ref)}`}
-								count={content.totalCommits}
-							/>
+						<RepoSection
+							title="Commits"
+							icon={Logs}
+							href={`${base}/commits/${encodeURIComponent(content.ref)}`}
+							bodyClass="-mx-1.5"
+							count={content.totalCommits}
+						>
 							<CommitList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
@@ -130,45 +150,44 @@
 								tagsByCommit={content.tagsByCommit}
 								{pipelineStatuses}
 							/>
-						</div>
+						</RepoSection>
 					{/if}
 
 					{#if content.branches.length > 0}
-						<div class="border-t border-border-default py-md pr-xs md:px-xs">
-							<PanelHeader
-								title="Branches"
-								icon={GitBranch}
-								href={`${base}/branches`}
-								count={content.totalBranches}
-							/>
+						<RepoSection
+							title="Branches"
+							icon={GitBranch}
+							href={`${base}/branches`}
+							bodyClass="-mx-1.5"
+							count={content.totalBranches}
+						>
 							<BranchList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
-								currentRef={content.ref}
 								branches={content.branches}
 							/>
-						</div>
+						</RepoSection>
 					{/if}
 
 					{#if content.tags.length > 0}
-						<div class="border-t border-border-default py-md pr-xs md:px-xs">
-							<PanelHeader
-								title="Tags"
-								icon={Tags}
-								href={`${base}/tags`}
-								count={content.totalTags}
-							/>
+						<RepoSection
+							title="Tags"
+							icon={Tags}
+							href={`${base}/tags`}
+							bodyClass="-mx-1.5"
+							count={content.totalTags}
+						>
 							<TagList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
 								tags={content.tags}
 							/>
-						</div>
+						</RepoSection>
 					{/if}
 				</div>
 			</div>
-		{/if}
-	</Card>
+		</Card>
+	{/if}
 </Pending>
 
 <Pending>

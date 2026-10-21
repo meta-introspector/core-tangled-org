@@ -24,14 +24,12 @@
 		args: {
 			ownerHandle: "alice",
 			repoName: "tangled",
-			currentRef: "main",
 			branches
 		}
 	});
 </script>
 
-<Story name="Current branch has no compare link" />
-<Story name="Feature branch selected" args={{ currentRef: "feature/storybook" }} />
+<Story name="Default and feature branches" />
 <Story
 	name="Branch without timestamp"
 	args={{ branches: [{ name: "main", hash: "0123456789abcdef", isDefault: true }] }}

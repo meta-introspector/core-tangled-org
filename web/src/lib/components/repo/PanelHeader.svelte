@@ -6,7 +6,7 @@
 
 	interface Props {
 		title: string;
-		href: string;
+		href?: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
 		count?: number;
 		approximate?: boolean;
@@ -34,10 +34,7 @@
 		{formattedCount}
 	</a>
 {:else}
-	<a
-		href={resolve(href as "/")}
-		class="flex items-center gap-xs pb-xs font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
-	>
+	<span class="flex items-center gap-xs font-medium text-foreground-default">
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{title}
 		{#if count !== undefined}
@@ -45,5 +42,5 @@
 				{formattedCount}
 			</span>
 		{/if}
-	</a>
+	</span>
 {/if}

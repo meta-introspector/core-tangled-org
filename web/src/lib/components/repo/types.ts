@@ -47,6 +47,7 @@ export interface RepoCounts {
 
 export interface LanguageSlice {
 	name: string;
+	size: number;
 	percentage: number;
 	share: number;
 }

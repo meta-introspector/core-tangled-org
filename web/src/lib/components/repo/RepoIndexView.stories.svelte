@@ -86,8 +86,8 @@
 		languages:
 			streamed.languages ??
 			Promise.resolve([
-				{ name: "TypeScript", percentage: 70, share: 70 },
-				{ name: "Svelte", percentage: 30, share: 30 }
+				{ name: "TypeScript", size: 286720, percentage: 70, share: 70 },
+				{ name: "Svelte", size: 122880, percentage: 30, share: 30 }
 			]),
 		readmeBody:
 			streamed.readmeBody ?? Promise.resolve({ html: "<h1>tangled</h1>", contents: "" }),

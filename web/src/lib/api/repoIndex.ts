@@ -55,7 +55,7 @@ export const toLanguageSlices = (languages: { name: string; size: number }[]): L
 
 	const slices = sized.map((language) => {
 		const share = (language.size / total) * 100;
-		return { name: language.name, share, percentage: Math.floor(share) };
+		return { name: language.name, size: language.size, share, percentage: Math.floor(share) };
 	});
 
 	const short = 100 - slices.reduce((sum, slice) => sum + slice.percentage, 0);
