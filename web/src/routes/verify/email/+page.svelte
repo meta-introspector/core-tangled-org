@@ -37,12 +37,12 @@
 </script>
 
 <div class="flex min-h-screen w-full items-start justify-center px-4 pt-16 pb-8">
-	<main class="w-full max-w-3xl">
+	<main class="w-full max-w-wide">
 		<h1 class="mb-8 flex place-content-center">
 			<Logo wordmark class="h-10" />
 		</h1>
 
-		<div class="mx-auto w-full max-w-md">
+		<div class="mx-auto w-full max-w-compact">
 			<VerifyEmailCard {state} />
 		</div>
 	</main>

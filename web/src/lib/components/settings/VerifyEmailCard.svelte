@@ -17,7 +17,7 @@
 </script>
 
 <div
-	class="flex w-full flex-col items-center gap-4 rounded-md border border-border-default p-8 text-center"
+	class="flex w-full flex-col items-center gap-4 rounded-md border border-border-default bg-background-default p-8 text-center"
 >
 	{#if state.kind === "verifying"}
 		<span class="typography-paragraph-regular text-foreground-muted"
@@ -27,8 +27,8 @@
 		<MailCheck class="size-8 text-foreground-success" aria-hidden="true" />
 		<h1 class="typography-heading-2 text-foreground-default">Email verified</h1>
 		<p class="typography-paragraph-regular text-foreground-muted">
-			<span class="font-medium text-foreground-default">{state.email}</span> is now verified on
-			your account.
+			<span class="font-medium wrap-anywhere text-foreground-default">{state.email}</span> is now
+			verified on your account.
 		</p>
 		<p class="typography-paragraph-small text-foreground-muted">
 			Return to the tab you started in to continue.
