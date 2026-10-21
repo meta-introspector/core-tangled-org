@@ -6,6 +6,7 @@
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "$lib/api/records";
 	import Link from "$lib/components/ui/Link.svelte";
+	import { isWebhookUrl as isHttpUrl } from "$lib/api/webhooks";
 	import { formatCount, pluralize } from "$lib/format";
 
 	interface Props {
@@ -76,15 +77,23 @@
 		</div>
 	{/if}
 
+	<!-- profile links come from any client, so only http and https can become an href -->
 	{#each links as profileLink (profileLink)}
-		<a
-			href={profileLink}
-			class="inline-flex items-center gap-2xs px-xs py-2xs typography-paragraph-small text-inherit select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-			target="_blank"
-			rel="external nofollow me noopener noreferrer"
-		>
-			<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
-			<span class="max-w-48 truncate">{linkLabel(profileLink)}</span>
-		</a>
+		{#if isHttpUrl(profileLink)}
+			<a
+				href={profileLink}
+				class="inline-flex items-center gap-2xs px-xs py-2xs typography-paragraph-small text-inherit select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
+				target="_blank"
+				rel="external nofollow me noopener noreferrer"
+			>
+				<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="max-w-48 truncate">{linkLabel(profileLink)}</span>
+			</a>
+		{:else}
+			<span class="inline-flex items-center gap-2xs px-xs py-2xs typography-paragraph-small">
+				<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="max-w-48 truncate">{profileLink}</span>
+			</span>
+		{/if}
 	{/each}
 </div>
