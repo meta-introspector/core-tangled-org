@@ -89,6 +89,27 @@ in
             description = "Maximum number of concurrent jobs to run";
           };
 
+          priorityKnots = mkOption {
+            type = types.listOf types.str;
+            default = [];
+            example = ["knot1.tangled.sh" "did:web:knot2.example.com"];
+            description = "Knots, as hosts or did:web dids, whose repos get repo job workers and notify slots no other knot can use. Empty gives nobody priority.";
+          };
+
+          notifySlots = mkOption {
+            type = types.ints.positive;
+            default = 64;
+            example = 128;
+            description = "Notify events from knots that fetch or sync at once. One knot can use all but an eighth of them while no other knot is waiting, and gets an equal share once others are.";
+          };
+
+          priorityNotifySlots = mkOption {
+            type = types.ints.unsigned;
+            default = 0;
+            example = 16;
+            description = "Notify slots only the priority knots can use, on top of their share of the pool. 0 means a quarter of notifySlots.";
+          };
+
           corsOrigins = mkOption {
             type = types.listOf types.str;
             default = [];
@@ -723,6 +744,9 @@ in
         "SPINDLE_SERVER_ADMINS=${concatStringsSep "," instance.server.admins}"
         "SPINDLE_SERVER_ADMISSION=${instance.server.admission}"
         "SPINDLE_SERVER_MAX_JOB_COUNT=${toString instance.server.maxJobCount}"
+        "SPINDLE_SERVER_PRIORITY_KNOTS=${concatStringsSep "," instance.server.priorityKnots}"
+        "SPINDLE_SERVER_NOTIFY_SLOTS=${toString instance.server.notifySlots}"
+        "SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS=${toString instance.server.priorityNotifySlots}"
         "SPINDLE_SERVER_CORS_ORIGINS=${concatStringsSep "," instance.server.corsOrigins}"
         "SPINDLE_SERVER_SECRETS_PROVIDER=${instance.server.secrets.provider}"
         "SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR=${instance.server.secrets.openbao.proxyAddr}"

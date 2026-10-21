@@ -21,6 +21,9 @@ import (
 	"tangled.org/core/workflow"
 )
 
+// read in batches so a big backlog never loads in one go
+const pullEventBatch = 16
+
 // a pull request is a ticket with a target branch plus the patches that name it
 type knotTicket struct {
 	org_tangled.TrackTicket
@@ -75,7 +78,7 @@ func (s *Spindle) applyPullRecord(ctx context.Context, rec *tapc.RecordEventData
 	if err != nil || repo == nil {
 		return err
 	}
-	// a mark that lands while this applies bumps the epoch, so its row has to outlive this
+	// a mark that lands during apply bumps the epoch, so the clear leaves its row alone
 	epoch, err := s.db.RecordRetryEpoch(retry)
 	if err != nil {
 		return err
@@ -143,8 +146,7 @@ func (s *Spindle) applyPatch(ctx context.Context, repo *db.Repo, rec *tapc.Recor
 	return s.whileServed(repo, func() error { return s.db.AddPullPatch(repo.RepoDid, stored, ev) })
 }
 
-// pull handlers read from the knot with no lock, the repo job already runs one at a time, so only
-// the write takes the repo lock and a wipe that landed meanwhile means the rows must not come back
+// the served check and the write share the repo lock, so a wipe can't let rows come back
 func (s *Spindle) whileServed(repo *db.Repo, write func() error) error {
 	defer s.lockRepo(repo.RepoDid).Unlock()
 	if served, err := s.servedRepo(repo.RepoDid); err != nil || served == nil {
@@ -199,20 +201,17 @@ func (s *Spindle) syncPullTicket(ctx context.Context, k knotclient.Knot, repo *d
 	return &ticket, row, nil
 }
 
-// how many versions past the stored one a single sync will replay, so a ticket edited a
-// thousand times costs a bounded walk
+// a sync replays at most this many of the newest versions, so a heavily edited ticket stays bounded
 const maxPullVersionWalk = 64
 
-// events only say a ticket changed, so a state that went closed and back before a sync would
-// look like nothing happened. the versions say what happened, in order
+// events don't say what changed, so a close and reopen between syncs needs the versions
 func (s *Spindle) walkPullTicket(ctx context.Context, k knotclient.Knot, repo *db.Repo, rkey string, current *knotTicket, row *db.PullTicket) error {
 	versions, err := s.knots.ListRecordVersions(ctx, k, repo.RepoDid, org_tangled.TrackTicketNSID, rkey)
 	if errors.Is(err, knotclient.ErrNotFound) {
-		// no history to walk, so the newest state is all there is to compare
 		return s.applyPullState(repo, rkey, current, row, "", current.Editor)
 	}
 	if err != nil {
-		// comparing only the newest state would skip the transitions in between for good
+		// falling back to the newest state would skip the middle transitions for good
 		return fmt.Errorf("listing the versions of ticket %s/%s: %w", repo.RepoDid, rkey, err)
 	}
 	newest := len(versions) - 1
@@ -248,7 +247,7 @@ func (s *Spindle) walkPullTicket(ctx context.Context, k knotclient.Knot, repo *d
 	return nil
 }
 
-// version is empty when there is no history, then only the state moves
+// an empty version means no history, so there is no version to record
 func (s *Spindle) applyPullState(repo *db.Repo, rkey string, at *knotTicket, row *db.PullTicket, version string, sender syntax.DID) error {
 	state := *at.State
 	event, moved := pullTransition(row.State, state)
@@ -328,15 +327,14 @@ func newPullEvent(repo *db.Repo, rkey string, event models.WebhookEvent, ticket 
 	}, nil
 }
 
-// the repo's job runs its pull events, and a job per repo at a time is what keeps two runners off one event
+// one job per repo at a time keeps two runners off the same event
 func (s *Spindle) startPullEvents(repo *db.Repo) {
 	s.retries.jobs.kick(repo.RepoDid)
 }
 
-// runs in the repo job, after its record marks. a full notify budget leaves the rows due, they're
-// durable and the ticker kicks the repo again
+// a full notify budget leaves the rows due for the next pass
 func (s *Spindle) runDuePullEvents(ctx context.Context, did syntax.DID) {
-	events, err := s.db.DuePullEvents(did, s.retries.clock())
+	events, err := s.db.DuePullEvents(did, s.retries.clock(), pullEventBatch)
 	if err != nil {
 		s.l.Error("reading the pull events", "repo", did, "err", err)
 		return
@@ -349,35 +347,40 @@ func (s *Spindle) runDuePullEvents(ctx context.Context, did syntax.DID) {
 		s.l.Error("looking up a repo with pull events", "repo", did, "err", err)
 		return
 	}
-	// a repo this spindle stopped serving runs nothing, so its events would wait forever
+	// events for an unserved repo would sit due forever, so they get dropped
 	if repo == nil {
 		if err := s.db.DeletePullEventsByRepo(did); err != nil {
 			s.l.Error("dropping the pull events of a repo no longer served", "repo", did, "err", err)
 		}
 		return
 	}
-	release, ok := s.acquireNotifySlot(repo.Knot)
-	if !ok {
-		return
+	if s.runPullEvents(ctx, repo, events) && len(events) == pullEventBatch {
+		// back of the queue, so one long backlog can't hog a worker
+		s.retries.jobs.kick(did)
 	}
-	defer release()
-	s.runPullEvents(ctx, repo, events)
 }
 
-func (s *Spindle) runPullEvents(ctx context.Context, repo *db.Repo, events []db.PullEvent) {
+// takes a notify slot per event, so a backlog doesn't pin the pool
+func (s *Spindle) runPullEvents(ctx context.Context, repo *db.Repo, events []db.PullEvent) bool {
 	for _, ev := range events {
-		// the budget is per event, so only the outer ctx ending (shutdown) leaves a row without a failure
+		release, ok := s.acquireNotifySlot(repo.Knot)
+		if !ok {
+			return false
+		}
+		// only a shutdown leaves the row untouched, a budget timeout counts as a failure
 		work, cancel := context.WithTimeout(ctx, notifyWorkBudget)
 		err := s.runPullEvent(work, repo, ev)
 		cancel()
+		release()
 		if err != nil && ctx.Err() == nil {
 			s.l.Warn("a pull request event failed", "repo", repo.RepoDid, "pull", ev.Ticket, "event", ev.Event, "err", err)
 			s.failPullEvent(ev)
 		}
 	}
+	return true
 }
 
-// a banned user's pull request makes nothing, no webhook and no pipeline, whether they opened it or acted on it
+// a banned author or sender means no webhook and no pipeline
 func (s *Spindle) bannedInPull(ev db.PullEvent) (bool, error) {
 	for _, did := range []syntax.DID{ev.Author, ev.Sender} {
 		if ban, err := s.db.GetBan(did); err != nil || ban != nil {

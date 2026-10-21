@@ -37,7 +37,7 @@ func TestEveryStateChangeBetweenTwoSyncsFiresInOrder(t *testing.T) {
 	}
 	events := func() []string {
 		t.Helper()
-		due, err := env.s.db.DuePullEvents(testRepoDid, time.Now())
+		due, err := env.s.db.DuePullEvents(testRepoDid, time.Now(), 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,6 @@ func TestEveryStateChangeBetweenTwoSyncsFiresInOrder(t *testing.T) {
 	put("open", testBob)
 	sync()
 
-	// closed and reopened while the repo's job was stuck, so the newest state is the one spindle already has
 	put("closed", testCarol)
 	put("open", testBob)
 	sync()
@@ -98,7 +97,7 @@ func TestAFailedVersionListDoesNotSkipTheStatesInBetween(t *testing.T) {
 	if err := sync(); err != nil {
 		t.Fatal(err)
 	}
-	due, err := env.s.db.DuePullEvents(testRepoDid, time.Now())
+	due, err := env.s.db.DuePullEvents(testRepoDid, time.Now(), 100)
 	if err != nil || len(due) != 2 {
 		t.Fatalf("pull events = %d, %v, want the closed and the reopened that the failed sync must not skip", len(due), err)
 	}

@@ -66,6 +66,28 @@ flags:
 - `-torture.log warn` prints spindle logs from that level, the default is
   `error`. warnings and errors are counted per message in `errors` either way
 
+## sizing the pools
+
+`pool-sizing` is a measurement, not a pass/fail run. it takes one size per run so it can sit
+under `MemoryMax`: `pool` is the repo job pool, `notify` the notify slot count.
+
+```sh
+for pool in 16 64 256 1024; do
+  /tmp/torture.test -test.run 'TestTorture/pool-sizing' -torture.set pool=$pool,notify=64 -torture.out /tmp/pool.jsonl
+done
+```
+
+per size it reports idle cost (`idle_rss_mb`, `idle_goroutines`, `idle_fds`) and the cost of a
+catch-up over ~5000 repos (60% on one big knot, 30% over four small ones, 10% on a slow one) with
+live events and pushes on top: the sampled `rss_mb`, `goroutines`, `fds` and `knots_inflight`
+as `_max`, `catchup_s` (boot to the catch-up done), `apply_all_s` (every changed repo applied), `refreshes_per_s`, `notify_accepted_per_s`, `probe_write` latency and
+errors. `drain_budget` (default 30m) is how long the catch-up may take, a run that runs out reports no time and fails 'catch-up finished within the budget', so give it a `-test.timeout` past that. its other check is that the slow knot never holds more than its fair share of the pool
+while others have repos waiting, measured on the repo pool's own bookkeeping (jobs running per knot against knots with queued jobs).
+
+the defaults (256 repo job workers, 64 notify slots) come from this: behind a 5000-repo catch-up the
+live event p99 was ~119s at 16 workers and 2.5s at 256 (~685MB peak rss), 1024 only got it to 1.4s for
+~990MB, 1775 fds and 2258 goroutines, and 16 vs 64 notify slots made no real difference.
+
 ## results
 
 each json line has `params`, `metrics` (latency percentiles as `_p50_ms` ..

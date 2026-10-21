@@ -32,10 +32,15 @@ type Server struct {
 	Secrets           Secrets   `env:",prefix=SECRETS_"`
 	LogDir            string    `env:"LOG_DIR, default=/var/log/spindle"`
 	MaxJobCount       int       `env:"MAX_JOB_COUNT, default=2"`        // max number of pipelines that run at a time
-	RepoJobWorkers    int       `env:"REPO_JOB_WORKERS, default=64"`    // repos refreshed, and their record marks and pull events worked through, at once
+	RepoJobWorkers    int       `env:"REPO_JOB_WORKERS, default=256"`   // repos refreshed, and their record marks and pull events worked through, at once
+	NotifySlots       int       `env:"NOTIFY_SLOTS, default=64"`        // notify events from knots that fetch or sync at once, shared between knots
 	LogMaxBytes       int64     `env:"LOG_MAX_BYTES, default=33554432"` // size of one workflow's stored jsonl log, envelope included, not raw output. output past it is dropped, 0 means no cap
 	DockerSocket      string    `env:"DOCKER_SOCKET"`                   // path to a docker socket to expose to workflow containers
 	CorsOrigins       []string  `env:"CORS_ORIGINS"`                    // origins browsers may call xrpc from, "*" for any. empty leaves cors off
+
+	PriorityKnots          []string `env:"PRIORITY_KNOTS"`                       // knot dids or hosts whose repos get workers and notify slots no other knot can use
+	PriorityRepoJobWorkers int      `env:"PRIORITY_REPO_JOB_WORKERS, default=0"` // repo job workers only the priority knots use, 0 means a quarter of REPO_JOB_WORKERS
+	PriorityNotifySlots    int      `env:"PRIORITY_NOTIFY_SLOTS, default=0"`     // notify slots only the priority knots use, 0 means a quarter of NOTIFY_SLOTS
 }
 
 type Hydrant struct {
@@ -306,8 +311,17 @@ func (c *Config) validate() error {
 	if c.Schedule.MinimumInterval < time.Minute || c.Schedule.MinimumInterval%time.Minute != 0 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_MINIMUM_INTERVAL must be a positive whole number of minutes")
 	}
+	if c.Server.PriorityRepoJobWorkers < 0 {
+		return fmt.Errorf("SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS must not be negative")
+	}
 	if c.Server.RepoJobWorkers < 1 {
 		return fmt.Errorf("SPINDLE_SERVER_REPO_JOB_WORKERS must be greater than zero")
+	}
+	if c.Server.PriorityNotifySlots < 0 {
+		return fmt.Errorf("SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS must not be negative")
+	}
+	if c.Server.NotifySlots < 1 {
+		return fmt.Errorf("SPINDLE_SERVER_NOTIFY_SLOTS must be greater than zero")
 	}
 	if c.Schedule.Concurrency < 1 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_CONCURRENCY must be greater than zero")

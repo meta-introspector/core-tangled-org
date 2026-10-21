@@ -73,14 +73,16 @@ func TestARepoJobWorksThroughALimitedNumberOfMarksThenYieldsItsWorker(t *testing
 	}
 }
 
-// a pool of the given size whose repos belong to the knots given, for the fair share tests
-func fairJobs(pool int, knots map[syntax.DID]string) *repoJobs {
+func fairJobs(pool int, knots map[syntax.DID]string, priority ...string) *repoJobs {
 	j := &repoJobs{}
-	j.configure(pool, func(did syntax.DID) string { return knots[did] })
+	set := map[string]bool{}
+	for _, knot := range priority {
+		set[knot] = true
+	}
+	j.configure(pool, func(did syntax.DID) string { return knots[did] }, set)
 	return j
 }
 
-// n repos on one knot, named so they sort in the order they were kicked
 func reposOn(knot string, n int, knots map[syntax.DID]string) []syntax.DID {
 	var dids []syntax.DID
 	for i := range n {
@@ -91,7 +93,6 @@ func reposOn(knot string, n int, knots map[syntax.DID]string) []syntax.DID {
 	return dids
 }
 
-// takes jobs without finishing any, until none is allowed to start
 func startAll(t *testing.T, j *repoJobs, knots map[syntax.DID]string) (started []syntax.DID, perKnot map[string]int) {
 	t.Helper()
 	perKnot = map[string]int{}
@@ -107,14 +108,33 @@ func startAll(t *testing.T, j *repoJobs, knots map[syntax.DID]string) (started [
 	}
 }
 
-func TestAnIdlePoolLetsOneKnotRunEveryWorker(t *testing.T) {
+func TestOneKnotOnAnIdlePoolLeavesTheReserveForANewcomer(t *testing.T) {
 	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots)
-	for _, did := range reposOn("a", 12, knots) {
+	j := fairJobs(16, knots)
+	for _, did := range reposOn("a", 30, knots) {
 		j.kick(did)
 	}
-	if started, _ := startAll(t, j, knots); len(started) != 8 {
-		t.Fatalf("%d jobs started on a pool of 8 with only one knot waiting, want all 8", len(started))
+	if started, _ := startAll(t, j, knots); len(started) != 14 {
+		t.Fatalf("%d jobs started on a pool of 16 with only one knot waiting, want all but the reserve of 2", len(started))
+	}
+
+	newcomer := reposOn("b", 1, knots)[0]
+	j.kick(newcomer)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if did, ok := j.next(ctx); !ok || did != newcomer {
+		t.Fatalf("next = %q, %v, want a new knot to get a worker at once while another is busy", did, ok)
+	}
+}
+
+func TestTheReserveIsAnEighthOfALargePool(t *testing.T) {
+	knots := map[syntax.DID]string{}
+	j := fairJobs(64, knots)
+	for _, did := range reposOn("a", 80, knots) {
+		j.kick(did)
+	}
+	if started, _ := startAll(t, j, knots); len(started) != 56 {
+		t.Fatalf("%d jobs started on a pool of 64, want 56 with an eighth kept in reserve", len(started))
 	}
 }
 
@@ -142,7 +162,6 @@ func TestASlowKnotWithManyReposCantHoldMoreThanItsShareWhileAnotherKnotWaits(t *
 	healthy := reposOn("healthy", 1, knots)[0]
 	j.kick(healthy)
 
-	// the first five that start: the hostile knot is capped at its share and the healthy one is next
 	var firstFive []syntax.DID
 	var hostile int
 	for range 5 {
@@ -204,5 +223,80 @@ func TestTheRepoJobWorkerCountComesFromTheConfig(t *testing.T) {
 	env.s.cfg.Server.RepoJobWorkers = 7
 	if got := env.s.repoJobWorkerCount(); got != 7 {
 		t.Fatalf("workers = %d, want the configured 7", got)
+	}
+}
+
+func TestAPriorityKnotsJobRunsAtOnceWhileAHostileKnotHoldsTheSharedPool(t *testing.T) {
+	knots := map[syntax.DID]string{}
+	j := fairJobs(8, knots, "priority.example.com")
+	for _, did := range reposOn("hostile", 30, knots) {
+		j.kick(did)
+	}
+	if started, _ := startAll(t, j, knots); len(started) != 6 {
+		t.Fatalf("%d hostile jobs started, want them held to the shared pool less its reserve", len(started))
+	}
+
+	vip := reposOn("priority.example.com", 1, knots)[0]
+	j.kick(vip)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if did, ok := j.nextPriority(ctx); !ok || did != vip {
+		t.Fatalf("priority worker got %q, %v, want the priority knot's job at once", did, ok)
+	}
+}
+
+func TestANonPriorityKnotCantUseThePriorityWorkers(t *testing.T) {
+	knots := map[syntax.DID]string{}
+	j := fairJobs(8, knots, "priority.example.com")
+	for _, did := range reposOn("other", 5, knots) {
+		j.kick(did)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if did, ok := j.nextPriority(ctx); ok {
+		t.Fatalf("a priority worker took %q of a knot that isn't a priority one", did)
+	}
+}
+
+func TestAPriorityKnotsJobCanAlsoUseASharedWorker(t *testing.T) {
+	knots := map[syntax.DID]string{}
+	j := fairJobs(8, knots, "priority.example.com")
+	vip := reposOn("priority.example.com", 1, knots)[0]
+	j.kick(vip)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if did, ok := j.next(ctx); !ok || did != vip {
+		t.Fatalf("shared worker got %q, %v, want it to take a priority knot's job under the usual rules", did, ok)
+	}
+}
+
+func TestPriorityKnotsMatchAsDidsAndAsHosts(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.s.cfg.Server.PriorityKnots = []string{"did:web:knot1.tangled.sh", " KNOT2.example.com ", "did:web:knot3.example.com%3A8443"}
+	got := env.s.priorityKnots()
+	for _, want := range []string{"knot1.tangled.sh", "knot2.example.com", "knot3.example.com:8443"} {
+		if !got[want] {
+			t.Fatalf("priority knots = %v, want %s to match however it was written", got, want)
+		}
+	}
+	byDid, byHost := priorityKnotHosts([]string{"did:web:knot1.tangled.sh"}), priorityKnotHosts([]string{"knot1.tangled.sh"})
+	if len(byDid) != 1 || !byDid["knot1.tangled.sh"] || !byHost["knot1.tangled.sh"] {
+		t.Fatalf("a knot's did gave %v and its host %v, want the same key", byDid, byHost)
+	}
+}
+
+func TestPriorityWorkersOnlyExistWithPriorityKnotsAndDefaultToAQuarter(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.s.cfg.Server.RepoJobWorkers = 64
+	if got := env.s.priorityJobWorkerCount(); got != 0 {
+		t.Fatalf("priority workers = %d with no priority knots, want none", got)
+	}
+	env.s.cfg.Server.PriorityKnots = []string{"knot1.tangled.sh"}
+	if got := env.s.priorityJobWorkerCount(); got != 16 {
+		t.Fatalf("priority workers = %d, want a quarter of 64", got)
+	}
+	env.s.cfg.Server.PriorityRepoJobWorkers = 5
+	if got := env.s.priorityJobWorkerCount(); got != 5 {
+		t.Fatalf("priority workers = %d, want the configured 5", got)
 	}
 }

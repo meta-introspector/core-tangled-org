@@ -40,8 +40,7 @@ import (
 	"tangled.org/core/xrpc/serviceauth"
 )
 
-// one directory for every did, so knots can be did:web on loopback and still sign. it counts
-// what would be a cold fetch from plc or did:web
+// one directory for every did, so a knot can be did:web on loopback
 type tortureDirectory struct {
 	*identity.MockDirectory
 	delay   atomic.Int64
@@ -87,8 +86,6 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// a knot that also plays every owner's pds, with knobs for latency, outages and git failures
-// in front of fakeKnot's records
 type tortureKnot struct {
 	*fakeKnot
 	did  syntax.DID
@@ -104,8 +101,7 @@ type tortureKnot struct {
 	fetches  atomic.Int64
 	inflight atomic.Int64
 	peak     atomic.Int64
-	// getRecord and listRecords calls by collection
-	reads sync.Map
+	reads    sync.Map
 }
 
 func (k *tortureKnot) readsOf(collection string) int64 {
@@ -174,7 +170,7 @@ type tortureRepo struct {
 	owner syntax.DID
 	name  string
 	knot  *tortureKnot
-	// every commit sits on its own branch so it stays fetchable by sha
+	// every commit gets a branch, or git won't fetch it by sha
 	shas []string
 }
 
@@ -191,14 +187,16 @@ type tortureWorld struct {
 	pdsMu sync.Mutex
 	pds   map[syntax.DID]*tortureKnot
 
-	// knobs read at boot
+	// read at boot, so set these before the world starts
 	maxJobs   int
 	admission config.Admission
 	qm        *quota.Manager
-	// moves the repo retry clock forward, so backoffs fall due without waiting
-	skew atomic.Int64
-	// skips the identity cache, for scenarios that change a did doc mid run
+	skew      atomic.Int64
+	// the cache would hide a did doc that changes mid run
 	uncachedIDs bool
+	// zero keeps the config default
+	repoPool, notifySlots int
+	priorityKnots         []string
 
 	s      *Spindle
 	sp     atomic.Pointer[Spindle]
@@ -264,10 +262,10 @@ func (w *tortureWorld) spindleDid() string {
 	return config.Server{Hostname: faultHostname}.Did().String()
 }
 
-// the one place that reads the spindle from other goroutines, nil once it is stopped
+// nil once stopped, safe to read from other goroutines
 func (w *tortureWorld) spindle() *Spindle { return w.sp.Load() }
 
-// a missing table or a stopped spindle reads as NaN, which no ceiling check lets through
+// NaN on error, so any `<=` ceiling check fails closed
 func (w *tortureWorld) countRows(query string) float64 {
 	s := w.spindle()
 	if s == nil {
@@ -311,7 +309,6 @@ func (w *tortureWorld) addKnot() *tortureKnot {
 	return k
 }
 
-// a workflow file run by the torture engine, steps are its little command language
 func tortureWorkflow(steps ...string) string {
 	var b strings.Builder
 	b.WriteString("engine: torture\nwhen:\n  - event: push\n    branch: main\nsteps:\n")
@@ -321,8 +318,7 @@ func tortureWorkflow(steps ...string) string {
 	return b.String()
 }
 
-// git fast-import makes the whole history in one process, a commit per branch.
-// with no commits the repo only has records, enough for membership load
+// no commits skips git, the repo only has records for membership load
 func (w *tortureWorld) addRepo(k *tortureKnot, owner syntax.DID, commits int, workflows map[string]string) *tortureRepo {
 	repo, err := w.tryAddRepo(k, owner, commits, workflows)
 	if err != nil {
@@ -331,7 +327,7 @@ func (w *tortureWorld) addRepo(k *tortureKnot, owner syntax.DID, commits int, wo
 	return repo
 }
 
-// no t.Fatal in here, addRepos runs it off the test goroutine
+// no t.Fatal here, addRepos calls this off the test goroutine
 func (w *tortureWorld) tryAddRepo(k *tortureKnot, owner syntax.DID, commits int, workflows map[string]string) (*tortureRepo, error) {
 	n := w.nextRepo.Add(1)
 	repo := &tortureRepo{did: syntax.DID(fmt.Sprintf("did:plc:torture%06d", n)), owner: owner, name: fmt.Sprintf("repo%d", n), knot: k}
@@ -349,7 +345,6 @@ func (w *tortureWorld) tryAddRepo(k *tortureKnot, owner syntax.DID, commits int,
 	return repo, nil
 }
 
-// an owner's first repo picks the knot that plays their pds, later ones declare there too
 func (w *tortureWorld) pdsOf(owner syntax.DID, k *tortureKnot) *tortureKnot {
 	w.pdsMu.Lock()
 	defer w.pdsMu.Unlock()
@@ -429,7 +424,7 @@ func (k *tortureKnot) declare(owner syntax.DID, repo *tortureRepo) {
 	k.put(owner, org_tangled.RepoDeclarationNSID, strings.ToLower(repo.name), org_tangled.RepoDeclaration{LexiconTypeID: org_tangled.RepoDeclarationNSID, Repo: repo.did.String()})
 }
 
-// repos in parallel, git is most of the setup time
+// git is most of the setup time, so repos go in parallel
 func (w *tortureWorld) addRepos(n int, pick func(i int) (*tortureKnot, syntax.DID), commits int, workflows map[string]string) []*tortureRepo {
 	repos := make([]*tortureRepo, n)
 	var wg sync.WaitGroup
@@ -471,7 +466,7 @@ func (w *tortureWorld) emitCollaborator(repo *tortureRepo, who syntax.DID, op st
 	return w.js.collaborator(repo.did, who, op)
 }
 
-// serves repos the way production learns of them, through jetstream
+// production learns repos from jetstream, so seed does too
 func (w *tortureWorld) seed(repos []*tortureRepo, within time.Duration) bool {
 	var last int64
 	for _, repo := range repos {
@@ -506,7 +501,7 @@ func (w *tortureWorld) boot() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// production defaults, so nothing reads a zero that a real deploy never has
+	// production defaults, so nothing runs on a zero a real deploy never has
 	cfg := &config.Config{}
 	if err := envconfig.ProcessWith(ctx, &envconfig.Config{
 		Target:   cfg,
@@ -526,6 +521,15 @@ func (w *tortureWorld) boot() {
 	cfg.Server.Owner = testOwner.String()
 	cfg.Server.Admission = w.admission
 	cfg.Server.MaxJobCount = w.maxJobs
+	if w.repoPool > 0 {
+		cfg.Server.RepoJobWorkers = w.repoPool
+	}
+	if w.notifySlots > 0 {
+		cfg.Server.NotifySlots = w.notifySlots
+	}
+	if len(w.priorityKnots) > 0 {
+		cfg.Server.PriorityKnots = w.priorityKnots
+	}
 	cfg.ArtifactStores.Disk.Dir = filepath.Join(w.dir, "artifacts")
 	for _, dir := range []string{cfg.Server.RepoDir, cfg.Server.LogDir, cfg.ArtifactStores.Disk.Dir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -538,7 +542,7 @@ func (w *tortureWorld) boot() {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	// the same cache production puts in front of plc, so lookups count cold fetches
+	// the same cache production puts in front of plc
 	var dir identity.Directory = identity.NewCacheDirectory(w.ids, 250_000, 24*time.Hour, 2*time.Minute, 5*time.Minute)
 	if w.uncachedIDs {
 		dir = w.ids
@@ -562,7 +566,7 @@ func (w *tortureWorld) boot() {
 	}
 }
 
-// a clean shutdown, the db stays for the next boot
+// keeps the db on disk so the next boot can reopen it
 func (w *tortureWorld) stop() {
 	if w.cancel == nil {
 		return
@@ -603,7 +607,6 @@ func (w *tortureWorld) notifyBody(repo *tortureRepo, ref, oldSha, newSha string)
 	return body
 }
 
-// signs a fresh token like a knot does for every delivery
 func (w *tortureWorld) token(k *tortureKnot) string {
 	lxm := syntax.NSID(org_tangled.EventNotifyEventNSID)
 	token, err := auth.SignServiceAuth(k.did, w.spindleDid(), time.Minute, &lxm, k.priv)

@@ -13,7 +13,7 @@ import (
 type PullTicket struct {
 	Author syntax.DID
 	State  string
-	// the knot version the state was last read at, empty for tickets stored before versions were tracked
+	// empty on rows written before versions were tracked
 	Version string
 }
 
@@ -74,8 +74,7 @@ func (d *DB) AddPullTicket(repoDid syntax.DID, rkey string, ticket PullTicket) e
 	return err
 }
 
-// another sync moved the ticket since this one read it, so what it computed is stale. the caller
-// retries from the row as it is now
+// the ticket moved since it was read, re-read the row and retry
 var ErrPullRaced = errors.New("the ticket changed since it was read")
 
 func movedOne(res sql.Result, err error) error {
@@ -88,8 +87,6 @@ func movedOne(res sql.Result, err error) error {
 	return nil
 }
 
-// the version moves with the state it was read at, and the event that came with it commits in the
-// same tx. a version that changed nothing passes no event. prev is the version the caller read
 func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, prev, version, state string, ev *PullEvent) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -111,7 +108,6 @@ func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, prev, version, state st
 }
 
 // the state and its event commit together, or a crash between them loses the event for good
-// prev is the state the caller read
 func (d *DB) SetPullTicketState(repoDid syntax.DID, rkey, prev, state string, ev PullEvent) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -196,11 +192,11 @@ func addPullEvent(tx *sql.Tx, ev PullEvent) error {
 }
 
 // oldest first, so a pull's webhooks go out in the order its events happened
-func (d *DB) DuePullEvents(repoDid syntax.DID, now time.Time) ([]PullEvent, error) {
+func (d *DB) DuePullEvents(repoDid syntax.DID, now time.Time, limit int) ([]PullEvent, error) {
 	rows, err := d.Query(
 		`select id, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, pipeline_id, webhook_fired, attempts
-		 from pull_events where repo_did = ? and due <= ? order by id`,
-		repoDid.String(), now.Unix(),
+		 from pull_events where repo_did = ? and due <= ? order by id limit ?`,
+		repoDid.String(), now.Unix(), limit,
 	)
 	if err != nil {
 		return nil, err

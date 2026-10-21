@@ -539,8 +539,8 @@ func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.RepoJobWorkers != 64 {
-		t.Fatalf("repo job workers = %d, want 64 when nothing is set", cfg.Server.RepoJobWorkers)
+	if cfg.Server.RepoJobWorkers != 256 {
+		t.Fatalf("repo job workers = %d, want 256 when nothing is set", cfg.Server.RepoJobWorkers)
 	}
 
 	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "12")
@@ -552,5 +552,78 @@ func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "0")
 	if _, err := Load(context.Background()); err == nil {
 		t.Fatal("Load accepted no repo job workers")
+	}
+}
+
+func TestLoadNotifySlotsDefaultsAndIsRead(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.NotifySlots != 64 {
+		t.Fatalf("notify slots = %d, want 64 when nothing is set", cfg.Server.NotifySlots)
+	}
+
+	t.Setenv("SPINDLE_SERVER_NOTIFY_SLOTS", "8")
+	cfg, err = Load(context.Background())
+	if err != nil || cfg.Server.NotifySlots != 8 {
+		t.Fatalf("notify slots = %d, %v, want the configured 8", cfg.Server.NotifySlots, err)
+	}
+
+	t.Setenv("SPINDLE_SERVER_NOTIFY_SLOTS", "0")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("Load accepted no notify slots")
+	}
+}
+
+func TestLoadPriorityKnotsAndTheirWorkersAreRead(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Server.PriorityKnots) != 0 || cfg.Server.PriorityRepoJobWorkers != 0 {
+		t.Fatalf("priority knots = %v, workers = %d, want none set by default", cfg.Server.PriorityKnots, cfg.Server.PriorityRepoJobWorkers)
+	}
+
+	t.Setenv("SPINDLE_SERVER_PRIORITY_KNOTS", "did:web:knot1.tangled.sh,knot2.example.com")
+	t.Setenv("SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS", "9")
+	cfg, err = Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Server.PriorityKnots; len(got) != 2 || got[0] != "did:web:knot1.tangled.sh" || got[1] != "knot2.example.com" {
+		t.Fatalf("priority knots = %v, want both spellings as given", got)
+	}
+	if cfg.Server.PriorityRepoJobWorkers != 9 {
+		t.Fatalf("priority workers = %d, want 9", cfg.Server.PriorityRepoJobWorkers)
+	}
+
+	t.Setenv("SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS", "-1")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("Load accepted a negative number of priority workers")
+	}
+}
+
+func TestLoadPriorityNotifySlotsDefaultsAndIsRead(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil || cfg.Server.PriorityNotifySlots != 0 {
+		t.Fatalf("priority notify slots = %d, %v, want 0 (a quarter of the pool) when nothing is set", cfg.Server.PriorityNotifySlots, err)
+	}
+
+	t.Setenv("SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS", "6")
+	cfg, err = Load(context.Background())
+	if err != nil || cfg.Server.PriorityNotifySlots != 6 {
+		t.Fatalf("priority notify slots = %d, %v, want the configured 6", cfg.Server.PriorityNotifySlots, err)
+	}
+
+	t.Setenv("SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS", "-1")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("Load accepted a negative number of priority notify slots")
 	}
 }

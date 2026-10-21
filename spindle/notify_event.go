@@ -29,10 +29,13 @@ import (
 )
 
 const (
-	notifyWorkBudget  = 5 * time.Minute
-	notifyMaxInflight = 16
-	// a hostile knot can sit on its slots for the whole budget, so one knot never gets them all
-	notifyMaxPerKnot = 4
+	notifyWorkBudget = 5 * time.Minute
+	// a hostile knot can sit on its slots for the whole budget, so a knot only keeps the pool to itself
+	// while nobody else is waiting. a turned away knot retries with a backoff of up to a minute, so it
+	// counts as waiting until it gets in, or for twice that if it never comes back
+	defaultNotifySlots = 64
+	notifyMinShare     = 2
+	notifyWaitWindow   = 2 * time.Minute
 
 	// repos nobody serves yet cost a knot read and a pds read before anything else, so they get a
 	// small pool of their own and can't crowd out the repos that are served
@@ -59,31 +62,146 @@ func (e notifyStatus) Error() string   { return e.err.Error() }
 func (e notifyStatus) Unwrap() error   { return e.err }
 func (e notifyStatus) HTTPStatus() int { return e.status }
 
-// the map only holds knots with work running, so it can't grow with the knots seen
-type knotSlots struct {
-	mu   sync.Mutex
-	held map[string]int
+// the repos table and the knot's did doc spell a host differently, and every cap is per host
+func canonicalKnotHost(host string) string {
+	name, port, hasPort := strings.Cut(strings.ToLower(host), ":")
+	name = strings.TrimSuffix(name, ".")
+	if hasPort {
+		return name + ":" + port
+	}
+	return name
 }
 
-func (k *knotSlots) acquire(host string) bool {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.held[host] >= notifyMaxPerKnot {
+// what a request for a slot is measured against
+type slotLimits struct {
+	pool int
+	// never taken by one knot alone, so a newcomer finds it on an idle pool
+	reserve int
+	// slots only the priority knots can take
+	dedicated int
+	priority  map[string]bool
+}
+
+// pool/8 with a floor of 2
+func slotReserve(pool int) int { return max(2, pool/8) }
+
+// the pool is shared by the knots that have work, so it only holds knots with work running or
+// waiting, and it can't grow with the knots seen
+type notifySlots struct {
+	mu        sync.Mutex
+	held      map[string]int
+	total     int
+	prioHeld  map[string]int
+	prioTotal int
+	waiting   map[string]time.Time
+	swept     time.Time
+	now       func() time.Time
+}
+
+func (n *notifySlots) clock() time.Time {
+	if n.now != nil {
+		return n.now()
+	}
+	return time.Now()
+}
+
+// a priority knot takes a dedicated slot first, and every knot then goes by the shared rules. a knot may
+// take all but the reserve of the pool while no other knot is waiting. once others are, each gets an
+// equal share of it, and a knot at its share is turned away and counted as waiting itself
+func (n *notifySlots) acquire(host string, lim slotLimits) bool {
+	host = canonicalKnotHost(host)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	now := n.clock()
+	n.forgetStale(now)
+
+	if lim.priority[host] && n.prioTotal < lim.dedicated {
+		if n.prioHeld == nil {
+			n.prioHeld = map[string]int{}
+		}
+		n.prioHeld[host]++
+		n.prioTotal++
+		return true
+	}
+
+	limit := max(1, lim.pool-lim.reserve)
+	if others := n.othersWaiting(host); others > 0 {
+		limit = max(notifyMinShare, lim.pool/(others+1))
+	}
+	if n.total >= lim.pool || n.held[host] >= limit {
+		if n.waiting == nil {
+			n.waiting = map[string]time.Time{}
+		}
+		n.waiting[host] = now
 		return false
 	}
-	if k.held == nil {
-		k.held = map[string]int{}
+	if n.held == nil {
+		n.held = map[string]int{}
 	}
-	k.held[host]++
+	n.held[host]++
+	n.total++
+	delete(n.waiting, host)
 	return true
 }
 
-func (k *knotSlots) release(host string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.held[host]--; k.held[host] == 0 {
-		delete(k.held, host)
+// a shared slot goes back first, it's the one other knots wait for
+func (n *notifySlots) release(host string) {
+	host = canonicalKnotHost(host)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.held[host] == 0 {
+		n.prioTotal--
+		if n.prioHeld[host]--; n.prioHeld[host] == 0 {
+			delete(n.prioHeld, host)
+		}
+		return
 	}
+	n.total--
+	if n.held[host]--; n.held[host] == 0 {
+		delete(n.held, host)
+	}
+}
+
+func (n *notifySlots) inflight() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.total + n.prioTotal
+}
+
+func (n *notifySlots) othersWaiting(host string) int {
+	count := len(n.waiting)
+	if _, ok := n.waiting[host]; ok {
+		count--
+	}
+	return count
+}
+
+// once a window is enough, the entries are only read against the window
+func (n *notifySlots) forgetStale(now time.Time) {
+	if now.Sub(n.swept) < notifyWaitWindow {
+		return
+	}
+	n.swept = now
+	for host, at := range n.waiting {
+		if now.Sub(at) >= notifyWaitWindow {
+			delete(n.waiting, host)
+		}
+	}
+}
+
+// the hosts of the configured priority knots, which may be named by host or by did:web
+func priorityKnotHosts(knots []string) map[string]bool {
+	hosts := map[string]bool{}
+	for _, knot := range knots {
+		host := strings.TrimSpace(knot)
+		if rest, ok := strings.CutPrefix(strings.ToLower(host), "did:web:"); ok {
+			host = strings.ReplaceAll(rest, "%3a", ":")
+		}
+		if host != "" {
+			hosts[canonicalKnotHost(host)] = true
+		}
+	}
+	return hosts
 }
 
 // the pool for repos the db doesn't know, plus a short memory of the ones that turned out not served here
@@ -97,6 +215,7 @@ type notifyAdmission struct {
 }
 
 func (a *notifyAdmission) acquire(host string) bool {
+	host = canonicalKnotHost(host)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.total >= notifyMaxUnknown || a.held[host] >= notifyMaxUnknownPerKnot {
@@ -111,6 +230,7 @@ func (a *notifyAdmission) acquire(host string) bool {
 }
 
 func (a *notifyAdmission) release(host string) {
+	host = canonicalKnotHost(host)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.total--
@@ -160,20 +280,29 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 	}
 }
 
-// the budget for events that fetch from a knot: one global cap and one per knot
+// the budget for events that fetch from a knot, shared fairly between the knots that have work
 func (s *Spindle) acquireNotifySlot(host string) (release func(), ok bool) {
-	if s.notifyInflight.Add(1) > notifyMaxInflight {
-		s.notifyInflight.Add(-1)
+	if !s.notifySlots.acquire(host, s.notifyLimits()) {
 		return nil, false
 	}
-	if !s.knotInflight.acquire(host) {
-		s.notifyInflight.Add(-1)
-		return nil, false
+	return func() { s.notifySlots.release(host) }, true
+}
+
+func (s *Spindle) notifySlotCount() int {
+	if n := s.cfg.Server.NotifySlots; n > 0 {
+		return n
 	}
-	return func() {
-		s.knotInflight.release(host)
-		s.notifyInflight.Add(-1)
-	}, true
+	return defaultNotifySlots
+}
+
+func (s *Spindle) notifyLimits() slotLimits {
+	pool := s.notifySlotCount()
+	dedicated := s.cfg.Server.PriorityNotifySlots
+	if dedicated <= 0 {
+		dedicated = pool / 4
+	}
+	s.notifyPriorityOnce.Do(func() { s.notifyPriorityHosts = s.priorityKnots() })
+	return slotLimits{pool: pool, reserve: slotReserve(pool), dedicated: dedicated, priority: s.notifyPriorityHosts}
 }
 
 func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (pipeline syntax.ATURI, err error) {
@@ -280,7 +409,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	}
 	l.Info("synced git repo")
 
-	changedFiles := changedFilesUnderBudget(ctx, l, repoPath, oldSha, newSha)
+	changedFiles, _ := changedFilesUnderBudget(ctx, l, repoPath, oldSha, newSha)
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {
@@ -361,16 +490,23 @@ func isMaterializedRef(refname string) bool {
 	return strings.HasPrefix(refname, "refs/heads/") || strings.HasPrefix(refname, "refs/tags/")
 }
 
-func changedFilesUnderBudget(ctx context.Context, l *slog.Logger, repoPath string, oldSha, newSha knotfeed.ObjectID) []string {
+// known is false when the changed files can't be told, and the nil list then makes the compiler run
+// the workflows a paths filter would have gated, because missing CI is worse than extra CI
+func changedFilesUnderBudget(ctx context.Context, l *slog.Logger, repoPath string, oldSha, newSha knotfeed.ObjectID) (files []string, known bool) {
 	if oldSha.IsZero() {
-		return nil
+		return nil, false
 	}
 	paths, err := changedFiles(ctx, repoPath, oldSha, newSha)
 	if err != nil {
 		l.Warn("changed files unavailable between revisions", "oldSha", oldSha, "newSha", newSha, "err", err)
-		return nil
+		return nil, false
 	}
-	return admitChangedFiles(paths)
+	admitted, ok := admitChangedFiles(paths)
+	if !ok {
+		l.Info("too many changed files to filter by path, running the workflows that have a paths filter", "oldSha", oldSha, "newSha", newSha, "files", len(paths))
+		return nil, false
+	}
+	return admitted, true
 }
 
 // the sync is shallow, so a missing oldSha gets fetched here, and go-git can't do sha256
@@ -390,15 +526,16 @@ func changedFiles(ctx context.Context, repoPath string, oldSha, newSha knotfeed.
 	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
 }
 
-func admitChangedFiles(paths []string) []string {
+// false when the listing is over budget, an empty list is a push that changed nothing
+func admitChangedFiles(paths []string) (admitted []string, ok bool) {
 	spent := 0
-	admitted := make([]string, 0, min(len(paths), changedFilesMaxCount))
+	admitted = make([]string, 0, min(len(paths), changedFilesMaxCount))
 	for _, path := range paths {
 		spent += changedFileOverheadBytes + len(path)
 		if spent > changedFilesMaxBytes || len(admitted) == changedFilesMaxCount {
-			return nil
+			return nil, false
 		}
 		admitted = append(admitted, path)
 	}
-	return admitted
+	return admitted, true
 }

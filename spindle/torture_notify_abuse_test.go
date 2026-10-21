@@ -23,7 +23,7 @@ import (
 	"tangled.org/core/spindle/models"
 )
 
-// one owner per knot, because tortureWorld points an owner's pds at the knot of the last repo it added
+// one owner per knot, the owner's pds follows the last repo added
 func (w *tortureWorld) abuseKnots(n int) []*tortureKnot {
 	ks := make([]*tortureKnot, n)
 	for i := range ks {
@@ -47,7 +47,6 @@ func (w *tortureWorld) abuseServe(r *tortureRun, repos []*tortureRepo) {
 	r.metric("seed_s", time.Since(start).Seconds())
 }
 
-// repos on one knot take turns, like real pushes would
 func abuseQueues(repos []*tortureRepo, from, to int) map[*tortureKnot][]pushDelivery {
 	queues := map[*tortureKnot][]pushDelivery{}
 	for i := from; i < to; i++ {
@@ -65,7 +64,6 @@ func abuseRatio(n, of int64) float64 {
 	return float64(n) / float64(of)
 }
 
-// n requests from conc clients, or until ctx ends when n is 0
 func (w *tortureWorld) abuseHammer(ctx context.Context, n, conc int, token func() string, body []byte, st *deliveryStats) {
 	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{MaxIdleConnsPerHost: conc}}
 	defer client.CloseIdleConnections()
@@ -90,7 +88,6 @@ func (w *tortureWorld) abuseHammer(ctx context.Context, n, conc int, token func(
 	wg.Wait()
 }
 
-// a webhook target that answers at once, or sits on the request for hang
 type abuseHook struct {
 	srv     *httptest.Server
 	arrived atomic.Int64
@@ -130,7 +127,7 @@ func newAbuseHook(r *tortureRun, hang time.Duration) *abuseHook {
 		h.mu.Unlock()
 		rw.WriteHeader(http.StatusOK)
 	}))
-	// cleanups run last in first out, so the hung requests are let go before the server waits on them
+	// cleanups run last in first out, so release frees the hung requests before srv.Close waits on them
 	r.t.Cleanup(h.srv.Close)
 	r.t.Cleanup(h.release)
 	return h
@@ -149,7 +146,7 @@ func abuseHookKey(d pushDelivery) string {
 	return d.newSha + "|" + d.repo.owner.String() + "/" + strings.ToLower(d.repo.name)
 }
 
-// straight into the db, so the per repo and per owner quotas don't get in the way of the load
+// goes straight to the db, so the per repo and per owner quotas don't apply
 func (w *tortureWorld) abuseAddHook(repo *tortureRepo, url string) {
 	hook := &models.Webhook{RepoDid: repo.did, Url: url, Active: true, Events: []string{string(models.WebhookEventPush)}}
 	created, err := w.s.db.AddWebhook(context.Background(), hook, 0, 0)
@@ -163,10 +160,29 @@ func (w *tortureWorld) abuseNotifyInflight() float64 {
 	if s == nil {
 		return math.NaN()
 	}
-	return float64(s.notifyInflight.Load())
+	return float64(s.notifySlots.inflight())
 }
 
-// hostile knots that keep every slot they can get busy with repos the spindle has never heard of
+func (w *tortureWorld) abuseUnknownInflight() float64 {
+	s := w.spindle()
+	if s == nil {
+		return math.NaN()
+	}
+	s.notifyAdmission.mu.Lock()
+	defer s.notifyAdmission.mu.Unlock()
+	return float64(s.notifyAdmission.total)
+}
+
+func (w *tortureWorld) abuseHeld(host string) float64 {
+	s := w.spindle()
+	if s == nil {
+		return math.NaN()
+	}
+	s.notifySlots.mu.Lock()
+	defer s.notifySlots.mu.Unlock()
+	return float64(s.notifySlots.held[host])
+}
+
 func (w *tortureWorld) abuseSybil(ctx context.Context, k *tortureKnot, repos []*tortureRepo, next *atomic.Int64, st *deliveryStats) {
 	client := &http.Client{Timeout: time.Minute}
 	sha := strings.Repeat("a", 40)
@@ -185,9 +201,7 @@ func (w *tortureWorld) abuseSybil(ctx context.Context, k *tortureKnot, repos []*
 }
 
 func init() {
-	// N2. a few hostile hosts whose manifest and pds answers crawl, each notifying for repos nobody
-	// serves yet, while real knots flush their outboxes. the hold is shorter than the 30s knot
-	// client timeout a real attacker would sit on, so slots free up more often than in production
+	// hold is shorter than the knot client's 30s timeout, so slots free up more often than in prod
 	registerTorture("notify-sybil", "hostile hosts notifying for repos nobody serves while real knots flush outboxes", func(r *tortureRun) {
 		hosts := r.load("hostile_hosts", 5)
 		conc := 6
@@ -201,6 +215,7 @@ func init() {
 		w := newTortureWorld(r)
 		w.maxJobs = 8
 		r.gauge("notify_inflight", w.abuseNotifyInflight)
+		r.gauge("notify_unknown_inflight", w.abuseUnknownInflight)
 		legit := w.abuseKnots(legitKnots)
 		rs := w.abuseRepos(legit, "sybillegit", perKnot, pushes, map[string]string{"ci.yaml": tortureWorkflow("sleep 20ms")})
 		hostile := w.abuseKnots(hosts)
@@ -233,9 +248,10 @@ func init() {
 				atk.Go(func() { w.abuseSybil(atkCtx, k, hostileRepos[k], next, &hst) })
 			}
 		}
-		want := float64(min(16, hosts*4))
-		saturated := r.waitFor(3*hold+5*time.Second, func() bool { return w.abuseNotifyInflight() >= want })
-		r.metric("slots_saturated", map[bool]float64{true: 1, false: 0}[saturated])
+		want := float64(min(notifyMaxUnknown, hosts*notifyMaxUnknownPerKnot))
+		saturated := r.waitFor(3*hold+5*time.Second, func() bool { return w.abuseUnknownInflight() >= want })
+		r.metric("unknown_pool_saturated", map[bool]float64{true: 1, false: 0}[saturated])
+		r.check("hostile knots fill the pool for unknown repos (setup)", saturated, "%.0f of %.0f unknown-repo seats held", w.abuseUnknownInflight(), want)
 
 		legitCtx, cancel := context.WithTimeout(context.Background(), budget)
 		var st deliveryStats
@@ -253,11 +269,11 @@ func init() {
 		want2 := len(rs) * (pushes - half)
 		maxWait := st.accepted.quantile(1)
 		if st.accepted.len() < want2 {
-			// pushes that never got in waited the whole budget, accepted ones alone would read as no wait
+			// pushes that never got in count as waiting the whole budget, or they'd hide as no wait
 			maxWait = max(maxWait, attack)
 		}
 		r.metric("legit_max_wait_s", maxWait.Seconds())
-		r.note("hostile hold is %v per call and ensureRepo makes three calls to the hostile knot, production clients hold up to 30s each", hold)
+		r.note("hostile hold is %v per call and ensureRepo makes three calls to the hostile knot, production clients hold up to 30s each. the notify slots stay free of them, they only hold the unknown-repo seats", hold)
 
 		r.check("legit pushes all delivered under sybil load (N2)", st.accepted.len() == want2, "%d of %d legit pushes accepted within %v", st.accepted.len(), want2, budget)
 		r.check("legit knots mostly not told busy (N2)", abuseRatio(int64(st.seen("http_503")), st.attempts.Load()) <= 0.1, "%d of %d legit attempts got 503, want at most 10%%", st.seen("http_503"), st.attempts.Load())
@@ -265,9 +281,90 @@ func init() {
 		r.check("no legit push waits more than 20s (N2)", maxWait <= 20*time.Second, "longest wait %v, want <= 20s", maxWait.Round(time.Millisecond))
 	})
 
-	// N1. a flood of forged tokens naming a real knot, and what that does to the real knot's own
-	// notifies. what each kind of bad token is answered with is pinned by ordinary tests in
-	// xrpc/serviceauth and xrpc/org_tangled_event_notify_event_test.go
+	// a knot may take the whole pool until others get turned away, then it's cut to an equal share
+	registerTorture("notify-slot-share", "a knot with served repos and a hanging fetch takes the notify slots, then real knots arrive", func(r *tortureRun) {
+		pool := int(r.param("slots", 16))
+		hold := r.duration("fetch_hold", 5*time.Second)
+		budget := r.duration("legit_budget", 90*time.Second)
+		const commits = 6
+		workflows := map[string]string{"ci.yaml": tortureWorkflow("sleep 20ms")}
+
+		w := newTortureWorld(r)
+		w.maxJobs = 8
+		w.notifySlots = pool
+		r.gauge("notify_inflight", w.abuseNotifyInflight)
+		legit := w.abuseKnots(3)
+		rs := w.abuseRepos(legit, "sharelegit", 2, commits, workflows)
+		hostile := w.abuseKnots(1)
+		hrs := w.abuseRepos(hostile, "sharehostile", 12, commits, workflows)
+		w.boot()
+		w.abuseServe(r, append(append([]*tortureRepo{}, rs...), hrs...))
+		hk := hostile[0]
+		hk.gitDelay.Store(hold.Nanoseconds())
+
+		atkCtx, stopAtk := context.WithCancel(context.Background())
+		defer stopAtk()
+		var ds []pushDelivery
+		for _, repo := range hrs {
+			ds = append(ds, pushRange(repo, 0, commits)...)
+		}
+		var hst deliveryStats
+		var atk sync.WaitGroup
+		atk.Go(func() { w.flood(atkCtx, ds, 4*pool, 1000, &hst) })
+		shared := pool - poolReserve(pool)
+		reached := r.waitFor(30*time.Second, func() bool { return w.abuseHeld(hk.host()) >= float64(shared) })
+		r.check("an idle pool lets one knot use all of it but the reserve", reached, "the hostile knot held %.0f of %d slots, want the %d that aren't the reserve while nobody else waits", w.abuseHeld(hk.host()), pool, shared)
+		first := w.notifyWith(context.Background(), http.DefaultClient, pushRange(rs[0], 0, 1)[0])
+		r.metric("first_legit_notify_ms", float64(first.elapsed.Milliseconds()))
+		r.check("a real knot gets the reserve at once while a hanging knot holds the rest", first.status == http.StatusOK && first.elapsed <= 2*time.Second,
+			"the first legit push answered %d after %v, want 200 within 2s", first.status, first.elapsed.Round(time.Millisecond))
+		r.check("a hanging knot never holds the reserve", w.abuseHeld(hk.host()) <= float64(shared), "the hostile knot held %.0f of %d slots, want at most %d", w.abuseHeld(hk.host()), pool, shared)
+
+		// sample only after the first hostile calls have run out their hold
+		var peak atomic.Int64
+		stopSample := make(chan struct{})
+		sampled := make(chan struct{})
+		go func() {
+			defer close(sampled)
+			select {
+			case <-time.After(hold + 2*time.Second):
+			case <-stopSample:
+				return
+			}
+			for {
+				select {
+				case <-stopSample:
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+				if held := int64(w.abuseHeld(hk.host())); held > peak.Load() {
+					peak.Store(held)
+				}
+			}
+		}()
+
+		legitCtx, cancel := context.WithTimeout(context.Background(), budget)
+		var st deliveryStats
+		start := time.Now()
+		w.outboxes(legitCtx, abuseQueues(rs, 0, commits), &st)
+		took := time.Since(start)
+		cancel()
+		close(stopSample)
+		<-sampled
+		stopAtk()
+		atk.Wait()
+
+		st.report(r, "legit_")
+		hst.report(r, "hostile_")
+		r.metric("legit_flush_s", took.Seconds())
+		r.metric("hostile_peak_held_after_hold", float64(peak.Load()))
+		want := len(rs) * commits
+		r.check("real knots get all their pushes delivered while a knot hangs on the slots", st.accepted.len() == want, "%d of %d legit pushes accepted within %v", st.accepted.len(), want, budget)
+		// one other knot waiting gets half the pool, with a floor of 2
+		share := int64(max(2, pool/2))
+		r.check("a hanging knot is cut back to its share once others wait", peak.Load() <= share, "the hostile knot held up to %d of %d slots after the real knots were turned away, share with one other waiting is %d", peak.Load(), pool, share)
+	})
+
 	registerTorture("notify-bad-tokens", "a flood of forged tokens naming a real knot against that knot's own notifies", func(r *tortureRun) {
 		conc := 16
 		resolveDelay := 20 * time.Millisecond
@@ -280,7 +377,7 @@ func init() {
 		w.abuseServe(r, rs)
 		k, repo := ks[0], rs[0]
 		body := w.notifyBody(repo, "refs/heads/main", zeroSha, repo.shas[0])
-		// the first push does the real work, every later one is a cheap replay
+		// the first push does the real work, the flood only ever replays it
 		if reply := w.post(context.Background(), http.DefaultClient, w.token(k), body); reply.status != http.StatusOK {
 			r.t.Fatalf("first legit notify answered %d: %s", reply.status, reply.body)
 		}
@@ -301,7 +398,6 @@ func init() {
 		}
 		forged := sign(w.spindleDid(), time.Minute, bad)
 
-		// does a real knot's traffic feel the forged flood, with every lookup costing resolveDelay
 		w.ids.delay.Store(int64(resolveDelay))
 		probe := func(ctx context.Context, lat *latencies, notOK *atomic.Int64) {
 			client := &http.Client{Timeout: 10 * time.Second}
@@ -345,8 +441,6 @@ func init() {
 		r.check("legit median under forged flood stays near its quiet median (N1)", floodP50 <= 3*baseP50+50*time.Millisecond, "median %v quiet, %v under flood, want <= 3x quiet + 50ms", baseP50.Round(time.Millisecond), floodP50.Round(time.Millisecond))
 	})
 
-	// N7. repos whose webhooks accept the request and never answer, pushes that keep coming, and
-	// healthy repos on another knot that share the 8 delivery workers and the 256 slot queue
 	registerTorture("webhooks-hang", "webhooks that never answer, sharing the delivery pool with healthy repos", func(r *tortureRun) {
 		badRepos := r.load("bad_repos", 6)
 		hooksPer := 4
@@ -366,7 +460,7 @@ func init() {
 		w.abuseServe(r, append(append([]*tortureRepo{}, bad...), good...))
 
 		hung, fast := newAbuseHook(r, hang), newAbuseHook(r, 0)
-		// a delivery lane is a hostname, so the healthy target gets another name for the same loopback
+		// lanes are keyed by hostname, so localhost gets its own lane on the same loopback
 		fastURL := strings.Replace(fast.srv.URL, "127.0.0.1", "localhost", 1)
 		for _, repo := range bad {
 			for i := range hooksPer {
@@ -409,7 +503,7 @@ func init() {
 			}
 			hookLat.add(seen.Sub(at))
 		}
-		// a delivery that never came waited the whole settle time, or the percentile only sees the lucky ones
+		// missing deliveries count as the full settle time, or the p99 only sees the lucky ones
 		for range missing {
 			hookLat.add(settle)
 		}
@@ -436,9 +530,6 @@ func init() {
 		r.check("a push isn't slowed by the delivery backlog (N7)", pushP99 <= 3*time.Second, "healthy notify p99 %v, want <= 3s", pushP99.Round(time.Millisecond))
 	})
 
-	// N4. one repo whose git fetch hangs while other repos get pushes, the repo itself gets a
-	// refresh and a new repo shows up through jetstream. the hold is per git request, so the
-	// real hold is several times it
 	registerTorture("notify-hung-fetch", "one repo whose git fetch hangs while other repos get pushes", func(r *tortureRun) {
 		victims := 3
 		hold := r.duration("git_hold", 10*time.Second)
@@ -480,7 +571,6 @@ func init() {
 			})
 		}
 
-		// a refresh of the stuck repo itself, then a new repo that has nothing to do with it
 		var refresh time.Duration
 		var refreshErr error
 		wg.Go(func() {

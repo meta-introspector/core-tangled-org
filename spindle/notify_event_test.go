@@ -3,6 +3,7 @@ package spindle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -151,7 +152,6 @@ func (h *hookEnv) seedPushPipeline(t *testing.T, id, ref, oldSha, newSha string)
 	if err := h.s.db.CreatePipeline(record); err != nil {
 		t.Fatal(err)
 	}
-	// a push that made a pipeline was announced when it was first handled
 	if _, err := h.s.db.RecordPush(testRepoDid, ref, oldSha, newSha, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -308,14 +308,22 @@ func TestNotifyEventAnswersAnErrorWhenTheWorkFails(t *testing.T) {
 	h.expectPush(t)
 }
 
-func TestNotifyEventRefusesPastTheInflightCap(t *testing.T) {
+func TestNotifyEventRefusesPastThePool(t *testing.T) {
 	h := newHookEnv(t)
-	h.s.notifyInflight.Store(notifyMaxInflight)
+	h.s.cfg.Server.NotifySlots = 3
+	others := []string{"one.test", "two.test", "three.test"}
+	for _, host := range others {
+		if !h.s.notifySlots.acquire(host, h.s.notifyLimits()) {
+			t.Fatal("slot refused below the pool")
+		}
+	}
 	_, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main", "skip-ci"))
 	if !errors.Is(err, xrpc.ErrNotifyBusy) {
 		t.Fatalf("err = %v, want ErrNotifyBusy", err)
 	}
-	h.s.notifyInflight.Store(0)
+	for _, host := range others {
+		h.s.notifySlots.release(host)
+	}
 	h.notify(t, pushEvent("refs/heads/main", "skip-ci"))
 	h.expectPush(t)
 }
@@ -369,29 +377,32 @@ func TestAdmitChangedFilesUnderBudget(t *testing.T) {
 		return paths
 	}
 
-	if got := admitChangedFiles([]string{"a.go", "b/c.go"}); !slices.Equal(got, []string{"a.go", "b/c.go"}) {
-		t.Errorf("small listing = %v, want both paths", got)
+	if got, ok := admitChangedFiles([]string{"a.go", "b/c.go"}); !ok || !slices.Equal(got, []string{"a.go", "b/c.go"}) {
+		t.Errorf("small listing = %v, %v, want both paths", got, ok)
 	}
-	if got := admitChangedFiles(repeatedPaths(11000)); got != nil {
-		t.Errorf("listing over the entry cap = %v, want nil", got)
+	if got, ok := admitChangedFiles(repeatedPaths(11000)); ok || got != nil {
+		t.Errorf("listing over the entry cap = %v, %v, want nothing admitted", got, ok)
 	}
 	wide := repeatedPaths(8192)
-	if got := admitChangedFiles(wide); !slices.Equal(got, wide) {
-		t.Errorf("listing at the entry cap = %d paths, want all %d", len(got), len(wide))
+	if got, ok := admitChangedFiles(wide); !ok || !slices.Equal(got, wide) {
+		t.Errorf("listing at the entry cap = %d paths, %v, want all %d", len(got), ok, len(wide))
+	}
+	if got, ok := admitChangedFiles(nil); !ok || got == nil || len(got) != 0 {
+		t.Errorf("an empty listing = %v, %v, want an admitted list that is empty and not nil", got, ok)
 	}
 	big := make([]string, 11000)
 	for i := range big {
 		big[i] = string(make([]byte, 64))
 	}
-	if got := admitChangedFiles(big); got != nil {
-		t.Errorf("listing over the byte budget = %d paths, want nil", len(got))
+	if got, ok := admitChangedFiles(big); ok || got != nil {
+		t.Errorf("listing over the byte budget = %d paths, %v, want nothing admitted", len(got), ok)
 	}
 }
 
 func TestChangedFilesUnderBudgetGuardsFirstSight(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if got := changedFilesUnderBudget(context.Background(), quiet, "/nonexistent/repo", knotfeed.ObjectID{}, mustObjectID(testHexNew)); got != nil {
-		t.Errorf("first sight of a ref = %v, want nil without touching the repo", got)
+	if got, known := changedFilesUnderBudget(context.Background(), quiet, "/nonexistent/repo", knotfeed.ObjectID{}, mustObjectID(testHexNew)); known || got != nil {
+		t.Errorf("first sight of a ref = %v, %v, want unknown without touching the repo", got, known)
 	}
 }
 
@@ -422,7 +433,10 @@ func changedFilesInRealRepo(t *testing.T, format string) {
 	if err := gitutil.SparseSync(context.Background(), repoPath, synced, shaSecond.String(), "/.tangled/workflows"); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	got := changedFilesUnderBudget(context.Background(), quiet, synced, shaFirst, shaSecond)
+	got, known := changedFilesUnderBudget(context.Background(), quiet, synced, shaFirst, shaSecond)
+	if !known {
+		t.Error("shallow checkout changed files are unknown")
+	}
 	slices.Sort(got)
 	if want := []string{".tangled/workflows/ci.yaml", "src/app.go"}; !slices.Equal(got, want) {
 		t.Errorf("shallow checkout changed files = %v, want %v", got, want)
@@ -439,39 +453,17 @@ func changedFilesInRealRepo(t *testing.T, format string) {
 		{"a no-op revision range lists nothing", shaThird, shaThird, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := changedFilesUnderBudget(context.Background(), quiet, repoPath, tc.oldSha, tc.newSha)
+			got, known := changedFilesUnderBudget(context.Background(), quiet, repoPath, tc.oldSha, tc.newSha)
 			slices.Sort(got)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("changed files = %v, want %v", got, tc.want)
 			}
+			// a nil list reads as unknown, so an empty change set still has to be non-nil
+			if !known || got == nil {
+				t.Errorf("known = %v, list nil = %v, want a known list that is not nil", known, got == nil)
+			}
 		})
 	}
-}
-
-func TestNotifyEventRefusesPastTheKnotCap(t *testing.T) {
-	h := newHookEnv(t)
-	for range notifyMaxPerKnot {
-		if !h.s.knotInflight.acquire(h.k.Host) {
-			t.Fatal("slot refused below the cap")
-		}
-	}
-	_, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main", "skip-ci"))
-	if !errors.Is(err, xrpc.ErrNotifyBusy) {
-		t.Fatalf("err = %v, want ErrNotifyBusy for a knot at its cap", err)
-	}
-	if !h.s.knotInflight.acquire("other-knot.test") {
-		t.Error("one knot at its cap blocked another")
-	}
-	h.s.knotInflight.release("other-knot.test")
-
-	for range notifyMaxPerKnot {
-		h.s.knotInflight.release(h.k.Host)
-	}
-	if len(h.s.knotInflight.held) != 0 {
-		t.Errorf("held = %v, want the map emptied at zero", h.s.knotInflight.held)
-	}
-	h.notify(t, pushEvent("refs/heads/main", "skip-ci"))
-	h.expectPush(t)
 }
 
 func TestNotifyEventDoesNotLetGitNearAnInternalKnot(t *testing.T) {
@@ -485,5 +477,63 @@ func TestNotifyEventDoesNotLetGitNearAnInternalKnot(t *testing.T) {
 	}
 	if got := h.knot.count(); got != before {
 		t.Errorf("the knot saw %d requests, git should not have dialed a loopback host", got-before)
+	}
+}
+
+func TestPathsGatedWorkflowsRunWhenTheChangedFilesCantBeTold(t *testing.T) {
+	gated := workflow.Workflow{
+		Name:   ".tangled/workflows/ci.yml",
+		Engine: "nixery",
+		When:   []workflow.Constraint{{Event: []string{"push"}, Branch: []string{"main"}, Paths: []string{"src/**"}}},
+	}
+	compile := func(changed []string) int {
+		c := workflow.Compiler{
+			Trigger: tangled.Pipeline_TriggerMetadata{
+				Kind: string(workflow.TriggerKindPush),
+				Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main"},
+			},
+			ChangedFiles: changed,
+		}
+		return len(c.Compile([]workflow.Workflow{gated}).Workflows)
+	}
+
+	small, ok := admitChangedFiles([]string{"docs/guide.md"})
+	if !ok || compile(small) != 0 {
+		t.Errorf("a push that only touched docs ran the src workflow (known %v)", ok)
+	}
+
+	over := make([]string, changedFilesMaxCount+1)
+	for i := range over {
+		over[i] = "docs/f.md"
+	}
+	tooMany, ok := admitChangedFiles(over)
+	if ok || compile(tooMany) != 1 {
+		t.Errorf("a push with %d changed files didn't run the paths-gated workflow (known %v)", len(over), ok)
+	}
+}
+
+func TestOverBudgetPushIsLoggedWithItsFileCount(t *testing.T) {
+	repoPath := newSourceRepo(t, "sha1")
+	commit := func() knotfeed.ObjectID {
+		commitEverything(t, repoPath)
+		return mustObjectID(gitInDir(t, repoPath, "rev-parse", "HEAD"))
+	}
+	writeTestFile(t, filepath.Join(repoPath, "README.md"), "one\n")
+	before := commit()
+	for i := range changedFilesMaxCount + 1 {
+		writeTestFile(t, filepath.Join(repoPath, "gen", fmt.Sprintf("f%d.txt", i)), "x\n")
+	}
+	after := commit()
+
+	var logged strings.Builder
+	l := slog.New(slog.NewTextHandler(&logged, nil))
+	got, known := changedFilesUnderBudget(context.Background(), l, repoPath, before, after)
+	if known || got != nil {
+		t.Fatalf("changed files = %d, known %v, want unknown", len(got), known)
+	}
+	for _, want := range []string{before.String(), after.String(), fmt.Sprintf("files=%d", changedFilesMaxCount+1)} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("log %q lacks %q", logged.String(), want)
+		}
 	}
 }

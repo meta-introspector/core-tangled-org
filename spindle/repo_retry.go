@@ -42,7 +42,7 @@ func (r *repoRetries) fail(d *db.DB, did syntax.DID) (bool, error) {
 			if err != nil || exists {
 				return attempts, err
 			}
-			// made-up dids cost nothing to send, so a new one only gets in while there's room
+			// anyone can send a fake did, and new rows only fit while there's room
 			rows, err := d.CountRepoRetries()
 			if err == nil && rows >= repoRetryCap {
 				err = errRetryTableFull
@@ -75,7 +75,7 @@ func (r *repoRetries) next(prior int) (attempts int, due time.Time, retained boo
 		return attempts, time.Time{}, false
 	}
 	backoff := min(repoRetryBase<<(attempts-1), repoRetryMax)
-	// repos that failed in the same outage would otherwise all come due in the same second
+	// jitter stops everything that failed in one outage from coming due together
 	backoff -= rand.N(backoff / 4)
 	return attempts, r.clock().Add(backoff), true
 }
@@ -93,20 +93,38 @@ func (s *Spindle) repoJobWorkerCount() int {
 	return defaultRepoJobWorkers
 }
 
-// the refresh jobs live here too, so shutdown waits for them before the db closes
+func (s *Spindle) priorityJobWorkerCount() int {
+	if len(s.priorityKnots()) == 0 {
+		return 0
+	}
+	if n := s.cfg.Server.PriorityRepoJobWorkers; n > 0 {
+		return n
+	}
+	return max(1, s.repoJobWorkerCount()/4)
+}
+
+// the config can list a did or a host, and both get reduced to a host here
+func (s *Spindle) priorityKnots() map[string]bool {
+	return priorityKnotHosts(s.cfg.Server.PriorityKnots)
+}
+
+// refresh jobs run here too, and returning waits for them
 func (s *Spindle) retryFailedRepos(ctx context.Context) {
 	workers := s.repoJobWorkerCount()
-	s.retries.jobs.configure(workers, s.jobKnot)
+	s.retries.jobs.configure(workers, s.jobKnot, s.priorityKnots())
 	var pool sync.WaitGroup
 	for range workers {
 		pool.Go(func() { s.retries.jobs.work(ctx, s.runRepoJob) })
+	}
+	for range s.priorityJobWorkerCount() {
+		pool.Go(func() { s.retries.jobs.workPriority(ctx, s.runRepoJob) })
 	}
 	defer pool.Wait()
 
 	ticker := time.NewTicker(repoRetryTick)
 	defer ticker.Stop()
 	var lastPrune time.Time
-	// a crash can leave marks and pull events that were never tried, so they don't wait for the first tick
+	// after a crash there can be untried marks, kick now instead of waiting a tick
 	s.kickDueRepos()
 	for {
 		select {

@@ -20,7 +20,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -123,11 +122,12 @@ type Spindle struct {
 	retries   repoRetries
 	knots     *knotclient.Client
 
-	pushGroup       singleflight.Group
-	notifyInflight  atomic.Int32
-	knotInflight    knotSlots
-	notifyAdmission notifyAdmission
-	workflowDefs    workflowDefCache
+	pushGroup           singleflight.Group
+	notifySlots         notifySlots
+	notifyPriorityOnce  sync.Once
+	notifyPriorityHosts map[string]bool
+	notifyAdmission     notifyAdmission
+	workflowDefs        workflowDefCache
 }
 
 func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {

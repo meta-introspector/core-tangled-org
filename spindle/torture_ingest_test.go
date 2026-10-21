@@ -22,13 +22,11 @@ import (
 	"tangled.org/core/spindle/knotclient"
 )
 
-// copies of production values the scenarios reason with. when one changes the scenario that
-// uses it needs the new number, and a failing check is how that shows
+// copies of spindle/knotclient/knotclient.go values, change these with it
 const (
-	// spindle/knotclient/knotclient.go:27 pageSize and :28 maxListPages
 	ingListPageSize = 100
 	ingListPageCap  = 32
-	// the knot requests one repo refresh makes: manifest, owner declaration, collaborator list (spindle/repos.go ensureRepo)
+	// manifest, owner declaration, collaborator list (ensureRepo in spindle/repos.go)
 	ingRequestsPerRefresh = 3
 )
 
@@ -41,7 +39,7 @@ func (w *tortureWorld) isCollab(repo *tortureRepo, who syntax.DID) bool {
 	return err == nil && ok
 }
 
-// the knot knows first, jetstream only says that something changed
+// knot gets the record before jetstream hears about it
 func ingPutCollaborator(repo *tortureRepo, who syntax.DID) {
 	repo.knot.put(repo.did, org_tangled.GraphCollaboratorNSID, who.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
 }
@@ -56,7 +54,6 @@ func (w *tortureWorld) revokeCollaborator(repo *tortureRepo, who syntax.DID) int
 	return w.emitCollaborator(repo, who, jmodels.CommitOperationDelete)
 }
 
-// true once the jetstream reader is past the event at us
 func ingConsumed(w *tortureWorld, us int64, within time.Duration) bool {
 	return w.r.waitFor(within, func() bool {
 		s := w.spindle()
@@ -89,7 +86,7 @@ func ingManifestReads(knots []*tortureKnot) int64 {
 	return n
 }
 
-// times a collaborator grant from the moment it is emitted to the moment casbin has it
+// the timer starts before the knot write, so latency includes it
 func (w *tortureWorld) probeGrant(repo *tortureRepo, who syntax.DID, within time.Duration, applied *latencies, missed *atomic.Int64, waiters *sync.WaitGroup) int64 {
 	start := time.Now()
 	us := w.grantCollaborator(repo, who)
@@ -103,7 +100,7 @@ func (w *tortureWorld) probeGrant(repo *tortureRepo, who syntax.DID, within time
 	return us
 }
 
-// the most requests one counter saw in any second, sampled every 100ms
+// peak growth of count over any 1s, sampled every 100ms
 type ingBurst struct {
 	peak atomic.Int64
 	stop chan struct{}
@@ -143,7 +140,6 @@ func (b *ingBurst) finish() int64 {
 	return b.peak.Load()
 }
 
-// most retries sharing one due second, and how many different seconds there are
 func ingDueSpread(w *tortureWorld) (sameSecond, distinct int) {
 	s := w.spindle()
 	if s == nil {
@@ -167,9 +163,6 @@ func ingDueSpread(w *tortureWorld) (sameSecond, distinct int) {
 }
 
 func init() {
-	// crafted manifests from dids nobody admitted, on a closed spindle. some point at a slow
-	// knot and pds, some have no knot service at all, and a served repo keeps getting real
-	// collaborator events while it all queues up on the single jetstream reader
 	registerTorture("ingest-hostile-manifests", "crafted manifests from unadmitted dids while a served repo keeps getting events", func(r *tortureRun) {
 		slow := r.load("slow_attackers", 20)
 		noKnot := r.load("noknot_attackers", 200)
@@ -203,7 +196,7 @@ func init() {
 			last = w.js.commit(did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, manifestRecord(owner, "x", w.spindleDid()))
 		}
 
-		// these owners are on the allow-list, so only the missing knot stops them (ING-2 past the enrollment check)
+	// owners are allowlisted, so only the missing knot stops these
 		for i := range enrolledNoKnot {
 			did := syntax.DID(fmt.Sprintf("did:plc:enrollednk%05d", i))
 			owner := syntax.DID(fmt.Sprintf("did:plc:enrolledowner%05d", i))
@@ -223,7 +216,7 @@ func init() {
 		}
 		waiters.Wait()
 		drained := ingConsumed(w, last, within)
-		// the reader is past the events once they are marked, the jobs behind them take longer
+		// the reader being past an event doesn't mean its repo job finished
 		r.waitFor(time.Minute, func() bool { return w.countRows("select count(*) from repo_retries") == 0 })
 
 		r.latency("legit_apply", &applied)
@@ -254,8 +247,6 @@ func init() {
 		}
 	})
 
-	// a jetstream gap on a spindle with many repos, a changed few that only hydrant can bring
-	// back, live events arriving the whole time, and then a second gap while it runs
 	registerTorture("ingest-gap-catchup", "a jetstream gap with many repos, live events during it, then a second gap", func(r *tortureRun) {
 		n := r.load("repos", 60)
 		knots := int(r.param("knots", 3))
@@ -288,7 +279,7 @@ func init() {
 			return float64(len(pending))
 		})
 
-		// the cursor has to be saved past everything, or a boot just replays
+		// the cursor needs to pass everything or the next boot replays it
 		at := w.js.filler()
 		ingConsumed(w, at, 30*time.Second)
 		w.stop()
@@ -334,7 +325,7 @@ func init() {
 		started := r.waitFor(time.Minute, func() bool { return len(w.hyd.erasedDids()) > erasedBefore })
 		gaps := 1
 		if secondGap && started {
-			// probes in flight would be forgotten with the history, so let them land first
+			// forget drops the history, so probes in flight have to land first
 			paused.Store(true)
 			ingConsumed(w, lastUS.Load(), 30*time.Second)
 			w.js.forget()
@@ -379,18 +370,17 @@ func init() {
 		r.check("ING-3 catch-up brings back what changed during the gap", finished, "finished %v, waited up to %v for no pending dids and every changed repo synced", finished, budget)
 		r.check("ING-3 live events apply during the catch-up", missed.Load() == 0 && applied.quantile(1) <= probeBudget,
 			"%d probes applied, %d missed, slowest %v, want within %v", applied.len(), missed.Load(), applied.quantile(1), probeBudget)
-		// what a first catch-up backfilled lacks the events of a second gap, so every did goes again once per gap
+		// each gap can erase every did once, so the limit scales with gaps
 		r.check("ING-3 a gap erases each did at most once", float64(erased) <= float64(dids*gaps)*1.05,
 			"%d erases for %d dids over %d gaps", erased, dids, gaps)
-		// the probes are live events that refresh their repos on purpose, so they are not the catch-up's
+		// probes refresh their repos too, so take them out
 		catchUpRefreshes := refreshes - float64(applied.len())/float64(n)
 		r.metric("catchup_refreshes_per_repo", catchUpRefreshes)
-		// the catch-up's own mark, plus a second one when the owner's backfilled declaration got a job started before it
-		r.check("ING-3 each served repo is refreshed at most 1.5 times per gap", catchUpRefreshes <= 1.5*float64(gaps),
+		// the 0.2 is slack for a record that lands while the repo job runs
+		r.check("ING-3 each served repo is refreshed at most 1.2 times per gap", catchUpRefreshes <= 1.2*float64(gaps),
 			"%.2f refreshes per repo over %d gaps without the %d probe events", catchUpRefreshes, gaps, applied.len())
 	})
 
-	// a burst of collaborator grants and revokes on one repo, then a list past the page cap
 	registerTorture("ingest-collab-churn", "a burst of collaborator grants and revokes, then a list past the page cap", func(r *tortureRun) {
 		events := r.load("events", 200)
 		pool := 40
@@ -465,7 +455,7 @@ func init() {
 		if oversize == 0 {
 			return
 		}
-		// past the page cap the list errors out, so a revoke has to still land
+		// the list errors past the page cap, so the revoke has to land anyway
 		victim := syntax.DID("did:plc:churnvictim")
 		w.grantCollaborator(repo, victim)
 		if !r.waitFor(30*time.Second, func() bool { return w.isCollab(repo, victim) }) {
@@ -480,14 +470,13 @@ func init() {
 		ingConsumed(w, us, time.Minute)
 		revoked := r.waitFor(10*time.Second, func() bool { return !w.isCollab(repo, victim) })
 		perEvent := float64(k.xrpc.Load()-oversizeBefore) / 2
-		// the job's failed full sync is a page cap of list requests plus a few, and each collaborator record one more
+		// a failed full sync is the page cap in lists plus a few more requests
 		r.metric("oversize_requests_per_event", perEvent)
 		r.metric("oversize_retry_rows", w.countRows("select count(*) from repo_retries"))
 		r.check("ING-6 a revoke applies even when the list is past the page cap", revoked, "revoked collaborator has access %v with %d collaborators on the knot, want none", !revoked, oversize)
 		r.check("ING-6 an oversized repo costs at most one failed sync per event", perEvent <= ingListPageCap+8, "%.0f knot requests per event, want at most %d", perEvent, ingListPageCap+8)
 	})
 
-	// every repo's refresh fails while the knots are down, then the knots come back
 	registerTorture("ingest-retry-herd", "every repo's refresh fails while the knots are down, then they come back", func(r *tortureRun) {
 		n := r.load("repos", 100)
 		knots := int(r.param("knots", 4))
@@ -572,7 +561,6 @@ func init() {
 		r.check("ING-2 the retry burst per knot stays bounded", float64(peak) <= burstCap, "%d requests in one second against one knot, want at most %.0f", peak, burstCap)
 	})
 
-	// the owner flips the manifest between this spindle and another one, as fast as spindle reacts
 	registerTorture("ingest-manifest-flap", "the owner flips the manifest between this spindle and another one", func(r *tortureRun) {
 		flips := r.load("flips", 40)
 		gitDelay := r.duration("git_delay", 2*time.Second)
@@ -589,7 +577,7 @@ func init() {
 			r.t.Fatal("the repo never got served with its collaborator")
 		}
 
-		// the seed already cost one schedule load, wait for its fetches to stop to price a single one
+		// wait for the seed's fetches to stop, so one load can be priced
 		seen, stableSince := int64(-1), time.Now()
 		r.waitFor(30*time.Second, func() bool {
 			if now := k.fetches.Load(); now != seen {
@@ -624,7 +612,7 @@ func init() {
 				forgetting.since(flipStart)
 			}
 			peak = max(peak, r.gaugeValue("goroutines"))
-			// where the goroutines sit is the whole answer, and they're gone by the time the check runs
+			// dump now, the goroutines are gone by the time the check runs
 			if !dumped && peak-baseGoroutines > goroutineSlack {
 				dumped = true
 				r.dumpGoroutines()
@@ -641,14 +629,13 @@ func init() {
 		r.check("ING-10 the repo ends up where the last manifest says", recovered && stuck == 0, "served with its collaborator %v, %d flips never took effect", recovered, stuck)
 		r.check("ING-10 flaps don't pile up goroutines behind clones", peak-baseGoroutines <= goroutineSlack, "goroutines peaked %.0f over the start with %.0f of slack", peak-baseGoroutines, goroutineSlack)
 		loads := float64(k.fetches.Load()-fetchesBefore) / float64(fetchesPerLoad)
-		// forgetting removes the clone, so every paced return to this spindle needs its own load
+		// forgetting drops the clone, so each return to this spindle loads again
 		r.check("ING-10 a paced flap loads schedules once per return", loads <= float64(flips/2)+1,
 			"%.1f schedule loads (%d git fetches at %d per load) for %d returns to this spindle", loads, k.fetches.Load()-fetchesBefore, fetchesPerLoad, flips/2)
 		r.check("ING-10 forgetting a repo isn't held up by a clone in flight", forgetting.quantile(1) <= gitDelay/2,
 			"slowest away flip took %v, a clone fetch is %v, want under half of it", forgetting.quantile(1), gitDelay)
 		r.settles("goroutines", baseGoroutines+goroutineSlack, time.Minute)
 
-		// the same flips with no waiting between them, all of them behind one repo job
 		burstFetches := k.fetches.Load()
 		var burstLast int64
 		for i := range flips {
@@ -669,10 +656,9 @@ func init() {
 			"%.1f schedule loads for %d unpaced flips, settled on the last manifest %v, want at most %.0f", burstLoads, flips, burstSettled, max(2, float64(flips)/8))
 	})
 
-	// a manifest event that lands while every db write fails. the mark is the only thing between the
-	// event and the repo job, so if the event counts as done the repo never learns of it
+	// the mark is the only way to the repo job, so a failed mark can't count as done
 	registerTorture("ingest-mark-fails", "the db is locked past its busy timeout while a manifest event lands", func(r *tortureRun) {
-		// sqlite's busy timeout is 5s (sqlite/sqlite.go)
+		// past the 5s sqlite busy timeout in sqlite/sqlite.go
 		lockHold := 8 * time.Second
 
 		w := newTortureWorld(r)
@@ -703,8 +689,6 @@ func init() {
 			"repo still served a minute after the db unlocked, the event that moved it away was dropped")
 	})
 
-	// one repo's knot hangs while the reader keeps going: other repos have to apply at once, the
-	// hung repo's own later events must land after it unsticks, and the cursor must not wait
 	registerTorture("ingest-hung-repo", "one repo's knot hangs while the reader keeps going", func(r *tortureRun) {
 		others := r.load("other_repos", 8)
 		events := int(r.param("other_events", 4))

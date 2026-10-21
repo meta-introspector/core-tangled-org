@@ -43,7 +43,7 @@ func (st *deliveryStats) seen(kind string) int {
 	return int(n.(*atomic.Int64).Load())
 }
 
-// 5xx answers that aren't the busy signal, which a knot retries forever
+// 503 is the busy signal, any other 5xx counts as a failure
 func (st *deliveryStats) serverErrors() int {
 	total := 0
 	st.statuses.Range(func(k, v any) bool {
@@ -66,9 +66,7 @@ func (st *deliveryStats) report(r *tortureRun, prefix string) {
 	})
 }
 
-// what knot2's outbox does: one delivery in flight per spindle, oldest first,
-// a did.json fetch and a fresh token per attempt, backoff 1s doubling to 60s
-// with no jitter that a success clears, and any 4xx but 408/429 drops the event
+// 4xx but 408 and 429 drops the event, everything else backs off like knot2's outbox
 func (w *tortureWorld) knotOutbox(ctx context.Context, queue []pushDelivery, st *deliveryStats) {
 	client := &http.Client{Timeout: time.Minute}
 	backoff := time.Duration(0)
@@ -99,7 +97,6 @@ func (w *tortureWorld) knotOutbox(ctx context.Context, queue []pushDelivery, st 
 	}
 }
 
-// many knots coming back at once, each with its own outbox
 func (w *tortureWorld) outboxes(ctx context.Context, queues map[*tortureKnot][]pushDelivery, st *deliveryStats) *latencies {
 	var finished latencies
 	start := time.Now()
@@ -114,8 +111,7 @@ func (w *tortureWorld) outboxes(ctx context.Context, queues map[*tortureKnot][]p
 	return &finished
 }
 
-// a knot that ignores the outbox rules: many deliveries at once, retrying
-// busy answers on its own short backoff
+// no outbox rules here, retries start at 50ms and cap at 2s
 func (w *tortureWorld) flood(ctx context.Context, ds []pushDelivery, concurrency, maxAttempts int, st *deliveryStats) {
 	var wg sync.WaitGroup
 	work := make(chan pushDelivery)
@@ -156,7 +152,6 @@ func (w *tortureWorld) notifyWith(ctx context.Context, client *http.Client, d pu
 	return w.post(ctx, client, w.token(d.repo.knot), w.notifyBody(d.repo, d.ref, d.oldSha, d.newSha))
 }
 
-// commits from..to of a repo as consecutive pushes to main, in history order
 func pushRange(repo *tortureRepo, from, to int) []pushDelivery {
 	old := zeroSha
 	if from > 0 {
@@ -170,7 +165,6 @@ func pushRange(repo *tortureRepo, from, to int) []pushDelivery {
 	return out
 }
 
-// every commit as its own push to main
 func pushesOf(repo *tortureRepo, n int) []pushDelivery { return pushRange(repo, 0, n) }
 
 func ownerFor(i, perOwner int) syntax.DID {
@@ -179,12 +173,11 @@ func ownerFor(i, perOwner int) syntax.DID {
 
 func (w *tortureWorld) drained(within time.Duration) bool {
 	return w.r.waitFor(within, func() bool {
-		// a dequeued job is off the jobs table before the engine counts it as running
+		// jobs goes first, a dequeued job leaves the table before it shows as running
 		return w.countRows("select count(*) from jobs") == 0 && w.eng.running.Load() == 0 && w.unfinishedWorkflows() == 0
 	})
 }
 
-// once the queue is empty anything still pending or running is stuck
 func (w *tortureWorld) unfinishedWorkflows() float64 {
 	return w.countRows(`
 		select count(*) from workflow_statuses ws
@@ -194,7 +187,6 @@ func (w *tortureWorld) unfinishedWorkflows() float64 {
 		) and ws.status in ('pending', 'running')`)
 }
 
-// knots with repos with pushes, all served before the load starts
 func (w *tortureWorld) pushWorld(knots, repos, pushes int, workflows map[string]string) []*tortureRepo {
 	for range knots {
 		w.addKnot()
@@ -217,7 +209,6 @@ func (w *tortureWorld) checkPipelines(r *tortureRun, want int, what string) {
 }
 
 func init() {
-	// knots coming back with full outboxes, the way knot2 sends them
 	registerTorture("notify-outbox-flush", "knots coming back with full outboxes, the way knot2 sends them", func(r *tortureRun) {
 		knots := r.load("knots", 12)
 		perKnot := 4
@@ -236,13 +227,13 @@ func init() {
 			for _, d := range pushesOf(repo, pushes) {
 				queues[repo.knot] = append(queues[repo.knot], d)
 				unique++
-				// a knot that lost its ack resends, so the same push comes twice
+				// a lost ack makes the knot resend, so some pushes come twice
 				if rand.Float64() < dupRate {
 					queues[repo.knot] = append(queues[repo.knot], d)
 				}
 			}
 		}
-		// repos on one knot interleave like real pushes would
+		// shuffles across repos, a repo's own pushes keep their order
 		for _, q := range queues {
 			rand.Shuffle(len(q), func(i, j int) {
 				if q[i].repo != q[j].repo {
@@ -265,7 +256,6 @@ func init() {
 		r.settles("goroutines", baseGoroutines+20, 30*time.Second)
 	})
 
-	// one knot that ignores the outbox discipline and blasts the per-knot and global caps
 	registerTorture("notify-flood", "one knot that ignores the outbox discipline and blasts the caps", func(r *tortureRun) {
 		repos := r.load("repos", 16)
 		pushes := 10
