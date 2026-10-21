@@ -399,10 +399,9 @@ ticket() {
 }
 
 pull_patch() {
-  knot_write "$1" "$CORE_DID" org.tangled.review.patch "$(jq -nc \
-    --arg ticket "$(t_uri=${2%% *}; printf '%s' "${t_uri##*/}")" --arg base "$3" --arg head "$4" --arg at "$5" \
-    '{"$type":"org.tangled.review.patch", ticket:$ticket,
-      base:{oid:$base}, head:{oid:$head}, createdAt:$at}')" >/dev/null
+  knot_call "$1" "$CORE_DID" org.tangled.review.submitPatch "$(jq -nc \
+    --arg ticket "$(t_uri=${2%% *}; printf '%s' "${t_uri##*/}")" --arg base "$3" --arg head "$4" --arg source "$CORE_DID" \
+    '{patch:{ticket:$ticket, base:{oid:$base}, head:{oid:$head}, sourceRepo:$source}}')" >/dev/null
 }
 
 comment() {
@@ -473,36 +472,36 @@ t=$(ticket "$BOB_DID" open 2026-08-14T07:00:00Z "lexicons: Tangled 1.0" \
 
 - \`org.tangled.*\` replaces \`sh.tangled.*\`
 - tickets cover both issues and pulls" sv-fe)
-pull_patch "$BOB_DID" "$t" 912ecc1546e8a3698d7d68a9120ddc78fbf934d9 0e96abbc399191e105951f0fc3338b7936451ca5 2026-08-14T07:04:02Z
+pull_patch "$BOB_DID" "$t" 912ecc1546e8a3698d7d68a9120ddc78fbf934d9 0e96abbc399191e105951f0fc3338b7936451ca5
 c=$(comment "$ALICE_DID" "$t" 2026-08-15T10:00:00Z "Big one. Can the webhook lexicons land separately?")
 comment "$BOB_DID" "$t" 2026-08-15T11:30:00Z "They depend on the new markup types, so I'd rather keep them together." "$c" >/dev/null
-pull_patch "$BOB_DID" "$t" 8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef 778fe6786af294b13c74ee45973cf6a8791dd0bb 2026-08-19T13:00:41Z
+pull_patch "$BOB_DID" "$t" 8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef 778fe6786af294b13c74ee45973cf6a8791dd0bb
 comment "$CHARLIE_DID" "$t" 2026-08-20T09:15:00Z "Rebased version reads much better. \`feed.reaction\` still needs an open enum though." >/dev/null
-pull_patch "$BOB_DID" "$t" 928e8aca42bbbb8514cd666a780ac12f340fff96 a30623cbe5ea1e0e945cc94d8e9529320fe25577 2026-09-04T19:06:18Z
+pull_patch "$BOB_DID" "$t" 928e8aca42bbbb8514cd666a780ac12f340fff96 a30623cbe5ea1e0e945cc94d8e9529320fe25577
 comment "$ALICE_DID" "$t" 2026-09-05T08:40:00Z "Merge patches look good now." >/dev/null
-pull_patch "$BOB_DID" "$t" 244eca1ec71c6c236118634ca3a6194a39f42246 5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e 2026-09-14T07:09:10Z
+pull_patch "$BOB_DID" "$t" 244eca1ec71c6c236118634ca3a6194a39f42246 5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e
 c=$(comment "$ALICE_DID" "$t" 2026-09-14T10:00:00Z "LGTM once CI is green.")
 comment "$DAVID_DID" "$t" 2026-09-14T10:20:00Z "+1, the closed enum is fine as a stopgap." "$c" >/dev/null
 
 t=$(ticket "$DAVID_DID" open 2026-09-22T10:40:00Z "appview: ref based PR" \
   "Pulls point at refs instead of carrying a patch blob, so the knot computes the diff." master wontfix)
-pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d f3c356fc8da46818a8ab0c24f22ee61854fe4b5f 2026-09-22T10:42:35Z
+pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d f3c356fc8da46818a8ab0c24f22ee61854fe4b5f
 c=$(comment "$ALICE_DID" "$t" 2026-09-23T09:00:00Z "Should this go through gitmirror instead of hitting the knot directly?")
 comment "$DAVID_DID" "$t" 2026-09-23T09:45:00Z "Good call, reworked it on top of gitmirror." "$c" >/dev/null
-pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 2026-09-24T08:30:00Z
+pull_patch "$DAVID_DID" "$t" 01117fddd3502c57bc20a65a75a66a4900d5d67d 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8
 comment "$BOB_DID" "$t" 2026-09-24T12:00:00Z "Interdiff is just the gitmirror switch, nice." >/dev/null
 
 t=$(ticket "$CHARLIE_DID" open 2026-07-01T09:00:00Z "appview/repo/search: improve ui/ux" \
   "Tightens up the repo search page: denser results, clearer empty state." master)
-pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 7116cc7d955fc6af8f15fe1f1e424c7ddf48730f 2026-07-01T09:05:00Z
+pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 7116cc7d955fc6af8f15fe1f1e424c7ddf48730f
 c=$(comment "$BOB_DID" "$t" 2026-07-01T14:00:00Z "The symbol column is noisy on narrow screens, can we drop it?")
 comment "$CHARLIE_DID" "$t" 2026-07-02T08:30:00Z "Sure, pushed a commit that removes it." "$c" >/dev/null
-pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 e4c43a831b72aa65a58db870bee81ce5cabc4159 2026-07-02T08:25:00Z
+pull_patch "$CHARLIE_DID" "$t" a077dbf3c4a4c2f2843da9109c80c2ef55182893 e4c43a831b72aa65a58db870bee81ce5cabc4159
 comment "$ALICE_DID" "$t" 2026-07-02T11:00:00Z "Looks good to me." >/dev/null
 
 t=$(ticket "$BOB_DID" open 2026-07-10T16:00:00Z "appview/tabSelector: show the selected value on mobile" \
   "The pull state selector collapses to an icon on small screens, this shows the value next to it." master)
-pull_patch "$BOB_DID" "$t" 2015eb6c9a59b66f18957ff92e0c4f90cbf8a281 ba4f5a246efb591ac1c44919fd4cd152776adc32 2026-07-10T16:02:00Z
+pull_patch "$BOB_DID" "$t" 2015eb6c9a59b66f18957ff92e0c4f90cbf8a281 ba4f5a246efb591ac1c44919fd4cd152776adc32
 comment "$DAVID_DID" "$t" 2026-07-11T09:00:00Z "Tested on an iPhone SE, fits fine." >/dev/null
 comment "$ALICE_DID" "$t" 2026-07-11T10:15:00Z "Can you add a screenshot to the description?" >/dev/null
 
