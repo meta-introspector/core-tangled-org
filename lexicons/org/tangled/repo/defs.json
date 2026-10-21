@@ -29,8 +29,17 @@
         "starCount": { "type": "integer" },
         "openIssueCount": { "type": "integer" },
         "openPullCount": { "type": "integer" },
+        "primaryLanguage": { "type": "string", "description": "Largest language on the default branch, by bytes." },
         "viewer": { "type": "ref", "ref": "#viewerState" },
         "isStarred": { "type": "boolean" }
+      }
+    },
+    "language": {
+      "type": "object",
+      "required": ["name", "size"],
+      "properties": {
+        "name": { "type": "string" },
+        "size": { "type": "integer", "description": "Total size of files in this language, in bytes." }
       }
     },
     "viewerState": {

@@ -49,6 +49,7 @@ pub(crate) async fn get_repo_by_name(
         git: refs.map(|refs| GitInfo {
             default_branch: refs.default_branch,
             is_empty: refs.refs.is_empty(),
+            languages: None,
             extra_data: Default::default(),
         }),
         extra_data: Default::default(),

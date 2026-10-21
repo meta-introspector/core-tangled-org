@@ -2,6 +2,16 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import * as OrgTangledActorDefs from "../actor/defs.js";
 
+const _languageSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.repo.defs#language"),
+  ),
+  name: /*#__PURE__*/ v.string(),
+  /**
+   * Total size of files in this language, in bytes.
+   */
+  size: /*#__PURE__*/ v.integer(),
+});
 const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.repo.defs#repoViewBasic"),
@@ -16,6 +26,10 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   get owner() {
     return OrgTangledActorDefs.profileViewBasicSchema;
   },
+  /**
+   * Largest language on the default branch, by bytes.
+   */
+  primaryLanguage: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
   slug: /*#__PURE__*/ v.string(),
   starCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   get viewer() {
@@ -48,22 +62,26 @@ const _viewerStateSchema = /*#__PURE__*/ v.object({
   star: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
 });
 
+type language$schematype = typeof _languageSchema;
 type repoViewBasic$schematype = typeof _repoViewBasicSchema;
 type sourceExternal$schematype = typeof _sourceExternalSchema;
 type sourceTangled$schematype = typeof _sourceTangledSchema;
 type viewerState$schematype = typeof _viewerStateSchema;
 
+export interface languageSchema extends language$schematype {}
 export interface repoViewBasicSchema extends repoViewBasic$schematype {}
 export interface sourceExternalSchema extends sourceExternal$schematype {}
 export interface sourceTangledSchema extends sourceTangled$schematype {}
 export interface viewerStateSchema extends viewerState$schematype {}
 
+export const languageSchema = _languageSchema as languageSchema;
 export const repoViewBasicSchema = _repoViewBasicSchema as repoViewBasicSchema;
 export const sourceExternalSchema =
   _sourceExternalSchema as sourceExternalSchema;
 export const sourceTangledSchema = _sourceTangledSchema as sourceTangledSchema;
 export const viewerStateSchema = _viewerStateSchema as viewerStateSchema;
 
+export interface Language extends v.InferInput<typeof languageSchema> {}
 export interface RepoViewBasic extends v.InferInput<
   typeof repoViewBasicSchema
 > {}

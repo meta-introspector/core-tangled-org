@@ -60,6 +60,14 @@
         "isEmpty": {
           "type": "boolean",
           "description": "True if `refs` in `org.tangled.git.refs/self` record is empty."
+        },
+        "languages": {
+          "type": "array",
+          "description": "Languages on the default branch ordered by size, largest first. Absent until the mirror has indexed the repo.",
+          "items": {
+            "type": "ref",
+            "ref": "org.tangled.repo.defs#language"
+          }
         }
       }
     }

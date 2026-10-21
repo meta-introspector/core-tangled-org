@@ -254,6 +254,7 @@ export * as ShTangledGitTempGetTag from "./types/sh/tangled/git/temp/getTag.js";
 export * as ShTangledGitTempGetTree from "./types/sh/tangled/git/temp/getTree.js";
 export * as ShTangledGitTempListBranches from "./types/sh/tangled/git/temp/listBranches.js";
 export * as ShTangledGitTempListCommits from "./types/sh/tangled/git/temp/listCommits.js";
+export * as ShTangledGitTempListIndexedLanguages from "./types/sh/tangled/git/temp/listIndexedLanguages.js";
 export * as ShTangledGitTempListLanguages from "./types/sh/tangled/git/temp/listLanguages.js";
 export * as ShTangledGitTempListTags from "./types/sh/tangled/git/temp/listTags.js";
 export * as ShTangledGitTemp2GetBlame from "./types/sh/tangled/git/temp2/getBlame.js";

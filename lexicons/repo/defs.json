@@ -15,6 +15,7 @@
         "starCount": { "type": "integer" },
         "openIssueCount": { "type": "integer" },
         "openPullCount": { "type": "integer" },
+        "primaryLanguage": { "type": "string", "description": "Largest language on the default branch, by bytes." },
         "viewer": { "type": "ref", "ref": "#viewerState" },
         "isStarred": { "type": "boolean" }
       }

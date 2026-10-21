@@ -16,6 +16,10 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   get owner() {
     return ShTangledActorDefs.profileViewBasicSchema;
   },
+  /**
+   * Largest language on the default branch, by bytes.
+   */
+  primaryLanguage: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
   slug: /*#__PURE__*/ v.string(),
   starCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   get viewer() {
