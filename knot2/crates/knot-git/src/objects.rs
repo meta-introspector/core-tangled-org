@@ -647,6 +647,7 @@ impl Repo {
             .map_err(|error| GitError::Backend(error.to_string()))?;
 
         let mut changes = Vec::new();
+        let mut emptied = std::collections::HashMap::new();
         old_tree
             .changes()
             .map_err(|error| GitError::Backend(error.to_string()))?
@@ -656,6 +657,24 @@ impl Repo {
                     RepoPath::new(location.to_string())
                         .map_err(|error| GitError::Decode(error.to_string()))
                 };
+                // folders show up as their own entries, but only files are changes, the walk
+                // reports what's inside them separately
+                let only_folders = match &change {
+                    Change::Addition { entry_mode, .. }
+                    | Change::Deletion { entry_mode, .. }
+                    | Change::Rewrite { entry_mode, .. } => entry_mode.is_tree(),
+                    Change::Modification {
+                        previous_entry_mode,
+                        entry_mode,
+                        ..
+                    } => previous_entry_mode.is_tree() && entry_mode.is_tree(),
+                };
+                if only_folders {
+                    if let Change::Deletion { location, id, .. } = &change {
+                        emptied.insert(tree_path(location)?, Oid::from(id.detach()));
+                    }
+                    return Ok(ControlFlow::Continue(()));
+                }
                 let mapped = match change {
                     Change::Addition { location, id, .. } => FileChange::Added {
                         path: tree_path(location)?,
@@ -664,6 +683,16 @@ impl Repo {
                     Change::Deletion { location, id, .. } => FileChange::Deleted {
                         path: tree_path(location)?,
                         oid: Oid::from(id.detach()),
+                    },
+                    // a file that became a folder is gone, what's in the folder comes as additions
+                    Change::Modification {
+                        location,
+                        entry_mode,
+                        previous_id,
+                        ..
+                    } if entry_mode.is_tree() => FileChange::Deleted {
+                        path: tree_path(location)?,
+                        oid: Oid::from(previous_id.detach()),
                     },
                     Change::Modification {
                         location,
@@ -692,7 +721,22 @@ impl Repo {
                 Ok::<_, GitError>(ControlFlow::Continue(()))
             })
             .map_err(|error| GitError::Backend(error.to_string()))?;
-        Ok(changes)
+        // a folder that became a file comes out as the folder's deletion plus the file's
+        // addition, which only makes sense together as one change to that path
+        Ok(changes
+            .into_iter()
+            .map(|change| match change {
+                FileChange::Added { path, oid } => match emptied.get(&path) {
+                    Some(folder) => FileChange::Modified {
+                        path,
+                        old: *folder,
+                        new: oid,
+                    },
+                    None => FileChange::Added { path, oid },
+                },
+                change => change,
+            })
+            .collect())
     }
 
     pub fn compare(&self, range: CommitRange) -> Result<Comparison, GitError> {

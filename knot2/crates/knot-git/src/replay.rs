@@ -148,5 +148,13 @@ fn restage(
             Ok(staged)
         })
         .collect::<Result<Vec<Option<StagedChange>>, ReplayError>>()
-        .map(|staged| staged.into_iter().flatten().collect())
+        .map(|staged| {
+            // removals first, so a folder that became a file is emptied before the file lands on it
+            let (mut removals, puts): (Vec<_>, Vec<_>) = staged
+                .into_iter()
+                .flatten()
+                .partition(|change| matches!(change.action, StagedAction::Remove));
+            removals.extend(puts);
+            removals
+        })
 }

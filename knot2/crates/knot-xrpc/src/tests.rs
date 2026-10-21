@@ -7616,6 +7616,203 @@ mod pulls {
     }
 
     #[tokio::test]
+    async fn the_replay_merges_different_files_in_one_folder() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("reef/base.txt", "forest")], "base");
+        let side = pulls.commit_with(&[base], &[("reef/target.txt", "tide")], "side");
+        pulls.set_main(side);
+        let feature = pulls.commit_with(&[base], &[("reef/feature.txt", "warm")], "feature");
+        let (ticket, _) = pulls.ticket(&world.stranger, "folder").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        ["reef/base.txt", "reef/target.txt", "reef/feature.txt"]
+            .iter()
+            .for_each(|path| assert!(pulls.has(tip, path), "{path} survives the merge"));
+    }
+
+    #[tokio::test]
+    async fn the_replay_conflicts_on_one_file_changed_on_both_sides_of_a_folder() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("reef/kelp.txt", "forest")], "base");
+        let side = pulls.commit_with(&[base], &[("reef/kelp.txt", "tide")], "side");
+        pulls.set_main(side);
+        let touching = pulls.commit_with(&[base], &[("reef/kelp.txt", "warm")], "touch");
+        let (ticket, _) = pulls.ticket(&world.stranger, "clash").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, touching))
+            .await;
+        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(
+            &refused,
+            &["Merge failed due to conflicts", "reef/kelp.txt"],
+        );
+    }
+
+    #[tokio::test]
+    async fn the_replay_merges_different_files_in_nested_folders() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("a/b/c/base.txt", "forest")], "base");
+        let side = pulls.commit_with(
+            &[base],
+            &[("a/b/c/target.txt", "tide"), ("a/b/top.txt", "tide")],
+            "side",
+        );
+        pulls.set_main(side);
+        let feature = pulls.commit_with(
+            &[base],
+            &[("a/b/c/feature.txt", "warm"), ("a/b/d/new.txt", "warm")],
+            "feature",
+        );
+        let (ticket, _) = pulls.ticket(&world.stranger, "nested").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        [
+            "a/b/c/base.txt",
+            "a/b/c/target.txt",
+            "a/b/top.txt",
+            "a/b/c/feature.txt",
+            "a/b/d/new.txt",
+        ]
+        .iter()
+        .for_each(|path| assert!(pulls.has(tip, path), "{path} survives the merge"));
+    }
+
+    #[tokio::test]
+    async fn the_replay_adds_a_file_to_a_folder_the_target_emptied() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(
+            &[],
+            &[("reef/old.txt", "forest"), ("rock.txt", "grey")],
+            "base",
+        );
+        let side = pulls.commit(
+            &[base],
+            &[StagedChange {
+                path: knot_types::RepoPath::new("reef/old.txt").unwrap(),
+                action: StagedAction::Remove,
+            }],
+            "empty the folder",
+        );
+        pulls.set_main(side);
+        let feature = pulls.commit_with(&[base], &[("reef/new.txt", "warm")], "feature");
+        let (ticket, _) = pulls.ticket(&world.stranger, "emptied").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        assert!(pulls.has(tip, "reef/new.txt"));
+        assert!(!pulls.has(tip, "reef/old.txt"));
+        assert!(pulls.has(tip, "rock.txt"));
+    }
+
+    #[tokio::test]
+    async fn the_replay_merges_a_file_the_pull_turned_into_a_folder() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("reef", "forest"), ("rock.txt", "grey")], "base");
+        let side = pulls.commit_with(&[base], &[("sand.txt", "tide")], "side");
+        pulls.set_main(side);
+        let feature = pulls.commit(
+            &[base],
+            &[
+                StagedChange {
+                    path: knot_types::RepoPath::new("reef").unwrap(),
+                    action: StagedAction::Remove,
+                },
+                StagedChange {
+                    path: knot_types::RepoPath::new("reef/kelp.txt").unwrap(),
+                    action: StagedAction::Put {
+                        content: b"warm".to_vec(),
+                        kind: EntryKind::Blob,
+                    },
+                },
+            ],
+            "file to folder",
+        );
+        let (ticket, _) = pulls.ticket(&world.stranger, "file to folder").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        assert!(pulls.has(tip, "reef/kelp.txt"));
+        assert!(pulls.has(tip, "sand.txt"));
+    }
+
+    #[tokio::test]
+    async fn the_replay_merges_a_folder_the_pull_turned_into_a_file() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(
+            &[],
+            &[("reef/kelp.txt", "forest"), ("rock.txt", "grey")],
+            "base",
+        );
+        let side = pulls.commit_with(&[base], &[("sand.txt", "tide")], "side");
+        pulls.set_main(side);
+        let feature = pulls.commit(
+            &[base],
+            &[
+                StagedChange {
+                    path: knot_types::RepoPath::new("reef/kelp.txt").unwrap(),
+                    action: StagedAction::Remove,
+                },
+                StagedChange {
+                    path: knot_types::RepoPath::new("reef").unwrap(),
+                    action: StagedAction::Put {
+                        content: b"warm".to_vec(),
+                        kind: EntryKind::Blob,
+                    },
+                },
+            ],
+            "folder to file",
+        );
+        let (ticket, _) = pulls.ticket(&world.stranger, "folder to file").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        pulls.merged(&rkey_of(&uri)).await;
+        let tip = pulls.tip();
+        assert!(!pulls.has(tip, "reef/kelp.txt"));
+        assert!(pulls.has(tip, "reef"));
+        assert!(pulls.has(tip, "sand.txt"));
+    }
+
+    #[tokio::test]
+    async fn the_replay_conflicts_on_a_file_the_target_deleted_and_the_pull_changed() {
+        let (world, repo) = ticket_world().await;
+        let pulls = Pulls::on(&world, &repo);
+        let base = pulls.commit_with(&[], &[("reef/old.txt", "forest")], "base");
+        let side = pulls.commit(
+            &[base],
+            &[StagedChange {
+                path: knot_types::RepoPath::new("reef/old.txt").unwrap(),
+                action: StagedAction::Remove,
+            }],
+            "delete it",
+        );
+        pulls.set_main(side);
+        let feature = pulls.commit_with(&[base], &[("reef/old.txt", "warm")], "feature");
+        let (ticket, _) = pulls.ticket(&world.stranger, "delete vs modify").await;
+        let uri = pulls
+            .opened(&world.stranger, pulls.record(&ticket, base, feature))
+            .await;
+        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
+        message_contains(&refused, &["Merge failed due to conflicts", "reef/old.txt"]);
+    }
+
+    #[tokio::test]
     async fn boot_mends_a_rolled_back_move_and_leaves_an_advanced_branch_alone() {
         let (world, repo, base, head, _ticket, uri, _) = kelp_patch().await;
         let pulls = Pulls::on(&world, &repo);
