@@ -45,6 +45,7 @@ bobbin-resolver = { path = "bobbin/crates/resolver" }
 bobbin-slingshot-client = { path = "bobbin/crates/slingshot-client" }
 bobbin-record-lru = { path = "bobbin/crates/record-lru" }
 bobbin-knot-proxy = { path = "bobbin/crates/knot-proxy" }
+bobbin-languages = { path = "bobbin/crates/languages" }
 bobbin-runtime = { path = "bobbin/crates/runtime" }
 bobbin-search = { path = "bobbin/crates/search" }
 bobbin-query = { path = "bobbin/crates/query" }

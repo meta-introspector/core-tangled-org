@@ -897,6 +897,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bobbin-languages"
+version = "0.0.1"
+dependencies = [
+ "gix-hash",
+ "jacquard-common",
+ "parking_lot",
+ "scc",
+]
+
+[[package]]
 name = "bobbin-query"
 version = "0.0.1"
 dependencies = [
