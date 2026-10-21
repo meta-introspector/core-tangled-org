@@ -9,7 +9,7 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { PROFILE_LIMITS, putProfile } from "#lib/api/profile.ts";
+	import { PROFILE_LIMITS, putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { LINK_SLOTS, normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -18,11 +18,13 @@
 
 	interface Props {
 		profile: ProfileRecord | null;
+		avatarFile?: File | null;
+		avatarError?: string;
 		onSaved: (record: ProfileRecord) => void;
 		onCancel: () => void;
 	}
 
-	let { profile, onSaved, onCancel }: Props = $props();
+	let { profile, avatarFile, avatarError, onSaved, onCancel }: Props = $props();
 
 	const auth = getAuth();
 
@@ -58,9 +60,11 @@
 		const checked = checkLinks();
 		if (links.some((link) => link.error)) return;
 		const cleanLinks = checked.filter((link) => link !== undefined);
+		const avatar = avatarFile ? await uploadProfileAvatar(agent, avatarFile) : profile?.avatar;
 		const record: ProfileRecord = {
 			...profile,
 			$type: "org.tangled.actor.profile",
+			avatar,
 			description: description.trim() || undefined,
 			pronouns: pronouns.trim() || undefined,
 			location: location.trim() || undefined,
@@ -74,6 +78,13 @@
 </script>
 
 <form class="my-xs flex max-w-full flex-col gap-md typography-paragraph-small" onsubmit={save.run}>
+	{#if avatarError}
+		<p class="typography-paragraph-small text-foreground-danger">{avatarError}</p>
+	{:else if avatarFile}
+		<p class="typography-paragraph-small text-foreground-muted">
+			{avatarFile.name} will be uploaded when you save.
+		</p>
+	{/if}
 	<Field label="Bio" labelCase="normal">
 		{#snippet children({ id })}
 			<Textarea

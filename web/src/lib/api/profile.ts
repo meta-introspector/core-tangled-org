@@ -37,12 +37,18 @@ export const getTrendingWithViewerState = (
 		init
 	);
 
+export const avatarProblem = (image: Blob): string | undefined => {
+	if (!AVATAR_TYPES[image.type]) return "Choose a PNG or JPEG image.";
+	if (image.size > MAX_AVATAR_BYTES) return "Profile pictures must be 1 MB or smaller.";
+	return undefined;
+};
+
 export const uploadProfileAvatar = async (
 	agent: OAuthUserAgent,
 	image: Blob
 ): Promise<NonNullable<ProfileRecord["avatar"]>> => {
-	if (!AVATAR_TYPES[image.type]) throw new Error("Choose a PNG or JPEG image.");
-	if (image.size > MAX_AVATAR_BYTES) throw new Error("Profile pictures must be 1 MB or smaller.");
+	const problem = avatarProblem(image);
+	if (problem) throw new Error(problem);
 
 	const rpc = createClient(agent);
 	const { blob } = await ok(rpc.call(uploadBlobSchema, { input: image }));

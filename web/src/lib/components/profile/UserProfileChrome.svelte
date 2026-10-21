@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import Camera from "$icon/camera";
 	import Pencil from "$icon/pencil";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
@@ -21,6 +22,7 @@
 	} from "#lib/components/profile/types.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import { avatarUrl } from "#lib/avatar.ts";
+	import { avatarProblem } from "#lib/api/profile.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
@@ -57,6 +59,31 @@
 	let saved = $state<ProfileRecord | null>(null);
 	const shown = $derived(saved ?? profile);
 
+	let avatarInput = $state<HTMLInputElement>();
+	let avatarFile = $state<File | null>(null);
+	let avatarError = $state<string>();
+	const avatarPreview = $derived(avatarFile ? URL.createObjectURL(avatarFile) : undefined);
+	$effect(() => {
+		const url = avatarPreview;
+		return () => {
+			if (url) URL.revokeObjectURL(url);
+		};
+	});
+
+	const pickAvatar = (event: Event & { currentTarget: HTMLInputElement }) => {
+		const file = event.currentTarget.files?.[0];
+		event.currentTarget.value = "";
+		if (!file) return;
+		avatarError = avatarProblem(file);
+		if (!avatarError) avatarFile = file;
+	};
+
+	const stopEditing = () => {
+		editing = false;
+		avatarFile = null;
+		avatarError = undefined;
+	};
+
 	const gate = createAuthorGate(
 		() => moderation,
 		() => identity.did
@@ -81,36 +108,56 @@
 	<LayerCard as="section" class="relative text-foreground-default">
 		<div class="h-[calc(5.5625rem-var(--layer-gap)-1px)]"></div>
 		<LayerCardPrimary padding="none" class="static overflow-visible">
-			<button
-				type="button"
-				class={[
-					"absolute top-5.25 left-1/2 size-32 -translate-x-1/2 rounded-full bg-background-default sm:left-6 sm:translate-x-0",
-					!gate.masked && "cursor-zoom-in"
-				]}
-				aria-label="View {identity.handle}'s avatar"
-				disabled={gate.masked}
-				onclick={(event) =>
-					lightbox.show(
-						[
-							{
-								src: avatarUrl(identity.did),
-								alt: `${identity.handle}'s avatar`,
-								origin: event.currentTarget,
-								class: "aspect-square object-cover rounded-full!"
-							}
-						],
-						0
-					)}
+			<div
+				class="absolute top-5.25 left-1/2 size-32 -translate-x-1/2 rounded-full bg-background-default sm:left-6 sm:translate-x-0"
 			>
-				<Avatar
-					did={identity.did}
-					handle={identity.handle}
-					size="full"
-					pixels={128}
-					loading="eager"
-					moderation={gate.moderation}
-				/>
-			</button>
+				{#if editing}
+					<Avatar
+						did={identity.did}
+						handle={identity.handle}
+						src={avatarPreview}
+						size="full"
+						pixels={128}
+						loading="eager"
+						moderation={gate.moderation}
+					/>
+					<Button
+						icon={Camera}
+						size="large"
+						aria-label="Change avatar"
+						class="absolute right-0 bottom-0 [--btn-radius:9999px]"
+						onclick={() => avatarInput?.click()}
+					/>
+				{:else}
+					<button
+						type="button"
+						class={["size-full rounded-full", !gate.masked && "cursor-zoom-in"]}
+						aria-label="View {identity.handle}'s avatar"
+						disabled={gate.masked}
+						onclick={(event) =>
+							lightbox.show(
+								[
+									{
+										src: avatarUrl(identity.did),
+										alt: `${identity.handle}'s avatar`,
+										origin: event.currentTarget,
+										class: "aspect-square object-cover rounded-full!"
+									}
+								],
+								0
+							)}
+					>
+						<Avatar
+							did={identity.did}
+							handle={identity.handle}
+							size="full"
+							pixels={128}
+							loading="eager"
+							moderation={gate.moderation}
+						/>
+					</button>
+				{/if}
+			</div>
 			<div
 				class="sm:absolute sm:top-8.5 sm:right-4 sm:left-43 sm:flex sm:items-center sm:gap-md"
 			>
@@ -164,13 +211,23 @@
 			>
 				{#if editing}
 					<div class="w-full">
+						<input
+							data-testid="profileAvatarInput"
+							bind:this={avatarInput}
+							type="file"
+							accept="image/png,image/jpeg"
+							class="hidden"
+							onchange={pickAvatar}
+						/>
 						<ProfileEditForm
 							profile={shown}
+							{avatarFile}
+							{avatarError}
 							onSaved={(record) => {
 								saved = record;
-								editing = false;
+								stopEditing();
 							}}
-							onCancel={() => (editing = false)}
+							onCancel={stopEditing}
 						/>
 					</div>
 				{:else if gate.masked}
