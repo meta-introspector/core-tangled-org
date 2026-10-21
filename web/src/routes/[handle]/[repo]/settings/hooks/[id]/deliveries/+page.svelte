@@ -79,7 +79,13 @@
 		</div>
 		<SettingsList padding="small">
 			{#each deliveries.data ?? [] as delivery (delivery.id)}
-				<details class="group w-full">
+				<details
+					data-testid="delivery"
+					data-event={delivery.event}
+					data-success={delivery.success}
+					data-code={delivery.responseCode}
+					class="group w-full"
+				>
 					<summary
 						class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
 					>

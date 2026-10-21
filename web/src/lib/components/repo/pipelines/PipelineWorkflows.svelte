@@ -155,6 +155,7 @@
 						<span
 							data-testid="workflowName"
 							data-name={workflow.name}
+							data-status={workflow.status}
 							class={classes.label()}>{workflow.name}</span
 						>
 					</span>
