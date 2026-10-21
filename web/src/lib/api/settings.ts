@@ -25,6 +25,19 @@ export const sshFingerprint = async (pubkey: string): Promise<string | null> => 
 	}
 };
 
+// the blob starts with the key type, so random base64 won't pass
+export const isSshPublicKey = (pubkey: string): boolean => {
+	const [type, blob] = pubkey.trim().split(/\s+/);
+	if (!type || !blob) return false;
+	try {
+		const bytes = Uint8Array.from(atob(blob), (character) => character.charCodeAt(0));
+		const length = new DataView(bytes.buffer).getUint32(0);
+		return new TextDecoder().decode(bytes.subarray(4, 4 + length)) === type;
+	} catch {
+		return false;
+	}
+};
+
 export interface ListedRecord<V> {
 	uri: string;
 	rkey: string;

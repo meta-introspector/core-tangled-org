@@ -2,7 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
-	import { createPubKey } from "$lib/api/settings";
+	import { createPubKey, isSshPublicKey } from "$lib/api/settings";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createAction } from "$lib/action.svelte";
@@ -25,6 +25,7 @@
 
 	const save = createAction(async () => {
 		if (!auth.agent || !valid) return;
+		if (!isSshPublicKey(key)) throw new Error("That isn't an SSH public key.");
 		const written = await createPubKey(auth.agent, name.trim(), key.trim());
 		await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: auth.bobbinUrl }), written);
 		await goto(resolve("/settings/keys"));
