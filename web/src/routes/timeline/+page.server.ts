@@ -10,14 +10,13 @@ export const load: PageServerLoad = async (event) => {
 		fetch: event.fetch
 	});
 
-	const followingOnly = event.url.searchParams.get("following") === "true";
+	const viewer = parent.auth?.did;
+	const followingOnly = event.url.searchParams.get("following") === "true" && Boolean(viewer);
 
 	return settle(
 		{
 			// following loads in the browser, it needs the viewer's agent
-			feed: followingOnly
-				? undefined
-				: loadFeed({ ctx, followingOnly, viewer: parent.auth?.did }),
+			feed: followingOnly ? undefined : loadFeed({ ctx, followingOnly, viewer }),
 			trending: loadTrendingRepos(ctx)
 		},
 		event

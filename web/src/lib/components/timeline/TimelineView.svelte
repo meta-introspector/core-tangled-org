@@ -19,7 +19,7 @@
 	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
 	let {
-		feed = [],
+		feed,
 		trending = [],
 		notifications,
 		recents,
@@ -81,7 +81,9 @@
 				{/if}
 			</div>
 
-			{#if feed instanceof Promise}
+			{#if feed === undefined}
+				<Bones capture={timelineTimelineSkeletonFixture} />
+			{:else if feed instanceof Promise}
 				<Pending>
 					{#snippet skeleton()}
 						<Bones capture={timelineTimelineSkeletonFixture} />
