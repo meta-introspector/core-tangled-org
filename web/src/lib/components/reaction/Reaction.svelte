@@ -52,6 +52,7 @@
 <Button
 	data-testid="reactionChip"
 	data-kind={reaction.kind}
+	data-count={reaction.count}
 	size="small"
 	{title}
 	disabled={pending}
