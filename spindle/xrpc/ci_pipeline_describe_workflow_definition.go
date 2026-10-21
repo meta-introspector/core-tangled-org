@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"errors"
 	"net/http"
 
 	xrpcerr "tangled.org/core/xrpc/errors"
@@ -34,6 +35,10 @@ func (x *Xrpc) DescribeWorkflowDefinition(w http.ResponseWriter, r *http.Request
 	}
 
 	out, err := x.Trigger.DescribeWorkflowDefinition(r.Context(), repoDid, sha, sourceRepo)
+	if errors.Is(err, ErrDefinitionsBusy) {
+		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		fail(xrpcerr.GenericError(err))
 		return

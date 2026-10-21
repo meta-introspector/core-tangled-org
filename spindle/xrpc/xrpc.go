@@ -39,6 +39,9 @@ const ActorDid = serviceauth.ActorDid
 var (
 	ErrNoMatchingWorkflows = errors.New("no workflows to run")
 	ErrNotifyBusy          = errors.New("too many events in flight")
+	// anonymous definition reads cost a git fetch each, so a repo only gets a few a second
+	ErrDefinitionsBusy     = errors.New("too many workflow definition reads for this repo, try again shortly")
+	ErrSourceRepoNotServed = errors.New("the source repo isn't served by this spindle")
 	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
 )
 

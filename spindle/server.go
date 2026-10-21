@@ -3,6 +3,7 @@ package spindle
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	_ "embed"
 	"encoding/binary"
 	"errors"
@@ -126,6 +127,7 @@ type Spindle struct {
 	notifyInflight  atomic.Int32
 	knotInflight    knotSlots
 	notifyAdmission notifyAdmission
+	workflowDefs    workflowDefCache
 }
 
 func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {
@@ -1115,6 +1117,12 @@ func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 	if ref == "" {
 		ref = "HEAD"
 	}
+	return s.workflowDefs.list(repoDid, ref, func() ([]*models.WorkflowDefinition, error) {
+		return s.loadWorkflowDefinitions(ctx, repoDid, ref)
+	})
+}
+
+func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
 	repoCloneURI, repoPath, _, err := s.resolveCheckout(ctx, repoDid, "")
 	if err != nil {
 		return nil, err
@@ -1135,6 +1143,20 @@ func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 }
 
 func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
+	// anyone can ask, so a source repo has to be one this spindle already serves, not any did
+	if sourceRepo != "" && sourceRepo != repoDid {
+		if _, err := s.db.GetRepoByDid(sourceRepo); errors.Is(err, sql.ErrNoRows) {
+			return nil, xrpc.ErrSourceRepoNotServed
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return s.workflowDefs.describe(repoDid, sourceRepo, sha, func() (*tangled.CiDescribeWorkflowDefinition_Output, error) {
+		return s.loadWorkflowDefinition(ctx, repoDid, sha, sourceRepo)
+	})
+}
+
+func (s *Spindle) loadWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
 	repoCloneUri, repoPath, _, err := s.resolveCheckout(ctx, repoDid, sourceRepo)
 	if err != nil {
 		return nil, err

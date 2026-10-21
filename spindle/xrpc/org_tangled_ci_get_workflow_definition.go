@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -21,6 +22,10 @@ func (x *Xrpc) handleOrgTangledCiGetWorkflowDefinition(w http.ResponseWriter, r 
 		return
 	}
 	workflows, err := x.Trigger.ListWorkflowDefinitions(r.Context(), repo, "HEAD")
+	if errors.Is(err, ErrDefinitionsBusy) {
+		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -52,6 +57,10 @@ func (x *Xrpc) handleOrgTangledCiListWorkflowDefinitions(w http.ResponseWriter, 
 		return
 	}
 	workflows, err := x.Trigger.ListWorkflowDefinitions(r.Context(), repo, ref)
+	if errors.Is(err, ErrDefinitionsBusy) {
+		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
