@@ -12,11 +12,11 @@ use jacquard_identity::resolver::IdentityResolver as _;
 use thiserror::Error;
 use tracing::debug;
 
-use crate::Directory;
 use crate::admission::BackfillAdmission;
+use crate::Directory;
 
 const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
-const COBS_PREFIX: &str = "refs/cobs/";
+const LISTED_PREFIXES: [&str; 2] = ["refs/cobs/", "refs/tngl/keep/"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskDisposition {
@@ -206,9 +206,9 @@ fn fetch_into(
     };
 
     let mut refs = parse_refs(refs, object_hash)?;
-    // cob refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
+    // cob and keep refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
     let mut prefixes = gix_protocol::ls_refs::RefPrefixes::new();
-    prefixes.extend([COBS_PREFIX.into()]);
+    prefixes.extend(LISTED_PREFIXES.map(Into::into));
     let ls_refs = gix_protocol::LsRefsCommand::new(
         Some(prefixes),
         &handshake.capabilities,
@@ -220,7 +220,10 @@ fn fetch_into(
         let (name, Some(oid), _) = remote_ref.unpack() else {
             continue;
         };
-        if !name.starts_with(COBS_PREFIX.as_bytes()) {
+        if !LISTED_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix.as_bytes()))
+        {
             continue;
         }
         let name = FullName::try_from(name.to_owned())

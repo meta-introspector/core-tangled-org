@@ -149,6 +149,12 @@ fn ls_refs_prefix_and_cob_hiding() {
         new: Oid::from_hex(&c1).unwrap(),
     })
     .unwrap();
+    let keep = "refs/tngl/keep/did%3aplc%3asquid/org.tangled.review.patch/x";
+    bare.update_ref(&RefUpdate::Create {
+        name: RefName::new(keep).unwrap(),
+        new: Oid::from_hex(&c1).unwrap(),
+    })
+    .unwrap();
 
     let ls = |prefix: Option<&str>| {
         let mut req = pkt(b"command=ls-refs\n");
@@ -184,10 +190,24 @@ fn ls_refs_prefix_and_cob_hiding() {
         "explicitly sending ref-prefix `refs/cobs/` must hand out COB ref:\n{cobs}"
     );
 
+    assert!(
+        !heads.contains("refs/tngl"),
+        "heads ref-prefix must exclude keep refs:\n{heads}"
+    );
+    let keeps = ls(Some("refs/tngl/keep/"));
+    assert!(
+        keeps.contains(&format!("{c1} {keep}")),
+        "explicitly sending ref-prefix `refs/tngl/keep/` must hand out keep ref:\n{keeps}"
+    );
+
     let broad = ls(Some("refs/"));
     assert!(
         !broad.contains("refs/cobs"),
         "a normal `refs/` ref-prefix mustn't show COBs:\n{broad}"
+    );
+    assert!(
+        !broad.contains("refs/tngl"),
+        "a normal `refs/` ref-prefix mustn't show keep refs:\n{broad}"
     );
 
     let all = ls(None);

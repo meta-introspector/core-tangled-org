@@ -259,11 +259,11 @@ pub(crate) fn matches_prefix<S: AsRef<str>>(name: &str, prefixes: &[S]) -> bool 
             .iter()
             .any(|prefix| name.starts_with(prefix.as_ref()))
 }
-fn cob_refs(repo: &Repo) -> Result<Vec<knot_git::RefRecord>, PackError> {
+fn class_refs(repo: &Repo, class: RefClass) -> Result<Vec<knot_git::RefRecord>, PackError> {
     Ok(repo
         .references()?
         .into_iter()
-        .filter(|record| RefClass::of(&record.name) == RefClass::Cob)
+        .filter(|record| RefClass::of(&record.name) == class)
         .collect())
 }
 
@@ -281,12 +281,15 @@ fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
         pkt::write_data(&mut buf, line.as_bytes())?;
     }
     let mut refs = repo.advertised_refs_for(knot_git::AdvertScope::Upload)?;
-    if args
-        .prefixes
-        .iter()
-        .any(|prefix| prefix.starts_with("refs/cobs"))
-    {
-        refs.extend(cob_refs(repo)?);
+    for class in [RefClass::Cob, RefClass::Tngl] {
+        let namespace = class.namespace().expect("hidden classes have a namespace");
+        if args
+            .prefixes
+            .iter()
+            .any(|prefix| prefix.starts_with(namespace))
+        {
+            refs.extend(class_refs(repo, class)?);
+        }
     }
     refs.iter()
         .filter(|record| matches_prefix(record.name.as_str(), &args.prefixes))
