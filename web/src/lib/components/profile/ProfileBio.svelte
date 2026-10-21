@@ -13,7 +13,7 @@
 	const segments = $derived(bioSegments(text));
 </script>
 
-<div data-testid="profileBio" class={className}>
+<div data-testid="profileBio" class={["whitespace-pre-line", className]}>
 	{#each segments as segment, i (i)}
 		{#if segment.kind === "mention"}
 			<ProfilePopover identifier={segment.handle}>
