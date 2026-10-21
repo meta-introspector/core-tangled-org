@@ -209,6 +209,12 @@ func (s *Spindle) onCollaborator(ctx context.Context, rec *tapc.RecordEventData)
 	if err != nil || !known {
 		return err
 	}
+	// the repo's job syncs the whole list, but when that is too long this record is all it has
+	if markOnly(ctx) {
+		if err := s.markRecord(rec); err != nil {
+			return err
+		}
+	}
 	return s.refreshForEvent(ctx, rec, rec.Did)
 }
 

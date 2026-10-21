@@ -33,8 +33,9 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("record not found on the knot")
-	ErrNoKnot   = errors.New("repo did document names no knot")
+		ErrTooManyRecords = errors.New("more records than spindle pages through")
+	ErrNotFound       = errors.New("record not found on the knot")
+	ErrNoKnot         = errors.New("repo did document names no knot")
 )
 
 type Knot struct {
@@ -90,7 +91,6 @@ func (c *Client) GetRecord(ctx context.Context, k Knot, repo syntax.DID, collect
 	return c.GetRecordAt(ctx, k, repo, collection, rkey, "", out)
 }
 
-// the record as it was at that version, the newest one when cid is empty
 func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey, cid string, out any) error {
 	q := url.Values{}
 	q.Set("repo", repo.String())
@@ -119,7 +119,7 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 	cursor := ""
 	for page := 0; ; page++ {
 		if page >= maxListPages {
-			return nil, fmt.Errorf("%s records of %s exceed %d pages", collection, repo, maxListPages)
+			return nil, fmt.Errorf("%s records of %s exceed %d pages: %w", collection, repo, maxListPages, ErrTooManyRecords)
 		}
 		q := url.Values{}
 		q.Set("repo", repo.String())
@@ -152,8 +152,7 @@ type RecordVersion struct {
 	Editor syntax.DID
 }
 
-// every version of a record, oldest first. a version the knot lists without a cid was a
-// removal, so it is left out
+// a version without a cid is a removal, so it's skipped
 func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string) ([]RecordVersion, error) {
 	uri := fmt.Sprintf("at://%s/%s/%s", repo, collection, rkey)
 	var versions []RecordVersion

@@ -3,10 +3,12 @@ package spindle
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/tapc"
@@ -199,30 +201,68 @@ func (s *Spindle) runRepoJob(ctx context.Context, did syntax.DID) {
 		s.l.Error("reading a repo retry", "repo", did, "err", err)
 		return
 	}
-	if marked && !s.refreshForJob(ctx, did) {
-		return
+	if marked {
+		covered := s.collaboratorMarks(did)
+		switch s.refreshForJob(ctx, did) {
+		case refreshFailed:
+			return
+		case refreshSynced:
+			// the full sync read every collaborator, so their marks have nothing left to say
+			for _, m := range covered {
+				if err := s.db.ClearRecordRetryAt(m.RecordRetry, m.Epoch); err != nil {
+					s.l.Error("clearing a record mark", "repo", did, "rkey", m.Rkey, "err", err)
+				}
+			}
+		}
 	}
 	s.runRecordMarks(ctx, did)
 }
 
-// false when the refresh failed, so the repo's records wait for its retry
-func (s *Spindle) refreshForJob(ctx context.Context, did syntax.DID) bool {
+type refreshResult int
+
+const (
+	refreshSynced refreshResult = iota
+	// the repo is served but its collaborators are too many to sync whole
+	refreshTooLong
+	// nothing to sync, the repo has no knot
+	refreshNoKnot
+	// the repo's records wait for its retry
+	refreshFailed
+)
+
+func (s *Spindle) collaboratorMarks(did syntax.DID) []db.RecordMark {
+	marks, err := s.db.DueRecordMarksOf(did, s.retries.clock())
+	if err != nil {
+		s.l.Error("reading the record marks", "repo", did, "err", err)
+		return nil
+	}
+	return slices.DeleteFunc(marks, func(m db.RecordMark) bool { return m.Collection != org_tangled.GraphCollaboratorNSID })
+}
+
+func (s *Spindle) refreshForJob(ctx context.Context, did syntax.DID) refreshResult {
+	epoch, _ := s.db.RepoRetryEpoch(did)
 	err := s.RefreshRepo(ctx, did)
 	switch {
 	case err == nil:
-		return true
+		return refreshSynced
 	case ctx.Err() != nil:
-		return false
+		return refreshFailed
 	case errors.Is(err, knotclient.ErrNoKnot):
 		// a did with no knot won't grow one by waiting
 		if err := s.retries.clear(s.db, did); err != nil {
 			s.l.Error("clearing a repo retry", "repo", did, "err", err)
 		}
-		return true
+		return refreshNoKnot
+	case errors.Is(err, knotclient.ErrTooManyRecords):
+		// retrying can't shorten the list, the collaborator marks change it one record at a time
+		if err := s.retries.clearAt(s.db, did, epoch); err != nil {
+			s.l.Error("clearing a repo retry", "repo", did, "err", err)
+		}
+		return refreshTooLong
 	}
 	s.l.Warn("refreshing a repo failed", "repo", did, "err", err)
 	s.failRepoRefresh(did)
-	return false
+	return refreshFailed
 }
 
 func (s *Spindle) runRecordMarks(ctx context.Context, did syntax.DID) {
@@ -250,6 +290,9 @@ func (s *Spindle) runRecordMarks(ctx context.Context, did syntax.DID) {
 }
 
 func (s *Spindle) runRecordMark(ctx context.Context, m db.RecordMark) bool {
+	if m.Collection == org_tangled.GraphCollaboratorNSID {
+		return s.applyCollaboratorMark(ctx, m)
+	}
 	rec := &tapc.RecordEventData{Did: m.RepoDid, Collection: syntax.NSID(m.Collection), Rkey: syntax.RecordKey(m.Rkey), Action: tapc.RecordUpdateAction, Live: true}
 	if err := s.processEvent(ctx, tapc.Event{Type: tapc.EvtRecord, Record: rec}); err != nil {
 		if ctx.Err() == nil {
