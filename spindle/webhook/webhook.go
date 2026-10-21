@@ -38,12 +38,15 @@ const (
 var errQueueSaturated = errors.New("delivery queue saturated")
 
 type Service struct {
-	db        *db.DB
-	logger    *slog.Logger
-	client    *http.Client
-	jobs      chan deliveryJob
-	wg        sync.WaitGroup
-	closeOnce sync.Once
+	db     *db.DB
+	logger *slog.Logger
+	client *http.Client
+	jobs   chan deliveryJob
+	wg     sync.WaitGroup
+
+	// dispatch holds the read side while it sends, so close can't pull the channel out from under it
+	mu     sync.RWMutex
+	closed bool
 }
 
 func New(database *db.DB, dev bool) *Service {
@@ -202,19 +205,29 @@ type deliveryJob struct {
 }
 
 func (s *Service) dispatch(job deliveryJob) {
+	s.mu.RLock()
+	if s.closed {
+		s.mu.RUnlock()
+		s.logger.Warn("webhook delivery dropped, the service is closed", "webhook_id", job.webhook.Id)
+		return
+	}
 	select {
 	case s.jobs <- job:
+		s.mu.RUnlock()
+		return
 	default:
-		s.logger.Warn("webhook delivery queue saturated", "webhook_id", job.webhook.Id, "url", job.webhook.Url)
-		s.record(&models.WebhookDelivery{
-			WebhookId:    job.webhook.Id,
-			Event:        job.event,
-			DeliveryId:   uuid.New().String(),
-			Url:          job.webhook.Url,
-			RequestBody:  string(job.payload),
-			ResponseBody: errQueueSaturated.Error(),
-		})
 	}
+	s.mu.RUnlock()
+
+	s.logger.Warn("webhook delivery queue saturated", "webhook_id", job.webhook.Id, "url", job.webhook.Url)
+	s.record(&models.WebhookDelivery{
+		WebhookId:    job.webhook.Id,
+		Event:        job.event,
+		DeliveryId:   uuid.New().String(),
+		Url:          job.webhook.Url,
+		RequestBody:  string(job.payload),
+		ResponseBody: errQueueSaturated.Error(),
+	})
 }
 
 func (s *Service) worker() {
@@ -225,7 +238,12 @@ func (s *Service) worker() {
 }
 
 func (s *Service) Close(ctx context.Context) {
-	s.closeOnce.Do(func() { close(s.jobs) })
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		close(s.jobs)
+	}
+	s.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
