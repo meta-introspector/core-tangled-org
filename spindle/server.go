@@ -124,6 +124,7 @@ type Spindle struct {
 
 	pushGroup           singleflight.Group
 	notifySlots         notifySlots
+	notifyWork          sync.WaitGroup
 	notifyPriorityOnce  sync.Once
 	notifyPriorityHosts map[string]bool
 	notifyAdmission     notifyAdmission
@@ -536,6 +537,17 @@ func (s *Spindle) Start(ctx context.Context) error {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	shutdownErr := server.Shutdown(shutdownCtx)
 	cancelShutdown()
+	// notify work can outlive the handler, so wait for it before the run ends
+	notifyDone := make(chan struct{})
+	go func() {
+		s.notifyWork.Wait()
+		close(notifyDone)
+	}()
+	select {
+	case <-notifyDone:
+	case <-time.After(5 * time.Second):
+		s.l.Warn("timed out waiting for notify work to stop")
+	}
 	if listenErr == nil {
 		listenErr = <-serverErr
 	}
@@ -797,8 +809,7 @@ func Run(ctx context.Context) error {
 	return s.Start(ctx)
 }
 
-// a client that dribbles its headers or body can't hold a connection forever. no write timeout
-// because log streams write for hours, and gorilla clears the read deadline on a websocket upgrade
+// no write timeout since log streams run for hours, and a websocket upgrade clears the read deadline
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -937,7 +948,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
-	// every push, pull, manual and scheduled pipeline comes through here
+	// all triggers go through this gate, not just pushes
 	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
 	} else if gate.Paused {
@@ -979,12 +990,12 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo)
-	// the pause or a wipe landed while the checkout ran, so nothing was enqueued
+	// a pause or wipe can land during the checkout, so either error means nothing to enqueue
 	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
 		return "", nil
 	}
-	// the id only means something once the pipeline row exists
+	// the id is only real once the pipeline row exists
 	if err != nil {
 		return "", err
 	}
@@ -1021,7 +1032,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	} else if ban != nil {
 		return "", fmt.Errorf("repo %s is banned", repoDid)
 	}
-	// before any checkout, and the caller is told why instead of being told nothing matched
+	// checked before the checkout, so a paused owner gets an error and not an empty match
 	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
 	} else if gate.Paused {
@@ -1153,7 +1164,7 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 }
 
 func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	// anyone can ask, so a source repo has to be one this spindle already serves, not any did
+	// anyone can ask, so the source repo must be one we already serve
 	if sourceRepo != "" && sourceRepo != repoDid {
 		if _, err := s.db.GetRepoByDid(sourceRepo); errors.Is(err, sql.ErrNoRows) {
 			return nil, xrpc.ErrSourceRepoNotServed
@@ -1231,11 +1242,11 @@ var (
 // a 4xx means the knot won't serve that commit, a retry gets the same answer unless it was busy
 func refusedByKnot(err error) bool {
 	msg := err.Error()
-	// upload-pack says no to an unknown sha inside a 200, so there is no status to read
+	// upload-pack reports an unknown sha as a 200, so there's no status code to check
 	if strings.Contains(msg, "not our ref") || strings.Contains(msg, "unadvertised object") {
 		return true
 	}
-	// a plain 404 on info/refs comes out as this, without the status
+	// a plain 404 on info/refs only shows up in the message text
 	if strings.Contains(msg, "fatal: repository '") && strings.Contains(msg, "' not found") {
 		return true
 	}
@@ -1352,7 +1363,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					s.l.Error("failed to dequeue job", "error", err)
 				}
 				if job == nil {
-					// a failed dequeue can leave jobs queued that no new enqueue will wake us for
+					// a failed dequeue can leave jobs queued with nothing to wake us, so retry on a timer
 					var retry <-chan time.Time
 					if err != nil {
 						retry = time.After(dequeueRetryDelay)
@@ -1547,7 +1558,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, record *models.PipelineRecord, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	// only the insert is under the repo lock, so a wipe can't land half way through it
+	// only the insert holds the repo lock, so a wipe can't land in the middle of it
 	err := func() error {
 		defer s.lockRepo(repoDid).Unlock()
 		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
