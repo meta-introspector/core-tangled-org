@@ -1258,6 +1258,12 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "pipelines-repo-kind-index", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`create index if not exists idx_pipelines_repo_kind_id on pipelines(repo_did, kind, id)`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

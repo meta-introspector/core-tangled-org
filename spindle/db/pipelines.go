@@ -33,18 +33,26 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	}
 	whereClause := " where " + strings.Join(conditions, " and ")
 
-	var total int64
-	if err := d.QueryRowContext(ctx,
-		`select count(*) from pipelines`+whereClause, args...).Scan(&total); err != nil {
-		return nil, "", 0, err
-	}
+	baseWhere, baseArgs := whereClause, args
 
+	// the cursor carries the total, so later pages skip the count
+	var total int64
+	counted := false
 	if cursor != "" {
-		if value, err := strconv.ParseInt(cursor, 10, 64); err == nil {
+		idText, totalText, _ := strings.Cut(cursor, ":")
+		if value, err := strconv.ParseInt(idText, 10, 64); err == nil {
 			filter := orm.FilterLt("id", value)
 			conditions = append(conditions, filter.Condition())
 			args = append(args, filter.Arg()...)
 			whereClause = " where " + strings.Join(conditions, " and ")
+			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil {
+				total, counted = carried, true
+			}
+		}
+	}
+	if !counted {
+		if err := d.QueryRowContext(ctx, `select count(*) from pipelines`+baseWhere, baseArgs...).Scan(&total); err != nil {
+			return nil, "", 0, err
 		}
 	}
 	args = append(args, limit)
@@ -82,7 +90,7 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 
 	nextCursor := ""
 	if scanned == limit {
-		nextCursor = strconv.FormatInt(lastID, 10)
+		nextCursor = strconv.FormatInt(lastID, 10) + ":" + strconv.FormatInt(total, 10)
 	}
 	return records, nextCursor, total, nil
 }
