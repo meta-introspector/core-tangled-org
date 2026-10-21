@@ -444,6 +444,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             clock.clone(),
             cfg.ingest.author_held_docs_max,
         )),
+        heads: None,
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));

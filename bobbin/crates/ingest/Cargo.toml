@@ -9,6 +9,7 @@ rust-version.workspace = true
 bobbin-types = { workspace = true, features = ["streaming"] }
 bobbin-edge-index = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
+bobbin-languages = { workspace = true }
 bobbin-record-lru = { workspace = true }
 bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }

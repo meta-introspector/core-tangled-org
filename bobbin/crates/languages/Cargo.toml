@@ -6,10 +6,21 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bobbin-knot-proxy = { workspace = true }
+futures = { workspace = true }
 gix-hash = { workspace = true }
+http = { workspace = true }
 jacquard-common = { workspace = true }
 parking_lot = { workspace = true }
 scc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

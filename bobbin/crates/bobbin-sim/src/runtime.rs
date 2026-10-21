@@ -128,6 +128,7 @@ impl Sim {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
+            heads: None,
         };
         let ingest_config = IngestConfig {
             hydrant_base,

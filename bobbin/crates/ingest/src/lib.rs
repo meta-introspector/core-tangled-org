@@ -9,6 +9,7 @@ use bobbin_edge_index::{
     RecordOutcome, Rejection, RepoTransition, Settlement, Settlements, StreamHealth,
     delete_record_indexes, upsert_record_indexes,
 };
+use bobbin_languages::{RepoHeads, default_branch_head};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{
     HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_record, synthesize_created_at,
@@ -19,6 +20,7 @@ use bobbin_runtime::{
 };
 use bobbin_types::edges::{Edge, ExtractError, Record, ticket_edge, ticket_editor};
 use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
+use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::{SearchSink, SearchableRecord};
@@ -31,6 +33,7 @@ use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtStrError, AtUri, Cid};
 use jacquard_common::types::tid::Tid;
+use jacquard_common::xrpc::XrpcResp as _;
 use thiserror::Error;
 use tokio::sync::broadcast;
 use tokio::time::Instant;
@@ -268,6 +271,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub settlements: Option<Arc<Settlements>>,
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
+    pub heads: Option<Arc<RepoHeads>>,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -292,6 +296,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             settlements: self.settlements.clone(),
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
+            heads: self.heads.clone(),
         }
     }
 }
@@ -311,6 +316,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             settlements: self.settlements.as_deref(),
             analytics: self.analytics.as_deref(),
             authorship: self.ticket_authorship.as_deref(),
+            heads: self.heads.as_deref(),
         }
     }
 }
@@ -328,6 +334,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     settlements: Option<&'a Settlements>,
     analytics: Option<&'a Analytics>,
     authorship: Option<&'a TicketAuthorship>,
+    heads: Option<&'a RepoHeads>,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -1652,6 +1659,9 @@ async fn commit_pending<S: SearchSink + 'static>(
             cache_body(records, &source, cid, bytes);
             let origin_edge = ticket_edge(&edges).cloned();
             transitions = upsert_record_indexes(store, claims, &source, edges, &parsed);
+            if let (Some(heads), Record::GitRefs(refs)) = (ctx.heads, &parsed) {
+                observe_head(heads, &source, Some(refs));
+            }
             index_upsert(ctx, &source, parsed, first_version, origin_edge).await;
             Some(Settlement {
                 source,
@@ -1660,6 +1670,11 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
         PendingOp::Delete { source, nsid, .. } => {
+            if let Some(heads) = ctx.heads
+                && nsid.as_str() == RefsRecord::NSID
+            {
+                observe_head(heads, &source, None);
+            }
             delete_record_indexes(store, claims, &source, &nsid);
             records.remove(&source);
             match ctx.authorship {
@@ -1687,6 +1702,17 @@ async fn commit_pending<S: SearchSink + 'static>(
         }
     });
     (settled, transitions)
+}
+
+fn observe_head(heads: &RepoHeads, source: &AtUri<DefaultStr>, refs: Option<&Refs<DefaultStr>>) {
+    let Some(repo) = owner_did_from_aturi(source) else {
+        return;
+    };
+    if source.rkey().is_none_or(|rkey| rkey.as_ref() != "self") {
+        return;
+    }
+    let head = refs.and_then(|refs| default_branch_head(refs.default_branch.as_str(), &refs.refs));
+    heads.observe(repo, head);
 }
 
 async fn index_upsert<S: SearchSink + 'static>(
@@ -1745,6 +1771,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         settlements: None,
         analytics: None,
         authorship: None,
+        heads: None,
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx, None).await;
@@ -2189,6 +2216,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            heads: None,
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -2863,6 +2891,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            heads: None,
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -2909,6 +2938,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn refs_records_report_the_default_branch_head() {
+        let (store, claims, coverage, resolver) = fresh();
+        let identity = detached_identity();
+        let (records, search, heads) = (NoopRecordStore, NoopSearchSink, RepoHeads::new());
+        let repo = Did::new_static("did:plc:repo").unwrap();
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            claims: &claims,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            settlements: None,
+            analytics: None,
+            authorship: None,
+            heads: Some(&heads),
+        };
+        let apply = async |frame: HydrantFrame| {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
+            commit_pending(pending, &ctx).await;
+        };
+        let refs = |id: u64, action: &str| {
+            parse_frame(json!({
+                "id": id,
+                "type": "record",
+                "record": {
+                    "live": true,
+                    "did": "did:plc:repo",
+                    "rev": fresh_tid().as_str(),
+                    "collection": "org.tangled.git.refs",
+                    "rkey": "self",
+                    "action": action,
+                    "cid": VALID_CID,
+                    "record": {
+                        "$type": "org.tangled.git.refs",
+                        "defaultBranch": "main",
+                        "refs": {"$bytes": "NGEwZGU3ODY1OGE1MmExMjU2ODYxOWRjMTRjNjRmOTU1NjIxOWZhOCByZWZzL2hlYWRzL2Rldgo4MTE1OGUyMDBmZjdlNTIwYTIwYjVlNzUwNTk2MGNlZTRmMzVlNGIzIHJlZnMvaGVhZHMvbWFpbgo="}
+                    }
+                }
+            }))
+        };
+
+        apply(refs(1, "create")).await;
+        let observed = heads.take();
+        assert_eq!(
+            observed[&repo].map(|head| head.to_string()).as_deref(),
+            Some("81158e200ff7e520a20b5e7505960cee4f35e4b3"),
+        );
+
+        apply(parse_frame(json!({
+            "id": 2,
+            "type": "record",
+            "record": {
+                "live": true,
+                "did": "did:plc:repo",
+                "rev": fresh_tid().as_str(),
+                "collection": "org.tangled.git.refs",
+                "rkey": "self",
+                "action": "delete"
+            }
+        })))
+        .await;
+        assert_eq!(heads.take()[&repo], None);
+    }
+
+    #[tokio::test]
     async fn identity_and_account_frames_drive_the_identity_resolver() {
         let (store, claims, coverage, resolver) = fresh();
         let identity = detached_identity();
@@ -2927,6 +3026,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            heads: None,
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
@@ -3003,6 +3103,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            heads: None,
         };
         let star = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3094,6 +3195,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            heads: None,
         };
         let pending = prepare_frame(
             parse_frame(json!({
@@ -3187,6 +3289,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
+            heads: None,
         }
     }
 
@@ -4117,6 +4220,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
+            heads: None,
         };
 
         let parallelism = 4usize;
@@ -4192,6 +4296,7 @@ mod tests {
             settlements: Some(watch.clone()),
             analytics: None,
             ticket_authorship: None,
+            heads: None,
             ..fresh_runtime(CancellationToken::new())
         }
     }
@@ -4551,6 +4656,7 @@ mod tests {
                     clock,
                     max_held,
                 )),
+                heads: None,
             };
             Self {
                 rt,

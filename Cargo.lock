@@ -846,6 +846,7 @@ version = "0.0.1"
 dependencies = [
  "bobbin-edge-index",
  "bobbin-knot-proxy",
+ "bobbin-languages",
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",
@@ -900,10 +901,18 @@ dependencies = [
 name = "bobbin-languages"
 version = "0.0.1"
 dependencies = [
+ "bobbin-knot-proxy",
+ "futures",
  "gix-hash",
+ "http",
  "jacquard-common",
  "parking_lot",
  "scc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
