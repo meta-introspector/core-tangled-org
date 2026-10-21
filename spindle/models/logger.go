@@ -8,7 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
+
+// a step that never prints a newline still has to reach the log, so a line
+// goes out once this much is waiting. 64KiB keeps a log line readable in the ui
+const maxLogLine = 64 << 10
 
 type WorkflowLogger interface {
 	Close() error
@@ -112,6 +117,9 @@ type dataWriter struct {
 	// trailing bytes held back so a secret split across writes still
 	// matches, flushed on Close or once enough data arrives
 	pending []byte
+	// leading bytes of pending already known to hold no newline, so a write
+	// only scans what it added
+	scanned int
 }
 
 func (w *dataWriter) Write(p []byte) (int, error) {
@@ -129,18 +137,41 @@ func (w *dataWriter) flushCompleteLines() error {
 	}
 
 	for {
-		lineEnd := bytes.IndexByte(w.pending[:limit], '\n')
-		if lineEnd < 0 {
-			return nil
+		i := bytes.IndexByte(w.pending[w.scanned:limit], '\n')
+		if i < 0 {
+			if limit < maxLogLine {
+				w.scanned = limit
+				return nil
+			}
+			return w.emitLongRun()
 		}
-		lineEnd++
+		lineEnd := w.scanned + i + 1
 		line := append([]byte(nil), w.pending[:lineEnd]...)
 		w.pending = w.pending[lineEnd:]
 		limit -= lineEnd
+		w.scanned = 0
 		if err := w.emit(line); err != nil {
 			return err
 		}
 	}
+}
+
+// masks first and cuts after, because a cut in raw bytes can land inside a secret
+// and let both halves through. the last window bytes of the masked text stay
+// held, they are what a secret still arriving could start with
+func (w *dataWriter) emitLongRun() error {
+	masked := w.logger.mask.Mask(string(w.pending))
+	cut := len(masked) - w.logger.mask.Window()
+	for cut > 0 && cut < len(masked) && !utf8.RuneStart(masked[cut]) {
+		cut--
+	}
+	w.scanned = 0
+	if cut <= 0 {
+		w.pending = []byte(masked)
+		return nil
+	}
+	w.pending = []byte(masked[cut:])
+	return w.emit([]byte(masked[:cut]))
 }
 
 // the writer is done, so a buffered tail can no longer grow into a full
@@ -151,6 +182,7 @@ func (w *dataWriter) flush() error {
 	}
 	pending := w.pending
 	w.pending = nil
+	w.scanned = 0
 	return w.emit(pending)
 }
 
