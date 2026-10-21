@@ -71,6 +71,7 @@ const (
 	rbacDomain              = "thisserver"
 	executorShutdownTimeout = 8 * time.Minute
 	serverShutdownTimeout   = 10 * time.Second
+	dequeueRetryDelay       = time.Second
 
 	// sparse-checkout wants a leading slash to anchor the pattern at the root
 	sparseWorkflowDir = "/" + workflow.WorkflowDir
@@ -1269,15 +1270,20 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 			defer s.jobWorkers.Done()
 			for {
 				job, err := s.dequeueJob(ctx)
-				if err != nil {
+				if err != nil && ctx.Err() == nil {
 					s.l.Error("failed to dequeue job", "error", err)
 				}
 				if job == nil {
-					// sleep until a new job wakes us
+					// a failed dequeue can leave jobs queued that no new enqueue will wake us for
+					var retry <-chan time.Time
+					if err != nil {
+						retry = time.After(dequeueRetryDelay)
+					}
 					select {
 					case <-ctx.Done():
 						return
 					case <-s.jobWake:
+					case <-retry:
 					}
 					continue
 				}
