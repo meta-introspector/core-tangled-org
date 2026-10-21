@@ -75,11 +75,23 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(inputField({ size, error, disabled, class: className }));
+	const classes = $derived(
+		inputField({ size, error, disabled, class: [!disabled && "cursor-text", className] })
+	);
 	const iconSize = $derived(
 		size === "large" ? "size-4" : size === "mini" ? "size-3" : "size-3.5"
 	);
 	const mirror = $derived(value || (rest.placeholder ?? ""));
+
+	const focusOnPress = (container: HTMLDivElement) => {
+		const press = (event: MouseEvent) => {
+			if (!element || element.disabled || event.target === element) return;
+			event.preventDefault();
+			element.focus();
+		};
+		container.addEventListener("mousedown", press);
+		return () => container.removeEventListener("mousedown", press);
+	};
 </script>
 
 {#if rich}
@@ -110,7 +122,7 @@
 		{...rest}
 	/>
 {:else}
-	<div class={classes}>
+	<div class={classes} {@attach focusOnPress}>
 		{#if iconLeft}
 			{@const IconLeft = iconLeft}
 			<IconLeft class="{iconSize} shrink-0 text-foreground-subtle" aria-hidden="true" />
@@ -128,7 +140,7 @@
 			/>
 		{/snippet}
 		{#if suffix && suffixInline}
-			<span class="relative min-w-0 shrink">
+			<span class="relative min-w-0 shrink overflow-hidden">
 				<span class="invisible block pr-px whitespace-pre" aria-hidden="true">{mirror}</span
 				>
 				{@render field("absolute inset-0 w-full")}

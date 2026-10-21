@@ -48,7 +48,7 @@
 
 <Meta noindex title="Sign up" />
 
-<section class="w-full max-w-compact">
+<section class="w-full max-w-compact min-w-0">
 	<div class="mb-md flex flex-col items-center">
 		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
