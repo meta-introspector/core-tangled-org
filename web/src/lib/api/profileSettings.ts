@@ -4,6 +4,7 @@ import type { BobbinContext } from "#lib/api/client.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
 import { PROFILE_COLLECTION, putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 import { getProfile, type ProfileRecord } from "#lib/api/records.ts";
+import { bumpAvatar } from "#lib/avatar.ts";
 
 type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
 
@@ -107,5 +108,7 @@ export const saveAvatar = async (
 		$type: PROFILE_COLLECTION,
 		...(avatar ? { avatar } : {})
 	};
-	return writeProfile(ctx, agent, record);
+	const saved = await writeProfile(ctx, agent, record);
+	bumpAvatar(agent.sub);
+	return saved;
 };

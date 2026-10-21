@@ -12,6 +12,7 @@
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
+	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -31,6 +32,7 @@
 	afterNavigate(endNavigation);
 
 	onMount(zoomMarkupImages);
+	onMount(restoreAvatarVersions);
 
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;

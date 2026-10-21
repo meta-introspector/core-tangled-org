@@ -12,6 +12,7 @@
 	import { PROFILE_LIMITS, putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { LINK_SLOTS, normalizeProfileLink } from "#lib/api/profileSettings.ts";
+	import { bumpAvatar } from "#lib/avatar.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -73,6 +74,7 @@
 		const written = await putProfile(agent, record);
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		await awaitIndexedOrSaved(ctx, written);
+		if (avatarFile) bumpAvatar(agent.sub);
 		onSaved(record);
 	});
 </script>

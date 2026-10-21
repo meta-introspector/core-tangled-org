@@ -47,7 +47,7 @@
 	backLabel="Profile"
 	{backHref}
 	title="Upload or remove avatar"
-	description="Upload a PNG or JPEG up to 1 MB, or remove the current avatar."
+	description="Upload a PNG or JPEG up to 1 MB, or remove the current avatar. Others may see your previous avatar for a while after you change it."
 >
 	<ErrorAlert label={error ?? save.error} />
 

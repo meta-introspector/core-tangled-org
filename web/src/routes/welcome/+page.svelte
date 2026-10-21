@@ -33,6 +33,7 @@
 		markProfileImported,
 		profileImported
 	} from "#lib/auth/onboarding.ts";
+	import { bumpAvatar } from "#lib/avatar.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -157,6 +158,7 @@
 			}
 
 			const written = await putProfile(agent, record);
+			if (saveDraft && draft.avatarFile) bumpAvatar(agent.sub);
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, written);
 			savedDraft = snapshot;

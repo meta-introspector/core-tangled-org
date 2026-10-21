@@ -8,8 +8,7 @@ const MAX_AGE = 43200;
 
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]{1,256}$/;
 
-// the service ignores anything else, so there is no point passing it on
-const PASSED_THROUGH = ["size", "format"];
+const PASSED_THROUGH = ["size", "format", "v"];
 
 export const GET: RequestHandler = ({ params, url }) => {
 	const did = params.did;
