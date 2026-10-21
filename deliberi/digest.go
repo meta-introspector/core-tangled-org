@@ -315,6 +315,6 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 	if err = d.htmlTmpl.Execute(&htmlBuf, data); err != nil {
 		return
 	}
-	html = emailtemplate.Shell("Tangled notifications", htmlBuf.String(), d.baseURL)
+	html = emailtemplate.Shell("Tangled notifications", htmlBuf.String(), d.assetsURL)
 	return
 }

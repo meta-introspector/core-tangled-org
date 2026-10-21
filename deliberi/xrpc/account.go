@@ -230,7 +230,7 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
   <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Verify email address</a>
 </p>
 <p style="font-size:16px;padding:0;margin:0;color:#6b7280;">or open: ` + link + `</p>`
-	html := emailtemplate.Shell("Verify your email on Tangled", body, x.Config.BaseURL)
+	html := emailtemplate.Shell("Verify your email on Tangled", body, x.Config.Resend.AssetsURL)
 	if err := x.Sender.Send(addr, "Verify your email on Tangled", text, html); err != nil {
 		l.Error("failed to send verification email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)

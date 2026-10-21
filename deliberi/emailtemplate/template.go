@@ -3,9 +3,8 @@ package emailtemplate
 
 import "strings"
 
-// Shell wraps title and bodyHTML in the Tangled-branded email document. The
-// logo is served by the web app at <baseURL>/logos/dolly.png (web/static/logos).
-func Shell(title, bodyHTML, baseURL string) string {
+// Shell wraps title and bodyHTML in the Tangled-branded email document.
+func Shell(title, bodyHTML, assetsURL string) string {
 	return `<!DOCTYPE html>
 <html dir="ltr" lang="en">
 <head>
@@ -23,7 +22,7 @@ func Shell(title, bodyHTML, baseURL string) string {
             <tr>
               <td>
                 <div style="padding-bottom:16px;">
-                  <img src="` + strings.TrimSuffix(baseURL, "/") + `/logos/dolly.png" width="40" height="40" alt="Tangled" style="display:block;border:0;">
+                  <img src="` + strings.TrimSuffix(assetsURL, "/") + `/dolly.png" width="40" height="40" alt="Tangled" style="display:block;border:0;">
                 </div>
 ` + bodyHTML + `
                 <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">

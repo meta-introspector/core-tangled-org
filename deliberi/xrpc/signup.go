@@ -185,7 +185,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	link := x.signupLink(token)
-	text, html := signupLinkEmail(link, x.Config.BaseURL)
+	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
 	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
 		l.Error("failed to send signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
@@ -235,7 +235,7 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	link := x.signupLink(inflight.VerificationToken)
-	text, html := signupLinkEmail(link, x.Config.BaseURL)
+	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
 	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
 		l.Error("failed to resend signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
@@ -252,14 +252,14 @@ func (x *Xrpc) signupLink(token string) string {
 	return strings.TrimSuffix(x.Config.BaseURL, "/") + "/signup/verify?token=" + token
 }
 
-func signupLinkEmail(link, baseURL string) (text, html string) {
+func signupLinkEmail(link, assetsURL string) (text, html string) {
 	text = "Complete your Tangled signup: " + link
 	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Complete your Tangled signup by clicking the link below:</p>
 <p style="font-size:16px;padding:0 0 16px 0;margin:0;">
   <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Complete signup</a>
 </p>
 <p style="font-size:16px;padding:0;margin:0;color:#6b7280;">or open: ` + link + `</p>`
-	return text, emailtemplate.Shell("Complete your Tangled signup", body, baseURL)
+	return text, emailtemplate.Shell("Complete your Tangled signup", body, assetsURL)
 }
 
 func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
