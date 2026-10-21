@@ -96,10 +96,25 @@
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
+    # go 1.26.10 refuses chains through the leaked emudhra intermediates, and nixpkgs
+    # doesn't ship it yet. the version check keeps this from downgrading a newer go
+    goOverlay = final: prev: {
+      go_1_26 =
+        if nixpkgs.lib.versionOlder prev.go_1_26.version "1.26.10"
+        then
+          prev.go_1_26.overrideAttrs (_: rec {
+            version = "1.26.10";
+            src = final.fetchurl {
+              url = "https://go.dev/dl/go${version}.src.tar.gz";
+              hash = "sha256-/WPog7ovK/ypPBZGsx6+9j4rHk0rMXyXidl2po2B828=";
+            };
+          })
+        else prev.go_1_26;
+    };
     nixpkgsFor = forAllSystems (system:
       import nixpkgs {
         inherit system;
-        overlays = [fetch-tangled.overlays.default];
+        overlays = [fetch-tangled.overlays.default goOverlay];
       });
 
     mkPackageSet = pkgs:
@@ -197,7 +212,8 @@
         modules = [self.nixosModules.spindle-nixos];
       };
   in {
-    overlays.default = final: prev: {
+    # hosts build with their own nixpkgs, so they need the go fix too
+    overlays.default = nixpkgs.lib.composeExtensions goOverlay (final: prev: {
       inherit
         (mkPackageSet final)
         lexgen
@@ -219,7 +235,7 @@
         zoekt-webserver
         zoekt-tngl-indexserver
         ;
-    };
+    });
 
     packages = forAllSystems (system: let
       pkgs = nixpkgsFor.${system};
