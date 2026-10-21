@@ -45,18 +45,18 @@
 			<div class="flex max-w-full items-center gap-xs">
 				<a
 					href={resolve(`/${person.handle}` as "/")}
-					class="min-w-0 truncate font-semibold text-foreground-default hover:underline"
+					class="max-w-full shrink-0 truncate font-semibold text-foreground-default hover:underline"
 				>
 					{person.handle}
 				</a>
 				{#if person.pronouns}
-					<span class="shrink-0 whitespace-nowrap text-foreground-muted"
+					<span class="min-w-0 truncate text-foreground-muted" title={person.pronouns}
 						>{person.pronouns}</span
 					>
 				{/if}
 			</div>
 			{#if person.description}
-				<p class="pb-xs wrap-break-word">
+				<p class="mb-xs line-clamp-1 wrap-break-word" title={person.description}>
 					{person.description}
 				</p>
 			{/if}

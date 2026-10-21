@@ -54,3 +54,18 @@
 		background: true
 	}}
 />
+
+<Story
+	name="Long bio and pronouns"
+	args={{
+		person: {
+			...person,
+			pronouns: "she/her ".repeat(60),
+			description: "A very long bio that keeps going. ".repeat(80),
+			isSelf: false
+		},
+		border: true,
+		background: true
+	}}
+	parameters={{ auth: true }}
+/>
