@@ -75,6 +75,7 @@
 <div
 	data-testid="notificationRow"
 	data-uri={notification.uri}
+	data-type={notification.type}
 	data-notification
 	class={style.root()}
 >
