@@ -31,9 +31,10 @@ type Server struct {
 	KeyPath           string    `env:"KEY_PATH"`                  // PEM holding the EC P-256 key behind the spindle's did document
 	Secrets           Secrets   `env:",prefix=SECRETS_"`
 	LogDir            string    `env:"LOG_DIR, default=/var/log/spindle"`
-	MaxJobCount       int       `env:"MAX_JOB_COUNT, default=2"` // max number of pipelines that run at a time
-	DockerSocket      string    `env:"DOCKER_SOCKET"`            // path to a docker socket to expose to workflow containers
-	CorsOrigins       []string  `env:"CORS_ORIGINS"`             // origins browsers may call xrpc from, "*" for any. empty leaves cors off
+	MaxJobCount       int       `env:"MAX_JOB_COUNT, default=2"`        // max number of pipelines that run at a time
+	LogMaxBytes       int64     `env:"LOG_MAX_BYTES, default=33554432"` // size of one workflow's stored jsonl log, envelope included, not raw output. output past it is dropped, 0 means no cap
+	DockerSocket      string    `env:"DOCKER_SOCKET"`                   // path to a docker socket to expose to workflow containers
+	CorsOrigins       []string  `env:"CORS_ORIGINS"`                    // origins browsers may call xrpc from, "*" for any. empty leaves cors off
 }
 
 type Hydrant struct {

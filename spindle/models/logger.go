@@ -3,16 +3,17 @@ package models
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
-// a step that never prints a newline still has to reach the log, so a line
-// goes out once this much is waiting. 64KiB keeps a log line readable in the ui
+// cut at this size, because a step that never prints a newline would buffer forever
 const maxLogLine = 64 << 10
 
 type WorkflowLogger interface {
@@ -35,24 +36,50 @@ func (l NullLogger) EndWriter(idx int, step Step, outcome StepOutcome) io.Writer
 
 type FileWorkflowLogger struct {
 	file         *os.File
+	mu           sync.Mutex
 	encoder      *json.Encoder
+	written      int64
+	maxBytes     int64
+	truncated    bool
 	mask         *SecretMask
 	secretValues []string
 	dataWriters  []*dataWriter
 }
 
-func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string) (WorkflowLogger, error) {
+type LogOption func(*FileWorkflowLogger)
+
+// data past n bytes is dropped, control lines still get through, 0 means no cap
+func WithMaxLogBytes(n int64) LogOption {
+	return func(l *FileWorkflowLogger) { l.maxBytes = n }
+}
+
+type countingWriter struct {
+	w io.Writer
+	n *int64
+}
+
+func (c countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	*c.n += int64(n)
+	return n, err
+}
+
+func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string, opts ...LogOption) (WorkflowLogger, error) {
 	path := LogFilePath(baseDir, wid)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return nil, fmt.Errorf("creating log file: %w", err)
 	}
-	return &FileWorkflowLogger{
+	l := &FileWorkflowLogger{
 		file:         file,
-		encoder:      json.NewEncoder(file),
 		mask:         NewSecretMask(secretValues),
 		secretValues: append([]string(nil), secretValues...),
-	}, nil
+	}
+	l.encoder = json.NewEncoder(countingWriter{w: file, n: &l.written})
+	for _, opt := range opts {
+		opt(l)
+	}
+	return l, nil
 }
 
 // AddSecretValues registers values that only became known after the log was
@@ -73,12 +100,11 @@ func LegacyLogFilePath(baseDir, knot string, pipelineID PipelineId, workflow str
 }
 
 func (l *FileWorkflowLogger) Close() error {
+	var errs []error
 	for _, w := range l.dataWriters {
-		if err := w.flush(); err != nil {
-			return err
-		}
+		errs = append(errs, w.flush())
 	}
-	return l.file.Close()
+	return errors.Join(append(errs, l.file.Close())...)
 }
 
 func (l *FileWorkflowLogger) DataWriter(idx int, stream string) io.Writer {
@@ -110,6 +136,12 @@ func (l *FileWorkflowLogger) EndWriter(idx int, step Step, outcome StepOutcome) 
 	}
 }
 
+func (l *FileWorkflowLogger) isTruncated() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.truncated
+}
+
 type dataWriter struct {
 	logger *FileWorkflowLogger
 	idx    int
@@ -117,12 +149,14 @@ type dataWriter struct {
 	// trailing bytes held back so a secret split across writes still
 	// matches, flushed on Close or once enough data arrives
 	pending []byte
-	// leading bytes of pending already known to hold no newline, so a write
-	// only scans what it added
 	scanned int
 }
 
 func (w *dataWriter) Write(p []byte) (int, error) {
+	if w.logger.isTruncated() {
+		w.pending, w.scanned = nil, 0
+		return len(p), nil
+	}
 	w.pending = append(w.pending, p...)
 	if err := w.flushCompleteLines(); err != nil {
 		return 0, err
@@ -156,9 +190,8 @@ func (w *dataWriter) flushCompleteLines() error {
 	}
 }
 
-// masks first and cuts after, because a cut in raw bytes can land inside a secret
-// and let both halves through. the last window bytes of the masked text stay
-// held, they are what a secret still arriving could start with
+// mask before cutting, a raw cut can split a secret and let both halves through
+// the last window bytes stay held, a secret still arriving could start there
 func (w *dataWriter) emitLongRun() error {
 	masked := w.logger.mask.Mask(string(w.pending))
 	cut := len(masked) - w.logger.mask.Window()
@@ -171,7 +204,7 @@ func (w *dataWriter) emitLongRun() error {
 		return nil
 	}
 	w.pending = []byte(masked[cut:])
-	return w.emit([]byte(masked[:cut]))
+	return w.write(strings.TrimRight(masked[:cut], "\r\n"))
 }
 
 // the writer is done, so a buffered tail can no longer grow into a full
@@ -191,8 +224,26 @@ func (w *dataWriter) emit(p []byte) error {
 	if w.logger.mask != nil {
 		line = w.logger.mask.Mask(line)
 	}
-	entry := NewDataLogLine(w.idx, line, w.stream)
-	return w.logger.encoder.Encode(entry)
+	return w.write(line)
+}
+
+// callers mask first, write does not
+func (w *dataWriter) write(line string) error {
+	l := w.logger
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.truncated {
+		return nil
+	}
+	if err := l.encoder.Encode(NewDataLogLine(w.idx, line, w.stream)); err != nil {
+		return err
+	}
+	if l.maxBytes > 0 && l.written >= l.maxBytes {
+		l.truncated = true
+		marker := fmt.Sprintf("log truncated after %d bytes, the rest of the output was dropped", l.maxBytes)
+		return l.encoder.Encode(NewDataLogLine(w.idx, marker, "stderr"))
+	}
+	return nil
 }
 
 type controlWriter struct {
@@ -206,6 +257,8 @@ type controlWriter struct {
 func (w *controlWriter) Write(_ []byte) (int, error) {
 	entry := NewControlLogLine(w.idx, w.step, w.stepStatus)
 	entry.StepOutcome = w.outcome
+	w.logger.mu.Lock()
+	defer w.logger.mu.Unlock()
 	if err := w.logger.encoder.Encode(entry); err != nil {
 		return 0, err
 	}

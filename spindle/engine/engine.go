@@ -459,7 +459,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				closeLog := func() {}
 				if p, ok := eng.(workflowLoggerProvider); ok {
 					wfLogger = p.WorkflowLogger(wid)
-				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues); err != nil {
+				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
 					wl.WarnContext(wfCtx, "failed to setup step logger; logs will not be persisted", "error", err)
 					wfLogger = models.NullLogger{}
 				} else {
