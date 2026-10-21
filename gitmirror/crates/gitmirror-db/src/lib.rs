@@ -76,6 +76,19 @@ pub struct IndexRow {
 }
 
 #[derive(Debug)]
+pub struct IndexedLanguages {
+    pub did: Did,
+    pub commit: String,
+    pub languages: Vec<(String, i64)>,
+}
+
+#[derive(Debug)]
+pub struct IndexedLanguagesPage {
+    pub repos: Vec<IndexedLanguages>,
+    pub next: Option<String>,
+}
+
+#[derive(Debug)]
 pub struct RepoRow {
     pub did: Did,
     pub refs_cid: String,
@@ -445,6 +458,50 @@ impl Db {
             warn!(%did, ?commit, retry_after_us, error = %error, "index failed, backing off");
         }
         Ok(())
+    }
+
+    pub async fn indexed_languages_page(
+        &self,
+        after: Option<&str>,
+        limit: i64,
+    ) -> Result<IndexedLanguagesPage, DbError> {
+        let rows = sqlx::query!(
+            r#"select r.did,
+                      r.indexed_commit as "commit!",
+                      coalesce(array_agg(l.language order by l.size desc, l.language)
+                               filter (where l.language is not null), '{}') as "names!",
+                      coalesce(array_agg(l.size order by l.size desc, l.language)
+                               filter (where l.language is not null), '{}') as "sizes!"
+               from repos r
+               left join repo_languages l on l.did = r.did
+               where r.deleted_at is null
+                 and r.indexed_commit is not null
+                 and ($1::text is null or r.did > $1)
+               group by r.did
+               order by r.did
+               limit $2"#,
+            after,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        let next = (rows.len() as i64 == limit)
+            .then(|| rows.last().map(|r| r.did.clone()))
+            .flatten();
+        let repos = rows
+            .into_iter()
+            .filter_map(|r| {
+                let did = Did::new_owned(&r.did)
+                    .inspect_err(|e| warn!(did = %r.did, error = %e, "unparseable did in repos"))
+                    .ok()?;
+                Some(IndexedLanguages {
+                    did,
+                    commit: r.commit,
+                    languages: r.names.into_iter().zip(r.sizes).collect(),
+                })
+            })
+            .collect();
+        Ok(IndexedLanguagesPage { repos, next })
     }
 
     /// Stored languages, only when `commit` is the one they were indexed from.

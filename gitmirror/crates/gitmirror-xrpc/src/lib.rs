@@ -95,6 +95,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
+        .route("/xrpc/sh.tangled.git.temp.listIndexedLanguages", get(reads::list_indexed_languages))
         .route("/xrpc/sh.tangled.git.temp.listLanguages", get(reads::list_languages))
         .route("/xrpc/sh.tangled.repo.listCobVersions", get(cob::list_cob_versions))
         .route("/xrpc/org.tangled.temp.repo.listRecordOrigins", get(cob::list_record_origins))

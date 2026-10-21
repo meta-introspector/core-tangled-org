@@ -16,6 +16,7 @@ pub(crate) enum XrpcError {
     RepoNotFound { detail: String },
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
+    NotIndexed { commit: String },
     EntryNotFound { path: String },
     PathNotFound { path: String },
     NoMergeBase { base: String, head: String },
@@ -56,6 +57,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::NOT_FOUND,
                 "RevisionNotFound",
                 format!("commit not found: {rev}"),
+            ),
+            Self::NotIndexed { commit } => (
+                StatusCode::NOT_FOUND,
+                "NotIndexed",
+                format!("languages not indexed for {commit}"),
             ),
             Self::EntryNotFound { path } => (
                 StatusCode::NOT_FOUND,

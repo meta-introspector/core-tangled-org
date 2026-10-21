@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select r.did,\n                      r.indexed_commit as \"commit!\",\n                      coalesce(array_agg(l.language order by l.size desc, l.language)\n                               filter (where l.language is not null), '{}') as \"names!\",\n                      coalesce(array_agg(l.size order by l.size desc, l.language)\n                               filter (where l.language is not null), '{}') as \"sizes!\"\n               from repos r\n               left join repo_languages l on l.did = r.did\n               where r.deleted_at is null\n                 and r.indexed_commit is not null\n                 and ($1::text is null or r.did > $1)\n               group by r.did\n               order by r.did\n               limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "commit!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "indexed_commit"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "names!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "sizes!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "fba3815aee0953d64337931438e6f9266ffce82420c0e8b00c8e8b1e863aa938"
+}

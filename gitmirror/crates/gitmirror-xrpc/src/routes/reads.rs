@@ -17,7 +17,7 @@ use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
     get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree, list_branches, list_tags,
 };
-use lexicons::sh_tangled::git::temp::list_languages;
+use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
@@ -39,6 +39,9 @@ const TOTAL_COMMITS_OVER_BUDGET: i64 = 999;
 
 const DEFAULT_REFS_LIMIT: i64 = 50;
 const MAX_REFS_LIMIT: i64 = 100;
+
+const DEFAULT_INDEXED_LANGUAGES_LIMIT: i64 = 500;
+const MAX_INDEXED_LANGUAGES_LIMIT: i64 = 1000;
 
 fn cache_control(refs: &[&str]) -> &'static str {
     if !refs.is_empty()
@@ -1003,13 +1006,17 @@ pub(crate) async fn list_languages(
         .map_err(internal)??;
 
     let did = args.repo;
-    let mut sizes = match state
+    let commit_hex = commit.to_string();
+    let stored = state
         .db
-        .indexed_languages(&did, &commit.to_string())
+        .indexed_languages(&did, &commit_hex)
         .await
-        .map_err(internal)?
-    {
+        .map_err(internal)?;
+    let sizes = match stored {
         Some(sizes) => sizes,
+        None if args.indexed_only.unwrap_or(false) => {
+            return Err(XrpcError::NotIndexed { commit: commit_hex });
+        }
         None => {
             let path = state.layout.repo_path(&did);
             crate::metrics::blocking(BlockingKind::Git, move || {
@@ -1037,20 +1044,58 @@ pub(crate) async fn list_languages(
         }
     };
 
-    sizes.retain(|(_, size)| *size > 0);
-    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let total = sizes.iter().map(|(_, size)| size).sum();
+    let languages = language_list(sizes);
+    let total = languages.iter().map(|l| l.size).sum();
     Ok(XrpcResponse(list_languages::ListLanguagesOutput {
-        languages: sizes
-            .into_iter()
-            .map(|(name, size)| list_languages::Language {
-                name: name.into(),
-                size,
-                extra_data: Default::default(),
-            })
-            .collect(),
+        languages,
         r#ref: refspec.into(),
         total,
         extra_data: Default::default(),
     }))
+}
+
+pub(crate) async fn list_indexed_languages(
+    State(state): State<AppState>,
+    ExtractXrpc(args): ExtractXrpc<list_indexed_languages::ListIndexedLanguagesRequest>,
+) -> Result<XrpcResponse<list_indexed_languages::ListIndexedLanguagesRequest>, XrpcError> {
+    let limit = args.limit.unwrap_or(DEFAULT_INDEXED_LANGUAGES_LIMIT);
+    if !(1..=MAX_INDEXED_LANGUAGES_LIMIT).contains(&limit) {
+        return Err(XrpcError::InvalidRequest(format!(
+            "limit must be between 1 and {MAX_INDEXED_LANGUAGES_LIMIT}"
+        )));
+    }
+    let page = state
+        .db
+        .indexed_languages_page(args.cursor.as_deref(), limit)
+        .await
+        .map_err(internal)?;
+    Ok(XrpcResponse(
+        list_indexed_languages::ListIndexedLanguagesOutput {
+            repos: page
+                .repos
+                .into_iter()
+                .map(|repo| list_indexed_languages::RepoLanguages {
+                    repo: repo.did,
+                    commit: repo.commit.into(),
+                    languages: language_list(repo.languages),
+                    extra_data: Default::default(),
+                })
+                .collect(),
+            cursor: page.next.map(Into::into),
+            extra_data: Default::default(),
+        },
+    ))
+}
+
+fn language_list(mut sizes: Vec<(String, i64)>) -> Vec<list_languages::Language> {
+    sizes.retain(|(_, size)| *size > 0);
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sizes
+        .into_iter()
+        .map(|(name, size)| list_languages::Language {
+            name: name.into(),
+            size,
+            extra_data: Default::default(),
+        })
+        .collect()
 }
