@@ -147,7 +147,7 @@ user's service-auth token, which must be bound to
 | `sh.tangled.ci.triggerPipeline` / `cancelPipeline`                                                                                                       | service auth | Manual run; cancel.    |
 | `org.tangled.secret.addSecret`, `removeSecret`, `listSecrets`                                                                                            | service auth | Repository secrets.    |
 | `org.tangled.temp.webhook.createWebhook`, `updateWebhook`, `deleteWebhook`, `toggleWebhook`, `listWebhooks`, `retryDelivery`, `getDeliveriesForWebhooks` | service auth | Webhooks. Unstable.    |
-| `org.tangled.temp.spindle.quota.get`, `list`, `set`, `unset`, `usage`                                                                                    | service auth | Quotas. Unstable.      |
+| `org.tangled.temp.spindle.quota.get`, `list`, `set`, `unset`, `usage`, `releaseNars`                                                                     | service auth | Quotas. Unstable.      |
 | `org.tangled.temp.spindle.moderation.ban`, `unban`, `getBan`, `listBans`                                                                                 | service auth | Bans. Unstable.        |
 | `sh.tangled.owner`                                                                                                                                       | none         | Spindle owner DID.     |
 

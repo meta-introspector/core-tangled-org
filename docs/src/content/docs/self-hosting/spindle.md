@@ -262,6 +262,17 @@ A ban wipes the user's or repository's data on this spindle at the next
 startup. The `org.tangled.temp.spindle.quota.*` and `.moderation.*` XRPC
 methods do the same for admins remotely.
 
+Spindle can't see the nix cache's garbage collection, so after a gc script
+removes nars it should call `org.tangled.temp.spindle.quota.releaseNars` as an
+admin with up to 1000 keys like `nar/<hash>.nar.xz` per call, which gives
+their cache storage quota back. Unknown keys come back as `unmatched`, so
+calling it twice is fine.
+
+A gc of a store backend (local, ssh or daemon nix store) reports store paths
+and not nar files. Run `nix-store --gc --print-dead` first to list what will
+go, run the gc, then pass those store paths to `releaseNars`, which takes
+store paths as well as nar keys.
+
 ## OIDC tokens for workflows
 
 A workflow can set `audience:` to receive an OIDC ID token, for example

@@ -181,6 +181,7 @@ func (x *Xrpc) Router() http.Handler {
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaListNSID, x.ListLimits)
 			r.Get("/"+org_tangled.TempSpindleQuotaUsageNSID, x.GetUsage)
+			r.Post("/"+org_tangled.TempSpindleQuotaReleaseNarsNSID, x.ReleaseNars)
 			r.Post("/"+org_tangled.TempSpindleModerationBanNSID, x.Ban)
 			r.Post("/"+org_tangled.TempSpindleModerationUnbanNSID, x.Unban)
 			r.Get("/"+org_tangled.TempSpindleModerationGetBanNSID, x.GetBan)

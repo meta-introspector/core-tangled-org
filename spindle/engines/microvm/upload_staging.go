@@ -128,6 +128,11 @@ type stagingWrapper struct {
 	pendingCommits       []string
 }
 
+// gc frees by store path, and the quota row needs one to give bytes back
+type storePathRecorder interface {
+	RecordNixStorePath(ctx context.Context, repoDID, key, storePath string) error
+}
+
 func NewStagingWrapper(backend SubstituterUploadBackend, stagingDir string, quotaStore quota.ReservationStore, ownerDID, repoDID string, uploadURL string, logger *slog.Logger, metrics *observability.Metrics) SubstituterUploadBackend {
 	return &stagingWrapper{
 		backend:          backend,
@@ -494,6 +499,10 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			s.logger.Error("quota commit failed, retaining publishing reservation", "reservation_id", resID.ID, "error", err)
 			s.trackCommit(resID.ID)
+		} else if recorder, ok := s.quotaStore.(storePathRecorder); ok {
+			if err := recorder.RecordNixStorePath(r.Context(), s.repoDID, narKey, info.StorePath); err != nil {
+				s.logger.Warn("recording the store path of a committed nar failed", "nar", sanitizeExternalText(narKey), "error", err)
+			}
 		}
 	}
 

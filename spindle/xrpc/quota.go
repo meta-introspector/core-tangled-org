@@ -1,10 +1,12 @@
 package xrpc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
@@ -235,6 +237,74 @@ func (x *Xrpc) ListLimits(w http.ResponseWriter, r *http.Request) {
 	if err := writeJson(w, http.StatusOK, out); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
+	}
+}
+
+const maxReleaseNars = 1000
+
+type nixObjectReleaser interface {
+	ReleaseNixObjects(ctx context.Context, keys []string) (released, bytes int64, unmatched []string, err error)
+}
+
+func narKey(input string) string {
+	if strings.Contains(input, "/") {
+		return input
+	}
+	return "nar/" + input
+}
+
+func (x *Xrpc) ReleaseNars(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota release nars failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkAdmin(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	var data org_tangled.TempSpindleQuotaReleaseNars_Input
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&data); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+	if len(data.Nars) == 0 || len(data.Nars) > maxReleaseNars {
+		fail(xrpcerr.GenericError(fmt.Errorf("nars must hold 1 to %d entries", maxReleaseNars)), http.StatusBadRequest)
+		return
+	}
+	keys := make([]string, 0, len(data.Nars))
+	for _, nar := range data.Nars {
+		if nar == "" || len(nar) > 512 {
+			fail(xrpcerr.GenericError(errors.New("every nar must be 1 to 512 characters")), http.StatusBadRequest)
+			return
+		}
+		keys = append(keys, narKey(nar))
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	releaser, ok := qs.(nixObjectReleaser)
+	if !ok {
+		fail(xrpcerr.GenericError(errors.New("this quota store can't release nars")), http.StatusInternalServerError)
+		return
+	}
+	released, bytes, unmatched, err := releaser.ReleaseNixObjects(r.Context(), keys)
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	out := org_tangled.TempSpindleQuotaReleaseNars_Output{Released: released, Bytes: bytes, Unmatched: unmatched}
+	if out.Unmatched == nil {
+		out.Unmatched = []string{}
+	}
+	if err := writeJson(w, http.StatusOK, out); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 	}
 }
 

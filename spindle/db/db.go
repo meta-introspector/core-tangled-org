@@ -1296,6 +1296,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "quota-allocations-store-path", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			alter table quota_allocations add column store_path text;
+			create index if not exists idx_quota_allocations_store_path on quota_allocations(store_path);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

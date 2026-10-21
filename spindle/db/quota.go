@@ -126,8 +126,7 @@ func (d *QuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (quo
 	return res, nil
 }
 
-// the same decision as Reserve without taking the write lock, for a waiter that polls.
-// a denial here is a denial there, an allow still has to go through Reserve
+// same decision as Reserve without the write lock, so a polling waiter stays off it
 func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, bool, error) {
 	if err := quota.Validate(req); err != nil {
 		return quota.Reservation{}, false, err
@@ -145,7 +144,6 @@ func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) 
 	return res, !res.Allowed && res.Reason != "", nil
 }
 
-// dryRun stops before anything is written
 func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.ReserveRequest, dryRun bool) (quota.Reservation, error) {
 	var res quota.Reservation
 	if !dryRun {
@@ -346,7 +344,6 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			return res, nil
 		}
 
-		// existing reservations survive lower limits
 		if userLimit != nil && *userLimit >= 0 && additional > 0 && additional > *userLimit-currentUserUsage {
 			deny(quota.ReasonUserLimit, resource, additional <= *userLimit)
 			return res, nil
@@ -383,7 +380,6 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	}
 
 	hasFiniteLimit := func(scope quota.Scope, did string, resource string) (bool, error) {
-		// the did is unique across repo and user axes
 		var override sql.NullInt64
 		err := conn.QueryRowContext(ctx, `
 			SELECT max_amount FROM quota_limits
@@ -841,9 +837,7 @@ func classifyStatus(used, limit int64) string {
 	return "under_limit"
 }
 
-// a publishing reservation is released with the reserved ones. nothing at boot can tell whether
-// its object landed, and counting one that never did is permanent where forgetting one that did is
-// one object's bytes
+// publishing reservations go too, since nothing at boot can tell if the object landed
 func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 	return d.withTx(ctx, func(conn *sql.Conn) error {
 		_, err := conn.ExecContext(ctx, `
@@ -874,6 +868,44 @@ func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 		_, err = conn.ExecContext(ctx, query, args...)
 		return err
 	})
+}
+
+// store gc reports store paths, not nar files, so keep the path to match later
+func (d *QuotaStore) RecordNixStorePath(ctx context.Context, repoDID, key, storePath string) error {
+	_, err := d.db.ExecContext(ctx, `
+		UPDATE quota_allocations SET store_path = ?
+		WHERE repo_did = ? AND kind = ? AND resource = ? AND key = ?
+	`, storePath, repoDID, quota.KindNixCache, quota.ResourceCacheStorageBytes, key)
+	return err
+}
+
+// the same nar can be charged to several repos, and all of them get it back
+func (d *QuotaStore) ReleaseNixObjects(ctx context.Context, inputs []string) (released, bytes int64, unmatched []string, err error) {
+	err = d.withTx(ctx, func(conn *sql.Conn) error {
+		released, bytes, unmatched = 0, 0, nil
+		for _, input := range inputs {
+			var count, amount int64
+			if err := conn.QueryRowContext(ctx, `
+				SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM quota_allocations
+				WHERE kind = ? AND resource = ? AND (key = ? OR store_path = ?)
+			`, quota.KindNixCache, quota.ResourceCacheStorageBytes, input, input).Scan(&count, &amount); err != nil {
+				return err
+			}
+			if count == 0 {
+				unmatched = append(unmatched, input)
+				continue
+			}
+			if _, err := conn.ExecContext(ctx, `
+				DELETE FROM quota_allocations WHERE kind = ? AND resource = ? AND (key = ? OR store_path = ?)
+			`, quota.KindNixCache, quota.ResourceCacheStorageBytes, input, input); err != nil {
+				return err
+			}
+			released += count
+			bytes += amount
+		}
+		return nil
+	})
+	return released, bytes, unmatched, err
 }
 
 // DeleteQuotaStateForRepo drops every quota row keyed by repo DID (cache
