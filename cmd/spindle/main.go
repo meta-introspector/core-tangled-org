@@ -406,15 +406,11 @@ func quotaCommand() *cli.Command {
 				},
 			},
 			{
-				Name:  "set",
-				Usage: "give a repo or user a custom limit",
+				Name:      "set",
+				ArgsUsage: "<did or handle>",
+				Usage:     "give a repo or user a custom limit",
 				Flags: []cli.Flag{
 					dbFlag,
-					&cli.StringFlag{
-						Name:     "did",
-						Usage:    "did of the user or repo",
-						Required: true,
-					},
 					&cli.StringFlag{
 						Name:     "resource",
 						Usage:    "resource to limit (e.g. workflows, cache_storage_bytes)",
@@ -430,13 +426,9 @@ func quotaCommand() *cli.Command {
 					},
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					if cmd.Args().Len() != 0 {
-						return fmt.Errorf("unexpected arguments")
-					}
-
-					did, err := syntax.ParseDID(cmd.String("did"))
+					did, err := subjectArg(ctx, cmd)
 					if err != nil {
-						return fmt.Errorf("invalid did: %w", err)
+						return err
 					}
 
 					resource := cmd.String("resource")
@@ -485,15 +477,11 @@ func quotaCommand() *cli.Command {
 				},
 			},
 			{
-				Name:  "unset",
-				Usage: "remove a custom limit and go back to the defaults",
+				Name:      "unset",
+				ArgsUsage: "<did or handle>",
+				Usage:     "remove a custom limit and go back to the defaults",
 				Flags: []cli.Flag{
 					dbFlag,
-					&cli.StringFlag{
-						Name:     "did",
-						Usage:    "did of the user or repo",
-						Required: true,
-					},
 					&cli.StringFlag{
 						Name:     "resource",
 						Usage:    "resource to limit (e.g. workflows, cache_storage_bytes)",
@@ -501,13 +489,9 @@ func quotaCommand() *cli.Command {
 					},
 				},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
-					if cmd.Args().Len() != 0 {
-						return fmt.Errorf("unexpected arguments")
-					}
-
-					did, err := syntax.ParseDID(cmd.String("did"))
+					did, err := subjectArg(ctx, cmd)
 					if err != nil {
-						return fmt.Errorf("invalid did: %w", err)
+						return err
 					}
 
 					resource := cmd.String("resource")
@@ -725,12 +709,15 @@ func withDid(ctx context.Context, cmd *cli.Command, fn func(d *db.DB, did syntax
 	return fn(d, did)
 }
 
-// a did is taken as is, so banning a repo did never needs the network
 func subjectArg(ctx context.Context, cmd *cli.Command) (syntax.DID, error) {
 	if cmd.Args().Len() != 1 {
 		return "", fmt.Errorf("expected <did or handle>")
 	}
-	arg := cmd.Args().Get(0)
+	return resolveSubject(ctx, cmd.Args().Get(0))
+}
+
+// a did is taken as is, so banning a repo did never needs the network
+func resolveSubject(ctx context.Context, arg string) (syntax.DID, error) {
 	if did, err := syntax.ParseDID(arg); err == nil {
 		return did, nil
 	}

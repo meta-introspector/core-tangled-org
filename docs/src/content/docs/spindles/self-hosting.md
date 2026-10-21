@@ -253,7 +253,7 @@ one repository can use at a time: `WORKFLOWS`, `VCPUS`, `MEMORY_MIB`,
 Override them per DID at runtime:
 
 ```sh
-spindle quota set --did did:plc:friend --resource workflows --limit 4
+spindle quota set friend.example.com --resource workflows --limit 4
 spindle quota usage
 spindle ban did:plc:spammer
 ```
