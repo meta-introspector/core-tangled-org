@@ -1172,7 +1172,16 @@ var (
 
 // a 4xx means the knot won't serve that commit, a retry gets the same answer unless it was busy
 func refusedByKnot(err error) bool {
-	m := gitHTTPStatus.FindStringSubmatch(err.Error())
+	msg := err.Error()
+	// upload-pack says no to an unknown sha inside a 200, so there is no status to read
+	if strings.Contains(msg, "not our ref") || strings.Contains(msg, "unadvertised object") {
+		return true
+	}
+	// a plain 404 on info/refs comes out as this, without the status
+	if strings.Contains(msg, "fatal: repository '") && strings.Contains(msg, "' not found") {
+		return true
+	}
+	m := gitHTTPStatus.FindStringSubmatch(msg)
 	if m == nil {
 		return false
 	}

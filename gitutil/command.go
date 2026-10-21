@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -15,9 +16,11 @@ import (
 // WaitDelay stops waits on output held open by git's children
 const WaitDelay = 10 * time.Second
 
-// Command kills git and its children when ctx is cancelled
+// LC_ALL=C keeps git's messages in english, callers read its stderr
 func Command(ctx context.Context, args ...string) *exec.Cmd {
-	return Contain(exec.CommandContext(ctx, "git", args...))
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	return Contain(cmd)
 }
 
 // Contain is for sandbox-rebuilt commands and direct git binaries

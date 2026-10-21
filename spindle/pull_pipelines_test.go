@@ -342,6 +342,10 @@ func TestRefusedByKnotOnlyCountsAnswersARetryWouldGetAgain(t *testing.T) {
 		"fatal: unable to access 'https://knot.test/did:plc:repo/': The requested URL returned error: 429":      false,
 		"error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502":                             false,
 		"fatal: unable to access 'https://knot.test/did:plc:repo/': Could not resolve host: knot.test":          false,
+		"fatal: remote error: upload-pack: not our ref 0123456789012345678901234567890123456789":                true,
+		"error: Server does not allow request for unadvertised object 0123456789012345678901234567890123456789": true,
+		"remote: no git\nfatal: repository 'http://127.0.0.1:42617/did:plc:repo/' not found":                    true,
+		"fatal: unable to access 'https://knot.test/did:plc:repo/': Could not resolve host: not found":          false,
 	} {
 		if got := refusedByKnot(errors.New("git fetch: exit status 128: " + stderr)); got != want {
 			t.Errorf("%q: refused = %v, want %v", stderr, got, want)
