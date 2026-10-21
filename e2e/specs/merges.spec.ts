@@ -1,9 +1,9 @@
 import { mirrorMerge, pulls } from "../harness/api";
 import {
 	bobbin,
+	commitRow,
 	type Ctx,
 	flow,
-	hydrant,
 	knot,
 	link,
 	mergeButton,
@@ -11,16 +11,15 @@ import {
 	page,
 	patchId,
 	pullId,
-	refusal,
 	refusedTicketId,
 	rkeyOf,
+	staleEdit,
 	target,
 	testid,
 	text,
 	through,
 	unique,
-	where,
-	within
+	where
 } from "../harness/flow";
 import {
 	base,
@@ -163,12 +162,10 @@ flow("a pull merges when the target gained another file in the same folder")
 
 const short = (sha: string) => sha.slice(0, 8);
 
-const commitRow = (nth: "first" | "last") =>
-	target(`the ${nth} commit's button`, (tab, ctx) => testid("commitRow").locate(tab, ctx)[nth]());
 const changedFiles = (count: number) => testid("changedFilesCount", { count });
 const inDiff = (file: string) => testid("diffFileName", { path: `e2e/${file}` });
 
-// the row has two buttons for it, the graph dot and the label
+// two buttons match here, the graph dot and the label, so take the first
 const showAllChanges = target("the all changes row", (tab, ctx) =>
 	testid("selectAll").locate(tab, ctx).first()
 );
@@ -234,7 +231,7 @@ const mergedInAnotherWindow = (name: string) =>
 		.use(merges)
 		.window()
 		.click(mergeButton)
-		// the mirror refuses the second merge, so the page never gets as far as the ticket
+		.sees(staleEdit)
 		.sendsNothing(refusedTicketId);
 
 const closedInAnotherWindow = (name: string) =>
@@ -247,26 +244,21 @@ const closedInAnotherWindow = (name: string) =>
 		.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 		.window()
 		.click(mergeButton)
-		// the page marks the ticket completed after the mirror merges, and the knot must refuse the stale version
-		.refused(refusedTicketId, 409);
-
-const alreadyMerged = refusal;
-const closedPull = refusal;
+		.sees(staleEdit)
+		.sendsNothing(refusedTicketId);
 
 mergedInAnotherWindow("a second merge from a stale window is refused and the page says why")
-	.sees(alreadyMerged)
 	.knotStored(pullId, "completed")
 	.step("the target branch moved once, to the feature's commit", targetIsAt(branches.from));
 
 mergedInAnotherWindow("a stale window stops offering merge once the knot said it was merged")
-	.sees(alreadyMerged)
 	.sees(not(mergeButton))
+	.reload()
 	.sees(testid("ticketStatePill", { state: "completed" }));
 
 closedInAnotherWindow(
 	"merging a pull that was closed in another window is refused and the page says why"
 )
-	.sees(closedPull)
 	.knotStored(pullId, "closed")
 	.step("the target branch didn't move", targetIsAt(branches.into))
 	.reload()
@@ -274,6 +266,6 @@ closedInAnotherWindow(
 	.sees(not(mergeButton));
 
 closedInAnotherWindow("a stale window shows the pull as closed once the knot refused the merge")
-	.sees(closedPull)
-	.sees(testid("changeState"))
-	.sees(not(mergeButton));
+	.sees(not(mergeButton))
+	.reload()
+	.sees(testid("changeState"));

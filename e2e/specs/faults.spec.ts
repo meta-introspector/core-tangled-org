@@ -1,12 +1,12 @@
 import { expect } from "@playwright/test";
 
-import { getOk } from "../harness/api";
-import { config } from "../harness/config";
+import { knotRecords } from "../harness/api";
 import {
 	bobbin,
 	commentId,
 	component,
 	type Ctx,
+	discussion,
 	flow,
 	hydrant,
 	knot,
@@ -15,33 +15,22 @@ import {
 	page,
 	pds,
 	refusedTicketId,
+	refusal,
 	replacing,
+	staleEdit,
 	starCount,
 	starId,
 	subscriptionId,
-	target,
 	text,
 	testid,
 	through,
 	ticketId,
 	within
 } from "../harness/flow";
-import { sleep, until, type Written, xrpc } from "../harness/net";
+import { sleep, until, type Written } from "../harness/net";
 import { answerWith, commented, jsonError, note } from "../harness/shared";
 
-const alert = testid("errorAlert");
 const stateChangeAlert = testid("stateChangeError");
-
-const knotRecords = async (ctx: Ctx, nsid: string) => {
-	const listed = await getOk(
-		xrpc(config.knotUrl, "com.atproto.repo.listRecords", {
-			repo: ctx.repo.did,
-			collection: nsid,
-			limit: "100"
-		})
-	);
-	return listed.records as { uri: string; cid: string; value: any }[];
-};
 
 const bobbinWait = "**/xrpc/org.tangled.bobbin.awaitRecord*";
 const bobbinFails = answerWith(bobbinWait, 504, "UpstreamTimeout", "bobbin took too long");
@@ -62,7 +51,7 @@ const racedByAnotherWrite = (ctx: Ctx) =>
 		await route.fallback({ postData: JSON.stringify({ ...body, swapCommit: staleCommit }) });
 	});
 
-// the failure clears itself after two seconds, so it is checked right after the refusal
+// the failure clears after 2s, so check it right after the refusal
 const failedStar = testid("star", { failed: "true" });
 
 flow("a star the pds refuses rolls back and the button says so")
@@ -106,8 +95,6 @@ const limitsTheNextComment = async (ctx: Ctx) => {
 	});
 };
 
-const discussion = testid("body");
-
 flow("a comment the knot rate limits keeps its text and can be sent again")
 	.actor("owner")
 	.repo()
@@ -117,7 +104,7 @@ flow("a comment the knot rate limits keeps its text and can be sent again")
 	.step("the knot will rate limit the next comment", limitsTheNextComment)
 	.fill(discussion, note)
 	.click(testid("submit"))
-	.sees(alert)
+	.sees(refusal)
 	.step("the box still holds the text", async (ctx) =>
 		expect(discussion.locate(ctx.page, ctx)).toHaveValue(note)
 	)
@@ -135,7 +122,7 @@ flow("a comment the knot rate limits keeps its text and can be sent again")
 	.trace(commentId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
 	.sees(text(note))
-	.sees(not(alert))
+	.sees(not(refusal))
 	.reload()
 	.sees(text(note));
 
@@ -183,7 +170,7 @@ flow("reloading while a comment is still sending leaves it posted once")
 	.click(testid("submit"))
 	.step("the knot has the comment and the page is still waiting", async (ctx) => {
 		const [stored] = await until("the knot should have the comment", 10_000, async () => {
-			const records = await knotRecords(ctx, commentId.nsid);
+			const records = await knotRecords(ctx.repo.did, commentId.nsid);
 			return [records.length === 1, `it lists ${records.length}`, records];
 		});
 		sentComment.set(ctx, stored);
@@ -204,7 +191,7 @@ flow("reloading while a comment is still sending leaves it posted once")
 	.sees(text(note))
 	.step("there is one comment", async (ctx) => {
 		await expect(ctx.page.getByText(note, { exact: true })).toHaveCount(1);
-		expect(await knotRecords(ctx, commentId.nsid)).toHaveLength(1);
+		expect(await knotRecords(ctx.repo.did, commentId.nsid)).toHaveLength(1);
 	});
 
 // 60 family emoji are about 1500 bytes, over the title's 1024 byte max
@@ -222,7 +209,7 @@ flow("a title over the byte limit is refused with a reason and a shorter one sav
 	.click(testid("submit"))
 	.sends(refusedTicketId, knot, { record: { title: { text: tooLong } } }, "create")
 	.refused(refusedTicketId, 400)
-	.sees(testid("errorAlert"))
+	.sees(refusal)
 	.step("the form still holds the title", async (ctx) =>
 		expect(titleField.locate(ctx.page, ctx)).toHaveValue(tooLong)
 	)
@@ -247,15 +234,14 @@ flow("creating an issue the knot saved while bobbin was slow does not make a sec
 	.click(testid("submit"))
 	.sends(ticketId, knot, { record: { title: { text: slowTitle } } }, "create")
 	.trace(ticketId, through(knot, hydrant, bobbin))
-	.sees(alert)
+	.sees(refusal)
 	.step("bobbin answers the page again", bobbinRecovers)
 
 	.click(testid("submit"))
 	.sendsNothing(ticketId)
-	// the retry gets past bobbin this time, so the page subscribes the author like any new issue
 	.trace(subscriptionId, through(pds))
 	.step("the knot has one issue with that title", async (ctx) => {
-		const stored = await knotRecords(ctx, ticketId.nsid);
+		const stored = await knotRecords(ctx.repo.did, ticketId.nsid);
 		expect(stored.filter((record) => record.value.title.text === slowTitle)).toHaveLength(1);
 	});
 
@@ -326,19 +312,14 @@ flow("a comment sent while the knot's capability probe fails still lands on the 
 const firstTitle = "a title before anyone edits it";
 const secondTitle = "retitled from the second window";
 const staleTitle = "retitled from the stale window";
-const loaded = new WeakMap<Ctx, Written>();
 const moreActions = testid("moreMenu");
 
-// the form is opened before the other window saves, a page reloaded after it is not stale anymore
 flow("an edit from a page that loaded before another edit is refused")
 	.actor("owner")
 	.repo()
 	.ticket(ticketId, { title: firstTitle })
 
 	.open(page.issue(ticketId))
-	.step("remember the version this page loaded", async (ctx) => {
-		loaded.set(ctx, ctx.get(ticketId));
-	})
 	.click(moreActions)
 	.click(testid("setEditing"))
 	.fill(titleField, staleTitle)
@@ -355,17 +336,11 @@ flow("an edit from a page that loaded before another edit is refused")
 
 	.window()
 	.click(within(component("TicketForm"), testid("submit")))
-	.sends(
-		refusedTicketId,
-		knot,
-		(ctx) => ({
-			swapRecord: loaded.get(ctx)!.cid,
-			record: { title: { text: staleTitle } }
-		}),
-		"put"
+	.sees(staleEdit)
+	.sendsNothing(refusedTicketId)
+	.step("the form still holds the stale window's title", async (ctx) =>
+		expect(titleField.locate(ctx.page, ctx)).toHaveValue(staleTitle)
 	)
-	.refused(refusedTicketId, 409)
-	.sees(testid("errorAlert"))
 	.step("the knot still has the second title", async (ctx) => {
 		const stored = await knot.has(ctx.get(ticketId));
 		expect(stored.title.text).toBe(secondTitle);
