@@ -145,6 +145,11 @@
 		}
 	});
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
+	// a second submit can land in the same task, before the disabled button renders
+	const submitOnce = (event: SubmitEvent) => {
+		if (publish.loading) return event.preventDefault();
+		void publish.run(event);
+	};
 </script>
 
 {#snippet submit()}
@@ -162,7 +167,7 @@
 <form
 	data-testid="commentEditor"
 	data-mode={mode}
-	onsubmit={publish.run}
+	onsubmit={submitOnce}
 	class="flex flex-col gap-xs"
 >
 	<MarkdownEditor
