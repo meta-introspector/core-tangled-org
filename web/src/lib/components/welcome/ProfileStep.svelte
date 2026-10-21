@@ -23,6 +23,7 @@
 <script lang="ts">
 	import { prefersReducedMotion } from "svelte/motion";
 	import Camera from "$icon/camera";
+	import { PROFILE_LIMITS } from "#lib/api/profile.ts";
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
@@ -97,6 +98,7 @@
 					<Input
 						{id}
 						placeholder="Tell us about yourself"
+						maxlength={PROFILE_LIMITS.description}
 						bind:value={draft.description}
 					/>
 				{/snippet}
@@ -104,7 +106,12 @@
 
 			<Field label="Pronouns" labelCase="normal">
 				{#snippet children({ id })}
-					<Input {id} placeholder="they/them" bind:value={draft.pronouns} />
+					<Input
+						{id}
+						placeholder="they/them"
+						maxlength={PROFILE_LIMITS.pronouns}
+						bind:value={draft.pronouns}
+					/>
 				{/snippet}
 			</Field>
 

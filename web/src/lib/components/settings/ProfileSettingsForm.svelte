@@ -4,6 +4,7 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { resolveMiniDoc } from "#lib/api/identity.ts";
+	import { PROFILE_LIMITS } from "#lib/api/profile.ts";
 	import { formFromProfile, profileFromForm } from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -85,6 +86,7 @@
 				bind:value={form.description}
 				label="Bio"
 				placeholder="Write a bio"
+				maxlength={PROFILE_LIMITS.description}
 				class="w-full sm:w-80"
 			/>
 		</SettingsRow>
@@ -94,6 +96,7 @@
 					bind:value={form.pronouns}
 					label="Pronouns"
 					placeholder="they/them"
+					maxlength={PROFILE_LIMITS.pronouns}
 					class="w-full sm:w-80"
 				/>
 			</SettingsRow>
@@ -103,6 +106,7 @@
 				bind:value={form.location}
 				label="Location"
 				placeholder="Anywhere"
+				maxlength={PROFILE_LIMITS.location}
 				class="w-full sm:w-80"
 			/>
 		</SettingsRow>

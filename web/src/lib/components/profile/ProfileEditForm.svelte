@@ -9,7 +9,7 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { putProfile } from "#lib/api/profile.ts";
+	import { PROFILE_LIMITS, putProfile } from "#lib/api/profile.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
@@ -58,19 +58,36 @@
 <form class="my-xs flex max-w-full flex-col gap-md typography-paragraph-small" onsubmit={save.run}>
 	<Field label="Bio" labelCase="normal">
 		{#snippet children({ id })}
-			<Textarea {id} rows={3} resizeable placeholder="Write a bio" bind:value={description} />
+			<Textarea
+				{id}
+				rows={3}
+				resizeable
+				placeholder="Write a bio"
+				maxlength={PROFILE_LIMITS.description}
+				bind:value={description}
+			/>
 		{/snippet}
 	</Field>
 
 	<Field label="Pronouns" labelCase="normal">
 		{#snippet children({ id })}
-			<Input {id} placeholder="they/them" bind:value={pronouns} />
+			<Input
+				{id}
+				placeholder="they/them"
+				maxlength={PROFILE_LIMITS.pronouns}
+				bind:value={pronouns}
+			/>
 		{/snippet}
 	</Field>
 
 	<Field label="Location" labelCase="normal">
 		{#snippet children({ id })}
-			<Input {id} iconLeft={MapPin} bind:value={location} />
+			<Input
+				{id}
+				iconLeft={MapPin}
+				maxlength={PROFILE_LIMITS.location}
+				bind:value={location}
+			/>
 		{/snippet}
 	</Field>
 
