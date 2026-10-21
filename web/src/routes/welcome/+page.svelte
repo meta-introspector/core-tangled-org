@@ -15,7 +15,7 @@
 	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
 	import { normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
-	import { createPubKey, deletePubKey, sshFingerprint } from "#lib/api/settings.ts";
+	import { createPubKey, deletePubKey, isSshPublicKey, sshFingerprint } from "#lib/api/settings.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
@@ -290,6 +290,7 @@
 	const addKey = async (name: string, key: string) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Your session is still loading. Try again.");
+		if (!isSshPublicKey(key)) throw new Error("That isn't an SSH public key.");
 		const written = await createPubKey(agent, name, key);
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		await awaitIndexedOrSaved(ctx, written);

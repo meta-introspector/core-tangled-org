@@ -25,17 +25,50 @@ export const sshFingerprint = async (pubkey: string): Promise<string | null> => 
 	}
 };
 
-// the blob starts with the key type, so random base64 won't pass
+const SSH_KEY_FIELDS: Record<string, number> = {
+	"ssh-ed25519": 2,
+	"ssh-rsa": 3,
+	"ssh-dss": 5,
+	"ecdsa-sha2-nistp256": 3,
+	"ecdsa-sha2-nistp384": 3,
+	"ecdsa-sha2-nistp521": 3,
+	"sk-ssh-ed25519@openssh.com": 3,
+	"sk-ecdsa-sha2-nistp256@openssh.com": 4
+};
+
+const ED25519_KEY_BYTES = 32;
+
+const sshFields = (bytes: Uint8Array): Uint8Array[] | null => {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const fields: Uint8Array[] = [];
+	let offset = 0;
+	while (offset < bytes.length) {
+		if (offset + 4 > bytes.length) return null;
+		const length = view.getUint32(offset);
+		offset += 4;
+		if (offset + length > bytes.length) return null;
+		fields.push(bytes.subarray(offset, offset + length));
+		offset += length;
+	}
+	return fields;
+};
+
 export const isSshPublicKey = (pubkey: string): boolean => {
 	const [type, blob] = pubkey.trim().split(/\s+/);
 	if (!type || !blob) return false;
+	const expected = SSH_KEY_FIELDS[type];
+	if (!expected) return false;
+	let bytes: Uint8Array;
 	try {
-		const bytes = Uint8Array.from(atob(blob), (character) => character.charCodeAt(0));
-		const length = new DataView(bytes.buffer).getUint32(0);
-		return new TextDecoder().decode(bytes.subarray(4, 4 + length)) === type;
+		bytes = Uint8Array.from(atob(blob), (character) => character.charCodeAt(0));
 	} catch {
 		return false;
 	}
+	const fields = sshFields(bytes);
+	if (!fields || fields.length !== expected) return false;
+	if (new TextDecoder().decode(fields[0]) !== type) return false;
+	if (type.includes("ed25519") && fields[1].length !== ED25519_KEY_BYTES) return false;
+	return fields.every((field) => field.length > 0);
 };
 
 export interface ListedRecord<V> {
