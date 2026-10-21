@@ -40,6 +40,7 @@ type JetstreamClient struct {
 	mu              sync.RWMutex
 
 	lastSeenUs atomic.Int64
+	marks      watermark
 
 	// the first event of each connection clears it, so the gap check runs once
 	anchorUs atomic.Int64
@@ -96,6 +97,10 @@ func (j *JetstreamClient) withDidFilter(processFunc processor) processor {
 			j.onGap(ctx)
 		}
 
+		ticket := j.ticket(evt.TimeUS)
+		h := &hold{ticket: ticket}
+		ctx = context.WithValue(ctx, holdKey{}, h)
+
 		j.mu.RLock()
 		// empty filter => all dids allowed
 		matches := len(j.wantedDids) == 0
@@ -120,7 +125,9 @@ func (j *JetstreamClient) withDidFilter(processFunc processor) processor {
 			return err
 		}
 
-		j.lastSeenUs.Store(evt.TimeUS + 1)
+		if !h.held.Load() {
+			ticket.Done()
+		}
 		return err
 	}
 }
