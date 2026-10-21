@@ -101,22 +101,21 @@ type backfill struct {
 	// id of the last stream event spindle finished with, -1 before the first
 	last atomic.Int64
 
-	// a catch-up runs off the jetstream reader, and gaps that come while one runs fold into one more
+	// a gap mid catch-up only sets catchUpAgain, the loop runs once more
 	catchingUp   bool
 	catchUpAgain bool
 	catchUps     sync.WaitGroup
 	closed       bool
 }
 
-// backfilled records only mark their repos and a catch-up only marks the served ones, the repo jobs
-// read the knot and pds
+// backfill events only mark repos, the repo jobs read the knot and pds
 func newBackfill(s *Spindle, l *slog.Logger, dir string) *backfill {
 	return &backfill{
 		s:           s,
 		l:           l,
 		dir:         dir,
 		start:       startHydrant,
-		handle:      func(ctx context.Context, evt tapc.Event) error { return s.processEvent(withMarkOnly(ctx), evt) },
+		handle:      s.markBackfilled,
 		refresh:     func(_ context.Context, repoDid syntax.DID) error { return s.markRepo(repoDid) },
 		wake:        make(chan struct{}, 1),
 		poll:        backfillPollInterval,
@@ -199,7 +198,7 @@ func (b *backfill) CatchUp() error {
 	return nil
 }
 
-// for the jetstream gap handler, which runs on the reader and can't wait for a row per owner and repo
+// runs on the jetstream reader, so it returns without waiting on the catch-up
 func (b *backfill) CatchUpLater() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -207,7 +206,7 @@ func (b *backfill) CatchUpLater() {
 		b.catchUpAgain = true
 		return
 	}
-	// run waits for the catch-ups once it is closed, and adding to the group while it waits is a race
+	// close waits on catchUps, so nothing new can start once closed
 	if b.closed {
 		return
 	}
@@ -227,6 +226,42 @@ func (b *backfill) CatchUpLater() {
 			}
 		}
 	})
+}
+
+// a served repo's own manifest, collaborator or declaration record needs no repo job
+func (s *Spindle) markBackfilled(ctx context.Context, evt tapc.Event) error {
+	if evt.Type == tapc.EvtRecord && evt.Record != nil {
+		switch evt.Record.Collection.String() {
+		case org_tangled.RepoManifestNSID, org_tangled.GraphCollaboratorNSID:
+			if served, err := s.knowsRepo(evt.Record.Did); err != nil || served {
+				return err
+			}
+		case org_tangled.RepoDeclarationNSID:
+			if served, err := s.declaresServedRepo(evt.Record); err != nil || served {
+				return err
+			}
+		}
+	}
+	return s.processEvent(withMarkOnly(ctx), evt)
+}
+
+func (s *Spindle) declaresServedRepo(rec *tapc.RecordEventData) (bool, error) {
+	if rec.Action == tapc.RecordDeleteAction {
+		return false, nil
+	}
+	var declaration org_tangled.RepoDeclaration
+	if err := json.Unmarshal(rec.Record, &declaration); err != nil {
+		return false, nil
+	}
+	repoDid, err := syntax.ParseDID(declaration.Repo)
+	if err != nil {
+		return false, nil
+	}
+	rows, err := s.db.ReposByDid(repoDid)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Owner == rec.Did && r.Rkey == rec.Rkey }), nil
 }
 
 func (b *backfill) Resume() error {
@@ -563,6 +598,7 @@ func (b *backfill) round(ctx context.Context) (err error) {
 					}
 				}
 				failing := b.recordFailures(final, settled, retried, time.Now())
+				b.markFailedServed(settled)
 				b.settlePending(ctx, add, settled)
 				b.dropStalePending()
 				b.l.Info("backfill done, shutting hydrant down",
@@ -1025,6 +1061,21 @@ func (a hydrantAPI) subscribe(ctx context.Context, cursor int64) (*websocket.Con
 		return nil, fmt.Errorf("subscribing to hydrant stream: %w", err)
 	}
 	return conn, nil
+}
+
+// its records were skipped on the catch-up's word, so mark it now instead of on a retry
+func (b *backfill) markFailedServed(settled map[syntax.DID]outcome) {
+	for did, o := range settled {
+		if o != failed {
+			continue
+		}
+		if served, err := b.s.knowsRepo(did); err != nil || !served {
+			continue
+		}
+		if err := b.s.markRepo(did); err != nil {
+			b.l.Error("marking a repo whose backfill failed", "repo", did, "err", err)
+		}
+	}
 }
 
 // only this round's outcomes count, an older one can predate a later catch-up
