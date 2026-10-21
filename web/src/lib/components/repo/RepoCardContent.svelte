@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
 	import GitFork from "$icon/git-fork";
@@ -29,6 +30,9 @@
 		layout?: "card" | "row";
 		onStar?: (change: StarChange) => void;
 	} = $props();
+
+	const auth = getAuth();
+	const showStar = $derived(starButton && Boolean(auth.currentDid));
 
 	const starCount = createOptimisticCount({
 		key: () => repo.repoDid,
@@ -75,7 +79,7 @@
 				{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
 			</a>
 		</div>
-		{#if starButton}
+		{#if showStar}
 			<div class={["ml-md shrink-0", layout === "row" && "sm:order-last"]} data-vt="move">
 				<StarButton
 					subject={{
