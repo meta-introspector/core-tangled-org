@@ -660,7 +660,7 @@ func (m *Manager) processQueue() {
 			}
 		}
 
-		res, err := m.store.Reserve(w.ctx, w.req)
+		res, err := m.reserveForWaiter(w)
 		if err != nil {
 			select {
 			case w.errChan <- err:
@@ -745,6 +745,16 @@ func (m *Manager) processQueue() {
 		}
 		m.mu.Unlock()
 	}
+}
+
+// check denial first, a waiter still over its limit never reaches the write lock
+func (m *Manager) reserveForWaiter(w *waiter) (Reservation, error) {
+	if c, ok := m.store.(DenialChecker); ok {
+		if res, denied, err := c.CheckDenied(w.ctx, w.req); err == nil && denied {
+			return res, nil
+		}
+	}
+	return m.store.Reserve(w.ctx, w.req)
 }
 
 func (m *Manager) Release(ctx context.Context, reservationID string) error {

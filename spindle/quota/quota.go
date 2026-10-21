@@ -75,6 +75,11 @@ type Reservation struct {
 	Resource  string
 }
 
+// the read half of Reserve, for polling waiters that shouldn't write
+type DenialChecker interface {
+	CheckDenied(ctx context.Context, req ReserveRequest) (Reservation, bool, error)
+}
+
 type Lease interface {
 	ID() string
 	Release()

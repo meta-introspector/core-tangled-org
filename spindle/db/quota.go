@@ -116,281 +116,312 @@ func (d *QuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (quo
 	}
 
 	var res quota.Reservation
-	err := d.withTx(ctx, func(conn *sql.Conn) error {
+	err := d.withTx(ctx, func(conn *sql.Conn) (err error) {
+		res, err = d.reserveOn(ctx, conn, req, false)
+		return err
+	})
+	if err != nil {
+		return quota.Reservation{}, err
+	}
+	return res, nil
+}
+
+// the same decision as Reserve without taking the write lock, for a waiter that polls.
+// a denial here is a denial there, an allow still has to go through Reserve
+func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, bool, error) {
+	if err := quota.Validate(req); err != nil {
+		return quota.Reservation{}, false, err
+	}
+	conn, err := d.db.Conn(ctx)
+	if err != nil {
+		return quota.Reservation{}, false, err
+	}
+	defer conn.Close()
+
+	res, err := d.reserveOn(ctx, conn, req, true)
+	if err != nil {
+		return quota.Reservation{}, false, err
+	}
+	return res, !res.Allowed && res.Reason != "", nil
+}
+
+// dryRun stops before anything is written
+func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.ReserveRequest, dryRun bool) (quota.Reservation, error) {
+	var res quota.Reservation
+	if !dryRun {
 		_, err := conn.ExecContext(ctx, `
 			INSERT INTO quota_repo_owners (repo_did, owner_did)
 			VALUES (?, ?)
 			ON CONFLICT(repo_did) DO UPDATE SET owner_did = excluded.owner_did
 		`, req.Identity.RepoDID, req.Identity.OwnerDID)
 		if err != nil {
-			return err
+			return res, err
 		}
+	}
 
-		rows, err := conn.QueryContext(ctx, `
-			SELECT id, resource, amount FROM quota_reservations
-			WHERE repo_did = ? AND kind = ? AND key = ? AND phase IN ('reserved', 'publishing', 'active')
-		`, req.Identity.RepoDID, string(req.Kind), req.Key)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
+	rows, err := conn.QueryContext(ctx, `
+		SELECT id, resource, amount FROM quota_reservations
+		WHERE repo_did = ? AND kind = ? AND key = ? AND phase IN ('reserved', 'publishing', 'active')
+	`, req.Identity.RepoDID, string(req.Kind), req.Key)
+	if err != nil {
+		return res, err
+	}
+	defer rows.Close()
 
-		resMapByID := make(map[string]map[string]int64)
-		for rows.Next() {
-			var id, resourceStr string
-			var amount int64
-			if err := rows.Scan(&id, &resourceStr, &amount); err != nil {
-				return err
-			}
-			if _, ok := resMapByID[id]; !ok {
-				resMapByID[id] = make(map[string]int64)
-			}
-			resMapByID[id][resourceStr] = amount
+	resMapByID := make(map[string]map[string]int64)
+	for rows.Next() {
+		var id, resourceStr string
+		var amount int64
+		if err := rows.Scan(&id, &resourceStr, &amount); err != nil {
+			return res, err
 		}
-		for id, resources := range resMapByID {
-			if len(resources) == len(req.Resources) {
-				match := true
-				for r, amt := range req.Resources {
-					if resources[r] != amt {
-						match = false
-						break
-					}
-				}
-				if match {
-					res = quota.Reservation{
-						ID:        id,
-						Allowed:   true,
-						Temporary: false,
-						Reason:    quota.ReasonUnlimited,
-					}
-					return nil
-				}
-			}
+		if _, ok := resMapByID[id]; !ok {
+			resMapByID[id] = make(map[string]int64)
 		}
-
-		allocRows, err := conn.QueryContext(ctx, `
-			SELECT resource, amount FROM quota_allocations
-			WHERE repo_did = ? AND kind = ? AND key = ?
-		`, req.Identity.RepoDID, string(req.Kind), req.Key)
-		if err != nil {
-			return err
-		}
-		defer allocRows.Close()
-
-		allocResources := make(map[string]int64)
-		for allocRows.Next() {
-			var resourceStr string
-			var amount int64
-			if err := allocRows.Scan(&resourceStr, &amount); err != nil {
-				return err
-			}
-			allocResources[resourceStr] = amount
-		}
-		if len(allocResources) == len(req.Resources) {
+		resMapByID[id][resourceStr] = amount
+	}
+	for id, resources := range resMapByID {
+		if len(resources) == len(req.Resources) {
 			match := true
 			for r, amt := range req.Resources {
-				if allocResources[r] != amt {
+				if resources[r] != amt {
 					match = false
 					break
 				}
 			}
 			if match {
 				res = quota.Reservation{
-					ID:        "",
+					ID:        id,
 					Allowed:   true,
 					Temporary: false,
 					Reason:    quota.ReasonUnlimited,
 				}
-				return nil
+				return res, nil
 			}
 		}
+	}
 
-		deny := func(reason, resource string, temporary bool) {
-			res = quota.Reservation{
-				Allowed:   false,
-				Temporary: temporary,
-				Reason:    reason,
-				Resource:  resource,
-			}
+	allocRows, err := conn.QueryContext(ctx, `
+		SELECT resource, amount FROM quota_allocations
+		WHERE repo_did = ? AND kind = ? AND key = ?
+	`, req.Identity.RepoDID, string(req.Kind), req.Key)
+	if err != nil {
+		return res, err
+	}
+	defer allocRows.Close()
+
+	allocResources := make(map[string]int64)
+	for allocRows.Next() {
+		var resourceStr string
+		var amount int64
+		if err := allocRows.Scan(&resourceStr, &amount); err != nil {
+			return res, err
 		}
-
-		var sortedResources []string
-		for r := range req.Resources {
-			sortedResources = append(sortedResources, r)
-		}
-		sort.Strings(sortedResources)
-
-		for _, resource := range sortedResources {
-			amount := req.Resources[resource]
-
-			var repoLimit *int64
-			var maxAmount *int64
-			err = conn.QueryRowContext(ctx, `
-				SELECT max_amount FROM quota_limits
-				WHERE did = ? AND resource = ?
-			`, req.Identity.RepoDID, resource).Scan(&maxAmount)
-			if err == nil {
-				if maxAmount != nil {
-					val := *maxAmount
-					repoLimit = &val
-				}
-			} else if errors.Is(err, sql.ErrNoRows) {
-				if d.defaults != nil {
-					if resMap, ok := d.defaults[quota.ScopeRepo]; ok {
-						if val, ok := resMap[resource]; ok && val > 0 {
-							repoLimit = &val
-						}
-					}
-				}
-			} else {
-				return err
-			}
-
-			currentRepoUsage, _, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
-				SELECT kind, key, amount FROM (
-					SELECT kind, key, amount FROM quota_allocations WHERE repo_did = ? AND resource = ?
-					UNION
-					SELECT kind, key, amount FROM quota_reservations WHERE repo_did = ? AND resource = ? AND phase IN ('reserved', 'publishing', 'active')
-				)
-			`, req.Identity.RepoDID, resource, req.Identity.RepoDID, resource)
-			if err != nil {
-				return err
-			}
-			if amount > math.MaxInt64-currentRepoUsage {
-				deny(quota.ReasonRepoLimit, resource, true)
-				return nil
-			}
-			if repoLimit != nil && *repoLimit >= 0 && amount > *repoLimit-currentRepoUsage {
-				deny(quota.ReasonRepoLimit, resource, amount <= *repoLimit)
-				return nil
-			}
-
-			var userLimit *int64
-			var maxUserAmount *int64
-			err = conn.QueryRowContext(ctx, `
-				SELECT max_amount FROM quota_limits
-				WHERE did = ? AND resource = ?
-			`, req.Identity.OwnerDID, resource).Scan(&maxUserAmount)
-			if err == nil {
-				if maxUserAmount != nil {
-					val := *maxUserAmount
-					userLimit = &val
-				}
-			} else if errors.Is(err, sql.ErrNoRows) {
-				if d.defaults != nil {
-					if resMap, ok := d.defaults[quota.ScopeUser]; ok {
-						if val, ok := resMap[resource]; ok && val > 0 {
-							userLimit = &val
-						}
-					}
-				}
-			} else {
-				return err
-			}
-
-			currentUserUsage, existsOwner, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
-				SELECT kind, key, amount FROM (
-					SELECT a.kind, a.key, a.amount
-					FROM quota_allocations a
-					JOIN quota_repo_owners r ON a.repo_did = r.repo_did
-					WHERE r.owner_did = ? AND a.resource = ?
-					UNION
-					SELECT res.kind, res.key, res.amount
-					FROM quota_reservations res
-					WHERE res.owner_did = ? AND res.resource = ? AND res.phase IN ('reserved', 'publishing', 'active')
-				)
-			`, req.Identity.OwnerDID, resource, req.Identity.OwnerDID, resource)
-			if err != nil {
-				return err
-			}
-
-			var additional int64
-			if !existsOwner {
-				additional = amount
-			}
-			if additional > math.MaxInt64-currentUserUsage {
-				deny(quota.ReasonUserLimit, resource, true)
-				return nil
-			}
-
-			// existing reservations survive lower limits
-			if userLimit != nil && *userLimit >= 0 && additional > 0 && additional > *userLimit-currentUserUsage {
-				deny(quota.ReasonUserLimit, resource, additional <= *userLimit)
-				return nil
-			}
-		}
-
-		resID := req.ID
-		if resID == "" {
-			var b [16]byte
-			if _, err = rand.Read(b[:]); err != nil {
-				return err
-			}
-			resID = hex.EncodeToString(b[:])
-		}
-
-		phase := "reserved"
-		if req.Kind == quota.KindWorkflow {
-			phase = "active"
-		}
-
-		for _, resource := range sortedResources {
-			amount := req.Resources[resource]
-			_, err = conn.ExecContext(ctx, `
-				INSERT INTO quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			`, resID, resource, string(req.Kind), req.Key, amount, req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix())
-			if err != nil {
-				return err
-			}
-		}
-
-		hasFiniteLimit := func(scope quota.Scope, did string, resource string) (bool, error) {
-			// the did is unique across repo and user axes
-			var override sql.NullInt64
-			err := conn.QueryRowContext(ctx, `
-				SELECT max_amount FROM quota_limits
-				WHERE did = ? AND resource = ?
-			`, did, resource).Scan(&override)
-			switch {
-			case err == nil:
-				return override.Valid, nil
-			case !errors.Is(err, sql.ErrNoRows):
-				return false, err
-			case d.defaults == nil || d.defaults[scope] == nil:
-				return false, nil
-			default:
-				return d.defaults[scope][resource] > 0, nil
-			}
-		}
-
-		reason := quota.ReasonUnlimited
-		for _, resource := range sortedResources {
-			repoFinite, err := hasFiniteLimit(quota.ScopeRepo, req.Identity.RepoDID, resource)
-			if err != nil {
-				return err
-			}
-			userFinite, err := hasFiniteLimit(quota.ScopeUser, req.Identity.OwnerDID, resource)
-			if err != nil {
-				return err
-			}
-			if repoFinite || userFinite {
-				reason = quota.ReasonWithinLimit
+		allocResources[resourceStr] = amount
+	}
+	if len(allocResources) == len(req.Resources) {
+		match := true
+		for r, amt := range req.Resources {
+			if allocResources[r] != amt {
+				match = false
 				break
 			}
 		}
-
-		res = quota.Reservation{
-			ID:        resID,
-			Allowed:   true,
-			Temporary: false,
-			Reason:    reason,
+		if match {
+			res = quota.Reservation{
+				ID:        "",
+				Allowed:   true,
+				Temporary: false,
+				Reason:    quota.ReasonUnlimited,
+			}
+			return res, nil
 		}
-		return nil
-	})
+	}
 
-	if err != nil {
-		return quota.Reservation{}, err
+	deny := func(reason, resource string, temporary bool) {
+		res = quota.Reservation{
+			Allowed:   false,
+			Temporary: temporary,
+			Reason:    reason,
+			Resource:  resource,
+		}
+	}
+
+	var sortedResources []string
+	for r := range req.Resources {
+		sortedResources = append(sortedResources, r)
+	}
+	sort.Strings(sortedResources)
+
+	for _, resource := range sortedResources {
+		amount := req.Resources[resource]
+
+		var repoLimit *int64
+		var maxAmount *int64
+		err = conn.QueryRowContext(ctx, `
+			SELECT max_amount FROM quota_limits
+			WHERE did = ? AND resource = ?
+		`, req.Identity.RepoDID, resource).Scan(&maxAmount)
+		if err == nil {
+			if maxAmount != nil {
+				val := *maxAmount
+				repoLimit = &val
+			}
+		} else if errors.Is(err, sql.ErrNoRows) {
+			if d.defaults != nil {
+				if resMap, ok := d.defaults[quota.ScopeRepo]; ok {
+					if val, ok := resMap[resource]; ok && val > 0 {
+						repoLimit = &val
+					}
+				}
+			}
+		} else {
+			return res, err
+		}
+
+		currentRepoUsage, _, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
+			SELECT kind, key, amount FROM (
+				SELECT kind, key, amount FROM quota_allocations WHERE repo_did = ? AND resource = ?
+				UNION
+				SELECT kind, key, amount FROM quota_reservations WHERE repo_did = ? AND resource = ? AND phase IN ('reserved', 'publishing', 'active')
+			)
+		`, req.Identity.RepoDID, resource, req.Identity.RepoDID, resource)
+		if err != nil {
+			return res, err
+		}
+		if amount > math.MaxInt64-currentRepoUsage {
+			deny(quota.ReasonRepoLimit, resource, true)
+			return res, nil
+		}
+		if repoLimit != nil && *repoLimit >= 0 && amount > *repoLimit-currentRepoUsage {
+			deny(quota.ReasonRepoLimit, resource, amount <= *repoLimit)
+			return res, nil
+		}
+
+		var userLimit *int64
+		var maxUserAmount *int64
+		err = conn.QueryRowContext(ctx, `
+			SELECT max_amount FROM quota_limits
+			WHERE did = ? AND resource = ?
+		`, req.Identity.OwnerDID, resource).Scan(&maxUserAmount)
+		if err == nil {
+			if maxUserAmount != nil {
+				val := *maxUserAmount
+				userLimit = &val
+			}
+		} else if errors.Is(err, sql.ErrNoRows) {
+			if d.defaults != nil {
+				if resMap, ok := d.defaults[quota.ScopeUser]; ok {
+					if val, ok := resMap[resource]; ok && val > 0 {
+						userLimit = &val
+					}
+				}
+			}
+		} else {
+			return res, err
+		}
+
+		currentUserUsage, existsOwner, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
+			SELECT kind, key, amount FROM (
+				SELECT a.kind, a.key, a.amount
+				FROM quota_allocations a
+				JOIN quota_repo_owners r ON a.repo_did = r.repo_did
+				WHERE r.owner_did = ? AND a.resource = ?
+				UNION
+				SELECT res.kind, res.key, res.amount
+				FROM quota_reservations res
+				WHERE res.owner_did = ? AND res.resource = ? AND res.phase IN ('reserved', 'publishing', 'active')
+			)
+		`, req.Identity.OwnerDID, resource, req.Identity.OwnerDID, resource)
+		if err != nil {
+			return res, err
+		}
+
+		var additional int64
+		if !existsOwner {
+			additional = amount
+		}
+		if additional > math.MaxInt64-currentUserUsage {
+			deny(quota.ReasonUserLimit, resource, true)
+			return res, nil
+		}
+
+		// existing reservations survive lower limits
+		if userLimit != nil && *userLimit >= 0 && additional > 0 && additional > *userLimit-currentUserUsage {
+			deny(quota.ReasonUserLimit, resource, additional <= *userLimit)
+			return res, nil
+		}
+	}
+
+	if dryRun {
+		return res, nil
+	}
+
+	resID := req.ID
+	if resID == "" {
+		var b [16]byte
+		if _, err = rand.Read(b[:]); err != nil {
+			return res, err
+		}
+		resID = hex.EncodeToString(b[:])
+	}
+
+	phase := "reserved"
+	if req.Kind == quota.KindWorkflow {
+		phase = "active"
+	}
+
+	for _, resource := range sortedResources {
+		amount := req.Resources[resource]
+		_, err = conn.ExecContext(ctx, `
+			INSERT INTO quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, resID, resource, string(req.Kind), req.Key, amount, req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix())
+		if err != nil {
+			return res, err
+		}
+	}
+
+	hasFiniteLimit := func(scope quota.Scope, did string, resource string) (bool, error) {
+		// the did is unique across repo and user axes
+		var override sql.NullInt64
+		err := conn.QueryRowContext(ctx, `
+			SELECT max_amount FROM quota_limits
+			WHERE did = ? AND resource = ?
+		`, did, resource).Scan(&override)
+		switch {
+		case err == nil:
+			return override.Valid, nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return false, err
+		case d.defaults == nil || d.defaults[scope] == nil:
+			return false, nil
+		default:
+			return d.defaults[scope][resource] > 0, nil
+		}
+	}
+
+	reason := quota.ReasonUnlimited
+	for _, resource := range sortedResources {
+		repoFinite, err := hasFiniteLimit(quota.ScopeRepo, req.Identity.RepoDID, resource)
+		if err != nil {
+			return res, err
+		}
+		userFinite, err := hasFiniteLimit(quota.ScopeUser, req.Identity.OwnerDID, resource)
+		if err != nil {
+			return res, err
+		}
+		if repoFinite || userFinite {
+			reason = quota.ReasonWithinLimit
+			break
+		}
+	}
+
+	res = quota.Reservation{
+		ID:        resID,
+		Allowed:   true,
+		Temporary: false,
+		Reason:    reason,
 	}
 	return res, nil
 }
