@@ -87,10 +87,18 @@ func (c *Client) CloneURL(k Knot, repo syntax.DID) string {
 }
 
 func (c *Client) GetRecord(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string, out any) error {
+	return c.GetRecordAt(ctx, k, repo, collection, rkey, "", out)
+}
+
+// the record as it was at that version, the newest one when cid is empty
+func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey, cid string, out any) error {
 	q := url.Values{}
 	q.Set("repo", repo.String())
 	q.Set("collection", collection.String())
 	q.Set("rkey", rkey)
+	if cid != "" {
+		q.Set("cid", cid)
+	}
 	var res struct {
 		Value json.RawMessage `json:"value"`
 	}
@@ -139,21 +147,51 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 	}
 }
 
-// the first version's editor made the record, later ones are stamped by whoever changed it
-func (c *Client) FirstEditor(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string) (syntax.DID, error) {
+type RecordVersion struct {
+	Cid    string
+	Editor syntax.DID
+}
+
+// every version of a record, oldest first. a version the knot lists without a cid was a
+// removal, so it is left out
+func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string) ([]RecordVersion, error) {
 	uri := fmt.Sprintf("at://%s/%s/%s", repo, collection, rkey)
-	q := url.Values{}
-	q.Set("uri", uri)
-	q.Set("limit", "1")
-	q.Set("order", "asc")
-	var out org_tangled.RepoListRecordVersions_Output
-	if err := c.get(ctx, k, org_tangled.RepoListRecordVersionsNSID, q, &out); err != nil {
-		return "", err
+	var versions []RecordVersion
+	cursor := ""
+	for page := 0; ; page++ {
+		if page >= maxListPages {
+			return nil, fmt.Errorf("versions of %s exceed %d pages", uri, maxListPages)
+		}
+		q := url.Values{}
+		q.Set("uri", uri)
+		q.Set("limit", fmt.Sprint(pageSize))
+		q.Set("order", "asc")
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var out org_tangled.RepoListRecordVersions_Output
+		if err := c.get(ctx, k, org_tangled.RepoListRecordVersionsNSID, q, &out); err != nil {
+			return nil, err
+		}
+		for _, v := range out.Versions {
+			if v.Cid == nil {
+				continue
+			}
+			editor, err := syntax.ParseDID(v.Editor)
+			if err != nil {
+				return nil, fmt.Errorf("version %s of %s has editor %q: %w", *v.Cid, uri, v.Editor, err)
+			}
+			versions = append(versions, RecordVersion{Cid: *v.Cid, Editor: editor})
+		}
+		if out.Cursor == nil || *out.Cursor == "" || len(out.Versions) == 0 {
+			break
+		}
+		cursor = *out.Cursor
 	}
-	if len(out.Versions) == 0 {
-		return "", fmt.Errorf("%s lists no versions", uri)
+	if len(versions) == 0 {
+		return nil, fmt.Errorf("%s lists no versions: %w", uri, ErrNotFound)
 	}
-	return syntax.ParseDID(out.Versions[0].Editor)
+	return versions, nil
 }
 
 func (c *Client) GetBranch(ctx context.Context, k Knot, repo syntax.DID, name string) (string, error) {

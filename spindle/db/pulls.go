@@ -13,6 +13,8 @@ import (
 type PullTicket struct {
 	Author syntax.DID
 	State  string
+	// the knot version the state was last read at, empty for tickets stored before versions were tracked
+	Version string
 }
 
 type PullPatch struct {
@@ -55,9 +57,9 @@ func (d *DB) GetPullTicket(repoDid syntax.DID, rkey string) (*PullTicket, error)
 	var t PullTicket
 	var author string
 	if err := d.QueryRow(
-		`select author, state from pull_tickets where repo_did = ? and rkey = ?`,
+		`select author, state, version from pull_tickets where repo_did = ? and rkey = ?`,
 		repoDid.String(), rkey,
-	).Scan(&author, &t.State); err != nil {
+	).Scan(&author, &t.State, &t.Version); err != nil {
 		return nil, err
 	}
 	t.Author = syntax.DID(author)
@@ -66,10 +68,32 @@ func (d *DB) GetPullTicket(repoDid syntax.DID, rkey string) (*PullTicket, error)
 
 func (d *DB) AddPullTicket(repoDid syntax.DID, rkey string, ticket PullTicket) error {
 	_, err := d.Exec(
-		`insert or ignore into pull_tickets (repo_did, rkey, author, state) values (?, ?, ?, ?)`,
-		repoDid.String(), rkey, ticket.Author.String(), ticket.State,
+		`insert or ignore into pull_tickets (repo_did, rkey, author, state, version) values (?, ?, ?, ?, ?)`,
+		repoDid.String(), rkey, ticket.Author.String(), ticket.State, ticket.Version,
 	)
 	return err
+}
+
+// the version moves with the state it was read at, and the event that came with it commits in the
+// same tx. a version that changed nothing passes no event
+func (d *DB) AdvancePullTicket(repoDid syntax.DID, rkey, version, state string, ev *PullEvent) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(
+		`update pull_tickets set state = ?, version = ? where repo_did = ? and rkey = ?`,
+		state, version, repoDid.String(), rkey,
+	); err != nil {
+		return err
+	}
+	if ev != nil {
+		if err := addPullEvent(tx, *ev); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // the state and its event commit together, or a crash between them loses the event for good

@@ -1216,6 +1216,16 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "pull-ticket-version", func(tx *sql.Tx) error {
+		present, err := tableHasColumn(tx, "pull_tickets", "version")
+		if err != nil || present {
+			return err
+		}
+		_, err = tx.Exec(`alter table pull_tickets add column version text not null default ''`)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := orm.RunMigration(conn, logger, "invite-codes", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			create table if not exists invite_codes (

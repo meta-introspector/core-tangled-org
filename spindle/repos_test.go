@@ -47,9 +47,13 @@ type fakeKnot struct {
 	bare404 bool
 	// answers 500 for this collection only, the knot also plays the owner's pds
 	failCollection string
+	// answers 500 to the version list only
+	failVersions bool
 
 	// who wrote each version of a record, oldest first, keyed like records
 	editors map[string][]syntax.DID
+	// what each of those versions said, so a read at a version's cid gets that version
+	bodies map[string][]map[string]any
 }
 
 func newFakeKnot(t *testing.T) *fakeKnot {
@@ -79,9 +83,15 @@ func (k *fakeKnot) putVersion(repo syntax.DID, collection, rkey string, editor s
 	defer k.mu.Unlock()
 	if k.editors == nil {
 		k.editors = map[string][]syntax.DID{}
+		k.bodies = map[string][]map[string]any{}
 	}
 	k.records[key] = value
 	k.editors[key] = append(k.editors[key], editor)
+	body := make(map[string]any, len(value))
+	for name, v := range value {
+		body[name] = v
+	}
+	k.bodies[key] = append(k.bodies[key], body)
 }
 
 func (k *fakeKnot) erase(repo syntax.DID, collection, rkey string) {
@@ -125,6 +135,15 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 	switch strings.TrimPrefix(r.URL.Path, "/xrpc/") {
 	case "com.atproto.repo.getRecord":
 		value, ok := k.records[prefix+q.Get("rkey")]
+		if at, found := strings.CutPrefix(q.Get("cid"), "bafyv"); found && ok {
+			i, err := strconv.Atoi(at)
+			bodies := k.bodies[prefix+q.Get("rkey")]
+			if err != nil || i < 0 || i >= len(bodies) {
+				ok = false
+			} else {
+				value = bodies[i]
+			}
+		}
 		if !ok {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
@@ -155,6 +174,10 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(res)
 	case "org.tangled.repo.listRecordVersions":
+		if k.failVersions {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
 		uri := q.Get("uri")
 		editors, ok := k.editors[strings.ReplaceAll(strings.TrimPrefix(uri, "at://"), "/", "|")]
 		if !ok {
@@ -164,7 +187,7 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var versions []map[string]string
 		for i, editor := range editors {
-			versions = append(versions, map[string]string{"changeId": fmt.Sprint("change", i), "editor": editor.String(), "createdAt": "2026-01-01T00:00:00Z"})
+			versions = append(versions, map[string]string{"changeId": fmt.Sprint("change", i), "cid": fmt.Sprint("bafyv", i), "editor": editor.String(), "createdAt": "2026-01-01T00:00:00Z"})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"uri": uri, "versions": versions})
 	default:

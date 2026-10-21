@@ -169,7 +169,7 @@ func (s *Spindle) syncPullTicket(ctx context.Context, k knotclient.Knot, repo *d
 
 	row, err := s.db.GetPullTicket(repo.RepoDid, rkey)
 	if errors.Is(err, sql.ErrNoRows) {
-		author, err := s.knots.FirstEditor(ctx, k, repo.RepoDid, org_tangled.TrackTicketNSID, rkey)
+		versions, err := s.knots.ListRecordVersions(ctx, k, repo.RepoDid, org_tangled.TrackTicketNSID, rkey)
 		if errors.Is(err, knotclient.ErrNotFound) {
 			return nil, nil, s.db.ForgetPullTicket(repo.RepoDid, rkey)
 		}
@@ -177,26 +177,95 @@ func (s *Spindle) syncPullTicket(ctx context.Context, k knotclient.Knot, repo *d
 			return nil, nil, fmt.Errorf("finding who opened %s/%s: %w", repo.RepoDid, rkey, err)
 		}
 		// nothing to compare a first sighting with, so it fires nothing until its patch lands
-		row = &db.PullTicket{Author: author, State: state}
+		row = &db.PullTicket{Author: versions[0].Editor, State: state, Version: versions[len(versions)-1].Cid}
 		return &ticket, row, s.db.AddPullTicket(repo.RepoDid, rkey, *row)
 	}
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := s.walkPullTicket(ctx, k, repo, rkey, &ticket, row); err != nil {
+		return nil, nil, err
+	}
+	return &ticket, row, nil
+}
 
+// how many versions past the stored one a single sync will replay, so a ticket edited a
+// thousand times costs a bounded walk
+const maxPullVersionWalk = 64
+
+// events only say a ticket changed, so a state that went closed and back before a sync would
+// look like nothing happened. the versions say what happened, in order
+func (s *Spindle) walkPullTicket(ctx context.Context, k knotclient.Knot, repo *db.Repo, rkey string, current *knotTicket, row *db.PullTicket) error {
+	versions, err := s.knots.ListRecordVersions(ctx, k, repo.RepoDid, org_tangled.TrackTicketNSID, rkey)
+	if errors.Is(err, knotclient.ErrNotFound) {
+		// no history to walk, so the newest state is all there is to compare
+		return s.applyPullState(repo, rkey, current, row, "", current.Editor)
+	}
+	if err != nil {
+		// comparing only the newest state would skip the transitions in between for good
+		return fmt.Errorf("listing the versions of ticket %s/%s: %w", repo.RepoDid, rkey, err)
+	}
+	newest := len(versions) - 1
+	start := newest
+	if i := slices.IndexFunc(versions, func(v knotclient.RecordVersion) bool { return v.Cid == row.Version }); i >= 0 {
+		start = i + 1
+	}
+	start = max(start, len(versions)-maxPullVersionWalk)
+	for _, v := range versions[start:] {
+		var at knotTicket
+		err := s.knots.GetRecordAt(ctx, k, repo.RepoDid, org_tangled.TrackTicketNSID, rkey, v.Cid, &at)
+		if errors.Is(err, knotclient.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading ticket %s/%s at %s: %w", repo.RepoDid, rkey, v.Cid, err)
+		}
+		state := pullOpen
+		if at.State != nil {
+			state = *at.State
+		}
+		if !slices.Contains(pullStates, state) {
+			continue
+		}
+		at.State = &state
+		if at.TargetBranch == nil {
+			at.TargetBranch = current.TargetBranch
+		}
+		if err := s.applyPullState(repo, rkey, &at, row, v.Cid, v.Editor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// version is empty when there is no history, then only the state moves
+func (s *Spindle) applyPullState(repo *db.Repo, rkey string, at *knotTicket, row *db.PullTicket, version string, sender syntax.DID) error {
+	state := *at.State
 	event, moved := pullTransition(row.State, state)
 	if !moved {
-		return &ticket, row, nil
+		if version == "" || version == row.Version {
+			return nil
+		}
+		if err := s.db.AdvancePullTicket(repo.RepoDid, rkey, version, state, nil); err != nil {
+			return err
+		}
+		row.Version = version
+		return nil
 	}
-	ev, err := newPullEvent(repo, rkey, event, &ticket, row.Author, ticket.Editor)
+	ev, err := newPullEvent(repo, rkey, event, at, row.Author, sender)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	if err := s.db.SetPullTicketState(repo.RepoDid, rkey, state, ev); err != nil {
-		return nil, nil, err
+	if version == "" {
+		err = s.db.SetPullTicketState(repo.RepoDid, rkey, state, ev)
+	} else {
+		err = s.db.AdvancePullTicket(repo.RepoDid, rkey, version, state, &ev)
 	}
-	row.State = state
-	return &ticket, row, nil
+	if err != nil {
+		return err
+	}
+	row.State, row.Version = state, version
+	return nil
 }
 
 func pullTransition(from, to string) (models.WebhookEvent, bool) {
