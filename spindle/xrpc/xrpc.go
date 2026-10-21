@@ -18,6 +18,7 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
@@ -69,9 +70,10 @@ func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
 	})
 }
 
+// 40 hex for sha1 repos, 64 for sha256 ones
 func requireSha(sha string) error {
-	if len(sha) != 40 {
-		return fmt.Errorf("sha must be a 40-character commit hash")
+	if !gitutil.Rev(sha).IsObjectID() {
+		return fmt.Errorf("sha must be a commit hash of 40 or 64 lowercase hex characters")
 	}
 	return nil
 }

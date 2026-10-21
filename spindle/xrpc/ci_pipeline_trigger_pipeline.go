@@ -100,7 +100,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := requireSha(sha); err != nil {
-		fail(xrpcerr.GenericError(err))
+		fail(invalidRequest(err))
 		return
 	}
 
