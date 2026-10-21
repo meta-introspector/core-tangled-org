@@ -130,10 +130,11 @@
 		if (!agent) return;
 		const next = issue.state === "open" ? "closed" : "open";
 		const written = await setTicketState(agent, knot, atUriOf(issue.uri), next);
+		// the knot has the new state even if bobbin is slow to say so, and the next write needs its cid
+		issue = { ...issue, state: next, cid: written.cid };
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
-		issue = { ...issue, state: next, cid: written.cid };
 	});
 
 	const baseId = $props.id();
