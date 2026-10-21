@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -35,10 +36,10 @@ var (
 	ErrNotServed   = errors.New("the repo isn't served")
 )
 
-// runs inside the enqueue's tx after the ban check, with the repo's owner, empty when the repo has no row
+// owner is empty when the repo has no row
 type EnqueueGuard func(q DBTX, repoDid, owner string) error
 
-// a pause or a wipe can't land between this check and the insert, they write under the same tx
+// pause and wipe write in the same tx as this check and can't slip in between
 func Admitted(srv *config.Server) EnqueueGuard {
 	return func(q DBTX, _, owner string) error {
 		if owner == "" {
@@ -148,8 +149,7 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	}
 	defer tx.Rollback()
 
-	// walks the distinct repos with the (repo_did, id) index, so the cost follows the repos
-	// that have work queued and not how many jobs they queued
+	// one step per repo with queued work, not per job
 	rows, err := tx.QueryContext(ctx, `
 		with recursive queued(repo_did) as (
 			select min(repo_did) from jobs
@@ -196,17 +196,22 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	if err != nil {
 		return nil, err
 	}
+	// failing the pipeline has to commit with the delete, the job row is gone after
+	decodeErr := json.Unmarshal([]byte(tplJson), &row.Tpl)
+	if decodeErr == nil && sourceRepoStr != nil {
+		row.SourceRepo = &tangled.Pipeline_TriggerRepo{}
+		decodeErr = json.Unmarshal([]byte(*sourceRepoStr), row.SourceRepo)
+	}
+	if decodeErr != nil {
+		if err := failPipelineTx(ctx, tx, string(row.PipelineId), "the queued job could not be read"); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal([]byte(tplJson), &row.Tpl); err != nil {
-		return nil, err
-	}
-	if sourceRepoStr != nil {
-		row.SourceRepo = &tangled.Pipeline_TriggerRepo{}
-		if err := json.Unmarshal([]byte(*sourceRepoStr), row.SourceRepo); err != nil {
-			return nil, err
-		}
+	if decodeErr != nil {
+		return nil, fmt.Errorf("job %d could not be read, its workflows are failed: %w", row.Id, decodeErr)
 	}
 	return &row, nil
 }

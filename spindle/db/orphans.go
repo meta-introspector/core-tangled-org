@@ -1,14 +1,16 @@
 package db
 
 import (
+	"context"
+	"database/sql"
 	"time"
 
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
 
-// a job row is deleted when a worker takes it, so a workflow still pending or running with no
-// job row and no mill lease belongs to a process that died. call it before the workers start
+// no row and no lease means a dead process, because workers delete the row once they take a job
+// run this before the workers start, or live ones look orphaned
 func (d *DB) FailOrphanedWorkflows(n *notifier.Notifier) (int64, error) {
 	res, err := d.Exec(`
 		insert into workflow_statuses (pipeline_id, workflow, status, error, exit_code, created_at)
@@ -31,4 +33,20 @@ func (d *DB) FailOrphanedWorkflows(n *notifier.Notifier) (int64, error) {
 		n.NotifyAll()
 	}
 	return failed, err
+}
+
+func failPipelineTx(ctx context.Context, tx *sql.Tx, pipelineID, reason string) error {
+	_, err := tx.ExecContext(ctx, `
+		insert into workflow_statuses (pipeline_id, workflow, status, error, exit_code, created_at)
+		select ws.pipeline_id, ws.workflow, ?, ?, -1, ?
+		from workflow_statuses ws
+		where ws.pipeline_id = ?
+		  and ws.status in ('pending', 'running')
+		  and ws.id = (
+			select max(latest.id) from workflow_statuses latest
+			where latest.pipeline_id = ws.pipeline_id and latest.workflow = ws.workflow
+		  )`,
+		string(models.StatusKindFailed), reason, time.Now().Format(time.RFC3339Nano), pipelineID,
+	)
+	return err
 }
