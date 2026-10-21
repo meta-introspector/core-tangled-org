@@ -2,6 +2,7 @@ package spindle
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -14,7 +15,10 @@ const (
 	repoRetryMax      = time.Hour
 	repoRetryAttempts = 12
 	repoRetryTick     = 10 * time.Second
+	repoRetryCap      = 5000
 )
+
+var errRetryTableFull = errors.New("repo retry table is full")
 
 // the jetstream cursor moves past a failed event, so this has to live in the db
 type repoRetries struct {
@@ -31,7 +35,18 @@ func (r *repoRetries) clock() time.Time {
 
 func (r *repoRetries) fail(d *db.DB, did syntax.DID) (bool, error) {
 	return r.failWith(
-		func() (int, error) { return d.RepoRetryAttempts(did) },
+		func() (int, error) {
+			attempts, err := d.RepoRetryAttempts(did)
+			if err != nil || attempts > 0 {
+				return attempts, err
+			}
+			// made-up dids cost nothing to send, so a new one only gets in while there's room
+			rows, err := d.CountRepoRetries()
+			if err == nil && rows >= repoRetryCap {
+				err = errRetryTableFull
+			}
+			return 0, err
+		},
 		func(attempts int, due time.Time) error { return d.PutRepoRetry(did, attempts, due) },
 		func() error { return d.DeleteRepoRetry(did) },
 	)
@@ -95,6 +110,8 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 func (s *Spindle) failRepoRefresh(did syntax.DID) {
 	retained, err := s.retries.fail(s.db, did)
 	switch {
+	case errors.Is(err, errRetryTableFull):
+		s.l.Warn("repo retry table is full, not retrying this refresh", "repo", did)
 	case err != nil:
 		s.l.Error("saving a repo retry", "repo", did, "err", err)
 	case !retained:

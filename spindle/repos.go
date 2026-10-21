@@ -339,7 +339,8 @@ func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
 // a live event won't come again, so a failed refresh has to go in the retry set
 func (s *Spindle) refreshForEvent(ctx context.Context, rec *tapc.RecordEventData, repoDid syntax.DID) error {
 	err := s.RefreshRepo(ctx, repoDid)
-	if err != nil && rec.Live && ctx.Err() == nil {
+	// a did with no knot won't grow one by waiting
+	if err != nil && rec.Live && ctx.Err() == nil && !errors.Is(err, knotclient.ErrNoKnot) {
 		s.failRepoRefresh(repoDid)
 	}
 	return err

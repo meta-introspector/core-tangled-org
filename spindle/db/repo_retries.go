@@ -31,6 +31,12 @@ func (d *DB) DeleteRepoRetry(repoDid syntax.DID) error {
 	return err
 }
 
+func (d *DB) CountRepoRetries() (int, error) {
+	var n int
+	err := d.QueryRow(`select count(*) from repo_retries`).Scan(&n)
+	return n, err
+}
+
 func (d *DB) DueRepoRetries(now time.Time) ([]syntax.DID, error) {
 	return queryDIDs(d, `select repo_did from repo_retries where due <= ?`, now.Unix())
 }
