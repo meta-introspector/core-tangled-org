@@ -208,12 +208,17 @@ func (s *Spindle) syncCollaborators(ctx context.Context, k knotclient.Knot, repo
 		if _, ok := have[subject]; ok {
 			continue
 		}
-		if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-			errs = append(errs, fmt.Errorf("add collaborator policy %s: %w", subject, err))
-			continue
-		}
+		// the row goes first because removal only walks rows, a policy without one could never be revoked
 		if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
 			errs = append(errs, fmt.Errorf("track collaborator %s: %w", subject, err))
+			continue
+		}
+		if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
+			errs = append(errs, fmt.Errorf("add collaborator policy %s: %w", subject, err))
+			// a row left behind would make the next sync think the policy is there
+			if err := s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid); err != nil {
+				errs = append(errs, err)
+			}
 			continue
 		}
 		l.Info("added collaborator", "subject", subject)
