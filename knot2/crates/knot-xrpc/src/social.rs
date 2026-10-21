@@ -2506,28 +2506,32 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     Ok(Json(written).into_response())
 }
 
-fn held<H: HttpTransport, C: Clock>(
+fn require_commit<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
-    range: CommitRange,
+    oid: Oid,
+    what: &str,
 ) -> Result<(), XrpcError> {
-    [(range.base, "base"), (range.head, "head")]
-        .into_iter()
-        .try_for_each(|(oid, what)| {
-            ledger.git.find_commit(oid).map(|_| ()).map_err(|_| {
-                XrpcError::invalid_request(format!(
-                    "the patch's {what} {oid} isn't a commit in this repository"
-                ))
-            })
-        })?;
+    ledger.git.find_commit(oid).map(|_| ()).map_err(|_| {
+        XrpcError::invalid_request(format!(
+            "the patch's {what} {oid} isn't a commit in this repository"
+        ))
+    })
+}
+
+fn require_ancestor<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    base: Oid,
+    head: Oid,
+) -> Result<(), XrpcError> {
     if ledger
         .git
-        .merge_base(range.base, range.head)
+        .merge_base(base, head)
         .map_err(XrpcError::from)?
-        != Some(range.base)
+        != Some(base)
     {
         return Err(XrpcError::invalid_request(format!(
             "a patch is the range {}..{}, and its base isn't an ancestor of its head",
-            range.base, range.head,
+            base, head,
         )));
     }
     Ok(())
@@ -2598,6 +2602,19 @@ fn patch_ends(git: &Repo, address: &RecordAddress) -> Result<CommitRange, XrpcEr
     })
 }
 
+fn patch_ticket<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    ticket_address: &RecordAddress,
+) -> Result<(), XrpcError> {
+    if live_record_at(ledger, ticket_address)?.parent().is_some() {
+        return Err(XrpcError::invalid_request(format!(
+            "a patch's ticket must be a top-level ticket, and {} isn't",
+            ticket_address.at_uri(ledger.repo)
+        )));
+    }
+    Ok(())
+}
+
 async fn patch_open<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     headers: &HeaderMap,
@@ -2608,6 +2625,15 @@ async fn patch_open<H: HttpTransport, C: Clock>(
     let collection = patch_collection();
     let parsed = typed::<PatchDraft>(record, &collection)?.parse(&collection)?;
     let session = session(state, headers, method, repo).await?;
+    open_patch(state, session, parsed).await
+}
+
+async fn open_patch<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    session: Session,
+    parsed: ParsedPatch,
+) -> Result<Response, XrpcError> {
+    let collection = patch_collection();
     let ticket_address = RecordAddress::new(
         ticket_collection(),
         RecordRkey::minted(parsed.ticket.clone()),
@@ -2662,18 +2688,83 @@ async fn patch_open<H: HttpTransport, C: Clock>(
                 Err(interrupted) => Err(interrupted),
             },
             Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {
-                let ticket_live = live_record_at(ledger, &ticket_address)?;
-                if ticket_live.parent().is_some() {
-                    return Err(XrpcError::invalid_request(format!(
-                        "a patch's ticket must be a top-level ticket, and {} isn't",
-                        ticket_address.at_uri(ledger.repo)
-                    )));
-                }
-                held(ledger, parsed.range)?;
+                patch_ticket(ledger, &ticket_address)?;
+                require_commit(ledger, parsed.range.base, "base")?;
+                require_commit(ledger, parsed.range.head, "head")?;
+                require_ancestor(ledger, parsed.range.base, parsed.range.head)?;
                 pinned(ledger, &address, parsed.range, "after the open");
                 Ok(None)
             }
             Err(other) => Err(other),
+        },
+    )
+    .await
+}
+
+pub(crate) const SUBMIT_PATCH_ROUTE: &str = "/xrpc/org.tangled.review.submitPatch";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubmitPatchInput {
+    repo: RepoDid,
+    patch: SubmitPatchDraft,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SubmitPatchDraft {
+    #[serde(deserialize_with = "deserialize_tid")]
+    ticket: Tid,
+    base: OidDraft,
+    head: OidDraft,
+    source_repo: RepoDid,
+    #[serde(default)]
+    source_branch: Option<BranchName>,
+}
+
+pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let SubmitPatchInput { repo, patch } = decode::<SubmitPatchInput>(&body)?;
+    let session = session(&state, &headers, &method, repo.clone()).await?;
+    if matches!(Patch::OPENING.decide(session.permission()), Decision::Deny) {
+        return Err(rejected(CobError::CreateRejected {
+            actor: session.actor.clone(),
+            type_name: <SocialChange<Patch> as ChangePayload>::type_name(),
+            permission: session.permission(),
+        }));
+    }
+    let range = CommitRange {
+        base: patch.base.oid,
+        head: patch.head.oid,
+    };
+    let ticket_address = RecordAddress::new(
+        ticket_collection(),
+        RecordRkey::minted(patch.ticket.clone()),
+    );
+    let same_repo = patch.source_repo == repo;
+    let should_fetch = in_ledger(&state, session.clone(), move |ledger, _| {
+        patch_ticket(ledger, &ticket_address)?;
+        require_commit(ledger, range.base, "base")?;
+        Ok(!same_repo && !ledger.git.contains(range.head))
+    })
+    .await?;
+    if should_fetch {
+        crate::forks::fetch_commit(&state, &repo, &patch.source_repo, range.head).await?;
+    }
+    open_patch(
+        &state,
+        session,
+        ParsedPatch {
+            ticket: patch.ticket,
+            range,
+            source: patch.source_branch.map(|branch| PatchSource {
+                repo: patch.source_repo,
+                branch,
+            }),
         },
     )
     .await

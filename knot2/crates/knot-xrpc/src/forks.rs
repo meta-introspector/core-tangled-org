@@ -207,6 +207,79 @@ pub(crate) fn connected(
         .map_err(XrpcError::from)
 }
 
+pub(crate) fn ingest_pack(
+    repo: &Repo,
+    pack: &Path,
+    wants: &[Oid],
+    haves: &[Oid],
+) -> Result<(), XrpcError> {
+    let staging =
+        knot_git::Staging::new(repo).map_err(|error| XrpcError::internal(error.to_string()))?;
+    knot_pack::ingest_pack_file(
+        &staging.repo().objects_dir(),
+        pack,
+        &knot_pack::PackLimits::default(),
+        repo.object_format().kind(),
+    )
+    .map_err(|error| XrpcError::bad_gateway(format!("fork source pack is unusable: {error}")))?;
+    if !connected(staging.repo(), Wants::new(wants), Haves::new(haves))? {
+        return Err(XrpcError::bad_gateway(
+            "fork source sent an incomplete pack",
+        ));
+    }
+    staging
+        .migrate_into(repo)
+        .map_err(|error| XrpcError::internal(error.to_string()))
+}
+
+pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+    source: &RepoDid,
+    commit: Oid,
+) -> Result<(), XrpcError> {
+    let origin = crate::repos::source_of(
+        state,
+        &knot_record::manifest::ManifestSource::Tangled {
+            did: source.clone(),
+        },
+    )
+    .await?
+    .url;
+    let upstream = resolve_upstream(state, &origin)?;
+    let layout = state.layout.clone();
+    let target = repo.clone();
+    let (haves, object_format) = run_blocking(move || {
+        let repo = layout.open(&target)?;
+        let haves: Vec<Oid> = repo
+            .branches()?
+            .into_iter()
+            .map(|branch| branch.target)
+            .collect();
+        Ok((haves, repo.object_format()))
+    })
+    .await?;
+    let scratch = state.layout.scratch_dir().to_path_buf();
+    std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let pack = tempfile::Builder::new()
+        .prefix("patch-pack.")
+        .tempfile_in(&scratch)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    fetch_pack_into(
+        state,
+        &upstream,
+        WantOids::new(vec![commit]),
+        HaveOids::new(haves.clone()),
+        object_format,
+        state.byte_limits.import_pack.get(),
+        pack.path(),
+    )
+    .await?;
+    let layout = state.layout.clone();
+    let target = repo.clone();
+    run_blocking(move || ingest_pack(&layout.open(&target)?, pack.path(), &[commit], &haves)).await
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SourceKind {

@@ -45,7 +45,7 @@ const UPLOAD_BLOB_NSID = nsidOf("com.atproto.repo.uploadBlob");
 const EDITOR_FIELD = "x-tngl-editor";
 const CHANGE_FIELD = "x-tngl-change";
 
-interface KnotWrite {
+export interface KnotWrite {
 	uri: string;
 	cid: string;
 	[CHANGE_FIELD]?: string;
@@ -110,7 +110,7 @@ const changeOf = (saved: KnotWrite) => {
 };
 
 // every create and edit comes through here, so call sites never attest themselves
-const attested = (agent: OAuthUserAgent, knot: KnotOrigin, saved: KnotWrite): CobRef => {
+export const attested = (agent: OAuthUserAgent, knot: KnotOrigin, saved: KnotWrite): CobRef => {
 	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };
 	attest(agent, ref, knot, changeOf(saved));
 	return ref;

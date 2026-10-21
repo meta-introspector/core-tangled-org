@@ -1377,6 +1377,23 @@ async fn create_as(
     .await
 }
 
+async fn submit_patch_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    patch: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    on_repo(
+        world,
+        crate::social::submit_patch,
+        actor,
+        &nsid("org.tangled.review.submitPatch"),
+        repo,
+        json!({ "repo": repo, "patch": patch }),
+    )
+    .await
+}
+
 async fn put_as(
     world: &World,
     actor: &Actor,
@@ -4449,6 +4466,79 @@ mod merge_endpoints {
     }
 
     #[tokio::test]
+    async fn submit_patch_opens_a_same_repo_patch() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        let repo = create_repo_helper(&world, "scallop").await;
+        let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
+        let head = advance(&world, &repo, base, "reef.txt", "new line\n");
+        let (ticket, _) = Ticket::on(&world, &repo)
+            .opened(&world.member, "kelp")
+            .await;
+
+        let written = ok(submit_patch_as(
+            &world,
+            &world.member,
+            &repo,
+            json!({
+                "ticket": rkey_of(&ticket),
+                "base": { "oid": base.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "sourceRepo": repo,
+                "sourceBranch": "feat/kelp"
+            }),
+        )
+        .await);
+        let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
+        assert_eq!(record["value"]["head"]["oid"], head.to_hex());
+        assert_eq!(record["value"]["source"]["repo"], repo.as_str());
+        assert_eq!(record["value"]["source"]["branch"], "feat/kelp");
+    }
+
+    #[tokio::test]
+    async fn submit_patch_refuses_a_missing_ticket_base_or_head() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        let repo = create_repo_helper(&world, "scallop").await;
+        let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
+        let head = advance(&world, &repo, base, "reef.txt", "new line\n");
+        let (ticket, _) = Ticket::on(&world, &repo)
+            .opened(&world.member, "kelp")
+            .await;
+        let ghost = Oid::from_hex(&"e".repeat(40)).unwrap();
+        let patch = |ticket: &str, base: Oid, head: Oid| {
+            json!({
+                "ticket": ticket,
+                "base": { "oid": base.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "sourceRepo": repo
+            })
+        };
+
+        for (patch, wants) in [
+            (
+                patch("3lkelpkelpk22", base, head),
+                "isn't a record on this knot",
+            ),
+            (patch(rkey_of(&ticket).as_str(), ghost, head), "base"),
+            (patch(rkey_of(&ticket).as_str(), base, ghost), "head"),
+            (
+                patch(rkey_of(&ticket).as_str(), head, base),
+                "isn't an ancestor",
+            ),
+        ] {
+            let refused = failed(
+                submit_patch_as(&world, &world.member, &repo, patch).await,
+                StatusCode::BAD_REQUEST,
+            );
+            assert!(
+                refused["message"].as_str().unwrap().contains(wants),
+                "expected {wants}, got {refused}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn merge_check_reports_clean_conflicted_and_missing_patches() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
@@ -5137,6 +5227,39 @@ mod fork_endpoints {
             .unwrap()
             .unwrap();
         assert_eq!(fork.read_blob(entry.oid).unwrap(), b"rock pool\n");
+    }
+
+    #[tokio::test]
+    async fn submit_patch_fetches_the_head_from_a_fork() {
+        let setup = forked_world().await;
+        let world = &setup.world;
+        world.publish_plc_doc(
+            &Did::new_owned(setup.fork_did.as_str()).unwrap(),
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
+        );
+        let fork = world.layout.open(&setup.fork_did).unwrap();
+        let head = advance(&fork, &main_ref(), "kelp.txt", "holdfast\n", 2_000);
+        assert!(!world.layout.open(&setup.source_did).unwrap().contains(head));
+        let (ticket, _) = Ticket::on(world, &setup.source_did)
+            .opened(&world.member, "kelp")
+            .await;
+
+        let written = ok(submit_patch_as(
+            world,
+            &world.member,
+            &setup.source_did,
+            json!({
+                "ticket": rkey_of(&ticket),
+                "base": { "oid": setup.tip.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "sourceRepo": setup.fork_did,
+                "sourceBranch": "main"
+            }),
+        )
+        .await);
+        assert!(world.layout.open(&setup.source_did).unwrap().contains(head));
+        let record = ok(record_at(world, &setup.source_did, &uri_of(&written), None).await);
+        assert_eq!(record["value"]["source"]["repo"], setup.fork_did.as_str());
     }
 
     #[tokio::test]

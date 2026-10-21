@@ -13,7 +13,7 @@ use knot_cob::{CobHome, CobId, CobStore};
 use knot_cobs::{
     Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
 };
-use knot_git::{GitError, Haves, Layout, Repo, Wants};
+use knot_git::{GitError, Layout, Repo};
 use knot_index::Resolved;
 use knot_record::manifest::{
     ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
@@ -446,7 +446,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     Ok((repo_did, key))
 }
 
-async fn source_of<H: HttpTransport, C: Clock>(
+pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &ManifestSource,
 ) -> Result<crate::body::Source, XrpcError> {
@@ -507,25 +507,7 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
             return Err(XrpcError::conflict("repository was deleted during import"));
         }
         let repo = layout.open(&placed)?;
-        let staging = knot_git::Staging::new(&repo)
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        knot_pack::ingest_pack_file(
-            &staging.repo().objects_dir(),
-            pack.path(),
-            &knot_pack::PackLimits::default(),
-            repo.object_format().kind(),
-        )
-        .map_err(|error| {
-            XrpcError::bad_gateway(format!("fork source pack is unusable: {error}"))
-        })?;
-        if !crate::forks::connected(staging.repo(), Wants::new(&staged_tips), Haves::new(&[]))? {
-            return Err(XrpcError::bad_gateway(
-                "fork source sent an incomplete pack",
-            ));
-        }
-        staging
-            .migrate_into(&repo)
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
         crate::forks::apply_source_refs(&repo, &refs, &origin, kind)
     })
     .await?;

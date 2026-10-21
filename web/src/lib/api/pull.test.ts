@@ -78,16 +78,17 @@ describe("pull writes on the knot", () => {
 			record: { title: { text: "kelp" }, state: "open", targetBranch: "main" }
 		});
 		expect(calls[0].body?.record).not.toHaveProperty("body");
-		expect(calls[1].body).toMatchObject({
-			collection: "org.tangled.review.patch",
-			record: {
+		expect(calls[1].url).toBe(`https://${knot}/xrpc/org.tangled.review.submitPatch`);
+		expect(calls[1].body).toEqual({
+			repo,
+			patch: {
 				ticket: "3lk",
 				base: { oid: range.base },
 				head: { oid: range.head },
-				source
+				sourceRepo: source.repo,
+				sourceBranch: source.branch
 			}
 		});
-		expect(calls[1].body).not.toHaveProperty("rkey");
 	});
 
 	it("takes the ticket back down when the knot refuses its patch", async () => {

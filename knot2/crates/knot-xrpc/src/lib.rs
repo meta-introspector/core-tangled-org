@@ -393,6 +393,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             get(social::list_record_versions::<H, C>),
         )
         .route(social::MERGE_PATCH_ROUTE, post(social::merge_pull::<H, C>))
+        .route(
+            social::SUBMIT_PATCH_ROUTE,
+            post(social::submit_patch::<H, C>),
+        )
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))

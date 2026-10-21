@@ -1,10 +1,9 @@
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { createCob, knotProcedure, type CobRef } from "$lib/api/cob";
+import { attested, knotProcedure, type CobRef, type KnotWrite } from "$lib/api/cob";
 import { createTicket, eraseTicket, type TicketProse } from "$lib/api/ticket";
 import {
-	datetimeOf,
 	didOf,
 	nsidOf,
 	type AtUri,
@@ -14,9 +13,6 @@ import {
 	type Nsid
 } from "$lib/api/syntax";
 import { buildUrl, toResponseError } from "$lib/api/_request";
-import type { PatchRecord } from "$lib/api/records";
-
-const PATCH_COLLECTION = nsidOf("org.tangled.review.patch");
 
 export interface PatchRange {
 	base: GitOid;
@@ -28,7 +24,8 @@ export interface PatchSource {
 	branch: string;
 }
 
-// both commits have to be in the target repo already, so fork pulls don't work yet
+const SUBMIT_PATCH_NSID = nsidOf("org.tangled.review.submitPatch");
+
 export const createPatch = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
@@ -37,15 +34,18 @@ export const createPatch = async (
 	source: PatchSource
 ): Promise<CobRef> => {
 	const { repo, rkey } = parseCanonicalResourceUri(ticket);
-	const record: PatchRecord = {
-		$type: "org.tangled.review.patch",
+	const patch = {
 		ticket: rkey,
 		base: { oid: base },
 		head: { oid: head },
-		source,
-		createdAt: datetimeOf(new Date().toISOString())
+		sourceRepo: source.repo,
+		sourceBranch: source.branch
 	};
-	return createCob(agent, knot, didOf(repo), PATCH_COLLECTION, record);
+	return attested(
+		agent,
+		knot,
+		await knotProcedure<KnotWrite>(agent, knot, didOf(repo), SUBMIT_PATCH_NSID, { patch })
+	);
 };
 
 // if the knot refuses the patch, erase the ticket again so there's no pull without a diff
