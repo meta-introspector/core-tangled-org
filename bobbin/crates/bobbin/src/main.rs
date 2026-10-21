@@ -514,6 +514,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_claims(claims)
     .with_ticket_authors(ticket_authors)
     .with_hydrant(Some(hydrant))
+    .with_languages(languages)
     .with_stream_health(stream_health)
     .with_moderation(moderation);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));

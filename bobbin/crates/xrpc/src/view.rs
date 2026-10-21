@@ -136,6 +136,10 @@ pub(crate) async fn build_repo_view_basic_from_record(
         viewer.star = state.edges.viewer_source(&star_key, v.as_str());
         viewer
     });
+    let primary_language = state
+        .languages
+        .primary(&repo_did)
+        .map(|language| language.name.into());
     Ok(repo::RepoViewBasic::new()
         .did(repo_did)
         .owner(owner)
@@ -146,6 +150,7 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .fork_count(fork_count)
         .open_issue_count(open_issue_count)
         .open_pull_count(open_pull_count)
+        .maybe_primary_language(primary_language)
         .viewer(viewer)
         .build())
 }

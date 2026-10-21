@@ -17,6 +17,7 @@ bobbin-query = { workspace = true }
 bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
+bobbin-languages = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }

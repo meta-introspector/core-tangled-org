@@ -1075,6 +1075,7 @@ dependencies = [
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-knot-proxy",
+ "bobbin-languages",
  "bobbin-query",
  "bobbin-record-lru",
  "bobbin-resolver",

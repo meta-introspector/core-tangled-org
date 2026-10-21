@@ -28,6 +28,7 @@ use bobbin_edge_index::{
     StreamHealthSnapshot, TicketStateKind, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, TicketAuthors};
+use bobbin_languages::LanguageIndex;
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
@@ -216,6 +217,7 @@ pub struct AppState {
     pub invites: Arc<InviteIndex>,
     pub claims: Arc<ClaimIndex>,
     pub ticket_authors: Arc<TicketAuthors>,
+    pub languages: Arc<LanguageIndex>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
@@ -269,6 +271,7 @@ impl AppState {
                 bobbin_runtime::RuntimeHasher::default(),
                 FillConfig::default(),
             ),
+            languages: Arc::new(LanguageIndex::new()),
             stream_health: None,
             moderation: None,
             hydrant: None,
@@ -340,6 +343,11 @@ impl AppState {
 
     pub fn with_ticket_authors(mut self, authors: Arc<TicketAuthors>) -> Self {
         self.ticket_authors = authors;
+        self
+    }
+
+    pub fn with_languages(mut self, languages: Arc<LanguageIndex>) -> Self {
+        self.languages = languages;
         self
     }
 

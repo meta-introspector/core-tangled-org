@@ -8,7 +8,10 @@ use bobbin_types::{
     ids::owner_did_from_aturi,
     org_tangled::{
         git::refs::{Refs, RefsRecord},
-        repo::manifest::{Manifest, ManifestRecord},
+        repo::{
+            Language,
+            manifest::{Manifest, ManifestRecord},
+        },
         temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
             TicketViewDetailed, get_ticket_view,
@@ -49,11 +52,25 @@ pub(crate) async fn get_repo_by_name(
         git: refs.map(|refs| GitInfo {
             default_branch: refs.default_branch,
             is_empty: refs.refs.is_empty(),
-            languages: None,
+            languages: repo_languages(&state, &repo_did),
             extra_data: Default::default(),
         }),
         extra_data: Default::default(),
     }))
+}
+
+fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
+    let languages = state.languages.languages(repo_did)?;
+    Some(
+        languages
+            .into_iter()
+            .map(|(language, size)| Language {
+                name: language.name.into(),
+                size,
+                extra_data: Default::default(),
+            })
+            .collect(),
+    )
 }
 
 pub(crate) async fn get_ticket_view(
