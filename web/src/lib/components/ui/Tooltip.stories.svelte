@@ -99,8 +99,13 @@
 		await userEvent.hover(trigger);
 		const bubble = document.getElementById(trigger.getAttribute("aria-describedby")!)!;
 		const centre = trigger.getBoundingClientRect().left + trigger.offsetWidth / 2;
-		const arrow = () => Number.parseFloat(bubble.style.getPropertyValue("--tooltip-arrow"));
-		await waitFor(() => expect(arrow()).toBeGreaterThan(0));
+		const arrow = () =>
+			Number.parseFloat(getComputedStyle(bubble).width) / 2 +
+			Number.parseFloat(
+				bubble
+					.querySelector<HTMLElement>(".tooltip-arrow")!
+					.style.getPropertyValue("--tooltip-arrow")
+			);
 		await waitFor(() =>
 			expect(Math.abs(bubble.getBoundingClientRect().left + arrow() - centre)).toBeLessThan(
 				0.5
@@ -120,5 +125,29 @@
 		<Tooltip content="A label much wider than its trigger">
 			<Button variant="ghost" size="mini" icon={Plus} aria-label="Add" />
 		</Tooltip>
+	</div>
+</Story>
+
+<Story
+	name="Group"
+	asChild
+	play={async ({ canvasElement }) => {
+		const [first, second] = within(canvasElement).getAllByRole("button");
+		await userEvent.hover(first);
+		const bubbleOf = (trigger: HTMLElement) =>
+			document.getElementById(trigger.getAttribute("aria-describedby")!)!;
+		await waitFor(() => expect(bubbleOf(first).matches(":popover-open")).toBe(true));
+		await userEvent.hover(second);
+		await waitFor(() => expect(bubbleOf(second).matches(":popover-open")).toBe(true));
+		expect(bubbleOf(first).matches(":popover-open")).toBe(false);
+		expect(getComputedStyle(bubbleOf(first)).display).toBe("none");
+	}}
+>
+	<div class="flex justify-center gap-px p-5xl">
+		{#each ["Svelte", "TypeScript", "CSS", "Shell"] as label (label)}
+			<Tooltip content={label} delay={0} group>
+				<Button>{label}</Button>
+			</Tooltip>
+		{/each}
 	</div>
 </Story>

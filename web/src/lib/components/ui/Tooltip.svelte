@@ -3,7 +3,6 @@
 	import {
 		popoverAnchorName,
 		popoverOrigin,
-		popoverSingleton,
 		type PopoverOrigin
 	} from "#lib/components/ui/popover.svelte.ts";
 
@@ -32,16 +31,36 @@
 	// hovering a second trigger while one tooltip is up should swap them, not stack them.
 	// `popover="hint"` would do this natively but is not widely supported yet, so keep a
 	// module-level singleton the way Dropdown keeps its groups.
-	const tooltipSingleton = popoverSingleton();
+	type ActiveTooltip = {
+		hide: (instant: boolean) => void;
+		bubble: () => HTMLElement | undefined;
+		group: () => boolean;
+	};
+	let active: ActiveTooltip | undefined;
 
 	const SKIP_DELAY = 300;
+	const GROUP_GRACE = 120;
+	const GROUP_TRAVEL = 14;
 	let lastHiddenAt = 0;
+
+	const instantly = (node: HTMLElement, action: () => void) => {
+		node.dataset.instant = "";
+		action();
+		void getComputedStyle(node).opacity;
+		delete node.dataset.instant;
+	};
 </script>
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
 	import { popoverExit } from "#lib/popoverExit.ts";
+	import {
+		CROSSFADE_DURATION,
+		CROSSFADE_EASING,
+		RAIL_DURATION,
+		RAIL_EASING
+	} from "#lib/motion/spring.ts";
 
 	interface Props {
 		content: string | Snippet;
@@ -57,6 +76,7 @@
 		class?: string;
 		bubbleClass?: string;
 		origin?: PopoverOrigin;
+		group?: boolean;
 		children: Snippet;
 	}
 
@@ -71,6 +91,7 @@
 		class: className,
 		bubbleClass,
 		origin,
+		group = false,
 		children
 	}: Props = $props();
 
@@ -83,6 +104,8 @@
 
 	let wrapperEl = $state<HTMLElement>();
 	let bubbleEl = $state<HTMLElement>();
+	let bodyEl = $state<HTMLElement>();
+	let glides: Animation[] = [];
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	// The arrow cannot be driven off `side`: position-try flips the bubble to the opposite
@@ -97,7 +120,7 @@
 	const ARROW_INSET = 8;
 
 	const measureArrow = () => {
-		if (!arrow || !bubbleEl || !wrapperEl) return;
+		if (!arrow || !bubbleEl || !wrapperEl || bubbleEl.dataset.gliding !== undefined) return;
 		const box = bubbleEl.getBoundingClientRect();
 		const trigger = wrapperEl.getBoundingClientRect();
 		if (box.width === 0) return;
@@ -105,8 +128,10 @@
 		const width = Number.parseFloat(style.width);
 		const height = Number.parseFloat(style.height);
 		const [originX, originY] = style.transformOrigin.split(" ").map(Number.parseFloat);
-		const left = box.left - originX * (1 - box.width / width);
-		const top = box.top - originY * (1 - box.height / height);
+		const [shiftX = 0, shiftY = 0] =
+			style.translate === "none" ? [] : style.translate.split(" ").map(Number.parseFloat);
+		const left = box.left - shiftX - originX * (1 - box.width / width);
+		const top = box.top - shiftY - originY * (1 - box.height / height);
 		const bubble = { left, top, width, height };
 
 		const vertical = side === "top" || side === "bottom";
@@ -122,10 +147,9 @@
 			? trigger.left + trigger.width / 2 - bubble.left
 			: trigger.top + trigger.height / 2 - bubble.top;
 		const extent = vertical ? bubble.width : bubble.height;
-		arrowOffset = Math.min(
-			Math.max(along, ARROW_INSET),
-			Math.max(extent - ARROW_INSET, ARROW_INSET)
-		);
+		arrowOffset =
+			Math.min(Math.max(along, ARROW_INSET), Math.max(extent - ARROW_INSET, ARROW_INSET)) -
+			extent / 2;
 	};
 
 	const cancel = () => {
@@ -133,27 +157,105 @@
 		timer = undefined;
 	};
 
-	const show = () => {
-		if (disabled) return;
-		cancel();
-		tooltipSingleton.claim(hide);
-		bubbleEl?.showPopover();
+	const stopGlides = () => {
+		for (const animation of glides) animation.cancel();
+		glides = [];
 	};
 
-	const hide = () => {
+	const glide = (from: DOMRect) => {
+		const bubble = bubbleEl;
+		const body = bodyEl;
+		if (!bubble || !body) return;
+		measureArrow();
+		const to = bubble.getBoundingClientRect();
+		body.style.width = `${body.getBoundingClientRect().width}px`;
+		bubble.style.width = `${from.width}px`;
+		bubble.style.height = `${from.height}px`;
+		const start = bubble.getBoundingClientRect();
+		bubble.style.removeProperty("width");
+		bubble.style.removeProperty("height");
+
+		const vertical = side === "top" || side === "bottom";
+		const travel = vertical
+			? Math.sign(to.left + to.width / 2 - (from.left + from.width / 2))
+			: Math.sign(to.top + to.height / 2 - (from.top + from.height / 2));
+		bubble.dataset.gliding = "";
+		glides = [
+			bubble.animate(
+				{
+					width: [`${from.width}px`, `${to.width}px`],
+					height: [`${from.height}px`, `${to.height}px`],
+					translate: [`${from.left - start.left}px ${from.top - start.top}px`, "0px 0px"]
+				},
+				{ duration: RAIL_DURATION, easing: RAIL_EASING }
+			),
+			body.animate(
+				{
+					opacity: [0, 1],
+					translate: [
+						vertical
+							? `${travel * GROUP_TRAVEL}px 0px`
+							: `0px ${travel * GROUP_TRAVEL}px`,
+						"0px 0px"
+					]
+				},
+				{ duration: CROSSFADE_DURATION, easing: CROSSFADE_EASING }
+			)
+		];
+		const settle = () => {
+			delete bubble.dataset.gliding;
+			body.style.removeProperty("width");
+		};
+		glides[0].finished.then(settle, settle);
+	};
+
+	const show = () => {
 		cancel();
-		tooltipSingleton.release(hide);
-		bubbleEl?.hidePopover();
+		if (disabled || !bubbleEl || active === handle) return;
+		const previous = active;
+		const from =
+			group && previous?.group() ? previous.bubble()?.getBoundingClientRect() : undefined;
+		active = handle;
+		previous?.hide(from !== undefined);
+		if (!from) {
+			bubbleEl.showPopover();
+			return;
+		}
+		const bubble = bubbleEl;
+		instantly(bubble, () => bubble.showPopover());
+		if (!matchMedia("(prefers-reduced-motion: reduce)").matches) glide(from);
+	};
+
+	const hide = (instant = false) => {
+		cancel();
+		stopGlides();
+		if (active === handle) active = undefined;
+		const bubble = bubbleEl;
+		if (!bubble) return;
+		if (instant) instantly(bubble, () => bubble.hidePopover());
+		else bubble.hidePopover();
+	};
+
+	const handle: ActiveTooltip = {
+		hide,
+		bubble: () => bubbleEl,
+		group: () => group
+	};
+
+	const leave = () => {
+		if (!group) return hide();
+		cancel();
+		timer = setTimeout(hide, GROUP_GRACE);
 	};
 
 	const scheduleShow = () => {
+		cancel();
 		if (disabled || open) return;
 		const instant = delay === 0 || Date.now() - lastHiddenAt < SKIP_DELAY;
 		if (instant) {
 			show();
 			return;
 		}
-		cancel();
 		timer = setTimeout(show, delay);
 	};
 
@@ -164,6 +266,8 @@
 		scheduleShow();
 	};
 
+	const onClick = () => hide();
+
 	const onFocusIn = () => {
 		// no delay on focus: aria-describedby only resolves while the bubble is rendered, so
 		// it has to be up by the time a keyboard user lands on the trigger
@@ -173,7 +277,9 @@
 	const onToggle = (event: Event) => {
 		const { newState } = event as ToggleEvent;
 		open = newState === "open";
-		if (!open) lastHiddenAt = Date.now();
+		if (open) return;
+		lastHiddenAt = Date.now();
+		if (active === handle) active = undefined;
 	};
 
 	$effect(() => {
@@ -208,10 +314,10 @@
 		if (!wrapper) return;
 
 		wrapper.addEventListener("pointerenter", onPointerEnter);
-		wrapper.addEventListener("pointerleave", hide);
+		wrapper.addEventListener("pointerleave", leave);
 		wrapper.addEventListener("focusin", onFocusIn);
-		wrapper.addEventListener("focusout", hide);
-		wrapper.addEventListener("click", hide);
+		wrapper.addEventListener("focusout", leave);
+		wrapper.addEventListener("click", onClick);
 
 		// point aria-describedby at whatever interactive element is inside rather than at the
 		// wrapper span, which AT ignores
@@ -224,14 +330,15 @@
 
 		return () => {
 			wrapper.removeEventListener("pointerenter", onPointerEnter);
-			wrapper.removeEventListener("pointerleave", hide);
+			wrapper.removeEventListener("pointerleave", leave);
 			wrapper.removeEventListener("focusin", onFocusIn);
-			wrapper.removeEventListener("focusout", hide);
-			wrapper.removeEventListener("click", hide);
+			wrapper.removeEventListener("focusout", leave);
+			wrapper.removeEventListener("click", onClick);
 			if (previous) target.setAttribute("aria-describedby", previous);
 			else target.removeAttribute("aria-describedby");
 			cancel();
-			tooltipSingleton.release(hide);
+			stopGlides();
+			if (active === handle) active = undefined;
 		};
 	});
 </script>
@@ -251,8 +358,7 @@
 	popover="manual"
 	data-side={side}
 	data-resolved-side={resolvedSide}
-	data-arrow={arrow || undefined}
-	style="position-anchor: {anchorName}; --tooltip-arrow: {arrowOffset}px"
+	style="position-anchor: {anchorName}"
 	class={classes.bubble({ class: bubbleClass })}
 	ontoggle={onToggle}
 	{@attach popoverExit()}
@@ -261,10 +367,16 @@
 		() => origin
 	)}
 >
-	{#if typeof content === "string"}
-		{content}
-	{:else}
-		{@render content()}
+	<span bind:this={bodyEl} class="block">
+		{#if typeof content === "string"}
+			{content}
+		{:else}
+			{@render content()}
+		{/if}
+	</span>
+	{#if arrow}
+		<span class="tooltip-arrow" aria-hidden="true" style:--tooltip-arrow="{arrowOffset}px"
+		></span>
 	{/if}
 </div>
 
@@ -296,43 +408,54 @@
 		}
 	}
 
+	.tooltip-bubble:global([data-instant]) {
+		transition: none;
+	}
+
+	.tooltip-bubble:global([data-gliding]):is([data-side="top"], [data-side="bottom"]) {
+		overflow-x: clip;
+	}
+
+	.tooltip-bubble:global([data-gliding]):is([data-side="left"], [data-side="right"]) {
+		overflow-y: clip;
+	}
+
 	/* the arrow exactly fills the 0.25rem gap, so its tip meets the trigger's edge. */
-	.tooltip-bubble[data-arrow]::after {
-		content: "";
+	.tooltip-arrow {
 		position: absolute;
 		background-color: inherit;
 	}
 
-	.tooltip-bubble[data-arrow][data-resolved-side="top"]::after {
+	.tooltip-bubble[data-resolved-side="top"] > .tooltip-arrow {
 		top: 100%;
-		left: var(--tooltip-arrow);
+		left: calc(50% + var(--tooltip-arrow));
 		width: 0.5rem;
 		height: 0.25rem;
 		translate: -50% 0;
 		clip-path: polygon(50% 100%, 0 0, 100% 0);
 	}
 
-	.tooltip-bubble[data-arrow][data-resolved-side="bottom"]::after {
+	.tooltip-bubble[data-resolved-side="bottom"] > .tooltip-arrow {
 		bottom: 100%;
-		left: var(--tooltip-arrow);
+		left: calc(50% + var(--tooltip-arrow));
 		width: 0.5rem;
 		height: 0.25rem;
 		translate: -50% 0;
 		clip-path: polygon(50% 0, 0 100%, 100% 100%);
 	}
 
-	.tooltip-bubble[data-arrow][data-resolved-side="left"]::after {
+	.tooltip-bubble[data-resolved-side="left"] > .tooltip-arrow {
 		left: 100%;
-		top: var(--tooltip-arrow);
+		top: calc(50% + var(--tooltip-arrow));
 		width: 0.25rem;
 		height: 0.5rem;
 		translate: 0 -50%;
 		clip-path: polygon(100% 50%, 0 0, 0 100%);
 	}
 
-	.tooltip-bubble[data-arrow][data-resolved-side="right"]::after {
+	.tooltip-bubble[data-resolved-side="right"] > .tooltip-arrow {
 		right: 100%;
-		top: var(--tooltip-arrow);
+		top: calc(50% + var(--tooltip-arrow));
 		width: 0.25rem;
 		height: 0.5rem;
 		translate: 0 -50%;

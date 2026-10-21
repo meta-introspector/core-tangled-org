@@ -85,7 +85,10 @@ export const popoverExit =
 
 			exiting = true;
 			onExiting?.(true);
-			if (!CSS.supports("overlay", "auto")) freeze();
+			const still = getComputedStyle(node)
+				.transitionDuration.split(",")
+				.every((duration) => Number.parseFloat(duration) === 0);
+			if (!still && !CSS.supports("overlay", "auto")) freeze();
 
 			// the exit transition only exists once the state has flipped, so wait a
 			// frame to find it. nothing to wait on — reduced motion, or no transition

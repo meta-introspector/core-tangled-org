@@ -71,7 +71,12 @@ export const popoverOrigin =
 		};
 
 		const onToggle = (event: ToggleEvent) => {
-			if (event.newState === "open") measure();
+			if (event.newState !== "open") return;
+			const moving = node
+				.getAnimations()
+				.filter((animation) => !(animation instanceof CSSTransition));
+			if (moving.length === 0) return measure();
+			Promise.allSettled(moving.map((animation) => animation.finished)).then(measure);
 		};
 
 		node.addEventListener("toggle", onToggle);
