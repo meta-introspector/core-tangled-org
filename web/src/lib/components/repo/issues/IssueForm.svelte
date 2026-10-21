@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
+	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import CirclePlus from "$icon/circle-plus";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "$lib/api/ticket";
 	import { knotFor } from "$lib/api/repo";
-	import { atUriOf, didOf } from "$lib/api/syntax";
+	import { atUriOf, didOf, type KnotOrigin } from "$lib/api/syntax";
+	import type { CobRecord } from "$lib/api/cob";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -78,6 +80,20 @@
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create issue"));
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
 
+	// the knot can save the issue while bobbin times out, so a retry edits instead of creating
+	let created: CobRecord<TicketRecord> | undefined;
+	const createOnce = async (agent: OAuthUserAgent, knotOrigin: KnotOrigin) => {
+		if (!created)
+			return (created = await createTicket(agent, knotOrigin, didOf(repoDid), {
+				title,
+				body
+			}));
+		const unchanged =
+			created.value.title.text === title &&
+			(created.value.body?.text ?? "") === (body.trim() ? body : "");
+		if (unchanged) return created;
+		return (created = await editTicket(agent, knotOrigin, created.uri, { title, body }));
+	};
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (!auth?.currentDid || title.trim() === "") return;
@@ -89,7 +105,7 @@
 		const knotOrigin = knotFor(knot);
 		const saved = uri
 			? await editTicket(agent, knotOrigin, atUriOf(uri), { title, body })
-			: await createTicket(agent, knotOrigin, didOf(repoDid), { title, body });
+			: await createOnce(agent, knotOrigin);
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
