@@ -4,7 +4,7 @@ import { StatusBadge } from "../shared/status-badge";
 import { CardHeader } from "../shared/card-header";
 import { FooterStats } from "../shared/footer-stats";
 import { CardFooter } from "../shared/card-footer";
-import { Chip } from "../shared/chip";
+import { Chip, IconChip } from "../shared/chip";
 import { FileDiff, RefreshCw } from "../../icons/lucide";
 import { CHIP, COLORS, TYPOGRAPHY } from "../shared/constants";
 import { pluralize } from "../../lib/pluralize";
@@ -59,22 +59,6 @@ function FilesChangedPill({
   );
 }
 
-interface MetricPillProps {
-  value: number;
-  label: string;
-}
-
-function RoundsPill({ value, label }: MetricPillProps) {
-  return (
-    <Chip>
-      <RefreshCw size={32} color={COLORS.icon} />
-      <span style={{ ...TYPOGRAPHY.body, color: COLORS.text }}>
-        {value} {label}
-      </span>
-    </Chip>
-  );
-}
-
 export function PullRequestCard(data: PullRequestCardData) {
   return (
     <Card>
@@ -106,7 +90,9 @@ export function PullRequestCard(data: PullRequestCardData) {
             additions={data.additions}
             deletions={data.deletions}
           />
-          <RoundsPill value={data.rounds} label={data.rounds <= 1 ? `round` : `rounds`} />
+          <IconChip Icon={RefreshCw}>
+            {data.rounds} {data.rounds <= 1 ? "round" : "rounds"}
+          </IconChip>
         </Row>
       </Col>
 

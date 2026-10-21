@@ -1,6 +1,7 @@
 import { Row } from "./layout";
 import { Avatar } from "./avatar";
 import { COLORS, TYPOGRAPHY } from "./constants";
+import { shrinkToFit } from "../../lib/fit";
 
 interface CardHeaderProps {
   avatarUrl?: string;
@@ -13,13 +14,12 @@ export function CardHeader({
   ownerHandle,
   repoName,
 }: CardHeaderProps) {
-  const text = `${ownerHandle} / ${repoName}`;
-  const BASE_SIZE = TYPOGRAPHY.cardHeader.fontSize;
-  const MAX_CHARS = 32;
-  const fontSize =
-    text.length > MAX_CHARS
-      ? Math.max(24, Math.floor((BASE_SIZE * MAX_CHARS) / text.length))
-      : BASE_SIZE;
+  const fontSize = shrinkToFit(
+    `${ownerHandle} / ${repoName}`,
+    TYPOGRAPHY.cardHeader.fontSize,
+    32,
+    24,
+  );
 
   return (
     <Row style={{ gap: 16 }}>

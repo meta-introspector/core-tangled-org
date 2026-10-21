@@ -3,6 +3,7 @@ import { Calendar, MessageSquare, FaceSlightlySmilingPlus } from "../../icons/lu
 import { StatItem } from "./stat-item";
 import { Avatar } from "./avatar";
 import { COLORS, TYPOGRAPHY } from "./constants";
+import { formatDate } from "../../lib/format";
 
 interface FooterStatsProps {
     createdAt: string;
@@ -19,15 +20,7 @@ export function FooterStats({
     reactionCount,
     commentCount,
 }: FooterStatsProps) {
-    const dateObj = createdAt ? new Date(createdAt) : null;
-    const isValidDate = dateObj && !isNaN(dateObj.getTime());
-    const formattedDate = isValidDate
-        ? new Intl.DateTimeFormat("en-GB", {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-        }).format(dateObj)
-        : null;
+    const formattedDate = formatDate(createdAt);
 
     const handleLength = authorHandle?.length ?? 0;
     const showReactions = handleLength <= 16;

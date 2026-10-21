@@ -1,5 +1,5 @@
 import { Row } from "./layout";
-import { CircleDot, Ban, GitMerge } from "../../icons/lucide";
+import { CircleDot, Ban, GitMerge, type LucideIcon } from "../../icons/lucide";
 import { CHIP, COLORS, TYPOGRAPHY } from "./constants";
 
 function capitalize(text: string) {
@@ -27,8 +27,16 @@ interface StatusBadgeProps {
 
 export function StatusBadge({ status }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status];
-  const Icon = config.Icon;
+  return <Badge Icon={config.Icon} label={capitalize(status)} bg={config.bg} />;
+}
 
+interface BadgeProps {
+  Icon: LucideIcon;
+  label: string;
+  bg: string;
+}
+
+export function Badge({ Icon, label, bg }: BadgeProps) {
   return (
     <Row
       style={{
@@ -36,12 +44,12 @@ export function StatusBadge({ status }: StatusBadgeProps) {
         height: CHIP.height,
         padding: "0 24px 0 20px",
         borderRadius: CHIP.radius,
-        backgroundColor: config.bg,
+        backgroundColor: bg,
         boxShadow: `${COLORS.chip.shadow}, ${COLORS.chip.innerShadow}`,
       }}>
       <Icon size={36} color={COLORS.status.text} />
       <span style={{ ...TYPOGRAPHY.status, color: COLORS.status.text }}>
-        {capitalize(status)}
+        {label}
       </span>
     </Row>
   );

@@ -6,19 +6,11 @@ import { TangledLogo } from "../shared/logo";
 import { FooterStats } from "../shared/footer-stats";
 import { CardFooter } from "../shared/card-footer";
 import { COLORS, TYPOGRAPHY } from "../shared/constants";
+import { fitFontSize } from "../../lib/fit";
 import type { RepositoryCardData } from "../../validation";
 
-const CHAR_WIDTH = 0.51;
-
-function repoNameFontSize(name: string): number {
-  // Available width ~756px
-  const maxSize = TYPOGRAPHY.repoName.fontSize;
-  const fitted = Math.floor(756 / (name.length * CHAR_WIDTH));
-  return Math.min(maxSize, Math.max(fitted, 48));
-}
-
 export function RepositoryCard(data: RepositoryCardData) {
-  const fontSize = repoNameFontSize(data.repoName);
+  const fontSize = fitFontSize(data.repoName, 756, TYPOGRAPHY.repoName.fontSize, 48);
   return (
     <Card>
       <div
