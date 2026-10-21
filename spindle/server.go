@@ -490,10 +490,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 		}
 	}()
 
-	server := &http.Server{
-		Addr:    s.cfg.Server.ListenAddr,
-		Handler: s.Router(),
-	}
+	server := newHTTPServer(s.cfg.Server.ListenAddr, s.Router())
 	serverErr := make(chan error, 1)
 	go func() {
 		s.l.Info("starting spindle server", "address", s.cfg.Server.ListenAddr)
@@ -792,6 +789,18 @@ func Run(ctx context.Context) error {
 	}
 
 	return s.Start(ctx)
+}
+
+// a client that dribbles its headers or body can't hold a connection forever. no write timeout
+// because log streams write for hours, and gorilla clears the read deadline on a websocket upgrade
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 }
 
 func (s *Spindle) Router() http.Handler {
