@@ -15,25 +15,39 @@ import (
 // don't let two requests mutate the same checkout at once
 var repoLocks keyedMutex
 
+// entries drop once nobody holds them since callers pick the keys and nothing else bounds the map
 type keyedMutex struct {
 	mu sync.Mutex
-	m  map[string]*sync.Mutex
+	m  map[string]*keyedLock
+}
+
+type keyedLock struct {
+	mu    sync.Mutex
+	users int
 }
 
 func (k *keyedMutex) lock(key string) func() {
 	k.mu.Lock()
 	if k.m == nil {
-		k.m = make(map[string]*sync.Mutex)
+		k.m = make(map[string]*keyedLock)
 	}
-	mu, ok := k.m[key]
+	l, ok := k.m[key]
 	if !ok {
-		mu = &sync.Mutex{}
-		k.m[key] = mu
+		l = &keyedLock{}
+		k.m[key] = l
 	}
+	l.users++
 	k.mu.Unlock()
 
-	mu.Lock()
-	return mu.Unlock
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		if l.users--; l.users == 0 {
+			delete(k.m, key)
+		}
+	}
 }
 
 func Version() (*version.Version, error) {
