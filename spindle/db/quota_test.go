@@ -478,7 +478,8 @@ func TestCommitUpdatesChangedAmountForSameKey(t *testing.T) {
 	}
 }
 
-func TestRecoverUpdatesChangedAmountForPublishingKey(t *testing.T) {
+// the interrupted 80 may never have landed, so recovery keeps the committed 60
+func TestRecoverKeepsTheCommittedAmountOverAnInterruptedRepublish(t *testing.T) {
 	ctx := context.Background()
 	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
 	if err != nil {
@@ -523,8 +524,8 @@ func TestRecoverUpdatesChangedAmountForPublishingKey(t *testing.T) {
 	`, identity.RepoDID, quota.ResourceCacheStorageBytes, quota.KindNixCache, "nar/object.nar").Scan(&amount); err != nil {
 		t.Fatal(err)
 	}
-	if amount != 80 {
-		t.Fatalf("recovered amount = %d, want 80", amount)
+	if amount != 60 {
+		t.Fatalf("recovered amount = %d, want the committed 60", amount)
 	}
 }
 
@@ -608,8 +609,8 @@ func TestRecoveryPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count != 1 {
-		t.Fatal("expected publishing object to be committed")
+	if count != 0 {
+		t.Fatal("expected the publishing reservation to be released, not counted as an object")
 	}
 
 	err = database.QueryRowContext(ctx, `

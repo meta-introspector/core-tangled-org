@@ -841,19 +841,12 @@ func classifyStatus(used, limit int64) string {
 	return "under_limit"
 }
 
+// a publishing reservation is released with the reserved ones. nothing at boot can tell whether
+// its object landed, and counting one that never did is permanent where forgetting one that did is
+// one object's bytes
 func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 	return d.withTx(ctx, func(conn *sql.Conn) error {
 		_, err := conn.ExecContext(ctx, `
-			INSERT INTO quota_allocations (repo_did, resource, kind, key, amount)
-			SELECT repo_did, resource, kind, key, amount FROM quota_reservations WHERE phase = 'publishing'
-			ON CONFLICT(repo_did, resource, kind, key)
-			DO UPDATE SET amount = excluded.amount
-		`)
-		if err != nil {
-			return err
-		}
-
-		_, err = conn.ExecContext(ctx, `
 			DELETE FROM quota_reservations WHERE phase IN ('reserved', 'publishing')
 		`)
 		if err != nil {
