@@ -130,7 +130,7 @@
 		if (!agent) return;
 		const next = issue.state === "open" ? "closed" : "open";
 		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
-		// the knot has the new state even if bobbin is slow to say so, and the next write needs its cid
+		// the next write needs this cid, so take it before bobbin catches up
 		issue = { ...issue, state: next, cid: written.cid };
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
@@ -176,7 +176,7 @@
 		{summarize}
 		subject={issue.uri}
 		subjectCid={issue.cid}
-		repoUri={props.repo.uri}
+		isOwner={auth.currentDid === props.repo.ownerDid}
 		knot={props.repo.knot ? knot : undefined}
 		{labels}
 		listHref={issuesBase}

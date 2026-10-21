@@ -18,9 +18,9 @@
 
 	interface Props {
 		subject: string;
-		// the version the page loaded, a label change is refused if the knot has a newer one
 		subjectCid?: string | null;
-		repoUri: string;
+		// on a knot repo the uri authority is the repo did, not the owner
+		isOwner: boolean;
 		knot?: KnotOrigin;
 		labels: SubjectLabels;
 		listHref: string;
@@ -33,7 +33,7 @@
 	let {
 		subject,
 		subjectCid,
-		repoUri,
+		isOwner,
 		knot,
 		labels,
 		listHref,
@@ -49,8 +49,6 @@
 
 	let created = $state<LabelView[]>([]);
 	let failure = $state<unknown>();
-
-	const isOwner = $derived(auth.currentDid === didFromUri(repoUri));
 
 	const allLabels = $derived<Label[]>(
 		[...labels.definitions, ...created].map((definition) => ({

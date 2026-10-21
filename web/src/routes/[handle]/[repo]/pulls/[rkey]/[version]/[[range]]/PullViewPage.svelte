@@ -106,6 +106,7 @@
 	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
 
 	const canPush = $derived((await data.viewerAccess).canPush);
+	const canAdminister = $derived((await data.viewerAccess).canAdminister);
 	const labels = $derived(await data.labels);
 	const hasLabels = $derived(
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
@@ -669,7 +670,7 @@
 			summarize
 			subject={data.uri}
 			subjectCid={pull.cid}
-			repoUri={data.repo.uri}
+			isOwner={canAdminister}
 			knot={data.repo.knot ? knot : undefined}
 			{labels}
 			listHref={pullsBase}
