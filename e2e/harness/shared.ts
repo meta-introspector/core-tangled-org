@@ -275,10 +275,11 @@ export const sendsPatch =
 				knot,
 				(ctx) => ({
 					...(fork ? { repo: ctx.upstream.did } : {}),
-					record: {
+					patch: {
 						ticket: rkeyOf(ctx, pullId),
 						base: { oid: (fork ? ctx.upstream : ctx.repo).heads[branches.into] },
-						head: { oid: ctx.repo.heads[branches.from] }
+						head: { oid: ctx.repo.heads[branches.from] },
+						sourceRepo: ctx.repo.did
 					}
 				}),
 				"create"
@@ -291,7 +292,7 @@ export const resubmitsForkPatch = (flow: Flow) =>
 		.sends(
 			patchId,
 			knot,
-			(ctx) => ({ repo: ctx.upstream.did, record: { ticket: rkeyOf(ctx, pullId) } }),
+			(ctx) => ({ repo: ctx.upstream.did, patch: { ticket: rkeyOf(ctx, pullId), sourceRepo: ctx.repo.did } }),
 			"create"
 		)
 		.trace(patchId, through(knot, hydrant, bobbin));

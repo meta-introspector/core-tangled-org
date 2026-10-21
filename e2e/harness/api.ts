@@ -1,7 +1,7 @@
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 
 import { config, handleOf, seeded, type Account } from "./config";
-import type { Comment, Declaration, LabelDefinition, Patch, Profile, Ticket } from "./lexicons";
+import type { Comment, Declaration, LabelDefinition, Profile, Ticket } from "./lexicons";
 import {
 	get,
 	ok,
@@ -341,8 +341,6 @@ export const tickets = {
 	}
 };
 
-const PATCH = "org.tangled.review.patch";
-
 export const pulls = {
 	open: async (
 		who: Account,
@@ -356,17 +354,16 @@ export const pulls = {
 			collection: TICKET,
 			record: ticketRecord(title, { targetBranch })
 		});
-		const patch = await knotCall(who, repo, "com.atproto.repo.createRecord", {
-			collection: PATCH,
-			record: {
-				$type: PATCH,
+		// the knot only takes patches through submitPatch, not createRecord
+		const patch = await knotCall(who, repo, "org.tangled.review.submitPatch", {
+			patch: {
 				ticket: partsOf(ticket.uri).rkey,
 				base: { oid: range.base },
 				head: { oid: range.head },
+				sourceRepo: repo,
 				// web resubmits from the source branch, a patch without one has no resubmit button
-				source: { repo, branch: sourceBranch },
-				createdAt: new Date().toISOString()
-			} satisfies Patch
+				sourceBranch
+			}
 		});
 		return {
 			ticket: { uri: ticket.uri, cid: ticket.cid },

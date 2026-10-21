@@ -184,7 +184,7 @@ onBranches("resubmitting a pull request after pushing to its source branch", { c
 	.sees(not(pushedFile))
 	.sees(testid("resubmit"))
 	.click(testid("resubmit"))
-	.sends(patchId, knot, (ctx) => ({ record: { ticket: rkeyOf(ctx, pullId) } }), "create")
+	.sends(patchId, knot, (ctx) => ({ patch: { ticket: rkeyOf(ctx, pullId) } }), "create")
 	.trace(patchId, through(knot, hydrant, bobbin))
 	.reload()
 	.sees(pushedFile)

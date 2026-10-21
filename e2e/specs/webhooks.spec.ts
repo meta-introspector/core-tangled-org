@@ -241,7 +241,7 @@ openedPull("resubmitting a pull delivers pull_request:resubmitted")
 	.actor("author")
 	.open(page.pull(pullId))
 	.click(testid("resubmit"))
-	.sends(resubmittedId, knot, (ctx) => ({ record: { ticket: rkeyOf(ctx, pullId) } }), "create")
+	.sends(resubmittedId, knot, (ctx) => ({ patch: { ticket: rkeyOf(ctx, pullId) } }), "create")
 	.trace(resubmittedId, through(knot, hydrant, bobbin))
 	.step(
 		"the receiver got the resubmit",

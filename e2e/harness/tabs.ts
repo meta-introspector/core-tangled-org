@@ -14,7 +14,8 @@ import { logIn, mintSession } from "./signin";
 import type { Slot } from "./vocabulary";
 
 interface Write {
-	nsid: string;
+	method: Held["method"];
+	collection: string;
 	host: string;
 	body: any;
 	route: Route;
@@ -29,6 +30,9 @@ export interface Held {
 }
 
 const SETTLE_MS = 100;
+
+const PATCH = "org.tangled.review.patch";
+const SUBMIT_PATCH = "org.tangled.review.submitPatch";
 
 const holdWrites = async (where: Page | BrowserContext) => {
 	const parked: Write[] = [];
@@ -56,15 +60,19 @@ const holdWrites = async (where: Page | BrowserContext) => {
 	where.on("requestfinished", (request) => inflight.delete(request));
 	where.on("requestfailed", (request) => inflight.delete(request));
 
-	await where.route("**/xrpc/com.atproto.repo.{createRecord,putRecord,deleteRecord}", (route) => {
+	const park = (route: Route, method: Held["method"], collection?: string) => {
 		inflight.delete(route.request());
-		const url = new URL(route.request().url());
-		const nsid = url.pathname.split("/").pop()!;
-		parked.push({ nsid, host: url.host, body: route.request().postDataJSON(), route });
+		const host = new URL(route.request().url()).host;
+		const body = route.request().postDataJSON();
+		parked.push({ method, collection: collection ?? body.collection, host, body, route });
 		waiting.splice(0).forEach((wake) => wake());
-	});
+	};
+	for (const method of ["create", "put", "delete"] as const)
+		await where.route(`**/xrpc/com.atproto.repo.${method}Record`, (route) => park(route, method));
+	// the knot only takes patches through its own procedure, never createRecord
+	await where.route(`**/xrpc/${SUBMIT_PATCH}`, (route) => park(route, "create", PATCH));
 
-	const describe = (w: Write) => `${w.nsid} ${w.body.collection} to ${w.host}`;
+	const describe = (w: Write) => `${w.method} ${w.collection} to ${w.host}`;
 
 	const next = async (
 		collection: string,
@@ -74,12 +82,12 @@ const holdWrites = async (where: Page | BrowserContext) => {
 		const deadline = Date.now() + timeout;
 		for (;;) {
 			const at = parked.findIndex(
-				(w) => w.body.collection === collection && (!matching || matching(w.body))
+				(w) => w.collection === collection && (!matching || matching(w.body))
 			);
 			if (at >= 0) {
-				const { nsid, host, body, route } = parked.splice(at, 1)[0];
+				const { method, host, body, route } = parked.splice(at, 1)[0];
 				return {
-					method: nsid.split(".").pop()!.replace("Record", "") as Held["method"],
+					method,
 					host,
 					body,
 					release: async () => {
@@ -128,7 +136,7 @@ const holdWrites = async (where: Page | BrowserContext) => {
 		}
 	};
 
-	const sent = (collection: string) => parked.some((w) => w.body.collection === collection);
+	const sent = (collection: string) => parked.some((w) => w.collection === collection);
 
 	return { next, expectNoOthers, quiet, sent };
 };

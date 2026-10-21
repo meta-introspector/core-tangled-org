@@ -92,6 +92,6 @@ onBranches("a pull from someone who isn't a collaborator runs nothing", { ci: tr
 	.actor("author")
 	.open(page.pull(pullId))
 	.click(testid("resubmit"))
-	.sends(patchId, knot, (ctx) => ({ record: { ticket: rkeyOf(ctx, pullId) } }), "create")
+	.sends(patchId, knot, (ctx) => ({ patch: { ticket: rkeyOf(ctx, pullId) } }), "create")
 	.trace(patchId, through(knot, hydrant, bobbin))
 	.step("no pipeline for the resubmitted head", runsNothing(head));
