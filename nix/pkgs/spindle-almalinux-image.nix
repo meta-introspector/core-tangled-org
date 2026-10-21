@@ -191,7 +191,7 @@ in
     mkdir -p rootfs
     bsdtar -xpf ${rootfs} -C rootfs --no-xattrs
     # we'll need to write to here later
-    chmod -R u+w rootfs/{usr/{bin,sbin},etc/shadow}
+    chmod -R u+w rootfs/{usr/{bin,sbin},etc/shadow,etc/pki}
 
     # set up the pseudo definitions to restore setuid/caps at the end
     python3 ${pseudoDefinitionsGenerator} < ${rootfs} > pseudo-file.txt
@@ -260,6 +260,20 @@ in
     # dependency), but we don't include it in the above loop because we don't
     # want any of the symlinks (since AL already ships coreutils)
     cp ${busybox}/bin/busybox rootfs/usr/local/bin
+
+    # the blocklist keeps the roots out of p11-kit (gnutls, nss) and out of
+    # whatever a later update-ca-trust in the guest extracts
+    install -m 0644 ${spindle-image-helpers.distrustedRoots}/*.crt rootfs/etc/pki/ca-trust/source/blocklist/
+    ${spindle-image-helpers.distrustRoots} rootfs \
+      --allow /etc/pki/ca-trust/source/blocklist \
+      --allow /usr/share/pki/ca-trust-source/ca-bundle.trust.p11-kit \
+      /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+      /etc/pki/ca-trust/extracted/pem/email-ca-bundle.pem \
+      /etc/pki/ca-trust/extracted/pem/objsign-ca-bundle.pem \
+      /etc/pki/ca-trust/extracted/pem/directory-hash \
+      /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt \
+      /etc/pki/ca-trust/extracted/java/cacerts \
+      /etc/pki/ca-trust/extracted/edk2/cacerts.bin
 
     mkdir -p "$out"
     mksquashfs rootfs "$out/store-disk" \
