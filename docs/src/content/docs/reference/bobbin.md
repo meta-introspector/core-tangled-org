@@ -57,6 +57,9 @@ did = "did:web:api.example.com"
 | `hydrant.start_cursor`                | `BOBBIN_START_CURSOR`                        | `0`                            | Cursor for the first connect. Reconnects resume after the last cursor seen.                                         |
 | `ingest.parallelism`                  | `BOBBIN_INGEST_PARALLELISM`                  | `16`                           | Concurrent record and identity resolves during ingest.                                                              |
 | `ingest.idle_promote_min_events`      | `BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS`      | `256`                          | Events processed before a quiet stream may mark bobbin ready. Set `1` in dev.                                       |
+| `ingest.author_fill_concurrency`      | `BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY`      | `8`                            | Repos whose ticket authors are asked of the mirror at once.                                                         |
+| `ingest.author_fill_max_hold_secs`    | `BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS`    | `30`                           | How long an author fill retries a failing mirror, and how long readiness waits on fills.                            |
+| `ingest.author_held_docs_max`         | `BOBBIN_INGEST_AUTHOR_HELD_DOCS_MAX`         | `20000`                        | Ticket search docs held back until their author is known. Past this they're indexed with the latest editor.         |
 | `backpressure.per_request_anon_bytes` | `BOBBIN_BACKPRESSURE_PER_REQUEST_ANON_BYTES` | `2097152`                      | Estimated memory per heavy request, used to size the in-flight cap.                                                 |
 | `backpressure.adjust_interval_ms`     | `BOBBIN_BACKPRESSURE_ADJUST_INTERVAL_MS`     | `500`                          | How often memory pressure is sampled.                                                                               |
 | `backpressure.relieve_below_ratio`    | `BOBBIN_BACKPRESSURE_RELIEVE_BELOW_RATIO`    | `0.85`                         | Below this `memory.current/memory.max`, the cap grows.                                                              |
@@ -199,6 +202,12 @@ Bobbin becomes ready when it reaches hydrant's `/stream/head`, or when
 the stream goes quiet after `ingest.idle_promote_min_events` events. A
 replay from a populated hydrant takes minutes. A brand-new hydrant first
 has to backfill from PDSes and knots, which takes much longer.
+
+A backfilled ticket only names whoever wrote its latest version, so
+bobbin asks gitmirror (`org.tangled.temp.repo.listRecordOrigins`) who opened each
+ticket in that repo, and keeps the ticket out of search until it knows.
+Readiness also waits for those lookups, for at most
+`ingest.author_fill_max_hold_secs`.
 
 If hydrant goes away, list and count results stop advancing. If
 slingshot is unreachable, single lookups fail with `502`.

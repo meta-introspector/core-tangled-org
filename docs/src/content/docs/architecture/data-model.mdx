@@ -107,8 +107,11 @@ already be in the target repo.
 Records in a repo account are signed by the knot, so the signature
 doesn't tell you who acted. The knot stamps every record it writes with
 `x-tngl-editor`, the DID that authenticated the write. Clients can't set
-it. Bobbin shows it as the author and deliberi attributes notifications
-to it; if it's missing, the repo DID is treated as the actor.
+it. Deliberi attributes notifications to it, and if it's missing, the
+repo DID is treated as the actor. Every write restamps it, so after a
+maintainer closes your issue the record names the maintainer. Bobbin
+shows a ticket's author as the editor of its first version, which it
+gets from gitmirror's `org.tangled.temp.repo.listRecordOrigins`.
 
 ## Attestations
 

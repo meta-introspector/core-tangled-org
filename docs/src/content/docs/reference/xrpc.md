@@ -77,11 +77,12 @@ All **none**: `sh.tangled.repo.tree`, `log`, `branches`, `branch`,
 
 ### Pull requests
 
-| Method                            | Auth                                 | Purpose                                                                           |
-| --------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
-| `sh.tangled.repo.pull.merge`      | service auth (owner or collaborator) | Merge a pull's latest patch into its target branch and mark the ticket completed. |
-| `sh.tangled.repo.mergeCheck`      | service auth                         | Check whether a patch applies.                                                    |
-| `sh.tangled.repo.listCobVersions` | none                                 | Versions of a COB record, `order=desc` for newest first, for attestations.        |
+| Method                                    | Auth                                 | Purpose                                                                           |
+| ----------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
+| `sh.tangled.repo.pull.merge`              | service auth (owner or collaborator) | Merge a pull's latest patch into its target branch and mark the ticket completed. |
+| `sh.tangled.repo.mergeCheck`              | service auth                         | Check whether a patch applies.                                                    |
+| `sh.tangled.repo.listCobVersions`         | none                                 | Versions of a COB record, `order=desc` for newest first, for attestations.        |
+| `org.tangled.temp.repo.listRecordOrigins` | none                                 | Who opened each COB record of a collection, by record key, one page at a time.    |
 
 ### PDS surface
 
