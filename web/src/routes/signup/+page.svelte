@@ -23,6 +23,10 @@
 	let turnstileToken = $state("");
 	let sent = $state(false);
 	let resent = $state(false);
+	const RESEND_COOLDOWN_MS = 60_000;
+	let resendAt = $state(0);
+	let now = $state(Date.now());
+	const cooldown = $derived(Math.max(0, Math.ceil((resendAt - now) / 1000)));
 	// snapshot at submit: the field can change while the request is in flight
 	let sentEmail = $state("");
 
@@ -36,6 +40,7 @@
 		await beginSignup(url, target, token);
 		sentEmail = target;
 		sent = true;
+		startCooldown();
 	});
 
 	const resend = createAction(async () => {
@@ -43,6 +48,21 @@
 		if (!url) throw new Error("Signup is not available right now.");
 		await resendSignup(url, sentEmail);
 		resent = true;
+		startCooldown();
+	});
+
+	const startCooldown = () => {
+		now = Date.now();
+		resendAt = now + RESEND_COOLDOWN_MS;
+	};
+
+	$effect(() => {
+		if (resendAt <= Date.now()) return;
+		const timer = setInterval(() => {
+			now = Date.now();
+			if (now >= resendAt) clearInterval(timer);
+		}, 1000);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -70,21 +90,26 @@
 				Click the link in it to complete your signup.
 			</p>
 
-			{#if resent}
+			{#if resent && !resend.loading && !resend.error}
 				<p class="typography-paragraph-regular text-foreground-success">
 					Email sent again.
 				</p>
-			{:else}
-				<ErrorAlert label={resend.error} class="mt-xs" />
-				<button
-					type="button"
-					class="mt-2xs self-start text-foreground-default underline disabled:cursor-not-allowed disabled:text-foreground-subtle"
-					disabled={resend.loading}
-					onclick={resend.run}
-				>
-					{resend.loading ? "Resending…" : "Didn't get it? Resend the email"}
-				</button>
 			{/if}
+			<ErrorAlert label={resend.error} class="mt-xs" />
+			<button
+				type="button"
+				class="mt-2xs self-start text-foreground-default underline disabled:cursor-not-allowed disabled:text-foreground-subtle"
+				disabled={resend.loading || cooldown > 0}
+				onclick={resend.run}
+			>
+				{#if resend.loading}
+					Resending…
+				{:else if cooldown > 0}
+					Didn't get it? You can resend in {cooldown}s
+				{:else}
+					Didn't get it? Resend the email
+				{/if}
+			</button>
 
 			<Button href={appPath("/")} class="my-xs mt-md w-full typography-paragraph-large">
 				Back to home
